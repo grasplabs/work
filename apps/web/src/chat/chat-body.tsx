@@ -253,7 +253,6 @@ export const ChatConversation = ({
         }
         cutOffWhy={said ?? undefined}
         thinkingControl={thinkingShownIn(chat)}
-        output={view.output}
         partial={view.partial}
         queued={view.queued}
         onSendNow={() => {

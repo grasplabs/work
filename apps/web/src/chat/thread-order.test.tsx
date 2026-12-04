@@ -100,7 +100,6 @@ const Page = () => {
       onRetry={() => {
         // Not asked again here.
       }}
-      output={null}
       partial={now.partial}
       pending={now.pending}
       running={now.running}

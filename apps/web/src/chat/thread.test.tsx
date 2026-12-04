@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 // @vitest-environment happy-dom
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import type {
@@ -27,12 +25,12 @@ import type { PendingQuestion } from "./pending-question.ts";
 import { ChatThread } from "./thread.tsx";
 import { newLineRow } from "./unread.ts";
 
-// An answer's steps as one chain of thought in the thread. What the model
-// thought: while it thinks, its words stream in, open under "Thinking";
-// once the answer is kept, a quiet line says how long it thought, folded,
-// and opens to what it thought. Each step is a line of the chain, its call
-// opening to what went in and came back. While an answer is written, it
-// is busy; a kept one is done.
+// All of an answer's work as one line in the thread: "Thinking" while the
+// model thinks, the step at work while one runs, and once the answer is
+// kept "Thought for 5s", folded. Opened, it holds what the model
+// thought, each step in plain words, and what it asked: never code, a
+// tool's name or what went in and came back. While an answer is written,
+// it is busy; a kept one is done.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -121,7 +119,6 @@ const thread = async (
         onRetry={() => {
           // Not asked again here.
         }}
-        output={null}
         partial={partial}
         running={
           partial !== null || checking !== undefined || modelWait !== undefined
@@ -207,24 +204,6 @@ const holdingWhatWasRead = () =>
 /** What the line over the answer says while Grasp works on it. */
 const workingLine = () =>
   spoken(document.querySelector('[data-slot="shimmer"]'));
-
-/**
- * Where the working mark on the line over the answer stands: in the mark's
- * place before its words, as a step's mark does; inside its words; or none.
- */
-const markOnLine = () => {
-  const line = document.querySelector(
-    '[data-slot="chain-of-thought"] button[aria-expanded] > [data-slot="trace-line"]'
-  );
-  const mark = line?.querySelector('[data-slot="agent-indicator"]');
-  if (mark === null || mark === undefined) {
-    return "none";
-  }
-  return mark.closest('[data-slot="trace-title"]') === null &&
-    mark.closest('[data-slot="trace-icon"]') === line?.firstElementChild
-    ? "in the mark's place"
-    : "in the words";
-};
 
 /** The answer's steps, in order: each step's words. */
 const stepLines = () =>
@@ -574,7 +553,7 @@ describe(ChatThread, () => {
       ),
       focusInAnswer: document.activeElement === answer(),
     }).toStrictEqual({
-      summary: "Saved 1 memory 5.0s",
+      summary: "Thought for 5s",
       line: ["Saved to memory"],
       notice: true,
       forgotten: [memory],
@@ -583,27 +562,37 @@ describe(ChatThread, () => {
     });
   });
 
-  it("streams what the model thinks, open under Thinking, before it says a word", async () => {
+  it("keeps what the model thinks behind one Thinking line, closed, its thoughts inside once opened", async () => {
     await thread([asked], {
       text: "",
       code: [],
       tools: [],
       reasoning: "Add two to two.",
     });
+    const closed = firstStep();
+    await openSteps();
 
-    // Whole words while it is written: the last waits for what follows it,
-    // then shows once nothing more has come for a moment.
-    const atFirst = firstStep();
-    await act(async () => {
-      await sleep(250);
-    });
-    expect({ atFirst, later: firstStep() }).toStrictEqual({
-      atFirst: { line: "Thinking", open: true, shows: "Add two to" },
-      later: { line: "Thinking", open: true, shows: "Add two to two." },
+    expect({ closed, open: firstStep() }).toStrictEqual({
+      closed: { line: "Thinking", open: false, shows: undefined },
+      // Still arriving, as the answer's words do: its last word once whole.
+      open: { line: "Thinking", open: true, shows: "Add two to" },
     });
   });
 
-  it("streams what the model thinks again after a reply of its answer, open under Thinking", async () => {
+  it("shows a thought still arriving without its unfinished marks", async () => {
+    await thread([asked], {
+      text: "",
+      code: [],
+      tools: [],
+      reasoning: "Adding **two to",
+    });
+    await openSteps();
+
+    // The open bold drawn whole, the last word once whole, as the answer's words are.
+    expect(firstStep().shows).toBe("Adding two");
+  });
+
+  it("says Thinking again on the same one line after a reply of its answer", async () => {
     await thread(
       [
         asked,
@@ -620,16 +609,10 @@ describe(ChatThread, () => {
       { text: "", code: [], tools: [], reasoning: "Add two to two." }
     );
 
-    // Whole words while it is written: the last waits for what follows it,
-    // then shows once nothing more has come for a moment.
-    const atFirst = firstStep();
-    await act(async () => {
-      await sleep(250);
-    });
-    expect({ atFirst, later: firstStep() }).toStrictEqual({
-      atFirst: { line: "Thinking", open: true, shows: "Add two to" },
-      later: { line: "Thinking", open: true, shows: "Add two to two." },
-    });
+    expect({
+      line: firstStep().line,
+      lines: document.querySelectorAll('[data-slot="chain-of-thought"]').length,
+    }).toStrictEqual({ line: "Thinking", lines: 1 });
   });
 
   it("says it checks the App while its turn checks the drafts it wrote, past its answer", async () => {
@@ -709,35 +692,7 @@ describe(ChatThread, () => {
     });
   });
 
-  it("shows the working mark in the line's own mark place while it works closed, and none on the line once open", async () => {
-    await thread(
-      [
-        asked,
-        {
-          id: 2,
-          role: "assistant",
-          text: "Let me check.",
-          code: [],
-          tools: [],
-          end: "done",
-          at: "2026-10-27T09:00:05.000Z",
-        },
-      ],
-      null,
-      [],
-      undefined,
-      false
-    );
-    const closed = markOnLine();
-    await openSteps();
-
-    expect({ closed, open: markOnLine() }).toStrictEqual({
-      closed: "in the mark's place",
-      open: "none",
-    });
-  });
-
-  it("says over a kept answer how long the model thought, and unfolds what it thought", async () => {
+  it("says over a kept answer how long Grasp worked on it, and unfolds what it thought", async () => {
     await thread([
       asked,
       {
@@ -752,18 +707,15 @@ describe(ChatThread, () => {
       },
     ]);
     const folded = firstStep();
-    await act(async () => {
-      document.querySelector<HTMLElement>("button[aria-expanded]")?.click();
-      await Promise.resolve();
-    });
+    await openSteps();
 
     expect([folded, firstStep()]).toStrictEqual([
-      { line: "Thought for 3 seconds", open: false, shows: undefined },
-      { line: "Thought for 3 seconds", open: true, shows: "Add two to two." },
+      { line: "Thought for 5s", open: false, shows: undefined },
+      { line: "Thought for 5s", open: true, shows: "Add two to two." },
     ]);
   });
 
-  it("says nothing of a thought it never saw until it is saved, then all rounds' time together", async () => {
+  it("says Thought while its words arrive, then how long it worked once they are kept", async () => {
     const first: ChatMessage = {
       id: 2,
       role: "assistant",
@@ -802,9 +754,8 @@ describe(ChatThread, () => {
     ]);
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
-      // Not seen thinking here and not timed yet: no line of its thinking.
-      writing: undefined,
-      saved: "Thought for 5 seconds",
+      writing: "Thought",
+      saved: "Thought for 9s",
     });
   });
 
@@ -981,7 +932,7 @@ describe(ChatThread, () => {
     expect(rows).toStrictEqual(["You", "Grasp", "Grasp"]);
   });
 
-  it("says what each call of Grasp's tools did in one line, and unfolds what it was given and what came of it", async () => {
+  it("says what each call of Grasp's tools did in plain words, never what went in or came back", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread([
       asked,
@@ -1006,6 +957,12 @@ describe(ChatThread, () => {
             codeBefore: 0,
             input: { question: "expense policy" },
           },
+          {
+            callId: "other",
+            tool: "someNewTool",
+            codeBefore: 0,
+            input: {},
+          },
         ],
         end: "done",
         at,
@@ -1018,44 +975,41 @@ describe(ChatThread, () => {
         failed: false,
         at,
       },
+      {
+        id: 4,
+        role: "result",
+        callId: "other",
+        text: '{"returned":null}',
+        failed: false,
+        at,
+      },
     ]);
     await openSteps();
-    const lines = stepLines();
-    // The first step's call, opened to what went in and came back.
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
-        ?.click();
-      await Promise.resolve();
-    });
-    const call = document.querySelector('[role="listitem"]');
-    const opened = call?.textContent;
+    const text = answer()?.textContent ?? "";
 
     expect({
-      lines,
-      given: opened?.includes('"src/routes/index.tsx": "export default"'),
-      came:
-        opened?.includes('"changed": [') === true &&
-        opened.includes('"src/routes/index.tsx"') &&
-        !opened.includes("returned"),
+      lines: stepLines(),
       stopped: document
         .querySelectorAll('[role="listitem"]')[1]
         ?.textContent.includes(", Stopped"),
-      code: document.body.textContent.includes("code step"),
+      opens: document.querySelectorAll('[role="listitem"] button').length,
+      raw: ["export default", "changed", "someNewTool", "{"].filter((word) =>
+        text.includes(word)
+      ),
     }).toStrictEqual({
       // The search has no result yet, and Grasp has stopped: it never ran.
       lines: [
         "Wrote src/routes/index.tsx",
         "Searching the brain for expense policy",
+        "Took a step",
       ],
-      given: true,
-      came: true,
       stopped: true,
-      code: false,
+      opens: 0,
+      raw: [],
     });
   });
 
-  it("says why a failed step failed, its input as JSON, and counts it as failed too", async () => {
+  it("marks a failed step on its line, without the error a person can't act on", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread([
       asked,
@@ -1065,11 +1019,26 @@ describe(ChatThread, () => {
         text: "",
         code: [],
         tools: [
+          // Grasp's own search before it answers names a query: said by
+          // what it found, never the question again; found nothing, unsaid.
           {
             callId: "again",
             tool: "searchBrain",
             codeBefore: 0,
-            input: { question: "travel policy" },
+            input: { query: "travel policy" },
+          },
+          {
+            callId: "empty",
+            tool: "searchBrain",
+            codeBefore: 0,
+            input: { query: "can you tell me your purpose" },
+          },
+          // A search whose words never came: no cut-off line.
+          {
+            callId: "blank",
+            tool: "searchBrain",
+            codeBefore: 0,
+            input: {},
           },
           // Failed last, so no later search recovered it.
           {
@@ -1094,12 +1063,33 @@ describe(ChatThread, () => {
         id: 4,
         role: "result",
         callId: "again",
-        text: '{"returned":[]}',
+        text: JSON.stringify({
+          returned: {
+            evidence: [{ source: "drive:1", text: "Fly economy." }],
+            memories: [{ statement: "Trips need a manager's yes." }],
+          },
+        }),
+        failed: false,
+        at,
+      },
+      {
+        id: 7,
+        role: "result",
+        callId: "empty",
+        text: JSON.stringify({ returned: { evidence: [], memories: [] } }),
         failed: false,
         at,
       },
       {
         id: 5,
+        role: "result",
+        callId: "blank",
+        text: '{"returned":[]}',
+        failed: false,
+        at,
+      },
+      {
+        id: 6,
         role: "assistant",
         text: "Nothing found.",
         code: [],
@@ -1108,39 +1098,30 @@ describe(ChatThread, () => {
         at,
       },
     ]);
-    const line = spoken(
-      document.querySelector(
-        '[data-slot="chain-of-thought"] button[aria-expanded]'
-      )
-    );
+    const { line } = firstStep();
     await openSteps();
-    const [, failed] = document.querySelectorAll('[role="listitem"]');
-    await act(async () => {
-      failed?.querySelector<HTMLElement>("button[aria-expanded]")?.click();
-      await Promise.resolve();
-    });
-    const input = failed
-      ?.querySelector('[aria-label="Input"]')
-      ?.textContent.includes('"question": "expense policy"');
-    const error = [...(failed?.querySelectorAll("pre") ?? [])]
-      .map((block) => ({
-        label: block.previousElementSibling?.textContent,
-        text: block.textContent,
-      }))
-      .at(-1);
+    const lines = [
+      ...document.querySelectorAll(
+        '[data-slot="chain-of-thought"] [role="list"] [data-slot="trace-line"]'
+      ),
+    ];
 
-    expect({ line, input, error }).toStrictEqual({
-      // Both searches ran; the one that failed is counted again as failed.
-      line: "Searched 2 times; 1 step failed 5.0s",
-      input: true,
-      error: {
-        label: "Why it failed",
-        text: "The brain could not be searched.",
-      },
+    expect({
+      line,
+      lines: lines.map((each) => each.textContent),
+      error: answer()?.textContent.includes("could not be searched"),
+    }).toStrictEqual({
+      line: "Thought for 5s",
+      lines: [
+        "Used 2 notes from the brain",
+        "Searched the brain",
+        "Searching the brain for expense policy, Failed",
+      ],
+      error: false,
     });
   });
 
-  it("opens a code step to where it read from, what it logged and what it returned, in words and data, never the JSON core gave the model", async () => {
+  it("says where a code step looked, by its connections' names, never its code or what it returned", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread(
       [
@@ -1149,7 +1130,10 @@ describe(ChatThread, () => {
           id: 2,
           role: "assistant",
           text: "",
-          code: [{ callId: "run", code: "return await env.gmail.list();" }],
+          code: [
+            { callId: "run", code: "return await env.gmail.list();" },
+            { callId: "sum", code: "return 2 + 2;" },
+          ],
           tools: [],
           end: "done",
           at,
@@ -1161,13 +1145,20 @@ describe(ChatThread, () => {
           text: JSON.stringify({
             readFrom: [
               "connection conn-1 (messages.list)",
+              "connection conn-1 (messages.get)",
               "connection conn-2",
-              "connection conn-3",
             ],
-            logs: ["Reading the inbox", "Found 2"],
-            returned: { unread: 2, from: ["Acme", "Globex"] },
-            cut: true,
+            logs: ["Reading the inbox"],
+            returned: { unread: 2 },
           }),
+          failed: false,
+          at,
+        },
+        {
+          id: 4,
+          role: "result",
+          callId: "sum",
+          text: '{"returned":4}',
           failed: false,
           at,
         },
@@ -1184,31 +1175,15 @@ describe(ChatThread, () => {
       new Map([["conn-1", { name: "Gmail", provider: "gmail", logo: null }]])
     );
     await openSteps();
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
-        ?.click();
-      await Promise.resolve();
-    });
-    const opened =
-      document.querySelector('[role="listitem"]')?.textContent ?? "";
+    const text = answer()?.textContent ?? "";
 
     expect({
-      read: opened.includes("Read from Gmail and 2 connections"),
-      logged: opened.includes("Reading the inbox\nFound 2"),
-      returned:
-        document
-          .querySelector('[role="listitem"] [aria-label="Result"]')
-          ?.textContent.includes('"unread": 2') === true,
-      cut: opened.includes("Part of what came back was left out"),
-      raw: ["readFrom", "returned", "logs", "conn-1", '"cut"'].filter((word) =>
-        opened.includes(word)
+      lines: stepLines(),
+      raw: ["env.", "Reading the inbox", "unread", "conn-", "code"].filter(
+        (word) => text.includes(word)
       ),
     }).toStrictEqual({
-      read: true,
-      logged: true,
-      returned: true,
-      cut: true,
+      lines: ["Looked in Gmail", "Worked through the details"],
       raw: [],
     });
   });
@@ -1264,7 +1239,7 @@ describe(ChatThread, () => {
 
     expect(stepLines()).toStrictEqual([
       "Wrote 2 files",
-      "Ran a code step",
+      "Worked through the details",
       "Edited app.ts",
     ]);
   });

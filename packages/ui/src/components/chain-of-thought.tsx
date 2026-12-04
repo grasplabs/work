@@ -17,7 +17,8 @@
 // the dotted line between them, says a step's status in words after it, and says a step once as it
 // finishes or fails, with the steps that change with it; a step that appears already done is not
 // said, nor the summary line, whose steps speak for it. ChainOfThoughtImage shows a picture a step
-// made or found, with its caption. Every value is a token. A caller may set layout only (the
+// made or found, with its caption. Small (`size="sm"`), it is a quiet line under the answer's
+// weight, its steps without marks on a hairline down their start edge. Every value is a token. A caller may set layout only (the
 // `style` prop).
 "use client";
 
@@ -42,7 +43,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "./trace";
-import type { TraceLineStatus } from "./trace";
+import type { TraceLineStatus, TraceSize } from "./trace";
 
 /** Where a step is: `pending` not yet begun, `active` under way, `complete` done, `error` failed. */
 export type ChainOfThoughtStepStatus =
@@ -83,6 +84,12 @@ export interface ChainOfThoughtProps {
   defaultOpen?: boolean;
   /** Runs when it opens or closes. */
   onOpenChange?: (open: boolean) => void;
+  /**
+   * How large it stands. `sm`: a quiet line in the small text that an answer under it outweighs,
+   * its steps without marks, on a hairline down their start edge.
+   * @default "default"
+   */
+  size?: TraceSize;
   /** Where it sits and how wide it is. */
   style?: LayoutStyle;
 }
@@ -141,6 +148,18 @@ const styles = stylex.create({
     display: "grid",
     minWidth: 0,
     marginBlock: `calc(${space["1"]} - ${space["2"]})`,
+  },
+  // Small: the steps on a hairline down their start edge, in place of their marks and dots, so
+  // where the work ends and the answer begins is plain.
+  stepsSm: {
+    marginBlock: 0,
+    paddingInlineStart: space["3"],
+    borderInlineStartWidth: size.hairline,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: {
+      default: colors.border,
+      [media.forcedColors]: "CanvasText",
+    },
   },
   // A step's words, as a list item: no box of its own, so they stand in the line as they are.
   item: { display: "contents" },
@@ -205,6 +224,8 @@ interface ChainOfThoughtState {
   activate: (step: Active) => () => void;
   /** The first step active now, if any. */
   current: Active | undefined;
+  /** How large it stands. */
+  size: TraceSize;
 }
 
 const ChainOfThoughtContext = createContext<ChainOfThoughtState | null>(null);
@@ -224,6 +245,7 @@ export const ChainOfThought = ({
   open,
   defaultOpen = false,
   onOpenChange,
+  size: chainSize = "default",
   style,
 }: ChainOfThoughtProps) => {
   const [active, setActive] = useState<readonly Active[]>([]);
@@ -250,7 +272,11 @@ export const ChainOfThought = ({
     was.current = working;
   }, [working, open]);
 
-  const state: ChainOfThoughtState = { activate, current: active[0] };
+  const state: ChainOfThoughtState = {
+    activate,
+    current: active[0],
+    size: chainSize,
+  };
   return (
     <section
       aria-label={label ?? words.name}
@@ -258,7 +284,7 @@ export const ChainOfThought = ({
       aria-busy={working || undefined}
       {...stylex.props(styles.root, style)}
     >
-      <Trace>
+      <Trace size={chainSize}>
         <TraceCollapsible
           open={open ?? shown}
           onOpenChange={(next) => {
@@ -300,13 +326,19 @@ export const ChainOfThoughtHeader = ({
 /** The steps, under the line, while it is open: a list, as Trace's lines are not one. */
 export const ChainOfThoughtContent = ({
   children,
-}: ChainOfThoughtContentProps) => (
-  <TraceCollapsibleContent>
-    <div role="list" {...stylex.props(styles.steps)}>
-      <Trace>{children}</Trace>
-    </div>
-  </TraceCollapsibleContent>
-);
+}: ChainOfThoughtContentProps) => {
+  const { size: stepsSize } = useChainOfThought("ChainOfThoughtContent");
+  return (
+    <TraceCollapsibleContent>
+      <div
+        role="list"
+        {...stylex.props(styles.steps, stepsSize === "sm" && styles.stepsSm)}
+      >
+        <Trace>{children}</Trace>
+      </div>
+    </TraceCollapsibleContent>
+  );
+};
 
 /** One step: its mark on the line of dots, its label and a quiet description. */
 export const ChainOfThoughtStep = ({
@@ -316,7 +348,7 @@ export const ChainOfThoughtStep = ({
   icon,
   children,
 }: ChainOfThoughtStepProps) => {
-  const { activate } = useChainOfThought("ChainOfThoughtStep");
+  const { activate, size: stepSize } = useChainOfThought("ChainOfThoughtStep");
   const id = useId();
 
   // While active, the header says this step.
@@ -327,11 +359,14 @@ export const ChainOfThoughtStep = ({
 
   return (
     <TraceLine status={statuses[status]}>
-      <TraceIcon>
-        {status === "error" || icon === undefined ? undefined : (
-          <Icon icon={icon} />
-        )}
-      </TraceIcon>
+      {/* Small, a step has no mark: the hairline beside the steps stands for their dots. */}
+      {stepSize === "sm" ? null : (
+        <TraceIcon>
+          {status === "error" || icon === undefined ? undefined : (
+            <Icon icon={icon} />
+          )}
+        </TraceIcon>
+      )}
       <span role="listitem" {...stylex.props(styles.item)}>
         <TraceTitle>{label}</TraceTitle>
         {hasText(description) && (

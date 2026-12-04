@@ -120,7 +120,6 @@ const showThread = async (
         messages={messages}
         onRetry={onRetry}
         onContinue={onContinue}
-        output={null}
         partial={null}
         running={false}
       />
