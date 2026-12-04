@@ -527,7 +527,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         resets: drafted.seen.resets,
       },
     }).toStrictEqual({
-      another: { handed: [], why: ["changed"] },
+      another: { handed: [], why: ["version"] },
       same: { handed: [], resets: 0 },
       drafted: { handed: [2], resets: 0 },
     });
@@ -563,7 +563,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         health: past.seen.health,
       },
     }).toStrictEqual({
-      replayed: { handed: [], why: ["changed"] },
+      replayed: { handed: [], why: ["version"] },
       past: { handed: [], resets: 0, health: [] },
     });
   });
@@ -647,10 +647,10 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         why: seen.why,
       }))
     ).toStrictEqual([
-      { handed: [], why: ["changed"] },
+      { handed: [], why: ["kit"] },
       // Past what one frame takes, which the page says.
       { handed: [], why: ["full"] },
-      { handed: [2], why: ["changed"] },
+      { handed: [2], why: ["frame"] },
     ]);
   });
 
@@ -753,7 +753,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         { revision: 2, visit: 0, evaluated: ["desk-2"] },
         { revision: 3, visit: 1, evaluated: ["desk-1", "part"] },
       ],
-      why: ["changed"],
+      why: ["frame"],
       health: ["behind", "working", "behind"],
     });
   });
@@ -790,7 +790,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
       health: seen.health,
     }).toStrictEqual({
       handed: [{ revision: 2, visit: 1, evaluated: ["desk-2", "part"] }],
-      why: ["changed"],
+      why: ["frame"],
       // Never stuck on a problem nobody can fix.
       health: ["behind"],
     });

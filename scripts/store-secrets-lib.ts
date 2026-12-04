@@ -89,12 +89,13 @@ export const planStoreSecrets = (
 };
 
 /**
- * The keys the admin derives or seals with, by binding name, which a copy
+ * The keys the deployer and the admin derive or seal with, by binding
+ * name, which a copy
  * creates but never replaces. Each client's router secret is derived from
  * `ROUTER_KEY`, so a new one leaves the router unable to reach any core
  * until every client is redeployed; each client's other secrets are
  * derived from `CLIENT_KEY`, and the Teams and Slack secrets in the
- * admin's database are sealed under it, so a new one makes those
+ * deployer's database are sealed under it, so a new one makes those
  * unreadable for good; each client's admin call secret is derived from
  * `ADMIN_KEY`, so a new one leaves the admin unable to read or command
  * any organization until every client is redeployed. Changing any is a

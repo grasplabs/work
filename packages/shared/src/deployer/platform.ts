@@ -1,7 +1,7 @@
 /**
  * What the deployer answers of the platform as a whole: what staff did,
  * whether a stage is ready to onboard organizations, and the alert
- * channels (apps/admin/src/alerts/).
+ * channels (apps/deployer/src/alerts/).
  */
 import type { ImportFailure } from "./releases.ts";
 import type { ChannelProgress, PromotionEvent } from "./rollout.ts";
@@ -97,7 +97,7 @@ export interface Readiness {
 }
 
 /**
- * Where the admin alerts staff (apps/admin/src/alerts/alert.ts): mail through
+ * Where the admin alerts staff (apps/deployer/src/alerts/alert.ts): mail through
  * Cloudflare's Email Sending, and a Discord channel through its webhook.
  * Defined here, beside the table that stores them, for the alerts'
  * modules alike; pages take only the type.

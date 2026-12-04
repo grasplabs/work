@@ -81,3 +81,25 @@ export const Route = createFileRoute("/")({ component: Contacts });
 `,
   }
 );
+
+/**
+ * The contact list's page with its button saying `button` (the fake
+ * model's `changesContacts`, e2e/chat-preview.e2e.ts).
+ */
+export const contactsPage = (button: string): string =>
+  (contactsApp.files["src/routes/index.tsx"] ?? "").replace(
+    "Add contact\n",
+    `${button}\n`
+  );
+
+/**
+ * The contact list's server code, each name it lists in capitals when
+ * `shouting` (the fake model's `changesContacts`).
+ */
+export const contactsServer = (shouting: boolean): string =>
+  (contactsApp.files["server/contacts.ts"] ?? "").replace(
+    "map(({ name }) => name)",
+    shouting
+      ? "map(({ name }) => name.toUpperCase())"
+      : "map(({ name }) => name)"
+  );

@@ -1120,7 +1120,6 @@ msgstr "{name} is gewist."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} is uitgenodigd, maar nog niet geïnterviewd."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} is live"
@@ -2801,6 +2800,10 @@ msgstr "Beveiligingsadvies"
 msgctxt "a change's new side"
 msgid "After"
 msgstr "Erna"
+
+#: src/drafts/share-with-team.tsx
+msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+msgstr "Na een Grasp-update opent de versie van je team niet meer. Publiceer je hem ongewijzigd opnieuw, dan werkt hij weer."
 
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
@@ -10839,6 +10842,10 @@ msgid "Live, {named}"
 msgstr "Live, {named}"
 
 #: src/drafts/share-with-team.tsx
+msgid "Live, {named}; can't open"
+msgstr "Live, {named}; opent niet"
+
+#: src/drafts/share-with-team.tsx
 msgid "Live, {named}; changes not live yet"
 msgstr "Live, {named}; wijzigingen nog niet live"
 
@@ -14531,10 +14538,6 @@ msgstr "Publiceren"
 msgid "Publish {name}"
 msgstr "{name} publiceren"
 
-#: src/pages/frame-failure.tsx
-msgid "Publish again"
-msgstr "Opnieuw publiceren"
-
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Een versie gepubliceerd"
@@ -18134,6 +18137,10 @@ msgstr "Voorwaarden"
 msgid "Test"
 msgstr "Testen"
 
+#: src/apps/app-workspace.tsx
+msgid "Test data"
+msgstr "Testgegevens"
+
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Testgegevens leeggemaakt"
@@ -19079,6 +19086,10 @@ msgid "The sender must sign with the new secret, which you see only once."
 msgstr "De afzender moet ondertekenen met het nieuwe geheim, dat je maar één keer ziet."
 
 #: src/error-words.ts
+msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
+msgstr "De dienst praat nu op een andere manier met Grasp, dus er is niets gedaan. Probeer het opnieuw."
+
+#: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "De dienst kon dit niet aannemen, dus er is niets gedaan. Probeer het later opnieuw en neem contact op met Grasp-support als dit blijft gebeuren."
 
@@ -20000,6 +20011,10 @@ msgstr "Dit wacht niet meer op je: het is al beantwoord, of het is verlopen."
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Dit wacht niet meer op jou: het is al bevestigd of afgewezen."
 
+#: src/apps/app-workspace.tsx
+msgid "This is the App's real data. What you change here is real."
+msgstr "Dit zijn de echte gegevens van de App. Wat je hier verandert, verandert echt."
+
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Dit is de toestemming zoals Grasp die nu formuleert. Het auditlog bewaart een hash van de exacte tekst die werd getoond."
@@ -20350,6 +20365,10 @@ msgstr "Deze dienst kan nog niet worden gekoppeld: Grasp moet hem nog instellen.
 #: src/error-words.ts
 msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
 msgstr "Deze dienst staat nog niet aan voor Grasp, dus er kon niets worden gelezen. Opnieuw koppelen helpt niet. Neem contact op met Grasp-support."
+
+#: src/error-words.ts
+msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+msgstr "Deze dienst werkt op een manier die Grasp nog niet ondersteunt, dus er is niets gedaan. Opnieuw koppelen helpt niet: neem contact op met Grasp-support."
 
 #: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."
@@ -23725,6 +23744,18 @@ msgstr "Je triggers ontvangen geen nieuwe e-mail van {name} meer"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Jouw versie van de App"
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see."
+msgstr "Jouw versie draait op testgegevens die alleen de bouwers van de App zien."
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
+msgstr "Jouw versie draait op testgegevens die alleen de bouwers van de App zien. Wat je team ziet, onder Meer, draait op de echte gegevens van de App."
+
+#: src/apps/test-data.tsx
+msgid "Your version runs on test data, and there is none yet."
+msgstr "Jouw versie draait op testgegevens, en die zijn er nog niet."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

@@ -1,11 +1,13 @@
 /**
  * The deployer as the admin reaches it: the one way the admin's screens
- * and chat read and change the deploy pipeline, the shape it will have as
- * its own Worker's interface. Each read and act takes the staff member's
- * Access token, which the deployer verifies itself, and acts as the staff
- * member it names; `directory` takes none and only reads. Every answer is
- * plain data: a read that finds nothing says so as null, and anything
- * refused says so as a value, never as an error.
+ * and chat read and change the deploy pipeline, the interface of the
+ * deployer Worker's `Deployer` entrypoint, which the admin binds. Each
+ * read and act takes the staff member's Access token, which the deployer
+ * verifies itself, and acts as the staff member it names; `directory`
+ * takes none and only reads, and `notify` takes none and only tells
+ * staff's open pages a topic. Every answer is plain data, as a service
+ * binding carries it: a read that finds nothing says so as null, and
+ * anything refused says so as a value, never as an error.
  */
 import { z } from "zod";
 
@@ -292,4 +294,9 @@ export interface Deployer {
   ) => Promise<{ answer: ActAnswer<Command> } | ActRefused>;
   /** Every organization, as everyone may know it. */
   directory: () => Promise<DirectoryEntry[]>;
+  /**
+   * Tells staff's open pages that organization `clientId` changed, or
+   * with null the platform: for the admin's own writes.
+   */
+  notify: (clientId: string | null) => Promise<void>;
 }

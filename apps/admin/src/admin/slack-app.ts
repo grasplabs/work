@@ -10,7 +10,7 @@
  * conversations' kind, and who someone is. No channel history, no
  * files, no user scopes, no admin, and nothing in channels it isn't in.
  * Its bot token (`xoxb-`) and signing secret are then set as the
- * client's sealed secrets (src/deploy/sealed-secrets.ts).
+ * client's sealed secrets (apps/deployer/src/deploy/sealed-secrets.ts).
  */
 
 /** Slack's limit on an app's name. */

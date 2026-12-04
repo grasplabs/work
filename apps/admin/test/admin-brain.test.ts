@@ -3,6 +3,14 @@ import { env } from "cloudflare:workers";
 import { createElement } from "react";
 import { describe, expect, it } from "vite-plus/test";
 
+import { mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
+  brainReport,
+  heardSnapshot,
+  noOwnStores,
+} from "../../deployer/test/snapshots.ts";
 import { BrainHealth } from "../src/admin/brain-health.tsx";
 import { loadBrainRead } from "../src/admin/brain-loads.ts";
 import { answerKept, answerShown } from "../src/admin/erasure-answer.ts";
@@ -13,15 +21,11 @@ import {
   fetchBrainReport,
 } from "../src/clients/brain-functions.ts";
 import { readBrainReport } from "../src/clients/brain.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn, rendered } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { brainReport, heardSnapshot, noOwnStores } from "./snapshots.ts";
 
 const token = "test-deployer-token-admin-brain-5c2d90";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 

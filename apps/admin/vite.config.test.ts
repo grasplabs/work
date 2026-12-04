@@ -5,9 +5,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { adminWorker } from "./vite.config.ts";
 
 // The admin's Worker as Vite runs it (the root config's "scripts"
-// project, in Node): locally, workerd has no Durable Object
-// jurisdictions, so the run objects must be reached outside one
-// (src/workflow-runs.ts); a build must never carry that, or a deployment
+// project, in Node): locally, the deployer runs beside it, and workerd
+// has no Durable Object jurisdictions, so the deployer's objects must be
+// reached outside one; a build must never carry that, or a deployment
 // would keep its objects outside the EU. A local run also answers on
 // localhost instead of moving to production's own hostname.
 
@@ -31,7 +31,30 @@ const configOf = (
   return config(loaded as Parameters<typeof config>[0]);
 };
 
+/** The Workers `command` runs beside the admin's: each one's name and jurisdiction. */
+const beside = (command: "serve" | "build") =>
+  (adminWorker(command).auxiliaryWorkers ?? []).map(({ config }) =>
+    typeof config === "function"
+      ? null
+      : {
+          name: config.name,
+          jurisdiction: config.env?.DURABLE_OBJECT_JURISDICTION,
+        }
+  );
+
 describe("the admin's Worker as Vite runs it", () => {
+  it("runs the deployer beside it locally, outside any jurisdiction, and never in a build", () => {
+    expect({ serve: beside("serve"), build: beside("build") }).toStrictEqual({
+      serve: [
+        {
+          name: "grasp-deployer",
+          jurisdiction: { type: "text", value: "none" },
+        },
+      ],
+      build: [],
+    });
+  });
+
   it("is reached outside any jurisdiction and on localhost locally, keeping the rest of its config, and never in a build", () => {
     const env = { CLIENT_DOMAIN: bindings.text("grasp.test") };
 

@@ -1,17 +1,17 @@
 /**
  * A new admin's own shared destination as its tests reach it
- * (src/hosting/placement.ts, `ensureStageDestination`): staff adding a
+ * (apps/deployer/src/hosting/placement.ts, `ensureStageDestination`): staff adding a
  * client and placing it, each through the admin's entry; and Grasp's own
  * account on the fake Cloudflare API.
  */
 import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
 
+import { stageDestinationId } from "../../deployer/src/hosting/placement.ts";
+import type { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
+import { onChannel, staff } from "../../deployer/test/hosting.ts";
+import { placedRelease } from "../../deployer/test/placed.ts";
 import { startClient } from "../src/admin/deployer-acts.ts";
-import { stageDestinationId } from "../src/hosting/placement.ts";
-import type { fakeCloudflareApi } from "./cloudflare-api.ts";
-import { onChannel, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
-import { placedRelease } from "./placed.ts";
 
 /** This admin's stage, as its wrangler.jsonc sets it for the tests. */
 export const stage = "production";

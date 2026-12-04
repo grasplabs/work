@@ -17,6 +17,7 @@ import type {
   StagedWrites,
   StoredRecord,
 } from "@grasp-os/shared/stores";
+import { submissionErrors } from "@grasp-os/shared/submissions";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -183,8 +184,14 @@ const claimedSchema = z.union([
   z.strictObject({ outcome: committedSchema, startedAt: z.number().int() }),
 ]);
 
-const claimedOf = (answered: string): Claimed =>
-  claimedSchema.parse(JSON.parse(answered));
+const claimedOf = (answered: string): Claimed => {
+  const claimed = claimedSchema.safeParse(JSON.parse(answered));
+  // As `commit`'s answer: one in a store's form from a release before.
+  if (!claimed.success) {
+    throw submissionErrors.create("submission.expired");
+  }
+  return claimed.data;
+};
 
 /** A page of a record's history, as JSON text over RPC (data-store.ts). */
 const historyOf = (answered: string): RecordChangePage => {
@@ -613,10 +620,17 @@ const storeClient = (
         async () => await stubOf().get(storeId, table, recordId)
       ),
     claim: async (claim) => claimedOf(await stub.claim({ ...claim, storeId })),
-    commit: async (commit) =>
-      committedSchema.parse(
+    commit: async (commit) => {
+      const committed = committedSchema.safeParse(
         JSON.parse(await stub.commit({ ...commit, storeId }))
-      ),
+      );
+      // A store on the release before answered in its own form: whether
+      // the change was made can't be told, as of an expired receipt.
+      if (!committed.success) {
+        throw submissionErrors.create("submission.expired");
+      }
+      return committed.data;
+    },
     read: async (scope, request, staged) =>
       readResultOf(
         await callObject(

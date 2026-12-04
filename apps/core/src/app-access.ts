@@ -592,7 +592,7 @@ const functionAppRead = (db: DrizzleD1Database, app: AppId) =>
  * the App's row, the teams they are in now, its shares that may be theirs
  * and whether any grant to read the Brain names teams.
  */
-const functionRoleReads = (
+export const functionRoleReads = (
   env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   userId: string,

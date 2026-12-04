@@ -144,6 +144,7 @@ import { dropIndexes, installIndexes, planIndexes } from "./store-indexes.ts";
 import {
   pagePlans,
   planQuery,
+  readAdmits,
   readableTable,
   readPage,
   relatedTables,
@@ -515,9 +516,22 @@ const deletedBase = (
   schemaHash: "",
 });
 
-/** A committed receipt's outcome, which `commit` wrote from a `Committed`. */
-const outcomeOf = (stored: string): Committed =>
-  committedSchema.parse(JSON.parse(stored));
+/** Whose writes moved each table told of, by its name (`onTablesMoved`). */
+export type TableWriters = ReadonlyMap<string, ReadonlySet<string>>;
+
+/**
+ * A committed receipt's outcome, which `commit` wrote from a `Committed`:
+ * one kept by a release before in another form (pre-launch, no
+ * compatibility) can't tell what the change did, as an expired one can't
+ * (`submission.expired`), never read as though it hadn't been made.
+ */
+const outcomeOf = (stored: string): Committed => {
+  const outcome = committedSchema.safeParse(JSON.parse(stored));
+  if (!outcome.success) {
+    throw submissionErrors.create("submission.expired");
+  }
+  return outcome.data;
+};
 
 /**
  * The resource a receipt's scope names (stored as JSON): what a commit
@@ -1144,11 +1158,16 @@ export class StoreHost {
    * Told, by name, the tables whose generation moved on and the
    * generation each is at now, once the write that moved them is over
    * (data-store.ts tells its live queries): a commit's, a migration
-   * change's alike. Unset, nobody is told.
+   * change's alike, with the people whose writes moved each, by name
+   * (none for a migration's). Unset, nobody is told.
    */
-  onTablesMoved: ((tables: Record<string, number>) => void) | undefined;
+  onTablesMoved:
+    | ((tables: Record<string, number>, writers: TableWriters) => void)
+    | undefined;
   /** Tables moved since `onTablesMoved` was last told, by ID. */
   readonly #movedIds = new Set<string>();
+  /** Whose writes moved each of them, by ID. */
+  readonly #movedBy = new Map<string, Set<string>>();
   /**
    * The names tables renamed since then had before, by ID: told too, so a
    * live query that read a table under its old name hears it moved.
@@ -2313,10 +2332,13 @@ export class StoreHost {
    * a watch is told only of a generation past the one it read
    * (store-watches.ts), so telling of one tells nobody.
    */
-  #moved(tableIds: Iterable<string>): void {
+  #moved(tableIds: Iterable<string>, writer?: string): void {
     const wasEmpty = this.#movedIds.size === 0;
     for (const id of tableIds) {
       this.#movedIds.add(id);
+      if (writer !== undefined) {
+        this.#movedBy.set(id, (this.#movedBy.get(id) ?? new Set()).add(writer));
+      }
     }
     if (wasEmpty && this.#movedIds.size > 0) {
       queueMicrotask(() => {
@@ -2328,12 +2350,15 @@ export class StoreHost {
   #tellMoved(): void {
     const ids = [...this.#movedIds];
     this.#movedIds.clear();
+    const writtenBy = new Map(this.#movedBy);
+    this.#movedBy.clear();
     const renamedFrom = new Map(this.#renamedFrom);
     this.#renamedFrom.clear();
     if (ids.length === 0) {
       return;
     }
     const moved: Record<string, number> = {};
+    const writers = new Map<string, ReadonlySet<string>>();
     for (const { tableId, name, generation } of this.#db
       .select({
         tableId: tables.tableId,
@@ -2348,20 +2373,27 @@ export class StoreHost {
       for (const named of [name, renamedFrom.get(tableId)]) {
         if (named !== undefined) {
           moved[named] = Math.max(moved[named] ?? 0, generation);
+          writers.set(named, writtenBy.get(tableId) ?? new Set());
         }
       }
     }
-    this.#tell(moved);
+    this.#tell(moved, writers);
   }
 
-  /** Tells the store's watches that the tables `moved` names moved on. */
-  #tell(moved: Record<string, number>): void {
+  /**
+   * Tells the store's watches that the tables `moved` names moved on, by
+   * `writers`' writes.
+   */
+  #tell(
+    moved: Record<string, number>,
+    writers: TableWriters = new Map()
+  ): void {
     const listener = this.onTablesMoved;
     if (listener === undefined || Object.keys(moved).length === 0) {
       return;
     }
     try {
-      listener(moved);
+      listener(moved, writers);
     } catch (error) {
       log.error("store.tell_failed", errorFields(error));
     }
@@ -3168,7 +3200,19 @@ export class StoreHost {
         }
       );
       this.#requireNotDeleting(staged);
-      this.#flush(staged, principal.userId, schemaHash, stagedAt);
+      // Only of the tables the writer may read: another's generation,
+      // which moves with every write to it, would tell its activity
+      // (store-queries.ts `relatedTables`).
+      const generations = Object.fromEntries(
+        Object.entries(
+          this.#flush(staged, principal.userId, schemaHash, stagedAt)
+        ).filter(([table]) => {
+          const declared = Object.hasOwn(pinned.manifest.tables, table)
+            ? pinned.manifest.tables[table]
+            : undefined;
+          return declared !== undefined && readAdmits(declared, roles);
+        })
+      );
       this.#indexReferences(pinned, staged, principal.userId, roles);
       const cascadePending =
         cascadeJob === undefined
@@ -3254,6 +3298,7 @@ export class StoreHost {
         inserted,
         commit: counted.commits,
         result,
+        generations,
         ...(cascaded.length === 0 ? {} : { cascaded }),
         ...(cascadePending === undefined ? {} : { cascadePending }),
       };
@@ -4396,14 +4441,16 @@ export class StoreHost {
 
   /**
    * Writes what a commit (or a preview) staged, changing only the records
-   * it changed, stamped with `now`, the time core staged them.
+   * it changed, stamped with `now`, the time core staged them, by
+   * `ownerId`. Answers the generation each table it changed moved to, by
+   * name.
    */
   #flush(
     staged: readonly Staged[],
     ownerId: string,
     schemaHash: string,
     now: number
-  ): void {
+  ): Record<string, number> {
     // The tables whose records this commit changes: each one's generation
     // moves on once, so a read of it (even one that matched nothing) is
     // known to be stale.
@@ -4460,14 +4507,19 @@ export class StoreHost {
           .run();
       }
     }
-    if (changed.size > 0) {
-      this.#db
-        .update(tables)
-        .set({ generation: sql`${tables.generation} + 1` })
-        .where(inArray(tables.tableId, [...changed]))
-        .run();
-      this.#moved(changed);
+    if (changed.size === 0) {
+      return {};
     }
+    const moved = this.#db
+      .update(tables)
+      .set({ generation: sql`${tables.generation} + 1` })
+      .where(inArray(tables.tableId, [...changed]))
+      .returning({ name: tables.name, generation: tables.generation })
+      .all();
+    this.#moved(changed, ownerId);
+    return Object.fromEntries(
+      moved.map(({ name, generation }) => [name, generation])
+    );
   }
 
   /**

@@ -44,7 +44,12 @@ describe("the seed's board pages", { timeout: 300_000 }, () => {
       const revision = await writeApp(builder.api, id, app);
       // oxlint-disable-next-line no-await-in-loop -- one App at a time
       const { builds } = await gateVerdict(appIdSchema.parse(id), revision);
-      problems[name] = builds.pages.diagnostics.map(
+      // Every build publishing waits on: the pages, the server and the lint.
+      problems[name] = [
+        ...builds.pages.diagnostics,
+        ...builds.server.diagnostics,
+        ...builds.lint.diagnostics,
+      ].map(
         ({ file, line, rule, message }) => `${file}:${line} ${rule} ${message}`
       );
     }

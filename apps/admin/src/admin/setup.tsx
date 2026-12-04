@@ -1,6 +1,6 @@
 /**
  * An organization's Setup: the company's own Grasp as the admin runs it,
- * from the admin's own records (src/clients/setup.ts), tab by tab, each
+ * from the admin's own records (apps/deployer/src/clients/setup.ts), tab by tab, each
  * its own address: how it stands and what needs a look, and what the
  * admin's audit log keeps of it (src/admin/setup-status.tsx), the
  * releases it gets, and its settings. Set on the page as the product sets
