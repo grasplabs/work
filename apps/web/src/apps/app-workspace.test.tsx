@@ -1359,17 +1359,22 @@ describe(AppWorkspace, () => {
       undefined,
       "desktop"
     );
-    await settled();
-    await press(backLink());
-    await settled();
+    // Each step waits for what it changes, never for a while.
+    await press(await vi.waitFor(backLink));
+    await vi.waitFor(() => {
+      expect(yours()).not.toBeNull();
+    });
     const cameBack = document.activeElement === yours();
     // Focus elsewhere, then the preview starts afresh: it takes none.
     const focused = document.activeElement;
     if (focused instanceof HTMLElement) {
       focused.blur();
     }
+    const beforeReload = yours();
     await press(button("Reload"));
-    await settled();
+    await vi.waitFor(() => {
+      expect(yours()).not.toBe(beforeReload);
+    });
     const reloaded = document.activeElement === yours();
     // Back from what the team sees while Code shows: nothing hidden
     // takes focus, then or as the preview shows again.
@@ -1377,17 +1382,25 @@ describe(AppWorkspace, () => {
       router.history.push(
         "/apps/invoice-desk?env=live&view=code&width=desktop"
       );
-      await Promise.resolve();
+      await router.load();
     });
-    await settled();
-    await press(backLink());
-    await settled();
+    await vi.waitFor(backLink);
+    // Back as the strip's link goes, keeping the view: Code.
+    await act(async () => {
+      router.history.push("/apps/invoice-desk?view=code&width=desktop");
+      await router.load();
+    });
+    await vi.waitFor(() => {
+      expect(yours()).not.toBeNull();
+    });
     const behindCode = document.activeElement === yours();
     await act(async () => {
       router.history.push("/apps/invoice-desk?width=desktop");
-      await Promise.resolve();
+      await router.load();
     });
-    await settled();
+    await vi.waitFor(() => {
+      expect(router.state.location.searchStr).toBe("?width=desktop");
+    });
 
     expect({
       cameBack,
@@ -1971,6 +1984,13 @@ describe(AppWorkspace, () => {
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
+      // Where the band is to come, until it has.
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await vi.waitFor(() => {
+        if (state === "empty" && noTestDataBand() === undefined) {
+          throw new Error("The band has not come yet");
+        }
+      });
       const band = [
         ...document.querySelectorAll<HTMLElement>('[data-slot="alert"]'),
       ].find((each) =>
@@ -2013,8 +2033,11 @@ describe(AppWorkspace, () => {
       undefined,
       async () => await Promise.resolve(draft)
     );
-    await settled();
-    const before = noTestDataBand();
+    const before = await vi.waitFor(() => {
+      const found = noTestDataBand();
+      expect(found).toBeDefined();
+      return found;
+    });
     // Each write moves the draft's revision: its test data is read again.
     const shown: boolean[] = [];
     const write = async (revision: number): Promise<void> => {
@@ -2069,9 +2092,10 @@ describe(AppWorkspace, () => {
       send?.({ ...turn, running: false, worked: wrote(2) });
       await Promise.resolve();
     });
-    await settled();
 
-    expect(noTestDataBand()?.dataset.appearance).toBe("banner");
+    await vi.waitFor(() => {
+      expect(noTestDataBand()?.dataset.appearance).toBe("banner");
+    });
   });
 
   it("says there is no test data once the notice that a change emptied it is closed, never both at once", async () => {
@@ -2082,27 +2106,22 @@ describe(AppWorkspace, () => {
         testRecords: 0,
       }).apps
     );
-    await settled();
-    const whileEmptied = {
-      emptied: says("Test data emptied"),
-      none: noTestDataBand() !== undefined,
-    };
+    await vi.waitFor(() => {
+      expect(says("Test data emptied")).toBeTruthy();
+    });
+    const whileEmptied = noTestDataBand() !== undefined;
     await press(
       document.querySelector<HTMLElement>("[data-slot=alert-close] button") ??
         document.body
     );
-    await settled();
+    await vi.waitFor(() => {
+      expect(noTestDataBand()).toBeDefined();
+    });
 
     expect({
       whileEmptied,
-      closed: {
-        emptied: says("Test data emptied"),
-        none: noTestDataBand() !== undefined,
-      },
-    }).toStrictEqual({
-      whileEmptied: { emptied: true, none: false },
-      closed: { emptied: false, none: true },
-    });
+      closed: says("Test data emptied"),
+    }).toStrictEqual({ whileEmptied: false, closed: false });
   });
 
   it("logs a start the person asked for with Reload as started again", async () => {
