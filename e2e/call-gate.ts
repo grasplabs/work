@@ -7,8 +7,26 @@ interface Connection {
   page: WebSocketRoute;
   /** The calls held back, as Cap'n Web numbers them on this connection. */
   held: Set<number>;
-  /** Core's answers to them, until they're let through. */
-  answers: Message[];
+  /**
+   * What core sent that waits to be let through, in the order it came:
+   * its answers to the calls held back and, with `pushes` held, what it
+   * pushed from the first of them on.
+   */
+  waiting: { message: Message; answer: boolean }[];
+}
+
+/** What a gate holds besides core's answers to the calls it holds. */
+interface Holding {
+  /**
+   * Also what core pushes to the page (live query results among it) from
+   * the first call held back on, in order, while core's answers to the
+   * page's other calls go on: core runs the call meanwhile, so only the
+   * page itself can show what it changes until `release`. Cap'n Web
+   * numbers the calls a page makes by the order core reads them, so a
+   * call can't be held back from core alone: everything sent after it
+   * would wait too, the connection's heartbeat with it.
+   */
+  pushes?: boolean;
 }
 
 /**
@@ -113,9 +131,14 @@ export const requestIn = (
  * Holds back core's answers to the page's calls that name `call` (as Cap'n
  * Web writes a method's path, such as `["members","list"]`), from `hold`
  * until `release`. The calls themselves reach core, and everything else on
- * the connection goes on: the page has one connection for all it asks.
+ * the connection goes on, unless `pushes` holds what core pushes too: the
+ * page has one connection for all it asks.
  */
-export const callGate = async (page: Page, call: string) => {
+export const callGate = async (
+  page: Page,
+  call: string,
+  { pushes = false }: Holding = {}
+) => {
   let holding = false;
   let stalled = 0;
   let made = 0;
@@ -125,7 +148,7 @@ export const callGate = async (page: Page, call: string) => {
     const connection: Connection = {
       page: socket,
       held: new Set(),
-      answers: [],
+      waiting: [],
     };
     connections.push(connection);
     let calls = 0;
@@ -146,7 +169,9 @@ export const callGate = async (page: Page, call: string) => {
     server.onMessage((message) => {
       const id = answered(message);
       if (id !== undefined && connection.held.has(id)) {
-        connection.answers.push(message);
+        connection.waiting.push({ message, answer: true });
+      } else if (pushes && id === undefined && connection.held.size > 0) {
+        connection.waiting.push({ message, answer: false });
       } else {
         socket.send(message);
       }
@@ -160,7 +185,11 @@ export const callGate = async (page: Page, call: string) => {
     stalled: () => stalled,
     /** How many of core's answers to them are held now: what it did. */
     answersHeld: () =>
-      connections.reduce((sum, { answers }) => sum + answers.length, 0),
+      connections.reduce(
+        (sum, { waiting }) =>
+          sum + waiting.filter(({ answer }) => answer).length,
+        0
+      ),
     /** How many calls naming `call` the page has made, on every connection. */
     made: () => made,
     /** How many connections the page has opened to core. */
@@ -175,7 +204,7 @@ export const callGate = async (page: Page, call: string) => {
       for (const connection of connections) {
         if (connection.held.size > 0) {
           connection.held.clear();
-          connection.answers.length = 0;
+          connection.waiting.length = 0;
           // oxlint-disable-next-line no-await-in-loop -- one socket at a time
           await connection.page.close();
         }
@@ -189,15 +218,15 @@ export const callGate = async (page: Page, call: string) => {
       holding = false;
       for (const connection of connections) {
         connection.held.clear();
-        connection.answers.length = 0;
+        connection.waiting.length = 0;
       }
     },
     release: () => {
       holding = false;
       for (const connection of connections) {
         connection.held.clear();
-        for (const answer of connection.answers.splice(0)) {
-          connection.page.send(answer);
+        for (const { message } of connection.waiting.splice(0)) {
+          connection.page.send(message);
         }
       }
     },

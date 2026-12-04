@@ -86,8 +86,9 @@ test("a record moved to another stage shows there, with the counts, before core 
 
   const page = await pageOf(builder);
   // Core's answer to the change is held on its way back until the test
-  // lets it go.
-  const gate = await callGate(page, "board.setStage");
+  // lets it go, and so is what core pushes meanwhile, the board's live
+  // results among it: until then only the optimistic update can show it.
+  const gate = await callGate(page, "board.setStage", { pushes: true });
   await page.goto(`/apps/${app}/full`);
   const appPage = page.frameLocator('iframe[title="App"]');
   await expect(
@@ -109,8 +110,9 @@ test("a record moved to another stage shows there, with the counts, before core 
     .selectOption("paid");
   await expect.poll(() => gate.stalled()).toBe(1);
 
-  // Core's answer hasn't come back yet: the page shows the change all the
-  // same, as done, with nothing loading and the cell usable.
+  // Neither core's answer nor its live results have come back yet: the
+  // page shows the change all the same, as done, with nothing loading and
+  // the cell usable.
   await expect(
     appPage.getByRole("button", { name: "Edit Stage for Pension review" })
   ).toHaveText("Paid");
