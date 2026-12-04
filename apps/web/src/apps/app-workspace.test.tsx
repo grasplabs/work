@@ -802,6 +802,8 @@ const says = (text: string): boolean =>
  */
 class PreviewingCore extends RpcTarget {
   readonly asked: unknown[][] = [];
+  /** Why each of the preview's frames started, as the page reported it. */
+  readonly startedFor: unknown[] = [];
   readonly #reached = Promise.withResolvers<boolean>();
   readonly reached = this.#reached.promise;
   readonly #refusal: string | undefined;
@@ -872,6 +874,12 @@ class PreviewingCore extends RpcTarget {
       return await Promise.resolve(this.#bundle);
     }
     return await Promise.withResolvers<never>().promise;
+  }
+
+  /** Keeps why a frame of the preview started (`apps.preview.started`). */
+  async started(_app: string, start: { why: unknown }): Promise<void> {
+    this.startedFor.push(start.why);
+    await Promise.resolve();
   }
 
   /** The build of a newer revision, for an open frame: on its way, and never here. */
@@ -1098,6 +1106,52 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("asks what the App should do where its live version has no page and nothing is changed over it, and previews the draft's next write", async () => {
+    // A version of workflows alone: its preview finds no page to show.
+    const core = new PreviewingCore("page.not_found");
+    socketsTo(core);
+    let draft: Draft = { ...draftOf("invoice-desk", []), revision: 3 };
+    let send: ((update: ChatUpdate) => void) | undefined;
+    await opened(
+      fakeApps().apps,
+      builder,
+      "chat-pageless",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => await Promise.resolve(draft)
+    );
+    await settled();
+    const pageless = {
+      asks: says("What should this App do?"),
+      frame: document.querySelector("iframe") !== null,
+    };
+    // The agent writes a page: the preview tries the draft again.
+    draft = { ...draftOf("invoice-desk"), revision: 4 };
+    await act(async () => {
+      send?.({
+        messages: [],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        worked: wrote(1),
+      });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      pageless,
+      written: document.querySelector("iframe") !== null,
+    }).toStrictEqual({
+      pageless: { asks: true, frame: false },
+      written: true,
+    });
+  });
+
   it("asks what an App with no page yet should do in the App's own chat, beside it", async () => {
     const { sent } = await opened(
       fakeApps({ currentVersion: null }).apps,
@@ -1190,7 +1244,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("shows its builder what the team sees while nothing is only theirs, and their own version once there are changes", async () => {
+  it("previews its builder's own version whether or not anything is only theirs, so the chat's first change comes into its frame, and offers what the team sees once there are changes", async () => {
     const seen: Record<string, unknown> = {};
     for (const [state, changed, definitionChanged] of [
       ["nothingOnlyTheirs", [], false],
@@ -1229,7 +1283,7 @@ describe(AppWorkspace, () => {
     }
 
     expect(seen).toStrictEqual({
-      nothingOnlyTheirs: { teams: true, previews: 0, offered: false },
+      nothingOnlyTheirs: { teams: false, previews: 1, offered: false },
       changes: { teams: false, previews: 1, offered: true },
       definitionOnly: { teams: false, previews: 1, offered: true },
     });
@@ -1449,18 +1503,27 @@ describe(AppWorkspace, () => {
       await Promise.resolve();
     });
     await vi.waitFor(() => {
-      expect(core.asked).toHaveLength(2);
+      expect(core.startedFor).toHaveLength(2);
     });
     await settled();
 
     expect({
       opens: core.asked.length,
+      // Why each start began, as core logs it: opened, then afresh once
+      // the first failed and a newer write came.
+      startedFor: core.startedFor,
       // Failed again at the revision it started at, while Grasp works on:
       // Grasp at work in the App's place, never the error.
       building: grasping(),
       line: says("Grasp is still working on it."),
       failed: says("The preview didn't start"),
-    }).toStrictEqual({ opens: 2, building: true, line: true, failed: false });
+    }).toStrictEqual({
+      opens: 2,
+      startedFor: ["opened", "failed"],
+      building: true,
+      line: true,
+      failed: false,
+    });
   });
 
   it("says in the preview's place why it didn't start, with Try again, and Fix with Grasp, which asks the App's chat", async () => {

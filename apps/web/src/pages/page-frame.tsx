@@ -1,5 +1,6 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -262,7 +263,8 @@ const start = (
   confirmLink: (link: PendingLink) => Promise<boolean>,
   location: FrameLocation,
   leaveGuard: (guarded: boolean) => void,
-  tellings: DraftTellings
+  tellings: DraftTellings,
+  why: PreviewStartReason
 ): (() => void) =>
   preview === undefined
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
@@ -280,6 +282,7 @@ const start = (
         location,
         onState,
         onOpened,
+        why,
         tellings
       );
 
@@ -299,7 +302,8 @@ const startAsking = (
   onAsk: (asked: Asked<FrameQuestion> | null) => void,
   location: LocationHold,
   leaveGuard: (guarded: boolean) => void,
-  tellings: DraftTellings
+  tellings: DraftTellings,
+  why: PreviewStartReason
 ): (() => void) => {
   const questions = frameQuestions<FrameQuestion>(onAsk, Date.now, pausedFor);
   const stop = start(
@@ -317,7 +321,8 @@ const startAsking = (
     async (link) => await questions.confirm({ kind: "link", link }),
     frameLocation(location),
     leaveGuard,
-    tellings
+    tellings,
+    why
   );
   return () => {
     questions.end();
@@ -337,6 +342,8 @@ interface FrameProps extends FrameSource {
    * again (page-host.ts `runPreview`).
    */
   told?: DraftHeard | undefined;
+  /** Why it starts (`PreviewStartReason`): what a preview's start logs. */
+  why: PreviewStartReason;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -360,6 +367,7 @@ const Frame = ({
   point,
   version,
   told,
+  why,
   title,
   onState,
   onOpened,
@@ -406,10 +414,12 @@ const Frame = ({
             onAsk,
             location.current,
             onGuard,
-            tellings.current
+            tellings.current,
+            why
           )
         : undefined,
     [
+      why,
       frame,
       core,
       app,
@@ -634,7 +644,12 @@ const FramedPage = ({
     }
   }, [state]);
   const [appName, setAppName] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  // Each start of the frame, and why it starts (`PreviewStartReason`):
+  // a new start is a new frame element.
+  const [attempt, setAttempt] = useState<{
+    count: number;
+    why: PreviewStartReason;
+  }>({ count: 0, why: "opened" });
   const [asked, setAsked] = useState<Asked<FrameQuestion> | null>(null);
   const question = asked?.review;
   // Whether a form of the page holds unsaved edits or an unknown
@@ -694,14 +709,14 @@ const FramedPage = ({
     updateNow.current = next;
     setUpdate(next);
   };
-  // A fresh start of the frame, on the version current now. What the
-  // start before reports as it stops (its guard let go) changes nothing:
-  // nothing is offered any more.
-  const reload = () => {
+  // A fresh start of the frame, on the version current now, for `why`.
+  // What the start before reports as it stops (its guard let go) changes
+  // nothing: nothing is offered any more.
+  const reload = (why: PreviewStartReason) => {
     showUpdate("none");
     startedAt.current = revisionNow.current;
     setState({ status: "loading" });
-    setAttempt((last) => last + 1);
+    setAttempt((last) => ({ count: last.count + 1, why }));
     reloadTo.current?.();
   };
   // The App's preview that failed (its first build didn't build, its
@@ -715,7 +730,7 @@ const FramedPage = ({
     if (next.afresh) {
       // As `reload`, from here: nothing was offered to a failed start.
       setState({ status: "loading" });
-      setAttempt((last) => last + 1);
+      setAttempt((last) => ({ count: last.count + 1, why: "failed" }));
       reloadTo.current?.();
     }
   }, [state, revision]);
@@ -724,7 +739,7 @@ const FramedPage = ({
   const changeState = (next: PageState) => {
     setStartedAgain((said) => saysStartedAgain(said, next));
     if (next.status === "updated" && !guardedNow.current) {
-      reload();
+      reload(next.why ?? "version");
       return;
     }
     if (next.status === "updated") {
@@ -742,7 +757,7 @@ const FramedPage = ({
     guardedNow.current = next;
     setGuarded(next);
     if (!next && updateNow.current !== "none") {
-      reload();
+      reload("version");
     }
   };
   const ended =
@@ -788,7 +803,9 @@ const FramedPage = ({
         onSaveFirst={() => {
           showUpdate("saving");
         }}
-        onSwitch={reload}
+        onSwitch={() => {
+          reload("version");
+        }}
         open={update === "asking" && state.status === "updated"}
       />
       <LeaveConfirmDialog
@@ -808,7 +825,9 @@ const FramedPage = ({
             <FrameFailure
               onFix={fixOf(onFix, ended, path)}
               onPublish={onPublish}
-              onRetry={reload}
+              onRetry={() => {
+                reload("retried");
+              }}
               preview={source.preview === true}
               state={ended}
             />
@@ -820,7 +839,8 @@ const FramedPage = ({
           location={location}
           onAsk={setAsked}
           onGuard={changeGuard}
-          key={attempt}
+          key={attempt.count}
+          why={attempt.why}
           onOpened={setAppName}
           onState={changeState}
           title={title}

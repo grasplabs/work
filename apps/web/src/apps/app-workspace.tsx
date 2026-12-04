@@ -124,7 +124,10 @@ const AppCode = lazy(async () => {
 // share; Data shows that test data, and Code the draft's files. With
 // nothing only they see, exactly what the team sees: the App's current
 // page, as the person, on its real data, as /apps/$app runs it; Data its
-// real records, Code that version's files. The bar's state says which:
+// real records, Code that version's files; the preview shows their
+// version all the same, which is the team's then, so the chat's first
+// change comes into its frame in place, as each after it does. The bar's
+// state says which:
 // "Only you see this", or the changes line under the bar while there are
 // changes; otherwise who uses what is shown. With changes, "See what your
 // team sees", under "…" (`?env=live`), shows the team's version instead,
@@ -726,6 +729,10 @@ const PreviewArea = ({
   // draft's next write, or a newer one than its start began at, which the
   // frame starts afresh at once (page-frame.tsx).
   const [startFailed, setStartFailed] = useState(false);
+  // The revision at which its frame found no page to show while the
+  // draft changes nothing: a version of workflows alone, which asks what
+  // the App should do instead, until the draft's next write.
+  const [pagelessAt, setPagelessAt] = useState<number>();
   const { name } = app;
   // The draft is read first: the preview follows its revisions. The
   // frame's own cover, already, so what the person sees doesn't change
@@ -735,7 +742,11 @@ const PreviewArea = ({
   }
   const ready = setUp === "ready";
   // No page to preview: the App asks what it should do instead.
-  if (ready && shown === undefined && hasNoPage(app, draft)) {
+  if (
+    ready &&
+    shown === undefined &&
+    (hasNoPage(app, draft) || (pagelessAt === revision && !hasChanges(draft)))
+  ) {
     return <NoPageYet app={app.id} running={running} />;
   }
   const fix: FrameFix = (failed, path) => {
@@ -782,6 +793,13 @@ const PreviewArea = ({
             if (end.status === "failed") {
               setStartFailed(true);
               onFrame("failed", revision);
+            }
+            if (
+              end.status === "failed" &&
+              (end.reason === "not-found" || end.reason === "not-running") &&
+              !hasChanges(draft)
+            ) {
+              setPagelessAt(revision);
             }
           }}
           onFix={fix}
@@ -1000,11 +1018,13 @@ const MainArea = ({
 );
 
 /**
- * Whether the workspace shows what the team sees: unless there is
- * something only its builders see (changes, or no version of the team's
- * yet). Asked for (`?env=live`), it shows over the changes, with the way
- * back. An earlier state or version History opened shows as asked; while
- * the draft is read, nothing is decided yet.
+ * Whether the workspace's Code and Data show what the team sees: unless
+ * there is something only its builders see (changes, or no version of
+ * the team's yet). Asked for (`?env=live`), they show it over the
+ * changes, with the way back, and so does the preview, which otherwise
+ * shows the builders' version (`teamsPreview`). An earlier state or
+ * version History opened shows as asked; while the draft is read,
+ * nothing is decided yet.
  */
 const showsTeams = ({
   app,
@@ -1213,6 +1233,13 @@ const Building = ({
   const settingUp = setUp !== "ready";
   const theirs = showsTeams({ app, draft, env, shown });
   const showing: WorkspaceEnv = theirs ? "live" : "draft";
+  // The preview is the builders' version unless they asked for the
+  // team's (`?env=live`): with nothing changed over the team's version,
+  // the draft is that version, so it shows the same pages, in the one
+  // frame every change of the draft comes into in place, the chat's first
+  // too. The team's version runs as the person on the App's real data, in
+  // a frame of its own, which no change of the draft can come into.
+  const teamsPreview = shown === undefined && env === "live";
   const { changesLine, previewed } = useChangesLine({
     app,
     draft,
@@ -1221,7 +1248,7 @@ const Building = ({
   });
   const { controls, width, page, reloads } = usePreviewControls(
     app,
-    theirs,
+    teamsPreview,
     draft
   );
   // What the preview's frame is doing besides showing the App, said in
@@ -1269,7 +1296,7 @@ const Building = ({
         }}
         identity={identity}
         preview={
-          theirs ? (
+          teamsPreview ? (
             <LivePreview
               app={app}
               at={page}

@@ -15,7 +15,11 @@ import {
   pageLimits,
   pagePersonHeader,
 } from "@grasp-os/shared/pages";
-import type { PageBundle, PreviewStart } from "@grasp-os/shared/pages";
+import type {
+  PageBundle,
+  PreviewStart,
+  PreviewStartReason,
+} from "@grasp-os/shared/pages";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { RpcStub } from "capnweb";
@@ -35,7 +39,7 @@ import { cancelStream, followStream } from "./page-stream.ts";
 import { takeEarlyOpen } from "./preview-opens.ts";
 import type { PreviewOpening } from "./preview-opens.ts";
 import { PreviewUpdates } from "./preview-updates.ts";
-import type { PreviewHealth } from "./preview-updates.ts";
+import type { PreviewHealth, PreviewReset } from "./preview-updates.ts";
 import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 
@@ -124,10 +128,11 @@ export type PageState =
    */
   | { status: "behind" }
   /**
-   * Another version to show, or the App's preview starting afresh: `full`
-   * once its frame took what one frame takes (preview-updates.ts).
+   * Another version to show, or the App's preview starting afresh, for
+   * `why` (preview-updates.ts): `full` once its frame took what one frame
+   * takes.
    */
-  | { status: "updated"; full?: true }
+  | { status: "updated"; full?: true; why?: PreviewReset }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -1128,7 +1133,7 @@ interface FrameSource<Bundle extends FrameCode> {
 }
 
 /** How a frame's start went, as the page measured it (`PreviewStart`). */
-export type FrameStart = Omit<PreviewStart, "modules" | "cold">;
+export type FrameStart = Omit<PreviewStart, "modules" | "cold" | "why">;
 
 /**
  * Runs what `source` opens in `frame`: loads the frame's document for the
@@ -1557,8 +1562,8 @@ export const previewPage = (
             reset: (why) => {
               onState(
                 why === "full"
-                  ? { status: "updated", full: true }
-                  : { status: "updated" }
+                  ? { status: "updated", full: true, why }
+                  : { status: "updated", why }
               );
             },
             moved: (next) => {
@@ -1609,13 +1614,13 @@ export const previewPage = (
 
 /**
  * Tells core how a preview's start went (`apps.preview.started`), for its
- * log: with how many modules its frame loads, and whether core staged
- * its build for it.
+ * log: why it started, how many modules its frame loads, and whether core
+ * staged its build for it.
  */
 const reportStart = async (
   core: CoreConnection,
   app: string,
-  start: FrameStart,
+  start: FrameStart & { why: PreviewStartReason },
   bundle: PreviewBundle | undefined
 ): Promise<void> => {
   const { refresh, cold } = bundle ?? {};
@@ -1653,6 +1658,7 @@ export const runPreview = (
   location: FrameLocation,
   onState: (state: PageState) => void,
   onOpened: (appName: string) => void,
+  why: PreviewStartReason,
   tellings?: DraftTellings
 ): (() => void) => {
   const { source, stateOf } = previewPage(opening, location, onState, tellings);
@@ -1674,7 +1680,7 @@ export const runPreview = (
       // Told on the tab's connection, not the frame's way to it, which a
       // start that failed has let go of already.
       started: (start, bundle) => {
-        void reportStart(core, opening.app, start, bundle);
+        void reportStart(core, opening.app, { ...start, why }, bundle);
       },
     },
     stateOf,

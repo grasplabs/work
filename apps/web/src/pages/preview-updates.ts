@@ -6,6 +6,7 @@ import type {
   PreviewRefresh,
 } from "@grasp-os/shared/chat";
 import { draftSealFailures } from "@grasp-os/shared/functions";
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 
 // The page's side of the App's preview taking its draft's writes in the
@@ -65,11 +66,15 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 export type PreviewHealth = "working" | "behind" | "fixing";
 
 /**
- * Why the frame starts afresh: an update it can't take in place
- * (`changed`), or one past what one frame takes (`full`, spec 18.1),
- * which the page says.
+ * Why the frame starts afresh: an update of another version of the App
+ * (`version`), one on a kit file its import map doesn't name (`kit`),
+ * one the frame answered it can't go on with (`frame`), or one past what
+ * one frame takes (`full`, spec 18.1), which the page says.
  */
-export type PreviewReset = "changed" | "full";
+export type PreviewReset = Extract<
+  PreviewStartReason,
+  "version" | "kit" | "frame" | "full"
+>;
 
 /** What the page does for a preview's updates. */
 export interface PreviewUpdatesHost {
@@ -268,7 +273,7 @@ export class PreviewUpdates {
       this.#applied.appVersion !== undefined &&
       refresh.appVersion !== this.#applied.appVersion
     ) {
-      this.#reset("changed");
+      this.#reset("version");
       return;
     }
     if (!this.#takes(refresh)) {
@@ -424,7 +429,7 @@ export class PreviewUpdates {
       // address for every later import: only a fresh start loads it
       // again. A failure in the same visit is in code a write changed:
       // the agent's to fix, the frame kept.
-      this.#reset("changed");
+      this.#reset("frame");
       return false;
     }
     if (answer === "broken") {
@@ -438,7 +443,7 @@ export class PreviewUpdates {
         (await this.#load(this.#applied)) === "applied" ? "failed" : "reset";
     }
     if (answer === "reset") {
-      this.#reset("changed");
+      this.#reset("frame");
       return false;
     }
     if (answer !== "applied") {
@@ -467,7 +472,7 @@ export class PreviewUpdates {
    */
   #cannotTake(version: PreviewRefresh): PreviewReset | undefined {
     if (!version.kit.every((module) => this.#kit.has(module))) {
-      return "changed";
+      return "kit";
     }
     const { seen } = this.#visitFor(version);
     const evaluates = Object.keys(version.modules).some(
