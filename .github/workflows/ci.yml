@@ -21,7 +21,7 @@
 # runs them again, so its title and description, which become the commit
 # on main, are checked as they stood then (an edit after that isn't). The
 # test shards, the e2e stack and its parts, and the admin's journeys run
-# on the merge queue, a run by hand and the nightly run. A full run is 72
+# on the merge queue, a run by hand and the nightly run. A full run is 73
 # jobs, within the account's 60 concurrent runners because the e2e jobs
 # start only once e2e-build is done, when the quick jobs have ended: at 78
 # the most running at once was 56 (run 44331739408, November 2026). Two
