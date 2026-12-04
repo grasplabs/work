@@ -205,7 +205,7 @@ const checkMirrorOf = async (
         // What the tool rules read of it, as its manifest's check reads it
         // (`declarationProblem`).
         ruled: {
-          paths: routes.map((route) => route.path),
+          routes,
           mail:
             mail === undefined || resource === null
               ? undefined

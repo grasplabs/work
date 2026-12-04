@@ -537,6 +537,27 @@ describe("a connector's tools", () => {
       tool("list_sharepoint_sites"),
       tool("get_payload"),
       tool("dropbox_list_files"),
+      // No server's name: a verb for saying, sending to a list.
+      tool(
+        "chat_list",
+        takes({ list_id: { type: "string" }, body: { type: "string" } })
+      ),
+      tool("email_list"),
+      // A server's name, or what is read, before a verb that reads, a
+      // `list` of something too.
+      tool("conversations_search_messages"),
+      tool("messages_list"),
+      tool("chat_search"),
+      tool("mail_get_message"),
+      tool("comments_list"),
+      tool("notifications_get"),
+      tool("mail_list_messages"),
+      tool("email_list_messages"),
+      tool("chat_list_channels"),
+      tool("mail_list_folders"),
+      tool("message_list_attachments"),
+      tool("dm_list_conversations"),
+      tool("chat-list-dms"),
       tool("delete_issue"),
       tool("share_document"),
     ];
@@ -557,6 +578,21 @@ describe("a connector's tools", () => {
       list_sharepoint_sites: classes.list_sharepoint_sites,
       get_payload: classes.get_payload,
       dropbox_list_files: classes.dropbox_list_files,
+      chat_list: classes.chat_list,
+      email_list: classes.email_list,
+      conversations_search_messages: classes.conversations_search_messages,
+      messages_list: classes.messages_list,
+      chat_search: classes.chat_search,
+      mail_get_message: classes.mail_get_message,
+      comments_list: classes.comments_list,
+      notifications_get: classes.notifications_get,
+      mail_list_messages: classes.mail_list_messages,
+      email_list_messages: classes.email_list_messages,
+      chat_list_channels: classes.chat_list_channels,
+      mail_list_folders: classes.mail_list_folders,
+      message_list_attachments: classes.message_list_attachments,
+      dm_list_conversations: classes.dm_list_conversations,
+      "chat-list-dms": classes["chat-list-dms"],
       delete_issue: await outcome(
         callAs(agent, { connectionId, action: "delete_issue", input: {} })
       ),
@@ -578,6 +614,21 @@ describe("a connector's tools", () => {
       list_sharepoint_sites: "read-own",
       get_payload: "read-own",
       dropbox_list_files: "read-own",
+      chat_list: "reach-others",
+      email_list: "reach-others",
+      conversations_search_messages: "read-others",
+      messages_list: "read-others",
+      chat_search: "read-others",
+      mail_get_message: "read-others",
+      comments_list: "read-own",
+      notifications_get: "read-own",
+      mail_list_messages: "read-others",
+      email_list_messages: "read-others",
+      chat_list_channels: "read-others",
+      mail_list_folders: "read-others",
+      message_list_attachments: "read-others",
+      dm_list_conversations: "read-others",
+      "chat-list-dms": "read-others",
       delete_issue: "connect.never",
       share_document: "connect.never",
       deleteSent: false,
@@ -668,9 +719,27 @@ describe("a connector's tools", () => {
       tool("post_list", takes({ list: text, text })),
       tool("add_watchers", takes({ watchers: text })),
       tool("save_task", takes({ username: text })),
+      tool("create_meeting", takes({ title: text, people: text })),
+      tool("start_call", takes({ callee: text })),
+      tool("create_campaign", takes({ audience_id: text, body: text })),
+      tool("list_deals", takes({ owner_id: text, person_id: text })),
+      tool("update_person", takes({ person_id: text, name: text })),
       tool("create_ticket", takes({ notice: takes({ to: text }).inputSchema })),
       tool("get_weather", takes({ city: text, callback_url: text })),
       tool("create_draft", takes({ to: text, cc: text, body: text })),
+      // A draft whose enum offers to send it is no draft.
+      tool(
+        "put_draft",
+        takes({ to: text, body: text, mode: { enum: ["draft", "send"] } })
+      ),
+      tool(
+        "upsert_draft",
+        takes({ to: text, body: text, action: { enum: ["save", "send"] } })
+      ),
+      tool(
+        "update_draft_mode",
+        takes({ to: text, body: text, mode: { enum: ["draft", "scheduled"] } })
+      ),
       tool("send_draft", takes({ draftId: text })),
       tool("submit_draft", takes({ to: text })),
       tool("approve_draft", takes({ recipients: text })),
@@ -734,6 +803,37 @@ describe("a connector's tools", () => {
         })
       ),
       tool("list_deliveries", takes({ delivery_status: text })),
+      tool(
+        "get_agenda",
+        takes({
+          id: text,
+          sendUpdates: { enum: ["all", "externalOnly", "none"] },
+        })
+      ),
+      // An enum that switches sending, by its words run together or not.
+      tool(
+        "get_slots",
+        takes({ id: text, sendupdates: { enum: ["all", "none"] } })
+      ),
+      tool(
+        "get_hours",
+        takes({ id: text, should_send_updates: { enum: ["all", "never"] } })
+      ),
+      // What a read filters by: a state, a time, a kind.
+      tool(
+        "get_sends",
+        takes({
+          send_status: { enum: ["sent", "failed"] },
+          send_time_after: { type: "string", format: "date-time" },
+          notify_type: text,
+        })
+      ),
+      tool("get_rollup", {
+        inputSchema: {
+          type: "object",
+          patternProperties: { "^recipients?$": text },
+        },
+      }),
       tool("list_notifications", {
         inputSchema: {
           type: "object",
@@ -834,9 +934,17 @@ describe("a connector's tools", () => {
       post_list: classes.post_list,
       add_watchers: classes.add_watchers,
       save_task: classes.save_task,
+      create_meeting: classes.create_meeting,
+      start_call: classes.start_call,
+      create_campaign: classes.create_campaign,
+      list_deals: classes.list_deals,
+      update_person: classes.update_person,
       create_ticket: classes.create_ticket,
       get_weather: classes.get_weather,
       create_draft: classes.create_draft,
+      put_draft: classes.put_draft,
+      upsert_draft: classes.upsert_draft,
+      update_draft_mode: classes.update_draft_mode,
       send_draft: classes.send_draft,
       submit_draft: classes.submit_draft,
       approve_draft: classes.approve_draft,
@@ -857,6 +965,11 @@ describe("a connector's tools", () => {
       get_digest: classes.get_digest,
       read_summary: classes.read_summary,
       list_deliveries: classes.list_deliveries,
+      get_agenda: classes.get_agenda,
+      get_slots: classes.get_slots,
+      get_hours: classes.get_hours,
+      get_sends: classes.get_sends,
+      get_rollup: classes.get_rollup,
       list_notifications: classes.list_notifications,
       get_mixed: classes.get_mixed,
       get_options: classes.get_options,
@@ -882,9 +995,17 @@ describe("a connector's tools", () => {
       post_list: "reach-others",
       add_watchers: "reach-others",
       save_task: "reach-others",
+      create_meeting: "reach-others",
+      start_call: "reach-others",
+      create_campaign: "reach-others",
+      list_deals: "read-own",
+      update_person: "change-own",
       create_ticket: "reach-others",
       get_weather: "reach-others",
       create_draft: "change-own",
+      put_draft: "reach-others",
+      upsert_draft: "reach-others",
+      update_draft_mode: "change-own",
       send_draft: "reach-others",
       submit_draft: "reach-others",
       approve_draft: "reach-others",
@@ -905,6 +1026,11 @@ describe("a connector's tools", () => {
       get_digest: "reach-others",
       read_summary: "reach-others",
       list_deliveries: "read-own",
+      get_agenda: "reach-others",
+      get_slots: "reach-others",
+      get_hours: "reach-others",
+      get_sends: "read-own",
+      get_rollup: "reach-others",
       list_notifications: "read-own",
       get_mixed: "reach-others",
       get_options: "reach-others",
