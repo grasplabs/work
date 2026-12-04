@@ -24,6 +24,7 @@ export const SavedCanvas = ({
     <BuildCanvas
       initial={board}
       key={`${String(revision)}:${trigger ?? ""}`}
+      source={source}
       steps={steps}
     />
   );

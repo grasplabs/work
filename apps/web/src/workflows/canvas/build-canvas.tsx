@@ -118,6 +118,9 @@ import { panelOf } from "./step-health.ts";
 // (build-graph.ts), so a reload keeps it; the workflow is read from its lines.
 
 const STORE = "grasp.concept.canvas-build.v2";
+
+/** Room left beside a board fitted to the stage's width. */
+const FIT_MARGIN = 96;
 // Between a chosen card and its settings.
 const SETTINGS_GAP = 16;
 // The settings panel's width and height at most, to find the side with room.
@@ -701,12 +704,15 @@ const Corner = ({
   beside,
   onTidy,
   onFresh,
+  source,
 }: {
   history: ReturnType<typeof useHistory>;
   drawing: Drawing;
   beside: boolean;
   onTidy: () => void;
   onFresh: () => void;
+  /** A saved workflow's document as its draft holds it: shown as it is, and never started over. */
+  source: string | undefined;
 }) => {
   const { t } = useLingui();
   return (
@@ -759,23 +765,27 @@ const Corner = ({
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" side="bottom">
-          <p {...stylex.props(styles.note)}>
-            {t`What this drawing is in grasp-workflow/2. Each step's panel fills in the fields shown as "…". Steps no line leads to are left out.`}
-          </p>
+          {source === undefined ? (
+            <p {...stylex.props(styles.note)}>
+              {t`What this drawing is in grasp-workflow/2. Each step's panel fills in the fields shown as "…". Steps no line leads to are left out.`}
+            </p>
+          ) : null}
           <pre {...stylex.props(styles.code)}>
-            {JSON.stringify(documentOf(drawing), null, 2)}
+            {source ?? JSON.stringify(documentOf(drawing), null, 2)}
           </pre>
         </PopoverContent>
       </Popover>
-      <Button
-        aria-label={t`Start over`}
-        onClick={onFresh}
-        size="icon-sm"
-        tooltip={t`Start over`}
-        variant="ghost"
-      >
-        <Icon icon={TrashIcon} />
-      </Button>
+      {source === undefined ? (
+        <Button
+          aria-label={t`Start over`}
+          onClick={onFresh}
+          size="icon-sm"
+          tooltip={t`Start over`}
+          variant="ghost"
+        >
+          <Icon icon={TrashIcon} />
+        </Button>
+      ) : null}
     </div>
   );
 };
@@ -1344,11 +1354,14 @@ const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
 export const BuildCanvas = ({
   initial,
   steps,
+  source: document,
 }: {
   /** A saved workflow's board, drawn from its draft; unset, the board this browser kept. */
   initial?: Board;
   /** The step behind each card of a saved workflow. */
   steps?: Map<string, DocumentStep>;
+  /** A saved workflow's document, for the code view. */
+  source?: string;
 }) => {
   const { t } = useLingui();
   const offers = useOffers();
@@ -1421,9 +1434,17 @@ export const BuildCanvas = ({
       stage === undefined || placed === undefined
         ? undefined
         : stage.bottom - ISLAND_ROOM - (placed.top - pan[1]);
-    const fit = room === undefined ? 1 : Math.min(1, room / Math.max(1, foot));
-    setZoom(Math.max(0.4, Math.floor(fit * 10) / 10));
-    setPan([0, 0]);
+    // The board's whole width counts too: an If's lanes stand side by side.
+    const left = Math.min(...board.cards.map((card) => card.x)) - CARD_W / 2;
+    const right = Math.max(...board.cards.map((card) => card.x)) + CARD_W / 2;
+    const wide =
+      stage === undefined
+        ? 1
+        : (stage.width - FIT_MARGIN) / Math.max(1, right - left);
+    const tall = room === undefined ? 1 : room / Math.max(1, foot);
+    const fit = Math.max(0.4, Math.floor(Math.min(1, tall, wide) * 10) / 10);
+    setZoom(fit);
+    setPan([-((left + right) / 2 - AXIS_X) * fit, 0]);
   };
 
   /** A new card of `offer` at `[x, y]`, joined from `from` when a way asked for it. */
@@ -1488,6 +1509,14 @@ export const BuildCanvas = ({
     },
   };
   useKeys(true, tools);
+  // A saved workflow opens on the whole of it.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (initial !== undefined && !opened.current) {
+      opened.current = true;
+      tools.handleFit();
+    }
+  });
 
   /** The chosen card or line, deleted. */
   const remove = () => {
@@ -1852,6 +1881,7 @@ export const BuildCanvas = ({
             setChoice(null);
           }}
           onTidy={tools.handleLayout}
+          source={document}
         />
         <CommentsCorner onOpen={setOpenThread} threads={threads} />
         {settingsFor === undefined ? null : (
