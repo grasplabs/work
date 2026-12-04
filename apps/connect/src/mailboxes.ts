@@ -32,6 +32,15 @@ import type { McpTool } from "./mcp.ts";
 // Apps and workflows aren't bound by it: their permissions name the
 // mailbox they may use as the call's resource.
 
+/**
+ * `address` with only its ASCII letters in lower case, as the address
+ * grammar compares them: never a Unicode fold, which takes the Kelvin sign
+ * (U+212A) for a `k`, so a string the provider would read as another
+ * mailbox passes for this one and goes to it unchanged.
+ */
+const folded = (address: string): string =>
+  address.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase());
+
 /** The addresses a connection's own account receives mail at. */
 const ownAddresses = (
   connection: Pick<
@@ -46,7 +55,7 @@ const ownAddresses = (
       ...(connection.accountAddresses ?? []),
     ]
       .filter((address) => address !== null)
-      .map((address) => address.toLowerCase())
+      .map(folded)
   );
 
 /**
@@ -65,11 +74,12 @@ export const requirePointedMailbox = (
   input: Readonly<Record<string, Json>>
 ): void => {
   const { mail, resourceField } = tool;
+  const { mailboxes } = claims;
   // Core signs the mailboxes into every capability of a chat's agent; one
   // without them (a core from before them) isn't held to them.
   if (
     claims.authority.subject.type !== "agent" ||
-    claims.mailboxes === undefined ||
+    mailboxes === undefined ||
     mail !== true ||
     resourceField === undefined
   ) {
@@ -81,12 +91,13 @@ export const requirePointedMailbox = (
   if (typeof mailbox !== "string") {
     throw connectErrors.create("connect.mailbox_not_address");
   }
-  // Compared as given, in lower case, first: an address the provider gave
-  // the account is its own whatever the address grammar below takes.
-  const wanted = mailbox.toLowerCase();
+  // Compared as given, its ASCII letters in lower case, first: an address
+  // the provider gave the account is its own whatever the address grammar
+  // below takes.
+  const wanted = folded(mailbox);
   if (
     ownAddresses(connection).has(wanted) ||
-    claims.mailboxes.includes(wanted)
+    mailboxes.some((pointed) => folded(pointed) === wanted)
   ) {
     return;
   }

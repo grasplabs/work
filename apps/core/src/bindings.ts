@@ -127,8 +127,8 @@ const capabilityFor = async (
       },
       context,
       decision,
-      // The chat's agent reaches its person's own mailbox and those its
-      // company pointed it at for them, no other (shared-mailboxes.ts).
+      // The chat's agent reaches the connection's own mailbox and those
+      // its company pointed it at for them, no other (shared-mailboxes.ts).
       ...(authority.subject.type === "agent"
         ? { mailboxes: await mailboxesFor(env, authority.onBehalfOf) }
         : {}),
