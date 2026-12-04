@@ -140,7 +140,10 @@ export class Submissions {
               optimisticUpdate === undefined
                 ? undefined
                 : this.#layers.add((localStore) => {
-                    optimisticUpdate(localStore, args ?? {});
+                    // The input as sent, a copy for each run: neither the
+                    // caller changing its object later nor the update
+                    // changing what it is given changes another run.
+                    optimisticUpdate(localStore, structuredClone(input));
                   }),
             signal,
           });
@@ -175,9 +178,20 @@ export class Submissions {
     const { generation } = this.#fence;
     const after = layer === undefined ? undefined : this.#ordered;
     let sent = after === undefined;
+    // Cancelled while it waits: its guess goes at once, as its caller
+    // hears it was never sent.
+    const cancelled = (): void => {
+      if (!sent && layer !== undefined) {
+        this.#layers.failed(layer);
+      }
+    };
+    if (!sent) {
+      signal?.addEventListener("abort", cancelled, { once: true });
+    }
     const run = async (): Promise<unknown> => {
       if (!sent) {
         await after;
+        signal?.removeEventListener("abort", cancelled);
         // Cancelled while it waited: taken out of the line, never sent.
         if (signal?.aborted === true) {
           throw clientError("submission.cancelled", { sent: false });

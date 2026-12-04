@@ -448,6 +448,8 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     await until(() => network.heldAnswers() === 1);
     cancel.abort();
     const [cancelled] = await waiting;
+    // Its guess is gone at once, while the first is still in flight.
+    const shownWhileFirstWaits = shown(list.now());
     network.releaseAnswer(0);
     await first;
     // One made after it goes next, with nothing sent in between.
@@ -465,6 +467,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       expect(shown(list.now())).toStrictEqual(["Three", "One"]);
     });
     expect({
+      shownWhileFirstWaits,
       cancelled:
         cancelled?.status === "rejected"
           ? {
@@ -476,9 +479,39 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
           : cancelled?.status,
       calls,
     }).toStrictEqual({
+      shownWhileFirstWaits: ["One"],
       cancelled: { code: "submission.cancelled", details: { sent: false } },
       calls: 2,
     });
+  });
+
+  it("runs an update again with what was sent, though the page changed its arguments since", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const { client, list } = await listedOver(opened, network);
+    network.holdAnswers();
+
+    const args = { title: "Original" };
+    const first = client.mutation(api.create, args, {
+      optimisticUpdate: addFirst(api),
+    });
+    args.title = "Changed";
+    // Another update runs every one held again.
+    const second = client.mutation(
+      api.create,
+      { title: "Second" },
+      { optimisticUpdate: addFirst(api) }
+    );
+    const shownAgain = shown(list.now());
+    for (let answer = 0; answer < 2; answer += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one answer after the other
+      await until(() => network.heldAnswers() === 1);
+      network.releaseAnswer(0);
+    }
+    await Promise.all([first, second]);
+
+    expect(shownAgain).toStrictEqual(["Second", "Original"]);
   });
 
   it("shows three new notes at once, and sends them one after another in the order made", async () => {

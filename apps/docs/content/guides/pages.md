@@ -148,7 +148,7 @@ const QuickAdd = () => {
 export const Route = createFileRoute("/quick-add")({ component: QuickAdd });
 ```
 
-`getQuery` reads a query's result as the Page shows it now and `setQuery` shows another; `getAllQueries` gives every result of one query whatever its arguments, a `usePaginatedQuery` list's pages among them. Only queries the Page shows change, and only on this Page. Return new values rather than change the one you read: the update may run again over newer results, so it reads nothing but the store and its arguments.
+`getQuery` reads a query's result as the Page shows it now and `setQuery` shows another; `getAllQueries` gives every result of one query whatever its arguments, a `usePaginatedQuery` list's pages among them. Only queries the Page shows change, and only on this Page. Return new values rather than change the one you read. The update runs again over newer results, so read what it changes from `localStore` each time it runs, never from what the Page showed when it called the mutation: a record's stage, a count, a list.
 
 With an optimistic update the change is done as far as the person can see: leave the control enabled and show no loader or spinner while it saves, and show only a failure, which the call's rejection brings. `DataTable` does the same for a cell whose edit has one. A Page's mutations with an optimistic update are applied in the order they were made, each once the one before has answered, so the last change is the one kept.
 

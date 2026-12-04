@@ -197,7 +197,13 @@ export const boardFiles = ({
                   // Shown at once: the record in its new stage and the
                   // counts with it, until Grasp's own results come.
                   optimisticUpdate: (localStore) => {
-                    if (row.stage === stage) {
+                    // The record's stage as the page shows it now, read
+                    // each time this runs: it runs again over newer results.
+                    const pages = localStore.getAllQueries(api.board.list);
+                    const from = pages
+                      .flatMap(({ value }) => value?.items ?? [])
+                      .find((item) => item._id === row._id)?.stage;
+                    if (from === undefined || from === stage) {
                       return;
                     }
                     const groups = localStore.getQuery(api.board.byStage);
@@ -207,17 +213,15 @@ export const boardFiles = ({
                       localStore.setQuery(api.board.byStage, {}, [
                         ...groups.filter(
                           (group) =>
-                            group.stage !== row.stage && group.stage !== stage
+                            group.stage !== from && group.stage !== stage
                         ),
-                        ...(countOf(row.stage) > 1
-                          ? [{ stage: row.stage, count: countOf(row.stage) - 1 }]
+                        ...(countOf(from) > 1
+                          ? [{ stage: from, count: countOf(from) - 1 }]
                           : []),
                         { stage, count: countOf(stage) + 1 },
                       ]);
                     }
-                    for (const { args, value } of localStore.getAllQueries(
-                      api.board.list
-                    )) {
+                    for (const { args, value } of pages) {
                       if (value !== undefined) {
                         localStore.setQuery(api.board.list, args, {
                           ...value,

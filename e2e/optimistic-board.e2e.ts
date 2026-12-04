@@ -10,6 +10,7 @@ import {
 } from "../scripts/seed/pages.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn, release } from "./people.ts";
+import type { Person } from "./people.ts";
 
 // A demo company's board App (scripts/seed/pages.ts), released with its
 // records: a record moved to another stage shows there at once, with the
@@ -27,13 +28,11 @@ const countOf = (appPage: FrameLocator, stage: string) =>
     has: appPage.getByText(stage, { exact: true }),
   });
 
-test("a record moved to another stage shows there, with the counts, before core answers", async ({
-  pageOf,
-}) => {
+/** The demo board App, released with the seed's records: its ID. */
+const boardApp = async (builder: Person): Promise<string> => {
   if (board === undefined) {
     throw new Error(`The seed has no board for ${name}`);
   }
-  const { builder } = peopleIn("optimisticBoard");
   const { core, api } = apiOf(builder);
   let app: string;
   try {
@@ -69,6 +68,14 @@ test("a record moved to another stage shows there, with the counts, before core 
   } finally {
     core[Symbol.dispose]();
   }
+  return app;
+};
+
+test("a record moved to another stage shows there, with the counts, before core answers", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("optimisticBoard");
+  const app = await boardApp(builder);
 
   const page = await pageOf(builder);
   // The change is held on its way to core until the test lets it go.
@@ -124,4 +131,85 @@ test("a record moved to another stage shows there, with the counts, before core 
     body: await page.screenshot(),
     contentType: "image/png",
   });
+});
+
+test("a record's counts stay right when a move fails and the next move from where it showed lands", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("optimisticBoard");
+  const app = await boardApp(builder);
+  const page = await pageOf(builder);
+  // Each move is held on its way to core until the test lets it go; the
+  // first is then refused, as core refuses a change it won't make.
+  const moves: { held: Promise<null>; refuse: boolean }[] = [];
+  const first = Promise.withResolvers<null>();
+  const second = Promise.withResolvers<null>();
+  moves.push(
+    { held: first.promise, refuse: true },
+    { held: second.promise, refuse: false }
+  );
+  let arrived = 0;
+  await page.route("**/api/app-functions/**", async (route) => {
+    if (!(route.request().postData() ?? "").includes("board.setStage")) {
+      await route.continue();
+      return;
+    }
+    const move = moves[arrived];
+    arrived += 1;
+    await move?.held;
+    if (move?.refuse === true) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          result: {
+            ok: false,
+            error: {
+              code: "deal.locked",
+              message: "This deal is locked by finance.",
+              category: "domain",
+              retryable: false,
+              requestId: "e2e",
+            },
+          },
+          provenance: null,
+          manifestHash: null,
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(`/apps/${app}/full`);
+  const appPage = page.frameLocator('iframe[title="App"]');
+  await expect(countOf(appPage, "Proposal")).toContainText("2", {
+    timeout: 20_000,
+  });
+  const cell = appPage.getByRole("button", {
+    name: "Edit Stage for Pension review",
+  });
+  const choice = appPage.getByRole("combobox", {
+    name: "Edit Stage for Pension review",
+  });
+
+  // Proposal → Won, then at once Won → Paid, while the first is held.
+  await cell.click();
+  await choice.selectOption("won");
+  await expect(cell).toHaveText("Won");
+  await cell.click();
+  await choice.selectOption("paid");
+  await expect(cell).toHaveText("Paid");
+  await expect.poll(() => arrived).toBe(1);
+  // The first is refused; the second, sent after it, is still held: the
+  // record shows as moved from Proposal to Paid, counted so.
+  first.resolve(null);
+  await expect.poll(() => arrived).toBe(2);
+  await expect(countOf(appPage, "Proposal")).toContainText("1");
+  await expect(countOf(appPage, "Won")).toContainText("1");
+  await expect(countOf(appPage, "Paid")).toContainText("3");
+  second.resolve(null);
+  await expect(countOf(appPage, "Proposal")).toContainText("1");
+  await expect(countOf(appPage, "Won")).toContainText("1");
+  await expect(countOf(appPage, "Paid")).toContainText("3");
+  await expect(cell).toHaveText("Paid");
 });
