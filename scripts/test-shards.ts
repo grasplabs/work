@@ -135,10 +135,11 @@ export const aloneSeconds = 120;
  * one shard ran its runner down to 0.8 GiB free on a 15.6 GiB runner and
  * froze a 15.3 GiB one until the step's timeout, workerd at 10 to 12 GiB
  * across its 6 runtimes (December 2026); shards of 72 of core's other
- * files did not. File count stands in for memory here, which the split
- * can't see. Delete the entry, and this cap with it, once core's tests
- * and dev keep one isolate per App version, so a page file no longer
- * leaves its isolates behind.
+ * files did not. 20 is two thirds of the fewest that froze a runner. File
+ * count stands in for memory here, which the split can't see, and only
+ * roughly: a shard of 39 passed once. Delete the entry, and this cap with
+ * it, once core's tests and dev keep one isolate per App version, so a
+ * page file no longer leaves its isolates behind.
  */
 export const filesPerShard: ReadonlyMap<string, number> = new Map([
   ["@grasp-os/core:pages", 20],
@@ -261,6 +262,8 @@ export const spreadOver = (
   const shared = leastShardsOf(files);
   const pinned = (unit: readonly ShardFile[]): boolean =>
     unit.some(runsInFirstShard);
+  // Into the first shard whatever its cap (`hasRoomFor` not asked): no
+  // capped project's file installs offline or runs in a browser.
   for (const unit of units.filter(pinned)) {
     shards[0]?.push(...unit);
   }

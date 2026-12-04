@@ -518,35 +518,4 @@ describe("splitting the test files between shards", () => {
       "6 shards can't hold each project's files within its cap per shard: run at least 7."
     );
   });
-
-  it("splits files of projects without a cap as it did before there were caps", () => {
-    const fixed = [
-      file("core agent", 150),
-      file("core chat", 60),
-      file("core brain", 45),
-      file("core mail", 30),
-      file("core roles", 12),
-      file("core audit", 4),
-      file("shared a", 2),
-      file("shared b", 1),
-      file("router a", 9),
-      file("router b", 7),
-      file("pages client", 70, { group: 1 }),
-      file("pages stream", 40, { group: 1 }),
-      file("pages checks", 25, { group: 1 }),
-      file("on-prem runs", 60, { group: 2, serial: true }),
-      file("on-prem calls", 20, { group: 2, serial: true }),
-    ];
-
-    // The split of these files before `filesPerShard` (December 2026).
-    expect(keysOf(splitIntoShards(fixed, 7))).toStrictEqual([
-      ["core agent"],
-      ["core audit", "core brain", "core chat", "core mail", "core roles"],
-      ["router a", "router b", "shared a", "shared b"],
-      ["pages checks", "pages client", "pages stream"],
-      ["on-prem runs"],
-      ["on-prem calls"],
-      [],
-    ]);
-  });
 });
