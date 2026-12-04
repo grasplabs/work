@@ -5,7 +5,7 @@ import {
   packageNameSchema,
 } from "@grasp-os/shared/dependencies";
 import { log } from "@grasp-os/shared/log";
-import { npmTarballPath, registryLimits } from "@grasp-os/shared/packages";
+import { npmTarballPath } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 // The package builder's one way out of its container (builder.ts): npm
@@ -16,10 +16,10 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // integrity, is served, and only what is kept under that name, version
 // and integrity: a tarball kept for one package is never served for
 // another. A fetched one is streamed into the bucket, never held whole
-// (the gateway also carries connect and mail): a failed answer (502)
-// unless the registry says its length, refused past the archive limit
-// (422), and kept only if
-// R2 finds its SHA-512 is the integrity's, which R2 checks as it stores.
+// (the gateway also carries connect and mail), so a tarball of any size
+// passes: a failed answer (502) unless the registry says its length,
+// which R2 needs to take it as a stream, and kept only if R2 finds its
+// SHA-512 is the integrity's, which R2 checks as it stores.
 
 /** What the package store binds. */
 interface PackageStoreEnv {
@@ -91,17 +91,11 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
       });
     }
     const who = { package: `${tarball.name}@${tarball.version}` };
-    // No stated length is the registry's answer failing (try again); one
-    // past the limit is the package's own (never kept).
+    // No stated length is the registry's answer failing: try again.
     if (!Number.isSafeInteger(length) || length <= 0) {
       await fetched.body.cancel();
       log.warn("gateway.package_refused", { ...who, why: "no length" });
       return new Response(null, { status: 502 });
-    }
-    if (length > registryLimits.archiveBytes) {
-      await fetched.body.cancel();
-      log.warn("gateway.package_refused", { ...who, why: "length" });
-      return new Response(null, { status: 422 });
     }
     const { readable, writable } = new FixedLengthStream(length);
     const [stored, streamed] = await Promise.allSettled([

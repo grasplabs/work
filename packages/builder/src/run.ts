@@ -16,6 +16,7 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { builderLimits } from "./settings.ts";
 import { childAnswerSchema } from "./task.ts";
 import type { ChildAnswer, ChildTask } from "./task.ts";
 
@@ -25,8 +26,13 @@ export interface ChildUser {
   gid: number;
 }
 
-/** The most a process prints: an answer is a few lines of JSON. */
-export const answerBytes = 64 * 1024;
+/**
+ * The most a process prints, killed past it: an answer names only what
+ * its request named (entries, the names taken of them), with one sentence
+ * of why, so it is never longer than a request and that sentence. Bounds
+ * what the server holds of a process it doesn't trust.
+ */
+const answerBytes = builderLimits.requestBytes + 64 * 1024;
 
 /**
  * The store's and the build's users, from `env`'s `BUILDER_STORE_USER`
@@ -119,6 +125,10 @@ export const runChild = async (
     user,
   }: { deadline: number; rssBytes: number; user: ChildUser | undefined }
 ): Promise<Ran> => {
+  // None is started past its build's time.
+  if (Date.now() >= deadline) {
+    return { kind: "limit", limit: "time" };
+  }
   const child = spawn(process.execPath, [childFile], {
     stdio: ["pipe", "pipe", "ignore"],
     // Nothing of the server's environment: no address, key or setting

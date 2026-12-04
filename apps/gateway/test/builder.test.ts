@@ -131,6 +131,32 @@ describe("the gateway's package builder", () => {
       ]);
     });
 
+    it("keeps and serves a tarball of any size, streamed, past what the registry limit used to allow", async () => {
+      // 40 MB: past the 16 MB the archive limit allowed before.
+      const bytes = new Uint8Array(40 * 1024 * 1024).fill(7);
+      const digest = new Uint8Array(
+        await crypto.subtle.digest("SHA-512", bytes)
+      );
+      const integrity = `sha512-${btoa(String.fromCodePoint(...digest))}`;
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          await Promise.resolve(
+            new Response(bytes, {
+              headers: { "content-length": String(bytes.byteLength) },
+            })
+          )
+      );
+      const served = await store("/large/-/large-1.0.0.tgz", {
+        headers: { "x-integrity": integrity },
+      });
+      const back = new Uint8Array(await served.arrayBuffer());
+
+      expect({ status: served.status, length: back.byteLength }).toStrictEqual({
+        status: 200,
+        length: bytes.byteLength,
+      });
+    });
+
     it("never serves a tarball kept for another package under the same integrity", async () => {
       const { bytes, integrity } = await tarball("kept for another");
       await packages().put(keyOf("other", "1.0.0", integrity), bytes);
@@ -147,10 +173,10 @@ describe("the gateway's package builder", () => {
       ).resolves.toBe(404);
     });
 
-    it("answers a registry answer of no stated length as failed, and refuses one past the archive limit, without reading either", async () => {
+    it("answers a registry answer of no stated length as failed, without reading it", async () => {
       const { integrity } = await tarball("x");
       const headers = { "x-integrity": integrity };
-      const lengths = [undefined, "0", String(17 * 1024 * 1024)];
+      const lengths = [undefined, "0"];
       let reads = 0;
       vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
         const length = lengths.shift();
@@ -174,12 +200,10 @@ describe("the gateway's package builder", () => {
       });
       const unstated = await statusOf(store("/a/-/a-1.0.0.tgz", { headers }));
       const empty = await statusOf(store("/c/-/c-1.0.0.tgz", { headers }));
-      const past = await statusOf(store("/b/-/b-1.0.0.tgz", { headers }));
 
-      expect({ unstated, empty, past, reads }).toStrictEqual({
+      expect({ unstated, empty, reads }).toStrictEqual({
         unstated: 502,
         empty: 502,
-        past: 422,
         reads: 0,
       });
     });

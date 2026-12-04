@@ -19,10 +19,11 @@
  * (the `x-grasp-organization` header the gateway sets), and when a build
  * ends the turn goes to another organization's where one waits, first
  * come within each: one organization's builds can't hold the others out.
- * After each build, where the disk runs low (`diskFreeBytes`), the
- * store's packages are cleared, to be fetched again.
+ * After each build, where less than `diskShare` of the room the builder
+ * had when it started (its disk's free bytes and inodes) is still free,
+ * the store's packages are cleared, to be fetched again.
  */
-import { statfs } from "node:fs/promises";
+import { statfsSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -37,6 +38,7 @@ import {
   buildPackages,
   childLimitsOf,
   discardOwn,
+  diskOf,
   openWritten,
   ownFolder,
   storeStep,
@@ -49,10 +51,7 @@ import { runChild } from "./run.ts";
 const buildRequestSchema = z.strictObject({
   lock: graspLockSchema,
   target: z.enum(["browser", "worker"]),
-  imports: z.record(
-    packageEntrySchema,
-    z.array(z.string().min(1).max(256)).max(4096)
-  ),
+  imports: z.record(packageEntrySchema, z.array(z.string().min(1))),
 });
 
 const typesRequestSchema = z.strictObject({
@@ -96,12 +95,13 @@ const typesOf = async (
         outFile,
         lock,
         types,
-        limits: childLimitsOf(place.limits),
+        // Reads the store only: no floor of its own.
+        limits: childLimitsOf(place.limits, { bytes: 0, inodes: 0 }),
       },
       { deadline, rssBytes: place.limits.rssBytes, user: place.buildUser }
     );
     if (ran.kind !== "answer") {
-      return ran.kind === "limit"
+      return ran.kind === "limit" && !(ran.limit === "time" && stored.fetched)
         ? json(422, { refusal: "The App's packages' types can't be read." })
         : json(503, { unavailable: true });
     }
@@ -146,21 +146,30 @@ const typesOf = async (
   }
 };
 
+/** The room the builder has: its store's disk's free bytes and inodes as it starts, if it can read them. */
+type Room = { bytes: number; inodes: number } | undefined;
+
 /**
  * The store's packages (`files/`, `locks/`) moved aside and deleted in the
- * background where the disk has less than `diskFreeBytes` free: all of
- * them can be fetched again, and a full disk would answer every build
- * unavailable until the container restarts.
+ * background where less than `diskShare` of the builder's room (`room`)
+ * is still free: all of them can be fetched again, and a full disk would
+ * answer every build unavailable until the container restarts. The room,
+ * not the disk's size: a disk shared with other programs (on-prem, a
+ * developer's) counts only what was free for the builder.
  */
-const trimmed = async (place: BuildPlace): Promise<void> => {
-  let free: number;
+const trimmed = async (place: BuildPlace, room: Room): Promise<void> => {
+  let disk: Awaited<ReturnType<typeof diskOf>>;
   try {
-    const disk = await statfs(place.storeDir);
-    free = disk.bavail * disk.bsize;
+    disk = await diskOf(place.storeDir);
   } catch {
     return;
   }
-  if (free >= place.limits.diskFreeBytes) {
+  const share = place.limits.diskShare;
+  if (
+    room === undefined ||
+    (disk.freeBytes >= room.bytes * share &&
+      disk.freeInodes >= room.inodes * share)
+  ) {
     return;
   }
   for (const kept of ["files", "locks"]) {
@@ -175,6 +184,13 @@ const trimmed = async (place: BuildPlace): Promise<void> => {
 
 /** The handler of the builder whose builds run at `place`. */
 export const builderServer = (place: BuildPlace) => {
+  let room: Room;
+  try {
+    const disk = statfsSync(place.storeDir);
+    room = { bytes: disk.bavail * disk.bsize, inodes: disk.ffree };
+  } catch {
+    // A store it can't read: every build answers unavailable.
+  }
   let running = false;
   const waiting: {
     organization: string;
@@ -241,7 +257,7 @@ export const builderServer = (place: BuildPlace) => {
       }
       throw error;
     } finally {
-      await trimmed(place);
+      await trimmed(place, room);
       done(organization);
     }
   };

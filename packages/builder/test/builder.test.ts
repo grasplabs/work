@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
+  statfsSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -46,8 +47,9 @@ import type { FixtureApp, FixturePackage } from "./cases.ts";
 // 2. A package reaches past its approved lock, a Node.js module, a URL or
 //    a second React, or one failing entry refuses the others.
 // 3. A hostile tarball (a huge file, very many files or folders, paths
-//    that leave the package, links) fills the builder, writes outside its
-//    package or holds the builds behind it while it is deleted.
+//    that leave the package, links) fills the disk past its share, writes
+//    outside its package or holds the builds behind it while it is
+//    deleted; or a real package of any size or depth is refused.
 // 4. A build runs past its time, memory or output, or one organization's
 //    builds hold the others out.
 // 5. The disk or a stopped process becomes a refusal kept for good, or a
@@ -58,7 +60,14 @@ import type { FixtureApp, FixturePackage } from "./cases.ts";
 const work = mkdtempSync(path.join(tmpdir(), "grasp-builder-test-"));
 /** Tarballs the stand-in serves, by path. */
 const served = new Map<string, Uint8Array>();
+/** Tarball paths the stand-in starts to send and never finishes. */
+const hanging = new Set<string>();
 const registry = createServer((request, response) => {
+  if (hanging.has(request.url ?? "")) {
+    response.writeHead(200, { "content-length": "1000000" });
+    response.write("x");
+    return;
+  }
   const tarball = served.get(request.url ?? "");
   if (tarball === undefined) {
     response.writeHead(404).end();
@@ -296,6 +305,12 @@ const started = (env: Record<string, string>, uid: number): unknown => {
   }
 };
 
+/** The disk share that gives a build `bytes` of the test's disk as it is now. */
+const shareOf = (bytes: number): number => {
+  const disk = statfsSync(tmpdir());
+  return bytes / (disk.bavail * disk.bsize);
+};
+
 /** Every path under `dir`, by its path inside it. */
 const pathsUnder = (dir: string): string[] =>
   readdirSync(dir, { recursive: true, encoding: "utf-8" });
@@ -525,6 +540,21 @@ describe("the package builder", () => {
       ]);
     });
 
+    it("lets a CommonJS package require the kit's React on a page, as an import of it", async () => {
+      const answer = await built(
+        refusalApp({
+          "package.json": manifest("subject", "index.js", "commonjs"),
+          "index.js":
+            'const React = require("react"); exports.value = typeof React;',
+        })
+      );
+
+      expect(answer.ok && answer.refused).toStrictEqual({});
+      expect(answer.ok && answer.modules.subject).toMatch(
+        /from"react"|from "react"/u
+      );
+    });
+
     it("refuses a package the importing version doesn't depend on in the lock", async () => {
       const answer = await built(
         refusalApp(
@@ -623,66 +653,67 @@ describe("the package builder", () => {
         imports: { subject: ["value"] },
       });
 
-    it("stops a small tarball of a huge file as it unpacks, refusing it", async () => {
-      const response = await build(
-        await tarballOf([
-          fileEntry("index.js", new Uint8Array(2 * 1024 * 1024)),
-        ]),
-        { unpackedBytes: 1024 * 1024 }
-      );
-
-      expect(response.status).toBe(422);
-      await expect(response.json()).resolves.toStrictEqual({
-        refusal:
-          "subject@1.0.0 unpacks to more than 1 MB, more than a package may be.",
-      });
-    });
-
-    it("stops a tarball of very many files, refusing it", async () => {
-      const response = await build(
-        await tarballOf(
-          Array.from({ length: 25 }, (_, at) => fileEntry(`file${at}.js`, ""))
-        ),
-        { unpackedFiles: 20 }
-      );
-
-      expect(response.status).toBe(422);
-      await expect(response.json()).resolves.toStrictEqual({
-        refusal:
-          "subject@1.0.0 has more than 20 files and folders, more than a package may have.",
-      });
-    });
-
-    it("counts the folders a tarball's files make, and stops one too deep, refusing them", async () => {
-      // Few files, each in folders of its own: small to send, a great many
-      // folders to make and to delete.
-      const manyFolders = await build(
-        await tarballOf(
-          Array.from({ length: 10 }, (_, at) => fileEntry(nested(at, 30), ""))
-        ),
-        { unpackedFiles: 100 }
-      );
+    it("takes a package of any depth and size, held only to its share of the disk", async () => {
+      // No depth, count or size of its own: 100 folders deep builds.
       const deep = await build(
-        await tarballOf([fileEntry(nested(0, 33), "")]),
+        await tarballOf([
+          fileEntry("package.json", manifest("subject", "index.js")),
+          fileEntry("index.js", 'export { value } from "./deep.js";'),
+          fileEntry("deep.js", `export { value } from "./${nested(0, 100)}";`),
+          fileEntry(nested(0, 100), "export const value = 1;"),
+        ]),
+        {}
+      );
+      // 64 MB of zeros, a small tarball, against a share of 8 MB.
+      const huge = await build(
+        await tarballOf([
+          fileEntry("index.js", new Uint8Array(64 * 1024 * 1024)),
+        ]),
+        { diskShare: shareOf(8 * 1024 * 1024) }
+      );
+      const hugeAnswer: unknown = await huge.json();
+
+      expect(deep.status).toBe(200);
+      expect(huge.status).toBe(422);
+      expect(String(field(hugeAnswer, "refusal"))).toMatch(
+        /^The App's packages need more room than the builder has: more than \d+ MB, or [\d,]+ files and folders\.$/u
+      );
+    });
+
+    it("refuses a path longer than a file system holds, and nothing else of it is kept", async () => {
+      const response = await build(
+        await tarballOf([fileEntry(`${"a".repeat(5000)}.js`, "x")]),
         {}
       );
 
-      const manyFoldersAnswer: unknown = await manyFolders.json();
-      const deepAnswer: unknown = await deep.json();
-
-      expect({
-        manyFolders: manyFoldersAnswer,
-        deep: deepAnswer,
-      }).toStrictEqual({
-        manyFolders: {
-          refusal:
-            "subject@1.0.0 has more than 100 files and folders, more than a package may have.",
-        },
-        deep: {
-          refusal:
-            "subject@1.0.0 has a file more than 32 folders deep, deeper than a package's.",
-        },
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toStrictEqual({
+        refusal: "subject@1.0.0 has a path longer than a file system holds.",
       });
+    });
+
+    it("answers a disk full of other builds' packages unavailable, clears them, then builds", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      await built(
+        refusalApp({ "index.js": "export const value = 1;" }),
+        builder({}, storeDir)
+      );
+      const tarball = await tarballOf([
+        fileEntry("index.js", new Uint8Array(64 * 1024 * 1024)),
+      ]);
+      const full = await build(
+        tarball,
+        { diskShare: shareOf(8 * 1024 * 1024) },
+        storeDir
+      );
+      const cleared = ["files", "locks"].filter((kept) =>
+        existsSync(path.join(storeDir, kept))
+      );
+      const again = await build(tarball, {}, storeDir);
+
+      expect(full.status).toBe(503);
+      expect(cleared).toStrictEqual([]);
+      expect(again.status).toBe(200);
     });
 
     it("answers before deleting what a stopped store process left, moved out of the next one's way", async () => {
@@ -691,11 +722,14 @@ describe("the package builder", () => {
       for (let at = 0; at < 50; at += 1) {
         mkdirSync(path.join(left, `folder${at}`, "inner"), { recursive: true });
       }
+      // A store process that hangs on its one fetch until its time ends.
+      hanging.add(npmTarballPath("subject", "1.0.0"));
       const response = await build(
         await tarballOf([fileEntry("index.js", "export const value = 1;")]),
-        { buildMs: 1 },
+        { buildMs: 1000 },
         storeDir
       );
+      hanging.clear();
 
       expect(response.status).toBe(200);
       expect(existsSync(path.join(storeDir, "work"))).toBeFalsy();
@@ -781,11 +815,64 @@ describe("the package builder", () => {
     const fixture = refusalApp({ "index.js": "export const value = 1;" });
 
     it("refuses a build past its time, every entry", async () => {
-      const answer = await built(fixture, builder({ buildMs: 1 }));
+      // Its packages fetched already: nothing left to go on with.
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      await built(fixture, builder({}, storeDir));
+      const answer = await built(fixture, builder({ buildMs: 1 }, storeDir));
 
       expect(answer.ok && answer.refused.subject).toStrictEqual([
         "The App's packages took longer than 0.001 seconds to build.",
       ]);
+    });
+
+    it("answers a build stopped by time unavailable while it fetched more, to go on where it stopped", async () => {
+      const lock = await lockOf(
+        refusalApp(
+          { "index.js": 'export { other as value } from "other";' },
+          {
+            packages: [
+              {
+                name: "other",
+                version: "1.0.0",
+                files: { "index.js": "export const other = 1;" },
+              },
+            ],
+          }
+        )
+      );
+      const subjectKey = "subject@1.0.0";
+      const withEdge = {
+        ...lock,
+        packages: {
+          ...lock.packages,
+          [subjectKey]: {
+            ...lock.packages[subjectKey],
+            dependencies: { other: "1.0.0" },
+          },
+        },
+      };
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      const request = {
+        lock: withEdge,
+        target: "browser",
+        imports: { subject: ["value"] },
+      };
+      // `other` arrives, `subject` hangs until the time ends.
+      hanging.add(npmTarballPath("subject", "1.0.0"));
+      const stopped = await ask(
+        builder({ buildMs: 1000 }, storeDir),
+        "/build",
+        request
+      );
+      hanging.clear();
+      const again = await ask(builder({}, storeDir), "/build", request);
+      const answer = packageBuildAnswerSchema.parse(await again.json());
+
+      expect(stopped.status).toBe(503);
+      await expect(stopped.json()).resolves.toStrictEqual({
+        unavailable: true,
+      });
+      expect(answer.ok && answer.refused).toStrictEqual({});
     });
 
     it("refuses a build past its memory, every entry", async () => {
@@ -851,10 +938,8 @@ describe("the package builder", () => {
 
     it("clears the store's packages after a build where the disk runs low, and fetches them again", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
-      const handle = builder(
-        { diskFreeBytes: Number.MAX_SAFE_INTEGER },
-        storeDir
-      );
+      // A share past the whole room: the store is cleared after every build.
+      const handle = builder({ diskShare: 2 }, storeDir);
       const first = await built(fixture, handle);
       const cleared = ["files", "locks"].filter((kept) =>
         existsSync(path.join(storeDir, kept))

@@ -17,11 +17,11 @@ import {
 import { z } from "zod";
 
 const limitsSchema = z.strictObject({
-  tarballBytes: z.number(),
-  unpackedBytes: z.number(),
-  unpackedFiles: z.number(),
   fetchesAtOnce: z.number(),
   typesBytes: z.number(),
+  /** The free bytes and inodes below which the store stops writing, this build. */
+  bytes: z.number(),
+  inodes: z.number(),
 });
 
 export const childTaskSchema = z.discriminatedUnion("mode", [
@@ -61,6 +61,12 @@ const unavailableSchema = z.strictObject({
   unavailable: z.string(),
 });
 
+/** The disk reached the build's floor: the server tells the lock's size from what the disk already held. */
+const fullSchema = z.strictObject({
+  ok: z.literal(false),
+  full: z.literal(true),
+});
+
 /** Why it can't, the same every time: kept as a refusal. */
 const refusalSchema = z.strictObject({
   ok: z.literal(false),
@@ -76,6 +82,7 @@ export const childAnswerSchema = z.union([
     missing: z.array(z.tuple([z.string(), z.string()])),
   }),
   refusalSchema,
+  fullSchema,
   unavailableSchema,
 ]);
 export type ChildAnswer = z.infer<typeof childAnswerSchema>;
