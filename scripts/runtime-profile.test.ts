@@ -5,7 +5,7 @@
  * say `workerd`, and core's wrangler.jsonc, which dev and tests read too,
  * must say nothing, so no unvouched run claims a limit. Core runs on
  * Cloudflare only as the admin deploys it, which sets `cloudflare`
- * (apps/admin/src/deploy/core-config.ts, `clientRuntimeProfile`). An
+ * (apps/deployer/src/deploy/core-config.ts, `clientRuntimeProfile`). An
  * App's v1 server keeps its tail, its error log's server lines, only where
  * it says `cloudflare` too (apps/core/src/app.ts, GRA-919).
  */
@@ -93,7 +93,7 @@ describe("the runtime profile each deployment says", () => {
   });
 
   // A deployed core's vars are exactly what the admin gives it, without
-  // this one: apps/admin/test/core-vars.test.ts.
+  // this one: apps/deployer/test/core-vars.test.ts.
   it("lets local dev run App code in core without a sandbox, and never core's wrangler.jsonc", () => {
     const dev = localDev();
     const { vars } = z

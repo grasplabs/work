@@ -2537,7 +2537,7 @@ export const stamp = mutation({
     const run = async (path: string, kind: "query" | "mutation") => {
       const requestId = crypto.randomUUID();
       const result = await hostFunctionCall(
-        { manifest: release.app, run: hostedRelease(env, release).run },
+        { manifest: release.app, run: hostedRelease(env, release, "live").run },
         invocationFor(env, release, {
           by: fixture.owner,
           origin: "page",
@@ -2735,7 +2735,7 @@ export const both = action({
     ) => {
       const requestId = crypto.randomUUID();
       const result = await hostFunctionCall(
-        { manifest: release.app, run: hostedRelease(env, release).run },
+        { manifest: release.app, run: hostedRelease(env, release, "live").run },
         invocationFor(env, release, {
           by,
           origin: "page",
@@ -2850,7 +2850,7 @@ export const probe = action({ args: {}, returns: v.null(), handler: async () => 
       )
     );
     const release = await seal(fixture);
-    const hosted = hostedRelease(env, release);
+    const hosted = hostedRelease(env, release, "live");
     // Code that goes around its SDK: it asks the host for a function the
     // App doesn't register, swallowing the refusal, and answers all the
     // same.

@@ -265,7 +265,7 @@ describe("connector triggers on a connector's declared events", () => {
     });
   });
 
-  it("are made only for an event their connection reports, on a part of it exactly where the event takes one, and ask for its read action alone", async () => {
+  it("are offered and made only for the events their connection reports, on a part of it exactly where the event takes one, ask for its read action alone, and no longer hear once their event takes a part otherwise", async () => {
     const at = await crm();
     const builder = await signedIn("builder");
     const workflow = await publishedWorkflow(builder, () => closing);
@@ -310,16 +310,63 @@ describe("connector triggers on a connector's declared events", () => {
     const listed = await builder.api.workflowResources.triggers.list(
       pipeline.workflow
     );
+    // Each made under an earlier release of the CRM that took a part of the
+    // connection for its event where it now takes none, or the other way
+    // round: same event, same read action.
+    const partless = await granted(at, builder, {
+      event: pipelineDealWon,
+      resource: "7",
+    });
+    const parted = await granted(at, builder);
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE trigger_resources SET connection_resource = NULL WHERE id = ?"
+      ).bind(partless.trigger),
+      env.DB.prepare(
+        "UPDATE trigger_resources SET connection_resource = '7' WHERE id = ?"
+      ).bind(parted.trigger),
+    ]);
+    const changed = async (made: { workflow: string }) => {
+      const triggers = await builder.api.workflowResources.triggers.list(
+        made.workflow
+      );
+      return triggers.map(({ eventChanged }) => eventChanged);
+    };
+    const offered =
+      await builder.api.workflowResources.triggers.connectionEvents(
+        workflow.id,
+        at.connectionId
+      );
 
     expect({
+      offered,
       refused,
       whole: hearsIn(whole.asked),
       pipeline: hearsIn(pipeline.asked),
-      heard: listed.map(({ eventAction, eventDescription }) => ({
+      heard: listed.map(({ eventAction, eventDescription, eventChanged }) => ({
         eventAction,
         eventDescription,
+        eventChanged,
       })),
+      partChanged: {
+        partless: await changed(partless),
+        parted: await changed(parted),
+      },
     }).toStrictEqual({
+      offered: [
+        {
+          type: dealWon,
+          description: "A deal is won",
+          action: "deals.list",
+          resource: "none",
+        },
+        {
+          type: pipelineDealWon,
+          description: "A deal in a pipeline is won",
+          action: "pipelines.deals.list",
+          resource: "required",
+        },
+      ],
       refused: {
         notReported: "workflow.resource_invalid",
         anotherConnectors: "workflow.resource_invalid",
@@ -347,8 +394,10 @@ describe("connector triggers on a connector's declared events", () => {
         {
           eventAction: "pipelines.deals.list",
           eventDescription: "A deal in a pipeline is won",
+          eventChanged: false,
         },
       ],
+      partChanged: { partless: [true], parted: [true] },
     });
   });
 

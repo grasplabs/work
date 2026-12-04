@@ -1,5 +1,3 @@
-import "@tanstack/react-start/server-only";
-import { deadline } from "@grasp-os/shared/deadline";
 /**
  * What Grasp's CRM says of a company, for the admin's Details: its company
  * record in Grasp's Attio, linked by hand (`org_links`,
@@ -10,11 +8,13 @@ import { deadline } from "@grasp-os/shared/deadline";
  * What reaches the browser is `Crm`: what the page shows, never Attio's
  * records as they came, and never the key.
  */
+import "@tanstack/react-start/server-only";
+import { deadline } from "@grasp-os/shared/deadline";
+import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
 
 import { orgLinksOf } from "../admin/org-links.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { ifStored, storeSecret } from "../secrets-store.ts";
 import { readAttioCompany } from "./attio.ts";
 import type {
   AttioCalls,

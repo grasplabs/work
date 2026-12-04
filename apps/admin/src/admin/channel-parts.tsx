@@ -1,5 +1,5 @@
 /**
- * The release channels on Platform, derived live (src/rollout/progress.ts),
+ * The release channels on Platform, derived live (apps/deployer/src/rollout/progress.ts),
  * set on the page as the product sets its parts: each channel a part of its
  * own, its release under its name and what staff may do with it at the
  * end of that line (Resume once its rollout halted, Promote with only the moves

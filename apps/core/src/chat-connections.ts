@@ -7,7 +7,6 @@ import type {
   ConnectionSummary,
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import { httpActionsOf } from "@grasp-os/shared/http-connections";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -126,15 +125,9 @@ export interface AskableConnection {
   actions: string[];
   /**
    * Who grants it: the person in the chat grants their own personal one;
-   * an admin grants a shared one or an outside API to an App or a workflow
-   * that asks for it.
+   * an admin grants a shared one to an App or a workflow that asks for it.
    */
   decidedBy: "person" | "admin";
-  /**
-   * An outside API an admin approved (`provider: "http"`): only an App or
-   * a workflow asks for it, never the chat.
-   */
-  forAppsOnly?: true;
   /**
    * Why the chat can't use this shared connection: its audience doesn't
    * hold the person (GRA-2383). Its account is then left out.
@@ -238,8 +231,7 @@ const scopePerson = async (
  * The person's own connections and the shared ones that need someone to
  * sign in again (`needs_reauth`, GRA-2227), as connect lists them for the
  * person, of entries an admin hasn't hidden (`offeredAmong`): those that
- * can be connected again. Never an outside API, which the chat never
- * calls.
+ * can be connected again.
  */
 export const waitingConnections = async (
   env: Env,
@@ -321,52 +313,25 @@ export const callableConnections = async (
  * (`offeredConnections`): its person's own personal ones, which it may
  * ask for; the shared ones, which an App or an agent it builds or sets up
  * names, and an admin grants an App, but the chat never asks for, as their
- * audience decides who uses them (`askInChat`); and the outside APIs only
- * an App or a workflow uses.
+ * audience decides who uses them (`askInChat`).
  */
 export const askableConnections = async (
   env: Env,
   scope: Pick<AgentScope, "personId">
 ): Promise<AskableConnection[]> => {
   const person = await scopePerson(env, scope);
-  // Connect asked once: what it lists is both what the chat is offered
-  // and the outside APIs below.
-  const listed = await env.CONNECT.listConnections(person);
-  const offered = await offeredAmong(env, listed);
+  const offered = await offeredConnections(env, person);
   const actions = await actionsOf(env, offered);
-  // The outside APIs an admin approved (GRA-1478): listed so an App or a
-  // workflow the chat builds can ask for one, by its ID. The chat itself
-  // never calls or asks for one (`offeredConnections`).
-  const apis = listed.flatMap((connection): AskableConnection[] =>
-    connection.source === "http" &&
-    connection.status === "active" &&
-    connection.http !== undefined
-      ? [
-          {
-            connectionId: connection.id,
-            provider: "http",
-            account: `${connection.http.name} (${connection.http.origin})`,
-            scope: "shared",
-            actions: httpActionsOf(connection.http.methods),
-            decidedBy: "admin",
-            forAppsOnly: true,
-          },
-        ]
-      : []
+  return offered.map(
+    ({ id, provider, accountName, ownerUserId }): AskableConnection => ({
+      connectionId: id,
+      provider,
+      account: accountName,
+      scope: ownerUserId === null ? "shared" : "personal",
+      actions: actions.get(id) ?? [],
+      decidedBy: ownerUserId === null ? "admin" : "person",
+    })
   );
-  return [
-    ...offered.map(
-      ({ id, provider, accountName, ownerUserId }): AskableConnection => ({
-        connectionId: id,
-        provider,
-        account: accountName,
-        scope: ownerUserId === null ? "shared" : "personal",
-        actions: actions.get(id) ?? [],
-        decidedBy: ownerUserId === null ? "admin" : "person",
-      })
-    ),
-    ...apis,
-  ];
 };
 
 /** Why a request wasn't stored, read once the insert took nothing. */
@@ -480,7 +445,7 @@ export const askInChat = async (
   if (connection === undefined) {
     throw permissionErrors.create("permission.invalid", {
       issues: [
-        "connectionId: No connection you may ask for has that ID (env.connections.available()); one `forAppsOnly` is for an App's or a workflow's request (env.build, env.workflowBuild), never the chat's.",
+        "connectionId: No connection you may ask for has that ID (env.connections.available()).",
       ],
     });
   }

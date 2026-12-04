@@ -102,13 +102,15 @@ export const routerTargetOf = (host: RouterHost): RouterTarget =>
 
 /**
  * Hostnames no client gets: the platform's own, under `<domain>`. `admin`
- * is the admin's own host (`ADMIN_HOST`), `auth` the auth relay's, and
- * `staging` staging's domain below production's (@grasp-os/shared/names);
- * `console` stays reserved from when the admin was called that.
+ * is the admin's own host (`ADMIN_HOST`), `auth` the auth relay's, `mail`
+ * the platform's mail sender's domain, and `staging` staging's domain
+ * below production's (@grasp-os/shared/names); `console` stays reserved
+ * from when the admin was called that.
  */
 export const reservedClientIds: ReadonlySet<string> = new Set([
   "admin",
   "auth",
+  "mail",
   "console",
   "internal",
   "staging",

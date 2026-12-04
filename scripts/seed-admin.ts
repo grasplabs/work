@@ -12,9 +12,10 @@
  * provisioning.
  *
  * Run it while the admin's dev server runs: it writes only that server's
- * local state, the admin's D1, applying its migrations first, and each
- * release's manifest in its releases bucket, through the server's local
- * explorer: it never reaches an account. It can run again: each run
+ * local state, the D1 of the deployer, which runs beside the admin there,
+ * applying its migrations first, and each release's manifest in its
+ * releases bucket, through the server's local explorer: it never reaches
+ * an account. It can run again: each run
  * replaces what the last one wrote. The channels' releases
  * are every client's, so it refuses a database with clients of its own
  * rather than move them. The destination's account is made up, so the
@@ -35,7 +36,7 @@ import {
   pendingMigrations,
 } from "./d1-local-migrations.ts";
 
-const adminDir = path.join(import.meta.dirname, "../apps/admin");
+const deployerDir = path.join(import.meta.dirname, "../apps/deployer");
 
 const mode = process.argv[2] ?? "running";
 if (mode !== "running" && mode !== "done") {
@@ -372,8 +373,9 @@ const statements = [
   ].join(", ")}`,
 ];
 
-/** The admin's Worker, by its name in wrangler.jsonc. */
+/** The admin's Worker and the deployer's beside it, by their names in wrangler.jsonc. */
 const adminWorker = "grasp-admin";
+const deployerWorker = "grasp-deployer";
 
 /** Where the Cloudflare Vite plugin serves its local explorer on the dev server. */
 const explorerPath = "/cdn-cgi/local/explorer/api";
@@ -397,7 +399,7 @@ const localWorkersSchema = z.object({
   ),
 });
 
-/** The admin's dev server: its explorer, and its database's and releases bucket's local IDs. */
+/** The admin's dev server: its explorer, and the deployer's database's and releases bucket's local IDs there. */
 interface LocalAdmin {
   explorer: string;
   database: string;
@@ -422,10 +424,14 @@ const adminAt = async (origin: string): Promise<LocalAdmin | undefined> => {
   const self = parsed.data?.result.find(
     ({ isSelf, name }) => isSelf && name === adminWorker
   );
-  const database = self?.bindings.d1.find(
-    ({ bindingName }) => bindingName === "DB"
+  const deployer = parsed.data?.result.find(
+    ({ name }) => name === deployerWorker
   );
-  const bucket = self?.bindings.r2.find(
+  const database =
+    self === undefined
+      ? undefined
+      : deployer?.bindings.d1.find(({ bindingName }) => bindingName === "DB");
+  const bucket = deployer?.bindings.r2.find(
     ({ bindingName }) => bindingName === "RELEASES"
   );
   return database === undefined || bucket === undefined
@@ -472,7 +478,7 @@ const rawSchema = z.object({
     .default([]),
 });
 
-/** Runs `sql` on the admin's local database: the last statement's rows. */
+/** Runs `sql` on the deployer's local database: the last statement's rows. */
 const query = async (
   { explorer, database }: LocalAdmin,
   sql: string
@@ -494,21 +500,21 @@ const query = async (
     const errors = answer.data?.errors.map(({ message }) => message) ?? [];
     const said = errors.length > 0 ? errors.join("; ") : text.slice(0, 500);
     throw new Error(
-      `The admin's local database refused the seed's SQL (${response.status}): ${said}`
+      `The deployer's local database refused the seed's SQL (${response.status}): ${said}`
     );
   }
   return answer.data.result.at(-1)?.results.rows ?? [];
 };
 
 /**
- * Applies the admin's migrations the local database hasn't had, as
+ * Applies the deployer's migrations the local database hasn't had, as
  * `vp run dev` applies core's (scripts/d1-local-migrations.ts): in order,
  * each recorded right after it in Wrangler's `d1_migrations`.
  */
 const migrate = async (admin: LocalAdmin): Promise<void> => {
   const recorded = await query(admin, appliedMigrationsQuery);
   const { query: pending } = pendingMigrations(
-    path.join(adminDir, "src/db/migrations"),
+    path.join(deployerDir, "src/db/migrations"),
     new Set(recorded.map(([name]) => String(name)))
   );
   if (pending !== undefined) {
@@ -516,7 +522,7 @@ const migrate = async (admin: LocalAdmin): Promise<void> => {
   }
 };
 
-/** Stores each release's manifest in the admin's local releases bucket, where CI's publish writes it. */
+/** Stores each release's manifest in the deployer's local releases bucket, where CI's publish writes it. */
 const storeManifests = async ({ explorer, bucket }: LocalAdmin) => {
   for (const { id } of releases) {
     const { bytes } = manifestOf(id);

@@ -27,6 +27,7 @@ import type {
 } from "@grasp-os/shared/admin-kickoff";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import {
@@ -36,7 +37,6 @@ import {
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { adminCallOf } from "./admin-call.ts";
 
 /**

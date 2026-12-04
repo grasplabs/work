@@ -4,14 +4,13 @@ import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  sendTestAlertFn,
-  switchAlertChannelFn,
-} from "../src/admin/deployer-acts.ts";
-import { fetchAlertChannelsFn } from "../src/admin/deployer-reads.ts";
-import { alert, deliverAlerts, MAX_ATTEMPTS } from "../src/alerts/alert.ts";
-import { sendTestAlert } from "../src/alerts/channels.ts";
-import type { DiscordEmbed } from "../src/alerts/discord.ts";
-import { adminDatabase } from "../src/db/act.ts";
+  alert,
+  deliverAlerts,
+  MAX_ATTEMPTS,
+} from "../../deployer/src/alerts/alert.ts";
+import { sendTestAlert } from "../../deployer/src/alerts/channels.ts";
+import type { DiscordEmbed } from "../../deployer/src/alerts/discord.ts";
+import { adminDatabase } from "../../deployer/src/db/act.ts";
 import {
   alertChannels,
   alerts,
@@ -19,21 +18,29 @@ import {
   clientDeploys,
   leases,
   releases,
-} from "../src/db/schema.ts";
-import { reasonOf } from "../src/releases/import-refusals.ts";
-import { importReleases } from "../src/releases/import.ts";
-import { recordEnd } from "../src/rollout/deploy.ts";
-import { mockAccess } from "./access.ts";
-import { client } from "./hosting.ts";
-import { callServerFn } from "./pages.ts";
-import { maintenancePage } from "./platform-page.ts";
+} from "../../deployer/src/db/schema.ts";
+import { reasonOf } from "../../deployer/src/releases/import-refusals.ts";
+import { importReleases } from "../../deployer/src/releases/import.ts";
+import { recordEnd } from "../../deployer/src/rollout/deploy.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { client } from "../../deployer/test/hosting.ts";
 import {
   buildRelease,
   nextReleaseId,
   putBlobs,
   putManifest,
-} from "./releases.ts";
-import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
+} from "../../deployer/test/releases.ts";
+import {
+  setStoreSecret,
+  useStoreSecrets,
+} from "../../deployer/test/secrets-store.ts";
+import {
+  sendTestAlertFn,
+  switchAlertChannelFn,
+} from "../src/admin/deployer-acts.ts";
+import { fetchAlertChannelsFn } from "../src/admin/deployer-reads.ts";
+import { callServerFn } from "./pages.ts";
+import { maintenancePage } from "./platform-page.ts";
 
 const db = adminDatabase(env.DB);
 const staff = { email: "ops@grasp.test" };
@@ -963,7 +970,7 @@ CREATE TABLE t (id TEXT);`,
       reasonOf("thrown text"),
     ]).toStrictEqual([
       "D1_ERROR: UNIQUE constraint failed: releases.id: SQLITE_CONSTRAINT",
-      "A query to the admin's database failed.",
+      "A query to the deployer's database failed.",
       "inner",
       "thrown text",
     ]);
@@ -1413,7 +1420,7 @@ CREATE TABLE t (id TEXT);`,
     const [sent] = mail.sent;
 
     expect({
-      // Discord's own limits (src/alerts/discord.ts, `limits`).
+      // Discord's own limits (apps/deployer/src/alerts/discord.ts, `limits`).
       withinEmbeds: embeds.every(
         (embed) =>
           embed.title.length <= 256 &&

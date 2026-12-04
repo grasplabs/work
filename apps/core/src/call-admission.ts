@@ -28,12 +28,12 @@ import type { LeasedBuild, Standing } from "./page-delivery.ts";
 // round trip (D1 runs a batch's statements in one transaction): who calls
 // (their membership, teams and whether they are a guest), the App and
 // their role in it, what core holds for the build the call runs (its
-// delivery), the App's current release and the store it binds, and who
-// hears its forms. Each step of the call then decides from that snapshot,
-// in the order its refusals have always come, instead of reading again:
-// the App's role, the build's delivery before the call, the release, its
-// store, the call's first gate (its start) and the form a page's
-// mutation commits.
+// delivery), the App's current release, which of its package graphs are
+// still in force, the store it binds, and who hears its forms. Each step
+// of the call then decides from that snapshot, in the order its refusals
+// have always come, instead of reading again: the App's role, the build's
+// delivery before the call, the release and its packages, its store, the
+// call's first gate (its start) and the form a page's mutation commits.
 //
 // What it never replaces: a check made again on purpose, later in the
 // same call, which reads anew: the gate before each commit and each
@@ -81,7 +81,11 @@ export const readCall = async (
   const current = currentVersionSql(app);
   const [membershipRead, teamsRead] = memberReads(env, db, userId);
   const [sharesRead, grantsRead] = appRoleReads(db, userId, app);
-  const [manifestRead, bindingRead] = manifestReads(db, app, current);
+  const [manifestRead, bindingRead, graphsRead] = manifestReads(
+    db,
+    app,
+    current
+  );
   const [
     membership,
     guest,
@@ -92,6 +96,7 @@ export const readCall = async (
     standing,
     manifest,
     binding,
+    graphs,
     stores,
     formListeners,
   ] = await db.batch([
@@ -104,6 +109,7 @@ export const readCall = async (
     standingRead(db, app, build),
     manifestRead,
     bindingRead,
+    graphsRead,
     listedStoreRead(db, boundStoreSql(app, current)),
     formListenersRead(db, app),
   ]);
@@ -117,7 +123,7 @@ export const readCall = async (
     shares,
     grants,
     standing,
-    release: [manifest, binding] as const,
+    release: [manifest, binding, graphs] as const,
     stores,
     formListeners,
   };

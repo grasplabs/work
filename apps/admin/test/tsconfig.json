@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  // The admin's tests run the deployer beside the admin, in one Worker
+  // (test/workers.ts): its env has both Workers' bindings, so they are
+  // typed with both.
+  "include": [
+    ".",
+    "../worker-configuration.d.ts",
+    "../src/env.d.ts",
+    "../../deployer/worker-configuration.d.ts",
+    "../../deployer/src/env.d.ts"
+  ]
+}

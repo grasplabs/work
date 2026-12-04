@@ -177,11 +177,9 @@ const notificationItems = async (
   /** The account `connection` is of, while the person may see it. */
   const accountOf = (connection: string): StoppedEventsItem["account"] => {
     const listed = connectionsById.get(connection);
-    // An HTTP connection, or one to a connector made from a URL, listens
-    // for no events: never one of these.
-    return listed === undefined ||
-      listed.source === "http" ||
-      listed.source === "connector"
+    // A connection to a connector made from a URL listens for no events:
+    // never one of these.
+    return listed === undefined || listed.source === "connector"
       ? null
       : {
           name: listed.accountName,
@@ -285,12 +283,6 @@ const connectionItems = async (
   return {
     items: listed.flatMap((connection): WaitingItem[] => {
       const entry = entries.get(`${connection.source}:${connection.provider}`);
-      const { source } = connection;
-      // An HTTP connection is never signed in again: its admin approves
-      // another (`canSignInAgain` says so too).
-      if (source === "http") {
-        return [];
-      }
       const waits =
         connection.status === "needs_reauth" &&
         canSignInAgain(connection, entry?.offered ?? false, person);
@@ -307,7 +299,7 @@ const connectionItems = async (
               verdicts: [],
               connection,
               integration: {
-                source,
+                source: connection.source,
                 id: connection.provider,
                 // The catalog alone has its name: its ID stands in.
                 name: entry?.name ?? connection.provider,

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type {
   ConnectionAudience,
+  ListedConnection,
   SharedSyncPlaces,
 } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
@@ -17,7 +18,6 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { CatalogConnection } from "./integrations.ts";
 import { SyncPlaces } from "./sync-places.tsx";
 
 // The places of a shared connection an admin picks to sync into the
@@ -31,7 +31,7 @@ import { SyncPlaces } from "./sync-places.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-const microsoft: CatalogConnection = {
+const microsoft: ListedConnection = {
   id: "c1",
   source: "native",
   provider: "microsoft",
@@ -89,7 +89,7 @@ const audienceChosen = async (audience: ConnectionAudience): Promise<void> => {
 };
 
 /** The picker with the audience held now, and its team's name, Sales the one team the page knows. */
-const Picker = ({ connection }: { connection: CatalogConnection }) => {
+const Picker = ({ connection }: { connection: ListedConnection }) => {
   const audience = useSyncExternalStore(
     (listener) => {
       audienceListeners.add(listener);
@@ -131,7 +131,7 @@ let root: Root | undefined;
 /** Shows the picker for `connection` with core as `fake` says, and records what the page asks. */
 const shown = async (
   fake: Core,
-  connection: CatalogConnection = microsoft
+  connection: ListedConnection = microsoft
 ): Promise<Asked> => {
   const asked: Asked = [];
   const session = {

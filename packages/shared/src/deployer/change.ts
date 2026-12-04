@@ -3,8 +3,8 @@
  * to a release, an organization on Stable pinned or unpinned, or an
  * organization moved onto or off Stable. The confirmation dialog shows each
  * first (apps/admin/src/admin/change-dialog.tsx), from its preview
- * (apps/admin/src/rollout/change-preview.ts); then it's made, audited and
- * alerted in one batch (apps/admin/src/rollout/channels.ts). Plain data, for
+ * (apps/deployer/src/rollout/change-preview.ts); then it's made, audited and
+ * alerted in one batch (apps/deployer/src/rollout/channels.ts). Plain data, for
  * the pages and the server alike.
  */
 import { z } from "zod";

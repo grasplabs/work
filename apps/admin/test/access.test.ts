@@ -2,11 +2,11 @@ import { env, exports } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { accessTeam } from "../../deployer/test/access-config.ts";
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
 import { setChannelFn } from "../src/admin/deployer-acts.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import worker from "../src/server.ts";
-import { accessTeam } from "./access-config.ts";
-import { accessJwt, mockAccess } from "./access.ts";
 import { callServerFn } from "./pages.ts";
 
 mockAccess();

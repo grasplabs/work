@@ -8,36 +8,39 @@ import {
   clientPlacements,
   clientProvisions,
   hostingDestinations,
-} from "../src/db/schema.ts";
+} from "../../deployer/src/db/schema.ts";
 import {
   ensureStageDestination,
   stageDestinationId,
-} from "../src/hosting/placement.ts";
-import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db } from "./hosting.ts";
+} from "../../deployer/src/hosting/placement.ts";
+import {
+  adminWorkflow,
+  adminWorkflows,
+} from "../../deployer/src/workflow-runs.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { db } from "../../deployer/test/hosting.ts";
+import { ended, startsOf } from "../../deployer/test/runs.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import {
   added,
   graspAccount,
   ownId,
   sharedRelease,
 } from "./own-destination.ts";
-import { ended, startsOf } from "./runs.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 
-// A new admin's own shared destination (src/hosting/placement.ts,
+// A new admin's own shared destination (apps/deployer/src/hosting/placement.ts,
 // `ensureStageDestination`), and its first clients going there by
 // themselves. How it can fail, each tried below:
 // - Nothing records it, so a new admin places no one.
 // - It is recorded again on every read, by reads at once, in the other
-//   stage's namespace, or by an admin whose STAGE names no stage.
+//   stage's namespace, or by a deployer whose STAGE names no stage.
 // - A client added waits for a click before it is provisioned there.
 // - Cloudflare puts a database outside the organization's jurisdiction,
 //   and provisioning carries on with it.
 
 const token = "test-deployer-token-stage-destination-7d41c0";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -161,7 +164,7 @@ describe("a new admin's own shared destination", () => {
     ).resolves.toStrictEqual({ error: "resource_outside_jurisdiction" });
   });
 
-  it("is recorded in staging's namespace by a staging admin, and by no admin whose STAGE names no stage", async () => {
+  it("is recorded in staging's namespace by a staging deployer, and by no deployer whose STAGE names no stage", async () => {
     const earlier = await db.select().from(hostingDestinations);
     const before = new Set(earlier.map(({ id }) => id));
     await ensureStageDestination({ ...env, STAGE: "staging" }, db);

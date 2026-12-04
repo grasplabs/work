@@ -14,22 +14,18 @@ export const IntegrationsSection = ({
   title,
   count,
   about,
-  actions,
   children,
 }: {
   title: string;
   count: number;
   about?: string;
-  /** Its own buttons, at the card's head (Add HTTP connection). */
-  actions?: ReactNode;
   children: ReactNode;
 }) => {
-  if (count === 0 && actions === undefined) {
+  if (count === 0) {
     return null;
   }
   return (
     <SectionCard
-      actions={actions}
       aside={
         <Text as="span" color="muted" size="sm">
           {formatNumber(count)}
@@ -39,9 +35,7 @@ export const IntegrationsSection = ({
       flush
       title={title}
     >
-      {count === 0 ? null : (
-        <ItemGroup aria-label={title}>{children}</ItemGroup>
-      )}
+      <ItemGroup aria-label={title}>{children}</ItemGroup>
     </SectionCard>
   );
 };

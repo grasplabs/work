@@ -426,6 +426,13 @@ export const committedSchema = z.strictObject({
   commit: z.number().int(),
   result: fieldValueSchema,
   /**
+   * The generation each table the commit changed moved to, by name: a
+   * live query read at or past it includes the commit, which is how a
+   * page knows when its optimistic update can go (client-optimistic.ts).
+   * Empty when it changed nothing.
+   */
+  generations: z.record(z.string(), z.int().nonnegative()),
+  /**
    * The records a cascade deleted with the commit's own deletions, each
    * with its table and its owner, kept with the receipt: who deleted them
    * is the commit's principal. Left out when there were none.

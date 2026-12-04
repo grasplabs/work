@@ -4,6 +4,12 @@ import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  daysAgo,
+  emptyAdminSnapshot,
+  readySnapshot,
+  toldSnapshot,
+} from "../../../deployer/test/snapshots.ts";
+import {
   act,
   answeredAdmin,
   answeredSummary,
@@ -14,12 +20,6 @@ import {
   until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
-import {
-  daysAgo,
-  emptyAdminSnapshot,
-  readySnapshot,
-  toldSnapshot,
-} from "../../test/snapshots.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";

@@ -133,8 +133,7 @@ const notOpen =
  * The company's shared connections, offered and connected, whose
  * audience doesn't hold the chat's person (`sharedFor`): by what each
  * reaches and its provider alone, once each, nothing of their accounts,
- * IDs or tools. Never an outside API, which no chat uses. None in a chat
- * others share, which has no connections.
+ * IDs or tools. None in a chat others share, which has no connections.
  */
 const closedTo = async (
   env: Env,
@@ -148,8 +147,7 @@ const closedTo = async (
     sharedFor(env, scope.personId),
   ]);
   const outside = offered.filter(
-    ({ id, ownerUserId, source }) =>
-      ownerUserId === null && source !== "http" && !shared.has(id)
+    ({ id, ownerUserId }) => ownerUserId === null && !shared.has(id)
   );
   const named = new Map(
     outside.map(({ name, provider }) => [
@@ -436,15 +434,14 @@ const reachableTools = async (
       : []
   );
   const called = new Set(callable.map(toolKey));
-  const asked = askable.flatMap(
-    ({ connectionId, actions, forAppsOnly, scope: kind }) =>
-      forAppsOnly === true || kind === "shared" || !grantableIn(scope)
-        ? []
-        : actions.flatMap((action) =>
-            called.has(toolKey({ connectionId, action }))
-              ? []
-              : [{ connection: connectionId, connectionId, action, ask: true }]
-          )
+  const asked = askable.flatMap(({ connectionId, actions, scope: kind }) =>
+    kind === "shared" || !grantableIn(scope)
+      ? []
+      : actions.flatMap((action) =>
+          called.has(toolKey({ connectionId, action }))
+            ? []
+            : [{ connection: connectionId, connectionId, action, ask: true }]
+        )
   );
   const all = [...callable, ...asked].filter(
     ({ connection }) => only === undefined || connection === only
@@ -1206,7 +1203,7 @@ export class ConnectionsApi extends RunApi {
    * `askableConnections`), connected and offered: its person's own
    * personal ones, which they decide when it asks; the shared ones, which
    * what it builds or sets up names, but it never asks for, as their
-   * audience decides; and outside APIs.
+   * audience decides.
    */
   async available(): Promise<AskableConnection[]> {
     const { scope } = this;
@@ -1234,21 +1231,14 @@ export class ConnectionsApi extends RunApi {
               ? { ...connection, account: null, closed: notOpen }
               : connection
           );
-          const named = askable.filter(
-            ({ forAppsOnly, actions }) =>
-              forAppsOnly !== true && actions.length > 0
-          );
+          const named = askable.filter(({ actions }) => actions.length > 0);
           const found = await connectionOwnersOf(
             this.env,
             named.map(({ connectionId }) => connectionId)
           );
           const owners = new Map(found.map((owner) => [owner.id, owner]));
-          // An outside API's name and origin are its admin's words, and
-          // its actions Grasp's (`httpActionsOf`): none are noted.
           await noteOutsideText(this.env, scope, [
-            ...accountsToldBy(
-              askable.filter(({ forAppsOnly }) => forAppsOnly !== true)
-            ),
+            ...accountsToldBy(askable),
             ...toolsToldBy(
               owners,
               named.map(({ connectionId }) => connectionId)
@@ -1560,12 +1550,8 @@ connections: {
    * own (\`scope: "personal"\`), which you may ask for; the company's shared
    * ones (\`scope: "shared"\`), which an App, a workflow or an agent you
    * build or set up names, but you never ask for: you use one when \`list\`
-   * names it. One \`forAppsOnly\` (provider \`http\`) is an outside API an admin
-   * approved: only an App or a workflow you build uses it, asked for with
-   * \`env.build.requestPermission\` or \`env.workflowBuild.requestPermission\`;
-   * this chat never calls or asks for it. A shared one that isn't open to
-   * your person has \`closed\`, saying why this chat can't use it, and no
-   * account.
+   * names it. A shared one that isn't open to your person has \`closed\`,
+   * saying why this chat can't use it, and no account.
    */
   available(): Promise<{
     connectionId: string;
@@ -1574,7 +1560,6 @@ connections: {
     scope: "personal" | "shared";
     actions: string[];
     decidedBy: "person" | "admin";
-    forAppsOnly?: true;
     closed?: string;
   }[]>;
   /**
