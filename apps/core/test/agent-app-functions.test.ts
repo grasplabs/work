@@ -29,7 +29,7 @@ import { signedInApi } from "./sign-in.ts";
 // function of an App's sealed release, for its person. Starts from the
 // ways it can fail: the agent calls without a permission of its own, or
 // writes with one that only reads; the request reaches core as anything
-// but a stream bounded before it is parsed.
+// but JSON text bounded before it is parsed.
 
 const idp = mockIdp();
 
@@ -104,7 +104,6 @@ const callOf = (release: Release, path: string, input: unknown): string =>
 const tryEach = (calls: Record<string, string>): string =>
   `export default async (self, env) => {
     const tried = async (call) => { try { return (await call()).result; } catch (error) { return error.code ?? error.message; } };
-    const stream = (text) => new Blob([text]).stream();
     const results = {};
     ${Object.entries(calls)
       .map(
@@ -299,7 +298,7 @@ describe(
         async () =>
           await run(
             notes,
-            tryEach({ titles: `env.apps.call(${app}, stream(${titles}))` }),
+            tryEach({ titles: `env.apps.call(${app}, ${titles})` }),
             ["read"]
           )
       );
@@ -326,15 +325,15 @@ describe(
         })
       );
       const calls = {
-        create: `env.apps.call(${app}, stream(${create}))`,
-        titles: `env.apps.call(${app}, stream(${titles}))`,
+        create: `env.apps.call(${app}, ${create})`,
+        titles: `env.apps.call(${app}, ${titles})`,
       };
 
       const reading = await run(
         notes,
         tryEach({
           ...calls,
-          disguised: `env.apps.call(${app}, stream(${disguised}))`,
+          disguised: `env.apps.call(${app}, ${disguised})`,
         }),
         ["read"]
       );
@@ -366,7 +365,7 @@ describe(
       const titles = JSON.stringify(callOf(notes.release, "notes.titles", {}));
       const result = await run(
         notes,
-        tryEach({ titles: `env.apps.call(${app}, stream(${titles}))` }),
+        tryEach({ titles: `env.apps.call(${app}, ${titles})` }),
         []
       );
       expect(result.titles).toBe("permission.denied");
@@ -381,7 +380,7 @@ describe(
       const admin = await signedInApi(idp, "admin");
       const { chat } = await runIn(
         notes,
-        tryEach({ held: `env.apps.call(${app}, stream(${held}))` }),
+        tryEach({ held: `env.apps.call(${app}, ${held})` }),
         ["read", "write"],
         {
           mayStop: true,
@@ -411,7 +410,7 @@ describe(
       const admin = await signedInApi(idp, "admin");
       const { chat } = await runIn(
         notes,
-        tryEach({ held: `env.apps.call(${app}, stream(${held}))` }),
+        tryEach({ held: `env.apps.call(${app}, ${held})` }),
         ["read", "write"],
         {
           mayStop: true,
@@ -447,7 +446,7 @@ describe(
       );
       const { returned: result } = await runIn(
         notes,
-        tryEach({ create: `env.apps.call(${app}, stream(${create}))` }),
+        tryEach({ create: `env.apps.call(${app}, ${create})` }),
         ["read", "write"],
         { personId: stranger.userId }
       );
@@ -468,7 +467,7 @@ describe(
       );
       const { chat, returned: result } = await runIn(
         notes,
-        tryEach({ invalid: `env.apps.call(${app}, stream(${invalid}))` }),
+        tryEach({ invalid: `env.apps.call(${app}, ${invalid})` }),
         ["read", "write"]
       );
       await expect(result()).resolves.toMatchObject({
@@ -479,38 +478,25 @@ describe(
       ]);
     });
 
-    it("refuses a stream that never ends within its time, and audits every refusal", async () => {
+    it("audits a call refused for want of a permission", async () => {
       const notes = await notesApp();
       const app = JSON.stringify(notes.app);
-      const { chat, returned: result } = await runIn(
-        notes,
-        tryEach({
-          stalled: `env.apps.call(${app}, new ReadableStream({ start() {} }))`,
-        }),
-        ["read"]
-      );
-      await expect(result()).resolves.toMatchObject({
-        stalled: "function.deadline_exceeded",
-      });
       const denied = await runIn(
         notes,
         tryEach({
-          titles: `env.apps.call(${app}, stream(${JSON.stringify(callOf(notes.release, "notes.titles", {}))}))`,
+          titles: `env.apps.call(${app}, ${JSON.stringify(callOf(notes.release, "notes.titles", {}))})`,
         }),
         []
       );
       await expect(denied.returned()).resolves.toMatchObject({
         titles: "permission.denied",
       });
-      await expect(appCalls(chat)).resolves.toStrictEqual([
-        { outcome: "refused", reason: "function.deadline_exceeded" },
-      ]);
       await expect(appCalls(denied.chat)).resolves.toStrictEqual([
         { outcome: "refused", reason: "permission.denied" },
       ]);
     });
 
-    it("takes the request only as a stream, and reads it no further than a request may be", async () => {
+    it("takes the request only as JSON text, and reads it no further than a request may be", async () => {
       const notes = await notesApp();
       const app = JSON.stringify(notes.app);
       const titles = callOf(notes.release, "notes.titles", {});
@@ -520,13 +506,13 @@ describe(
       const result = await run(
         notes,
         tryEach({
-          text: `env.apps.call(${app}, ${JSON.stringify(titles)})`,
-          padded: `env.apps.call(${app}, stream(${padded}))`,
+          object: `env.apps.call(${app}, ${titles})`,
+          padded: `env.apps.call(${app}, ${padded})`,
         }),
         ["read", "write"]
       );
       expect(result).toStrictEqual({
-        text: "contract.invalid_request",
+        object: "contract.invalid_request",
         padded: "contract.input_too_large",
       });
     });
@@ -538,7 +524,7 @@ describe(
       const chat = await chatOf(
         outsider.userId,
         codeStep(
-          `export default async (self, env) => (await env.apps.call(${JSON.stringify(notes.app)}, new Blob([${titles}]).stream())).result;`
+          `export default async (self, env) => (await env.apps.call(${JSON.stringify(notes.app)}, ${titles})).result;`
         ),
         says("That App isn't one you can open.")
       );
@@ -580,7 +566,7 @@ describe(
       const chat = await chatOf(
         notes.builder.userId,
         codeStep(
-          `export default async (self, env) => (await env.apps.call(${JSON.stringify(notes.app)}, new Blob([${fails}]).stream())).result;`
+          `export default async (self, env) => (await env.apps.call(${JSON.stringify(notes.app)}, ${fails})).result;`
         ),
         says("It failed."),
         says("I can't see it any more.")
@@ -619,7 +605,7 @@ describe(
       const chat = await chatOf(
         notes.builder.userId,
         codeStep(
-          `export default async (self, env) => (await env.apps.call(${JSON.stringify(notes.app)}, new Blob([${titles}]).stream())).result;`
+          `export default async (self, env) => (await env.apps.call(${JSON.stringify(notes.app)}, ${titles})).result;`
         ),
         says(`The App holds ${secret}.`),
         says("I can't see it any more.")

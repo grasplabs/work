@@ -1,6 +1,6 @@
 /**
  * Core's build, step by step, each run from core's folder: the App
- * compiler, the extractor and the SDK docs, each into its own place in the
+ * compiler, the extractor, Code Mode's runner and the SDK docs, each into its own place in the
  * frontend's static files (`../web/dist`, so after the frontend's build,
  * which empties it), and the blueprints, the seal code's version and the
  * agent's docs into dist/.
@@ -16,6 +16,7 @@ const frontendDist = "../web/dist";
 export const buildSteps = {
   compiler: `node ../../packages/compiler/build.ts ${frontendDist}`,
   extractor: `node build-extractor.ts ${frontendDist}`,
+  codeRunner: `node build-code-runner.ts ${frontendDist}`,
   docs: `node ../docs/build.ts ${frontendDist}/docs`,
   blueprints: "node build-blueprints.ts",
   sealCode: "node build-seal-code.ts",

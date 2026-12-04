@@ -61,6 +61,7 @@ import type {
   TurnContext,
 } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
+import type { CodeLoader } from "./code-mode.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -104,7 +105,7 @@ export interface ChatAgent {
   /** Whom and where the code acts for; each run adds its own ID. */
   scope: Omit<AgentScope, "runId">;
   runs: CodeRuns;
-  loader: WorkerLoader;
+  loader: CodeLoader;
   /** Core's static assets, where the release's docs are (agent-docs.ts). */
   assets: Fetcher;
   /** Where code runs on-prem, or nowhere but `loader` (`sessionHost`). */
@@ -847,7 +848,7 @@ class Slots {
  * sequential, whatever it declares, and makes its whole round one call at
  * a time, as pi has it ("One sequential call makes its whole round
  * sequential"): a write never runs beside a read that should see it, nor
- * two code runs, each an isolate of its own, beside each other. pi places
+ * two code runs, each an interpreter of its own, beside each other. pi places
  * every round's results after its call in call order, however the calls
  * finished.
  */
@@ -880,7 +881,7 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
- * read them), `executeCode` in our locked isolate, `readApi`, the docs'
+ * read them), `executeCode` in our interpreter (code-mode.ts), `readApi`, the docs'
  * tools in a chat that builds, the dedicated tools the chat's APIs allow, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every

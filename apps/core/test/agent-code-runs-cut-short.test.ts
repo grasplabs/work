@@ -22,30 +22,29 @@ const idp = mockIdp();
 const { newChat } = chatsWith(idp);
 
 /**
- * The Worker Loader, with the call `stopped` of each run's harness
- * (`verify`, as its code loads, or `run`, as its function runs) ended by
+ * The Worker Loader, with each run's call of the runner's isolate ended by
  * the runtime, as memory running out ends it.
  */
-const stoppingLoader = (stopped: "verify" | "run"): WorkerLoader => {
+const stoppingLoader = (): WorkerLoader => {
   const loader = env.LOADER;
   return new Proxy(loader, {
     get: (target, property): unknown =>
-      property === "load"
-        ? (...args: Parameters<WorkerLoader["load"]>) =>
-            new Proxy(target.load(...args), {
+      property === "get"
+        ? (...args: Parameters<WorkerLoader["get"]>) =>
+            new Proxy(target.get(...args), {
               get: (worker, name): unknown =>
                 name === "getEntrypoint"
                   ? (...entry: Parameters<typeof worker.getEntrypoint>) =>
                       new Proxy(worker.getEntrypoint(...entry), {
-                        get: (harness, method): unknown =>
-                          method === stopped
+                        get: (runner, method): unknown =>
+                          method === "run"
                             ? async () => {
                                 await Promise.resolve();
                                 throw new Error(
                                   "Worker exceeded memory limit."
                                 );
                               }
-                            : Reflect.get(harness, method),
+                            : Reflect.get(runner, method),
                       })
                   : Reflect.get(worker, name),
             })
@@ -57,7 +56,7 @@ describe("chat agent code run leases", () => {
   it("ends a run's lease a restart of its chat's object cuts short: its record says interrupted, its later calls are refused, and the turn goes on in its ChatSession", async () => {
     const { stub, chat, personId, provider, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await env.chat.info(); await scheduler.wait(5_000); return (await env.chat.info()).chatId; };"
+        "export default async (self, env) => { await env.chat.info(); await new Promise((settle) => setTimeout(settle, 5_000)); return (await env.chat.info()).chatId; };"
       ),
       says("Done.")
     );
@@ -114,29 +113,21 @@ describe("chat agent code run leases", () => {
     }).toStrictEqual({ calls: 1, failed: [true], runs: 1 });
   });
 
-  it("records a run the runtime stopped as its function ran as crashed, and one stopped as its code loaded as not loaded", async () => {
-    // One after the other: the Loader is the env's, which objects share.
-    const ended: unknown[][] = [];
-    for (const stopped of ["run", "verify"] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      const { stub, chat, ask } = await newChat(
-        codeStep("export default async () => 1;"),
-        says("Done.")
-      );
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      const restore = await setObjectEnv(chatObjectOf(stub, chat.id), {
-        LOADER: stoppingLoader(stopped),
-      });
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await ask("Run it.");
-      } finally {
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await restore();
-      }
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      ended.push(await codeStatuses(stub, chat.id));
+  it("records a run the runtime stopped as crashed", async () => {
+    const { stub, chat, ask } = await newChat(
+      codeStep("export default async () => 1;"),
+      says("Done.")
+    );
+    const restore = await setObjectEnv(chatObjectOf(stub, chat.id), {
+      LOADER: stoppingLoader(),
+    });
+    try {
+      await ask("Run it.");
+    } finally {
+      await restore();
     }
-    expect(ended).toStrictEqual([["crashed"], ["load_failed"]]);
+    await expect(codeStatuses(stub, chat.id)).resolves.toStrictEqual([
+      "crashed",
+    ]);
   });
 });

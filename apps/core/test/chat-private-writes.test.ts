@@ -264,9 +264,9 @@ const searchesThenWrites = (
   codeStep(
     `export default async (self, env) => {
       await env.connections.call(${JSON.stringify(binding)}, "mail.search", { query: "invoice" });
-      return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+      return await env.apps.call(${JSON.stringify(app)}, ${JSON.stringify(
         callOf(release, "notes.create", { title })
-      )}]).stream());
+      )});
     };`
   );
 
@@ -276,12 +276,12 @@ const copiesNotes =
   (app: string, release: Release) => [
     codeStep(
       `export default async (self, env) => {
-        await env.apps.call(${JSON.stringify(read.app)}, new Blob([${JSON.stringify(
+        await env.apps.call(${JSON.stringify(read.app)}, ${JSON.stringify(
           callOf(read.release, "notes.titles", {})
-        )}]).stream());
-        return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+        )});
+        return await env.apps.call(${JSON.stringify(app)}, ${JSON.stringify(
           callOf(release, "notes.create", { title })
-        )}]).stream());
+        )});
       };`
     ),
     says("Done."),
@@ -660,9 +660,9 @@ describe("what a chat writes for others once it used something only its person m
             const [file] = await env.chat.files();
             await env.chat.readFile(file.id);
             await env.skills.read({ skill: { scope: "person", name: ${JSON.stringify(skill)}, version: 1 } });
-            return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+            return await env.apps.call(${JSON.stringify(app)}, ${JSON.stringify(
               callOf(release, "notes.create", { title })
-            )}]).stream());
+            )});
           };`
         ),
         says("Written."),
@@ -1099,12 +1099,12 @@ describe("what a chat writes for others once it used something only its person m
         (title: string) => (app: string, release: Release) => [
           codeStep(
             `export default async (self, env) => {
-              await env.apps.call(${JSON.stringify(unplaced.app)}, new Blob([${JSON.stringify(
+              await env.apps.call(${JSON.stringify(unplaced.app)}, ${JSON.stringify(
                 callOf(unplaced.release, "notes.titles", {})
-              )}]).stream());
-              return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+              )});
+              return await env.apps.call(${JSON.stringify(app)}, ${JSON.stringify(
                 callOf(release, "notes.create", { title })
-              )}]).stream());
+              )});
             };`
           ),
           says("Done."),

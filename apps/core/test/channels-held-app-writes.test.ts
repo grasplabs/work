@@ -155,7 +155,7 @@ const holdsCalls =
         for (const call of ${JSON.stringify(
           calls.map(({ path, args }) => callOf(release, path, args))
         )}) {
-          answered.push(await env.apps.call(${JSON.stringify(app)}, new Blob([call]).stream()));
+          answered.push(await env.apps.call(${JSON.stringify(app)}, call));
         }
         return answered;
       };`
@@ -1094,9 +1094,9 @@ const readsMailThenWrites =
       `export default async (self, env) => {
         await env.connections.call("MAIL", "MAIL_READ", { query: "depot" });
         ${reply ? 'await env.connections.call("MAIL", "MAIL_REPLY", { messageId: "AAMkAD-0042", body: "Thanks!" });' : ""}
-        return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+        return await env.apps.call(${JSON.stringify(app)}, ${JSON.stringify(
           callOf(release, "notes.create", { title })
-        )}]).stream());
+        )});
       };`
     );
 

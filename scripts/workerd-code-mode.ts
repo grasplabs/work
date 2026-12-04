@@ -2,15 +2,18 @@
  * Code Mode on plain workerd: bundles the executor core runs
  * (apps/core/src/code-mode.ts) into a small Worker
  * (apps/core/test/workerd/code-mode-worker.ts) with Wrangler's dry run,
- * serves it on plain workerd with a Worker Loader (Wrangler only bundles;
- * no Wrangler dev server, no Miniflare), and checks every case
- * ends as it does in core: the module contract, its failures, the limits,
- * cancellation, streamed output and the output budget.
+ * builds the runner as core's build does (apps/core/build-code-runner.ts)
+ * and serves it as the on-prem profile serves core's static assets, runs
+ * it all on plain workerd with a Worker Loader (Wrangler only bundles; no
+ * Wrangler dev server, no Miniflare), and checks every case ends as it
+ * does in core: the module contract, its failures, the limits, the
+ * interpreter's interrupt, cancellation, streamed output and the output
+ * budget.
  *
  * Plain workerd enforces no CPU limit on a loaded Worker, and its runs
- * record `cpu_limit_unsupported`. Worse than unbounded: a synchronous busy
- * loop holds the thread the host's own wall-clock timer would fire on, so
- * no case here runs one. The CPU limit is proven on the deployed profile.
+ * record `cpu_limit_unsupported`: a busy loop of the code's own ends at the
+ * interpreter's interrupt, and nothing here runs a built-in that never
+ * polls it, which only the runtime's or the sandbox's CPU limit ends.
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -22,6 +25,12 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { z } from "zod";
+
+import {
+  assetsBinding,
+  assetsServices,
+  writeAssetsService,
+} from "./workerd-assets.ts";
 
 const ATTEMPTS = 100;
 /** Most lines a run may log (`codeLimits.logLines` in code-mode.ts). */
@@ -57,6 +66,7 @@ const expected = {
     throws: "threw",
     oversized: "refused",
     neverSettles: "wall_expired",
+    busy: "cpu_exceeded",
     waitsPastItsTime: "wall_expired",
     cancelled: "cancelled",
     manyLines: "completed",
@@ -163,20 +173,29 @@ try {
     { cwd: core, stdio: "inherit" }
   );
 
+  // The runner and its interpreter, as core's build puts them among its
+  // static assets.
+  const assets = path.join(out, "assets");
+  execFileSync("node", [path.join(core, "build-code-runner.ts"), assets], {
+    cwd: core,
+    stdio: "inherit",
+  });
+  writeAssetsService(out);
+
   const port = await freePort();
   writeFileSync(
     path.join(out, "config.capnp"),
     `using Workerd = import "/workerd/workerd.capnp";
 
   const config :Workerd.Config = (
-    services = [(name = "main", worker = .main)],
+    services = [(name = "main", worker = .main), ${assetsServices(assets).join(", ")}],
     sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
   );
 
   const main :Workerd.Worker = (
     modules = [(name = "worker.js", esModule = embed "bundle/code-mode-worker.js")],
     compatibilityDate = "2026-09-15",
-    bindings = [(name = "LOADER", workerLoader = ())],
+    bindings = [(name = "LOADER", workerLoader = ()), ${assetsBinding("ASSETS")}],
   );
   `
   );

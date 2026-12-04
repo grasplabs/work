@@ -62,6 +62,7 @@
     "jose": "catalog:",
     "parse5": "catalog:",
     "postal-mime": "catalog:",
+    "quickjs-wasi": "catalog:",
     "semver": "catalog:",
     "unpdf": "catalog:",
     "webvtt-parser": "catalog:",

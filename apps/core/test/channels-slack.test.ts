@@ -1196,9 +1196,9 @@ const heldAppWriteInSlack = async (title: string, body?: string) => {
     body === undefined
       ? writesNote(app, release, title)
       : codeStep(
-          `export default async (self, env) => await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+          `export default async (self, env) => await env.apps.call(${JSON.stringify(app)}, ${JSON.stringify(
             callOf(release, "notes.createWith", { title, body })
-          )}]).stream());`
+          )});`
         ),
     says("It waits for you to confirm it.")
   );

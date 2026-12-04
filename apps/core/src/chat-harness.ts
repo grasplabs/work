@@ -3169,6 +3169,7 @@ export class ChatHarness {
         },
       },
       loader: quietLoader(env.LOADER),
+      assets: env.ASSETS,
       sandbox: () => sessionHost(env),
       codeTimeoutMs: codeTimeoutMs(env),
       held: {

@@ -34,6 +34,7 @@ export const prebuiltRoot = path.join(
 /**
  * Everything the builds read, relative to the repo: the compiler and the
  * kit it bundles, connect and its connectors (packages/), the extractor,
+ * Code Mode's runner,
  * the assets the tests serve, the builds' own code, and the dependencies.
  * Wider than they need, never narrower: a change here only builds again.
  */
@@ -42,6 +43,8 @@ export const prebuiltInputs = [
   "apps/connect",
   "apps/core/src/files/extractor",
   "apps/core/build-extractor.ts",
+  "apps/core/src/code-runner",
+  "apps/core/build-code-runner.ts",
   "apps/core/build-connector-catalog.ts",
   "apps/core/src/connector-contracts.ts",
   "apps/core/src/connector-schema-check.ts",

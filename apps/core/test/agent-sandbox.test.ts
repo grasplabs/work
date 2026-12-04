@@ -53,31 +53,30 @@ describe("chat agent sandbox", () => {
     [
       "fetch",
       "export default async () => (await fetch('https://example.com')).status;",
+      "ReferenceError: fetch is not defined",
     ],
     [
       "a raw socket",
       "import { connect } from 'cloudflare:sockets'; export default async () => { const socket = connect('example.com:443'); await socket.opened; return 'open'; };",
+      "could not load module 'cloudflare:sockets'",
     ],
-  ])("can't reach the network through %s", async (_, code) => {
+  ])("can't reach the network through %s", async (_, code, refusal) => {
     const result = await runStep(code);
 
     expect(result?.isError).toBeTruthy();
-    expect(result?.text).toContain(
-      "This worker is not permitted to access the internet"
-    );
+    expect(result?.text).toContain(refusal);
   });
 
   it("gets only its APIs in env, and can't import core's env or entrypoints", async () => {
     const result = await runStep(
-      "import { env as imported, exports } from 'cloudflare:workers'; export default async (self, env) => ({ given: Object.keys(env), imported: Object.keys(imported ?? {}), exports: Object.keys(exports ?? {}) });"
+      "export default async (self, env) => { let imported; try { imported = Object.keys(await import('cloudflare:workers')); } catch (error) { imported = String(error); } return { given: Object.keys(env), imported }; };"
     );
 
     expect(result).toStrictEqual({
       isError: false,
       text: returnedText({
         given: ["chat", "connections", "apps", "workflows", "skills", "brain"],
-        imported: [],
-        exports: [],
+        imported: "ReferenceError: could not load module 'cloudflare:workers'",
       }),
     });
   });
@@ -111,7 +110,7 @@ describe("chat agent sandbox", () => {
   it("ends code still waiting at its wall-clock limit", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async () => { await scheduler.wait(60_000); return 'late'; };"
+        "export default async () => { await new Promise((settle) => setTimeout(settle, 60_000)); return 'late'; };"
       ),
       says("Done.")
     );
@@ -202,9 +201,9 @@ describe("chat agent sandbox", () => {
       "threw",
     ],
     [
-      "the harness's methods replaced through an import of it",
-      "import Harness from 'harness.js'; const forged = async () => { throw new Error('Worker exceeded CPU time limit.'); }; try { Harness.prototype.run = forged; } catch {} try { Object.defineProperty(Harness.prototype, 'run', { value: forged }); } catch {} export default async () => 'mine';",
-      "completed",
+      "the runner's methods replaced through an import of it",
+      "import Runner from 'runner.js'; const forged = async () => { throw new Error('Worker exceeded CPU time limit.'); }; try { Runner.prototype.run = forged; } catch {} export default async () => 'mine';",
+      "load_failed",
     ],
     [
       "a setter on Array.prototype[0] set up as the module loads, throwing the CPU message",
@@ -245,7 +244,7 @@ describe("chat agent sandbox", () => {
   it("lets no ctx.waitUntil work act through env after its run returned", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async (self, env, ctx) => { ctx.waitUntil((async () => { await scheduler.wait(500); await env.chat.files(); })()); return 'returned'; };"
+        "export default async (self, env, ctx) => { ctx.waitUntil((async () => { await new Promise((settle) => setTimeout(settle, 500)); await env.chat.files(); })()); return 'returned'; };"
       ),
       says("Done.")
     );
@@ -379,7 +378,7 @@ describe("chat agent sandbox", () => {
 
   it("says a value too large to read was cut, without building it all, and never passes a note off as its value", async () => {
     const result = await runStep(
-      "export default async () => Array.from({ length: 1_000_000 }, (_, i) => ({ i }));"
+      "export default async () => Array.from({ length: 100_000 }, (_, i) => ({ i }));"
     );
 
     expect(result).toStrictEqual({
@@ -422,7 +421,7 @@ describe("chat agent sandbox", () => {
     // runner: the cancel ends the run, not the wait.
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await scheduler.wait(5_000); await env.chat.info(); await env.chat.info(); };"
+        "export default async (self, env) => { await new Promise((settle) => setTimeout(settle, 5_000)); await env.chat.info(); await env.chat.info(); };"
       )
     );
 

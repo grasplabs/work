@@ -455,9 +455,9 @@ const callsApp = (
   input: unknown = {}
 ) =>
   codeStep(
-    `export default async (self, env) => await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+    `export default async (self, env) => await env.apps.call(${JSON.stringify(app)}, ${JSON.stringify(
       callOf(release, path, input)
-    )}]).stream());`
+    )});`
   );
 
 /** A code step returning what `notes` answers for `path` (its titles). */

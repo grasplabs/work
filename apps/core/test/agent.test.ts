@@ -337,7 +337,7 @@ describe("chat agent turns", () => {
   it("can be cancelled while its code runs", async () => {
     const { stub, chat, personId, provider, ask } = await newChat(
       codeStep(
-        "export default async () => { await scheduler.wait(10_000); return 'late'; };"
+        "export default async () => { await new Promise((settle) => setTimeout(settle, 10_000)); return 'late'; };"
       )
     );
 
@@ -562,7 +562,7 @@ describe("chat agent after a restart", () => {
     const answer = pausedReply(says("42."), 1);
     const { id, stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async () => { await scheduler.wait(2_000); return 6 * 7; };"
+        "export default async () => { await new Promise((settle) => setTimeout(settle, 2_000)); return 6 * 7; };"
       ),
       answer.reply
     );
@@ -627,7 +627,7 @@ describe("chat agent after a restart", () => {
     const answer = pausedReply(says("42."), 1);
     const { id, stub, chat, personId, provider } = await newChat(
       codeStep(
-        "export default async () => { await scheduler.wait(2_000); return 6 * 7; };"
+        "export default async () => { await new Promise((settle) => setTimeout(settle, 2_000)); return 6 * 7; };"
       ),
       answer.reply
     );

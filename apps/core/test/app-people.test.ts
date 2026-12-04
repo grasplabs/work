@@ -659,9 +659,8 @@ describe("a chat's agent and who calls an App", { timeout: 180_000 }, () => {
     const chat = await chatOf(
       builder.userId,
       codeStep(`export default async (self, env) => {
-        const stream = (text) => new Blob([text]).stream();
-        const me = await env.apps.call(${JSON.stringify(id)}, stream(${JSON.stringify(requestOf(release, "dir.me", {}))}));
-        const search = await env.apps.call(${JSON.stringify(id)}, stream(${JSON.stringify(readRequestOf(peopleReferences.search, { query: "Person", limit: 1 }))}));
+        const me = await env.apps.call(${JSON.stringify(id)}, ${JSON.stringify(requestOf(release, "dir.me", {}))});
+        const search = await env.apps.call(${JSON.stringify(id)}, ${JSON.stringify(readRequestOf(peopleReferences.search, { query: "Person", limit: 1 }))});
         return { me: me.result, search: search.result };
       };`),
       says("Done.")

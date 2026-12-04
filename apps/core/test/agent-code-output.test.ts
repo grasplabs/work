@@ -38,7 +38,7 @@ describe("chat agent code output", () => {
   it("streams what the code logs to the chat before its step ends, redacted, and drops it once the step's result is stored", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async () => { console.log('first'); console.log('key Bearer abcdefghijklmnopqrstuvwxyz0123'); await scheduler.wait(1_500); console.log('after the wait'); return 'done'; };"
+        "export default async () => { console.log('first'); console.log('key Bearer abcdefghijklmnopqrstuvwxyz0123'); await new Promise((settle) => setTimeout(settle, 1_500)); console.log('after the wait'); return 'done'; };"
       ),
       says("Done.")
     );
@@ -97,7 +97,7 @@ describe("chat agent code output", () => {
   it("redacts a private key the code logs line by line, in the chat and for the model", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async () => { for (const line of ['-----BEGIN PRIVATE KEY-----', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj', '-----END PRIVATE KEY-----', 'done']) { console.log(line); await scheduler.wait(1_100); } };"
+        "export default async () => { for (const line of ['-----BEGIN PRIVATE KEY-----', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj', '-----END PRIVATE KEY-----', 'done']) { console.log(line); await new Promise((settle) => setTimeout(settle, 1_100)); } };"
       ),
       says("Done.")
     );
@@ -121,7 +121,7 @@ describe("chat agent code output", () => {
   it("redacts whole credential values in what streams and in what is kept", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        `export default async () => { console.log("authorization: Basic dXNlcjpwYXNz"); console.log('password: "correct horse battery staple"'); await scheduler.wait(1_500); return 'done'; };`
+        `export default async () => { console.log("authorization: Basic dXNlcjpwYXNz"); console.log('password: "correct horse battery staple"'); await new Promise((settle) => setTimeout(settle, 1_500)); return 'done'; };`
       ),
       says("Done.")
     );
@@ -247,7 +247,7 @@ describe("chat agent code output", () => {
   it("shares one output budget between logs and result, and keeps room for how the run ended", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async () => { for (let i = 0; i < 5_000; i++) console.log('é'.repeat(200)); await scheduler.wait(1_500); throw new Error('the end'); };"
+        "export default async () => { for (let i = 0; i < 5_000; i++) console.log('é'.repeat(200)); await new Promise((settle) => setTimeout(settle, 1_500)); throw new Error('the end'); };"
       ),
       says("Done.")
     );

@@ -2,15 +2,21 @@
  * Code Mode on the on-prem sandbox, on plain workerd: a stand-in core
  * (apps/core/test/workerd/code-mode-session-worker.ts) runs the agent's
  * code with the same `runCode` core does, with `SANDBOX_HOST` bound to the
- * supervisor (workerd-sandbox.ts), so each run is a sandbox session.
+ * supervisor (workerd-sandbox.ts), so each run is a sandbox session, its
+ * runner the one core's build makes (apps/core/build-code-runner.ts).
  */
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { cleanUp, tempDir } from "./workerd-test-server.ts";
+
+const repo = path.join(import.meta.dirname, "..");
 
 /** How long core may take to answer another request meanwhile. */
 const ANSWER_MS = 500;
@@ -36,9 +42,18 @@ describe("a Code Mode run on the on-prem sandbox", () => {
       processes: 1,
       log: () => {},
     });
+    const assets = tempDir();
+    execFileSync(
+      process.execPath,
+      [path.join(repo, "apps/core/build-code-runner.ts"), assets],
+      { cwd: path.join(repo, "apps/core"), stdio: "ignore" }
+    );
     coreUrl = await serveStandIn(
       "code-mode-session-worker.ts",
-      supervisor.socket
+      supervisor.socket,
+      {},
+      { RUNNER: path.join(assets, "_code-runner/runner.js") },
+      { QUICKJS: path.join(assets, "_code-runner/quickjs.wasm") }
     );
   }, 120_000);
 
@@ -92,25 +107,10 @@ describe("a Code Mode run on the on-prem sandbox", () => {
     expect(outcome.text).not.toContain("SANDBOX_HOST");
   });
 
-  it("carries an App call's request, a stream, as the API takes it", async () => {
-    const outcome = await run("streamedRequest");
+  it("carries an App call's request, JSON text, as the API takes it", async () => {
+    const outcome = await run("jsonRequest");
     expect(outcome.status).toBe("completed");
     expect(outcome.text).toContain('"kind":"query"');
-  });
-
-  it("refuses an App call whose request never ends after the API's own time, and the run goes on", async () => {
-    const outcome = await run("neverEnding");
-    expect(outcome.status).toBe("completed");
-    expect(outcome.text).toContain("went on: ");
-    expect(outcome.text).toContain("took too long and was stopped");
-    expect(outcome.ms).toBeGreaterThan(4500);
-    expect(outcome.ms).toBeLessThan(9000);
-  }, 30_000);
-
-  it("refuses a stream passed anywhere but an App call's request", async () => {
-    const outcome = await run("streamElsewhere");
-    expect(outcome.status).toBe("threw");
-    expect(outcome.text).toContain("isn't a call of one of this chat's APIs");
   });
 
   it("refuses an App call's request past what a request may be, as too large", async () => {
@@ -139,6 +139,26 @@ describe("a Code Mode run on the on-prem sandbox", () => {
     expect(outcome.ms).toBeLessThan(15_000);
     expect(Math.max(...answers)).toBeLessThan(ANSWER_MS);
   }, 30_000);
+
+  it("ends a string search the interpreter can't interrupt at the sandbox's CPU limit, as that run's failure, while core keeps answering", async () => {
+    const searching = run("pathological");
+    const answered: boolean[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, during the search
+      const response = await fetch(coreUrl);
+      // oxlint-disable-next-line no-await-in-loop -- read as it came
+      await response.text();
+      answered.push(response.ok);
+    }
+    const outcome = await searching;
+    expect({ status: outcome.status, answered }).toStrictEqual({
+      status: "cpu_exceeded",
+      answered: [true, true, true, true],
+    });
+    await expect(run("complete")).resolves.toMatchObject({
+      status: "completed",
+    });
+  }, 60_000);
 
   it("ends as the code did: it threw, or didn't load", async () => {
     await expect(run("throws")).resolves.toMatchObject({ status: "threw" });

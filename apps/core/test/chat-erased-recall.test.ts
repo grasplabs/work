@@ -1455,7 +1455,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const chats = await personalChatsOf(
         builder.userId,
         codeStep(
-          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); const title = pack.items.map(({ text }) => text).join(" ").slice(0, 200); const answer = await env.apps.call(${JSON.stringify(app)}, new Blob([JSON.stringify({ reference: ${JSON.stringify(reference)}, args: { title } })]).stream()); return "held" in answer ? "held" : "not held"; };`
+          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); const title = pack.items.map(({ text }) => text).join(" ").slice(0, 200); const answer = await env.apps.call(${JSON.stringify(app)}, JSON.stringify({ reference: ${JSON.stringify(reference)}, args: { title } })); return "held" in answer ? "held" : "not held"; };`
         ),
         says("It waits for you."),
         writesNote(app, release, later),

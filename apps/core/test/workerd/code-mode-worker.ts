@@ -1,3 +1,4 @@
+import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { env } from "cloudflare:workers";
 
 import {
@@ -10,9 +11,10 @@ import {
 import type { CodeRun } from "../../src/code-mode.ts";
 
 // Code Mode's executor on plain workerd (scripts/workerd-code-mode.ts):
-// the same `runCode` core runs, with a Worker Loader and a capability of
-// this Worker's own as the code's env, and no Wrangler or Miniflare. Each
-// case runs one module and says how it ended; the script checks them.
+// the same `runCode` core runs, with a Worker Loader, the runner core's
+// build makes served as core's static assets are on-prem, and a capability
+// of this Worker's own as the code's env, and no Wrangler or Miniflare.
+// Each case runs one module and says how it ended; the script checks them.
 
 /** Calls the capability took, across every case. */
 let calls = 0;
@@ -53,12 +55,14 @@ const cases: Record<string, Case> = {
   neverSettles: {
     code: "export default async () => { await new Promise(() => {}); };",
   },
+  // Plain workerd bounds no isolate's CPU: the interpreter's interrupt does.
+  busy: { code: "export default async () => { for (;;) {} };" },
   waitsPastItsTime: {
-    code: "export default async () => { await scheduler.wait(60_000); };",
+    code: "export default async () => { await new Promise((settle) => setTimeout(settle, 60_000)); };",
     timeoutMs: 1000,
   },
   cancelled: {
-    code: "export default async () => { await scheduler.wait(60_000); };",
+    code: "export default async () => { await new Promise((settle) => setTimeout(settle, 60_000)); };",
     cancelAfterMs: 300,
   },
   manyLines: {
@@ -80,7 +84,7 @@ const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
   const streamed: string[] = [];
   const started = Date.now();
   const run: CodeRun = await runCode(
-    env.LOADER,
+    { loader: quietLoader(env.LOADER), assets: env.ASSETS },
     code,
     { caps: new Caps() },
     {

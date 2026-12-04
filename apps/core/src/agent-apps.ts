@@ -17,7 +17,7 @@ import { callAppFunction } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
 import { sourcesOf, unresolvedConnectionOf } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
-import { cancelRequest, requestText } from "./app-requests.ts";
+import { requestText } from "./app-requests.ts";
 import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
 import { callsApp, holdAppCall } from "./held-app-calls.ts";
 import type { Held } from "./held-app-calls.ts";
@@ -140,8 +140,8 @@ export class AppsApi extends RunApi {
 
   /**
    * Calls a public function of App `app` for the chat's person (spec 32.6):
-   * `request` is the call as JSON text, as a stream, bounded in bytes and
-   * time before it is parsed. Needs the agent's permission on the App:
+   * `request` is the call as JSON text, bounded in bytes before it is
+   * parsed. Needs the agent's permission on the App:
    * `read` for a query, `write` for a mutation or an action, checked once
    * the run's check passed and before the request is read (either action),
    * again for its kind once read, and again before every protected step of
@@ -168,150 +168,137 @@ export class AppsApi extends RunApi {
         const deadline = Date.now() + functionCallMs;
         // On-prem, a child of the calling run's sandbox session, which runs
         // one child at a time: the run's calls take their turns here, each
-        // within its own deadline, rather than contend for it. A call waits
-        // for its turn before its request is read, so calls queued behind
-        // others hold none of theirs.
+        // within its own deadline, rather than contend for it.
         const parentSession = runSessionOf(scope.runId);
-        let read = false;
-        try {
-          return await inTurn(
-            parentSession === undefined ? undefined : scope.runId,
-            deadline,
-            async () => {
-              read = true;
-              const text = await requestText(request);
-              try {
-                ({
-                  reference: { kind },
-                } = requestKindSchema.parse(JSON.parse(text)));
-              } catch {
-                throw functionErrors.create("contract.invalid_request");
-              }
-              const action = actionFor(kind);
-              // The `allowed` check above passed, so the App's ID is valid.
-              const appId = appIdSchema.parse(app);
-              if (!callsApp(appId, action)(permissions)) {
-                throw readDenied(action);
-              }
-              if (action === "write") {
-                // Only someone with a role in the App reaches it at all, so
-                // nothing is held for an App its person can't use.
-                await appFor(this.env, person, appId, "user");
-                // A chat that used something only its person may read
-                // writes where the App's members read only once that
-                // person confirms it (private-reads.ts): held, nothing run.
-                if (await mustConfirmForOthers(this.env, scope)) {
-                  // Held where its person is there to decide it: Grasp's
-                  // own chat, or their direct message on a chat app, asked
-                  // there and then (`ownChat`), whose turn shows it on its
-                  // card of held writes (channels/held.ts, GRA-1929). A
-                  // chat app's thread others share is offered no Apps at
-                  // all (agent-apis.ts); any other chat app's scope is
-                  // refused, so nothing waits where nobody can decide it.
-                  const inChatApp =
-                    scope.via !== undefined && scope.via !== "web";
-                  if (inChatApp && scope.ownChat !== true) {
-                    throw agentErrors.create("agent.held_call_in_chat_app");
-                  }
-                  await admitEffect(this.env, scope);
-                  const held = await holdAppCall(
-                    this.env,
-                    scope,
-                    appId,
-                    text,
-                    kind ?? "mutation"
-                  );
-                  heldId = held.held.id;
-                  return held;
+        return await inTurn(
+          parentSession === undefined ? undefined : scope.runId,
+          deadline,
+          async () => {
+            const text = requestText(request);
+            try {
+              ({
+                reference: { kind },
+              } = requestKindSchema.parse(JSON.parse(text)));
+            } catch {
+              throw functionErrors.create("contract.invalid_request");
+            }
+            const action = actionFor(kind);
+            // The `allowed` check above passed, so the App's ID is valid.
+            const appId = appIdSchema.parse(app);
+            if (!callsApp(appId, action)(permissions)) {
+              throw readDenied(action);
+            }
+            if (action === "write") {
+              // Only someone with a role in the App reaches it at all, so
+              // nothing is held for an App its person can't use.
+              await appFor(this.env, person, appId, "user");
+              // A chat that used something only its person may read
+              // writes where the App's members read only once that
+              // person confirms it (private-reads.ts): held, nothing run.
+              if (await mustConfirmForOthers(this.env, scope)) {
+                // Held where its person is there to decide it: Grasp's
+                // own chat, or their direct message on a chat app, asked
+                // there and then (`ownChat`), whose turn shows it on its
+                // card of held writes (channels/held.ts, GRA-1929). A
+                // chat app's thread others share is offered no Apps at
+                // all (agent-apis.ts); any other chat app's scope is
+                // refused, so nothing waits where nobody can decide it.
+                const inChatApp =
+                  scope.via !== undefined && scope.via !== "web";
+                if (inChatApp && scope.ownChat !== true) {
+                  throw agentErrors.create("agent.held_call_in_chat_app");
                 }
+                await admitEffect(this.env, scope);
+                const held = await holdAppCall(
+                  this.env,
+                  scope,
+                  appId,
+                  text,
+                  kind ?? "mutation"
+                );
+                heldId = held.held.id;
+                return held;
               }
-              // What the App may have read, walked before it is called: a
-              // failure of the walk (connect's or D1's) then stops the call
-              // before the App ran, never after a write it committed.
-              const sources = await sourcesOf(this.env, appId);
-              const answer = await callAppFunction(
-                this.env,
-                person,
-                appId,
-                text,
-                "code_mode",
-                deadline,
-                async () => {
-                  // The code run still open (not ended, cancelled or closed by a
-                  // revocation), and the grant for the call's kind still held.
-                  await admitEffect(this.env, scope);
-                  const now = await grantedPermissions(
-                    this.env,
-                    chatAuthority(scope)
-                  );
-                  if (!callsApp(appId, action)(now)) {
-                    throw readDenied(action);
-                  }
-                },
-                // On-prem, a child of the calling run's sandbox session: never
-                // waiting for a process the run holds while it waits for it.
-                parentSession,
-                // Named on the workflows it starts, whose staged starts need
-                // the agent's permission again as they are dispatched.
-                {
-                  agentId: scope.agentId,
-                  workspaceId: scope.workspaceId,
-                  chatId: scope.chatId,
+            }
+            // What the App may have read, walked before it is called: a
+            // failure of the walk (connect's or D1's) then stops the call
+            // before the App ran, never after a write it committed.
+            const sources = await sourcesOf(this.env, appId);
+            const answer = await callAppFunction(
+              this.env,
+              person,
+              appId,
+              text,
+              "code_mode",
+              deadline,
+              async () => {
+                // The code run still open (not ended, cancelled or closed by a
+                // revocation), and the grant for the call's kind still held.
+                await admitEffect(this.env, scope);
+                const now = await grantedPermissions(
+                  this.env,
+                  chatAuthority(scope)
+                );
+                if (!callsApp(appId, action)(now)) {
+                  throw readDenied(action);
                 }
-              );
-              // A refusal of the platform's own (no such App, no role, no
-              // release, a call not allowed: `refusalOf`) hands over nothing
-              // of the App, and no release answered it: the model may
-              // explain it or try elsewhere. Every answer a release gave
-              // has its manifest's hash; a failure it answered may carry
-              // its data, as an answer does.
-              if (answer.manifestHash === null) {
-                return answer;
+              },
+              // On-prem, a child of the calling run's sandbox session: never
+              // waiting for a process the run holds while it waits for it.
+              parentSession,
+              // Named on the workflows it starts, whose staged starts need
+              // the agent's permission again as they are dispatched.
+              {
+                agentId: scope.agentId,
+                workspaceId: scope.workspaceId,
+                chatId: scope.chatId,
               }
-              // The connections this call read, as connect answered each
-              // (resource-connector.ts): the walk ran before the call, so
-              // a grant approved while it ran reaches only these.
-              const readNow = (answer.provenance?.connections ?? []).map(
-                ({ connectionId }) => connectionId
-              );
-              const walked = new Set(
-                sources.connections.map((connection) => connection.id)
-              );
-              // An App that may read through its person's own connection
-              // (their mailbox: app-provenance.ts) hands over what only
-              // they may read: the chat is marked first (private-reads.ts).
-              await markIfReadsPrivate(
-                this.env,
-                scope,
-                sources,
-                readNow.filter((connectionId) => !walked.has(connectionId))
-              );
-              // Recorded with the run before it is handed over: withheld
-              // from the model once the agent or the person loses the App.
-              await recordRunReads(this.env, scope, [
-                appRead(action === "read" ? "query" : "write", appId),
-              ]);
-              // What the App holds of each connection it may have read
-              // (in its store too, from earlier calls) is a third party's
-              // words: the run's result names each as outside data
-              // (code-mode.ts `describeRun`), and what it may hold from a
-              // source the platform can't place too, naming none.
-              await noteOutsideText(
-                this.env,
-                scope,
-                appNotesOf(sources, readNow)
-              );
+            );
+            // A refusal of the platform's own (no such App, no role, no
+            // release, a call not allowed: `refusalOf`) hands over nothing
+            // of the App, and no release answered it: the model may
+            // explain it or try elsewhere. Every answer a release gave
+            // has its manifest's hash; a failure it answered may carry
+            // its data, as an answer does.
+            if (answer.manifestHash === null) {
               return answer;
             }
-          );
-        } catch (error) {
-          // Refused before its turn came (the run's queue full, or its
-          // deadline past while it waited): its request is never read.
-          if (!read) {
-            await cancelRequest(request);
+            // The connections this call read, as connect answered each
+            // (resource-connector.ts): the walk ran before the call, so
+            // a grant approved while it ran reaches only these.
+            const readNow = (answer.provenance?.connections ?? []).map(
+              ({ connectionId }) => connectionId
+            );
+            const walked = new Set(
+              sources.connections.map((connection) => connection.id)
+            );
+            // An App that may read through its person's own connection
+            // (their mailbox: app-provenance.ts) hands over what only
+            // they may read: the chat is marked first (private-reads.ts).
+            await markIfReadsPrivate(
+              this.env,
+              scope,
+              sources,
+              readNow.filter((connectionId) => !walked.has(connectionId))
+            );
+            // Recorded with the run before it is handed over: withheld
+            // from the model once the agent or the person loses the App.
+            await recordRunReads(this.env, scope, [
+              appRead(action === "read" ? "query" : "write", appId),
+            ]);
+            // What the App holds of each connection it may have read
+            // (in its store too, from earlier calls) is a third party's
+            // words: the run's result names each as outside data
+            // (code-mode.ts `describeRun`), and what it may hold from a
+            // source the platform can't place too, naming none.
+            await noteOutsideText(
+              this.env,
+              scope,
+              appNotesOf(sources, readNow)
+            );
+            return answer;
           }
-          throw error;
-        }
+        );
       },
       detail: () => ({
         app: id.success ? id.data : null,
@@ -383,9 +370,9 @@ apps: {
   /**
    * Calls a public function (query, mutation or action) of an App's current
    * version for the person, by its reference, its name and kind: \`request\` is the
-   * call as JSON text, \`{ reference, args, idempotencyKey? }\`, sent as a
-   * stream: \`env.apps.call(app, new Blob([JSON.stringify(call)]).stream())\`.
-   * At most 132 KiB, sent in full within 5 seconds. Calls made at once may run one at a time, in
+   * call as JSON text, \`{ reference, args, idempotencyKey? }\`:
+   * \`env.apps.call(app, JSON.stringify(call))\`.
+   * At most 132 KiB. Calls made at once may run one at a time, in
    * the order made, each within its own 30 seconds, and at most 8 at once (more answer \`function.sandbox_busy\`). Needs a permission on the App (\`read\` for a query,
    * \`write\` otherwise), granted by an admin. Answers the result as data:
    * \`{ result: { ok: true, value } | { ok: false, error }, manifestHash }\`.
@@ -395,7 +382,7 @@ apps: {
    * has not run. Tell them it waits for them, and end your turn; you are
    * told how they decided.
    */
-  call(app: string, request: ReadableStream<Uint8Array>): Promise<
+  call(app: string, request: string): Promise<
     | {
         result:
           | { ok: true; value: unknown }

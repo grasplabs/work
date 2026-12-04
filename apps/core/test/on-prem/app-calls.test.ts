@@ -111,7 +111,7 @@ const run = async (
 const allAtOnce = (calls: string[]): string =>
   `export default async (self, env) => {
     const calls = ${JSON.stringify(calls)};
-    const answers = await Promise.all(calls.map((call) => env.apps.call(APP, new Blob([call]).stream())));
+    const answers = await Promise.all(calls.map((call) => env.apps.call(APP, call)));
     return answers.map((answer) => answer.result);
   };`;
 
@@ -149,7 +149,7 @@ describe("a chat's App calls on-prem", () => {
     // it and 7 more queue, the other 12 find the queue full. Each call's
     // outcome: whether it ran and succeeded, or why it was refused.
     const code = `export default async (self, env) => {
-      const call = (text) => env.apps.call(${JSON.stringify(notes.app)}, new Blob([text]).stream());
+      const call = (text) => env.apps.call(${JSON.stringify(notes.app)}, text);
       const first = call(${JSON.stringify(held)});
       await new Promise((resolve) => setTimeout(resolve, 500));
       const settled = await Promise.allSettled([first, ...${JSON.stringify(others)}.map(call)]);

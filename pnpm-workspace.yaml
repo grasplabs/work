@@ -195,6 +195,10 @@ catalog:
   # schemas of the chat agent's tools (apps/core/src/agent-tools.ts),
   # checked without echoing their input.
   "@earendil-works/pi-schema": 1.6.1
+  # QuickJS compiled to WebAssembly (MIT), the engine pi's own code mode
+  # runs on, on the version pi-durable 1.6.1 pins: Code Mode's interpreter
+  # (apps/core/src/code-runner). Moved with pi-durable.
+  quickjs-wasi: 3.6.2
   "@modelcontextprotocol/sdk": 1.32.2
   better-auth: 1.7.14
   # The admin's Cloudflare Access check, and the sign-in broker's ID

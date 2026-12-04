@@ -11,6 +11,7 @@ import {
   testBlueprintsModule,
   writeBlueprints,
 } from "../build-blueprints.ts";
+import buildCodeRunner from "../build-code-runner.ts";
 import { catalogOf } from "../build-connector-catalog.ts";
 import buildExtractor from "../build-extractor.ts";
 import { writeSealCode } from "../build-seal-code.ts";
@@ -64,9 +65,13 @@ const writeTestAssets = async (): Promise<void> => {
   cpSync(path.join(import.meta.dirname, "fixtures/assets"), testAssets, {
     recursive: true,
   });
-  // The compiler builds in a process of its own, so the extractor builds
-  // here meanwhile.
-  await Promise.all([buildAppCompiler(), buildExtractor(testAssets)]);
+  // The compiler builds in a process of its own, so the extractor and Code
+  // Mode's runner build here meanwhile.
+  await Promise.all([
+    buildAppCompiler(),
+    buildExtractor(testAssets),
+    buildCodeRunner(testAssets),
+  ]);
 };
 
 const writeConnectBundle = async (): Promise<void> => {

@@ -125,9 +125,9 @@ export const writesNote = (
   codeStep(
     `export default async (self, env) => {
       try {
-        return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+        return await env.apps.call(${JSON.stringify(app)}, ${JSON.stringify(
           callOf(release, path, { title })
-        )}]).stream());
+        )});
       } catch (error) {
         return { refused: error.code ?? error.message, message: error.message };
       }

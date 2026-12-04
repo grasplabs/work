@@ -30,7 +30,7 @@ const { newChat, grantedChat } = chatsWith(idp);
 describe("chat agent code output", () => {
   it("streams nothing a run logs after a revocation, even with no call to notice it", async () => {
     const { stub, chat, personId, ask, revoke } = await grantedChat(
-      "export default async () => { console.log('before'); await scheduler.wait(2_500); console.log('after the revoke'); await scheduler.wait(2_500); return 'done'; };"
+      "export default async () => { console.log('before'); await new Promise((settle) => setTimeout(settle, 2_500)); console.log('after the revoke'); await new Promise((settle) => setTimeout(settle, 2_500)); return 'done'; };"
     );
     const { seen, latest } = await watchOutput(stub, chat.id, personId);
 
@@ -57,7 +57,7 @@ describe("chat agent code output", () => {
 
   it("drops what a run showed once a call of its finds a revocation", async () => {
     const { stub, chat, personId, ask, revoke } = await grantedChat(
-      "export default async (self, env) => { console.log('shown'); await scheduler.wait(2_500); try { await env.chat.info(); } catch {} await scheduler.wait(1_000); return 'done'; };"
+      "export default async (self, env) => { console.log('shown'); await new Promise((settle) => setTimeout(settle, 2_500)); try { await env.chat.info(); } catch {} await new Promise((settle) => setTimeout(settle, 1_000)); return 'done'; };"
     );
     const { seen, latest } = await watchOutput(stub, chat.id, personId);
 
@@ -83,7 +83,7 @@ describe("chat agent code output", () => {
   it("shows nothing of a run whose revocation read fails, hands nothing of it on, and records it as unchecked, never as a revocation", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async () => { console.log('read'); await scheduler.wait(1_500); return 'secret'; };"
+        "export default async () => { console.log('read'); await new Promise((settle) => setTimeout(settle, 1_500)); return 'secret'; };"
       ),
       says("Done.")
     );
@@ -154,7 +154,7 @@ describe("chat agent code output", () => {
     const teams = await teamsConversationOf(userId);
     await fakeProvider(
       codeStep(
-        "export default async () => { console.log('read'); await scheduler.wait(1_500); return 'secret'; };"
+        "export default async () => { console.log('read'); await new Promise((settle) => setTimeout(settle, 1_500)); return 'secret'; };"
       ),
       says("Done.")
     );
@@ -205,7 +205,7 @@ describe("chat agent code output", () => {
   it("holds a line until a revocation read begun after it finds none, however slow", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async () => { console.log('held'); await scheduler.wait(1_000); return 'done'; };"
+        "export default async () => { console.log('held'); await new Promise((settle) => setTimeout(settle, 1_000)); return 'done'; };"
       ),
       says("Done.")
     );

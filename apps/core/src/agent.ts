@@ -29,7 +29,7 @@ import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { describeRun, resultLimits, runCode, sourceHash } from "./code-mode.ts";
-import type { CodeRun, OutsideRead, RunEnd } from "./code-mode.ts";
+import type { CodeLoader, CodeRun, OutsideRead, RunEnd } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { HeldDecision, heldStepIn, heldViewOf, jsonOf } from "./held-steps.ts";
 import type {
@@ -46,7 +46,7 @@ import type {
 // longer read. The model answers, or calls `executeCode` with code against
 // the chat's typed APIs, after reading their declarations with `readApi`
 // (every request carries only an index of the APIs, a line each); the code
-// runs in its own locked isolate (src/code-mode.ts) and what it returns or
+// runs in an interpreter of its own (src/code-mode.ts) and what it returns or
 // throws goes back to the model, until the model answers. What it does
 // most (writing an App's files, searching the brain) has a tool of its own
 // (agent-tools.ts), one call of the same APIs, which the chat shows as a
@@ -751,7 +751,10 @@ export interface CodeTurn {
   /** Whom and where the code acts for; each run adds its own ID. */
   scope: Omit<AgentScope, "runId">;
   runs: CodeRuns;
-  loader: WorkerLoader;
+  /** Core's Loader, which keeps the isolate code runs in (code-mode.ts). */
+  loader: CodeLoader;
+  /** Core's static assets, which hold the code runner. */
+  assets: Fetcher;
   /** Where code runs on-prem, or nowhere but `loader` (`sessionHost`). */
   sandbox?: () => Fetcher | undefined;
   /** Each code run's wall-clock limit (`codeTimeoutMs`). */
@@ -787,6 +790,7 @@ const runOpen = async (
     scope,
     runs,
     loader,
+    assets,
     sandbox,
     codeTimeoutMs,
   }: CodeTurn,
@@ -816,7 +820,7 @@ const runOpen = async (
   let ended: CodeRunEnd;
   let run: CodeRun;
   try {
-    run = await runCode(loader, code, env, {
+    run = await runCode({ loader, assets }, code, env, {
       ...(sandbox === undefined ? {} : { sandbox }),
       owner: `person:${scope.personId}`,
       sessionKey: runId,
@@ -1046,7 +1050,7 @@ const firstRun = async (
 };
 
 /**
- * The one tool: runs code against the chat's APIs in a locked isolate.
+ * The one tool: runs code against the chat's APIs in an interpreter of its own.
  * A step whose code held calls for its person waits in place for their
  * decision (`parked`), and returns once they decided, with each call's
  * answer (`goOn`). Replay-safe: a woken step that a restart cut off

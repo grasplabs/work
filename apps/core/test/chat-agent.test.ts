@@ -17,6 +17,7 @@ import {
 import type { HarnessSettings, JsonObject } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
+import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -195,7 +196,7 @@ const openChat = async (
         runs.lines.push(line);
       },
     },
-    loader: env.LOADER,
+    loader: quietLoader(env.LOADER),
     assets: env.ASSETS,
     codeTimeoutMs: 10_000,
     // A step here holds nothing, so nothing waits till then.
@@ -826,7 +827,7 @@ describe("compaction", () => {
 describe("withholding around pi's compaction and queue", () => {
   /** Code whose step waits a minute: a run that goes on while the test acts. */
   const waitsLong =
-    "export default async () => { await scheduler.wait(60_000); return 1; };";
+    "export default async () => { await new Promise((settle) => setTimeout(settle, 60_000)); return 1; };";
 
   it("withholds what the model wrote after a result in the rest of a turn a summary cut", async () => {
     const chat = await openChat({}, { settings: compacting });
@@ -1042,7 +1043,7 @@ describe("a restart", () => {
     const submitted = chat.submit("Read", [
       chat.reply(
         call("executeCode", {
-          code: 'export default async () => { console.log(["mari", "gold"].join("")); await scheduler.wait(60_000); };',
+          code: 'export default async () => { console.log(["mari", "gold"].join("")); await new Promise((settle) => setTimeout(settle, 60_000)); };',
         })
       ),
     ]);

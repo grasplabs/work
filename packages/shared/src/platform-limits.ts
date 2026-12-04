@@ -203,6 +203,8 @@ export const platformLimits = {
   codeModeHostCalls: 100,
   /** One execution's result, logs, progress and error together. */
   codeModeOutputBytes: 64 * kib,
+  /** One execution's interpreter heap. */
+  codeModeMemoryBytes: 32 * mib,
 
   // Previews.
   /**

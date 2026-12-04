@@ -1465,7 +1465,7 @@ describe("a turn a restart cuts off", () => {
     const provider = await fakeProviderFor(
       [model],
       codeStep(
-        "export default async (self, env) => { await env.chat.info(); await scheduler.wait(5_000); return 1; };"
+        "export default async (self, env) => { await env.chat.info(); await new Promise((settle) => setTimeout(settle, 5_000)); return 1; };"
       ),
       says("Done.")
     );
