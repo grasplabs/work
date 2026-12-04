@@ -23,6 +23,7 @@ import {
 } from "./directory.ts";
 import { SourceError, requestBudget } from "./event-kinds.ts";
 import type { ProviderAccess } from "./event-kinds.ts";
+import { readerPauses } from "./pause.ts";
 import { grantHolds, providerFor } from "./providers.ts";
 import { grantedScopesOf } from "./tokens.ts";
 
@@ -281,7 +282,7 @@ const groupsToken = async (env: Env, connectionId: string): Promise<string> => {
  * connecting again doesn't mend; the connection stays as it is.
  */
 const groupsFailure = (error: unknown): unknown =>
-  error instanceof SourceError && error.status === 403
+  error instanceof SourceError && error.status === 403 && !error.throttled
     ? directoryErrors.create("directory.group_refused")
     : readFailure(error, "microsoft-directory");
 
@@ -308,6 +309,7 @@ export const searchDirectoryGroups = async (
   const access: ProviderAccess = {
     token: await groupsToken(env, connection.connectionId),
     budget: requestBudget(1),
+    pauses: readerPauses(env.DB, connection.connectionId),
   };
   let page: z.output<typeof graphGroupPageSchema>;
   try {
@@ -349,6 +351,7 @@ export const readDirectoryGroup = async (
   const access: ProviderAccess = {
     token: await groupsToken(env, connection.connectionId),
     budget: requestBudget(cursor === null ? 2 : 1),
+    pauses: readerPauses(env.DB, connection.connectionId),
   };
   let group: DirectoryGroup | null = null;
   let page: z.output<typeof graphMemberPageSchema>;
