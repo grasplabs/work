@@ -497,7 +497,7 @@ export const readFailure = (
     return error;
   }
   const { status, retryAfterMs } = error;
-  if (status === 429 || status === 503) {
+  if (error.throttled) {
     return directoryErrors.create(
       "directory.throttled",
       retryAfterMs === undefined ? undefined : { retryAfterMs }
@@ -607,7 +607,7 @@ const deletedReadFailure = (
   error: unknown,
   provider: DirectoryProvider
 ): unknown => {
-  if (error instanceof SourceError) {
+  if (error instanceof SourceError && !error.throttled) {
     if (error.status === 401 || error.status === 403) {
       return directoryErrors.create("directory.deleted_refused");
     }

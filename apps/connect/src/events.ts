@@ -823,6 +823,7 @@ const failRead = async (
   const sourceError = error instanceof SourceError ? error : undefined;
   const refused =
     sourceError?.status !== undefined &&
+    !sourceError.throttled &&
     refusedStatuses.has(sourceError.status) &&
     failures >= failedLimit;
   // The provider's own wait as it gave it; only a computed one is capped.

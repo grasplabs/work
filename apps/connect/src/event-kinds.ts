@@ -1,4 +1,8 @@
-import { stampHeader, stampPattern } from "@grasp-os/runtime/connector";
+import {
+  retryAfterOf,
+  stampHeader,
+  stampPattern,
+} from "@grasp-os/runtime/connector";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { Connection } from "./connections.ts";
@@ -221,6 +225,13 @@ export class SourceError extends Error {
   /** The provider's HTTP status, when it answered with an error. */
   readonly status: number | undefined;
   /**
+   * The provider asked to be called less: a 429 or a 503, or any answer
+   * that paused the connection (`pausedFor`), such as a 403 with
+   * `retry-after`. Each reader reports it as throttled, whatever its
+   * status.
+   */
+  readonly throttled: boolean;
+  /**
    * The sync's request budget ran out: not a failure of the source, which
    * keeps its cursor and is read by the next sync.
    */
@@ -232,6 +243,8 @@ export class SourceError extends Error {
       retryAfterMs?: number;
       resync?: boolean;
       status?: number;
+      /** By default, whether `status` is 429 or 503. */
+      throttled?: boolean;
       spent?: boolean;
     } = {}
   ) {
@@ -240,6 +253,8 @@ export class SourceError extends Error {
     this.retryAfterMs = options.retryAfterMs;
     this.resync = options.resync ?? false;
     this.status = options.status;
+    this.throttled =
+      options.throttled ?? (options.status === 429 || options.status === 503);
     this.spent = options.spent ?? false;
   }
 }
@@ -303,14 +318,6 @@ export const isSince = (
 ): boolean => {
   const time = Date.parse(at ?? "");
   return Number.isFinite(time) && time >= since.getTime();
-};
-
-/** Seconds a `retry-after` header says, as milliseconds, up to an hour. */
-const retryAfterMs = (header: string | null): number | undefined => {
-  const seconds = Number(header);
-  return header === null || !Number.isFinite(seconds) || seconds < 0
-    ? undefined
-    : Math.min(seconds * 1000, maxWaitMs);
 };
 
 /**
@@ -408,11 +415,17 @@ const requestProvider = async (
     signal: AbortSignal.timeout(requestTimeoutMs),
   });
   const { status } = response;
-  const paused = await pausedFor(name, access, response);
-  if (status === 429 || status === 503) {
+  const paused = (await pausedFor(name, access, response)) !== undefined;
+  if (status === 429 || status === 503 || paused) {
+    // The provider's own wait, if it names one: the pause holds every
+    // caller back (the next read included) and, when it names none, a
+    // source's own wait still grows with each failure (events.ts
+    // `failRead`).
+    const seconds = retryAfterOf(response);
     throw new SourceError(`${name} is throttling reads`, {
-      retryAfterMs: paused ?? retryAfterMs(response.headers.get("retry-after")),
+      ...(seconds === undefined ? {} : { retryAfterMs: seconds * 1000 }),
       status,
+      throttled: true,
     });
   }
   if (status === 410 || resyncStatuses.includes(status)) {

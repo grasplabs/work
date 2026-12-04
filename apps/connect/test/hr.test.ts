@@ -2,7 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { directoryLimits } from "@grasp-os/shared/directory";
 import { hrErrors, hrLimits } from "@grasp-os/shared/hr";
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
   addConnection,
@@ -293,6 +293,10 @@ describe("an HR platform read", () => {
   });
 
   it("refuses a company past what a read takes, and says when HiBob throttles, stops taking the key, or answers nonsense", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const key = serviceUser();
     const connectionId = await connectHibob(someone("admin"), key);
     const outcomes: Record<string, string> = {};
@@ -305,6 +309,13 @@ describe("an HR platform read", () => {
     outcomes.flood = await codeOf(read(connectionId));
     hibob.answer = () => Response.json({ people: "none" });
     outcomes.nonsense = await codeOf(read(connectionId));
+    hibob.answer = undefined;
+    outcomes.paused = await whilePaused(
+      connectionId,
+      async () => await codeOf(read(connectionId))
+    );
+    // HiBob's rate limit pauses the connection: the next read waits too,
+    // until the 30 seconds it asked for are over.
     hibob.answer = () =>
       new Response("slow down", {
         status: 429,
@@ -312,20 +323,16 @@ describe("an HR platform read", () => {
       });
     outcomes.throttled = await codeOf(read(connectionId));
     hibob.answer = undefined;
-    // HiBob's rate limit paused the connection: the next read waits too.
     outcomes.afterThrottled = await codeOf(read(connectionId));
-    outcomes.paused = await whilePaused(
-      connectionId,
-      async () => await codeOf(read(connectionId))
-    );
+    vi.setSystemTime(Date.now() + 30_000);
     hibob.keys.delete(key);
     outcomes.revoked = await codeOf(read(connectionId));
     expect(outcomes).toStrictEqual({
       flood: "hr.too_large",
       nonsense: "hr.provider_failed",
+      paused: "hr.throttled",
       throttled: "hr.throttled",
       afterThrottled: "hr.throttled",
-      paused: "hr.throttled",
       revoked: "hr.inactive",
     });
   });

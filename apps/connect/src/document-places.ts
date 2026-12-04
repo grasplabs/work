@@ -484,7 +484,9 @@ const sharePointBytes = async (
     const paused = await pausedFor("SharePoint", access, response);
     throw new SourceError(`SharePoint answered ${response.status}`, {
       status: response.status,
-      ...(paused === undefined ? {} : { retryAfterMs: paused }),
+      ...(paused === undefined
+        ? {}
+        : { retryAfterMs: paused, throttled: true }),
     });
   }
   if (Number(response.headers.get("content-length") ?? 0) > uploadMaxBytes) {
@@ -662,7 +664,7 @@ const readFailure = (error: unknown): unknown => {
     return error;
   }
   const { status, retryAfterMs } = error;
-  if (status === 429 || status === 503) {
+  if (error.throttled) {
     return placeErrors.create(
       "place.throttled",
       retryAfterMs === undefined ? undefined : { retryAfterMs }

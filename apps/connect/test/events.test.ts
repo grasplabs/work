@@ -83,6 +83,10 @@ const internet = fakeInternet(async (request, url) => {
 });
 const audit = auditEvents();
 
+/** Graph's rate limit, naming no wait. */
+const unnamedWait = (): Response =>
+  Response.json({ error: { code: "TooManyRequests" } }, { status: 429 });
+
 /** A minute (or `ms`) passes. */
 const later = (ms = pollIntervalMs): void => {
   vi.setSystemTime(Date.now() + ms);
@@ -935,18 +939,35 @@ describe("connector events", () => {
     const failedAt = Date.now();
     await sync([listener(outlook)]);
     const failed = await sources();
+    // A rate limit that names no wait waits longer each time, as any
+    // failure does; the connection's pause (a minute) holds every other
+    // caller back meanwhile.
+    instead = unnamedWait;
     later(2 * 60_000);
+    const thirdAt = Date.now();
+    await sync([listener(outlook)]);
+    const third = await sources();
+    instead = unnamedWait;
+    later(4 * 60_000);
+    const fourthAt = Date.now();
+    await sync([listener(outlook)]);
+    const fourth = await sources();
+    later(8 * 60_000);
     await sync([listener(outlook)]);
 
     expect({
       throttled,
       failed,
+      third,
+      fourth,
       // Not asked again before the wait was over.
       asked,
     }).toMatchObject({
       throttled: [{ failures: 1, poll_at: throttledAt + 300_000 }],
       // Two failures in a row: two minutes.
       failed: [{ failures: 2, poll_at: failedAt + 2 * 60_000 }],
+      third: [{ failures: 3, poll_at: thirdAt + 4 * 60_000 }],
+      fourth: [{ failures: 4, poll_at: fourthAt + 8 * 60_000 }],
       asked: 2,
     });
     await expect(sources()).resolves.toMatchObject([{ failures: 0 }]);

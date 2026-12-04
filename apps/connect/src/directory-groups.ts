@@ -282,7 +282,7 @@ const groupsToken = async (env: Env, connectionId: string): Promise<string> => {
  * connecting again doesn't mend; the connection stays as it is.
  */
 const groupsFailure = (error: unknown): unknown =>
-  error instanceof SourceError && error.status === 403
+  error instanceof SourceError && error.status === 403 && !error.throttled
     ? directoryErrors.create("directory.group_refused")
     : readFailure(error, "microsoft-directory");
 

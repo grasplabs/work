@@ -981,12 +981,12 @@ describe("a directory read", () => {
       empty: await answered(() => new Response("")),
       notJson: await answered(() => new Response("<html>Sign in</html>")),
       serverError: await answered(answeredWith(500)),
-      // Last: it pauses the connection.
-      throttled: await answered(answeredWith(429)),
       paused: await whilePaused(
         connectionId,
         async () => await codeOf(readDeleted(connectionId))
       ),
+      // Last: it pauses the connection.
+      throttled: await answered(answeredWith(429)),
     }).toStrictEqual({
       unauthorized: "directory.deleted_refused",
       forbidden: "directory.deleted_refused",
@@ -996,8 +996,8 @@ describe("a directory read", () => {
       empty: "directory.deleted_unsupported",
       notJson: "directory.deleted_unsupported",
       serverError: "directory.provider_failed",
-      throttled: "directory.throttled",
       paused: "directory.throttled",
+      throttled: "directory.throttled",
     });
   });
 
@@ -1189,6 +1189,31 @@ describe("a directory read", () => {
       refused: "directory.inactive",
       garbled: "directory.provider_failed",
       afterThrottled: "directory.throttled",
+    });
+  });
+
+  it("says a 403 that asks to wait is throttling, not a refusal, and the next read waits without asking", async () => {
+    const connectionId = await connectDirectory(
+      someone("admin"),
+      "google-directory"
+    );
+    directories.answer = () =>
+      Response.json(
+        { error: { code: 403, message: "Rate limit exceeded" } },
+        { status: 403, headers: { "retry-after": "30" } }
+      );
+    const rateLimited = await codeOf(read(connectionId));
+    directories.answer = undefined;
+    const sent = internet.sent.length;
+    const next = await codeOf(read(connectionId));
+    expect({
+      rateLimited,
+      next,
+      sentAfter: internet.sent.length - sent,
+    }).toStrictEqual({
+      rateLimited: "directory.throttled",
+      next: "directory.throttled",
+      sentAfter: 0,
     });
   });
 });

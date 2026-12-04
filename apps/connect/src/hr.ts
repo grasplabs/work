@@ -127,7 +127,7 @@ const readFailure = (error: unknown): unknown => {
     return error;
   }
   const { status, retryAfterMs } = error;
-  if (status === 429 || status === 503) {
+  if (error.throttled) {
     return hrErrors.create(
       "hr.throttled",
       retryAfterMs === undefined ? undefined : { retryAfterMs }
