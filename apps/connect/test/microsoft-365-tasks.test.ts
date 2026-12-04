@@ -511,7 +511,10 @@ describe("a chat agent's Microsoft 365 mail call", () => {
   it("takes a company connection's own mailbox, at each address it receives at, as open to whom core signs for", async () => {
     const admin = someone("admin");
     const alias = `info-${crypto.randomUUID()}@acme.test`;
-    const account = { ...mailboxAccount(), aliases: [alias] };
+    // An address the provider gave the account that the address grammar
+    // connect tells aliases apart by doesn't take: still its own.
+    const unusual = `r&d-${crypto.randomUUID()}@acme.test`;
+    const account = { ...mailboxAccount(), email: unusual, aliases: [alias] };
     const id = await connectAccount(providers, admin, account, {
       scope: "shared",
     });
