@@ -104,7 +104,10 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // waits longer after each failure, up to an hour, or as long as the
 // provider asks; a source that failed `failedLimit` times in a row is
 // recorded in the audit log, and, when it was refused access (401, 403,
-// 404), read only daily from then on. A source is read only while the
+// 404), read only daily from then on. One whose service isn't switched on
+// for Grasp (`SourceError.serviceOff`) is recorded as failed, never as
+// refused, and waits an hour at least between tries, also while it is
+// being primed. A source is read only while the
 // outbox has room for all a read can find, so it never holds more than
 // `outboxMax` events: the sources' cursors keep their place meanwhile,
 // and nothing is lost. Events of a connection disconnected before core
@@ -773,9 +776,9 @@ const failedWait = (
  * daily for as long as it is; as failed for any other reason, and it goes
  * on being tried. A service not switched on for Grasp (`serviceOff`) is
  * never refused, and waits an hour at least, primed or not: nothing but
- * switching it on changes it. Recorded only if the failure is counted: a read that
- * outlived its lease, its source read on by another sync since, counts
- * nothing (`sameCursor`) and so records nothing.
+ * switching it on changes it. Recorded only if the failure is counted: a
+ * read that outlived its lease, its source read on by another sync since,
+ * counts nothing (`sameCursor`) and so records nothing.
  */
 const failRead = async (
   env: Env,

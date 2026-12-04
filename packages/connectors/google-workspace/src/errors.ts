@@ -1,3 +1,5 @@
+// Connect's own Worker imports this module, so it may import types only:
+// nothing of the SDK or the runtime at run time.
 import type { VendorErrors } from "@grasp-os/sdk/connector";
 
 // How Google's error answers read, alone: nothing here is imported at run
