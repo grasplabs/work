@@ -126,7 +126,7 @@ describe("a connector's source, checked in the sandbox", () => {
         ),
       code: checked.code,
     }).toStrictEqual({
-      placed: ["TS2307@1", "TS2322@4", "build"],
+      placed: ["TS2591@1", "TS2322@4", "build"],
       saysTheImport: true,
       code: undefined,
     });

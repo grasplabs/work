@@ -1,6 +1,3 @@
-import { z } from "zod";
-
-import { descriptorFromText } from "../app/descriptor-text.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 
 // What the mirror rule (the compiler's mirror.ts) reads of a connector
@@ -9,7 +6,7 @@ import type { ValueDescriptor } from "../common/value-descriptor.ts";
 // routes as declared with the descriptors of its arguments and its answer.
 // Only running the connector's code says it, so it is read from the
 // connector's isolate, which reaches nothing, and is untrusted: whoever
-// reads it checks it with `declaredShapesSchema` before anything else.
+// reads it checks it first (the compiler's connector-spec.ts).
 
 /** A tool as the mirror rule reads it: its routes as declared, and its shapes. */
 export interface DeclaredToolShapes {
@@ -29,39 +26,3 @@ export interface DeclaredShapes {
   };
   readonly tools: Readonly<Record<string, DeclaredToolShapes>>;
 }
-
-/**
- * A descriptor as code of unknown origin answered it, checked as one read
- * from text is (`descriptorFromText`): refused unless it is one.
- */
-const descriptorSchema = z.unknown().transform((value, context) => {
-  try {
-    return descriptorFromText(JSON.stringify(value));
-  } catch (error) {
-    context.addIssue({
-      code: "custom",
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return z.NEVER;
-  }
-});
-
-/** {@link DeclaredShapes} as a connector's isolate answered it: anything else is refused. */
-export const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
-  base: z.string().optional(),
-  openapi: z
-    .strictObject({
-      url: z.string(),
-      sha256: z.string(),
-      scheme: z.string().optional(),
-    })
-    .optional(),
-  tools: z.record(
-    z.string(),
-    z.strictObject({
-      routes: z.array(z.string()),
-      args: z.record(z.string(), descriptorSchema),
-      returns: descriptorSchema,
-    })
-  ),
-});
