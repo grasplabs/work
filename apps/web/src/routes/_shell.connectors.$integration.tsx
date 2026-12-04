@@ -7,10 +7,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { useSettled } from "../connections/app-of.tsx";
 import { IntegrationAppPage } from "../connections/app-page.tsx";
-import {
-  ConnectedDialog,
-  returnedOf,
-} from "../connections/connected-dialog.tsx";
+import { ConnectedToast, returnedOf } from "../connections/connected-toast.tsx";
 import { useConnectionAudiences } from "../connections/connection-audience.tsx";
 import {
   choosesAudience,
@@ -40,7 +37,7 @@ import type { Loaded } from "../load-from-core.tsx";
 // it, the Apps and agents holding a permission for it). A
 // flow comes back here from the provider, through core's callback, with
 // `connection=<id>` (and `again=1` when it signed in again), and opens the
-// success page.
+// success toast.
 
 type Tab = "overview" | "workflows" | "account";
 
@@ -142,11 +139,11 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
         ]}
       />
       <AppShellPage>
-        <ConnectedDialog
+        <ConnectedToast
           again={again || returned.again}
           app={integration.name}
           connection={returned.connection}
-          onClose={() => {
+          onShown={() => {
             void navigate({
               replace: true,
               search: (last) => ({
