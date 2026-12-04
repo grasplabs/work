@@ -760,8 +760,15 @@ export interface AiProvidersApi {
     provider: OrganizationProviderId,
     model?: string
   ) => Promise<AiProviderTest>;
-  /** Sets the default model and its fallbacks, each a connected provider's. */
-  setModels: (choice: z.input<typeof aiModelChoiceSchema>) => Promise<void>;
+  /**
+   * Sets the default model and its fallbacks, each a connected provider's.
+   * With `onlyIfNone`, only while no default is chosen: one another admin
+   * chose since stays.
+   */
+  setModels: (
+    choice: z.input<typeof aiModelChoiceSchema>,
+    onlyIfNone?: boolean
+  ) => Promise<void>;
   /** Sets the model for small tasks, a connected provider's; none for Automatic. */
   setSmallModel: (model: string | null) => Promise<void>;
   /**

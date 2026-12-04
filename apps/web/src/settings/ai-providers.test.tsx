@@ -63,6 +63,8 @@ const fakeAiProviders = ({
   platform = [],
   graspAvailable = false,
   savedDuringTest,
+  chosenAfterRead,
+  readFailsAfterTest = false,
   small: initialSmall = null,
 }: {
   /** The model chosen for small tasks; none for Automatic. */
@@ -71,6 +73,10 @@ const fakeAiProviders = ({
   graspAvailable?: boolean;
   /** A key another admin saves for the same provider while a test runs. */
   savedDuringTest?: string;
+  /** A default another admin chooses just after the page reads the choice, once a key passed its test. */
+  chosenAfterRead?: AiModelChoice;
+  /** The page's first read after a key passed its test fails. */
+  readFailsAfterTest?: boolean;
   connected?: { provider: OrganizationProviderId; status?: AiProviderStatus }[];
   choice?: AiModelChoiceNow | null;
   tested?: AiProviderTest;
@@ -101,6 +107,9 @@ const fakeAiProviders = ({
   );
   let choice: AiModelChoiceNow | null = initial;
   let small = initialSmall;
+  let testedYet = false;
+  let chooseAfterRead = chosenAfterRead;
+  let failRead = readFailsAfterTest;
   /** Whether `model` is of a provider connected, and still in its catalog. */
   const offeredNow = (model: string) =>
     providers.some((provider) =>
@@ -117,7 +126,11 @@ const fakeAiProviders = ({
   const api = {
     list: async (): Promise<AiProvidersListing> => {
       await Promise.resolve();
-      return {
+      if (testedYet && failRead) {
+        failRead = false;
+        throw new Error("The read failed.");
+      }
+      const listing: AiProvidersListing = {
         source,
         grasp: {
           available: graspAvailable,
@@ -143,6 +156,11 @@ const fakeAiProviders = ({
         },
         platform,
       };
+      if (testedYet && chooseAfterRead !== undefined) {
+        choice = chooseAfterRead;
+        chooseAfterRead = undefined;
+      }
+      return listing;
     },
     add: async (request: AiProviderAdd): Promise<AiProviderListed> => {
       await Promise.resolve();
@@ -165,6 +183,7 @@ const fakeAiProviders = ({
     ): Promise<AiProviderTest> => {
       await Promise.resolve();
       asked.push(["test", provider, model]);
+      testedYet = true;
       if (savedDuringTest !== undefined) {
         saves += 1;
         providers = [
@@ -174,9 +193,16 @@ const fakeAiProviders = ({
       }
       return tested;
     },
-    setModels: async (next: AiModelChoice): Promise<void> => {
+    setModels: async (
+      next: AiModelChoice,
+      onlyIfNone?: boolean
+    ): Promise<void> => {
       await Promise.resolve();
       asked.push(["models", next]);
+      // As core sets: with `onlyIfNone`, only while no default is chosen.
+      if (onlyIfNone === true && (choice?.defaultModel ?? null) !== null) {
+        return;
+      }
       choice = next;
     },
     setSmallModel: async (next: string | null): Promise<void> => {
@@ -449,7 +475,7 @@ describe("Settings › AI providers", () => {
     document.body.replaceChildren();
   });
 
-  it("connects the first provider from its tile: adds the key, tests it, and shows only its mask on the connected row", async () => {
+  it("connects the first provider from its tile: adds the key, tests it, starts on its main model, and shows only its mask on the connected row", async () => {
     const { api, asked } = fakeAiProviders();
     await shown(api);
     // Nothing connected: the providers as tiles, and the endpoint on its own line.
@@ -490,6 +516,8 @@ describe("Settings › AI providers", () => {
       asked: [
         ["add", { provider: "openai", key: pastedKey }],
         ["test", "openai", undefined],
+        // No default chosen yet: the first of its main models it serves.
+        ["models", { defaultModel: "openai/gpt-5.4", fallbacks: [] }],
       ],
       listed: true,
       masked: true,
@@ -541,6 +569,43 @@ describe("Settings › AI providers", () => {
       cleared: "",
       connected: null,
     });
+  });
+
+  it("starts on its main model only while none is chosen: a default another admin chose meanwhile stays", async () => {
+    const theirs = { defaultModel: "openai/gpt-4.1", fallbacks: [] };
+    const { api } = fakeAiProviders({ chosenAfterRead: theirs });
+    await shown(api);
+
+    await press(button("OpenAI"));
+    await enter(textField("Key"), pastedKey);
+    await press(button("Connect"));
+    const { choice: kept } = await api.list();
+
+    expect(kept).toStrictEqual(theirs);
+  });
+
+  it("shows a working key as connected when what follows its test fails, and says it failed", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      readFailsAfterTest: true,
+    });
+    await shown(api);
+
+    await press(button("Add a provider"));
+    await press(button("Anthropic"));
+    await enter(textField("Key"), pastedKey);
+    await press(button("Connect"));
+
+    const rows = [
+      ...document.querySelectorAll(
+        'ul[aria-label="Connected providers"] > li:not([role="none"])'
+      ),
+    ].map((row) => row.textContent ?? "");
+    expect({
+      connected: text().includes("Anthropic is connected"),
+      rows: rows.map((row) => row.includes("Anthropic")),
+      said: text().includes("The read failed."),
+    }).toStrictEqual({ connected: true, rows: [false, true], said: true });
   });
 
   it("removes only the key it tested: one another admin saved meanwhile stays connected", async () => {
