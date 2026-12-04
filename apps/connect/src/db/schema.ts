@@ -250,8 +250,11 @@ export const connections = sqliteTable(
  * that module in an isolate of its own that reaches nothing, never one it
  * was handed. `id` names the build as `nativeRelease` names a release's:
  * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
- * Never changed once written: the trigger of migration 0055 refuses an
- * update of its code, manifest, hash, connector or number.
+ * Never changed once written: migration 0055's triggers refuse an update
+ * of its code, manifest, hash, connector or number, a second row of its ID
+ * (an `INSERT OR REPLACE` too), and deleting a client's version. A rebuild
+ * of this table drops its triggers: the migration that rebuilds it creates
+ * them again.
  *
  * A connector made from a URL (GRA-2325) has one version, which the
  * platform generated (`provenance`), with no number or status: its source
@@ -266,7 +269,11 @@ export const connections = sqliteTable(
  * manifest kept here, and the only manifest its tools and its egress are
  * ever held to: its code is never asked for it again. Approving one makes
  * it its connector's live version (`client_connectors.live_version`),
- * which is not stored here: superseded is approved and not live.
+ * which is not stored here. Its status says only what an admin decided
+ * last: `proposed`, waiting and never approved; `approved`, approved, last
+ * by `approved_by` (superseded is approved and not live); `withdrawn`, not
+ * live and not waiting for approval, which an admin may still approve
+ * again. Whether it runs is the live pointer alone.
  */
 export const connectorVersions = sqliteTable(
   "connector_versions",
@@ -322,17 +329,19 @@ export const connectorVersions = sqliteTable(
 /**
  * A connector a client builds in Grasp (GRA-1378), by the ID core made
  * for its draft (`clientConnectorIdSchema`), written as its first version
- * is proposed. Its title is its versions' manifests', never kept here.
- * `live_version` is the version an admin approved last, which is the one
- * its connections will run (GRA-1378's later issues); none until one is
- * approved, and none again once the live one is withdrawn.
+ * is proposed. Its title is its versions' manifests', never kept here; who
+ * made it and when are its first version's.
  */
 export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
+  /**
+   * The version an admin approved last, which its connections will run
+   * (GRA-1378's later issues); none until one is approved, and none again
+   * once the live one is withdrawn. Only ever an approved version of this
+   * connector: migration 0055's triggers refuse a pointer to any other,
+   * and a status other than approved for the version it points to.
+   */
   liveVersion: text("live_version").references(() => connectorVersions.id),
-  /** Who proposed its first version. */
-  createdBy: text("created_by").notNull(),
-  createdAt: timestamp("created_at").notNull(),
 });
 
 /**

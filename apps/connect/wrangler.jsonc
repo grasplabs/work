@@ -48,6 +48,12 @@
   // own keys at the AI providers for platform features
   // (src/ai-providers.ts): a provider whose key is unset isn't offered for
   // them. Their types are in src/env.d.ts.
+  //
+  // So is the runtime profile, `RUNTIME_PROFILE`: only `cloudflare` lets a
+  // client's own connectors be kept and approved (src/client-connectors.ts).
+  // Not a var here, which local dev and tests read too: the admin sets it on
+  // every client deploy (apps/admin/src/hosting/operation.ts). Plain workerd
+  // and on-prem say `workerd` (scripts/workerd-smoke-config.ts).
   "secrets": { "required": ["CAPABILITY_SIGNING_KEY", "TOKEN_ENCRYPTION_KEY"] },
   // Vars the admin set through the API survive a deploy (keep_vars).
   "keep_vars": true,

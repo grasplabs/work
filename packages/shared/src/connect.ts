@@ -3431,9 +3431,12 @@ export const connectionErrors = defineErrorFamily({
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
   "connection.connector_built_in":
     "Grasp already has a connector for this server. Connect it from Connectors.",
-  /** The same code was proposed for this connector before. */
+  /**
+   * The same code is already a version of this connector that is no
+   * longer waiting for approval: its number is in the details.
+   */
   "connection.connector_version_exists":
-    "This version of the connector was already proposed. Change the connector, then publish it again.",
+    "This code is already a version of this connector. To make it live again, approve that version.",
   /**
    * The version is no longer the one asked about: its code isn't the
    * code shown, it was approved or withdrawn since, or a later one is

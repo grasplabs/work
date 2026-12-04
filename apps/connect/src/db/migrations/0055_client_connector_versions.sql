@@ -7,6 +7,11 @@
 -- filled in. `connectors.version` references this table; D1 runs a
 -- migration in one transaction with foreign keys on, and checks them,
 -- deferred, as it ends: by then every version is back.
+--
+-- Written by hand from drizzle-kit's output. Its rebuild copied into a
+-- `__new_connector_versions` table columns the old one doesn't have, and
+-- named that table in the CHECKs, which a rename leaves standing as
+-- written: the CHECKs here name the columns alone, as `schema.ts` does.
 PRAGMA defer_foreign_keys = on;--> statement-breakpoint
 CREATE TABLE `__old_connector_versions` AS SELECT * FROM `connector_versions`;--> statement-breakpoint
 DROP TABLE `connector_versions`;--> statement-breakpoint
@@ -31,20 +36,55 @@ CREATE TABLE `connector_versions` (
 INSERT INTO `connector_versions`("id", "connector", "source", "code", "manifest", "provenance", "created_by", "created_at") SELECT "id", "connector", "source", "code", "manifest", "provenance", "created_by", "created_at" FROM `__old_connector_versions`;--> statement-breakpoint
 DROP TABLE `__old_connector_versions`;--> statement-breakpoint
 CREATE UNIQUE INDEX `connector_versions_number_idx` ON `connector_versions` (`connector`,`number`);--> statement-breakpoint
+CREATE TABLE `client_connectors` (
+	`id` text PRIMARY KEY NOT NULL,
+	`live_version` text,
+	FOREIGN KEY (`live_version`) REFERENCES `connector_versions`(`id`) ON UPDATE no action ON DELETE no action
+);
+--> statement-breakpoint
+-- The triggers below are not in `schema.ts`, which drizzle-kit can't
+-- express: a migration that rebuilds either table creates them again.
+--
 -- A version is never changed once written: what an admin approved is the
 -- code and manifest the row holds, by the hash connect computed, and its
 -- number is the one shown to them. Only its status and who approved it
--- move. Connect has no statement that changes the rest; this keeps one
+-- move. Connect has no statement that changes the rest; these keep one
 -- written by mistake from swapping approved code under its approval.
 -- (`created_by` stays writable, for whatever erasure later asks of it.)
 CREATE TRIGGER `connector_versions_unchanged` BEFORE UPDATE OF `id`, `connector`, `source`, `code`, `manifest`, `provenance`, `number`, `code_sha256` ON `connector_versions`
 BEGIN
 	SELECT RAISE(ABORT, 'connector versions never change');
 END;--> statement-breakpoint
-CREATE TABLE `client_connectors` (
-	`id` text PRIMARY KEY NOT NULL,
-	`live_version` text,
-	`created_by` text NOT NULL,
-	`created_at` integer NOT NULL,
-	FOREIGN KEY (`live_version`) REFERENCES `connector_versions`(`id`) ON UPDATE no action ON DELETE no action
-);
+-- Nor replaced: `INSERT OR REPLACE` deletes the row it conflicts with
+-- without firing a delete trigger, so a second row of an ID is refused
+-- before it is written.
+CREATE TRIGGER `connector_versions_not_replaced` BEFORE INSERT ON `connector_versions`
+WHEN EXISTS (SELECT 1 FROM `connector_versions` WHERE `id` = NEW.`id`)
+BEGIN
+	SELECT RAISE(ABORT, 'connector versions never change');
+END;--> statement-breakpoint
+-- Nor deleted, for a client's version: its number stays taken and its
+-- approvals stay on record.
+CREATE TRIGGER `connector_versions_kept` BEFORE DELETE ON `connector_versions`
+WHEN OLD.`number` IS NOT NULL
+BEGIN
+	SELECT RAISE(ABORT, 'connector versions never change');
+END;--> statement-breakpoint
+-- A connector's live version is an approved version of that connector,
+-- and stays approved while it is live: approving sets the status before
+-- the pointer, withdrawing clears the pointer before the status.
+CREATE TRIGGER `client_connectors_live_inserted` BEFORE INSERT ON `client_connectors`
+WHEN NEW.`live_version` IS NOT NULL
+BEGIN
+	SELECT RAISE(ABORT, 'a live version is set only by an approval');
+END;--> statement-breakpoint
+CREATE TRIGGER `client_connectors_live_approved` BEFORE UPDATE OF `id`, `live_version` ON `client_connectors`
+WHEN NEW.`live_version` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `connector_versions` WHERE `id` = NEW.`live_version` AND `connector` = NEW.`id` AND `status` = 'approved')
+BEGIN
+	SELECT RAISE(ABORT, 'a live version is an approved version of its connector');
+END;--> statement-breakpoint
+CREATE TRIGGER `connector_versions_live_approved` BEFORE UPDATE OF `status` ON `connector_versions`
+WHEN NEW.`status` IS NOT 'approved' AND EXISTS (SELECT 1 FROM `client_connectors` WHERE `live_version` = OLD.`id`)
+BEGIN
+	SELECT RAISE(ABORT, 'a live version is an approved version of its connector');
+END;
