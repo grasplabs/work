@@ -92,8 +92,10 @@ const httpRemoval = (): string[] => {
 /**
  * Connect's registry as a release before HTTP connections were removed
  * left it: their table, as migration 0028 made it, holding `http` (each
- * an HTTP connection with its sealed credential), and on the first a
- * call held for its person, one of unknown outcome and one that ended.
+ * an HTTP connection with its sealed credential), and on the first: a
+ * call held for its person and one whose day ended, which only declines
+ * as expired; a call of unknown outcome, one still out, and one that
+ * ended.
  */
 const withHttpConnections = async (http: readonly string[]) => {
   const now = Date.now();
@@ -109,10 +111,19 @@ const withHttpConnections = async (http: readonly string[]) => {
         "INSERT INTO http_connections (connection_id, name, origin, path_prefixes, methods, credential_header, credential_kind, sealed, created_at) VALUES (?, 'Billing API', 'https://api.billing.example', '[\"/v1\"]', '[\"GET\"]', 'x-api-key', 'header', 'sealed-credential', ?)"
       ).bind(id, now),
     ]),
-    env.DB.prepare(
-      "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, context, created_at) VALUES (?, 'app', 'app-billing', 'user-anna', 'interactive', ?, 'send', 'held-1', '{}', ?, '{}', ?)"
-    ).bind(crypto.randomUUID(), http[0], "0".repeat(64), now),
-    ...["unknown", "done"].map((state) =>
+    ...[null, now - 1000].map((endsAt, index) =>
+      env.DB.prepare(
+        "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, context, created_at, ends_at) VALUES (?, 'app', 'app-billing', 'user-anna', 'interactive', ?, 'send', ?, '{}', ?, '{}', ?, ?)"
+      ).bind(
+        crypto.randomUUID(),
+        http[0],
+        `held-${index}`,
+        "0".repeat(64),
+        now,
+        endsAt
+      )
+    ),
+    ...["unknown", "running", "done"].map((state) =>
       env.DB.prepare(
         "INSERT INTO idempotent_calls (subject_type, subject_id, on_behalf_of, connection_id, action, idempotency_key, input_hash, state, created_at) VALUES ('app', 'app-billing', 'user-anna', ?, 'send', ?, ?, ?, ?)"
       ).bind(http[0], `call-${state}`, "0".repeat(64), state, now)
@@ -595,25 +606,33 @@ describe("the audit log", () => {
     expect(server.ran).toHaveLength(2);
   });
 
-  it("records the release that removed HTTP connections once, with how many went and the calls held or of unknown outcome on them, as core drains it", async () => {
+  it("records the release that removed HTTP connections once, with how many went and the calls held or of unknown outcome on them, however often it is applied", async () => {
     const kept = await addConnection();
     const http = [
       `connection-${crypto.randomUUID()}`,
       `connection-${crypto.randomUUID()}`,
     ];
     await withHttpConnections(http);
-    await env.DB.batch(httpRemoval().map((query) => env.DB.prepare(query)));
-    const taken = await exports.default.takeAuditEvents();
-    // Run again where none is left: nothing more to record.
-    await env.DB.prepare(
-      "CREATE TABLE `http_connections` (`connection_id` text PRIMARY KEY NOT NULL)"
-    ).run();
-    await env.DB.batch(httpRemoval().map((query) => env.DB.prepare(query)));
+    const queries = httpRemoval();
+    // A batch is one transaction. The admin sends the migration as one
+    // query, which D1 doesn't promise to apply whole, and applies it again
+    // from the start when it was cut off: here, after its first statement,
+    // and then once more after it was applied whole.
+    await env.DB.batch(
+      queries.slice(0, 1).map((query) => env.DB.prepare(query))
+    );
+    await env.DB.batch(queries.map((query) => env.DB.prepare(query)));
+    await env.DB.batch(queries.map((query) => env.DB.prepare(query)));
     const { results } = await env.DB.prepare(
       "SELECT id FROM connections WHERE id IN (?, ?, ?)"
     )
       .bind(kept, ...http)
       .all<{ id: string }>();
+    const keptOf = await env.DB.prepare(
+      "SELECT (SELECT count(*) FROM pending_actions WHERE connection_id IN (?1, ?2)) + (SELECT count(*) FROM idempotent_calls WHERE connection_id IN (?1, ?2)) + (SELECT count(*) FROM sqlite_master WHERE name = 'http_connections') AS n"
+    )
+      .bind(...http)
+      .first<number>("n");
     const drained = await exports.default.takeAuditEvents();
 
     expect({
@@ -621,8 +640,8 @@ describe("the audit log", () => {
         const parsed = auditEventSchema.parse(JSON.parse(event));
         return { ...parsed, id: typeof parsed.id, at: typeof parsed.at };
       }),
-      same: taken.length,
       left: results.map(({ id }) => id),
+      keptOf,
     }).toStrictEqual({
       events: [
         {
@@ -632,11 +651,11 @@ describe("the audit log", () => {
           actor: { type: "system" },
           action: "connection.http_removed",
           provenance: [],
-          detail: { connections: 2, heldActions: 1, unknownCalls: 1 },
+          detail: { connections: 2, heldActions: 1, unknownCalls: 2 },
         },
       ],
-      same: 1,
       left: [kept],
+      keptOf: 0,
     });
   });
 });
