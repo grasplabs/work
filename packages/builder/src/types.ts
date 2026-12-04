@@ -14,7 +14,7 @@
  * types-only version that can't be fetched has no types here.
  */
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -111,6 +111,16 @@ const fitting = (
   return kept;
 };
 
+/** The size of file `file` on disk, 0 where there is none. */
+const sizeOf = async (file: string): Promise<number> => {
+  try {
+    const info = await stat(file);
+    return info.size;
+  } catch {
+    return 0;
+  }
+};
+
 /**
  * A version's package.json, as compact JSON: none, or one that isn't
  * JSON, as an empty one, the same every time; a package is never refused
@@ -153,10 +163,10 @@ export const packageTypes = async (
   const reachedOf = (name: string): string[] =>
     reached(packages, rootsOf(name)).filter((key) => stored.has(key));
   const names = Object.keys(lock.direct).filter((name) => !kitTyped(name));
-  const declared = new Map<
-    string,
-    { manifest: Uint8Array; files: [string, Uint8Array][] }
-  >();
+  // Measured first, by the sizes the disk gives: which packages a check is
+  // handed is decided before any file is read, and only those are read,
+  // so this process never holds more than the answer.
+  const declared = new Map<string, { dir: string; files: string[] }>();
   const sizes = new Map<string, number>();
   for (const key of new Set(names.flatMap((name) => reachedOf(name)))) {
     const locked = packages[key];
@@ -164,21 +174,15 @@ export const packageTypes = async (
       continue;
     }
     const dir = store.filesOf(locked);
-    const manifestFile = path.join(dir, "package.json");
     // oxlint-disable-next-line no-await-in-loop -- one package after another
-    const manifest = encoder.encode(await manifestOf(manifestFile));
-    const files: [string, Uint8Array][] = [];
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    for (const file of await declarationsIn(dir)) {
+    const files = await declarationsIn(dir);
+    let size = 0;
+    for (const file of ["package.json", ...files]) {
       // oxlint-disable-next-line no-await-in-loop -- as above
-      files.push([file, new Uint8Array(await readFile(path.join(dir, file)))]);
+      size += await sizeOf(path.join(dir, file));
     }
-    declared.set(key, { manifest, files });
-    sizes.set(
-      key,
-      manifest.byteLength +
-        files.reduce((total, [, bytes]) => total + bytes.byteLength, 0)
-    );
+    declared.set(key, { dir, files });
+    sizes.set(key, size);
   }
   const kept = fitting(names, reachedOf, sizes);
   const handed = new Set([...kept].flatMap((name) => reachedOf(name)));
@@ -199,9 +203,15 @@ export const packageTypes = async (
   for (const key of [...declared.keys()].toSorted(byCode)) {
     const each = declared.get(key);
     if (handed.has(key) && each !== undefined) {
-      listed.push([`${key}/package.json`, each.manifest.byteLength]);
-      parts.push(each.manifest);
-      for (const [file, bytes] of each.files) {
+      const manifest = encoder.encode(
+        // oxlint-disable-next-line no-await-in-loop -- one package after another
+        await manifestOf(path.join(each.dir, "package.json"))
+      );
+      listed.push([`${key}/package.json`, manifest.byteLength]);
+      parts.push(manifest);
+      for (const file of each.files) {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const bytes = new Uint8Array(await readFile(path.join(each.dir, file)));
         listed.push([`${key}/${file}`, bytes.byteLength]);
         parts.push(bytes);
       }

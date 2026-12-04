@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
   appendFileSync,
+  chmodSync,
   lstatSync,
   readFileSync,
   mkdtempSync,
@@ -1472,6 +1473,70 @@ describe("the package builder", () => {
       expect(
         [health, read, elsewhere, unlocked].map(({ status }) => status)
       ).toStrictEqual([200, 404, 404, 400]);
+    });
+
+    it("leaves out a package whose declarations are more than a check is handed, reading only what it gives, and gives the others", async () => {
+      const fixture: FixtureApp = {
+        name: "huge-types",
+        packages: [
+          {
+            name: "huge",
+            version: "1.0.0",
+            files: {
+              "index.js": "export const value = 1;",
+              // More than a check is handed (8 MB), compressing to little.
+              "index.d.ts": `export declare const value: number;\n${" ".repeat(9 * 1024 * 1024)}`,
+            },
+          },
+          {
+            name: "small",
+            version: "1.0.0",
+            files: {
+              "index.js": "export const value = 1;",
+              "index.d.ts": "export declare const value: number;",
+            },
+          },
+        ],
+        direct: { huge: "1.0.0", small: "1.0.0" },
+        imports: { huge: ["value"], small: ["value"] },
+        code: "",
+      };
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      const handle = builder({}, storeDir);
+      const request = {
+        lock: await lockOf(fixture),
+        types: { direct: {}, packages: {} },
+      };
+      await ask(handle, "/types", request);
+      // Its declarations made unreadable: only reading them could fail.
+      for (const at of pathsUnder(storeDir).filter(
+        (each) => each.includes("huge") && each.endsWith("index.d.ts")
+      )) {
+        chmodSync(path.join(storeDir, at), 0o000);
+      }
+      const response = await ask(handle, "/types", request);
+      const blob = new Uint8Array(await response.arrayBuffer());
+      const length =
+        blob.byteLength >= 4
+          ? new DataView(blob.buffer, blob.byteOffset).getUint32(0, true)
+          : 0;
+      const list: unknown =
+        response.status === 200
+          ? JSON.parse(new TextDecoder().decode(blob.subarray(4, 4 + length)))
+          : undefined;
+
+      expect({
+        status: response.status,
+        tooLarge: field(list, "tooLarge"),
+        files: field(list, "files"),
+      }).toStrictEqual({
+        status: 200,
+        tooLarge: ["huge"],
+        files: [
+          ["small@1.0.0/package.json", expect.any(Number)],
+          ["small@1.0.0/index.d.ts", 35],
+        ],
+      });
     });
 
     it("gives the types of a package whose package.json isn't JSON, reading it as empty, never as a failure that may pass", async () => {
