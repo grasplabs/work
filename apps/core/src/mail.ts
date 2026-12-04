@@ -13,9 +13,12 @@ import type { MailFrom } from "@grasp-os/shared/deployment-config";
 //
 // What Email Sending answers, sorted here: its rate limit, or the
 // gateway's per organization, holds the mail back for a minute (`busy`);
-// a quota or a passing failure is tried again later (`retry`); anything
-// else ends the mail (`failed`), a suppressed recipient and an unverified
-// sender among them, with the code as the reason. Neither the mail's words nor its recipient are logged
+// a daily limit, its or the gateway's per organization, until it frees
+// up (`capped`, with the limit when the gateway says it; the outbox says
+// how long, mail-outbox.ts); a passing failure
+// is tried again later (`retry`); anything else ends the mail (`failed`),
+// a suppressed recipient, an unverified sender and mail staff stopped
+// (`E_ACCOUNT_SUSPENDED`) among them, with the code as the reason. Neither the mail's words nor its recipient are logged
 // here: a mail can carry someone's interview link.
 
 /** One email, as it goes out: its words are already filled in. */
@@ -30,6 +33,12 @@ export interface OutgoingMail {
   unsubscribe?: string;
   /** The mail's language (`Content-Language`). */
   language?: string;
+  /**
+   * Whether it is a guest's sign-in code: the gateway neither holds those
+   * to the organization's daily limit nor counts them (its
+   * src/mail-quota.ts).
+   */
+  signInCode?: true;
 }
 
 /** What sends mail: the `EMAIL` binding's `send`, or on-prem's own. */
@@ -41,6 +50,7 @@ export interface MailTransport {
 export type SendOutcome =
   | { outcome: "sent"; messageId: string }
   | { outcome: "busy"; reason: string }
+  | { outcome: "capped"; reason: string; limit: number | null }
   | { outcome: "retry"; reason: string }
   | { outcome: "failed"; reason: string };
 
@@ -52,13 +62,29 @@ export const noFrom = "mail.no_from";
 /** Email Sending's code for a send past its rate limit, or the gateway's. */
 const rateLimited = "E_RATE_LIMIT_EXCEEDED";
 
+/** Email Sending's code for a send past its daily quota, or the gateway's daily limit. */
+export const dailyLimited = "E_DAILY_LIMIT_EXCEEDED";
+
+/** Email Sending's code for an account it paused: the gateway's for mail staff stopped. */
+export const mailStopped = "E_ACCOUNT_SUSPENDED";
+
 /**
- * Email Sending's codes worth trying again: its daily quota, which frees
- * up within a day, as the outbox's backoff covers, and its own passing
- * failures.
+ * Whether the deployment's mail goes out, as one try says: sent, or
+ * refused because staff stopped it; undefined for a try that says neither.
+ * Every send notes it (the onboarding store's `noteMailFlow`), for the
+ * company's admin's notice.
  */
+export const mailFlowOf = (sent: SendOutcome): boolean | undefined => {
+  if (sent.outcome === "sent") {
+    return true;
+  }
+  return sent.outcome === "failed" && sent.reason === mailStopped
+    ? false
+    : undefined;
+};
+
+/** Email Sending's codes worth trying again: its own passing failures. */
 const retryable: ReadonlySet<string> = new Set([
-  "E_DAILY_LIMIT_EXCEEDED",
   "E_INTERNAL_SERVER_ERROR",
   "E_DELIVERY_FAILED",
 ]);
@@ -121,7 +147,9 @@ export const sendMail = async (
     headers["Content-Language"] = mail.language;
   }
   try {
-    const { messageId } = await transport.send({
+    // A sign-in code says so beside what Email Sending reads, which only
+    // the gateway's `Mail` takes.
+    const message: EmailMessageBuilder & { signInCode?: true } = {
       from: { name: from.name, email: from.address },
       to: mail.to,
       subject: mail.subject,
@@ -129,7 +157,9 @@ export const sendMail = async (
       html: mail.html,
       ...(mail.replyTo === undefined ? {} : { replyTo: mail.replyTo }),
       headers,
-    });
+      ...(mail.signInCode === true ? { signInCode: true } : {}),
+    };
+    const { messageId } = await transport.send(message);
     return { outcome: "sent", messageId };
   } catch (error) {
     const code = codeOf(error);
@@ -138,6 +168,17 @@ export const sendMail = async (
     }
     if (code === rateLimited) {
       return { outcome: "busy", reason: code };
+    }
+    if (code === dailyLimited) {
+      const limit: unknown =
+        typeof error === "object" && error !== null
+          ? Reflect.get(error, "limit")
+          : undefined;
+      return {
+        outcome: "capped",
+        reason: code,
+        limit: Number.isSafeInteger(limit) ? Number(limit) : null,
+      };
     }
     return retryable.has(code)
       ? { outcome: "retry", reason: code }

@@ -28,7 +28,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAs, someone } from "./connect.ts";
+import { callAs, classesNow, someone } from "./connect.ts";
 import {
   chatAgent,
   confirmHeld,
@@ -113,6 +113,7 @@ describe.runIf(live.success)(
           returnTo: "/connectors",
         });
         const { connectionId } = await exports.default.finishConnection({
+          ...classesNow,
           person: admin,
           ...(await signIn(callback, url)),
         });

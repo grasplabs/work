@@ -15,6 +15,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
+import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { readingTiming, saidBy, wordsOf } from "../voice/timing.ts";
 import {
@@ -33,7 +34,7 @@ import { poseField } from "./field/engine.ts";
 import { poses } from "./field/poses.ts";
 import { PlanPictures } from "./plan-pictures.tsx";
 import type { Scene } from "./plan-scenes.ts";
-import { dayAt, leadsOf, weekdayOf } from "./plan.ts";
+import { dayAt, leadsOf, roundsOf, weekdayOf } from "./plan.ts";
 import { closesOn } from "./setup.ts";
 import { StartOver } from "./start-over.tsx";
 import type { SetupData } from "./step-parts.ts";
@@ -226,38 +227,92 @@ const useParts = (data: SetupData): Part[] => {
     minute: "2-digit",
   });
   const { plan } = data.view;
-  const leads = leadsOf(data.view.roster).filter(
-    ({ leads: named }) => named.length > 0
-  ).length;
+  const rounds = roundsOf(data.view.roster, plan);
   const start = plan === null ? null : day.format(dayAt(plan.start));
   const at = plan?.at === undefined ? null : clock.format(new Date(plan.at));
   const close =
     plan === null ? null : day.format(dayAt(weekdayOf(closesOn(plan))));
-  let first = t`Once Grasp’s team has planned the day with you, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes.`;
+  // When the first links go: the day and hour the admin picked, or once Grasp's team has.
+  let when = t`Once Grasp’s team has planned the day with you`;
   if (start !== null) {
-    first =
-      at === null
-        ? t`On ${start}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes.`
-        : t`On ${start} at ${at}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes.`;
+    when = at === null ? t`On ${start}` : t`On ${start} at ${at}`;
   }
-  const everyone =
-    leads > 0
-      ? t`Everyone else gets their own link as soon as their lead has talked with me, and can do the chat whenever it suits them.`
-      : t`Then everyone else gets their own link, and can do the chat whenever it suits them.`;
-  return [
+  // The leads by name while there are a few of them, else how many.
+  const named =
+    rounds.leads.length === rounds.leadCount && rounds.leadCount <= 3;
+  const who = named
+    ? formatList(rounds.leads)
+    : plural(rounds.leadCount, {
+        one: "your team lead",
+        other: "the # team leads",
+      });
+  const { leadCount, others, total } = rounds;
+  // Told as it is: leads first only when there's a team after them, the team only when there is one.
+  let first = t`${when}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes.`;
+  let everyone: string | null =
+    t`Everyone else gets their own link as soon as their lead has talked with me, and can do the chat whenever it suits them.`;
+  if (leadCount > 0 && others > 0) {
+    first = plural(leadCount, {
+      one: `${when}, ${who} goes first, with a link for a short chat with me about their day, the tools they use, and where their time goes.`,
+      other: `${when}, ${who} go first, each with a link for a short chat with me about their day, the tools they use, and where their time goes.`,
+    });
+    everyone = plural(others, {
+      one: "Then the one other person gets their link as soon as their lead has talked with me, and can do the chat whenever it suits them.",
+      other:
+        "Then the other # people get their own link as soon as their lead has talked with me, and can do the chat whenever it suits them.",
+    });
+  } else if (leadCount > 0) {
+    first = plural(leadCount, {
+      one: `${when}, ${who} gets a link for a short chat with me about their day, the tools they use, and where their time goes.`,
+      other: `${when}, ${who} each get a link for a short chat with me about their day, the tools they use, and where their time goes.`,
+    });
+    everyone = null;
+  } else if (others > 0) {
+    first = plural(others, {
+      one: `${when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.`,
+      other: `${when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.`,
+    });
+    everyone = t`They can do the chat whenever it suits them.`;
+  }
+  // Teams the admin held back, said with the day they go.
+  const later = rounds.held.map(({ teams, at: then }) => {
+    const names = formatList(teams);
+    if (then === null) {
+      return plural(teams.length, {
+        one: `${names} follows later, on a day you plan with Grasp’s team.`,
+        other: `${names} follow later, on a day you plan with Grasp’s team.`,
+      });
+    }
+    const on = day.format(new Date(then));
+    return plural(teams.length, {
+      one: `${names} follows on ${on}.`,
+      other: `${names} follow on ${on}.`,
+    });
+  });
+  const parts: Part[] = [
     {
       scene: "you",
       text: t`That’s everything. Here’s a quick look at what happens next.`,
     },
     { scene: "first", text: first },
-    { scene: "everyone", text: everyone },
-    {
-      scene: "close",
-      text:
-        close === null
-          ? t`About two weeks later we wrap up, once I’ve heard from almost everyone.`
-          : t`We wrap up on ${close}, once I’ve heard from almost everyone.`,
-    },
+  ];
+  const after = [everyone, ...later].filter((line) => line !== null).join(" ");
+  if (after !== "") {
+    parts.push({ scene: "everyone", text: after });
+  }
+  // A few people: each of them, not "almost everyone".
+  const few = total > 0 && total <= 5;
+  let wrap = t`About two weeks later we wrap up, once I’ve heard from almost everyone.`;
+  if (close !== null) {
+    wrap = few
+      ? t`We wrap up on ${close}, once I’ve heard from each of them.`
+      : t`We wrap up on ${close}, once I’ve heard from almost everyone.`;
+  } else if (few) {
+    wrap = t`About two weeks later we wrap up, once I’ve heard from each of them.`;
+  }
+  return [
+    ...parts,
+    { scene: "close", text: wrap },
     {
       scene: "learned",
       text: t`Then I pull it all together, and we walk through the report: where work gets stuck, and what makes the most sense to tackle first.`,

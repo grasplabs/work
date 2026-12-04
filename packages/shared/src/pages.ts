@@ -293,25 +293,19 @@ export interface ServerLog {
   method: string | null;
 }
 
-/**
- * What reaches an App's error log: a problem one of its pages reported,
- * or a line its server code wrote with `console` (core's server-logs.ts).
- */
-export type ReportedEntry =
-  | (PageProblem & {
-      /** When it was reported, ISO 8601. */
-      at: string;
-      source: "page";
-      version: number;
-      /** Where in the App it happened: the route the frame showed. */
-      path: string;
-    })
-  | (ServerLog & { source: "server"; version: number });
+/** What reaches an App's error log: a problem one of its pages reported. */
+export type ReportedEntry = PageProblem & {
+  /** When it was reported, ISO 8601. */
+  at: string;
+  version: number;
+  /** Where in the App it happened: the route the frame showed. */
+  path: string;
+};
 
 /**
  * One entry of an App's error log, and how often it was reported. The
- * same problem at the same route and version is one entry, and so is the
- * same line from the same method and version; `at` is the last time.
+ * same problem at the same route and version is one entry; `at` is the
+ * last time.
  */
 export type AppErrorEntry = ReportedEntry & {
   /** How many times it was reported. */
@@ -324,7 +318,7 @@ export interface AppErrorLog {
   entries: AppErrorEntry[];
   /**
    * At least how many reports were dropped unread because the App's
-   * pages and server reported more than they may: counted, never kept one by one.
+   * pages reported more than they may: counted, never kept one by one.
    * The last minute's count is held in memory before it is written, so a
    * flood right before the App's host restarts is counted short.
    */
@@ -348,14 +342,13 @@ export const querySubscriptionLimits = {
    * each holds a watch in the App's store.
    */
   perPerson: 500,
-  /** How long core gathers a query's changes before it reads it again. */
-  coalesceMs: 50,
   /**
-   * The longest it gathers them: the window stretches with how many of
-   * the connection's queries wait to be read, so a write that wakes a
-   * page's every query is read in fewer, later rounds, not a flood.
+   * How long core waits before it reads a query again after writes tore
+   * its read (`query.concurrent_change`), doubled with each torn read in a
+   * row. Any other change is read at once; changes that come while a read
+   * of the query runs or waits are gathered into the one read after it.
    */
-  maxCoalesceMs: 2000,
+  tornReadWaitMs: 100,
   /** Reads of live queries one connection runs at once; the rest wait. */
   concurrentReads: 4,
   /**

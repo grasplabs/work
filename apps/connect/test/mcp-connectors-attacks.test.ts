@@ -11,6 +11,7 @@ import {
   auditEvents,
   callAs,
   choose,
+  classesNow,
   connectWith,
   outcome,
   someone,
@@ -437,6 +438,7 @@ describe("a connector's server", () => {
       });
       return await outcome(
         exports.default.finishConnection({
+          ...classesNow,
           person,
           state: consent.state,
           code: consent.code,
@@ -656,6 +658,9 @@ describe("a connector's server", () => {
 
   it("is added only at a public https name", async () => {
     dns.set("inside.example", ["10.0.0.7"]);
+    dns.set("v6inside.example", { A: ["34.120.10.5"], AAAA: ["fd00::1"] });
+    dns.set("down.example", { A: "unavailable", AAAA: [] });
+    dns.set("servfail.example", { A: "servfail", AAAA: "servfail" });
     const add = async (url: string) =>
       await outcome(addUnchecked("A server", url));
 
@@ -666,7 +671,11 @@ describe("a connector's server", () => {
       userInfo: await add("https://user@mcp.linear.app/mcp"),
       emptyQuery: await add("https://mcp.linear.app/mcp?"),
       inside: await add("https://inside.example/mcp"),
+      v6Inside: await add("https://v6inside.example/mcp"),
       unknown: await add("https://nowhere.example/mcp"),
+      // A resolver that can't answer says nothing of where the name goes.
+      down: await add("https://down.example/mcp"),
+      servfail: await add("https://servfail.example/mcp"),
       registered: linear.registrations.length,
     }).toStrictEqual({
       http: "connection.invalid",
@@ -675,9 +684,32 @@ describe("a connector's server", () => {
       userInfo: "connection.invalid",
       emptyQuery: "connection.invalid",
       inside: "connection.server_refused",
+      v6Inside: "connection.server_refused",
       unknown: "connection.server_refused",
+      down: "connection.server_refused",
+      servfail: "connection.server_refused",
       registered: 0,
     });
+  });
+
+  it("is added at a public name whose IPv6 lookup fails beside a good IPv4 one, as one with no IPv6", async () => {
+    const added = await Promise.all(
+      (["unavailable", "servfail"] as const).map(async (AAAA) => {
+        const origin = `https://mcp.v6${AAAA}.example`;
+        const url = keyServer(origin, "notes-key");
+        dns.set(new URL(origin).hostname, { A: ["34.120.10.3"], AAAA });
+        const { id } = await exports.default.addConnector(
+          generatedConnector(admin(), {
+            name: "Notes",
+            url,
+            auth: { kind: "header", header: "X-Api-Key" },
+          })
+        );
+        return typeof id;
+      })
+    );
+
+    expect(added).toStrictEqual(["string", "string"]);
   });
 
   it("is named only in characters that show, never turning or hiding the text around it", async () => {

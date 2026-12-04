@@ -22,6 +22,7 @@ import type {
   ConnectionPerson,
   ConnectionScope,
   ConnectionSummary,
+  ConsentAsked,
   FinishConnection,
   OrganizationConnection,
 } from "@grasp-os/shared/connect";
@@ -76,18 +77,16 @@ import {
   connectionTokens,
   connectionToolChoices,
   connectionTools,
-  httpConnections,
   oauthFlows,
   pendingActions,
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
-import { httpSummaries } from "./http-connections.ts";
 import { exchangeCode, maxAccountField } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
-import { rightsFor } from "./provider-rights.ts";
+import { holdsClassRights, rightsFor } from "./provider-rights.ts";
 import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
@@ -856,6 +855,7 @@ type Refuse = (
 ) => Promise<void>;
 
 type RefusalReason =
+  | "connection.consent_partial"
   | "connection.scopes_refused"
   | "connection.wrong_account"
   | "connection.not_own_account"
@@ -888,6 +888,8 @@ const heldRefusal = async (
     provider.kind === "oauth" &&
     "accessToken" in kept &&
     renewedAsGranted(provider, kept, await grantedScopesOf(env, held.id));
+  // Only the directory's connection renews in place: its grant must be
+  // what it asks for, which an admin consenting for the company gives.
   return asHeld ? undefined : "connection.scopes_refused";
 };
 
@@ -895,8 +897,9 @@ const heldRefusal = async (
  * Keeps what a sign-in got (tokens, or a key) for `account`, once it is
  * known to be an account the person may connect: their own for a personal
  * connection, and held by no other connection, unless by one the person
- * may reconnect (`reconnects`), which gets it. The connection's ID.
- * Whatever isn't kept is dropped (`drop`).
+ * may reconnect (`reconnects`), which gets it; and, for tokens, granted
+ * what `asked` needs where it is asked by class (`holdsClassRights`). The
+ * connection's ID. Whatever isn't kept is dropped (`drop`).
  */
 const keepAccount = async (
   env: Env,
@@ -905,6 +908,8 @@ const keepAccount = async (
   person: ConnectionPerson,
   account: ProviderAccount,
   kept: Kept,
+  /** What a consent's grant must hold; none for a key. */
+  asked: ConsentAsked | undefined,
   /** Drops what was minted for the sign-in; none for a key. */
   drop: ((accountId: string | undefined) => Promise<void>) | undefined,
   refuse: Refuse
@@ -926,6 +931,24 @@ const keepAccount = async (
   const refused = await heldRefusal(env, provider, flow, person, held, kept);
   if (refused !== undefined) {
     return await refusal(refused);
+  }
+  // Every right the classes on need, in any order, case or prefix, with
+  // more besides: a person may leave a right unticked on Google's consent
+  // screen, and an organization's policy may grant less, and such a grant
+  // would fail at the provider's first call. Asked after the account is
+  // known to be one they may connect: someone signed in with another
+  // account is told that, not to allow more of it.
+  if (
+    asked !== undefined &&
+    "accessToken" in kept &&
+    !holdsClassRights(
+      provider.id,
+      kept.scope ?? null,
+      asked.classes,
+      asked.sharedMailbox
+    )
+  ) {
+    return await refusal("connection.consent_partial");
   }
   // The account's own addresses, read with the token just issued where
   // its connector's sign-in declares a reader: core counts mail to and
@@ -993,8 +1016,9 @@ const keepAccount = async (
 /**
  * Keeps the tokens a flow came back with, once they are known to be for an
  * account the person may connect: for a suite, in the organization's
- * tenant; for an app, one the app's lookup names; and as `keepAccount`
- * says. Tokens that aren't kept are dropped (`dropMint`).
+ * tenant; for an app, one the app's lookup names; granted what it asks
+ * where it must hold exactly that (`grantedAsAsked`); and as `keepAccount`
+ * says, with `asked`. Tokens that aren't kept are dropped (`dropMint`).
  */
 const keepTokens = async (
   env: Env,
@@ -1002,6 +1026,7 @@ const keepTokens = async (
   flow: FlowRow,
   person: ConnectionPerson,
   tokens: TokenSet,
+  asked: ConsentAsked,
   refuse: Refuse
 ): Promise<string> => {
   const { provider, client } = setUp;
@@ -1063,6 +1088,7 @@ const keepTokens = async (
       scope: tokens.scope,
       ...(tokens.hosts === undefined ? {} : { hosts: tokens.hosts }),
     },
+    asked,
     drop,
     refuse
   );
@@ -1094,12 +1120,10 @@ const stop = async (
   // whatever becomes of that deletion, and the clock retries it
   // (src/composio-connections.ts). An OAuth grant is revoked first, as ever.
   const composio = connection.serverKind === "composio";
-  // An HTTP connection's credential is the API's own: nothing to revoke
-  // at a provider, it is only deleted, below.
-  const http = connection.serverKind === "http";
   const cleanupId = crypto.randomUUID();
-  const revokeOutcome =
-    composio || http ? "nothing" : await revokeAtProvider(env, connection);
+  const revokeOutcome = composio
+    ? "nothing"
+    : await revokeAtProvider(env, connection);
   const revokedGrant = revokeOutcome === "revoked";
   const owed = revokeOutcome === "failed";
   // Recorded only by the disconnect that stops it, if two run at once.
@@ -1144,17 +1168,6 @@ const stop = async (
               "disconnected",
               sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
             ),
-          ]
-        : []),
-      // After the status: only a stopped connection's credential goes.
-      ...(http
-        ? [
-            db
-              .update(httpConnections)
-              .set({ sealed: null })
-              .where(
-                sql`${httpConnections.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
-              ),
           ]
         : []),
       // After the status: only a stopped connection's tokens go, and the
@@ -1352,7 +1365,16 @@ const finishFlow = async (
   env: Env,
   person: ConnectionPerson,
   flow: FlowRow | undefined,
-  { code, error, iss }: Pick<FinishConnection, "code" | "error" | "iss">
+  {
+    code,
+    error,
+    iss,
+    classes,
+    sharedMailbox,
+  }: Pick<
+    FinishConnection,
+    "code" | "error" | "iss" | "classes" | "sharedMailbox"
+  >
 ): Promise<{ connectionId: string; returnTo: string }> => {
   const refuse: Refuse = async (
     reason,
@@ -1446,6 +1468,7 @@ const finishFlow = async (
     heldTo(open, flow, tokens),
     person,
     tokens,
+    { classes, sharedMailbox },
     refuse
   );
   if (directory && !before.has(connectionId)) {
@@ -1822,6 +1845,7 @@ export const connectWithKey = async (
     account,
     kept,
     undefined,
+    undefined,
     refuse
   );
   return { connectionId };
@@ -1850,19 +1874,13 @@ export const listConnections = async (
       )
     )
     .orderBy(desc(connections.createdAt));
-  const http = await httpSummaries(
-    env,
-    listed
-      .filter(({ row }) => row.serverKind === "http")
-      .map(({ row }) => row.id)
-  );
   return listed.map(({ row, connectorName }) => ({
     id: row.id,
     source: row.serverKind,
     provider: row.provider,
     ...(row.serverKind === "native" &&
       suiteRecord(row.provider) !== undefined && { suite: true }),
-    name: http.get(row.id)?.name ?? reachedName({ ...row, connectorName }),
+    name: reachedName({ ...row, connectorName }),
     scope: row.scope,
     status: row.status,
     ownerUserId: row.ownerUserId,
@@ -1877,7 +1895,6 @@ export const listConnections = async (
       readTools: readToolNames(row),
       toolResources: toolResourcesOf(row),
     }),
-    ...(http.has(row.id) && { http: http.get(row.id) }),
   }));
 };
 

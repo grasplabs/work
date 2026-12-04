@@ -16,6 +16,7 @@ import type {
   ConnectionPerson,
   ConnectionOwner,
   ConnectionToolChoice,
+  ConsentAsked,
   ToolClass,
   ToolClassAudience,
   ToolChoice,
@@ -91,7 +92,7 @@ export const nativeClasses: ReadonlyMap<
  * The class connect and the release give the tool `action` of `owner`'s
  * connection: a Composio tool's from its review, a connector's by the
  * rules from its server's list, a native one's from its manifest.
- * Undefined for one neither knows (an HTTP connection's).
+ * Undefined for one neither knows.
  */
 export const classOf = (
   owner: Pick<ConnectionOwner, "source" | "provider" | "toolClasses">,
@@ -201,6 +202,19 @@ export const anyMailboxPointed = async (env: Env): Promise<boolean> => {
     .limit(1)
     .get();
   return row !== undefined;
+};
+
+/**
+ * What a suite's consent asks for now: the classes on for anyone, and
+ * whether a shared mailbox is pointed at. Core sends it with a consent
+ * starting and coming back, which must hold its rights.
+ */
+export const consentAsked = async (env: Env): Promise<ConsentAsked> => {
+  const [classes, sharedMailbox] = await Promise.all([
+    classesOn(env),
+    anyMailboxPointed(env),
+  ]);
+  return { classes, sharedMailbox };
 };
 
 /**
@@ -701,11 +715,6 @@ const requireToolClassOf = async (
 ): Promise<ClassedCall> => {
   if (owner.source === "composio") {
     return await requireComposioToolOn(env, authority, owner, action);
-  }
-  if (!chosenTools(owner)) {
-    // An HTTP connection's requests: no class, and no choice, lets the
-    // chat's agent make them.
-    throw connectErrors.create("connect.class_unknown");
   }
   const [choices, on] = await Promise.all([
     toolChoicesOf(env, [owner.id]),

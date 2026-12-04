@@ -43,6 +43,7 @@ const scope: CapabilityScope = {
     permissionId: "permission-outlook",
     context: { type: "app", appId: "app-invoices" },
   },
+  classesOn: ["read-own", "change-own"],
 };
 
 const refusedSchema = z.object({

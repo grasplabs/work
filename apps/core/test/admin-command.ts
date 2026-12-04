@@ -169,6 +169,8 @@ export const adminCommands = (coreEnv: Env = env) => ({
       { type: "onboarding.send_mail_again", payload: { person } },
       coreEnv
     ),
+  deliverMail: async () =>
+    await command({ type: "onboarding.deliver_mail", payload: {} }, coreEnv),
   newStart: async (person: string) =>
     await command(
       { type: "onboarding.new_start", payload: { person } },

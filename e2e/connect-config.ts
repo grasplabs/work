@@ -52,6 +52,13 @@ if (import.meta.main) {
       // journey for the agent in the browser (e2e/interview-agent.ts).
       ELEVENLABS_API_KEY: e2eModelKey,
     },
+    // The stack's origin is HTTPS (e2e/router-stand-in.ts), and wrangler
+    // dev tells core so (the URL it sees, and the `Origin` it compares) by
+    // the config of whichever Worker's bundle is ready last; its flags
+    // (playwright.config.ts) reach core's config alone. Prebuilt, core
+    // isn't bundled and connect is last: without this, core saw an
+    // `http:` origin and refused every WebSocket (December 2026).
+    dev: { upstream_protocol: "https" },
   };
   mkdirSync(path.dirname(connectConfig), { recursive: true });
   writeFileSync(connectConfig, `${JSON.stringify(written, null, 2)}\n`);

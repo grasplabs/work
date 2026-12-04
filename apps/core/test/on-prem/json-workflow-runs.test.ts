@@ -25,9 +25,6 @@ describe("a JSON workflow's run on-prem", () => {
     const userId = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-      ).bind(Date.now()),
-      env.DB.prepare(
         "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
       ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
       env.DB.prepare(
@@ -70,9 +67,6 @@ describe("a JSON workflow's run on-prem", () => {
   it("takes an event wait's event in the sandbox, after the load that waited for it ended", async () => {
     const userId = crypto.randomUUID();
     await env.DB.batch([
-      env.DB.prepare(
-        "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-      ).bind(Date.now()),
       env.DB.prepare(
         "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
       ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),

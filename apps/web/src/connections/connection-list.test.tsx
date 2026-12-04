@@ -4,6 +4,7 @@ import {
   composioKeyConsentText,
   connectionErrors,
 } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { i18n } from "@lingui/core";
@@ -25,7 +26,7 @@ import {
   choosesAudience,
   ConnectionsAccess,
 } from "./connection-list.tsx";
-import type { CatalogConnection, Integration } from "./integrations.ts";
+import type { Integration } from "./integrations.ts";
 
 // What an app's page says of each connection besides its account row:
 // the disconnect dialog of a person's connection says what the Brain kept
@@ -65,7 +66,7 @@ const person: Identity = {
   expiresAt: "2026-12-31T00:00:00.000Z",
 };
 
-const connection = (change: Partial<CatalogConnection>): CatalogConnection => ({
+const connection = (change: Partial<ListedConnection>): ListedConnection => ({
   id: "c1",
   source: "composio",
   provider: "notes",
@@ -80,7 +81,7 @@ const connection = (change: Partial<CatalogConnection>): CatalogConnection => ({
   ...change,
 });
 
-const integrationOf = (connections: CatalogConnection[]): Integration => ({
+const integrationOf = (connections: ListedConnection[]): Integration => ({
   key: "composio:notes",
   source: "composio",
   id: "notes",
@@ -100,7 +101,7 @@ let root: Root | undefined;
 
 /** The page showing the one connection `shown`, of `integration`. */
 const showing = async (
-  shown: CatalogConnection,
+  shown: ListedConnection,
   integration: Integration = integrationOf([shown])
 ): Promise<void> => {
   const core = {
@@ -138,7 +139,7 @@ const showing = async (
 };
 
 /** The text of the disconnect dialog of the one connection `shown`. */
-const disconnectDialog = async (shown: CatalogConnection): Promise<string> => {
+const disconnectDialog = async (shown: ListedConnection): Promise<string> => {
   await showing(shown);
   const trigger = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "Disconnect"
@@ -236,7 +237,7 @@ describe("a Composio connection's consent", () => {
 
   it("quotes the consent for how it was made, and none where that wasn't recorded", async () => {
     const quoted = async (
-      composioAuth?: CatalogConnection["composioAuth"]
+      composioAuth?: ListedConnection["composioAuth"]
     ): Promise<string[]> => {
       await showing(
         connection(composioAuth === undefined ? {} : { composioAuth })
@@ -305,7 +306,7 @@ type Refusing = "erase" | "change" | undefined;
 const refusal = "The Brain is out of reach.";
 
 const asAdmin = async (
-  shown: CatalogConnection,
+  shown: ListedConnection,
   audience?: { kind: string; teamId?: string },
   /** What core holds, which a test changes as the clock would. */
   holding?: Held,
@@ -315,7 +316,7 @@ const asAdmin = async (
     reads = { audiences: 0, teams: 0 },
   }: {
     /** More shared connections of the same integration, each with no audience. */
-    others?: CatalogConnection[];
+    others?: ListedConnection[];
     refusing?: Refusing;
     /** Counted as the page reads. */
     reads?: Reads;

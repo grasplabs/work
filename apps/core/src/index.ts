@@ -13,7 +13,6 @@ export { Builtins } from "./builtins.ts";
 export { Onboarding } from "./onboarding/object.ts";
 export { DataStore } from "./data-store.ts";
 export { Embedder } from "./embedder.ts";
-export { AppTail } from "./server-logs.ts";
 export { ConnectionBinding } from "./bindings.ts";
 export { ActionInvocation } from "./action-invocation.ts";
 export { ChatState } from "@grasp-os/chat/state";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  migrationOrderErrors,
   platformNameErrors,
   sharedRateLimitIds,
   wranglerConfigErrors,
@@ -382,6 +383,81 @@ describe("platform names", () => {
     });
   });
 
+  it("refuse a gateway whose package builder keeps tarballs in another stage's bucket, or outside the EU", () => {
+    const keeping = (production: object, staging: object) =>
+      JSON.stringify({
+        ...JSON.parse(gateway()),
+        r2_buckets: [{ binding: "PACKAGES", ...production }],
+        env: {
+          staging: {
+            name: "grasp-connect-gateway-staging",
+            vars: { STAGE: "staging" },
+            observability: tracing(1),
+            r2_buckets: [{ binding: "PACKAGES", ...staging }],
+          },
+        },
+      });
+    const production = { bucket_name: "grasp-packages", jurisdiction: "eu" };
+    const staging = {
+      bucket_name: "grasp-packages-staging",
+      jurisdiction: "eu",
+    };
+    expect({
+      own: platformNameErrors(gatewayFile, keeping(production, staging)),
+      swapped: platformNameErrors(gatewayFile, keeping(staging, production)),
+      anywhere: platformNameErrors(
+        gatewayFile,
+        keeping({ bucket_name: "grasp-packages" }, staging)
+      ),
+    }).toStrictEqual({
+      own: [],
+      swapped: [
+        `${gatewayFile}: the bucket of PACKAGES is grasp-packages-staging, not grasp-packages.`,
+        `${gatewayFile} (env staging): the bucket of PACKAGES is grasp-packages, not grasp-packages-staging.`,
+      ],
+      anywhere: [
+        `${gatewayFile}: the jurisdiction of PACKAGES is undefined, not eu.`,
+      ],
+    });
+  });
+
+  it("refuse a staging gateway that leaves out the Durable Object bindings and containers the top level declares", () => {
+    const declaring = (staging: object) =>
+      JSON.stringify({
+        ...JSON.parse(gateway()),
+        durable_objects: {
+          bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
+        },
+        containers: [{ class_name: "BuilderInstance" }],
+        env: {
+          staging: {
+            name: "grasp-connect-gateway-staging",
+            vars: { STAGE: "staging" },
+            observability: tracing(1),
+            ...staging,
+          },
+        },
+      });
+    expect({
+      own: platformNameErrors(
+        gatewayFile,
+        declaring({
+          durable_objects: {
+            bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
+          },
+          containers: [{ class_name: "BuilderInstance" }],
+        })
+      ),
+      inherited: platformNameErrors(gatewayFile, declaring({})),
+    }).toStrictEqual({
+      own: [],
+      inherited: [
+        `${gatewayFile} (env staging): declare the Durable Object binding BUILDERS as the top level does, as an environment inherits none.`,
+        `${gatewayFile} (env staging): declare the container of BuilderInstance as the top level does, as an environment inherits none.`,
+      ],
+    });
+  });
+
   it("refuse a staging secret under production's name in the store, and a production one under staging's", () => {
     expect({
       own: platformNameErrors(
@@ -408,6 +484,59 @@ describe("platform names", () => {
       ],
       productionTakesStaging: [
         `${routerFile}: the Secrets Store secret of ROUTER_KEY is ROUTER_KEY_STAGING, not ROUTER_KEY.`,
+      ],
+    });
+  });
+});
+
+/** Two migrations, and a config of them per stage. */
+const mail = { tag: "v1", new_sqlite_classes: ["MailQuota"] };
+const builder = { tag: "v2", new_sqlite_classes: ["BuilderInstance"] };
+const config = (top: object[], staging?: object[]) =>
+  JSON.stringify({
+    migrations: top,
+    env: { staging: staging === undefined ? {} : { migrations: staging } },
+  });
+
+describe("migration order", () => {
+  it("accept a branch that lists main's migrations first, unchanged, in every stage", () => {
+    expect(
+      migrationOrderErrors(
+        file,
+        config([mail]),
+        config([mail], [mail, builder])
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("refuse a branch merged after main gained a migration it doesn't list first", () => {
+    expect({
+      dropped: migrationOrderErrors(
+        file,
+        config([mail], [mail]),
+        config([], [builder])
+      ),
+      reordered: migrationOrderErrors(
+        file,
+        config([mail]),
+        config([mail], [builder, mail])
+      ),
+      changed: migrationOrderErrors(
+        file,
+        config([mail]),
+        config([{ ...mail, new_sqlite_classes: ["Other"] }])
+      ),
+    }).toStrictEqual({
+      dropped: [
+        `${file}: list main's migrations (v1) first, unchanged, then this branch's.`,
+        `${file} (env staging): list main's migrations (v1) first, unchanged, then this branch's.`,
+      ],
+      reordered: [
+        `${file} (env staging): list main's migrations (v1) first, unchanged, then this branch's.`,
+      ],
+      changed: [
+        `${file}: list main's migrations (v1) first, unchanged, then this branch's.`,
+        `${file} (env staging): list main's migrations (v1) first, unchanged, then this branch's.`,
       ],
     });
   });

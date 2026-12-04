@@ -1,4 +1,5 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -41,10 +42,20 @@ export const providers = fakeProviders();
 export const graph = fakeGraph(providers);
 export const audit = auditEvents();
 
-/** Someone's Microsoft 365 connection, made through OAuth. */
-export const connected = async (): Promise<Connection> => {
+/**
+ * Someone's Microsoft 365 connection, made through OAuth, the company
+ * having `classes` on, or the defaults.
+ */
+export const connected = async (
+  classes?: CompanyToolClass[]
+): Promise<Connection> => {
   const person = someone();
-  const id = await connectAccount(providers, person, ownAccount(person));
+  const id = await connectAccount(
+    providers,
+    person,
+    ownAccount(person),
+    classes === undefined ? {} : { classes }
+  );
   return { id, person };
 };
 
@@ -326,6 +337,16 @@ export const statusOf = async (connection: Connection) => {
   return row?.status;
 };
 
+/** The connection's status, and whether it still holds its tokens. */
+export const standingOf = async (connection: Connection) => {
+  const tokens = await drizzle(env.DB)
+    .select({ connectionId: connectionTokens.connectionId })
+    .from(connectionTokens)
+    .where(eq(connectionTokens.connectionId, connection.id))
+    .get();
+  return { status: await statusOf(connection), tokens: tokens !== undefined };
+};
+
 /** The id of the task a To Do tool answered with. */
 export const taskIdOf = (created: unknown): string =>
   z.object({ id: z.string() }).parse(created).id;
@@ -334,7 +355,10 @@ export const taskIdOf = (created: unknown): string =>
 export const createFocusTime = async (connection: Connection, key: string) =>
   await createEvent(connection, focusTime(connection.person.email), key);
 
-/** What a connection made before the connector wrote calendars holds. */
+/**
+ * What a connection that can't write calendars holds: what Read company
+ * and Reach others ask for, and no right of Change own's but mail's.
+ */
 export const readOnlyCalendars = [
   "openid",
   "profile",
@@ -364,15 +388,27 @@ export const grantOf = (scopes: readonly string[]): string =>
     )
     .join(" ");
 
-/** Someone's connection whose grant Entra says holds `scopes`. */
+/** The classes `readOnlyCalendars` holds the rights of. */
+export const readOnlyCalendarClasses: CompanyToolClass[] = [
+  "read-company",
+  "reach-others",
+];
+
+/**
+ * Someone's connection whose grant Entra says holds `scopes`, the company
+ * having `classes` on as the consent comes back.
+ */
 export const connectedWith = async (
-  scopes: readonly string[]
+  scopes: readonly string[],
+  classes?: CompanyToolClass[]
 ): Promise<Connection> => {
   const person = someone();
-  const id = await connectAccount(providers, person, {
-    ...ownAccount(person),
-    granted: grantOf(scopes),
-  });
+  const id = await connectAccount(
+    providers,
+    person,
+    { ...ownAccount(person), granted: grantOf(scopes) },
+    classes === undefined ? {} : { classes }
+  );
   return { id, person };
 };
 

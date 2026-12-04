@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react";
 import { defineProject } from "vite-plus";
 
 import { accessTeam } from "./test/access-config.ts";
+import { mailControlStandInScript } from "./test/mail-control-stand-in.ts";
 import { damskoStyles } from "./vite.config.ts";
 
 const migrations = await readD1Migrations(
@@ -118,9 +119,20 @@ export default defineProject({
         },
         // The router the admin calls organizations' cores through, which
         // each test's fake answers in place of (test/cloudflare-api-mock.ts).
+        // The gateway's mail quotas, kept by a stand-in for it
+        // (test/mail-control-stand-in.ts).
         serviceBindings: {
           ROUTER: () => new Response("No router in the tests", { status: 502 }),
+          MAIL_CONTROL: { name: "mail-control", entrypoint: "MailControl" },
         },
+        workers: [
+          {
+            name: "mail-control",
+            modules: true,
+            script: mailControlStandInScript,
+            compatibilityDate: "2026-09-15",
+          },
+        ],
         // Where the fake Cloudflare API runs client D1 queries, one for
         // each database it holds at once (test/cloudflare-api-workers.ts).
         d1Databases: {

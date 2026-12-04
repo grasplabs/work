@@ -26,7 +26,11 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { consentCode, graphSentUrl } from "./connect-providers.ts";
+import {
+  consentCode,
+  googleHoldUrl,
+  graphSentUrl,
+} from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
@@ -80,11 +84,12 @@ const connectShared = async (admin: Admin, granted?: string) => {
 };
 
 /**
- * A grant that holds Read company's rights, and a shared mailbox's, to read
- * and send from it, as pointing Stephen at one asks for.
+ * A grant that holds the defaults' rights (a consent short of them isn't
+ * kept), Read company's, and a shared mailbox's, to read and send from
+ * it, as pointing Stephen at one asks for: none to send from its own.
  */
 const readCompanyGrant =
-  "openid profile email offline_access User.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send.Shared Files.Read.All Sites.Read.All Calendars.Read.Shared Tasks.Read";
+  "openid profile email offline_access User.Read MailboxSettings.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send.Shared Calendars.ReadWrite Calendars.Read.Shared Files.ReadWrite.All Files.Read.All Sites.Read.All Tasks.ReadWrite Tasks.Read Notes.ReadWrite";
 
 /**
  * A grant that holds the rights of every class but Change company's, as
@@ -112,6 +117,80 @@ const sentWith = async (subject: string) => {
   return sentSchema
     .parse(await response.json())
     .filter((sent) => sent.subject === subject);
+};
+
+/**
+ * Someone's own Google Workspace connection, through core's callback:
+ * a consent started, coming back granted all it asked (the refusal it
+ * ends with, if any), and their connections' statuses.
+ */
+const googleConsent = (person: Admin) => {
+  const mailbox = String(person.person.email);
+  const [subject = "", domain = ""] = mailbox.split("@");
+  return {
+    consent: async (): Promise<URL> => {
+      const { url } = await person.api.connections.start({
+        provider: "google",
+        scope: "personal",
+      });
+      return new URL(url);
+    },
+    comeBack: async (authorization: URL): Promise<string | null> => {
+      const response = await routed(
+        `/api/connections/callback?${new URLSearchParams({
+          code: consentCode(
+            authorization,
+            domain,
+            subject,
+            authorization.searchParams.get("scope") ?? ""
+          ),
+          state: authorization.searchParams.get("state") ?? "",
+        }).toString()}`,
+        { headers: { cookie: person.session } }
+      );
+      return new URL(
+        response.headers.get("location") ?? "/",
+        "https://acme.test"
+      ).searchParams.get("connectionError");
+    },
+    connected: async (): Promise<string[]> => {
+      const listed = await person.api.connections.list();
+      return listed
+        .filter(({ accountName }) => accountName === mailbox)
+        .map(({ status }) => status);
+    },
+  };
+};
+
+/** Tells the providers' fakes at `url` what `body` says. */
+const providersAt = async (url: string, body?: unknown): Promise<Response> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  return await providers.fetch(
+    url,
+    body === undefined
+      ? undefined
+      : { method: "POST", body: JSON.stringify(body) }
+  );
+};
+
+/** Waits, a bounded while, until a call held at Google is reached. */
+const heldAtGoogle = async (): Promise<void> => {
+  for (let tries = 0; tries < 200; tries += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- until it is reached
+    const response = await providersAt(googleHoldUrl);
+    // oxlint-disable-next-line no-await-in-loop -- until it is reached
+    const body: unknown = await response.json();
+    const { reached } = z.object({ reached: z.boolean() }).parse(body);
+    if (reached) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- until it is reached
+    await scheduler.wait(25);
+  }
+  throw new Error("The held call was never reached");
 };
 
 /** A team of the company's, with `userIds` in it. */
@@ -809,5 +888,56 @@ describe("the classes a company turned on", setUpTime, () => {
         reading.includes(right)
       )
     ).toStrictEqual(["Chat.Read", "OnlineMeetingTranscript.Read.All"]);
+  });
+
+  it("keep someone's consent only if it was granted what the classes on as it comes back need", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const google = googleConsent(person);
+
+    // Started before Read company was turned on, which asks Drive's reading.
+    const started = await google.consent();
+    await admin.api.connections.setToolClass("read-company", {
+      who: "everyone",
+    });
+    const refused = await google.comeBack(started);
+    const afterRefusal = await google.connected();
+    const accepted = await google.comeBack(await google.consent());
+    expect({
+      refused,
+      afterRefusal,
+      accepted,
+      afterAccepting: await google.connected(),
+    }).toStrictEqual({
+      refused: "connection.consent_partial",
+      afterRefusal: [],
+      accepted: null,
+      afterAccepting: ["active"],
+    });
+  });
+
+  it("ask a consent to be given again for a class turned on while it was being stored", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const google = googleConsent(person);
+    const started = await google.consent();
+    // Held after connect checked its grant, before it stores the connection.
+    await providersAt(googleHoldUrl, { hold: true });
+    const finishing = google.comeBack(started);
+    try {
+      await heldAtGoogle();
+      await admin.api.connections.setToolClass("read-company", {
+        who: "everyone",
+      });
+    } finally {
+      await providersAt(googleHoldUrl, { hold: false });
+    }
+    expect({
+      ended: await finishing,
+      connections: await google.connected(),
+    }).toStrictEqual({
+      ended: "connection.consent_partial",
+      connections: ["needs_reauth"],
+    });
   });
 });

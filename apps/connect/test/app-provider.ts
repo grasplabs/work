@@ -21,7 +21,7 @@ import { toBase64Url } from "@grasp-os/shared/encoding";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
-import { clientOrigin, stateOf } from "./connect.ts";
+import { classesNow, clientOrigin, stateOf } from "./connect.ts";
 import {
   sampleKeyApiHost,
   sampleKeyHeader,
@@ -340,6 +340,7 @@ export const connectApp = async (
   }
   const url = await startApp(person, scope);
   const { connectionId } = await exports.default.finishConnection({
+    ...classesNow,
     person,
     state: stateOf(url),
     code: apps.authorize(url.href, account),

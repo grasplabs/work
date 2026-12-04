@@ -69,7 +69,8 @@ import { repairWakes } from "./workflows/wakes.ts";
  */
 export const clockTasks: readonly ClockTask<Env>[] = [
   // Connect's events also tell people of the mailboxes and drives it
-  // stopped hearing (src/connector-source-notices.ts).
+  // stopped hearing, and of the sources whose records it began leaving
+  // out (src/connector-source-notices.ts).
   { name: "audit.drain", period: "minute", run: drainAuditOutboxesNoticing },
   // The new Brain's work queue: what is due, a few at a time
   // (src/brain-next.ts, @grasp-os/brain-next's work.ts), its hand-overs

@@ -3,7 +3,6 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { memberErrors } from "@grasp-os/shared/members";
 import type { Guest } from "@grasp-os/shared/members";
-import { newOrganizationName } from "@grasp-os/shared/organization";
 import { canBuild, guestRole, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -24,7 +23,6 @@ import {
   invitations,
   memberRemovals,
   members,
-  organizations,
   personErasures,
   users,
 } from "./db/core/schema.ts";
@@ -162,15 +160,6 @@ export const inviteGuest = async (
   )`;
   const now = Date.now();
   const userId = crypto.randomUUID();
-  await db
-    .insert(organizations)
-    .values({
-      id: organizationId,
-      name: newOrganizationName(signInConfig(env)?.domains ?? []),
-      slug: organizationId,
-      createdAt: new Date(now),
-    })
-    .onConflictDoNothing();
   const madeNow = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${userId})`;
   await auditedBatch(env, db, [
     // Their address unproven until a code they were mailed signs them in.

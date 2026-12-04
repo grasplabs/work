@@ -164,7 +164,17 @@
   // admin calls an organization's core, as everyone's request reaches it,
   // the router finding it by hostname and adding its secret
   // (src/clients/client-core.ts).
-  "services": [{ "binding": "ROUTER", "service": "grasp-router" }],
+  "services": [
+    { "binding": "ROUTER", "service": "grasp-router" },
+    // Each organization's mail quota in the gateway (its src/mail-quota.ts):
+    // its daily limit and whether its mail is stopped, which staff read and
+    // set (src/clients/settings.ts). Only the admin binds `MailControl`.
+    {
+      "binding": "MAIL_CONTROL",
+      "service": "grasp-connect-gateway",
+      "entrypoint": "MailControl",
+    },
+  ],
   // What provisioning and releases need from the account's Secrets Store
   // (src/deploy/context.ts): the deployer's token, with deploy permissions
   // only, on every hosting destination's account; the keys each client's own secrets
@@ -251,6 +261,30 @@
       "binding": "KUGELAUDIO_API_KEY",
       "store_id": "account-secrets-store",
       "secret_name": "KUGELAUDIO_API_KEY",
+    },
+    // The directory's own OAuth apps at Google and Microsoft, for the
+    // onboarding's staff import (connect's src/providers.ts). Optional, as
+    // the AI keys above: until they're in the store, no organization can
+    // connect its directory.
+    {
+      "binding": "GOOGLE_DIRECTORY_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DIRECTORY_CLIENT_ID",
+    },
+    {
+      "binding": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+    },
+    {
+      "binding": "MICROSOFT_DIRECTORY_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DIRECTORY_CLIENT_ID",
+    },
+    {
+      "binding": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
     },
     // For clients still on a release from before speech moved to
     // KugelAudio (src/deploy/context.ts).
@@ -390,7 +424,14 @@
           "namespace": "grasp-clients-staging",
         },
       ],
-      "services": [{ "binding": "ROUTER", "service": "grasp-router-staging" }],
+      "services": [
+        { "binding": "ROUTER", "service": "grasp-router-staging" },
+        {
+          "binding": "MAIL_CONTROL",
+          "service": "grasp-connect-gateway-staging",
+          "entrypoint": "MailControl",
+        },
+      ],
       "secrets_store_secrets": [
         {
           "binding": "DEPLOYER_API_TOKEN",
@@ -461,6 +502,26 @@
           "binding": "KUGELAUDIO_API_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "KUGELAUDIO_API_KEY_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DIRECTORY_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DIRECTORY_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DIRECTORY_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DIRECTORY_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DIRECTORY_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DIRECTORY_CLIENT_SECRET_STAGING",
         },
         {
           "binding": "ELEVENLABS_API_KEY",

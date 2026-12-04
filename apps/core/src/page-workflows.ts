@@ -44,8 +44,9 @@ import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { appStartFiles } from "./app-start-files.ts";
 import { bindingNamesSql, startAppBinding } from "./app-workflow-bindings.ts";
-import { usableApp } from "./apps.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { admittedRelease, requireAdmitted } from "./call-admission.ts";
+import type { AdmittedCall } from "./call-admission.ts";
 import {
   workflowDecisions,
   workflowResourceRunControlKeys,
@@ -58,7 +59,6 @@ import {
   answerableByNow,
   resourceDecisionPending,
 } from "./decisions/decisions.ts";
-import { requireNotRevoked } from "./release-runner.ts";
 import { coreStartKey } from "./workflow-start-intents.ts";
 import { appSendHoldsSql, appStartHoldsSql } from "./workflow-starts.ts";
 import { aiWaitsOf } from "./workflows/ai-waits.ts";
@@ -229,26 +229,21 @@ export interface Resolved {
 }
 
 /**
- * The App `app` as `by` may use it now, and its current release: none
- * for someone without a role in it, an archived App, a version not sealed
- * or revoked.
+ * The App `admitted` let `by` into, and its current release: none for a
+ * version not sealed or revoked.
  */
 const askingOf = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
-  app: unknown
+  admitted: AdmittedCall
 ): Promise<Asking> => {
-  const found = await usableApp(env, by, app);
-  if (found.currentVersion === null) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  const id = appIdSchema.parse(found.id);
-  await requireNotRevoked(env, id, found.currentVersion);
+  const release = await admittedRelease(env, admitted);
+  requireAdmitted(admitted, by, release);
   return {
     by,
-    app: id,
-    version: found.currentVersion,
-    release: await loadRelease(env, id, found.currentVersion),
+    app: admitted.app.id,
+    version: release.manifest.resourceVersion,
+    release,
   };
 };
 
@@ -1602,7 +1597,8 @@ const argsOf = <Args>(schema: z.ZodType<Args>, args: Json): Args => {
 
 /**
  * Answers a page's call `call` of one of a workflow reference's mutations
- * (`workflows.<alias>.mutations.<name>`) for `by` through App `app`, as
+ * (`workflows.<alias>.mutations.<name>`) for `by` through the App
+ * `admitted` let them into (call-admission.ts), as
  * the App's own mutations are answered: resolved by name in the App's
  * current release (`function.not_found`, `function.kind_mismatch`), its
  * arguments checked by the mutation's own descriptor, and kept under the
@@ -1613,11 +1609,11 @@ const argsOf = <Args>(schema: z.ZodType<Args>, args: Json): Args => {
 export const answerWorkflowMutation = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
-  app: unknown,
+  admitted: AdmittedCall,
   call: MutationCall
 ): Promise<{ value: Json; manifestHash: string }> => {
   const path = mutationPath.exec(call.reference.name)?.groups;
-  const asking = await askingOf(env, by, app);
+  const asking = await askingOf(env, by, admitted);
   const resolved = await resolvedIn(asking.release, path?.alias ?? "");
   const { mutations } = workflowFunctions(resolved.declared);
   const name = path?.name ?? "";

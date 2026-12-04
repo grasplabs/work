@@ -1,4 +1,5 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -6,7 +7,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
-import { connections } from "../src/db/schema.ts";
+import { connections, connectionTokens } from "../src/db/schema.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   agentFor,
@@ -1176,7 +1177,10 @@ const statusOf = async (connection: Connection) => {
   return row?.status;
 };
 
-/** What a connection made before the connector wrote events was granted. */
+/**
+ * What a connection that can't write events was granted: what Read own
+ * and Read company ask for, with no right of Change own's but Gmail's.
+ */
 const readOnlyCalendar = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
@@ -1185,6 +1189,9 @@ const readOnlyCalendar = [
   "https://www.googleapis.com/auth/calendar.events.readonly",
   "https://www.googleapis.com/auth/drive.readonly",
 ].join(" ");
+
+/** The classes `readOnlyCalendar` holds the rights of. */
+const readingClasses: CompanyToolClass[] = ["read-own", "read-company"];
 
 describe("the Google Workspace connector's calendar writes", () => {
   it("put an event in the person's own calendar, with nobody invited or told", async () => {
@@ -1361,12 +1368,16 @@ describe("the Google Workspace connector's calendar writes", () => {
     });
   });
 
-  it("report a connection made before it could write events for reconnecting, in place, and go through once it is", async () => {
+  it("report a connection granted without the right to write events for reconnecting, in place, and go through once it is", async () => {
     const person = someone();
-    const id = await connectAccount(providers, person, {
-      ...ownAccount(person, "google"),
-      granted: readOnlyCalendar,
-    });
+    // Connected while Change own was off; a call of its class comes after
+    // (turned on, its connections are asked again: class-rights.ts).
+    const id = await connectAccount(
+      providers,
+      person,
+      { ...ownAccount(person, "google"), granted: readOnlyCalendar },
+      { classes: readingClasses }
+    );
     const connection = { id, person };
     // Google refuses the calendar list a grant without its right.
     google.failNext(403, {
@@ -1391,7 +1402,7 @@ describe("the Google Workspace connector's calendar writes", () => {
       .all<{ reason: string }>();
     const reconnected = await connectAccount(providers, person, {
       ...ownAccount(person, "google"),
-      granted: `${readOnlyCalendar} https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly`,
+      granted: `${readOnlyCalendar} https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/drive.file`,
     });
     const again = await outcome(createFocusTime(connection, "run-5:hold"));
     expect({
@@ -1535,16 +1546,18 @@ describe("the Google Workspace connector's drafts", () => {
     });
   });
 
-  it("report a connection made before it could write drafts for reconnecting, in place, and go through once it is", async () => {
+  it("report a connection granted without the right to write drafts for reconnecting, in place, and go through once it is", async () => {
     const person = someone();
     const before = readOnlyCalendar.replace(
       "calendar.events.readonly",
       "calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly"
     );
-    const id = await connectAccount(providers, person, {
-      ...ownAccount(person, "google"),
-      granted: before,
-    });
+    const id = await connectAccount(
+      providers,
+      person,
+      { ...ownAccount(person, "google"), granted: before },
+      { classes: readingClasses }
+    );
     const connection = { id, person };
     google.failNextWrite(403, {
       error: {
@@ -2128,5 +2141,133 @@ describe("the Google Workspace connector's answers", () => {
         })
       )
     ).resolves.toMatchObject({ error: { code: "not_found" } });
+  });
+});
+
+/** A Google OAuth scope, by its name under Google's prefix. */
+const googleScope = (name: string): string =>
+  `https://www.googleapis.com/auth/${name}`;
+
+/** What a consent with Read own and Reach others on is granted. */
+const readAndSendGrant = [
+  "openid",
+  googleScope("userinfo.email"),
+  googleScope("userinfo.profile"),
+  googleScope("gmail.readonly"),
+  googleScope("gmail.send"),
+].join(" ");
+
+/** Whether the connection still holds tokens, and the revokes owed for it. */
+const keptOf = async ({ id }: Connection) => {
+  const tokens = await drizzle(env.DB)
+    .select({ id: connectionTokens.connectionId })
+    .from(connectionTokens)
+    .where(eq(connectionTokens.connectionId, id));
+  const { results: owed } = await env.DB.prepare(
+    "SELECT reason FROM token_revocations WHERE connection_id = ?"
+  )
+    .bind(id)
+    .all<{ reason: string }>();
+  return { tokens: tokens.length, owed: owed.map(({ reason }) => reason) };
+};
+
+/** What a refused tool said: its code, and the reason it passed on. */
+const refusalOf = (output: unknown) => {
+  const { error } = z
+    .object({ error: z.object({ code: z.string(), message: z.string() }) })
+    .parse(output);
+  return {
+    code: error.code,
+    reason: /\((?<reason>\w+)\)$/u.exec(error.message)?.groups?.reason,
+  };
+};
+
+/** Google's 403 for a call, with its reason. */
+const refusedFor = (reason: string) => ({
+  error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason }] },
+});
+
+describe("the Google Workspace connector, refused by Google", () => {
+  it("answers a refusal its grant can't explain as Google's, with Google's reason, and stays connected", async () => {
+    // Change own off: the grant holds no right of it, and needs none.
+    const person = someone();
+    const id = await connectAccount(
+      providers,
+      person,
+      { ...ownAccount(person, "google"), granted: readAndSendGrant },
+      { classes: ["read-own", "reach-others"] }
+    );
+    const connection = { id, person };
+    // A send Google refuses for another reason than its grant.
+    google.failNextWrite(403, refusedFor("forbidden"));
+    const sent = await toolError(
+      call(
+        connection,
+        "gmail.users.messages.send",
+        { userId: invoices, subject: "Hi", body: "Hi", to: ["a@example.com"] },
+        { resource: invoices, idempotencyKey: "run-8:send" }
+      )
+    );
+    // A read Google refuses because its API is off for Grasp's project.
+    google.failNext(403, refusedFor("accessNotConfigured"));
+    const read = await toolError(
+      call(connection, "gmail.users.messages.list", {
+        userId: invoices,
+        maxResults: 2,
+      })
+    );
+    const events = await audit.events();
+    expect({
+      sent: refusalOf(sent),
+      read: refusalOf(read),
+      status: await statusOf(connection),
+      ...(await keptOf(connection)),
+      marked: events.filter(
+        ({ action }) => action === "connection.needs_reauth"
+      ),
+    }).toStrictEqual({
+      sent: { code: "access_denied", reason: "forbidden" },
+      read: { code: "access_denied", reason: "accessNotConfigured" },
+      status: "active",
+      tokens: 1,
+      owed: [],
+      marked: [],
+    });
+  });
+
+  it("asks for reconnecting at a read its grant no longer holds the rights of, once a renewal granted less", async () => {
+    const connection = await connected();
+    // Google renews the grant without Gmail's rights: an admin took them
+    // away, say. Connect keeps what the renewal lists.
+    providers.state.refreshGranted = [
+      "openid",
+      googleScope("userinfo.email"),
+      googleScope("userinfo.profile"),
+      googleScope("calendar.events"),
+      googleScope("calendar.calendarlist.readonly"),
+      googleScope("drive.file"),
+    ].join(" ");
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ accessExpiresAt: new Date(0) })
+      .where(eq(connectionTokens.connectionId, connection.id));
+    await accessTokenFor(env, connection.id);
+    google.failNext(403, refusedFor("insufficientPermissions"));
+    const refused = await outcome(
+      call(connection, "gmail.users.messages.list", {
+        userId: invoices,
+        maxResults: 2,
+      })
+    );
+    expect({
+      refused,
+      status: await statusOf(connection),
+      ...(await keptOf(connection)),
+    }).toStrictEqual({
+      refused: "connect.connection_inactive",
+      status: "needs_reauth",
+      tokens: 0,
+      owed: ["needs_reauth"],
+    });
   });
 });
