@@ -4,7 +4,6 @@ import {
 } from "@grasp-os/compiler/connector-source";
 import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
-import { signCapability } from "@grasp-os/shared/capability";
 import { addConnectorSchema, connectionErrors } from "@grasp-os/shared/connect";
 import type {
   AddBuiltConnector,
@@ -23,6 +22,7 @@ import {
   classesNow,
   clientOrigin,
   originOf,
+  signedAs,
   someone,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
@@ -285,7 +285,7 @@ export const confirmHeld = async (
     person,
     id: waiting?.id ?? "",
     inputHash: waiting?.inputHash ?? "",
-    capability: await signCapability(env.CAPABILITY_SIGNING_KEY, authority, {
+    capability: await signedAs(authority, {
       ...call,
       idempotencyKey: waiting?.idempotencyKey,
       origin: originOf(authority),

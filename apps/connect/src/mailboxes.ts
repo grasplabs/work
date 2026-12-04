@@ -1,3 +1,4 @@
+import { capabilityErrors } from "@grasp-os/shared/capability";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors, sharedMailboxSchema } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
@@ -61,8 +62,9 @@ const ownAddresses = (
 /**
  * Refuses a chat agent's call of a native mail tool on a mailbox that is
  * neither the connection's own nor one its company pointed it at for its
- * person (`connect.mailbox_not_pointed`), and one that names no mailbox
- * by its address, such as an alias (`connect.mailbox_not_address`).
+ * person (`connect.mailbox_not_pointed`), one that names no mailbox by its
+ * address, such as an alias (`connect.mailbox_not_address`), and one whose
+ * capability names no mailboxes (`capability.invalid`).
  */
 export const requirePointedMailbox = (
   claims: Pick<CapabilityClaims, "authority" | "mailboxes">,
@@ -75,15 +77,17 @@ export const requirePointedMailbox = (
 ): void => {
   const { mail, resourceField } = tool;
   const { mailboxes } = claims;
-  // Core signs the mailboxes into every capability of a chat's agent; one
-  // without them (a core from before them) isn't held to them.
   if (
     claims.authority.subject.type !== "agent" ||
-    mailboxes === undefined ||
     mail !== true ||
     resourceField === undefined
   ) {
     return;
+  }
+  // Core signs the mailboxes into every capability of a chat's agent
+  // (core's bindings.ts), none among them when nothing is pointed at.
+  if (mailboxes === undefined) {
+    throw capabilityErrors.create("capability.invalid", { reason: "scope" });
   }
   const mailbox = Object.hasOwn(input, resourceField)
     ? input[resourceField]

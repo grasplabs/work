@@ -1,4 +1,3 @@
-import { signCapability } from "@grasp-os/shared/capability";
 import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
@@ -14,6 +13,7 @@ import {
   chatOrigin,
   classesNow,
   outcome,
+  signedAs,
 } from "./connect.ts";
 import {
   childrenSkipToken,
@@ -1251,7 +1251,7 @@ describe("the Microsoft 365 connector's Excel tools", () => {
         person,
         id: held.id,
         inputHash: held.inputHash,
-        capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
+        capability: await signedAs(chat, {
           connectionId: connection.id,
           resource: register,
           action: held.action,

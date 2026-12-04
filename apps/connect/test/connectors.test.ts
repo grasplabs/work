@@ -1,5 +1,4 @@
 import { isSuite, v } from "@grasp-os/runtime/connector";
-import { signCapability } from "@grasp-os/shared/capability";
 import { companyToolClasses, toolClassOf } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -18,6 +17,7 @@ import {
   chatOrigin,
   classesNow,
   outcome,
+  signedAs,
   whilePaused,
 } from "./connect.ts";
 import {
@@ -423,7 +423,7 @@ describe("a native connector", () => {
         person: connection.person,
         id: held.id,
         inputHash: held.inputHash,
-        capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
+        capability: await signedAs(chat, {
           ...keyed,
           origin: chatOrigin,
           classesOn: classesNow.classes,
@@ -439,7 +439,7 @@ describe("a native connector", () => {
     await confirm();
     const ended = await exports.default.heldOutcome({
       ...keyed,
-      capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
+      capability: await signedAs(chat, {
         ...keyed,
         origin: chatOrigin,
         classesOn: classesNow.classes,
@@ -457,7 +457,7 @@ describe("a native connector", () => {
       outcome(
         exports.default.heldOutcome({
           ...whole,
-          capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
+          capability: await signedAs(chat, {
             ...whole,
             origin: chatOrigin,
             classesOn: classesNow.classes,

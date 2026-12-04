@@ -168,8 +168,9 @@ export const capabilityClaimsSchema = z.strictObject({
   /**
    * Only for a chat's agent: the shared mailboxes its company pointed it
    * at for the person it acts for, in lower case (core's
-   * shared-mailboxes.ts). Its Microsoft 365 mail calls reach those and its
-   * person's own mailbox, no other; absent is none.
+   * shared-mailboxes.ts). Its native mail calls reach those and its
+   * connection's own mailbox, no other; connect refuses them without it
+   * (connect's mailboxes.ts).
    */
   mailboxes: z.array(z.string().min(1).max(254)).max(50).optional(),
   /**

@@ -1,4 +1,3 @@
-import { signCapability } from "@grasp-os/shared/capability";
 import type { ConnectionPerson, PendingAction } from "@grasp-os/shared/connect";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
@@ -21,6 +20,7 @@ import {
   connectAccount,
   outcome,
   ownAccount,
+  signedAs,
   someone,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
@@ -347,19 +347,15 @@ const confirm = async (
     id: held.id,
     inputHash: held.inputHash,
     ...(attachments === undefined ? {} : { attachments }),
-    capability: await signCapability(
-      env.CAPABILITY_SIGNING_KEY,
-      inChat(person.userId),
-      {
-        connectionId: held.connectionId,
-        resource: held.resource ?? undefined,
-        action: held.action,
-        idempotencyKey: held.idempotencyKey,
-        origin: chatOrigin,
-        classesOn: classesNow.classes,
-        decision: { kind: "confirm", pendingActionId: held.id },
-      }
-    ),
+    capability: await signedAs(inChat(person.userId), {
+      connectionId: held.connectionId,
+      resource: held.resource ?? undefined,
+      action: held.action,
+      idempotencyKey: held.idempotencyKey,
+      origin: chatOrigin,
+      classesOn: classesNow.classes,
+      decision: { kind: "confirm", pendingActionId: held.id },
+    }),
   });
 
 describe("a held Microsoft 365 write that attaches files", () => {

@@ -8,7 +8,11 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { capabilityErrors, signCapability } from "@grasp-os/shared/capability";
 import type { CapabilityScope } from "@grasp-os/shared/capability";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import {
+  connectErrors,
+  connectionErrors,
+  sharedMailboxSchema,
+} from "@grasp-os/shared/connect";
 import type {
   ConnectionPerson,
   ConnectResult,
@@ -157,19 +161,62 @@ export const classesNow = {
   sharedMailbox: false,
 };
 
-/** The capability core would sign for `call` by `authority`. */
-export const capabilityFor = async (
+/**
+ * The mailbox a call names, as connect reads it for a native mail tool
+ * (src/mailboxes.ts): its argument the manifest names as the tool's
+ * resource. None for any other tool.
+ */
+const mailboxOf = async (
+  call: Pick<Call, "connectionId" | "action" | "input">
+): Promise<unknown> => {
+  const connection = await drizzle(env.DB)
+    .select({ server: connections.server, serverKind: connections.serverKind })
+    .from(connections)
+    .where(eq(connections.id, call.connectionId))
+    .get();
+  if (connection?.serverKind !== "native") {
+    return undefined;
+  }
+  const actions = nativeConnector(connection.server)?.manifest.actions;
+  const declared =
+    actions !== undefined && Object.hasOwn(actions, call.action)
+      ? actions[call.action]
+      : undefined;
+  const field = declared?.mail === undefined ? null : declared.resource;
+  const { input } = call;
+  if (
+    field === null ||
+    field === undefined ||
+    typeof input !== "object" ||
+    input === null ||
+    Array.isArray(input) ||
+    !Object.hasOwn(input, field)
+  ) {
+    return undefined;
+  }
+  return input[field];
+};
+
+/**
+ * What core signs into every capability of an agent for itself, unless a
+ * test says otherwise: the mailboxes its company pointed it at for its
+ * person (core's bindings.ts), here those `named` names that are
+ * addresses: a test's agent may use the mailbox it calls, as the
+ * company's pointer would let it. Only the mail rules' own tests say
+ * which mailboxes are pointed at.
+ */
+const signedFor = (
   authority: Authority,
-  call: Call,
-  key: string = env.CAPABILITY_SIGNING_KEY,
-  now?: number
-): Promise<string> =>
-  await signCapability(
-    key,
-    authority,
-    { origin: originOf(authority), classesOn: classesNow.classes, ...call },
-    now
-  );
+  named: readonly unknown[]
+): Pick<CapabilityScope, "mailboxes"> =>
+  authority.subject.type === "agent"
+    ? {
+        mailboxes: named.flatMap((mailbox) => {
+          const pointed = sharedMailboxSchema.safeParse(mailbox);
+          return pointed.success ? [pointed.data] : [];
+        }),
+      }
+    : {};
 
 /** The capability core signs for `scope`, by `authority`. */
 export const signedAs = async (
@@ -177,7 +224,27 @@ export const signedAs = async (
   scope: CapabilityScope,
   key: string = env.CAPABILITY_SIGNING_KEY,
   now?: number
-): Promise<string> => await signCapability(key, authority, scope, now);
+): Promise<string> =>
+  await signCapability(
+    key,
+    authority,
+    { ...signedFor(authority, [scope.resource]), ...scope },
+    now
+  );
+
+/** The capability core would sign for `call` by `authority`. */
+export const capabilityFor = async (
+  authority: Authority,
+  call: Call,
+  key: string = env.CAPABILITY_SIGNING_KEY,
+  now?: number
+): Promise<string> =>
+  await signedAs(
+    authority,
+    { origin: originOf(authority), classesOn: classesNow.classes, ...call },
+    key,
+    now
+  );
 
 /**
  * What core signs into a capability besides the call itself; the origin
@@ -215,6 +282,7 @@ export const callAsIs = async (
     capability: await signedAs(authority, {
       origin: originOf(authority),
       classesOn: classesNow.classes,
+      ...signedFor(authority, [call.resource, await mailboxOf(call)]),
       ...call,
       ...signed,
     }),

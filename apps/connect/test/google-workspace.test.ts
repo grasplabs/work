@@ -57,6 +57,7 @@ import {
 import { fakeProviders } from "./oauth-provider.ts";
 import {
   callTool as call,
+  callToolAsApp,
   claimedAgo,
   outputOf,
   parsedRequests,
@@ -358,7 +359,9 @@ describe("the Google Workspace connector's scoping", () => {
         })),
       ].map(
         async ({ action, resource, input }) =>
-          await toolError(call(connection, action, input, { resource }))
+          await toolError(
+            callToolAsApp(connection, action, input, { resource })
+          )
       )
     );
     expect(refusals).toStrictEqual([
@@ -384,7 +387,7 @@ describe("the Google Workspace connector's scoping", () => {
       odd.map(
         async (userId) =>
           await toolError(
-            call(
+            callToolAsApp(
               connection,
               "gmail.users.messages.send",
               { userId, subject: "Hi", body: "Hi", to: ["a@example.com"] },

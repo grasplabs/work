@@ -7,7 +7,7 @@ import type { ConnectionPerson, ConnectResult } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { agentFor, callAs, outcome } from "./connect.ts";
+import { agentFor, appFor, callAs, outcome } from "./connect.ts";
 import type { Call } from "./connect.ts";
 import type { SentRequest } from "./internet.ts";
 
@@ -27,6 +27,24 @@ export const callTool = async (
   extra: Extra = {}
 ): Promise<ConnectResult> =>
   await callAs(agentFor(connection.person.userId), {
+    connectionId: connection.id,
+    action,
+    input,
+    ...extra,
+  });
+
+/**
+ * Calls `action` as an App's workflow for the connection's owner: its
+ * permission names the call's resource, and the chat's mail rules don't
+ * hold it (src/mailboxes.ts), so the tool's own checks answer.
+ */
+export const callToolAsApp = async (
+  connection: Connection,
+  action: string,
+  input: Call["input"],
+  extra: Extra = {}
+): Promise<ConnectResult> =>
+  await callAs(appFor(connection.person.userId), {
     connectionId: connection.id,
     action,
     input,

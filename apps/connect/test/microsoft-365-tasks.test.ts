@@ -1,4 +1,5 @@
-import { exports } from "cloudflare:workers";
+import { signCapability } from "@grasp-os/shared/capability";
+import { env, exports } from "cloudflare:workers";
 import {
   beforeEach,
   describe,
@@ -12,6 +13,9 @@ import { z } from "zod";
 import {
   agentFor,
   callAs,
+  chatOrigin,
+  choose,
+  classesNow,
   connectAccount,
   mailboxAccount,
   outcome,
@@ -39,6 +43,7 @@ import {
 } from "./microsoft-365-harness.ts";
 import {
   callTool as call,
+  callToolAsApp,
   claimedAgo,
   outputOf,
   toolError,
@@ -361,7 +366,14 @@ describe("the Microsoft 365 connector's answers", () => {
     const outcomes = await Promise.all(
       [".", ".."].map(
         async (mailbox) =>
-          await toolError(call(connection, "users.messages.list", { mailbox }))
+          await toolError(
+            callToolAsApp(
+              connection,
+              "users.messages.list",
+              { mailbox },
+              { resource: mailbox }
+            )
+          )
       )
     );
 
@@ -506,6 +518,57 @@ describe("a chat agent's Microsoft 365 mail call", () => {
       reachedShared: false,
     });
     await expect(listAs(connection, invoices, [invoices])).resolves.toBe("ok");
+  });
+
+  it("refuses a chat agent's mail call whose capability names no mailboxes, even on its own mailbox, and sends nothing", async () => {
+    const connection = await connected();
+    const own = connection.person.email;
+    const inChat = agentFor(
+      connection.person.userId,
+      "agent-chat",
+      "interactive"
+    );
+    // Signed as core signs everything else, without the mailboxes it
+    // signs into every capability of a chat's agent.
+    const unpointed = async (action: string, input: Input) => {
+      const attempt = {
+        connectionId: connection.id,
+        action,
+        input,
+        idempotencyKey: `chat-1:${crypto.randomUUID()}`,
+      };
+      return await outcome(
+        exports.default.call({
+          ...attempt,
+          capability: await signCapability(env.CAPABILITY_SIGNING_KEY, inChat, {
+            origin: chatOrigin,
+            classesOn: classesNow.classes,
+            ...attempt,
+          }),
+        })
+      );
+    };
+    await choose(connection.id, "users.messages.list", "read");
+    await choose(connection.id, "users.sendMail", "write");
+    const asked = requests().length;
+    const ends = {
+      read: await unpointed("users.messages.list", { mailbox: own }),
+      send: await unpointed("users.sendMail", {
+        mailbox: own,
+        message: {
+          subject: "Payment of invoice 2026-0041",
+          body: { content: "Paid today." },
+          toRecipients: [
+            { emailAddress: { address: "billing@northwind.example.org" } },
+          ],
+        },
+      }),
+    };
+    expect({ ...ends, sent: requests().length - asked }).toStrictEqual({
+      read: "capability.invalid",
+      send: "capability.invalid",
+      sent: 0,
+    });
   });
 
   it("takes a company connection's own mailbox, at each address it receives at, as open to whom core signs for", async () => {
