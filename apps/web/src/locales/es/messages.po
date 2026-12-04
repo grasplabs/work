@@ -1120,7 +1120,6 @@ msgstr "{name} está borrado."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} está invitado, pero aún no entrevistado."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} está publicada"
@@ -2801,6 +2800,10 @@ msgstr "Aviso de seguridad"
 msgctxt "a change's new side"
 msgid "After"
 msgstr "Después"
+
+#: src/drafts/share-with-team.tsx
+msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+msgstr "Tras una actualización de Grasp, la versión de tu equipo ya no se abre. Si la vuelves a publicar tal como está, vuelve a funcionar."
 
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
@@ -10839,6 +10842,10 @@ msgid "Live, {named}"
 msgstr "En vivo, {named}"
 
 #: src/drafts/share-with-team.tsx
+msgid "Live, {named}; can't open"
+msgstr "En vivo, {named}; no se abre"
+
+#: src/drafts/share-with-team.tsx
 msgid "Live, {named}; changes not live yet"
 msgstr "En vivo, {named}; cambios aún no publicados"
 
@@ -14531,10 +14538,6 @@ msgstr "Publicar"
 msgid "Publish {name}"
 msgstr "Publicar {name}"
 
-#: src/pages/frame-failure.tsx
-msgid "Publish again"
-msgstr "Publicar de nuevo"
-
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Publicó una versión"
@@ -17231,10 +17234,6 @@ msgid "Someone else changed this at the same time. Reload the page, then try aga
 msgstr "Otra persona cambió esto al mismo tiempo. Vuelve a cargar la página y luego inténtalo de nuevo."
 
 #: src/error-words.ts
-msgid "Someone else changed this connection's tools at the same time. Reload the page, then make your change again."
-msgstr "Otra persona cambió las herramientas de esta conexión al mismo tiempo. Vuelve a cargar la página y repite tu cambio."
-
-#: src/error-words.ts
 msgid "Someone else changed who can use this connection. Reload the page, then make your change."
 msgstr "Otra persona cambió quién puede usar esta conexión. Vuelve a cargar la página y haz tu cambio."
 
@@ -18133,6 +18132,10 @@ msgstr "Condiciones"
 #: src/settings/event-source-activity.tsx
 msgid "Test"
 msgstr "Probar"
+
+#: src/apps/app-workspace.tsx
+msgid "Test data"
+msgstr "Datos de prueba"
 
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
@@ -19750,6 +19753,10 @@ msgstr "Este paquete de código es demasiado grande para Grasp."
 msgid "This connection attempt can't be finished. Try connecting again."
 msgstr "Este intento de conexión no se puede terminar. Vuelve a intentar conectar."
 
+#: src/error-words.ts
+msgid "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again."
+msgstr "Esta conexión cambió mientras hacías tu cambio, así que no se guardó nada. Vuelve a cargar la página para ver cómo está ahora y luego inténtalo de nuevo."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "This connection has no events that can start a workflow. Choose another connection."
 msgstr "Esta conexión no tiene eventos que puedan iniciar un flujo de trabajo. Elige otra conexión."
@@ -19991,6 +19998,10 @@ msgstr "Esto ya no está pendiente: ya se respondió o caducó."
 #: src/error-words.ts
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Esto ya no está esperando tu respuesta: ya se confirmó o se rechazó."
+
+#: src/apps/app-workspace.tsx
+msgid "This is the App's real data. What you change here is real."
+msgstr "Estos son los datos reales de la App. Lo que cambies aquí cambia de verdad."
 
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
@@ -23721,6 +23732,18 @@ msgstr "Tus disparadores ya no reciben correo nuevo de {name}"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Tu versión de la App"
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see."
+msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App."
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
+msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App. Lo que ve tu equipo, en Más, funciona con los datos reales de la App."
+
+#: src/apps/test-data.tsx
+msgid "Your version runs on test data, and there is none yet."
+msgstr "Tu versión funciona con datos de prueba, y aún no hay ninguno."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

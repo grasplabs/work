@@ -1554,6 +1554,41 @@ export const Route = createFileRoute("/")({ component: Desk });
 });
 
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
+  it("logs why each of the preview's frames started, as its page says, and refuses a start that doesn't say", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+
+    await builder.api.apps.preview.started(app, {
+      why: "kit",
+      outcome: "running",
+      openMs: 120,
+    });
+    const unsaid = await answer(
+      builder.api.apps.preview.started(
+        app,
+        // SAFETY: core checks every start a page reports
+        // (`previewStartSchema`); this one says no why, as no page of
+        // this release would.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        { outcome: "running" } as never
+      )
+    );
+
+    expect({
+      kit: linesOf(logged, {
+        event: "preview.started",
+        appId: app,
+        why: "kit",
+        outcome: "running",
+      }),
+      unsaid,
+    }).toStrictEqual({ kit: 1, unsaid: "page.invalid" });
+  });
+
   it("opens at once on the last build that built while the draft's newest change builds, and hands an open frame the newest once built", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

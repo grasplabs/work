@@ -363,7 +363,7 @@ export const workflowSdkModules = async (
 export const serverSdkModules = async (assets: Fetcher): Promise<KitModules> =>
   await readModules(assets, compilerAssets.serverSdkModules);
 
-/** The call runtime's module, kept (`reader`): a few kilobytes, read by every cold App isolate. */
+/** The call runtime's and the hardening's modules, kept (`reader`): read by every cold App isolate. */
 const textRead = reader<string>(true);
 
 /**
@@ -378,6 +378,20 @@ export const callRuntimeSource = async (assets: Fetcher): Promise<string> =>
     compilerAssets.callRuntime,
     async () =>
       await readCompilerFile(assets, compilerAssets.callRuntime, "javascript")
+  );
+
+/**
+ * The hardening module (`compilerAssets.hardening`), one module's source:
+ * what every isolate of an App's server functions loads first, to freeze
+ * JavaScript's built-ins once the App has loaded. Of this release, as the
+ * call runtime is.
+ */
+export const hardeningSource = async (assets: Fetcher): Promise<string> =>
+  await textRead(
+    assets,
+    compilerAssets.hardening,
+    async () =>
+      await readCompilerFile(assets, compilerAssets.hardening, "javascript")
   );
 
 /**

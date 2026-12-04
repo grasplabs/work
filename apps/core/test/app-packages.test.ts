@@ -14,11 +14,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { callAppFunction } from "../src/app-functions.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import { preparePackageTypes } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
@@ -33,6 +34,7 @@ import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { countingRequests } from "./database-requests.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { makeLive } from "./live-version.ts";
 import {
@@ -2410,6 +2412,82 @@ export default appTest(schema, {
       // The build that bundles it is let go of, and nothing that bundles
       // it builds in its place: nothing of it runs.
       revoked: "page.build_failed",
+    });
+  });
+
+  it("refuse a mutation's commit once a package its release bundles is revoked as malware while it runs: nothing is written", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const fixture = await appWith(
+      withFiles(appFiles(page, server), {
+        "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { mutation, query } from "@server/_generated/server";
+import { double } from ${JSON.stringify(server)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => double(args.n),
+});
+
+export const add = mutation({
+  args: { n: v.number() },
+  returns: v.id("points"),
+  handler: async (ctx, args) => await ctx.db.insert("points", { n: double(args.n) }),
+});
+`,
+      }),
+      "Charts"
+    );
+    const request = await approved(fixture, [page, server]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    // The release verified in this isolate, as on any later call.
+    await expect(
+      calledAs(
+        fixture.owner,
+        fixture.app,
+        { name: "points.doubled", kind: "query" },
+        { n: 1 }
+      )
+    ).resolves.toStrictEqual({ ok: true, value: 2 });
+    // Revoked once the call was admitted and its handler ran: as the gate
+    // before its commit (the release, its packages and the roles in one
+    // batch) is sent.
+    let revoked = 0;
+    const { db } = countingRequests(async (statements) => {
+      if (
+        statements[0]?.startsWith('select "revoked_at"') === true &&
+        statements.some((text) => text.includes('"dependency_requests"'))
+      ) {
+        revoked += 1;
+        await reportToOsv(server, "1.0.0", "MAL-2026-50004");
+        await rescannedUntil(request.id, rescanDue());
+      }
+    });
+    const added = await callAppFunction(
+      { ...env, DB: db },
+      fixture.owner,
+      fixture.app,
+      JSON.stringify({
+        reference: { name: "points.add", kind: "mutation" },
+        args: { n: 21 },
+      }),
+      "workflow"
+    );
+    const written = await runInDurableObject(
+      inJurisdiction(env, env.DATA_STORES).getByName(fixture.store),
+      (_store, state) =>
+        state.storage.sql
+          .exec<{ records: number }>(
+            "SELECT count(*) AS records FROM sdk_records"
+          )
+          .one().records
+    );
+
+    expect({ added: added.result, written, revoked }).toMatchObject({
+      added: { ok: false, error: { code: "dependency.revoked" } },
+      written: 0,
+      revoked: 1,
     });
   });
 
