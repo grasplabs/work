@@ -39,6 +39,7 @@ import {
   childLimitsOf,
   discardOwn,
   diskOf,
+  nearestExisting,
   openWritten,
   ownFolder,
   storeStep,
@@ -186,7 +187,7 @@ const trimmed = async (place: BuildPlace, room: Room): Promise<void> => {
 export const builderServer = (place: BuildPlace) => {
   let room: Room;
   try {
-    const disk = statfsSync(place.storeDir);
+    const disk = statfsSync(nearestExisting(place.storeDir));
     room = { bytes: disk.bavail * disk.bsize, inodes: disk.ffree };
   } catch {
     // A store it can't read: every build answers unavailable.

@@ -17,7 +17,7 @@
  * only as plain files, no link followed, once every process of the
  * build's user is gone (run.ts).
  */
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { chown, lstat, mkdtemp, open, readdir, statfs } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
@@ -66,9 +66,18 @@ export interface BuildPlace {
   buildUser?: ChildUser;
 }
 
-/** The disk under `at`: its free and total bytes and inodes. */
+/** `dir`, or its nearest folder that exists: where a store not made yet will be. */
+export const nearestExisting = (dir: string): string => {
+  let at = dir;
+  while (!existsSync(at) && path.dirname(at) !== at) {
+    at = path.dirname(at);
+  }
+  return at;
+};
+
+/** The disk under `at` (or where it will be): its free and total bytes and inodes. */
 export const diskOf = async (at: string) => {
-  const disk = await statfs(at);
+  const disk = await statfs(nearestExisting(at));
   return {
     freeBytes: disk.bavail * disk.bsize,
     totalBytes: disk.blocks * disk.bsize,

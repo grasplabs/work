@@ -794,6 +794,15 @@ describe("the package builder", () => {
   });
 
   describe("its store", () => {
+    it("builds into a store folder not made yet", async () => {
+      const answer = await built(
+        refusalApp({ "index.js": "export const value = 1;" }),
+        builder({}, path.join(work, "not-made-yet", "store"))
+      );
+
+      expect(answer.ok && answer.refused).toStrictEqual({});
+    });
+
     it("leaves every folder and file it makes readable by the build's user, which can't write them", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
       await built(
