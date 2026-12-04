@@ -114,6 +114,9 @@ catalog:
   # A mutation's seeded randomness, in its isolate (the SDK's runner):
   # ChaCha20's keystream from the seed its receipt keeps.
   "@noble/ciphers": 2.4.0
+  # The digest a kept Loader isolate's name ends in (shared's
+  # quiet-loader.ts): synchronous, as a Loader's `get` takes its name.
+  "@noble/hashes": 2.4.0
   # The type of each static file the admin uploads for a release: the
   # library Wrangler types its uploads with, so a client's assets are
   # served as `wrangler deploy` would serve them.
@@ -179,6 +182,8 @@ catalog:
   # Better Auth's core, for its IP normalisation in the router; same release
   # as better-auth.
   "@better-auth/core": 1.7.14
+  # Patched to keep the IdP's keys between sign-ins (patchedDependencies
+  # below): a new release takes the patch along until it does so itself.
   "@better-auth/sso": 1.7.14
   "@earendil-works/pi-ai": 1.6.1
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
@@ -192,8 +197,12 @@ catalog:
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2
   better-auth: 1.7.14
-  # The admin's Cloudflare Access check.
+  # The admin's Cloudflare Access check, and the sign-in broker's ID
+  # tokens and sealed codes (apps/router).
   jose: 6.2.12
+  # The sign-in broker's client side towards Google and Entra
+  # (apps/router): the code exchange, PKCE, nonce and ID token checks.
+  oauth4webapi: 3.8.9
   # The interview (apps/web): Stephen as Grasp's ElevenLabs agent, joined
   # with a conversation token core asks for on Grasp's key.
   "@elevenlabs/client": 1.37.1
@@ -364,5 +373,8 @@ peerDependencyRules:
     "@typescript-eslint/typescript-estree>typescript": "7"
 
 patchedDependencies:
+  # Keeps the IdP's keys between sign-ins (the patch says why). Filed
+  # upstream: https://github.com/better-auth/better-auth/issues/13071
+  "@better-auth/sso@1.7.14": patches/@better-auth__sso@1.7.14.patch
   esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch
   miniflare@5.20261113.0-beta: patches/miniflare@5.20261113.0-beta.patch

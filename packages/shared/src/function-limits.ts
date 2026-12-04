@@ -184,3 +184,23 @@ export const actionMaxRunning = 16;
  * action, which someone follows, gets.
  */
 export const actionInvocationWallMs = 30_000;
+
+/**
+ * The most lines kept of what one call of an App's server code writes
+ * with `console`, each held to {@link serverLogMaxMessage} characters: the
+ * isolate's call runtime keeps no more (the runtime's call-runtime.ts),
+ * and core reads no more of what it hands back (release-runner.ts).
+ */
+export const serverLogMaxLines = 20;
+
+/** The most characters of one line of an App's server code's `console`. */
+export const serverLogMaxMessage = 2000;
+
+/** The levels of a line an App's server code writes with `console`. */
+export const serverLogLevels = [
+  "debug",
+  "info",
+  "log",
+  "warn",
+  "error",
+] as const;

@@ -275,7 +275,8 @@ const hello = async (by: Identity, app: string) => {
     JSON.stringify({
       reference: { name: "hello.hello", kind: "query" },
       args: {},
-    })
+    }),
+    "workflow"
   );
   return answer.result;
 };

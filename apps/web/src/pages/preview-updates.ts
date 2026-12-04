@@ -137,8 +137,6 @@ export class PreviewUpdates {
   /** The kit's files the frame's import map names: all a build may import. */
   readonly #kit: ReadonlySet<string>;
   #toFrame: FrameReceiver | undefined;
-  /** The revision the frame shows. */
-  #shown: number;
   /** The newest revision the watch told. */
   #wanted: number;
   /** The newest build pushed and not handed yet. */
@@ -187,7 +185,6 @@ export class PreviewUpdates {
     this.#applied = opened;
     this.#host = host;
     this.#kit = new Set(opened.kit);
-    this.#shown = opened.revision;
     this.#wanted = opened.revision;
     const modules = Object.keys(opened.modules);
     this.#token = token;
@@ -198,6 +195,11 @@ export class PreviewUpdates {
       running: new Set(modules),
     };
     this.#taken.bytes = newBytes(opened);
+  }
+
+  /** The revision the frame shows: the build that rendered last's. */
+  get #shown(): number {
+    return this.#applied.revision;
   }
 
   /** What the preview shows besides the page now (`PreviewHealth`). */
@@ -444,9 +446,9 @@ export class PreviewUpdates {
       this.#say("fixing");
       return !this.#closed;
     }
+    const moved = update.revision !== this.#shown;
     this.#applied = update;
-    if (update.revision !== this.#shown) {
-      this.#shown = update.revision;
+    if (moved) {
       this.#host.moved(shownAt(update));
     }
     // Once an update shows without a problem of its own, what the newest

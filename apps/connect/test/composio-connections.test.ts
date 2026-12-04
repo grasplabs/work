@@ -48,6 +48,7 @@ import type { Start } from "./composio-connections-harness.ts";
 import {
   agentFor,
   callAs,
+  classesNow,
   clientOrigin,
   connectWith,
   outcome,
@@ -950,7 +951,7 @@ describe("connecting a Composio toolkit", () => {
     const { state } = composio.authorize(await start(admin));
     const withoutKey = connectWith({ COMPOSIO_API_KEY: undefined });
     const finished = await outcome(
-      withoutKey.finishConnection({ person: admin, state })
+      withoutKey.finishConnection({ ...classesNow, person: admin, state })
     );
     const kept = { held: heldAtComposio(), cleanups: await cleanupsLeft() };
     // Due once the finish would long be done.

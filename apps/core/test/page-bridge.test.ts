@@ -1020,7 +1020,6 @@ export const Route = createFileRoute("/")({ component: Notes });
       suppressed: 0,
       dated: true,
       newest: {
-        source: "page",
         kind: "console",
         version: 1,
         path: "/",
@@ -1119,6 +1118,30 @@ export const Route = createFileRoute("/")({ component: Notes });
     });
   });
 
+  it("never shows a line of a live App's server code its log kept from October 2026", async () => {
+    const builder = await personApi("builder");
+    const app = await sampleApp(builder);
+    // As #283 to #1560 stored one beside a page's problem.
+    await inAppStorage(app, async (storage) => {
+      await storage.put({
+        "error-log-count": 2,
+        "error-log:000000000001": earlier("A page's problem"),
+        "error-log:000000000002": {
+          at: "2026-10-20T00:00:00.000Z",
+          source: "server",
+          version: 1,
+          level: "log",
+          message: "A server line",
+          method: "notes.list",
+        },
+      });
+    });
+    const { entries } = await builder.api.pages.errors(app);
+    expect(entries.map(({ message }) => message)).toStrictEqual([
+      "A page's problem",
+    ]);
+  });
+
   it("writes the count of dropped reports once a minute at most, however often the log is read, and reads all of them", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
@@ -1198,16 +1221,12 @@ export const Route = createFileRoute("/")({ component: Notes });
 
     const { entries } = await builder.api.pages.errors(app);
     expect(
-      entries.map((entry) =>
-        entry.source === "page"
-          ? {
-              kind: entry.kind,
-              message: entry.message,
-              stack: entry.stack,
-              count: entry.count,
-            }
-          : entry
-      )
+      entries.map((entry) => ({
+        kind: entry.kind,
+        message: entry.message,
+        stack: entry.stack,
+        count: entry.count,
+      }))
     ).toStrictEqual([
       { kind: "console", message: loop.message, stack: undefined, count: 1 },
       {
@@ -1254,16 +1273,12 @@ export const Route = createFileRoute("/")({ component: Notes });
 
     const { entries } = await builder.api.pages.errors(app);
     expect(
-      entries.map((entry) =>
-        entry.source === "page"
-          ? {
-              code: entry.code,
-              message: entry.message,
-              stack: entry.stack,
-              count: entry.count,
-            }
-          : entry
-      )
+      entries.map((entry) => ({
+        code: entry.code,
+        message: entry.message,
+        stack: entry.stack,
+        count: entry.count,
+      }))
     ).toStrictEqual([
       {
         code: "invoice.no_total",

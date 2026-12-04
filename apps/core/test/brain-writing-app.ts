@@ -1,3 +1,4 @@
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import {
   agentIdSchema,
@@ -16,6 +17,8 @@ import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { sealRelease } from "../src/app-releases.ts";
 import { appFor, createApp } from "../src/apps.ts";
 import { teamsOf } from "../src/auth/identity.ts";
+import { admitCall } from "../src/call-admission.ts";
+import type { AdmittedCall } from "../src/call-admission.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
@@ -230,10 +233,21 @@ export const onPage = async (
   input: unknown,
   { key, on = env }: { key?: string; on?: Env } = {}
 ): Promise<unknown> => {
+  // Admitted first, as a page's call is (page-calls.ts): someone without
+  // the App is refused there.
+  let admitted: AdmittedCall;
+  try {
+    admitted = await admitCall(on, by, app.app);
+  } catch (error) {
+    if (!isExpectedError(error)) {
+      throw error;
+    }
+    return { failed: error.code };
+  }
   const { result } = await callPageFunction(
     on,
     by,
-    app.app,
+    admitted,
     requestOf(operation, input, key),
     Date.now() + 60_000
   );
@@ -253,6 +267,7 @@ export const byAgent = async (
     by,
     app.app,
     requestOf(operation, input),
+    codeMode ? "code_mode" : "agent",
     Date.now() + 60_000,
     undefined,
     codeMode ? `session-${unique()}` : undefined,

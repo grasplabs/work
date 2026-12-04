@@ -25,7 +25,7 @@ const DraftPage = () => {
   const draft = `/apps/${app}/draft`;
   const address = useAppAddress({ root: draft, sub: draft });
   // Each write of the draft comes into the frame, as in the workspace.
-  const { revision, built } = useDraft({ kind: "app", id: app }, noChatWork, {
+  const { told } = useDraft({ kind: "app", id: app }, noChatWork, {
     builds: true,
   });
   return (
@@ -37,8 +37,7 @@ const DraftPage = () => {
         key={app}
         onMoved={address.handleMoved}
         ownPath={address.own}
-        {...(revision === undefined ? {} : { revision })}
-        built={built}
+        told={told}
       />
     </main>
   );

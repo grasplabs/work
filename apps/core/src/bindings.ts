@@ -22,7 +22,7 @@ import { z } from "zod";
 
 import { authorize, grantedPermissions } from "./permissions.ts";
 import { mailboxesFor } from "./shared-mailboxes.ts";
-import { requireToolClassOn } from "./tool-classes.ts";
+import { classesOn, requireToolClassOn } from "./tool-classes.ts";
 import {
   requireAudienceOfGrant,
   ungrantedConnection,
@@ -138,6 +138,10 @@ const capabilityFor = async (
       ...(classed.toolClass === undefined
         ? {}
         : { toolClass: classed.toolClass }),
+      // For every caller: a refusal marks a connection for reconnecting
+      // only for a right of a class on, which connecting again gives
+      // (connect's tokens.ts `markIfGrantLacks`).
+      classesOn: await classesOn(env),
     }
   );
   return { capability, scope };

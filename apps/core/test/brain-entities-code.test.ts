@@ -1,7 +1,6 @@
 import { brainOf } from "@grasp-os/brain-next/contract";
 import { v } from "@grasp-os/runtime/app";
 import type { FunctionResult } from "@grasp-os/shared/functions";
-import { httpContract } from "@grasp-os/shared/http-contract";
 import { teamIdSchema } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -16,7 +15,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { outsideApiOrigin } from "../../connect/test/outside-api-fake.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
@@ -30,7 +28,6 @@ import {
 } from "../src/brain-next.ts";
 import type { SourceRef } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { builtins, fingerprintOf, thisRelease } from "../src/builtins.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -41,7 +38,6 @@ import {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { httpCatalogContract } from "../src/release-contracts.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
@@ -63,18 +59,18 @@ import {
   killStore,
   restoreStore,
 } from "./brain-next-store-copy.ts";
-import { httpApiReceivedUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { askedModel, jsonWorkflowAppsOf } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { makeLive } from "./live-version.ts";
+import { mailConnection } from "./mail-connection.ts";
 import { runQuarterHourTasks } from "./maintenance.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { outcome, routed, unique } from "./sign-in.ts";
-import { testBinding } from "./test-env.ts";
+import { mailContract, servingMail } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The Brain's entities for code (GRA-1837; the threat model is on the
@@ -292,7 +288,8 @@ const askedOf = async (
     JSON.stringify({
       reference: { name: "entities.ask", kind: fn.kind },
       args: { operation, input: JSON.stringify(input) },
-    })
+    }),
+    "workflow"
   );
   return result.ok ? result.value : { failed: result.error.code };
 };
@@ -1267,10 +1264,11 @@ const annasCard = async () => {
 const startedRun = async (
   by: Member,
   id: string,
-  args: { entity: string; name: string }
+  args: { entity: string; name: string },
+  startEnv: Env = env
 ): Promise<string> => {
   const { runId } = await startWorkflow(
-    env,
+    startEnv,
     { type: "person", person: by },
     id,
     { expected: 1, args, key: unique() }
@@ -1564,25 +1562,6 @@ const hasRead = async (runId: string): Promise<void> => {
   );
 };
 
-/** What reached the outside API so far, by its body. */
-const receivedBodies = async (): Promise<string[]> => {
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (
-    typeof providers !== "object" ||
-    providers === null ||
-    !("fetch" in providers)
-  ) {
-    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
-  }
-  // SAFETY: checked just above to have `fetch`, as a Fetcher does.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const response = await (providers as Fetcher).fetch(httpApiReceivedUrl);
-  return z
-    .array(z.object({ body: z.string() }))
-    .parse(await response.json())
-    .map(({ body }) => body);
-};
-
 const idp = mockIdp();
 
 describe(
@@ -1844,61 +1823,48 @@ describe(
     });
 
     it("sends nothing of her card through a connection once her erasure landed after the read", async () => {
-      const people = jsonWorkflowAppsOf(idp);
-      const admin = await people.signedIn("admin");
-      const builder = await people.signedIn("builder");
+      const admin = await person("admin");
+      const ada = await person("builder");
       const anna = await annasCard();
-      await builtins(env).ensureInstalled(await fingerprintOf(thisRelease));
-      const { connectionId } = await admin.api.connections.createHttp({
-        name: "Billing API",
-        origin: outsideApiOrigin,
-        pathPrefixes: ["/v1/invoices"],
-        methods: ["GET", "POST"],
-        credential: {
-          kind: "header",
-          header: "x-api-key",
-          secret: "the-billing-api-test-credential",
-        },
-      });
-      const workflow = await readThenWorkflow(builder.acting, admin.acting, {
-        permissions: {
-          connections: { api: { contract: httpCatalogContract } },
-        },
+      const key = await mailContract(admin);
+      const workflow = await readThenWorkflow(ada, admin, {
+        permissions: { connections: { mail: { contract: key } } },
         after: [
           {
             id: "send",
             type: "call",
-            connection: "api",
-            action: "send",
+            connection: "mail",
+            action: "mail.send",
             args: {
-              method: "POST",
-              path: "/v1/invoices",
-              headers: { "content-type": "application/json" },
-              body: { $expr: "JSON.stringify({ who: card?.entity.name })" },
+              to: "billing@acme.test",
+              subject: { $expr: 'card?.entity.name ?? "nobody"' },
             },
           },
         ],
       });
-      const requested = await builder.api.permissions.request({
+      const mail = await mailConnection();
+      const permissionId = await granted(ada, admin, {
         subject: { type: "workflow", workflowId: workflow.id },
-        object: { type: "connection", connectionId },
-        actions: ["get", "send"],
-        binding: `API_${unique().toUpperCase().replaceAll("-", "_")}`,
+        object: { type: "connection", connectionId: mail.id },
+        actions: ["mail.send"],
+        binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
       });
-      await admin.api.permissions.grant(requested.id, { version: null });
-      await admin.api.workflowResources.approveBinding(workflow.id, {
-        alias: "api",
+      const serving = servingMail();
+      await approveWorkflowBinding(serving, admin, workflow.id, {
+        alias: "mail",
         target: {
           kind: "connector",
-          permissionId: requested.id,
-          contract: httpContract,
+          permissionId,
+          contract: "composio.mail@1",
         },
         reviewed: { version: 1 },
       });
-      const runId = await startedRun(builder.acting, workflow.id, {
-        entity: anna.card,
-        name: unique(),
-      });
+      const runId = await startedRun(
+        ada,
+        workflow.id,
+        { entity: anna.card, name: unique() },
+        serving
+      );
       await hasRead(runId);
 
       await erasePersonShared(env, {
@@ -1906,12 +1872,12 @@ describe(
         email: anna.address,
       });
 
-      const ending = await endingOf(builder.acting, workflow.id, runId);
-      const sentBodies = await receivedBodies();
+      const ending = await endingOf(ada, workflow.id, runId);
+      const { sent } = await mail.did();
 
       expect({
         ending,
-        sent: sentBodies.filter((body) => body.includes(anna.name)),
+        sent: sent.filter(({ subject }) => subject.includes(anna.name)),
       }).toStrictEqual({
         ending: { status: "failed", error: "brain.revoked" },
         sent: [],

@@ -18,7 +18,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import { outcome as resultOf, unique } from "./sign-in.ts";
-import { testBinding } from "./test-env.ts";
+import { goneFromConnect, testBinding } from "./test-env.ts";
 import {
   allowedModel,
   callEventsOf,
@@ -172,11 +172,12 @@ describe("connector calls", () => {
     });
   });
 
-  it("refuses the next call of a running run once its approval or permission is revoked", async () => {
+  it("refuses the next call of a running run once its approval or permission is revoked, or connect no longer has its connection", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const byApproval = await mailingWorkflow(ada, admin, { before: [hold] });
     const byPermission = await mailingWorkflow(ada, admin, { before: [hold] });
+    const byConnection = await mailingWorkflow(ada, admin, { before: [hold] });
     const approvalRun = await started(
       ada,
       byApproval.workflow.id,
@@ -187,7 +188,12 @@ describe("connector calls", () => {
       byPermission.workflow.id,
       byPermission.serving
     );
-    // Both runs sleep before their call: their starts stand.
+    const connectionRun = await started(
+      ada,
+      byConnection.workflow.id,
+      byConnection.serving
+    );
+    // The runs sleep before their call: their starts stand.
     await revokeWorkflowBinding(
       env,
       admin,
@@ -195,23 +201,36 @@ describe("connector calls", () => {
       byApproval.approval.id
     );
     await revokePermission(env, admin, byPermission.permissionId);
+    // As a release deletes every connection of a kind it removes, with the
+    // approval and grant that name it kept.
+    await goneFromConnect(byConnection.mail.id);
     const approvalEnd = await ended(ada, byApproval.workflow.id, approvalRun);
     const permissionEnd = await ended(
       ada,
       byPermission.workflow.id,
       permissionRun
     );
+    const connectionEnd = await ended(
+      ada,
+      byConnection.workflow.id,
+      connectionRun
+    );
     const approvalMail = await byApproval.mail.did();
     const permissionMail = await byPermission.mail.did();
+    const connectionMail = await byConnection.mail.did();
     expect({
       approval: endOf(approvalEnd),
       permission: endOf(permissionEnd),
-      calls: [approvalMail.calls, permissionMail.calls],
+      connection: endOf(connectionEnd),
+      calls: [approvalMail.calls, permissionMail.calls, connectionMail.calls],
       receipts: await receiptsOf(approvalRun),
     }).toStrictEqual({
       approval: { status: "failed", code: "workflow.call_denied" },
       permission: { status: "failed", code: "workflow.call_denied" },
-      calls: [0, 0],
+      // Said as "This connection no longer exists, or it can't be used
+      // here." (error-words.ts).
+      connection: { status: "failed", code: "connect.connection_not_found" },
+      calls: [0, 0, 0],
       receipts: [
         {
           call: "grasp.connector",

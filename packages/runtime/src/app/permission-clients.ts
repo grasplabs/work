@@ -1,5 +1,3 @@
-import type { HttpContract } from "@grasp-os/shared/http-contract";
-
 import type {
   BrainCard,
   BrainEntitiesFind,
@@ -15,7 +13,7 @@ import type { MemberName } from "../common/member-names.ts";
 import type { ValueSchema } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer, ObjectInput } from "../common/value-types.ts";
-import type { ContractAction, HttpRequestInit } from "./connector-contracts.ts";
+import type { ContractAction } from "./connector-contracts.ts";
 import type { GraspFunctions } from "./grasp-functions.ts";
 import type {
   BrainOperation,
@@ -57,36 +55,6 @@ export type ConnectionClient<
     args: ContractAction<Contract, Action>["input"]
   ) => Promise<ContractAction<Contract, Action>["output"]>;
 };
-
-/** The methods an HTTP connection's declared `Actions` allow. */
-type HttpMethodOf<Actions extends readonly string[]> =
-  | ("get" extends Actions[number] ? "GET" | "HEAD" : never)
-  | ("send" extends Actions[number]
-      ? "POST" | "PUT" | "PATCH" | "DELETE"
-      : never);
-
-/**
- * What `ctx.connections.<alias>` is for an HTTP connection: `fetch`, a
- * request as the web's `fetch` makes one, to a path of the connection's
- * own origin, answered as a `Response`. A GET or HEAD (the default) is
- * the declaration's `get`; any other method its `send`, which the host
- * may hold for the person to confirm (`permission.awaiting_confirmation`).
- * Only the methods its declared actions allow type-check: without `get`,
- * the method is required.
- */
-export interface HttpClient<Actions extends readonly string[]> {
-  readonly fetch: "get" extends Actions[number]
-    ? (
-        path: string,
-        init?: HttpRequestInit<HttpMethodOf<Actions>>
-      ) => Promise<Response>
-    : (
-        path: string,
-        init: HttpRequestInit<HttpMethodOf<Actions>> & {
-          readonly method: HttpMethodOf<Actions>;
-        }
-      ) => Promise<Response>;
-}
 
 /** Each of the Brain's operations, as a member of `ctx.brain` calls it. */
 interface BrainCalls {
@@ -183,9 +151,7 @@ export type GraspClient = {
 /** What `ctx.connections.<alias>` is for `Permission`. */
 export type ConnectionClientOf<Permission> =
   Permission extends ConnectionPermission<string, infer Contract, infer Actions>
-    ? Contract extends HttpContract
-      ? HttpClient<Actions>
-      : ConnectionClient<Contract, Actions>
+    ? ConnectionClient<Contract, Actions>
     : never;
 
 /** What `ctx.brain` is for `Permission`. */

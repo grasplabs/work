@@ -4,6 +4,7 @@ import { fromBase64Url, toBase64Url } from "./encoding.ts";
 import { clientDomain, authRelayHost, stages } from "./names.ts";
 import type { Stage } from "./names.ts";
 import { newClientIdSchema } from "./router.ts";
+import { providerPattern, signInCallbackPath } from "./sign-in-broker.ts";
 
 // The OAuth relay: one redirect URI host for every Grasp-hosted client.
 // Google and Entra allow no wildcard in a redirect URI, so Grasp's shared
@@ -109,13 +110,6 @@ export const relayedClientOf = (
   }
   return { label, stage };
 };
-
-/** A sign-in provider's id, as core's callback path names it. */
-const providerPattern = /^[a-z][a-z-]{0,31}$/u;
-
-/** Core's sign-in callback for `provider` (Better Auth's, under core's `/api/auth`). */
-const signInCallbackPath = (provider: string): string =>
-  `/api/auth/sso/callback/${provider}`;
 
 /** What the relay's MAC keys are derived for, from a client's router secret. */
 const relayPurpose = "grasp-os oauth relay key";

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
 import { defineConfig, devices } from "@playwright/test";
 import type { Project } from "@playwright/test";
@@ -21,9 +22,11 @@ import {
   idpInspectorPort,
   idpOrigin,
   idpPort,
+  makeOriginCertificate,
   migratedStateDir,
   modelFakePort,
   origin,
+  originCertificate,
   routedCorePort,
   stateDir,
   workersPerStack,
@@ -36,6 +39,17 @@ import {
  */
 const browserPolicyTests =
   /(?:page-attacks|product-page-scripts|card-pictures)\.e2e\.ts$/u;
+// The origin's certificate (e2e/stack.ts): made as the run starts, in
+// Playwright's own process, which loads this file first and passes it on
+// to every process it starts, the stack's servers and its workers among
+// them. Node trusts it in each, where the setup and the tests call the
+// stack, as a browser trusts a client's.
+makeOriginCertificate();
+setDefaultCACertificates([
+  ...getCACertificates("default"),
+  originCertificate().cert,
+]);
+
 /**
  * The Brain found by meaning (e2e/brain-meaning.e2e.ts): its stack runs the
  * model core ships, whose first loads (the question embedder, then each
@@ -46,6 +60,22 @@ const browserPolicyTests =
  * model (.github/workflows/ci.yml).
  */
 export const brainMeaningTests = /brain-meaning\.e2e\.ts$/u;
+/**
+ * An App built with the npm packages its builder approved
+ * (e2e/chart-packages.e2e.ts): sealing its draft bundles the packages, and
+ * took 8.4 s of the stack's one workerd thread at once in CI, where any
+ * other App build's step took at most 0.35 s (December 2026). The local
+ * stack runs every Worker on that one thread, so for those seconds core
+ * answered nothing else, not even the rest of an answer it had begun: an
+ * App's page beside it, which has 10 s to load its modules
+ * (`pageLimits.stageMs`), didn't start, and its test failed. So it runs in
+ * a project of its own, one test at a time, on a stack of its own in CI.
+ * That hides a real fault rather than mending it: on a runtime with one
+ * thread, as on-prem's plain workerd, a build with packages freezes
+ * everyone else's requests for as long. It only keeps that fault from
+ * failing other tests.
+ */
+export const packageBuildTests = /chart-packages\.e2e\.ts$/u;
 /**
  * Grasp's go (e2e/onboarding.e2e.ts): taking it back closes the deployment,
  * which signs out everyone the other tests signed in. So it runs last, in
@@ -145,6 +175,7 @@ const parallelProjects: Project[] = [
     use: { ...devices["Desktop Chrome"] },
     testIgnore: [
       brainMeaningTests,
+      packageBuildTests,
       onboardingFlowTests,
       onboardingTests,
       interviewTests,
@@ -169,15 +200,23 @@ const parallelProjects: Project[] = [
 
 /**
  * The projects that run one after another, after `before` on the same
- * stack: a company's own flow, Grasp's go, then the interviews, then the
+ * stack: an App built with packages and the Brain found by meaning, each
+ * alone, then a company's own flow, Grasp's go, the interviews and the
  * journeys, each changing what every test after it sees.
  */
 const serialProjects = (before: string[]): Project[] => [
   {
+    name: "package-builds",
+    use: { ...devices["Desktop Chrome"] },
+    testMatch: packageBuildTests,
+    dependencies: before,
+    workers: 1,
+  },
+  {
     name: "brain-meaning",
     use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
     testMatch: brainMeaningTests,
-    dependencies: before,
+    dependencies: ["package-builds"],
     workers: 1,
   },
   {
@@ -225,13 +264,15 @@ const serialProjects = (before: string[]): Project[] => [
  * serial tail depends on everything before it. CI runs the parallel part
  * in parts (`parallel`, with a test list of each, scripts/e2e-parts.ts:
  * Chromium's tests in seven, Firefox's and WebKit's a part each), and
- * each serial project on a stack of its own (`onboarding-flow`,
- * `onboarding`, `interview`, `journeys`, the journeys a file a stack with
- * `--shard`): they run one after another only so that what one does
- * can't change what the next sees, and a stack of its own sees nothing
- * before it. One stack held all three, 18 tests one at a time, about 7
- * minutes (October 2026, GRA-1094). `serial` runs them in turn on one
- * stack. Locally all of it runs on one stack, the serial projects last.
+ * each serial project on a stack of its own (`package-builds`,
+ * `brain-meaning`, `onboarding-flow`, `onboarding`, `interview`,
+ * `journeys`, the journeys a file a stack with `--shard`): they run one
+ * after another locally only so that what one does can't change what the
+ * next sees, or so that nothing runs beside them, and a stack of its own
+ * sees nothing before it. One stack held Grasp's go, the interviews and
+ * the journeys, 18 tests one at a time, about 7 minutes (October 2026,
+ * GRA-1094). `serial` runs them in turn on one stack. Locally all of it
+ * runs on one stack, the serial projects last.
  */
 const e2eProjects = (): Project[] => {
   const part = process.env.GRASP_E2E_PART;
@@ -252,7 +293,7 @@ const e2eProjects = (): Project[] => {
     return [{ ...alone, dependencies: [] }];
   }
   throw new Error(
-    `GRASP_E2E_PART is "${part}": leave it unset, or set "parallel", "serial", "brain-meaning", "onboarding-flow", "onboarding", "interview" or "journeys".`
+    `GRASP_E2E_PART is "${part}": leave it unset, or set "parallel", "serial", "package-builds", "brain-meaning", "onboarding-flow", "onboarding", "interview" or "journeys".`
   );
 };
 
@@ -273,6 +314,9 @@ export default defineConfig({
   reporter: ci ? "github" : "list",
   use: {
     baseURL: origin,
+    // The origin's certificate is the run's own, self-signed
+    // (e2e/stack.ts).
+    ignoreHTTPSErrors: true,
     trace: "on-first-retry",
   },
   projects: e2eProjects(),
@@ -310,6 +354,14 @@ export default defineConfig({
               "vp run --filter @grasp-os/core dev",
             ]),
         `--local --port ${routedCorePort} --inspector-port ${coreInspectorPort}`,
+        // Over HTTPS, with the origin's certificate (e2e/stack.ts), from
+        // the environment, so no path is shell syntax: wrangler dev
+        // rewrites the headers that name the address it was asked at to
+        // the one it passes on, scheme and all, so it is asked at the
+        // origin's own, as the router's stand-in does
+        // (e2e/router-stand-in.ts). Connect's config says so too
+        // (e2e/connect-config.ts): these reach core's config alone.
+        '--local-protocol https --https-key-path "$E2E_CERTIFICATE_DIR/key.pem" --https-cert-path "$E2E_CERTIFICATE_DIR/cert.pem"',
         // Core as a release builds it, from its source too: none of the
         // local stack's shortcuts behind `import.meta.env.DEV`
         // (apps/core/src/env.d.ts), which the release's bundle doesn't

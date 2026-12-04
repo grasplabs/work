@@ -645,10 +645,6 @@ describe("the App's permissions in a function's context", () => {
       contract: "composio.tools@1",
       actions: ["send-mail", "LIST_ROWS"],
     });
-    const billing = permission.connection("billing", {
-      contract: "http.request@1",
-      actions: ["get"],
-    });
     const reach = server.action({
       args: {},
       handler: async (ctx) => {
@@ -659,7 +655,6 @@ describe("the App's permissions in a function's context", () => {
         return {
           connections: shapeOf(connections),
           tools: shapeOf(connections.tools),
-          billing: shapeOf(connections.billing),
           grasp: shapeOf(grasp),
           statistics: shapeOf(grasp.statistics),
           inherited: ["constructor", "toString", "__proto__", "call"].map(
@@ -671,7 +666,7 @@ describe("the App's permissions in a function's context", () => {
     const registered = notes(
       {
         permissions: {
-          connections: [tools, billing],
+          connections: [tools],
           grasp: permission.grasp(),
         },
       },
@@ -681,9 +676,8 @@ describe("the App's permissions in a function's context", () => {
     await expect(
       runFunction(registered, "notes.reach", {}, channel)
     ).resolves.toStrictEqual({
-      connections: { own: ["tools", "billing"], prototype: null, frozen: true },
+      connections: { own: ["tools"], prototype: null, frozen: true },
       tools: { own: ["sendMail", "LIST_ROWS"], prototype: null, frozen: true },
-      billing: { own: ["fetch"], prototype: null, frozen: true },
       grasp: { own: ["statistics"], prototype: null, frozen: true },
       statistics: { own: ["read"], prototype: null, frozen: true },
       inherited: ["undefined", "undefined", "undefined", "undefined"],
@@ -1255,5 +1249,106 @@ describe("the runner", () => {
     await expect(
       runFunction(registered, "notes.recover", {}, channel)
     ).resolves.toBe("note.closed: Notes are closed.");
+  });
+});
+
+/** What a stand-in host answers anything it isn't asked about here. */
+const nothing = async (): Promise<null> => await Promise.resolve(null);
+
+/**
+ * A host that answers who calls with `answer`, and records each time it
+ * is asked, with what.
+ */
+const askedHost = (answer: () => Promise<unknown>) => {
+  const asked: unknown[][] = [];
+  return {
+    asked,
+    channel: {
+      read: nothing,
+      write: nothing,
+      call: nothing,
+      permission: nothing,
+      emit: nothing,
+      people: async (...args: unknown[]): Promise<unknown> => {
+        asked.push(args);
+        return await answer();
+      },
+    },
+  };
+};
+
+describe("who calls, as the runner asks the host", () => {
+  const someone = {
+    id: "user-1",
+    name: "Ada",
+    email: "ada@acme.test",
+    roles: ["user"],
+  };
+
+  const twice = server.query({
+    args: {},
+    returns: v.array(v.string()),
+    handler: async (ctx) => {
+      const [first, second] = await Promise.all([
+        ctx.auth.getUser(),
+        ctx.auth.getUser(),
+      ]);
+      const third = await ctx.auth.getUser();
+      return [first.name, second.name, third.name];
+    },
+  });
+
+  test("a function that never asks costs the host nothing, whatever its kind", async () => {
+    const registered = notes({}, { notes: { list, create, send } });
+    const { asked, channel } = askedHost(
+      async () => await Promise.resolve(someone)
+    );
+    await runFunction(registered, "notes.list", {}, channel);
+    await runFunction(registered, "notes.create", { title: "a" }, channel);
+    await runFunction(registered, "notes.send", {}, channel);
+    expect(asked).toStrictEqual([]);
+  });
+
+  test("a function that asks again and again asks the host once, each time answered the host's person", async () => {
+    const registered = notes({}, { notes: { twice } });
+    const { asked, channel } = askedHost(
+      async () => await Promise.resolve(someone)
+    );
+    await expect(
+      runFunction(registered, "notes.twice", {}, channel)
+    ).resolves.toStrictEqual(["Ada", "Ada", "Ada"]);
+    expect(asked).toStrictEqual([["user", {}]]);
+    // Kept for that call only: the next call asks again.
+    await runFunction(registered, "notes.twice", {}, channel);
+    expect(asked).toStrictEqual([
+      ["user", {}],
+      ["user", {}],
+    ]);
+  });
+
+  test("a host that can't tell who calls fails only the function that asks, with its reason, and only that call", async () => {
+    const registered = notes({}, { notes: { list, twice } });
+    const inactive = Object.assign(new Error("No longer a member."), {
+      code: "permission.person_inactive",
+    });
+    const answers = [
+      async () => await Promise.reject(inactive),
+      async () => await Promise.resolve(someone),
+    ];
+    const { asked, channel } = askedHost(
+      async () => await (answers.shift() ?? nothing)()
+    );
+    await expect(
+      runFunction(registered, "notes.list", {}, channel)
+    ).resolves.toBeNull();
+    await expect(
+      runFunction(registered, "notes.twice", {}, channel)
+    ).rejects.toBe(inactive);
+    expect(asked).toStrictEqual([["user", {}]]);
+    // The refusal is that call's alone: the next call asks again.
+    await expect(
+      runFunction(registered, "notes.twice", {}, channel)
+    ).resolves.toStrictEqual(["Ada", "Ada", "Ada"]);
+    expect(asked).toHaveLength(2);
   });
 });

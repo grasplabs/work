@@ -13,9 +13,9 @@ export type { MigrationRow } from "./run-migration.ts";
 export const manifestOfApp = (registered: unknown): string =>
   JSON.stringify(inspectApp(registered).manifest);
 
-// The host's module of a function's isolate puts a mutation's time and
-// randomness in place with this before any App module loads.
-export { installMutationRuntime } from "./mutation-runtime.ts";
+// When a mutation started and its seed, which core hands each call of one
+// to the isolate's call runtime (call-runtime.ts, the compiler's
+// `callRuntime`): never the sealed SDK's to put in place.
 export type { MutationStart } from "./mutation-runtime.ts";
 
 // The host's entry for every App (`.grasp/app.ts`, from the compiler's

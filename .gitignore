@@ -31,3 +31,4 @@ __screenshots__/
 # What vp run ui:update keeps aside while it swaps packages/ui/src, and
 # leaves only when putting it back failed (scripts/ui-sync-lib.ts)
 packages/ui/.update-*/
+packages/builder/image/

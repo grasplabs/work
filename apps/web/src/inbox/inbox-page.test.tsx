@@ -11,7 +11,7 @@ import {
 } from "@grasp-os/shared/ids";
 import type { GapAskedNotification } from "@grasp-os/shared/notifications";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import type { Permission } from "@grasp-os/shared/permissions";
+import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -78,6 +78,7 @@ const requestOf = (id: string, name: string): Permission => ({
   revokedAt: null,
   requestedVia: null,
   chat: null,
+  connectionLabels: { invoices: { kind: "named", name: "invoices" } },
 });
 
 /**
@@ -179,6 +180,7 @@ const shown = async ({
   notLoaded = [],
   answers = taken,
   gapClosed = false,
+  people = new Map<string, string>(),
 }: {
   asked?: GapAskedNotification[];
   requests?: Permission[];
@@ -188,6 +190,8 @@ const shown = async ({
   answers?: Answers;
   /** Someone answered every Brain question just before: core refuses an answer. */
   gapClosed?: boolean;
+  /** The people the directory knows, by ID. */
+  people?: ReadonlyMap<string, string>;
 }) => {
   windowOf(width);
   let open = asked;
@@ -260,7 +264,7 @@ const shown = async ({
         state: "ready",
         data: {
           requests: pending,
-          directory: { people: new Map(), teams: new Map(), apps: new Map() },
+          directory: { people, teams: new Map(), apps: new Map() },
         },
       },
       decisions: { state: "ready", data: [] },
@@ -371,6 +375,12 @@ const pressRow = async (id: string) => {
   await settle();
 };
 
+/** What the row of item `id` says. */
+const rowText = (id: string): string =>
+  document.querySelector(
+    `ul[aria-label='What waits on you'] a[href$='item=${encodeURIComponent(id)}']`
+  )?.textContent ?? "";
+
 const asked = /Who [^?]+\?/u;
 const placed = /\d of \d/u;
 
@@ -430,6 +440,48 @@ const startRequestOf = (id: string, title: string): Permission => {
     workflowNames: { [workflow]: title },
   };
 };
+
+/**
+ * Connection trigger `id`'s request to hear mail at connection `id`, as
+ * core labelled that connection for the reader (none: connect didn't
+ * answer).
+ */
+const eventsRequestOf = (id: string, label?: ConnectionLabel): Permission => {
+  const connectionId = connectionIdSchema.parse(`connection-${id}`);
+  const { connectionLabels: _invoices, ...request } = requestOf(id, "EVENTS");
+  return {
+    ...request,
+    subject: {
+      type: "trigger",
+      triggerId: triggerIdSchema.parse(
+        `55555555-5555-4555-8555-55555555555${id}`
+      ),
+    },
+    object: { type: "connection", connectionId },
+    actions: ["users.messages.list"],
+    trigger: {
+      kind: "connector",
+      schedule: null,
+      event: "m365.mail.received",
+      connection: { connectionId, resource: null },
+      source: null,
+      eventAction: "users.messages.list",
+      eventDescription: null,
+    },
+    ...(label === undefined
+      ? {}
+      : { connectionLabels: { [connectionId]: label } }),
+  };
+};
+
+/**
+ * The row and the question of a connection trigger's request to hear
+ * mail, its connection read as `where` (and `on`, as its object).
+ */
+const hearingAsked = (where: string, on = where) => ({
+  row: `Connection trigger (New mail in Microsoft 365, at ${where})`,
+  open: `Grant Connection trigger (New mail in Microsoft 365, at ${where}): users.messages.list on ${on}?`,
+});
 
 /** Two permission requests, the newer first in the list. */
 const twoRequests = (): Permission[] => [
@@ -714,6 +766,35 @@ describe("the inbox", () => {
       },
       answered: ["grant 2", "decline 1"],
     });
+  });
+
+  it("names a connection trigger's connection as core labelled it, in its row and its question, and never by its ID", async () => {
+    await shown({
+      requests: [
+        eventsRequestOf("1", { kind: "named", name: "sales@acme.test" }),
+        eventsRequestOf("2", { kind: "personal", ownerUserId: "anna" }),
+        eventsRequestOf("3", { kind: "personal", ownerUserId: null }),
+        eventsRequestOf("4", { kind: "disconnected" }),
+        eventsRequestOf("5"),
+      ],
+      people: new Map([["anna", "Anna de Vries"]]),
+    });
+    const read = async (id: string) => {
+      await pressRow(`request:${id}`);
+      return { row: rowText(`request:${id}`), open: panelTitle() };
+    };
+    const seen = [];
+    for (const id of ["1", "2", "3", "4", "5"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one row after another
+      seen.push(await read(id));
+    }
+    expect(seen).toStrictEqual([
+      hearingAsked("sales@acme.test", "Connection sales@acme.test"),
+      hearingAsked("Anna de Vries's own account"),
+      hearingAsked("someone's own account"),
+      hearingAsked("a connection that was disconnected"),
+      hearingAsked("a connection"),
+    ]);
   });
 
   it.each(["Grant it", "Decline"])(

@@ -53,8 +53,10 @@ import type { SessionCheck } from "./session-check.ts";
 // workflow their triggers start live (`trigger_workflow_changed`, written
 // by workflow-publish.ts in the batch that makes it live, through
 // trigger-resources.ts), or that connect stopped hearing a mailbox or
-// drive their triggers listen to (`events_stopped`, written by
-// connector-source-notices.ts as connect's audit events reach core), or
+// drive their triggers listen to (`events_stopped`), or began leaving out
+// records of a source their triggers listen to that don't fit its event
+// (`events_dropped`), both written by connector-source-notices.ts as
+// connect's audit events reach core, or
 // that the clock found the approved packages of an App they build
 // reported as malware, and revoked them (`package_revoked`), or a new
 // advisory against them (`package_advisory`), both written by
@@ -152,6 +154,41 @@ export const eventsStopNoticed = (
     .onConflictDoNothing({ target: notifications.id });
 };
 
+/** A source whose records connect began to leave out, and whom it tells. */
+export type EventsDropNotice = Omit<EventsStopNotice, "reason">;
+
+/**
+ * The statement that tells `personId` connect began leaving out records
+ * of a source their triggers listen to, once (by its ID) for as long as
+ * its row is kept, only while they are a member of the organization, and
+ * only while they have no unread notice of it: one whose records fit and
+ * don't by turns tells them once until they read it. A read notice is
+ * dropped {@link keptReadMs} on, and the same episode then tells them
+ * once more, on purpose (connector-source-notices.ts).
+ */
+export const eventsDropNoticed = (
+  env: Pick<Env, "SIGN_IN">,
+  db: DrizzleD1Database,
+  notice: EventsDropNotice
+) => {
+  const at = notice.at.getTime();
+  return db
+    .insert(notifications)
+    .select(
+      sql`SELECT ${notice.id}, ${notice.personId}, 'events_dropped', NULL, NULL, NULL, ${at}, ${at}, NULL, NULL, NULL, NULL, NULL, ${notice.connection}, ${notice.type}, ${notice.resource}, NULL, NULL, NULL WHERE ${activeMember(env, notice.personId)}
+        AND NOT EXISTS (SELECT 1 FROM ${notifications} WHERE ${notifications.personId} = ${notice.personId}
+          AND ${notifications.type} = 'events_dropped'
+          AND ${notifications.connectionId} = ${notice.connection}
+          AND ${notifications.eventType} = ${notice.type}
+          AND ${notifications.eventResource} IS ${notice.resource}
+          AND ${notifications.readAt} IS NULL)`
+    )
+    .onConflictDoNothing({ target: notifications.id });
+};
+
+/** The notifications about a source connect reads for the person's triggers. */
+const sourceTypes = ["events_stopped", "events_dropped"] as const;
+
 /** The notifications about one of the person's triggers. */
 const triggerTypes = ["trigger_stopped", "trigger_workflow_changed"] as const;
 
@@ -195,7 +232,7 @@ export const packageNoticed = (
 /**
  * `person`'s notifications: of Apps they can still open, of gaps still
  * open, of triggers still theirs, of the sources connect stopped hearing
- * for them, and of package notices of Apps they can still open. Read with
+ * or began leaving out for them, and of package notices of Apps they can still open. Read with
  * `apps`, `brain_records` and `brain_gap_states` joined on the row
  * (`appOn`, `gapOn`, `gapStateOn`).
  */
@@ -218,7 +255,7 @@ const visibleTo = (env: Env, person: Identity): SQL | undefined =>
         eq(triggerResources.ownerId, person.userId),
         isNull(triggerResources.deletedAt)
       ),
-      eq(notifications.type, "events_stopped"),
+      inList(notifications.type, sourceTypes),
       and(
         inList(notifications.type, packageTypes),
         isNotNull(apps.id),
@@ -252,7 +289,7 @@ interface ListedRow {
     | "gap_asked"
     | (typeof triggerTypes)[number]
     | PackageNotification["type"]
-    | "events_stopped"
+    | (typeof sourceTypes)[number]
     | "app_message";
   app: string | null;
   appName: string | null;
@@ -268,6 +305,7 @@ interface ListedRow {
   eventType: string | null;
   eventResource: string | null;
   stopReason: "refused" | "failed" | null;
+  eventDescription: string | null;
   title: string | null;
   body: string | null;
   updatedAt: Date;
@@ -367,6 +405,23 @@ const notificationOf = (row: ListedRow): Notification[] => {
           },
         ];
   }
+  if (row.type === "events_dropped") {
+    const { connection, eventType, eventResource, eventDescription } = row;
+    return connection === null || eventType === null
+      ? []
+      : [
+          {
+            id: row.id,
+            type: "events_dropped",
+            connection,
+            event: eventType,
+            description: eventDescription,
+            resource: eventResource,
+            at,
+            read,
+          },
+        ];
+  }
   if (row.type === "package_revoked" || row.type === "package_advisory") {
     return packageNoticeOf(row, row.type);
   }
@@ -438,6 +493,20 @@ export const listNotifications = async (
         eventType: notifications.eventType,
         eventResource: notifications.eventResource,
         stopReason: notifications.stopReason,
+        // What the person's own trigger at the source says its event is,
+        // as the connector words it (`trigger_resources.event_description`):
+        // named, as the joined trigger has the column too. Of several, the
+        // least, an aggregate rather than an order, so the page reads in
+        // the person's index's order with no sort of its own.
+        eventDescription: sql<
+          string | null
+        >`CASE WHEN ${notifications.type} = 'events_dropped' THEN (
+          SELECT min(own.event_description) FROM trigger_resources own
+          WHERE own.principal_binding = ${notifications.personId}
+            AND own.connection_id = ${notifications.connectionId}
+            AND own.event_type = ${notifications.eventType}
+            AND own.connection_resource IS ${notifications.eventResource}
+            AND own.deleted_at IS NULL) END`.as("event_description"),
         // Named, as the workflow's: `body` is the gap's record's too.
         title: sql<string | null>`${notifications.title}`.as("message_title"),
         body: sql<string | null>`${notifications.body}`.as("message_body"),

@@ -24,7 +24,15 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import type { Repeat } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
@@ -312,6 +320,15 @@ const notes = (): string[] =>
   [...document.querySelectorAll('[data-slot="prompt-input-note"]')].map(
     (each) => each.textContent
   );
+
+/** Whether the tab is shown, as the page reads it. */
+const showTab = (visible: boolean): void => {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => (visible ? "visible" : "hidden"),
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
 
 /** Each idea's press: its title, stretched over the tile. */
 const tiles = (): HTMLButtonElement[] => [
@@ -603,6 +620,48 @@ describe("Chat's page from Make something", () => {
       blip: [],
       gone: [reconnecting],
       back: [],
+    });
+  });
+
+  it("says nothing as a tab hidden for an hour without its connection is shown again and connects within two seconds, and says it reconnects once it takes longer", async () => {
+    const { reach } = await shown();
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      showTab(true);
+    });
+
+    // Hidden, its connection gone: a hidden tab connects again only once
+    // it is shown.
+    await act(async () => {
+      showTab(false);
+      reach("unreachable");
+      await vi.advanceTimersByTimeAsync(3_600_000);
+    });
+    await act(async () => {
+      showTab(true);
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    const shownAgain = notes();
+    await act(async () => {
+      reach("reachable");
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const back = notes();
+    // Hidden again, and shown to a connection that takes longer.
+    await act(async () => {
+      showTab(false);
+      reach("unreachable");
+      await vi.advanceTimersByTimeAsync(3_600_000);
+    });
+    await act(async () => {
+      showTab(true);
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect({ shownAgain, back, slow: notes() }).toStrictEqual({
+      shownAgain: [],
+      back: [],
+      slow: ["Reconnecting to Grasp…"],
     });
   });
 

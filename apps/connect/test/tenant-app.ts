@@ -6,7 +6,7 @@ import { toBase64Url } from "@grasp-os/shared/encoding";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
-import { clientOrigin, stateOf } from "./connect.ts";
+import { classesNow, clientOrigin, stateOf } from "./connect.ts";
 import {
   sampleTenantApiHost,
   sampleTenantLoginHost,
@@ -273,8 +273,11 @@ export const connectTenantApp = async (
   options: TenantStartOptions = {}
 ): Promise<string> => {
   const url = await startTenantApp(person, options);
+  // As core sends them back: what the consent started with.
   const { connectionId } = await exports.default.finishConnection({
     person,
+    classes: options.classes ?? classesNow.classes,
+    sharedMailbox: options.sharedMailbox ?? false,
     state: stateOf(url),
     code: app.authorize(url, account),
   });

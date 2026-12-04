@@ -1030,7 +1030,7 @@ describe("a draft preview of an App with no page", { timeout: 180_000 }, () => {
         reference: { name: "notes.titles", kind: "query" },
         args: {},
       }),
-      { deadline: Date.now() + 60_000 }
+      { deadline: Date.now() + 60_000, origin: "page" }
     );
 
     expect(outcome(answer)).toStrictEqual([]);
@@ -1049,7 +1049,7 @@ describe("a draft preview of an App with no page", { timeout: 180_000 }, () => {
             reference: { name: "notes.titles", kind: "query" },
             args: {},
           }),
-          { deadline: Date.now() + 60_000 }
+          { deadline: Date.now() + 60_000, origin: "page" }
         )
       );
     // Swept from R2, as the build cache's sweep takes what nobody holds.

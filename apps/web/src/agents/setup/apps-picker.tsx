@@ -35,7 +35,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { descriptionOf } from "../../connections/native-descriptions.ts";
+import { descriptionOf } from "../../connections/descriptions.ts";
 import { ProviderMark } from "../../connections/provider-mark.tsx";
 import type { CatalogApp } from "./model.ts";
 

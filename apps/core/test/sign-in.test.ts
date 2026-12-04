@@ -1,4 +1,5 @@
 import { authErrors } from "@grasp-os/shared/errors";
+import { microsoftOrigin } from "@grasp-os/shared/identity-providers";
 import {
   readRelayRequest,
   relayStateValid,
@@ -7,16 +8,18 @@ import {
 import { routerClientIpHeader } from "@grasp-os/shared/router";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import worker from "../src/index.ts";
+import { neverAnswered } from "./app-files.ts";
 import { createIdp } from "./fake-idp.ts";
 import { mockIdp } from "./idp.ts";
 import type { Claims } from "./idp.ts";
 import {
   acmeTenant,
   clientOrigin,
+  entraClient,
   otherTenant,
   signInConfig,
 } from "./sign-in-config.ts";
@@ -130,6 +133,26 @@ describe("signing in", () => {
     await expect(whoami(session)).resolves.toMatchObject({ role: "admin" });
   });
 
+  it("lets a company of more than a hundred people join", async () => {
+    // A hundred members already, more than Better Auth lets in unless told.
+    const now = Date.now();
+    await env.DB.batch(
+      Array.from({ length: 100 }, (_, index) => {
+        const id = `hundred-${index}-${crypto.randomUUID()}`;
+        return [
+          env.DB.prepare(
+            "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
+          ).bind(id, `Person ${index}`, `${id}@acme.test`, now, now),
+          env.DB.prepare(
+            "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'user', ?)"
+          ).bind(crypto.randomUUID(), id, now),
+        ];
+      }).flat()
+    );
+    const session = await signedIn(idp, "google", googlePerson());
+    await expect(whoami(session)).resolves.toMatchObject({ role: "user" });
+  });
+
   it("never links an account at the other IdP by its email", async () => {
     const person = entraPerson(acmeTenant);
     await signedIn(idp, "microsoft", person);
@@ -240,6 +263,115 @@ describe("signing in", () => {
       .catch((error: unknown) => error);
     expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
     core[Symbol.dispose]();
+  });
+});
+
+/**
+ * Core's env with an Entra tenant of the test's own. Core keeps the keys it
+ * fetched by key endpoint for as long as its isolate lives, and the tests
+ * in a worker share one, so a tenant of its own (Entra's key endpoint is
+ * the tenant's) means the keys core keeps come from that test's sign-ins
+ * alone.
+ */
+const ownTenant = (tenant: string): Env =>
+  withSignIn({ entra: { tenantId: tenant, clientId: entraClient.id } });
+
+/** An IdP of the test's own, which it can rotate, answering core's calls. */
+const ownIdp = () => {
+  const own = createIdp();
+  vi.spyOn(globalThis, "fetch").mockImplementation(own.fetch);
+  return own;
+};
+
+/** Core's clock, stopped now and moved only by the test. */
+const stopClock = () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return Date.now();
+};
+
+describe("the IdP's keys", () => {
+  it("signs in on the keys it fetched before while the IdP's key endpoint doesn't answer", async () => {
+    const tenant = "44444444-4444-4444-8444-444444444444";
+    const coreEnv = ownTenant(tenant);
+    await signedIn(idp, "microsoft", entraPerson(tenant), { coreEnv });
+    // From here the key endpoint never answers, as when Microsoft is slow
+    // or core's isolate is too busy to read the answer: a fetch of it
+    // fails only once its caller gives up.
+    const keys = `${microsoftOrigin}/${tenant}/discovery/v2.0/keys`;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url === keys
+        ? await neverAnswered(init ?? {})
+        : await idp.fetch(input, init);
+    });
+    const person = entraPerson(tenant);
+    const session = await signedIn(idp, "microsoft", person, { coreEnv });
+    await expect(whoami(session)).resolves.toMatchObject({
+      email: person.email,
+    });
+  });
+
+  it("fetches the keys again for a key the IdP rotated to, once 30 s have passed since it last did", async () => {
+    const tenant = "55555555-5555-4555-8555-555555555555";
+    const coreEnv = ownTenant(tenant);
+    const rotating = ownIdp();
+    const start = stopClock();
+    await signedIn(rotating, "microsoft", entraPerson(tenant), { coreEnv });
+    await rotating.rotateKey();
+    vi.setSystemTime(start + 31_000);
+    const person = entraPerson(tenant);
+    const session = await signedIn(rotating, "microsoft", person, {
+      coreEnv,
+    });
+    await expect(whoami(session)).resolves.toMatchObject({
+      email: person.email,
+    });
+  });
+
+  it("refuses a key it doesn't know within 30 s of last fetching the keys, and takes it after", async () => {
+    const tenant = "66666666-6666-4666-8666-666666666666";
+    const coreEnv = ownTenant(tenant);
+    const rotating = ownIdp();
+    const start = stopClock();
+    await signedIn(rotating, "microsoft", entraPerson(tenant), { coreEnv });
+    await rotating.rotateKey();
+    vi.setSystemTime(start + 29_000);
+    const early = await signIn(rotating, "microsoft", entraPerson(tenant), {
+      coreEnv,
+    });
+    expect({ location: early.location, session: early.session }).toStrictEqual({
+      location: "/?error=invalid_provider&error_description=token_not_verified",
+      session: undefined,
+    });
+    vi.setSystemTime(start + 31_000);
+    await signedIn(rotating, "microsoft", entraPerson(tenant), { coreEnv });
+  });
+
+  it("stops taking a key the IdP withdrew once the keys it kept are 10 minutes old", async () => {
+    const tenant = "77777777-7777-4777-8777-777777777777";
+    const coreEnv = ownTenant(tenant);
+    const withdrawing = ownIdp();
+    const start = stopClock();
+    await signedIn(withdrawing, "microsoft", entraPerson(tenant), {
+      coreEnv,
+    });
+    withdrawing.withdrawKey();
+    // Until then core signs in on the keys it kept, the withdrawn one too.
+    vi.setSystemTime(start + 9 * 60_000);
+    await signedIn(withdrawing, "microsoft", entraPerson(tenant), {
+      coreEnv,
+    });
+    vi.setSystemTime(start + 10 * 60_000 + 1000);
+    const late = await signIn(withdrawing, "microsoft", entraPerson(tenant), {
+      coreEnv,
+    });
+    expect({ location: late.location, session: late.session }).toStrictEqual({
+      location: "/?error=invalid_provider&error_description=token_not_verified",
+      session: undefined,
+    });
   });
 });
 

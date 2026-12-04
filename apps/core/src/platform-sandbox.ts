@@ -12,7 +12,7 @@ import {
   typeCheckerCode,
   ultraciteCode,
 } from "@grasp-os/compiler";
-import type { PlatformCode } from "@grasp-os/compiler";
+import type { KeptLoader, PlatformCode } from "@grasp-os/compiler";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 
@@ -355,7 +355,7 @@ const loaderCall = async (
  */
 interface WarmProgram {
   readonly start: (
-    loader: WorkerLoader,
+    loader: KeptLoader,
     assets: Fetcher,
     whose?: string
   ) => unknown;

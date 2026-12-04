@@ -17,6 +17,7 @@ import {
   auditEvents,
   callAs,
   choose,
+  classesNow,
   clientOrigin,
   outcome,
   runMaintenance,
@@ -163,7 +164,7 @@ const rowsOf = async (id: string) => {
 };
 
 describe("a built-in connector serving its vendor's MCP server", () => {
-  it("is in the catalog by its name, offered to connect with a sign-in at its server", async () => {
+  it("is in the catalog by its name, in the group its manifest says, offered to connect with a sign-in at its server", async () => {
     const { entries } = await exports.default.catalog();
     expect(
       entries.filter(
@@ -171,18 +172,31 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       )
     ).toStrictEqual(
       [
-        ["linear", "Linear"],
-        ["notion", "Notion"],
-        ["sentry", "Sentry"],
-      ].map(([id, name]) => ({
+        {
+          id: "linear",
+          name: "Linear",
+          group: "Projects and tasks",
+          categories: ["Issue tracking"],
+        },
+        {
+          id: "notion",
+          name: "Notion",
+          group: "Files and documents",
+          categories: ["Documents", "Wiki"],
+        },
+        {
+          id: "sentry",
+          name: "Sentry",
+          group: "Developer tools",
+          categories: ["Error monitoring"],
+        },
+      ].map((shown) => ({
         source: "connector",
-        id,
-        name,
-        categories: [],
+        ...shown,
+        products: [],
         toolCount: null,
         logo: null,
         description: null,
-        group: "Other",
         auth: "managed",
       }))
     );
@@ -260,6 +274,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       [anna, ben].map(async (person, index) => {
         const { code, state, iss } = linearItself.consent(urls[index] ?? "");
         const { connectionId } = await exports.default.finishConnection({
+          ...classesNow,
           person,
           state,
           code,
@@ -538,7 +553,13 @@ describe("a built-in connector serving its vendor's MCP server", () => {
 
     const { code, state, iss } = linearItself.consent(url);
     const finished = await outcome(
-      exports.default.finishConnection({ person: ben, state, code, iss })
+      exports.default.finishConnection({
+        ...classesNow,
+        person: ben,
+        state,
+        code,
+        iss,
+      })
     );
     expect({
       finished,
@@ -566,7 +587,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     const finished = await outcome(
       finishConnection(
         { ...env, DB: movingDb },
-        { person: ben, state, code, iss }
+        { person: ben, ...classesNow, state, code, iss }
       )
     );
     expect({

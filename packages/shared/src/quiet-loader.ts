@@ -1,9 +1,8 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+
 import { appErrorDetailsBytes } from "./apps.ts";
-import {
-  capturedModules,
-  hasNodeModules,
-  quietModules,
-} from "./quiet-isolate.ts";
+import { hasNodeModules, quietModules } from "./quiet-isolate.ts";
 import { plainDataBounds } from "./value-bounds.ts";
 
 // What an isolate core or connect loads itself may print (GRA-910,
@@ -36,17 +35,10 @@ import { plainDataBounds } from "./value-bounds.ts";
 // bundle's. That holds on either profile; on Cloudflare it drops nothing
 // the runtime wouldn't.
 //
-// An isolate with a tail keeps its console: its tail (core's
-// server-logs.ts) is how a builder sees what the App's code wrote, and a
-// silenced console would hand the tail nothing. Everything else is as for
-// any isolate: what it leaves uncaught is caught (quiet-isolate.ts), and
-// what its entrypoint or Durable Object class throws crosses as a value
-// (`entrySource`), so none of it is reported with its message. Only
-// Cloudflare loads one so: plain workerd prints a tailed isolate's console
-// to the process's logs as well. Off Cloudflare, core loads such code
-// through `capturedCode` instead, which records what it writes, prints
-// nothing, and hands the lines to a sink of core's once the call settled
-// (GRA-919). Connect attaches no tail.
+// No isolate either loads has a tail, which would take nothing from a
+// silenced console: what an App's server code writes comes back with each
+// call's answer instead, recorded by the isolate's call runtime (core's
+// release-runner.ts, GRA-919).
 
 /**
  * What `quietLoader` needs of a Loader's code: the Worker Loader's own
@@ -58,8 +50,6 @@ export interface QuietableCode {
   readonly modules: Readonly<Record<string, unknown>>;
   readonly compatibilityDate?: string;
   readonly compatibilityFlags?: readonly string[];
-  readonly tails?: readonly unknown[];
-  readonly streamingTails?: readonly unknown[];
 }
 
 /** A Worker Loader, as `quietLoader` wraps one. */
@@ -67,6 +57,27 @@ export interface QuietableLoader<Code extends QuietableCode, Stub> {
   readonly get: (
     name: string | null,
     getCode: () => Code | Promise<Code>
+  ) => Stub;
+  readonly load: (code: Code) => Stub;
+}
+
+/** A Worker Loader as `quietLoader` hands it back. */
+export interface QuietLoader<Code extends QuietableCode, Stub> {
+  /** A fresh isolate of `getCode`'s code for every stub: none is kept. */
+  readonly get: (name: null, getCode: () => Code | Promise<Code>) => Stub;
+  /**
+   * The isolate the Loader keeps under `name`, `contentHash` and a digest
+   * of everything else it is handed (`keptDigestOf`): `settings`, which
+   * are plain data, and the wrapper. `contentHash` is a hash of the
+   * modules `getModules` reads (the compiler's release `version`), asked
+   * for apart from the name so no caller keeps an isolate without one: the
+   * modules are read only when the Loader starts the isolate.
+   */
+  readonly kept: (
+    name: string,
+    contentHash: string,
+    settings: KeptSettings<Code>,
+    getModules: () => Promise<KeptModules<Code>>
   ) => Stub;
   readonly load: (code: Code) => Stub;
 }
@@ -230,7 +241,7 @@ const maxAnswerDepth = plainDataBounds.depth;
  *   hands a context by accident stays quiet. What is guaranteed is that
  *   much: an App's accidental throws, rejections and failures are silenced.
  *   App code that sets out to print, or to reach the runtime's own state,
- *   isn't stopped, just as its console isn't in a tailed isolate (GRA-919).
+ *   isn't stopped.
  *
  * A value answered is copied into plain data inside the call (`plainOf`),
  * so a getter or a proxy's trap in it runs, and throws, there, not as
@@ -859,13 +870,6 @@ const rethrowing = (entry: object): object =>
     },
   });
 
-/** Whether `code` has a tail, which its console goes to alone. */
-const hasTail = (code: QuietableCode): boolean =>
-  (code.tails?.length ?? 0) > 0 || (code.streamingTails?.length ?? 0) > 0;
-
-/** Code `capturedCode` made, which `quietLoader` loads as it is. */
-const captured = new WeakSet<object>();
-
 /**
  * `code`'s main module as JavaScript text. An ES module given as `{ js }`
  * counts: a module given as text is read by its name's extension, which
@@ -908,30 +912,21 @@ const nodejsCompatOf = (code: QuietableCode): boolean =>
   });
 
 /**
- * `code` with its console silenced first, unless it has a tail (whose
- * tail is how a builder sees what it wrote), what it leaves uncaught
- * caught either way, and its main module wrapped so export `entrypoint`'s
- * call throws nothing to workerd, tail or not. Code `capturedCode` made
- * already has its own quiet module, which records its console: only the
- * wrapper is added, around the capture module's entrypoint.
+ * `code` with its console silenced first, what it leaves uncaught caught,
+ * and its main module wrapped so export `entrypoint`'s call throws nothing
+ * to workerd.
  */
 const quietCode = <Code extends QuietableCode>(
   code: Code,
   entrypoint: string,
   kind: ExportKind = "entrypoint"
 ): Code => {
-  const modules = captured.has(code)
-    ? { ...code.modules, [code.mainModule]: mainSource(code) }
-    : quietModules(
-        code.mainModule,
-        { ...code.modules, [code.mainModule]: mainSource(code) },
-        {
-          // Its `node:timers` caught too, where it has them.
-          nodejsCompat: nodejsCompatOf(code),
-          // A tail is how its builder sees what it wrote.
-          keepConsole: hasTail(code),
-        }
-      );
+  const modules = quietModules(
+    code.mainModule,
+    { ...code.modules, [code.mainModule]: mainSource(code) },
+    // Its `node:timers` caught too, where it has them.
+    { nodejsCompat: nodejsCompatOf(code) }
+  );
   const builtins = freeModuleName(modules, builtinsModule);
   const entry = freeModuleName({ ...modules, [builtins]: "" }, entryModule);
   return {
@@ -943,6 +938,81 @@ const quietCode = <Code extends QuietableCode>(
       [entry]: entrySource(code.mainModule, builtins, entrypoint, kind),
     },
   };
+};
+
+/** What a kept isolate's code is besides its modules: its settings. */
+export type KeptSettings<Code extends QuietableCode> = Omit<
+  Code,
+  "mainModule" | "modules"
+>;
+
+/** A kept isolate's modules, read only when the Loader starts it. */
+export type KeptModules<Code extends QuietableCode> = Pick<
+  Code,
+  "mainModule" | "modules"
+>;
+
+/** The main module the digest's stand-in code has (`keptDigestOf`). */
+const stubMain = "export default {};\n";
+
+/** Each digest made, by its form: a few, made once an isolate first asks. */
+const keptDigests = new Map<string, string>();
+
+/**
+ * The digest a kept isolate's name ends in: of everything the Loader is
+ * handed but the caller's modules, so a release that changes any of it
+ * starts a new isolate rather than reach a warm one on what it had (a
+ * Loader serves a warm isolate's old code under an unchanged name). It is
+ * `quietCode`'s whole output for these settings, this entrypoint and kind,
+ * around a fixed stand-in main module: the settings, every source the
+ * wrapper adds, and how it puts them together. Not covered, because no
+ * kept isolate reaches it: a main module's hashbang (`quietModules`), as
+ * none of the platform's programs has one. Synchronous, as a Loader's
+ * `get` takes its name, and kept as text, never a promise.
+ */
+const keptDigestOf = <Code extends QuietableCode>(
+  settings: KeptSettings<Code>,
+  entrypoint: string,
+  kind: ExportKind
+): string => {
+  const key = `${kind}\u0000${entrypoint}\u0000${JSON.stringify(settings)}`;
+  const known = keptDigests.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const code: QuietableCode = {
+    ...settings,
+    mainModule: "main.js",
+    modules: { "main.js": stubMain },
+  };
+  const made = bytesToHex(
+    sha256(
+      new TextEncoder().encode(
+        JSON.stringify(quietCode(code, entrypoint, kind))
+      )
+    )
+  ).slice(0, 24);
+  keptDigests.set(key, made);
+  return made;
+};
+
+/**
+ * Refuses settings a digest can't cover: a kept isolate's are plain data,
+ * with no env, tails or outbound of its own (a stub has no text to digest).
+ */
+const refuseUnkeepable = (settings: object): void => {
+  const env: unknown = Reflect.get(settings, "env");
+  const outbound: unknown = Reflect.get(settings, "globalOutbound");
+  if (
+    Reflect.get(settings, "tails") !== undefined ||
+    Reflect.get(settings, "streamingTails") !== undefined ||
+    (outbound !== undefined && outbound !== null) ||
+    (typeof env === "object" && env !== null && Object.keys(env).length > 0)
+  ) {
+    throw new TypeError(
+      "A kept isolate has no env, tails or outbound of its own."
+    );
+  }
 };
 
 /** What `quietLoader` needs of a Loader's stub of an isolate. */
@@ -988,41 +1058,12 @@ const quietStub = <Stub extends QuietableStub>(
 };
 
 /**
- * `code` loaded to record what it writes with `console` rather than print
- * it or hand it to a tail (see the header): its tails go, and its main
- * module is the capture module (@grasp-os/shared/quiet-isolate,
- * `capturedModules`). Call it through that module's `captureEntrypoint`:
- * its `captureMethod` runs one call of `code`'s entrypoint, then hands
- * what the call wrote, bounded by the isolate (so untrusted), to the sink
- * it is given. `quietLoader` loads it as it is.
- */
-export const capturedCode = <Code extends QuietableCode>(code: Code): Code => {
-  // Named at all, even empty, a streaming tail needs the Loader's
-  // experimental option: none is captured, and none is dropped unsaid.
-  if (code.streamingTails !== undefined) {
-    throw new TypeError("An isolate with streaming tails can't be captured.");
-  }
-  const loaded = capturedModules(
-    code.mainModule,
-    { ...code.modules, [code.mainModule]: mainSource(code) },
-    { nodejsCompat: nodejsCompatOf(code) }
-  );
-  const made: Code = {
-    ...code,
-    mainModule: loaded.mainModule,
-    modules: asGiven(code, loaded.modules),
-    tails: [],
-  };
-  captured.add(made);
-  return made;
-};
-
-/**
  * `loader`, loading every isolate with its console silenced first and its
- * entrypoint's thrown errors crossing as values, unless it has a tail (see
- * the header). Core and connect read their `LOADER` through this, so no
- * isolate either loads prints to the deployment's logs. An isolate `get`
- * caches is cached per entrypoint: its wrapper main is that entrypoint's.
+ * entrypoint's thrown errors crossing as values (see the header). Core and connect read their `LOADER` through this, so no
+ * isolate either loads prints to the deployment's logs. An isolate `kept`
+ * keeps is kept per entrypoint, as its wrapper main is that entrypoint's,
+ * under a name that ends in the digest of its settings and the wrapper
+ * (`keptDigestOf`).
  *
  * A Durable Object class (an App's server object, the only one core or
  * connect loads) is wrapped as an entrypoint's class is (`entrySource`):
@@ -1031,36 +1072,54 @@ export const capturedCode = <Code extends QuietableCode>(code: Code): Code => {
  * reach it as thrown, and what workerd calls on its own (`alarm`,
  * `webSocketMessage`, `webSocketClose`, `webSocketError`) or builds (the
  * constructor) throws nothing to it (a facet can set no alarm today, so
- * `alarm` is caught for when it can). With a tail (on Cloudflare) its
- * console stays as it is; without one (off Cloudflare) it is silenced
- * like any other isolate's.
+ * `alarm` is caught for when it can). Its console is silenced like any
+ * other isolate's.
  */
 export const quietLoader = <
   Code extends QuietableCode,
   Stub extends QuietableStub,
 >(
   loader: QuietableLoader<Code, Stub>
-): QuietableLoader<Code, Stub> => ({
-  get: (name, getCode) =>
+): QuietLoader<Code, Stub> => ({
+  get: (_name, getCode) =>
     quietStub(
       (entrypoint) =>
-        loader.get(
-          name === null ? null : `${name}\u0000quiet:${entrypoint}`,
-          async () => quietCode(await getCode(), entrypoint)
-        ),
+        loader.get(null, async () => quietCode(await getCode(), entrypoint)),
       (className) =>
         loader
-          .get(
-            name === null ? null : `${name}\u0000quiet-class:${className}`,
-            async () =>
-              quietCode(
-                await getCode(),
-                entrypointOf(className),
-                "durableObject"
-              )
+          .get(null, async () =>
+            quietCode(await getCode(), entrypointOf(className), "durableObject")
           )
           .getDurableObjectClass?.(className)
     ),
+  kept: (name, contentHash, settings, getModules) => {
+    refuseUnkeepable(settings);
+    if (contentHash === "") {
+      throw new TypeError("A kept isolate needs its modules' content hash.");
+    }
+    // Only the settings named here reach the Loader, whatever else the
+    // modules' reader hands back: the digest covers what it's handed.
+    const codeOf = async (): Promise<Code> => {
+      const { mainModule, modules } = await getModules();
+      // SAFETY: a Loader's code is its settings, its main module and its
+      // modules, which are all here.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      return { ...settings, mainModule, modules } as Code;
+    };
+    return quietStub(
+      (entrypoint) =>
+        loader.get(
+          `${name}\u0000${contentHash}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`,
+          async () => quietCode(await codeOf(), entrypoint)
+        ),
+      // Entrypoints only: a Durable Object class from a kept isolate
+      // would hold state for whoever reaches the isolate under its name,
+      // and nothing kept is one.
+      () => {
+        throw new TypeError("A kept isolate has no Durable Object class.");
+      }
+    );
+  },
   load: (code) => {
     // Refused as it is loaded, as the Loader refuses a module it can't
     // load: the isolate itself loads once an entrypoint is asked for.

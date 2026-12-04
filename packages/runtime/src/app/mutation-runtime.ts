@@ -11,16 +11,17 @@ import { replaceClockAndRandomness } from "./clock-and-randomness.ts";
 // it did the first time. Both come from its receipt (the host's), never
 // from App code. Queries and actions keep the platform's own.
 //
-// Installed by the host's module of a function's isolate before any App
-// module loads (release-runner.ts), so App code never holds the platform's
-// functions, and for good, through what a workflow's calculation is locked
-// down with (clock-and-randomness.ts), so it can't put them back. Besides
-// those: the performance timeline's clock, and `File`'s and
-// `PerformanceMark`'s times; what no seed reaches (measuring the
-// timeline, a form's files and body, generating a key, randomized
-// signatures and encryption) is refused. Until the host starts a mutation
-// each answers as the platform's does. The isolate runs one invocation and
-// is thrown away, so nothing reaches another call.
+// Installed by the call runtime (call-runtime.ts) before any App module
+// loads, so App code never holds the platform's functions, and for good,
+// through what a workflow's calculation is locked down with
+// (clock-and-randomness.ts), so it can't put them back. Besides those:
+// the performance timeline's clock, and `File`'s and `PerformanceMark`'s
+// times; what no seed reaches (measuring the timeline, a form's files and
+// body, generating a key, randomized signatures and encryption) is
+// refused. One isolate runs many calls, one after another and at once:
+// each replacement asks `current` which mutation, if any, the code that
+// reads it runs for (the call runtime's async context), and answers as
+// the platform does for none.
 
 /** When a mutation started, and the seed of its randomness (64 hex digits). */
 export interface MutationStart {
@@ -29,7 +30,7 @@ export interface MutationStart {
 }
 
 /** What a mutation answers in place of the clock and the platform's randomness. */
-interface Fixed {
+export interface Fixed {
   readonly time: number;
   readonly bytes: (length: number) => Uint8Array;
 }
@@ -90,13 +91,25 @@ const unavailable = (what: string): Error =>
   );
 
 /**
- * Puts the mutation runtime in place of the clock and randomness, for
- * good: what the host's isolate module calls first. Answers how the host
- * starts the invocation's mutation, once. Throws when a replacement
- * didn't take: no function runs in an isolate where one didn't.
+ * What the mutation that started at `start` answers for the clock and
+ * randomness: its start, and a stream of its seed's, drawn in order.
  */
-export const installMutationRuntime = (): ((start: MutationStart) => void) => {
-  let fixed: Fixed | undefined;
+export const fixedOf = ({ startedAt, seed }: MutationStart): Fixed => {
+  const stream = rngChacha20(hexToBytes(seed));
+  return { time: startedAt, bytes: (length) => stream.randomBytes(length) };
+};
+
+/**
+ * Puts the mutation runtime in place of the clock and randomness, for
+ * good: what the call runtime does first. Each read answers from
+ * `current()`, the fixed clock of the mutation the reading code runs
+ * for, or as the platform does where it gives none. Throws when a
+ * replacement didn't take: no function runs in an isolate where one
+ * didn't.
+ */
+export const installMutationRuntime = (
+  current: () => Fixed | undefined
+): void => {
   // The platform's own, as they are before anything is replaced: read
   // through an instance, as workerd may hand a method only to one.
   const platformNow = Date.now.bind(Date);
@@ -106,16 +119,25 @@ export const installMutationRuntime = (): ((start: MutationStart) => void) => {
   const platformPerformanceNow = performance.now.bind(performance);
   const { timeOrigin } = performance;
 
-  const now = (): number => fixed?.time ?? platformNow();
+  const now = (): number => current()?.time ?? platformNow();
   /** `performance.now()`: the mutation's start, on the timeline's origin. */
-  const performanceNow = (): number =>
-    fixed === undefined ? platformPerformanceNow() : fixed.time - timeOrigin;
+  const performanceNow = (): number => {
+    const fixed = current();
+    return fixed === undefined
+      ? platformPerformanceNow()
+      : fixed.time - timeOrigin;
+  };
   const sealed = replaceClockAndRandomness({
     now,
     performanceNow,
-    random: () =>
-      fixed === undefined ? platformRandom() : unitInterval(fixed.bytes(8)),
+    random: () => {
+      const fixed = current();
+      return fixed === undefined
+        ? platformRandom()
+        : unitInterval(fixed.bytes(8));
+    },
     getRandomValues: (array) => {
+      const fixed = current();
       if (fixed === undefined) {
         // The platform's, which checks `array` itself.
         return platformRandomValues(array);
@@ -134,11 +156,15 @@ export const installMutationRuntime = (): ((start: MutationStart) => void) => {
       );
       return array;
     },
-    randomUUID: () =>
-      fixed === undefined ? platformRandomUUID() : uuidOf(fixed.bytes(16)),
+    randomUUID: () => {
+      const fixed = current();
+      return fixed === undefined
+        ? platformRandomUUID()
+        : uuidOf(fixed.bytes(16));
+    },
     // Refused in a mutation: no seed reaches it.
     unseeded: (what) => {
-      if (fixed !== undefined) {
+      if (current() !== undefined) {
         throw unavailable(what);
       }
     },
@@ -148,15 +174,4 @@ export const installMutationRuntime = (): ((start: MutationStart) => void) => {
       "The mutation runtime couldn't replace the platform's clock and randomness."
     );
   }
-
-  return ({ startedAt, seed }) => {
-    if (fixed !== undefined) {
-      throw new Error("The invocation's mutation started already.");
-    }
-    const stream = rngChacha20(hexToBytes(seed));
-    fixed = {
-      time: startedAt,
-      bytes: (length) => stream.randomBytes(length),
-    };
-  };
 };

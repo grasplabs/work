@@ -1,4 +1,5 @@
 import { endpointHost } from "@grasp-os/runtime/connector";
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import {
   catalogGroupOf,
   catalogLogoUrl,
@@ -62,7 +63,7 @@ export const providerName = ({
   serverKind,
   provider,
 }: {
-  serverKind: "native" | "composio" | "http" | "connector";
+  serverKind: "native" | "composio" | "connector";
   provider: string;
 }): string =>
   (serverKind === "native"
@@ -70,13 +71,25 @@ export const providerName = ({
     : undefined) ?? provider;
 
 /**
+ * How the catalog shows a connector of the release, as its manifest's
+ * `catalog` says: its categories, the products it reaches and its group;
+ * none of them, in the default group, where it says nothing.
+ */
+const shownAs = (
+  shown: ConnectorManifest["catalog"]
+): Pick<CatalogEntry, "categories" | "products" | "group"> => ({
+  categories: shown?.categories ?? [],
+  ...(shown === undefined ? {} : { products: shown.products }),
+  group: shown?.group ?? catalogGroupOf([]),
+});
+
+/**
  * The release's suites (`suiteRecords`), as their connectors declare them:
- * by title, in the group, with the categories and the products their
- * manifests name, and the host of their sign-in's authorization endpoint.
- * They carry no description: the web words them in each of its languages,
- * by their ids. The suite that reaches the most comes first (the most
- * tools, then by provider), so the order is the connectors' to say and
- * not the release's file order.
+ * by title, as their manifests show them (`shownAs`), and the host of
+ * their sign-in's authorization endpoint. They carry no description: the
+ * web words them in each of its languages, by their ids. The suite that
+ * reaches the most comes first (the most tools, then by provider), so the
+ * order is the connectors' to say and not the release's file order.
  */
 const nativeEntries = (): CatalogEntry[] =>
   suiteRecords()
@@ -91,7 +104,7 @@ const nativeEntries = (): CatalogEntry[] =>
         one.id.localeCompare(other.id)
     )
     .map(({ id, manifest }): CatalogEntry => {
-      const { catalog: shown, signIn } = manifest;
+      const { signIn } = manifest;
       // `{tenant}` stands only past an endpoint's host (sign-in.ts).
       const signInHost =
         signIn?.kind === "oauth2"
@@ -102,9 +115,7 @@ const nativeEntries = (): CatalogEntry[] =>
         id,
         suite: true,
         name: manifest.title ?? id,
-        categories: shown?.categories ?? [],
-        ...(shown === undefined ? {} : { products: shown.products }),
-        group: shown?.group ?? catalogGroupOf([]),
+        ...shownAs(manifest.catalog),
         toolCount: Object.keys(manifest.actions).length,
         logo: null,
         description: null,
@@ -448,11 +459,13 @@ export const lastListedToolkits = async (
 
 /**
  * The connectors served through a vendor's MCP server (mcp-connectors.ts):
- * this release's built-ins, by their names, then those admins made from a
- * URL. What connecting one takes is signing in at its server, or a key
+ * this release's built-ins, by their names and as their manifests show
+ * them (`shownAs`), then those admins made from a URL, by their titles
+ * alone. What connecting one takes is signing in at its server, or a key
  * its server takes in a header, and for a sign-in, the host its sign-in
- * page is on. Its tools are listed only to a
- * connection, so none are counted here.
+ * page is on. Its tools are listed only to a connection, so none are
+ * counted here. None carries a description: the web words the built-ins
+ * in each of its languages, by their ids.
  */
 const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
   // A built-in's row is its state, with no version: listed as the built-in.
@@ -477,7 +490,10 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       ? []
       : [{ name: id, title: stored.title ?? id, mcp: stored.mcp }];
   });
-  return [...builtIns(), ...made].map(({ name, title, mcp }) => {
+  return [
+    ...builtIns(),
+    ...made.map((each) => ({ ...each, catalog: undefined })),
+  ].map(({ name, title, catalog: shown, mcp }) => {
     const network = networkAddressOf(mcp);
     const auth = typeof mcp.registration === "object" ? "header" : "oauth";
     const row = rowOf.get(name);
@@ -495,11 +511,10 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       source: "connector",
       id: name,
       name: title,
-      categories: [],
+      ...shownAs(shown),
       toolCount: null,
       logo: null,
       description: null,
-      group: catalogGroupOf([]),
       auth: auth === "header" ? "key" : "managed",
       ...(network !== undefined && { companyNetwork: network }),
       ...(signInHost === undefined ? {} : { signInHost }),

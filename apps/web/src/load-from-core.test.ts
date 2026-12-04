@@ -59,6 +59,8 @@ const tabWhoseRead = (
     watchPage: () => {
       // The page never comes back here.
     },
+    // The tab stays in front: a reconnect waits for nothing.
+    clock: { now: () => 0, visible: () => true },
   });
 };
 

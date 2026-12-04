@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import {
+  migrationOrderErrors,
   platformNameErrors,
   sharedRateLimitIds,
   wranglerConfigErrors,
@@ -43,6 +44,28 @@ const names = [
       `Rate limit namespace ${id} is used twice: each stage needs its own.`
   ),
 ];
+/** `file` as main has it, or undefined when main has no such file. */
+const onMain = (file: string): string | undefined => {
+  try {
+    return execFileSync("git", ["show", `origin/main:${file}`], {
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return undefined;
+  }
+};
+const order = texts.flatMap(({ file, text }) => {
+  const main = onMain(file);
+  return main === undefined ? [] : migrationOrderErrors(file, main, text);
+});
+if (order.length > 0) {
+  console.error(
+    `Durable Object migrations run once per tag; rebase on main and keep its migrations first:\n${order.map((line) => `  ${line}`).join("\n")}`
+  );
+  process.exit(1);
+}
+
 if (names.length > 0) {
   console.error(
     `Platform Workers name their resources as @grasp-os/shared/names does:\n${names.map((line) => `  ${line}`).join("\n")}`

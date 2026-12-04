@@ -11,6 +11,7 @@ import {
 } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { isPublished } from "../src/apps.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { Runner } from "../src/function-host.ts";
 import {
@@ -575,7 +576,8 @@ describe("revocation", { timeout: 120_000 }, () => {
       JSON.stringify({
         reference: { name: "notes.label", kind: "query" },
         args: {},
-      })
+      }),
+      "workflow"
     );
     expect(answer.result).toMatchObject({
       ok: false,
@@ -600,9 +602,10 @@ describe("revocation", { timeout: 120_000 }, () => {
       }
       return await hosted.run(path, args, channel);
     };
-    const invocation = await invocationFor(env, second, {
+    const invocation = invocationFor(env, second, {
       by: owner,
       origin: "page",
+      admitted: await admitCall(env, owner, app),
       requestId: crypto.randomUUID(),
       deadline: Date.now() + 60_000,
     });

@@ -20,24 +20,25 @@ import {
 } from "@grasp-os/ui/components/radio-group";
 
 /** Each flow staff start from, as staff read it, and what the company goes through in it. */
-const presetWords: Record<FlowPreset, { name: string; about: string }> = {
-  full: {
-    name: "Full",
-    about: "Every step, the interviews, and Grasp’s own steps before them.",
-  },
-  short: {
-    name: "Short",
-    about: "Who’s who, the team leads and the interviews.",
-  },
-  setup: {
-    name: "Setup only",
-    about: "Its admin sets Grasp up; nobody is interviewed.",
-  },
-  none: {
-    name: "No onboarding",
-    about: "Everyone signs in straight to the platform.",
-  },
-};
+export const presetWords: Record<FlowPreset, { name: string; about: string }> =
+  {
+    full: {
+      name: "Full",
+      about: "Every step, the interviews, and Grasp’s own steps before them.",
+    },
+    short: {
+      name: "Short",
+      about: "Who’s who, the team leads and the interviews.",
+    },
+    setup: {
+      name: "Setup only",
+      about: "Its admin sets Grasp up; nobody is interviewed.",
+    },
+    none: {
+      name: "No onboarding",
+      about: "Everyone signs in straight to the platform.",
+    },
+  };
 
 /** The choice itself, controlled by `value`. */
 export const OnboardingChoice = ({

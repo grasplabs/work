@@ -6,7 +6,7 @@ import { recallAs } from "../src/brain-next.ts";
 import { runSync } from "../src/brain-sync.ts";
 import type { Budget } from "../src/brain-sync.ts";
 import { allEvents } from "./audit-events.ts";
-import { consentCode } from "./connect-providers.ts";
+import { askedAnd, consentCode } from "./connect-providers.ts";
 import { driveSyncControlUrl } from "./drive-sync-fake.ts";
 import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
 import { createIdp } from "./fake-idp.ts";
@@ -133,7 +133,10 @@ export const connectSampleFeed = async (
       authorization,
       acmeTenant,
       subject,
-      "openid profile email offline_access User.Read Mail.ReadWrite"
+      askedAnd(
+        authorization,
+        "openid profile email offline_access User.Read Mail.ReadWrite"
+      )
     ),
     state: authorization.searchParams.get("state") ?? "",
   });
@@ -267,7 +270,10 @@ export const signInShared = async (
       authorization,
       acmeTenant,
       subject,
-      "openid profile email offline_access User.Read Files.Read.All Sites.Read.All"
+      askedAnd(
+        authorization,
+        "openid profile email offline_access User.Read Files.Read.All Sites.Read.All"
+      )
     ),
     state: authorization.searchParams.get("state") ?? "",
   });
@@ -366,7 +372,10 @@ export const connectDrive = async (person: Person, drive = emptyDrive()) => {
       authorization,
       domain,
       subject,
-      "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
+      askedAnd(
+        authorization,
+        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
+      )
     ),
     state: authorization.searchParams.get("state") ?? "",
   });

@@ -893,6 +893,7 @@ describe("connect, called over the service binding", () => {
         permissionId: "permission-outlook",
         context: app,
       },
+      classesOn: ["read-own" as const, "change-own" as const],
     };
     const forged = await signCapability(
       "an-attackers-own-key-of-32-characters-or-more",

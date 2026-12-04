@@ -131,30 +131,18 @@ describe(connectionNames, () => {
       source: "connector" as const,
       name: "Tracker",
     };
-    const billing: ListedConnection = {
-      ...connection("http", "shared", "active"),
-      source: "http",
-      http: {
-        name: "Acme billing",
-        origin: "https://api.acme-billing.test",
-        pathPrefixes: ["/v1"],
-        methods: ["GET"],
-        credentialHeader: "authorization",
-      },
-    };
     expect(
       connectionNames(
         [
           entry("microsoft", [], { name: "Microsoft 365" }),
           entry(connector, [], { source: "connector", name: "Issue tracker" }),
         ],
-        [outlook, tracker, billing]
+        [outlook, tracker]
       )
     ).toStrictEqual(
       new Map([
         [outlook.id, "Microsoft 365 (sanne@acme.test)"],
         [tracker.id, "Issue tracker"],
-        [billing.id, "Acme billing"],
       ])
     );
   });

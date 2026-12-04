@@ -15,7 +15,6 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WriterRoles } from "@grasp-os/shared/stores";
-import { exports } from "cloudflare:workers";
 
 import { memberFunctionRoles } from "./app-access.ts";
 import { testDataOf } from "./app-data.ts";
@@ -50,7 +49,7 @@ import type { DraftSeal, DraftSource } from "./draft-seals.ts";
 import type { DraftState } from "./draft-store.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
 import { hostFunctionCall } from "./function-host.ts";
-import type { Invocation, ProgressSink } from "./function-host.ts";
+import type { Invocation, ProgressSink, RunOrigin } from "./function-host.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
 import { functionProblem } from "./preview-reports.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
@@ -523,22 +522,14 @@ export const draftTestDataEmptied = async (
 };
 
 /**
- * `run`'s release as the function host runs it: each isolate tailed for
- * the App's preview alone, so what the draft's code writes with
- * `console` reaches the next check of this revision (server-logs.ts), as
- * data.
+ * `run`'s release as the function host runs it: what each call of the
+ * draft's code writes with `console` goes to the App's preview alone, for
+ * the next check of this revision (app-preview.ts), as data.
  */
 const hosted = (env: Env, run: DraftRun): ReturnType<typeof hostedRelease> =>
-  hostedRelease(env, run.release, (method) =>
-    exports.AppTail({
-      props: {
-        app: run.app,
-        version: null,
-        preview: { revision: run.revision },
-        method,
-      },
-    })
-  );
+  hostedRelease(env, run.release, async (_path, lines) => {
+    await appPreview(env, run.app).logs(run.revision, lines);
+  });
 
 /** What an invocation of a preview is made of. */
 interface DraftCall {
@@ -546,6 +537,8 @@ interface DraftCall {
   readonly deadline: number;
   /** Told what the draft's code threw, for the agent's check alone. */
   readonly draftFailure?: (message: string) => void;
+  /** Where it comes from: the person's preview page, or the agent's check. */
+  readonly origin: RunOrigin;
 }
 
 /**
@@ -557,12 +550,13 @@ const invocationOf = (
   by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   store: OpenStore,
-  { requestId, deadline, draftFailure }: DraftCall
+  { requestId, deadline, draftFailure, origin }: DraftCall
 ): Invocation => {
   const authorize = builderGate(env, by.userId, run.app);
   return {
     ...(draftFailure === undefined ? {} : { draftFailure }),
     principal: by.userId,
+    origin,
     actor: actorOf(by),
     // The throwaway store holds no one's data: nothing to record.
     sensitiveReads: null,
@@ -624,6 +618,8 @@ export interface DraftCallOptions {
    * hears how the call went itself.
    */
   readonly thrown?: (message: string) => void;
+  /** Where the call comes from: the person's preview page, or the agent. */
+  readonly origin: "page" | "agent";
 }
 
 /** The answer to `request` once it ran, or why it was refused. */
@@ -833,9 +829,11 @@ export const invokeDraftAction = async (
     const path = publicFunctionOf(run.release, call.reference);
     await builderGate(env, by.userId, run.app)();
     const store = await draftStore(env, run);
+    // Only a person's page invokes an action (action-invocation.ts).
     const invocation = invocationOf(env, by, run, store, {
       requestId,
       deadline,
+      origin: "page",
       draftFailure: (message) => {
         thrown = message;
       },

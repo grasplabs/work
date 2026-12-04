@@ -365,7 +365,8 @@ const calledAs = async (
     JSON.stringify({
       reference: { name: path, kind: release.app.functions[path]?.kind },
       args: input,
-    })
+    }),
+    "workflow"
   );
   return result.ok ? result.value : { refused: result.error.code };
 };

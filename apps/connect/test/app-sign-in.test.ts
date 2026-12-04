@@ -11,6 +11,7 @@ import { connectApp, fakeApps, startApp } from "./app-provider.ts";
 import type { AppAccount } from "./app-provider.ts";
 import {
   auditEvents,
+  classesNow,
   clientOrigin,
   outcome,
   someone,
@@ -62,6 +63,7 @@ import { callTool } from "./tool-calls.ts";
 fakeProviders();
 const apps = fakeApps();
 const items = [{ id: "item-1", title: "First" }];
+const closedBoard = "board-closed";
 // The apps' APIs, for the connectors' calls: they answer only a token or
 // key the app issued, in the header the app takes it in.
 const internet = fakeInternet((request, url) => {
@@ -71,6 +73,10 @@ const internet = fakeInternet((request, url) => {
       : request.headers.get("authorization")?.replace(/^Bearer /u, "");
   if (!apps.holds(credential ?? "")) {
     return json({ message: "Unauthorized" }, 401);
+  }
+  // A board the account may not open.
+  if (url.pathname.startsWith(`/v1/boards/${closedBoard}/`)) {
+    return json({ message: "Forbidden" }, 403);
   }
   return json({ items });
 });
@@ -86,7 +92,9 @@ const personWithAccount = (
 };
 
 const finish = async (person: ConnectionPerson, state: string, code: string) =>
-  await outcome(exports.default.finishConnection({ person, state, code }));
+  await outcome(
+    exports.default.finishConnection({ ...classesNow, person, state, code })
+  );
 
 const connectionRow = async (id: string) =>
   await drizzle(env.DB)
@@ -110,16 +118,9 @@ const logged = async (run: () => Promise<unknown>): Promise<string> => {
 /** Lists a board through the connection's connector, as a workflow does. */
 const listItems = async (
   connection: { id: string; person: ConnectionPerson },
-  action = "items.list"
-) =>
-  await callTool(
-    connection,
-    action,
-    { board: "board-1" },
-    {
-      resource: "board-1",
-    }
-  );
+  action = "items.list",
+  board = "board-1"
+) => await callTool(connection, action, { board }, { resource: board });
 
 describe("an OAuth app", () => {
   it("connects through its record: PKCE, its scopes, its parameters, and connect's redirect URI", async () => {
@@ -142,6 +143,7 @@ describe("an OAuth app", () => {
     // 256 random bits each; the verifier stays in connect.
     expect(`${state} ${challenge}`).toMatch(/^[\w-]{43} [\w-]{43}$/u);
     const { connectionId } = await exports.default.finishConnection({
+      ...classesNow,
       person,
       state: stateOf(url),
       code: apps.authorize(url.href, account),
@@ -193,6 +195,33 @@ describe("an OAuth app", () => {
     expect(internet.sent[0]?.headers.authorization).not.toBe(
       internet.sent[1]?.headers.authorization
     );
+  });
+
+  it("stays connected when the app refuses a read, though its grant lacks a scope", async () => {
+    const { person, account } = personWithAccount("sample-oauth");
+    const id = await connectApp(apps, person, account);
+    // Renewed with less than its connector asks for now.
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ grantedScopes: "items:read" })
+      .where(eq(connectionTokens.connectionId, id));
+    const refused = await outcome(
+      listItems({ id, person }, "items.list", closedBoard)
+    );
+    const kept = await drizzle(env.DB)
+      .select({ id: connectionTokens.connectionId })
+      .from(connectionTokens)
+      .where(eq(connectionTokens.connectionId, id));
+    const row = await connectionRow(id);
+    expect({
+      refused,
+      status: row?.status,
+      tokens: kept.length,
+    }).toStrictEqual({
+      refused: "connect.action_failed",
+      status: "active",
+      tokens: 1,
+    });
   });
 
   it("is revoked at the app when disconnected", async () => {

@@ -29,6 +29,7 @@ import {
   throttleGraph,
   withOutput,
 } from "./resource-connectors-harness.ts";
+import { goneFromConnect } from "./test-env.ts";
 
 // An App's connector resources reach an outside system only through
 // connect, under a binding an admin approved and the App's own connection
@@ -144,12 +145,19 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     const shared = listed.find((connection) => connection.scope === "shared");
     await mailer.admin.api.connections.disconnect(shared?.id ?? "");
     const disconnected = await call(mailer, "mail.inbox", {});
+    // Nor does one connect deleted, as a release deletes every connection
+    // of a kind it removes, its App's binding and grant kept as they were.
+    const other = await mailerApp();
+    await goneFromConnect(other.connectionId);
+    const deleted = await call(other, "mail.inbox", {});
     expect({
       reshaped: outcomeOf(reshaped),
       disconnected: outcomeOf(disconnected),
+      deleted: outcomeOf(deleted),
     }).toStrictEqual({
       reshaped: { failed: "permission.unavailable" },
       disconnected: { failed: "permission.unavailable" },
+      deleted: { failed: "permission.unavailable" },
     });
   });
 
@@ -175,7 +183,8 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       JSON.stringify({
         reference: { name: "mail.inbox", kind: "action" },
         args: {},
-      })
+      }),
+      "workflow"
     );
     const permissions = await mailer.admin.api.permissions.list();
     const connection = permissions.find(({ id }) => id === mailer.permission);

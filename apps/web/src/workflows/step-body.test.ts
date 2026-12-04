@@ -13,7 +13,9 @@ const source = JSON.stringify({
     {
       id: "check",
       type: "try",
-      try: [{ id: "inner", type: "call", connection: "http", action: "get" }],
+      try: [
+        { id: "inner", type: "call", connection: "tracker", action: "list" },
+      ],
       catch: { do: [] },
     },
   ],
@@ -26,7 +28,7 @@ describe("a step's fields", () => {
       inner: stepFieldsAt(source, "/steps/1/try/0"),
     }).toStrictEqual({
       first: { type: "wait", for: "1 minute" },
-      inner: { type: "call", connection: "http", action: "get" },
+      inner: { type: "call", connection: "tracker", action: "list" },
     });
   });
 

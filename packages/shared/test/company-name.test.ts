@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   companyNameOf,
   nameOfDomain,
-  newOrganizationName,
   placeholderOrganizationName,
 } from "../src/organization.ts";
 
@@ -40,12 +39,5 @@ describe("the company's name", () => {
 
   it("is none when nothing gives a name", () => {
     expect(companyNameOf(placeholderOrganizationName, [])).toBeNull();
-  });
-});
-
-describe("a new organization's name", () => {
-  it("is the domain's name, the placeholder only without one", () => {
-    expect(newOrganizationName(["acme.test"])).toBe("Acme");
-    expect(newOrganizationName([])).toBe(placeholderOrganizationName);
   });
 });
