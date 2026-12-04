@@ -441,12 +441,12 @@ const trustedResults = (headers: readonly Header[]): ResultInfo[] => {
   return authservId === trustedAuthservId ? results : [];
 };
 
-// Mail domains. Every domain inbound mail compares (the From's with the
-// one DMARC judged, the envelope sender's with the one SPF checked, a
-// DKIM signature's with the From's, a sender's with the deployment's own)
-// is read by one rule, `domainOf`, and compared as the string it gives.
-// The deployment's own is read by it too, or, of one label, as the router
-// reads it (inbound-email.ts, `loopOf`).
+// Mail domains. Every domain a sender's authentication compares (the
+// From's with the one DMARC judged, the envelope sender's with the one
+// SPF checked, a DKIM signature's with the From's) is read by one rule,
+// `domainOf`, and compared as the string it gives. Whom mail is for, and
+// whether it comes from the inbox itself, is not this rule's: that is
+// @grasp-os/shared/inbound-mail's.
 //
 // Who controls which string: the sender writes the From header and the
 // envelope sender; Email Routing copies them into its results
