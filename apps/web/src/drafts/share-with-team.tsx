@@ -34,7 +34,6 @@ import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
 import {
-  CircleCheckIcon,
   DatabaseIcon,
   Icon,
   KeyIcon,
@@ -663,7 +662,6 @@ const PublishDialog = ({
     {
       id: "status",
       label: t({ message: "Status", context: "where an App stands" }),
-      icon: UploadIcon,
       value: (
         <StateLine
           changing={publishable.changing}
@@ -678,7 +676,6 @@ const PublishDialog = ({
           {
             id: "address",
             label: t`Address`,
-            icon: LinkIcon,
             value: (
               <span {...stylex.props(styles.value)}>
                 {app.link === null ? t`None yet` : linkAddress(app.link)}
@@ -692,7 +689,6 @@ const PublishDialog = ({
     {
       id: "who",
       label: t`Who can open it`,
-      icon: UsersIcon,
       value: (
         <span {...stylex.props(styles.value)}>
           {who.length === 0 ? (
@@ -712,13 +708,17 @@ const PublishDialog = ({
         </span>
       ),
     },
-    ...(check === undefined
+    // Nothing new to check says no more than the line on top: no row.
+    ...(check === undefined ||
+    (!publishable.changing &&
+      !first &&
+      !check.working &&
+      publishable.review?.passed !== false)
       ? []
       : [
           {
             id: "checks",
             label: t`Checks`,
-            icon: CircleCheckIcon,
             value: check.working ? (
               <span {...stylex.props(styles.value)}>
                 <Spinner />

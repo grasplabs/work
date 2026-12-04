@@ -56,7 +56,9 @@ export interface ShareLevel {
   label: string;
 }
 
-const NARROW = "@container (width < 30rem)";
+// Narrow enough that the field would be cut to a few letters beside its
+// level and Add: a phone's dialog, not a desktop one.
+const NARROW = "@container (width < 24rem)";
 
 const styles = stylex.create({
   root: {
