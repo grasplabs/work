@@ -7,7 +7,6 @@ import { devResetPath } from "@grasp-os/shared/dev-reset";
 
 import { seedConnections } from "./connections-seed.ts";
 import { signInCast } from "./people.ts";
-import { warmPlatform } from "./platform-warm-up.ts";
 import { objectDatabases, origin } from "./stack.ts";
 
 /**
@@ -190,12 +189,10 @@ const keepClockAtFailure = async (): Promise<void> => {
 
 /**
  * Waits for the stack to warm the question embedder up (`stackWarm`),
- * checks that it runs the release's code (`releaseCode`), then
- * signs in the configured admin, the warm-up's builder and the connections
- * scene, connects the stack's AI providers, writes the connections every
- * test finds, then loads the platform's code once (`warmPlatform`). Each
- * test file's other people are signed in as it starts (`fileCast`,
- * e2e/contexts.ts). The brain-meaning part skips the platform's warm-up.
+ * checks that it runs the release's code (`releaseCode`), then signs in
+ * the configured admin and the connections scene, connects the stack's AI
+ * providers and writes the connections every test finds. Each test file's
+ * other people are signed in as it starts (`fileCast`, e2e/contexts.ts).
  * Playwright runs it once the web server is up and before any test.
  */
 const prepare = async (): Promise<void> => {
@@ -206,16 +203,6 @@ const prepare = async (): Promise<void> => {
     throw new Error("Nobody is signed in for the first attempt");
   }
   await seedConnections(first, 0);
-  // The brain-meaning part writes no App, so it needs the platform's code
-  // never; its stack's model loads instead (playwright.config.ts).
-  if (process.env.GRASP_E2E_PART === "brain-meaning") {
-    return;
-  }
-  const builder = first.platformWarmUp?.builder;
-  if (builder === undefined) {
-    throw new Error("Nobody is signed in to warm the platform up");
-  }
-  await warmPlatform(builder);
 };
 
 /** `prepare`, keeping the clocks' tasks beside the traces if it fails. */
