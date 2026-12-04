@@ -18369,8 +18369,8 @@ msgid "That’s more people than I can take: up to 2,000."
 msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu 2.000."
 
 #: src/onboarding/team-step.tsx
-msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 25 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
-msgstr "Deshalb bekommst du diese Woche einen persönlichen Link für ein Gespräch mit Stephen, dem KI-Interviewer von Grasp. Stephen stellt dir ein paar gezielte Fragen zu deiner täglichen Arbeit und zu den Dingen, die du am liebsten einfacher oder schneller erledigen würdest. Das Gespräch dauert etwa 25 Minuten, und du kannst sprechen oder tippen. Versuche bitte, das Interview innerhalb einer Woche nach Erhalt des Links abzuschließen."
+msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
+msgstr "Deshalb bekommst du diese Woche einen persönlichen Link für ein Gespräch mit Stephen, dem KI-Interviewer von Grasp. Stephen stellt dir ein paar gezielte Fragen zu deiner täglichen Arbeit und zu den Dingen, die du am liebsten einfacher oder schneller erledigen würdest. Das Gespräch dauert etwa 20 Minuten, und du kannst sprechen oder tippen. Versuche bitte, das Interview innerhalb einer Woche nach Erhalt des Links abzuschließen."
 
 #: src/frame/ui-words.tsx
 msgid "The {many} did not load"
