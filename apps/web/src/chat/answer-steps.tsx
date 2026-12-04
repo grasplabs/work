@@ -1,4 +1,3 @@
-import { AgentIndicator } from "@grasp-os/ui/components/agent-indicator";
 import {
   ChainOfThought,
   ChainOfThoughtContent,
@@ -8,17 +7,10 @@ import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import {
   TraceCollapsibleTrigger,
   TraceDescription,
-  TraceIcon,
   TraceLine,
   TraceTitle,
 } from "@grasp-os/ui/components/trace";
 import type { TraceLineStatus } from "@grasp-os/ui/components/trace";
-import {
-  BrainIcon,
-  CircleMinusIcon,
-  Icon,
-  MessageCircleIcon,
-} from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -28,13 +20,13 @@ import type { ReactNode } from "react";
 
 import type { StepStatus } from "./chat-states.ts";
 
-// All of an answer's work behind one line, as #2503's Agent activity
-// draws it, on Damsko's Chain of thought and Trace: "Thought for 6
-// seconds" once it is done; while it goes on, the step at work in the
-// shimmer, beside the working mark. Opened, it holds what the model
-// thought, each step it took and what it asked the person, each a line
-// on the trail of dots in plain words: what a person reads, never the
-// code, the tools' names or the JSON that went in and came back.
+// All of an answer's work behind one quiet line, on Damsko's small Chain
+// of thought: "Thought for 6s" once it is done, small and grey, so the
+// answer under it outweighs it; while it goes on, the step at work in the
+// shimmer. Opened, it holds what the model thought, each step it took and
+// what it asked the person, a line each on a hairline, in plain words:
+// what a person reads, never the code, the tools' names or the JSON that
+// went in and came back.
 
 /** One step of an answer, as the line over it and its own line show it. */
 export interface AnswerStep {
@@ -46,7 +38,7 @@ export interface AnswerStep {
   status: StepStatus;
 }
 
-/** A step's status as Trace says it: a done, retried or stopped step has none of its own. */
+/** A step's status as Trace says it: a done, retried or stopped step has none of its own; a failed one stands in red. */
 const traceStatuses: Readonly<Record<StepStatus, TraceLineStatus | undefined>> =
   {
     writing: "running",
@@ -124,14 +116,13 @@ const ThoughtLine = ({ thought }: { thought: Thought }) => {
   const body = thought.body.trim();
   return (
     <TraceLine>
-      <TraceIcon />
       <Item>
         {thought.title === undefined ? null : (
           <TraceTitle>{thought.title}</TraceTitle>
         )}
         {body === "" ? null : (
           <span {...stylex.props(styles.thought)}>
-            <Markdown size="sm">{body}</Markdown>
+            <Markdown size="xs">{body}</Markdown>
           </span>
         )}
       </Item>
@@ -139,32 +130,12 @@ const ThoughtLine = ({ thought }: { thought: Thought }) => {
   );
 };
 
-/** A step's mark: the working mark while it works, struck when it was stopped; else Trace's own. */
-const StepMark = ({ status }: { status: StepStatus }) => {
-  if (stepWorking(status)) {
-    return (
-      <TraceIcon>
-        <AgentIndicator />
-      </TraceIcon>
-    );
-  }
-  if (status === "stopped") {
-    return (
-      <TraceIcon>
-        <Icon icon={CircleMinusIcon} />
-      </TraceIcon>
-    );
-  }
-  return <TraceIcon />;
-};
-
-/** One step: what it did, Retried after one a later step recovered from, struck when stopped. */
+/** One step: what it did, Retried after one a later step recovered from, in red when it failed, struck when stopped. */
 const StepLine = ({ step }: { step: AnswerStep }) => {
   const { t } = useLingui();
   const words = stepWorking(step.status) ? step.active : step.label;
   return (
     <TraceLine status={traceStatuses[step.status]}>
-      <StepMark status={step.status} />
       <Item>
         <TraceTitle>
           {step.status === "stopped" ? (
@@ -184,12 +155,9 @@ const StepLine = ({ step }: { step: AnswerStep }) => {
   );
 };
 
-/** What the answer asked the person, with the mark of a question. */
+/** What the answer asked the person. */
 const AskedLine = ({ words }: { words: string }) => (
   <TraceLine>
-    <TraceIcon>
-      <Icon icon={MessageCircleIcon} />
-    </TraceIcon>
     <Item>
       <TraceTitle>{words}</TraceTitle>
     </Item>
@@ -244,25 +212,13 @@ export const AnswerSteps = ({
         }
       }}
       open={open}
+      size="sm"
     >
-      {/* Trace's own trigger line, not ChainOfThoughtHeader: that one holds
-        only words, and the working mark put among them touched them and
-        sat on their baseline. As the line's TraceIcon it stands where a
-        step's mark stands, its words where a step's words start. */}
+      {/* Trace's own trigger line, not ChainOfThoughtHeader: that one says a
+        step only as Damsko's own steps report it. No mark: the words and the
+        shimmer say it, small under the answer's weight. */}
       <TraceCollapsibleTrigger>
         <TraceLine>
-          {/* One mark in view: on the line while it is closed, on the working step once open. */}
-          {working && !open ? (
-            <TraceIcon>
-              <AgentIndicator />
-            </TraceIcon>
-          ) : null}
-          {/* Done, the brain's mark, as Damsko's Reasoning draws "Thought for…". */}
-          {working ? null : (
-            <TraceIcon>
-              <Icon icon={BrainIcon} />
-            </TraceIcon>
-          )}
           <TraceTitle>
             {working ? (
               <Shimmer>{current?.active ?? workingLabel}</Shimmer>

@@ -27,7 +27,7 @@ import { newLineRow } from "./unread.ts";
 
 // All of an answer's work as one line in the thread: "Thinking" while the
 // model thinks, the step at work while one runs, and once the answer is
-// kept "Thought for 5 seconds", folded. Opened, it holds what the model
+// kept "Thought for 5s", folded. Opened, it holds what the model
 // thought, each step in plain words, and what it asked: never code, a
 // tool's name or what went in and came back. While an answer is written,
 // it is busy; a kept one is done.
@@ -204,24 +204,6 @@ const holdingWhatWasRead = () =>
 /** What the line over the answer says while Grasp works on it. */
 const workingLine = () =>
   spoken(document.querySelector('[data-slot="shimmer"]'));
-
-/**
- * Where the working mark on the line over the answer stands: in the mark's
- * place before its words, as a step's mark does; inside its words; or none.
- */
-const markOnLine = () => {
-  const line = document.querySelector(
-    '[data-slot="chain-of-thought"] button[aria-expanded] > [data-slot="trace-line"]'
-  );
-  const mark = line?.querySelector('[data-slot="agent-indicator"]');
-  if (mark === null || mark === undefined) {
-    return "none";
-  }
-  return mark.closest('[data-slot="trace-title"]') === null &&
-    mark.closest('[data-slot="trace-icon"]') === line?.firstElementChild
-    ? "in the mark's place"
-    : "in the words";
-};
 
 /** The answer's steps, in order: each step's words. */
 const stepLines = () =>
@@ -571,7 +553,7 @@ describe(ChatThread, () => {
       ),
       focusInAnswer: document.activeElement === answer(),
     }).toStrictEqual({
-      summary: "Thought for 5 seconds",
+      summary: "Thought for 5s",
       line: ["Saved to memory"],
       notice: true,
       forgotten: [memory],
@@ -696,34 +678,6 @@ describe(ChatThread, () => {
     });
   });
 
-  it("shows the working mark in the line's own mark place while it works closed, and none on the line once open", async () => {
-    await thread(
-      [
-        asked,
-        {
-          id: 2,
-          role: "assistant",
-          text: "Let me check.",
-          code: [],
-          tools: [],
-          end: "done",
-          at: "2026-10-27T09:00:05.000Z",
-        },
-      ],
-      null,
-      [],
-      undefined,
-      false
-    );
-    const closed = markOnLine();
-    await openSteps();
-
-    expect({ closed, open: markOnLine() }).toStrictEqual({
-      closed: "in the mark's place",
-      open: "none",
-    });
-  });
-
   it("says over a kept answer how long Grasp worked on it, and unfolds what it thought", async () => {
     await thread([
       asked,
@@ -742,8 +696,8 @@ describe(ChatThread, () => {
     await openSteps();
 
     expect([folded, firstStep()]).toStrictEqual([
-      { line: "Thought for 5 seconds", open: false, shows: undefined },
-      { line: "Thought for 5 seconds", open: true, shows: "Add two to two." },
+      { line: "Thought for 5s", open: false, shows: undefined },
+      { line: "Thought for 5s", open: true, shows: "Add two to two." },
     ]);
   });
 
@@ -787,7 +741,7 @@ describe(ChatThread, () => {
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
       writing: "Thought",
-      saved: "Thought for 9 seconds",
+      saved: "Thought for 9s",
     });
   });
 
@@ -1107,7 +1061,7 @@ describe(ChatThread, () => {
       lines: lines.map((each) => each.textContent),
       error: answer()?.textContent.includes("could not be searched"),
     }).toStrictEqual({
-      line: "Thought for 5 seconds",
+      line: "Thought for 5s",
       lines: [
         "Searched the brain for travel policy",
         "Searching the brain for expense policy, Failed",

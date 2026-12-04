@@ -54,7 +54,7 @@ import {
 import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../brain/thinking/play.ts";
-import { formatList, formatTime } from "../format.ts";
+import { formatDuration, formatList, formatTime } from "../format.ts";
 import { useAdmin } from "../use-admin.ts";
 import { AnswerSteps } from "./answer-steps.tsx";
 import type { AnswerStep } from "./answer-steps.tsx";
@@ -1205,7 +1205,28 @@ const stillThinks = (partial: ChatPartial | null): boolean =>
   partial.tools.length === 0;
 
 /**
- * An answer's one line: "Thought for 6 seconds",
+ * How long Grasp worked on the question, written short ("6s"): from its
+ * first reply's work, else how long it thought, where that alone is known.
+ */
+const workedTime = (
+  replies: AnswerTurn["replies"],
+  context: AnswerContext,
+  thoughtSeconds: number | undefined
+): string | undefined => {
+  const firstId = replies[0]?.id;
+  const workedMs =
+    firstId === undefined ? undefined : context.worked.get(firstId);
+  const seconds =
+    workedMs === undefined
+      ? thoughtSeconds
+      : Math.max(1, Math.round(workedMs / 1000));
+  return seconds === undefined
+    ? undefined
+    : formatDuration(seconds * 1000, "narrow");
+};
+
+/**
+ * An answer's one line: "Thought for 6s",
  * how long Grasp worked on the question (or thought, where that alone is
  * known), with what it thought, did and asked inside. While Grasp works,
  * what it does now, in the shimmer: Thinking, or the step at work.
@@ -1228,13 +1249,7 @@ const AnswerLine = ({
   const asked = replies.flatMap(({ asked: questions }) =>
     questions === undefined ? [] : [askedWords(questions)]
   );
-  const firstId = replies[0]?.id;
-  const workedMs =
-    firstId === undefined ? undefined : context.worked.get(firstId);
-  const seconds =
-    workedMs === undefined
-      ? thought.seconds
-      : Math.max(1, Math.round(workedMs / 1000));
+  const time = workedTime(replies, context, thought.seconds);
   // Grasp works with nothing else to show for it: it thinks, checks, waits
   // on its model, or is between two replies. While its words arrive, they
   // say it themselves.
@@ -1267,15 +1282,12 @@ const AnswerLine = ({
     <AnswerSteps
       asked={asked}
       line={
-        seconds === undefined
+        time === undefined
           ? t({ message: "Thought", context: "the model thought first" })
           : t({
-              message: plural(seconds, {
-                one: "Thought for # second",
-                other: "Thought for # seconds",
-              }),
+              message: `Thought for ${time}`,
               comment:
-                "The one line over an answer, which opens to what Grasp thought and did: how long it worked on the question.",
+                "The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).",
             })
       }
       live={busy}

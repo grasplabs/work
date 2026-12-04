@@ -1477,8 +1477,6 @@ msgstr "{runsAt}, {zone}, en pausa"
 msgid "{scheduled, plural, one {# schedule} other {# schedules}}"
 msgstr "{scheduled, plural, one {# programación} other {# programaciones}}"
 
-#. The one line over an answer, which opens to what Grasp thought and did: how long it worked on the question.
-#: src/chat/thread.tsx
 #: src/frame/ui-words.tsx
 msgid "{seconds, plural, one {Thought for # second} other {Thought for # seconds}}"
 msgstr "{seconds, plural, one {Pensó durante # segundo} other {Pensó durante # segundos}}"
@@ -20648,6 +20646,11 @@ msgstr "Pensado"
 msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Pensó"
+
+#. The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).
+#: src/chat/thread.tsx
+msgid "Thought for {time}"
+msgstr "Pensó durante {time}"
 
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
