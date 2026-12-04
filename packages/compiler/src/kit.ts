@@ -117,6 +117,20 @@ export const compilerAssets = {
   workflowSdkModules: "sdk-workflow-modules.json",
   /** The SDK's and the runtime's modules an App's server isolate loads (`serverSdkImports`). */
   serverSdkModules: "sdk-server-modules.json",
+  /**
+   * The call runtime (the runtime's call-runtime.ts), one module: what
+   * core adds to every isolate of an App's server functions, beside the
+   * SDK a release sealed, so each call of a shared isolate has its own
+   * clock, randomness and console.
+   */
+  callRuntime: "call-runtime.js",
+  /**
+   * The version of what an App's server instance is built with
+   * (src/server-instance.ts and esbuild's WebAssembly): what the instance
+   * core keeps of a release is filed under, so a release of the platform
+   * that changes neither builds no instance again.
+   */
+  serverInstanceVersion: "server-instance-version.txt",
   /** The package builder's module (src/packages/worker.ts). */
   packageBuilder: "package-builder.js",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */
@@ -258,8 +272,8 @@ export const previewRefresh = "@grasp-os/runtime/preview-refresh";
 
 /**
  * What an App's server isolate runs it with: the runner core's main
- * modules call (`runFunction`, `installMutationRuntime`, `manifestOfApp`,
- * `runMigration`) and the generated entry registers the App with
+ * modules call (`runFunction`, `manifestOfApp`, `runMigration`) and the
+ * generated entry registers the App with
  * (`registerApp`), all `@grasp-os/runtime/host`'s. The kit's module of that
  * name is built from the runner's file alone (runner.ts), its types
  * too: never the rest of the host (its code generators, its schema

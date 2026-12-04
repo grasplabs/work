@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { personOf } from "../src/connections.ts";
+import { drainAuditOutboxesNoticing } from "../src/connector-source-notices.ts";
 import {
   deliverConnectorEvent,
   listenersOf,
@@ -203,6 +204,23 @@ const readByConnect = async (connectionId: string) => {
   return await outboxed(connectionId);
 };
 
+/** Whether each notice of deals connect left out that `person` has is read, latest first. */
+const leftOutToldTo = async (person: Person) => {
+  const { notifications } = await person.api.notifications.list();
+  return notifications.flatMap((notice) =>
+    notice.type === "events_dropped" ? [notice.read] : []
+  );
+};
+
+/** `person` reads every notice they have. */
+const readAll = async (person: Person) => {
+  const { notifications } = await person.api.notifications.list();
+  await person.api.notifications.markRead(
+    notifications.map(({ id }) => id),
+    new Date().toISOString()
+  );
+};
+
 describe("connector triggers on a connector's declared events", () => {
   it("start one run with the mapped input for a deal won, however often its event is delivered", async () => {
     const at = await crm();
@@ -391,6 +409,78 @@ describe("connector triggers on a connector's declared events", () => {
         },
       ],
       deaf: [],
+    });
+  });
+
+  it("tell whoever listens where connect leaves out deals that don't fit, by the first poll that leaves one out as they listen, once each time it begins, and nobody not granted to hear", async () => {
+    const at = await crm();
+    const ann = await signedIn("builder");
+    await granted(at, ann);
+    const cleo = await signedIn("builder");
+    const cleos = await granted(at, cleo, { hears: false });
+    await setDeals(at.key, []);
+    await runMinuteTasks();
+    // A title longer than a deal's event may carry: the deal is left out.
+    const unfit = (id: number) => ({
+      ...won(id),
+      title: "x".repeat(17 * 1024),
+    });
+    /** The CRM has `deals`, and connect polls it, as the clock goes on. */
+    const polled = async (deals: Record<string, unknown>[]) => {
+      await setDeals(at.key, deals);
+      await aMinuteLater();
+      await readByConnect(at.connectionId);
+      await drainAuditOutboxesNoticing(env);
+    };
+    await polled([unfit(5)]);
+    const ben = await signedIn("builder");
+    const bens = await granted(at, ben, { hears: false });
+    const eve = await signedIn("builder");
+    const eves = await granted(at, eve, { hears: false });
+    const asked = {
+      cleo: await leftOutToldTo(cleo),
+      ben: await leftOutToldTo(ben),
+    };
+    for (const hear of [cleos.hear, bens.hear]) {
+      // oxlint-disable-next-line no-await-in-loop -- one decision after another
+      await at.admin.api.waiting.settle({
+        kind: "permissionRequest",
+        id: hear,
+        verdict: "grant",
+        reviewed: { version: null },
+      });
+    }
+    await at.admin.api.waiting.settle({
+      kind: "permissionRequest",
+      id: eves.hear,
+      verdict: "reject",
+    });
+    await readAll(ann);
+    // Still leaving deals out, now as Cleo and Ben listen.
+    await polled([unfit(5), unfit(6)]);
+    const listening = {
+      ann: await leftOutToldTo(ann),
+      cleo: await leftOutToldTo(cleo),
+      ben: await leftOutToldTo(ben),
+    };
+    // A deal kept with none left out, then one left out again: it begins
+    // again.
+    await polled([unfit(5), unfit(6), won(7)]);
+    await polled([unfit(5), unfit(6), won(7), unfit(8)]);
+
+    expect({
+      asked,
+      listening,
+      again: {
+        ann: await leftOutToldTo(ann),
+        ben: await leftOutToldTo(ben),
+        eve: await leftOutToldTo(eve),
+      },
+    }).toStrictEqual({
+      asked: { cleo: [], ben: [] },
+      listening: { ann: [true], cleo: [false], ben: [false] },
+      // Ben's last notice is unread still.
+      again: { ann: [false, true], ben: [false], eve: [] },
     });
   });
 

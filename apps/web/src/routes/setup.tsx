@@ -337,7 +337,7 @@ const Setup = () => {
 
 /**
  * The company's name, for the message to the team: never the placeholder
- * core made the organization with (`companyNameOf`); none when nothing
+ * the organization starts with (`companyNameOf`); none when nothing
  * gives one or core can't say, which leaves the rest as it is.
  */
 const companyOf = async (

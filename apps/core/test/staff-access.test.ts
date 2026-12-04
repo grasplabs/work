@@ -228,6 +228,28 @@ describe("Grasp's staff as admins", () => {
     });
   });
 
+  it("demoting the company's last two admins at once leave it one: the second is told it needs an admin", async () => {
+    const [first, second, one, other] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "admin"),
+      staffOn(),
+      staffOn(),
+    ]);
+    await onlyAdmins(first.userId, second.userId);
+    const outcomes = await Promise.all([
+      outcome(one.api.members.setRole(first.userId, "user")),
+      outcome(other.api.members.setRole(second.userId, "user")),
+    ]);
+    const roles = await Promise.all([
+      whoami(first.session),
+      whoami(second.session),
+    ]);
+    expect({
+      outcomes: outcomes.toSorted(),
+      admins: roles.filter(({ role }) => role === "admin").length,
+    }).toStrictEqual({ outcomes: ["member.last_admin", "ok"], admins: 1 });
+  });
+
   it("are out at their next request once the deployment names another staff Workspace, or none", async () => {
     const session = await signedIn(idp, "grasp-staff", staffPerson());
     // The deployment's sign-in as the request finds it: no global changed.

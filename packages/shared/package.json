@@ -230,6 +230,7 @@
   },
   "dependencies": {
     "@noble/hashes": "catalog:",
+    "better-auth": "catalog:",
     "capnweb": "catalog:",
     "croner": "catalog:",
     "entities": "catalog:",
