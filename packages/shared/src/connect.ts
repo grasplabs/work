@@ -221,6 +221,14 @@ export type CompanyToolClass = z.infer<typeof companyToolClassSchema>;
 export const urlConnectorIdSchema = z.string().regex(/^mcp_[0-9a-f]{32}$/u);
 
 /**
+ * A connector a client builds in Grasp (GRA-1378): `cc_` and 32 random
+ * hex digits, which core makes for its draft. Its manifest's name and
+ * provider are this ID, so it never takes a suite's, a built-in's or a
+ * URL-made connector's name: none of those has this form.
+ */
+export const clientConnectorIdSchema = z.string().regex(/^cc_[0-9a-f]{32}$/u);
+
+/**
  * A connector served through its vendor's MCP server: one made from a
  * URL (`urlConnectorIdSchema`), or a built-in of the release by its name
  * (`tracker`). Which names are built-ins is connect's to say; a native
@@ -484,7 +492,7 @@ export interface ConnectionToolChoice {
 const generatedSourceMaxLength = 16 * 1024;
 
 /** Most bytes of a connector's built code, kept whole in one D1 row. */
-const connectorCodeMaxLength = 1024 * 1024;
+export const connectorCodeMaxLength = 1024 * 1024;
 
 /**
  * A connector core generated from what an admin entered (`addConnector`)
@@ -505,6 +513,56 @@ export const addBuiltConnectorSchema = z.strictObject({
   client: connectorClientSchema.optional(),
 });
 export type AddBuiltConnector = z.input<typeof addBuiltConnectorSchema>;
+
+/**
+ * A version of a client connector core proposes (`ConnectApi.
+ * proposeConnectorVersion`): its connector's ID, the one ES module the
+ * compiler's `connector` target built, and that compiler's version. No
+ * source: the draft in core keeps it, and what an admin approves is what
+ * the code declares, which connect reads from it itself.
+ */
+export const proposeConnectorVersionSchema = z.strictObject({
+  person: connectionPersonSchema,
+  id: clientConnectorIdSchema,
+  code: z.string().min(1).max(connectorCodeMaxLength),
+  /** The compiler's version (`compilerVersion`). */
+  compiler: z.string().min(1).max(64),
+});
+export type ProposeConnectorVersion = z.input<
+  typeof proposeConnectorVersionSchema
+>;
+
+/** A proposed version as connect numbered it, with its code's SHA-256 (hex). */
+export interface ProposedConnectorVersion {
+  id: string;
+  number: number;
+  codeSha256: string;
+}
+
+/** A client connector's version, by its connector and number. */
+const connectorVersionRefSchema = z.strictObject({
+  person: connectionPersonSchema,
+  id: clientConnectorIdSchema,
+  number: z.int().min(1).max(Number.MAX_SAFE_INTEGER),
+});
+
+/**
+ * An admin approving a client connector's version, named by its number
+ * and the SHA-256 of the code they were shown: a version whose code
+ * isn't that one is not approved.
+ */
+export const approveConnectorVersionSchema = connectorVersionRefSchema.extend({
+  codeSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+});
+export type ApproveConnectorVersion = z.input<
+  typeof approveConnectorVersionSchema
+>;
+
+/** Withdrawing a client connector's version. */
+export const withdrawConnectorVersionSchema = connectorVersionRefSchema;
+export type WithdrawConnectorVersion = z.input<
+  typeof withdrawConnectorVersionSchema
+>;
 
 /** Starts connecting an account through OAuth. */
 export const startConnectionSchema = z.strictObject({
@@ -2862,6 +2920,27 @@ export interface ConnectApi
    */
   blockConnectorTool: (request: BlockConnectorTool) => Promise<void>;
   /**
+   * Keeps a version of a client connector a builder or an admin proposes,
+   * numbered next among its connector's, once its code passes connect's
+   * checks; audited. Nothing runs it until an admin approves it.
+   */
+  proposeConnectorVersion: (
+    request: ProposeConnectorVersion
+  ) => Promise<ProposedConnectorVersion>;
+  /**
+   * Approves a proposed version and makes it its connector's live one,
+   * for an admin; audited, with who proposed it.
+   */
+  approveConnectorVersion: (request: ApproveConnectorVersion) => Promise<void>;
+  /**
+   * Withdraws a version: a proposed one by whoever proposed it or an
+   * admin, an approved one by an admin, which leaves its connector with
+   * no live version if it was the live one; audited.
+   */
+  withdrawConnectorVersion: (
+    request: WithdrawConnectorVersion
+  ) => Promise<void>;
+  /**
    * The stored choice of each tool of each connection to a connector or a
    * native suite in `connectionIds` (at most `connectionOwnersMax`), by
    * connection, then tool (GRA-2383); `blocked` for a tool an admin
@@ -3352,6 +3431,22 @@ export const connectionErrors = defineErrorFamily({
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
   "connection.connector_built_in":
     "Grasp already has a connector for this server. Connect it from Connectors.",
+  /** The same code was proposed for this connector before. */
+  "connection.connector_version_exists":
+    "This version of the connector was already proposed. Change the connector, then publish it again.",
+  /**
+   * The version is no longer the one asked about: its code isn't the
+   * code shown, it was approved or withdrawn since, or a later one is
+   * live.
+   */
+  "connection.connector_version_stale":
+    "This version changed since you opened it. Reload the page to see where it stands now.",
+  /**
+   * Client connectors run only where the runtime enforces their isolate's
+   * limits (Cloudflare), not on plain workerd until GRA-2352.
+   */
+  "connection.client_connectors_unavailable":
+    "Connectors built in Grasp can't be used in this installation yet. Contact Grasp support.",
 });
 
 /** Which App's held actions of which binding to drop. */

@@ -14,9 +14,9 @@
  * evaluate on every call; so a connector's module is the SDK's modules it
  * imports and its own code alone.
  */
-import { parse } from "es-module-lexer/js";
 import type { build, Plugin } from "esbuild-wasm";
 
+import { importsAsItRuns } from "./connector-imports.ts";
 import { messagesOf, refusalsOf } from "./packages/build.ts";
 import { withinPackage } from "./packages/stored.ts";
 
@@ -76,16 +76,6 @@ export default { fetch: (request) => connector.fetch(request) };
  */
 export const importsAsItRunsRefusal =
   "It imports a module as it runs: a connector imports nothing but the SDK and its own files, as it is built.";
-
-/**
- * Whether `code`, a connector's built module, imports a module as it runs:
- * an import its build left in it, static or an `import()`, of a computed
- * value too, which no resolver sees.
- */
-export const importsAsItRuns = (code: string): boolean => {
-  const [imports] = parse(code);
-  return imports.some(({ type }) => type !== "import-meta");
-};
 
 /** Every path, as esbuild's filters take it: Go's syntax has no `u` flag. */
 // oxlint-disable-next-line require-unicode-regexp

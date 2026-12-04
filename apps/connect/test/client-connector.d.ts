@@ -1,0 +1,8 @@
+// The code of a connector a client built in Grasp, its ID and title
+// placeholders, as global-setup.ts builds it into dist/test/ and
+// vite.config.ts aliases it.
+
+declare module "#test-client-connector" {
+  const code: string;
+  export default code;
+}

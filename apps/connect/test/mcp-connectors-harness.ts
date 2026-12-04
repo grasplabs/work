@@ -102,6 +102,7 @@ export const mcpInternet = (): void => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM connector_blocked_tools"),
       env.DB.prepare("DELETE FROM connectors"),
+      env.DB.prepare("DELETE FROM client_connectors"),
       env.DB.prepare("DELETE FROM connector_versions"),
     ]);
     linear.reset();

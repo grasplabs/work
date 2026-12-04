@@ -26,6 +26,7 @@
     ".": "./src/index.ts",
     "./build-connectors": "./build-connectors.ts",
     "./connector": "./src/connector.ts",
+    "./connector-imports": "./src/connector-imports.ts",
     "./connector-source": "./src/connector-source.ts",
     "./fixtures": "./src/fixtures.ts",
     "./inputs": "./src/inputs.ts",

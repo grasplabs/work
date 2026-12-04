@@ -25,9 +25,11 @@ import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 import { DeployError } from "./errors.ts";
 
 /**
- * The runtime every client's core runs on: Cloudflare, where the isolates
- * Code Mode loads have their CPU limit enforced. Not a setting: a client
- * can't make its run records claim otherwise.
+ * The runtime every client's core and connect run on: Cloudflare, where
+ * the isolates Code Mode and a client's connectors load have their CPU
+ * limit enforced. Not a setting: a client can't make its run records
+ * claim otherwise, nor have its connect run client connectors without it
+ * (connect's src/client-connectors.ts).
  */
 export const clientRuntimeProfile = "cloudflare";
 

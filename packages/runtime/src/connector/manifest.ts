@@ -3,6 +3,7 @@ import {
   actionShowsSchema,
   appProviderSchema,
   catalogGroups,
+  clientConnectorIdSchema,
   connectorKeyHeaderSchema,
   connectorTitleSchema,
   connectorUrlMaxLength,
@@ -297,12 +298,14 @@ const maxHosts = 16;
 /**
  * A connector's name: its package's, and its app's slug; or the ID of
  * one made from a URL, which the source generated for it names it by
- * (`urlConnectorIdSchema`). A release's connector never takes that form
+ * (`urlConnectorIdSchema`), or of one a client built in Grasp
+ * (`clientConnectorIdSchema`). A release's connector takes neither form
  * (connect's build.ts).
  */
 export const connectorNameSchema = z.union([
   z.string().regex(/^[a-z][a-z0-9-]{0,62}$/u),
   urlConnectorIdSchema,
+  clientConnectorIdSchema,
 ]);
 
 /** A sync's name, as core asks for it: `drive`, `mail`, `calendar`. */
@@ -567,7 +570,11 @@ export const connectorManifestSchema = z
      * Whose token or key a call gets: a connection with this provider's.
      * An app with its own record (a suite's among them: `isSuite`).
      */
-    provider: z.union([appProviderSchema, urlConnectorIdSchema]),
+    provider: z.union([
+      appProviderSchema,
+      urlConnectorIdSchema,
+      clientConnectorIdSchema,
+    ]),
     /**
      * An app's provider record: how a person signs in to it (sign-in.ts).
      * Required for an app; a connector of the old kit may leave it to the
@@ -683,6 +690,20 @@ export const connectorManifestSchema = z
     // the catalog lists it by its title. A group, categories or products,
     // which a routine is matched to, are a release's to say.
     "A connector made from a URL has no catalog entry of its own"
+  )
+  .refine(
+    ({ name, title, provider, catalog, mcp }) =>
+      (!clientConnectorIdSchema.safeParse(name).success &&
+        !clientConnectorIdSchema.safeParse(provider).success) ||
+      (provider === name &&
+        title !== undefined &&
+        catalog === undefined &&
+        mcp === undefined),
+    // A client's connector goes by the ID the platform made for it, as
+    // its own provider: its connections are to it alone, and no other
+    // connector takes that ID as its name or its provider. It is listed
+    // by its title; a catalog entry is a release's to say.
+    "A connector a client built is its own provider by its ID, with its title, and has no catalog entry or MCP server"
   )
   .refine(
     ({ signIn, scopes }) =>

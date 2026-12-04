@@ -21,7 +21,6 @@ import { pathToFileURL } from "node:url";
 
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
 import {
-  importsAsItRuns,
   importRefusalOf,
   importsAsItRunsRefusal,
   isolateEntry,
@@ -32,6 +31,7 @@ import type {
   ConnectorBuild,
   ConnectorFiles,
 } from "@grasp-os/compiler/connector";
+import { importsAsItRuns } from "@grasp-os/compiler/connector-imports";
 import { checkFixtures } from "@grasp-os/compiler/fixtures";
 import {
   checkMirror,
@@ -54,7 +54,10 @@ import type {
   ConnectorManifest,
   Fixtures,
 } from "@grasp-os/runtime/connector";
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import {
+  clientConnectorIdSchema,
+  urlConnectorIdSchema,
+} from "@grasp-os/shared/connect";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { build, defaultClientConditions } from "vite-plus";
@@ -520,6 +523,15 @@ const ownFiles = (entry: string): ConnectorFiles => {
 };
 
 /**
+ * Whether `name` is an ID the platform makes for a connector: one made
+ * from a URL, or one a client built in Grasp. No release connector takes
+ * either.
+ */
+const isPlatformMadeName = (name: string): boolean =>
+  urlConnectorIdSchema.safeParse(name).success ||
+  clientConnectorIdSchema.safeParse(name).success;
+
+/**
  * Builds the connectors at `entries` into `outFile`. Each one's manifest
  * comes from its module (so the manifest and the tools can't drift apart)
  * and must be valid; two connectors may not share a name. One with
@@ -545,16 +557,16 @@ export const buildConnectors = async (
     );
     const manifest = connectorManifestSchema.parse(loaded.default.manifest);
     const { declaration } = loaded.default;
-    // A connector made from a URL goes by its ID; one of the release, by a
-    // name of its own, with a client nobody enters for it, and with a
-    // server inside no one company's network.
+    // A connector made from a URL or built by a client goes by its ID;
+    // one of the release, by a name of its own, with a client nobody
+    // enters for it, and with a server inside no one company's network.
     if (
-      urlConnectorIdSchema.safeParse(manifest.name).success ||
+      isPlatformMadeName(manifest.name) ||
       manifest.mcp?.registration === "client" ||
       manifest.mcp?.network !== undefined
     ) {
       throw new Error(
-        `${entry} is named or signs in as only a connector made from a URL does`
+        `${entry} is named or signs in as only a connector made from a URL or built by a client does`
       );
     }
     // One serving its vendor's MCP server has no tools of its own.

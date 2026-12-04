@@ -45,7 +45,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   connector_versions: {
     company:
-      "the versions of the organization's connectors made from a URL; `created_by` names the admin whose URL one was generated from",
+      "the versions of the organization's connectors, made from a URL or built in Grasp; `created_by` names the admin whose URL one was generated from or who proposed one, `approved_by` the admin who approved one",
+  },
+  client_connectors: {
+    company:
+      "the connectors the organization built in Grasp; `created_by` names who proposed one's first version",
   },
   connector_blocked_tools: {
     company:
@@ -98,7 +102,8 @@ export const reviewedPersonColumns: Readonly<
   composio_flows: ["composio_user_id", "user_id"],
   connection_tool_choices: ["chosen_by"],
   connectors: ["created_by"],
-  connector_versions: ["created_by"],
+  connector_versions: ["approved_by", "created_by"],
+  client_connectors: ["created_by"],
   connector_blocked_tools: ["blocked_by"],
   connections: [
     "account_email",
