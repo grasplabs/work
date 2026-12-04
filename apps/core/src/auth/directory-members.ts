@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 import { auditedBatch } from "../audit-outbox.ts";
 import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
@@ -66,6 +67,21 @@ export const realEmail = (email: string): string | null =>
  */
 export type Made = [string, string, string];
 
+/**
+ * `users`, as the directory writes it: the columns it names, in this
+ * order; every other one (Better Auth's plugins' own) takes its default.
+ * Drizzle lists every column a table declares in an insert, so the whole
+ * `users` would take values for columns a plugin adds.
+ */
+const madeUsers = sqliteTable("users", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  emailVerified: integer("email_verified").notNull(),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
 /** That the user a `Made` entry (`value`) names exists now: made by this batch, as its ID is new. */
 const madeNow = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = value ->> 1)`;
 
@@ -87,11 +103,9 @@ export const madeMemberStatements = (
 ) =>
   [
     db
-      .insert(users)
+      .insert(madeUsers)
       .select(
-        // Every column of `users`, in its order: drizzle names them all.
-        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, NULL, ${now}, ${now},
-            NULL, 0, NULL, NULL, NULL, NULL
+        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, ${now}, ${now}
           FROM json_each(${made}) WHERE ${makeable}`
       )
       .onConflictDoNothing(),

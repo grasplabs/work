@@ -156,8 +156,11 @@ export const inviteGuest = async (
   }
   const db = drizzle(env.DB);
   // Someone erased: their address is gone from `users`, kept only as a
-  // keyed hash (person-erasure.ts). An erasure keeps the hash from the
-  // moment it is asked for, before it frees the address.
+  // keyed hash (person-erasure.ts), made with a key only the Worker holds,
+  // so neither the library's insert nor a trigger can check it: checked
+  // here, just before. Until an erasure frees the address it is still the
+  // removed person's user's, which the address's uniqueness keeps; only an
+  // erasure both asked for and run in between could slip past.
   const erased = sql`EXISTS (
     SELECT 1 FROM ${personErasures}
     WHERE ${erasedAddress(await emailHashOf(env, address.data))}

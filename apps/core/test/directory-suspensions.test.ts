@@ -31,7 +31,7 @@ import {
 } from "./json-workflow-apps.ts";
 import type { Person } from "./json-workflow-apps.ts";
 import { runClockTask } from "./maintenance.ts";
-import { steppedDb } from "./racing-db.ts";
+import { losingDb } from "./racing-db.ts";
 import { finished, sleeping, woken } from "./runs.ts";
 import { acmeTenant, entraClient } from "./sign-in-config.ts";
 import {
@@ -97,6 +97,35 @@ const memberWith = async (oid: string, role: Role = "user") => {
       .run();
   }
   return { oid, userId, name: String(person.name), person, session };
+};
+
+/**
+ * `count` members signed in with Microsoft, each with a session, written
+ * as their sign-ins would have left them: at once, for a read of many.
+ */
+const manyMembers = async (count: number) => {
+  const now = Date.now();
+  const people = Array.from({ length: count }, () => ({
+    oid: crypto.randomUUID(),
+    userId: crypto.randomUUID(),
+  }));
+  await env.DB.batch(
+    people.flatMap(({ oid, userId }) => [
+      env.DB.prepare(
+        "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?1, 'Many', ?1 || '@acme.test', 1, ?2, ?2)"
+      ).bind(userId, now),
+      env.DB.prepare(
+        "INSERT INTO accounts (id, account_id, provider_id, user_id, oid, verified_tenant, created_at, updated_at) VALUES (?1, ?2, 'microsoft', ?3, ?2, lower(?4), ?5, ?5)"
+      ).bind(crypto.randomUUID(), oid, userId, acmeTenant, now),
+      env.DB.prepare(
+        "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'user', ?)"
+      ).bind(crypto.randomUUID(), userId, now),
+      env.DB.prepare(
+        "INSERT INTO sessions (id, token, user_id, expires_at, created_at, updated_at) VALUES (?1, ?1, ?2, ?3, ?4, ?4)"
+      ).bind(crypto.randomUUID(), userId, now + 60 * 60 * 1000, now),
+    ])
+  );
+  return people;
 };
 
 /** `session`'s person, as the workflow fixtures take them. */
@@ -725,7 +754,7 @@ describe(
       });
     });
 
-    it("keeps an admin's removal that lands as the read lifts a suspension or makes one", async () => {
+    it("keeps an admin's removal that lands just before the read lifts a suspension or makes one", async () => {
       const { admin } = await connectedDirectory(idp);
       const [kai, lia] = [
         await memberWith(crypto.randomUUID()),
@@ -737,32 +766,22 @@ describe(
       ]);
       await readAt(nextDay());
       // Kai listed on again, Lia turned off: each removed by an admin as
-      // the read writes its lift or its ban.
+      // the read's batch, which lifts and bans, is about to land.
       await directoryHolds([
         user({ id: kai.oid }),
         user({ id: lia.oid, accountEnabled: false }),
       ]);
-      const crossed = steppedDb([
-        [
-          // The lift: only while banned by the directory.
-          /^update "users" set .* where .*"users"\."ban_reason" = \?\) returning/u,
-          async (run) => {
-            await admin.api.members.remove(kai.userId);
-            return await run();
-          },
-        ],
-        [
-          // The ban: only while not banned at all.
-          /^update "users" set .* where .*"users"\."banned" = \?\) returning/u,
-          async (run) => {
-            await admin.api.members.remove(lia.userId);
-            return await run();
-          },
-        ],
-      ]);
+      const { coreEnv, landed } = landingAt(
+        /^update "users" set/u,
+        "before",
+        async () => {
+          await admin.api.members.remove(kai.userId);
+          await admin.api.members.remove(lia.userId);
+        }
+      );
 
       const events = await auditedDuring(async () => {
-        await readAt(nextDay(), { DB: crossed });
+        await readAt(nextDay(), { DB: coreEnv.DB });
       });
       const [kaiSignsIn, liaSignsIn] = [
         await signIn(idp, "microsoft", kai.person),
@@ -770,6 +789,7 @@ describe(
       ];
 
       expect({
+        landed: landed(),
         kai: await suspensionOf(kai.userId),
         lia: await suspensionOf(lia.userId),
         directory: events
@@ -779,11 +799,89 @@ describe(
           .map(({ detail }) => detail?.userId),
         signIns: [kaiSignsIn.session, liaSignsIn.session],
       }).toStrictEqual({
+        landed: true,
         kai: { suspended: 1, suspendedBy: "removed" },
         lia: { suspended: 1, suspendedBy: "removed" },
         directory: [],
         signIns: [undefined, undefined],
       });
+    });
+
+    it("suspends and lifts once, sessions ended, when the answer to the read's batch was lost and the next read comes", async () => {
+      await connectedDirectory(idp);
+      const [max, nia] = [
+        await memberWith(crypto.randomUUID()),
+        await memberWith(crypto.randomUUID()),
+      ];
+      await directoryHolds([
+        user({ id: max.oid }),
+        user({ id: nia.oid, accountEnabled: false }),
+      ]);
+      await readAt(nextDay());
+      // Max turned off, Nia on again: the read's batch lands, its answer lost.
+      await directoryHolds([
+        user({ id: max.oid, accountEnabled: false }),
+        user({ id: nia.oid }),
+      ]);
+      const { db, lost } = losingDb(/^update "users" set/u);
+
+      let landedRead = "";
+      const events = await auditedDuring(async () => {
+        landedRead = await outcome(readAt(nextDay(), { DB: db }));
+        await readAt(nextDay());
+      });
+      const count = (action: string, userId: string) =>
+        events.filter(
+          (event) => event.action === action && event.detail?.userId === userId
+        ).length;
+
+      expect({
+        lost: lost(),
+        landedRead,
+        max: await suspensionOf(max.userId),
+        maxSessions: await sessionsOf(max.userId),
+        nia: await suspensionOf(nia.userId),
+        suspended: count("member.suspended", max.userId),
+        lifted: count("member.unsuspended", nia.userId),
+      }).toStrictEqual({
+        lost: 1,
+        landedRead: "Error: Network connection lost.",
+        max: { suspended: 1, suspendedBy: "directory" },
+        maxSessions: 0,
+        nia: { suspended: 0, suspendedBy: null },
+        suspended: 1,
+        lifted: 1,
+      });
+    });
+
+    it("suspends three hundred people turned off in one read, in that read, each signed out and recorded", async () => {
+      await connectedDirectory(idp);
+      const people = await manyMembers(300);
+      await directoryHolds(
+        people.map(({ oid }) => user({ id: oid, accountEnabled: false }))
+      );
+
+      const events = await auditedDuring(async () => {
+        await readAt(nextDay());
+      });
+      const ids = new Set(people.map(({ userId }) => userId));
+      const ofThem = async (query: string) =>
+        await env.DB.prepare(query)
+          .bind(JSON.stringify([...ids]))
+          .first<number>("n");
+
+      expect({
+        banned: await ofThem(
+          "SELECT count(*) AS n FROM users WHERE banned AND ban_reason = 'directory' AND id IN (SELECT value FROM json_each(?))"
+        ),
+        sessions: await ofThem(
+          "SELECT count(*) AS n FROM sessions WHERE user_id IN (SELECT value FROM json_each(?))"
+        ),
+        recorded: events.filter(
+          ({ action, detail }) =>
+            action === "member.suspended" && ids.has(String(detail?.userId))
+        ).length,
+      }).toStrictEqual({ banned: 300, sessions: 0, recorded: 300 });
     });
 
     it("suspends nobody when a page of the read fails", async () => {

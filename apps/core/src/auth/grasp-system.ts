@@ -7,27 +7,13 @@ import { z } from "zod";
 import { isUniqueViolation } from "../db/d1.ts";
 import { organizationId } from "./membership-sql.ts";
 
-// Grasp's own Better Auth plugin: the writes the system makes that the
-// library has no session-less call for. Each endpoint has no path, as
-// the organization plugin's `addMember`: it is no HTTP route, only
-// `auth.api`, and its caller has checked who may ask (members.ts,
-// directory-suspensions.ts, guest-members.ts). Better Auth on D1 never
-// rolls back, so each is safe to call again.
-//
-// A ban is the admin plugin's (`banned`, `banReason`, `banExpires`): its
-// own check refuses every new session of someone banned, before ours
-// runs (auth.ts). Its routes need a session of its own global admin role,
-// which nobody here holds, so they stay off (routes.ts); banning here
-// makes the two writes its `banUser` makes, the ban and the end of every
-// session, the ban compared and set in one statement.
-
-/**
- * Why someone is banned (`users.ban_reason`): `removed` by an admin, for
- * good; `directory` by the directory's daily read, while it lists their
- * account turned off, which alone lifts it.
- */
-export const banReasons = ["removed", "directory"] as const;
-export type BanReason = (typeof banReasons)[number];
+// Grasp's own Better Auth plugin: the fields a ban needs beside the admin
+// plugin's (auth/bans.ts), and the write the system makes that the
+// library has no session-less call for: inviting a guest. Its endpoint
+// has no path, as the organization plugin's `addMember`: it is no HTTP
+// route, only `auth.api`, and its caller has checked who may ask
+// (guest-members.ts). Better Auth on D1 never rolls back, so it is safe
+// to call again.
 
 /** How `inviteGuest` makes a guest's user, to `validateUserInfo` (auth.ts). */
 export const guestSource = "grasp-guest";
@@ -42,12 +28,7 @@ export type Join = (
 ) => Promise<string>;
 
 /** A user as the admin plugin keeps them. */
-type BannableUser = User & { banned: boolean; banReason: string | null };
-
-const banSchema = z.object({
-  userId: z.string(),
-  reason: z.enum(banReasons),
-});
+type BannableUser = User & { banned: boolean };
 
 export const graspSystem = (join: Join) =>
   ({
@@ -55,8 +36,8 @@ export const graspSystem = (join: Join) =>
     schema: {
       user: {
         fields: {
-          // When the ban began: the removed people's list, a suspension's
-          // "since", and the clock's disconnect retry read it.
+          // When a ban began (auth/bans.ts): the removed people's list, a
+          // suspension's "since", and the clock's disconnect retry read it.
           bannedAt: {
             type: "date",
             required: false,
@@ -75,72 +56,6 @@ export const graspSystem = (join: Join) =>
       },
     },
     endpoints: {
-      /**
-       * Bans `userId` for `reason` and ends every session they have.
-       * A removal bans anyone not removed already, a suspension on the
-       * directory's word anyone not banned at all: a removal is never
-       * made liftable by the directory. Answers whether this call banned
-       * them. Their sessions end either way, so a call whose ban landed
-       * though its answer was lost ends them when called again.
-       */
-      banPerson: createAuthEndpoint(
-        { method: "POST", body: banSchema },
-        async (context) => {
-          const { userId, reason } = context.body;
-          const now = new Date();
-          const banned = await context.context.adapter.update<BannableUser>({
-            model: "user",
-            where:
-              reason === "removed"
-                ? [
-                    { field: "id", value: userId },
-                    { field: "banned", value: false, connector: "OR" },
-                    { field: "banReason", value: "directory", connector: "OR" },
-                  ]
-                : [
-                    { field: "id", value: userId },
-                    { field: "banned", value: false },
-                  ],
-            update: {
-              banned: true,
-              banReason: reason,
-              banExpires: null,
-              bannedAt: now,
-              disconnectedAt: null,
-              updatedAt: now,
-            },
-          });
-          await context.context.internalAdapter.deleteUserSessions(userId);
-          return { banned: banned !== null && banned !== undefined };
-        }
-      ),
-      /**
-       * Lifts `userId`'s ban, only while it is one for `reason`: the
-       * directory lifts its own ban, never an admin's removal that
-       * overtook it. Answers whether this call lifted it.
-       */
-      unbanPerson: createAuthEndpoint(
-        { method: "POST", body: banSchema },
-        async (context) => {
-          const { userId, reason } = context.body;
-          const lifted = await context.context.adapter.update<BannableUser>({
-            model: "user",
-            where: [
-              { field: "id", value: userId },
-              { field: "banned", value: true },
-              { field: "banReason", value: reason },
-            ],
-            update: {
-              banned: false,
-              banReason: null,
-              banExpires: null,
-              bannedAt: null,
-              updatedAt: new Date(),
-            },
-          });
-          return { lifted: lifted !== null && lifted !== undefined };
-        }
-      ),
       /**
        * Makes `email` a guest: their user, unproven until a code signs
        * them in, and their `guest` membership, through the library's own

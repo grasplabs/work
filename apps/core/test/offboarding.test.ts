@@ -16,9 +16,10 @@ import { grantReviewed } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { consentCode } from "./connect-providers.ts";
 import { connectionIn, envOf, reached } from "./contexts.ts";
+import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
-import { steppedDb, writes } from "./racing-db.ts";
+import { losingDb, steppedDb, writes } from "./racing-db.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -299,29 +300,23 @@ describe("removing a member, as other writes cross it", () => {
       signedInApi(idp, "admin"),
     ]);
     await onlyAdmins(first.userId, second.userId);
-    const crossed = steppedDb([
-      [
-        banWritten,
-        async (run) => {
-          await second.api.members.setRole(first.userId, "user");
-          return await run();
-        },
-      ],
-    ]);
-    const { core } = await openRpc(first.session, {
-      coreEnv: { ...env, DB: crossed },
+    const { coreEnv, landed } = landingAt(banWritten, "before", async () => {
+      await second.api.members.setRole(first.userId, "user");
     });
+    const { core } = await openRpc(first.session, { coreEnv });
 
     const removal = await outcome(
       core.authenticate().members.remove(second.userId)
     );
 
     expect({
+      landed: landed(),
       removal,
       admins: await activeAdmins(),
       first: await nowSignedIn(first.session),
       second: await nowSignedIn(second.session),
     }).toStrictEqual({
+      landed: true,
       removal: "member.last_admin",
       admins: 1,
       first: "user",
@@ -329,67 +324,48 @@ describe("removing a member, as other writes cross it", () => {
     });
   });
 
-  it("is finished, and recorded once, when tried again after the answer to its batch was lost", async () => {
+  it("is made once, sessions ended and recorded once, when D1's answers to its batches are lost", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
-    // The removal's batch lands, and D1's answer to it is lost once.
-    let lost = false;
-    const losing = new Proxy(env.DB, {
-      get: (target, key): unknown => {
-        if (key === "batch") {
-          return async (statements: D1PreparedStatement[]) => {
-            const results = await target.batch(statements);
-            const removing = statements.some((statement) =>
-              String(Reflect.get(statement, "statement")).startsWith(
-                'delete from "members"'
-              )
-            );
-            if (removing && !lost) {
-              lost = true;
-              throw new Error("Network connection lost.");
-            }
-            return results;
-          };
-        }
-        const value: unknown = Reflect.get(target, key);
-        return typeof value === "function"
-          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-          : value;
-      },
-    });
+    // The ban's batch, then the clean-up's, each land with their answer
+    // lost once.
+    const { db, lost } = losingDb(banWritten, /^delete from "members"/u);
     const { core } = await openRpc(admin.session, {
-      coreEnv: { ...env, DB: losing },
+      coreEnv: { ...env, DB: db },
     });
-    const api = core.authenticate();
-    const tries: string[] = [];
+    let removal = "";
 
     const events = await auditedDuring(async () => {
-      tries.push(
-        await outcome(api.members.remove(person.userId)),
-        await outcome(api.members.remove(person.userId))
+      removal = await outcome(
+        core.authenticate().members.remove(person.userId)
       );
     });
     const again = await signIn(idp, "microsoft", person.person);
+    const count = async (query: string) =>
+      await env.DB.prepare(query).bind(person.userId).first<number>("n");
 
     expect({
-      lost,
-      last: tries.at(-1),
+      lost: lost(),
+      removal,
       recorded: events.filter(({ action }) => action === "member.removed")
         .length,
-      memberships: await env.DB.prepare(
+      banned: await count("SELECT banned AS n FROM users WHERE id = ?"),
+      sessions: await count(
+        "SELECT count(*) AS n FROM sessions WHERE user_id = ?"
+      ),
+      memberships: await count(
         "SELECT count(*) AS n FROM members WHERE user_id = ?"
-      )
-        .bind(person.userId)
-        .first<number>("n"),
+      ),
       signIn: again.session,
     }).toStrictEqual({
-      lost: true,
-      last: "ok",
+      lost: 2,
+      removal: "ok",
       recorded: 1,
+      banned: 1,
+      sessions: 0,
       memberships: 0,
       signIn: undefined,
     });
-    expect(tries[0]).not.toBe("ok");
   });
 });
 

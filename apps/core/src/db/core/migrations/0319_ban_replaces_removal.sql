@@ -4,6 +4,12 @@
 -- it began and, for a removal, when connect finished disconnecting
 -- (auth/grasp-system.ts). `role` is the admin plugin's own, which Grasp
 -- reads nowhere.
+--
+-- Applied twice, it fails loudly at its first statement (SQLite has no
+-- ADD COLUMN IF NOT EXISTS): nothing is applied twice. Should an apply
+-- ever stop part way, the statements after the last one that landed are
+-- applied by hand; up to the last, `member_removals` is still there to
+-- copy from.
 ALTER TABLE `sessions` ADD `impersonated_by` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `role` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `banned` integer DEFAULT false NOT NULL;--> statement-breakpoint
@@ -125,6 +131,7 @@ BEGIN
 	SELECT RAISE(ABORT, 'members: someone banned stays out');
 END;
 --> statement-breakpoint
-DROP TABLE `member_removals`;--> statement-breakpoint
 ALTER TABLE `members` DROP COLUMN `suspended_at`;--> statement-breakpoint
-ALTER TABLE `members` DROP COLUMN `suspended_by`;
+ALTER TABLE `members` DROP COLUMN `suspended_by`;--> statement-breakpoint
+-- Last, so everything it held is copied above before it goes.
+DROP TABLE `member_removals`;
