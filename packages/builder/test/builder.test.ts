@@ -1387,7 +1387,7 @@ describe("the package builder", () => {
       const answer = await built(long, builder({ rssBytes: 1 }));
 
       expect(answer.ok && answer.refused.subject).toStrictEqual([
-        tooLargeSentence("subject", true),
+        "subject needs more memory to build than one build may use. Choose a smaller package, or one that does less.",
       ]);
     });
 
@@ -1610,6 +1610,48 @@ process.stdout.write("answered\\n", () => process.exit(0));
         code: 0,
         out: "answered\n",
       });
+    });
+
+    it("runs a build's processes with Rolldown's threads and the heap held to the same numbers on every machine", async () => {
+      const dir = mkdtempSync(path.join(work, "env-"));
+      const script = path.join(dir, "env.mjs");
+      writeFileSync(
+        script,
+        `const heap = process.execArgv.filter((flag) => flag.includes("space-size"));
+process.stdout.write(JSON.stringify({ rayon: process.env.RAYON_NUM_THREADS, rolldown: process.env.ROLLDOWN_WORKER_THREADS, tokio: process.env.TOKIO_WORKER_THREADS, heap }));
+`
+      );
+      const ended = await runProcess(script, "", {
+        deadline: Number.POSITIVE_INFINITY,
+        rssBytes: Number.MAX_SAFE_INTEGER,
+        user: undefined,
+        threads: builderLimits.buildThreads,
+        heapMb: builderLimits.buildHeapMb,
+      });
+
+      expect(JSON.parse(ended.out)).toStrictEqual({
+        rayon: "1",
+        rolldown: "1",
+        tokio: "1",
+        heap: ["--max-old-space-size=512", "--max-semi-space-size=8"],
+      });
+    });
+
+    it("takes a process whose heap fills for the memory limit, never a stop that may pass", async () => {
+      const dir = mkdtempSync(path.join(work, "heap-"));
+      const script = path.join(dir, "heap.mjs");
+      writeFileSync(
+        script,
+        "const kept = []; for (;;) { kept.push(new Array(1e6).fill(kept.length)); }\n"
+      );
+      const ended = await runProcess(script, "", {
+        deadline: Number.POSITIVE_INFINITY,
+        rssBytes: Number.MAX_SAFE_INTEGER,
+        user: undefined,
+        heapMb: 32,
+      });
+
+      expect(ended.limit).toBe("memory");
     });
 
     it("refuses to run builds as root: without both users, or with root as one", () => {

@@ -103,10 +103,17 @@ const limitRefusal = (
   entry: string,
   alone: boolean,
   limits: BuilderLimits
-): string =>
-  limit === "time"
-    ? `The App's packages took longer than ${limits.buildMs / 1000} seconds to build.`
-    : tooLargeSentence(entryPackage(entry), alone);
+): string => {
+  if (limit === "time") {
+    return `The App's packages took longer than ${limits.buildMs / 1000} seconds to build.`;
+  }
+  if (limit === "output") {
+    return tooLargeSentence(entryPackage(entry), alone);
+  }
+  return alone
+    ? `${entryPackage(entry)} needs more memory to build than one build may use. Choose a smaller package, or one that does less.`
+    : "The App's packages need more memory to build together than one build may use. Choose fewer or smaller packages.";
+};
 
 /** Where `place`'s store and builds put what they leave behind, to be deleted in the background. */
 export const trashOf = (place: BuildPlace) => ({
@@ -218,6 +225,7 @@ export const fetchStep = async (
     {
       deadline: Number.POSITIVE_INFINITY,
       rssBytes: place.limits.storeRssBytes,
+      heapMb: place.limits.buildHeapMb,
       user: place.storeUser,
       priority: fetchPriority,
     }
@@ -307,8 +315,10 @@ const bundleOnce = async (
       {
         deadline,
         rssBytes: place.limits.rssBytes,
+        heapMb: place.limits.buildHeapMb,
         user: place.buildUser,
         killAll: true,
+        threads: place.limits.buildThreads,
       }
     );
     if (ran.kind === "limit") {

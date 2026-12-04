@@ -23,6 +23,18 @@ export interface BuilderLimits {
    */
   rssBytes: number;
   /**
+   * The threads Rolldown runs in a build's process, the same on every
+   * machine: its memory grows with them, so a build that fits on the
+   * container's one vCPU fits everywhere, and a refusal never depends on a
+   * host's cores.
+   */
+  buildThreads: number;
+  /**
+   * The JavaScript heap of a build's processes, in MiB: what V8 gives a
+   * process on the container's 2 GiB, the same on a host of any memory.
+   */
+  buildHeapMb: number;
+  /**
    * A fetch's process's resident memory: it streams every version, so
    * what it holds doesn't grow with a package (measured: under 200 MB).
    */
@@ -88,6 +100,8 @@ export const builderLimits: BuilderLimits = {
   buildMs: 60_000,
   rssBytes: 1280 * 1024 * 1024,
   storeRssBytes: 256 * 1024 * 1024,
+  buildThreads: 1,
+  buildHeapMb: 512,
   fetchSlots: 2,
   progressBytes: 64 * 1024,
   progressMs: 10_000,

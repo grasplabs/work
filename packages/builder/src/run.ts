@@ -138,19 +138,49 @@ interface RunOptions {
   user: ChildUser | undefined;
   priority?: number;
   killAll?: boolean;
+  /** The threads Rolldown may run, where set (a build's). */
+  threads?: number;
+  /** Its JavaScript heap, in MiB, where set (every process of a build). */
+  heapMb?: number;
 }
 
 /** `file` run with `input` on its standard input, as `runChild` says. */
 export const runProcess = async (
   file: string,
   input: string,
-  { deadline, rssBytes, user, priority = 0, killAll = false }: RunOptions
+  {
+    deadline,
+    rssBytes,
+    user,
+    priority = 0,
+    killAll = false,
+    threads,
+    heapMb,
+  }: RunOptions
 ): Promise<Ended> => {
-  const child = spawn(process.execPath, [file], {
+  // Its heap as on the container, whatever the machine's memory, which
+  // V8 otherwise sizes it by (a big host collects later and holds more).
+  const heap =
+    heapMb === undefined
+      ? []
+      : [`--max-old-space-size=${heapMb}`, "--max-semi-space-size=8"];
+  const child = spawn(process.execPath, [...heap, file], {
     stdio: ["pipe", "pipe", "pipe"],
     // Nothing of the server's environment: no address, key or setting
-    // reaches the process that reads the packages.
-    env: { PATH: process.env.PATH ?? "" },
+    // reaches the process that reads the packages. Rolldown's threads, its
+    // parallel work's and its runtime's, held to `threads` where set: its
+    // memory grows with them, and a build's answer must not depend on the
+    // machine's cores.
+    env: {
+      PATH: process.env.PATH ?? "",
+      ...(threads === undefined
+        ? {}
+        : {
+            RAYON_NUM_THREADS: String(threads),
+            ROLLDOWN_WORKER_THREADS: String(threads),
+            TOKIO_WORKER_THREADS: String(threads),
+          }),
+    },
     ...user,
   });
   if (priority !== 0 && child.pid !== undefined) {
@@ -163,7 +193,9 @@ export const runProcess = async (
   const ended: Ended = { code: null, out: "", overflow: false, failed: "" };
   // The end of what it printed as it failed, for the server's log.
   child.stderr.setEncoding("utf-8");
+  let heapFull = false;
   child.stderr.on("data", (text: string) => {
+    heapFull ||= /heap out of memory|Allocation failed/u.test(text);
     ended.failed = (ended.failed + text).slice(-2048);
   });
   child.stdout.setEncoding("utf-8");
@@ -220,6 +252,10 @@ export const runProcess = async (
   child.stdout.destroy();
   child.stderr.destroy();
   ended.code = code;
+  // Its heap full: the memory limit, as the same build would meet it again.
+  if (ended.limit === undefined && heapFull) {
+    ended.limit = "memory";
+  }
   return ended;
 };
 

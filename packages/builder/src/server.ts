@@ -112,8 +112,10 @@ const typesOf = async (
       {
         deadline,
         rssBytes: place.limits.rssBytes,
+        heapMb: place.limits.buildHeapMb,
         user: place.buildUser,
         killAll: true,
+        threads: place.limits.buildThreads,
       }
     );
     if (ran.kind !== "answer") {
