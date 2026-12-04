@@ -31,7 +31,10 @@ import {
   connectionScopeSchema,
   connectorClientMetadataPath,
   connectorIdSchema,
+  blockSuiteToolSchema,
+  connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
+  suiteToolsRequestSchema,
   connectVersionSchema,
   releaseNameSchema,
   returnPathMaxLength,
@@ -45,10 +48,12 @@ import type {
   ConnectionScope,
   CatalogTool,
   ComposioToolRule,
+  ConsentAsked,
   ConnectionOwner,
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
+  ConnectionToolChoice,
   ConnectorToolView,
   ListedConnection,
   RevocationToDo,
@@ -151,16 +156,17 @@ import { claimConnectedTokens } from "./source-readers.ts";
 import { routeMember } from "./staff-audit.ts";
 import {
   readStephenReach,
-  setAppToolClass,
   setStephenPlace,
   setStephenReach,
 } from "./stephen-reach.ts";
 import { pickSyncPlaces, readSyncPlaces } from "./sync-picks.ts";
 import {
-  anyMailboxPointed,
-  classesOn,
+  allowReadToolsAs,
+  consentAsked,
   readToolClasses,
+  setToolChoicesAs,
   setToolClass,
+  withClassesOff,
 } from "./tool-classes.ts";
 
 // Connecting accounts, as core's part in it: the signed-in person's API
@@ -707,8 +713,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       returnTo: `${back.pathname}${back.search}`,
       // What a sign-in asked by class asks for (a suite's, or a connector's
       // that declares its rights); connect asks the rest for all they declare.
-      classes: await classesOn(this.#env),
-      sharedMailbox: await anyMailboxPointed(this.#env),
+      ...(await consentAsked(this.#env)),
     });
   }
 
@@ -1087,6 +1092,78 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     await this.#env.CONNECT.blockConnectorTool({ ...parsed.data, person });
   }
 
+  /**
+   * Each tool of a connection to a connector or a native suite with what
+   * it may do in chats (GRA-2383), as the signed-in person: connect
+   * answers its admin for a shared one, its owner for a personal one.
+   */
+  async connectionToolChoices(
+    connectionId: unknown
+  ): Promise<ConnectionToolChoice[]> {
+    const person = await this.#person();
+    const parsed = connectionToolChoicesRequestSchema
+      .omit({ person: true })
+      .safeParse({ connectionId });
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    const tools = await this.#env.CONNECT.connectionToolChoices({
+      ...parsed.data,
+      person,
+    });
+    return await withClassesOff(this.#env, parsed.data.connectionId, tools);
+  }
+
+  /**
+   * Sets what some tools of a connection may do in chats, all or none, as
+   * the signed-in person (`setToolChoicesAs`).
+   */
+  async setToolChoices(request: unknown): Promise<void> {
+    const person = await this.#person();
+    await setToolChoicesAs(this.#env, person, request);
+  }
+
+  /**
+   * Allows as Read every read-only tool of a connection nobody chose for
+   * yet, as the signed-in person: connect checks who may, and audits it.
+   * A suite's tool whose class is off for everyone stays unchosen: Grasp
+   * asks the suite for none of its rights (`setToolChoicesAs`).
+   */
+  async allowReadTools(connectionId: unknown): Promise<{ allowed: number }> {
+    const person = await this.#person();
+    return await allowReadToolsAs(this.#env, person, connectionId);
+  }
+
+  /**
+   * A suite's tools for an admin, with their classes and the names
+   * blocked, as the signed-in person: connect checks the role.
+   */
+  async suiteTools(provider: unknown): Promise<ConnectorToolView[]> {
+    const person = await this.#person();
+    const parsed = suiteToolsRequestSchema
+      .omit({ person: true })
+      .safeParse({ provider });
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    return await this.#env.CONNECT.suiteTools({ ...parsed.data, person });
+  }
+
+  /**
+   * Blocks a suite's tool by its name, or lets it through again, as the
+   * signed-in person: connect checks the role and staff, and audits it.
+   */
+  async blockSuiteTool(request: unknown): Promise<void> {
+    const person = await this.#person();
+    const parsed = blockSuiteToolSchema
+      .omit({ person: true })
+      .safeParse(request);
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    await this.#env.CONNECT.blockSuiteTool({ ...parsed.data, person });
+  }
+
   async disconnect(connectionId: string): Promise<{ revoked: boolean }> {
     const person = await this.#person();
     // Whose it is, read before connect stops it (it keeps its owner).
@@ -1308,16 +1385,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   ): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       await setStephenPlace(this.#env, identity, place, audience, acts);
-    });
-  }
-
-  async setAppToolClass(
-    app: unknown,
-    toolClass: unknown,
-    audience: unknown
-  ): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAppToolClass(this.#env, identity, app, toolClass, audience);
     });
   }
 
@@ -1605,6 +1672,42 @@ export const clientMetadataResponse = (
   });
 };
 
+/**
+ * Whether the connection a consent just stored waits to be connected
+ * again for what was turned on since core read `asked`: a class an admin
+ * turned on, or a shared mailbox pointed at, while connect checked the
+ * grant and stored the connection. Turning it on asks the same of the
+ * connections connect holds by then (tool-classes.ts, shared-mailboxes.ts),
+ * which may be before this one was stored: read again after it was, one
+ * of the two finds it, and it is then read back. Neither Worker reads D1
+ * through a session or a replica, so the read after the store sees it.
+ */
+const askedAgainSince = async (
+  env: Env,
+  person: ConnectionPerson,
+  connectionId: string,
+  asked: ConsentAsked
+): Promise<boolean> => {
+  const now = await consentAsked(env);
+  const mailboxSince = now.sharedMailbox && !asked.sharedMailbox;
+  // A shared mailbox's rights to send from it come with Reach others.
+  const since = now.classes.filter(
+    (each) =>
+      !asked.classes.includes(each) || (mailboxSince && each === "reach-others")
+  );
+  if (since.length === 0 && !mailboxSince) {
+    return false;
+  }
+  await env.CONNECT.requireClassRights({
+    classes: since,
+    sharedMailbox: now.sharedMailbox,
+  });
+  const listed = await env.CONNECT.listConnections(person);
+  return listed.some(
+    ({ id, status }) => id === connectionId && status === "needs_reauth"
+  );
+};
+
 /** What a failed flow's redirect names for support, as its query has it. */
 const supportParams = (env: Env, error: unknown): [string, string][] => {
   const { reason, version, release } = supportOf(env, error);
@@ -1685,8 +1788,12 @@ export const handleConnectionCallback = async (
     return failed(authErrors.create("auth.unauthenticated").code);
   }
   let finished: { connectionId: string; returnTo: string };
+  let askedAgain: boolean;
   try {
     const person = await personOf(env, identity);
+    // What a suite's grant must hold to be kept: the classes on now, as
+    // the consent comes back, not as it started.
+    const asked = await consentAsked(env);
     // Read before finishing, which spends the flow: where to go back to if it fails.
     startedFrom = await env.CONNECT.flowReturn({ person, state });
     finished = await env.CONNECT.finishConnection({
@@ -1706,7 +1813,14 @@ export const handleConnectionCallback = async (
         params.get("connected_account_id"),
         identifierMaxLength
       ),
+      ...asked,
     });
+    askedAgain = await askedAgainSince(
+      env,
+      person,
+      finished.connectionId,
+      asked
+    );
     // The accounts it proves are theirs, for the reader lists the Brain
     // copies (GRA-1761): failed, the flow fails, and connecting again in
     // place claims them.
@@ -1717,6 +1831,11 @@ export const handleConnectionCallback = async (
     );
   } catch (error) {
     return failed(errorCodeOf(error), { error });
+  }
+  // Stored, then asked again for what was turned on since: what the
+  // person must do now is give the consent again.
+  if (askedAgain) {
+    return failed("connection.consent_partial");
   }
   // A chat app may be waiting on it (channels/connect-own.ts).
   onConnected?.(identity.userId);

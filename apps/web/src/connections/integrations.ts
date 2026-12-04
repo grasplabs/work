@@ -15,7 +15,7 @@ import type {
   ConnectionWorkflows,
 } from "@grasp-os/shared/workflows";
 
-import { matchedDescriptionOf } from "./native-descriptions.ts";
+import { matchedDescriptionOf } from "./descriptions.ts";
 
 // Integrations, as the prototype lists them (`routes/integrations`): every
 // app Grasp can work in, one per catalog entry, each with the connections

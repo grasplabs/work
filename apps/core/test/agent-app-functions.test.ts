@@ -20,6 +20,7 @@ import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, endEarlierChatGrants, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { functionRuns } from "./function-runs.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -224,7 +225,8 @@ const titlesOf = async ({
     env,
     { userId: builder.userId, role: "builder", teams: [] },
     app,
-    callOf(release, "notes.titles", {})
+    callOf(release, "notes.titles", {}),
+    "workflow"
   );
   return result;
 };
@@ -238,7 +240,8 @@ const noteAs = async (
     env,
     { userId: builder.userId, role: "builder", teams: [] },
     app,
-    callOf(release, "notes.create", { title })
+    callOf(release, "notes.create", { title }),
+    "workflow"
   );
 };
 
@@ -287,6 +290,27 @@ describe(
   "a chat's code calling an App's functions",
   { timeout: 120_000 },
   () => {
+    it("runs each call as Code Mode's, as the line each run writes names it", async () => {
+      const notes = await notesApp();
+      const app = JSON.stringify(notes.app);
+      const titles = JSON.stringify(callOf(notes.release, "notes.titles", {}));
+
+      const ran = await functionRuns(
+        async () =>
+          await run(
+            notes,
+            tryEach({ titles: `env.apps.call(${app}, stream(${titles}))` }),
+            ["read"]
+          )
+      );
+
+      expect(ran).toContainEqual({
+        origin: "code_mode",
+        kind: "query",
+        depth: 0,
+      });
+    });
+
     it("reads with a read permission, and writes only with a write permission", async () => {
       const notes = await notesApp();
       const app = JSON.stringify(notes.app);

@@ -126,6 +126,10 @@ const applyChange = async (
       refuseUnless(sent !== "not_owed", "onboarding.reminder_not_owed");
       return;
     }
+    case "onboarding.deliver_mail": {
+      await store.deliverHeldMail();
+      return;
+    }
     case "onboarding.new_start": {
       const backed = await store.claimTeamsOf(command.payload.person);
       refuseUnless(

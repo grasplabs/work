@@ -180,17 +180,6 @@ const notifyPeopleOf =
   async (to: unknown, notification: unknown): Promise<unknown> =>
     await channel.permission(peopleAlias, "notify", [to, notification]);
 
-/** `read`'s answer, or its failure, as data. */
-const settledRead = async (
-  read: () => Promise<unknown>
-): Promise<{ ok: true; value: unknown } | { ok: false; error: unknown }> => {
-  try {
-    return { ok: true, value: await read() };
-  } catch (error) {
-    return { ok: false, error };
-  }
-};
-
 /**
  * Runs the function registered at `path` in `registered` (an App `app`
  * made) with `args`, as the host validated them, over `channel`: its
@@ -278,19 +267,17 @@ export const runFunction = async (
   // arguments are what the host validated against its `args`.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const handler = fn.handler as (ctx: object, args: unknown) => unknown;
-  // Who calls, read once as the call starts, for every kind. A host that
-  // tells it nothing fails only the function that asks, with why.
-  const whoCalls = await settledRead(
-    async () => await channel.people("user", {})
-  );
+  // Who calls, for every kind: read from the host the first time the
+  // handler asks, and kept for this call, so a function that never asks
+  // costs the host nothing. A host that tells it nothing fails only the
+  // function that asks, with why.
+  let whoCalls: Promise<unknown> | undefined;
   Object.defineProperty(ctx, "auth", {
     enumerable: true,
     value: Object.freeze({
       getUser: async (): Promise<unknown> => {
-        if (!whoCalls.ok) {
-          throw whoCalls.error;
-        }
-        return await Promise.resolve(whoCalls.value);
+        whoCalls ??= channel.people("user", {});
+        return await whoCalls;
       },
     }),
   });

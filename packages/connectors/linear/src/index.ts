@@ -6,5 +6,6 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export default defineConnector({
   name: "linear",
   title: "Linear",
+  catalog: { group: "Projects and tasks", categories: ["Issue tracking"] },
   mcp: { url: "https://mcp.linear.app/mcp", registration: "dcr" },
 });

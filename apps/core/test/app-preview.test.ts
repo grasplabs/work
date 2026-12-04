@@ -8,11 +8,7 @@ import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
-import {
-  evictDurableObject,
-  runDurableObjectAlarm,
-  runInDurableObject,
-} from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -156,11 +152,12 @@ const writeDraftNow = async (
 const writeDraftWhileHeld = async (
   person: Person,
   app: AppId,
-  changes: TestSource
+  changes: TestSource,
+  base: number | null = 1
 ): Promise<number> => {
   env.BUILD_WAIT_MS = "50";
   try {
-    return await writeDraftNow(person, app, changes);
+    return await writeDraftNow(person, app, changes, base);
   } finally {
     delete env.BUILD_WAIT_MS;
   }
@@ -1333,6 +1330,41 @@ const linesOf = (
   return logged.mock.calls.filter(
     ([written]) => line.safeParse(written).success
   ).length;
+};
+
+/**
+ * `writeDraftWhileHeld` with the compiler stopped at its limit until the
+ * build it starts of `app` stopped there, then `whileStopped`: what a pass
+ * then pauses to build again while a page follows.
+ */
+const writeStopped = async (
+  person: Person,
+  app: AppId,
+  changes: TestSource,
+  {
+    base = 1,
+    whileStopped,
+  }: { base?: number | null; whileStopped?: () => Promise<void> } = {}
+): Promise<number> => {
+  const logged = vi.spyOn(console, "info");
+  try {
+    return await withPageCompilesStopped(async () => {
+      const at = await writeDraftWhileHeld(person, app, changes, base);
+      await vi.waitFor(() => {
+        expect(
+          linesOf(logged, {
+            event: "preview.prepare",
+            outcome: "unchecked",
+            appId: app,
+          })
+        ).toBeGreaterThan(0);
+      });
+      await whileStopped?.();
+      return at;
+    });
+  } finally {
+    logged.mockRestore();
+  }
 };
 
 /**
@@ -3496,14 +3528,11 @@ export const Route = createFileRoute("/")({ component: Desk });
     // A page follows it, as an open preview does: the build stopped at a
     // limit is built again by itself, and the page told that one.
     const following = await followBuilds(builder, fresh);
-    const first = await withPageCompilesStopped(
-      async () =>
-        await writeDraft(
-          builder,
-          fresh,
-          { "src/routes/index.tsx": deskSaying("First") },
-          null
-        )
+    const first = await writeStopped(
+      builder,
+      fresh,
+      { "src/routes/index.tsx": deskSaying("First") },
+      { base: null }
     );
     const asked = refreshed(await following.at(first));
     await following.release();
@@ -3577,25 +3606,23 @@ export const Route = createFileRoute("/")({ component: Desk });
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const following = await followBuilds(builder, app);
-    const logged = vi.spyOn(console, "info");
-    onTestFinished(() => {
-      logged.mockRestore();
-    });
-    const stopped = await withPageCompilesStopped(async () => {
-      const at = await writeDraft(builder, app, {
-        "src/routes/index.tsx": deskSaying("Stopped"),
-      });
-      // Its build stopped, so its retry is due in a moment; restarted
-      // before it, the page's socket kept: the object's alarm wakes the
-      // one after.
-      await vi.waitFor(() => {
-        expect(
-          linesOf(logged, { event: "preview.prepare", outcome: "unchecked" })
-        ).toBeGreaterThan(0);
-      });
-      await evictDurableObject(previewOf(app));
-      return at;
-    });
+    // Its build stopped, so its pass pauses before building it again;
+    // restarted in the pause, which closes the page's socket: the page
+    // follows again.
+    const stopped = await writeStopped(
+      builder,
+      app,
+      { "src/routes/index.tsx": deskSaying("Stopped") },
+      {
+        whileStopped: async () => {
+          await runInDurableObject(previewOf(app), (_instance, state) => {
+            state.abort("Restarted by the test");
+          }).catch(() => {
+            // Aborting fails the call that aborted: that is the restart.
+          });
+        },
+      }
+    );
 
     const pushed = refreshed(await following.at(stopped));
     await following.release();
@@ -3610,42 +3637,117 @@ export const Route = createFileRoute("/")({ component: Desk });
     onTestFinished(() => {
       logged.mockRestore();
     });
-    const pushed = await withPageCompilesStopped(async () => {
+    const { pushed, builds } = await withPageCompilesStopped(async () => {
       const stopped = await writeDraftNow(builder, app, {
         "src/routes/index.tsx": deskSaying("Stopped"),
       });
-      return await following.at(stopped);
+      const told = await following.at(stopped);
+      return {
+        pushed: told,
+        builds: linesOf(logged, {
+          event: "preview.prepare",
+          outcome: "unchecked",
+          appId: app,
+        }),
+      };
     });
     await following.release();
+    // What the write's check asked for meanwhile, built and settled.
+    await previewOf(app).prepare();
 
     expect({
       pushed: failedWith(pushed),
       // The write's build, and three more.
-      builds: linesOf(logged, {
-        event: "preview.prepare",
-        outcome: "unchecked",
-      }),
+      builds,
     }).toStrictEqual({ pushed: "page.build_slow", builds: 4 });
+  });
+
+  it("builds a stopped build again once for every page, another page following in its pause hearing how it ended", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const first = await followBuilds(builder, app);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const builds = await withPageCompilesStopped(async () => {
+      const stopped = await writeDraftNow(builder, app, {
+        "src/routes/index.tsx": deskSaying("Stopped"),
+      });
+      // In the pause before it is built again, another page follows.
+      const second = await followBuilds(builder, app);
+      const told = failedWith(await second.at(stopped));
+      await first.release();
+      await second.release();
+      await vi.waitFor(async () => {
+        await expect(
+          runInDurableObject(
+            previewOf(app),
+            (_instance, state) => state.getWebSockets().length
+          )
+        ).resolves.toBe(0);
+      });
+      // Settled, nobody following: one more build, built once.
+      await previewOf(app).prepare();
+      return {
+        told,
+        count: linesOf(logged, {
+          event: "preview.prepare",
+          outcome: "unchecked",
+          appId: app,
+        }),
+      };
+    });
+
+    // The write's build and three more, then the one asked for.
+    expect(builds).toStrictEqual({ told: "page.build_slow", count: 5 });
+  });
+
+  it("answers a write whose build stopped at a limit once that build ended, never waiting out the pauses before it is built again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const following = await followBuilds(builder, app);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const { stopped, builtBefore } = await withPageCompilesStopped(async () => {
+      const at = await writeDraftNow(builder, app, {
+        "src/routes/index.tsx": deskSaying("Stopped"),
+      });
+      return {
+        stopped: at,
+        builtBefore: linesOf(logged, {
+          event: "preview.prepare",
+          appId: app,
+        }),
+      };
+    });
+    // Its pass builds it again once the pause is over, the compiler back.
+    const pushed = refreshed(await following.at(stopped));
+    await following.release();
+
+    expect({ builtBefore, pushed: pushed.revision }).toStrictEqual({
+      builtBefore: 1,
+      pushed: stopped,
+    });
   });
 
   it("pushes a newer write's build while the write before it waits to be built again, and nothing of that one after", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const following = await followBuilds(builder, app);
-    const stopped = await withPageCompilesStopped(
-      async () =>
-        await writeDraft(builder, app, {
-          "src/routes/index.tsx": deskSaying("Stopped"),
-        })
-    );
+    // Its build stopped: its pass pauses before building it again.
+    const stopped = await writeStopped(builder, app, {
+      "src/routes/index.tsx": deskSaying("Stopped"),
+    });
+    // A newer write ends the pause at once.
     const newer = await writeDraft(builder, app, {
       "src/routes/index.tsx": deskSaying("Newer"),
     });
     const pushed = refreshed(await following.at(newer));
-    // Whatever the alarm runs now, and the pass after it, settled.
-    await runDurableObjectAlarm(previewOf(app));
+    // The pass after it, settled.
     await previewOf(app).prepare();
-    await previewOf(app).reports(0, 0);
     await following.release();
 
     expect({

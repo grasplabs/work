@@ -15,6 +15,8 @@ import type { Staff } from "./access-token.ts";
 import { sendTestAlert, switchAlertChannel } from "./alerts/channels.ts";
 import { applySettings } from "./clients/apply.ts";
 import {
+  setMailCap,
+  setMailStopped,
   setSealedSecret,
   setSignIn,
   setTeamsBot,
@@ -202,6 +204,10 @@ export const actors: {
           new Date()
         )
     ),
+  setMailCap: async (env, staff, command) =>
+    await settingsChange(async () => await setMailCap(env, staff, command)),
+  setMailStopped: async (env, staff, command) =>
+    await settingsChange(async () => await setMailStopped(env, staff, command)),
   promoteRelease: async (env, staff, command) =>
     await rolloutChange(env, async () => {
       await promoteRelease(env, staff, command);

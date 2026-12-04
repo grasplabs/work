@@ -1,7 +1,9 @@
 import { mailMaxBytes } from "@grasp-os/mail/sender";
-import { exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { quotaOf } from "../src/mail-quota.ts";
 import { Mail } from "../src/mail.ts";
 
 // The gateway's mail (src/mail.ts), with Cloudflare's Email Sending stood
@@ -24,6 +26,14 @@ import { Mail } from "../src/mail.ts";
 //    sorts what is tried again by it; or a failure of the gateway's own
 //    (no stage set, a transport error with no code) ends a mail for good.
 // 5. A log line names an address, a subject or a word of a mail.
+// 6. An organization sends past its day: from several locations at once,
+//    which a per-minute limit counts apart, or on after staff stopped it;
+//    or its day never ends, or another organization's count holds it back.
+//    The day is ended by moving the clock: its objects run in the tests'
+//    isolate. Or a roster that fills the day locks guests out of their
+//    sign-in codes, or a stop lets codes through; or an unreadable record
+//    read as no limit and no stop. A core that marks every mail a code is
+//    held by the limit a minute and the stop alone: the owner accepts it.
 
 const staging = {
   name: "Grasp",
@@ -95,7 +105,13 @@ const mailFor = (
   };
   const made: unknown = Reflect.construct(Mail, [
     context,
-    { STAGE: stage, MAIL: binding, MAIL_LIMIT: limiter },
+    {
+      STAGE: stage,
+      MAIL: binding,
+      MAIL_LIMIT: limiter,
+      MAIL_QUOTA: env.MAIL_QUOTA,
+      DURABLE_OBJECT_JURISDICTION: "none",
+    },
   ]);
   if (!(made instanceof Mail)) {
     throw new TypeError("expected the mail entrypoint");
@@ -393,6 +409,198 @@ describe("the gateway's mail", () => {
       other: "sent",
       malformed: "E_VALIDATION_ERROR",
       noOrganization: "E_SENDER_NOT_VERIFIED",
+    });
+  });
+});
+
+/** What became of a send of `organization`'s, with its daily limit when one refused it. */
+const dayOutcome = async (organization: string, more = {}) => {
+  try {
+    await mailFor({ organization }, emailSending().binding).send(handed(more));
+    return "sent";
+  } catch (error) {
+    const got = (name: string): unknown =>
+      typeof error === "object" && error !== null
+        ? Reflect.get(error, name)
+        : undefined;
+    const code = got("code");
+    const limit = got("limit");
+    return typeof limit === "number" ? `${String(code)} ${limit}` : code;
+  }
+};
+
+/** Whether the admin's call `work` was taken or refused. */
+const refused = async (work: () => Promise<unknown>) => {
+  try {
+    await work();
+    return "taken";
+  } catch {
+    return "refused";
+  }
+};
+
+describe("an organization's day of mail", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("holds an organization to its daily limit, saying the limit, until the next UTC day, and no other organization", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.parse("2026-12-03T23:50:00.000Z"),
+    });
+    const acme = crypto.randomUUID();
+    const globex = crypto.randomUUID();
+    const set = await exports.MailControl.setCap(acme, 2);
+    const day = [
+      await dayOutcome(acme),
+      await dayOutcome(acme),
+      await dayOutcome(acme),
+    ];
+    const other = await dayOutcome(globex);
+    const counted = await exports.MailControl.limitsOf(acme);
+    vi.setSystemTime(Date.parse("2026-12-04T00:00:00.000Z"));
+    const nextDay = await dayOutcome(acme);
+
+    expect({ set, day, other, counted, nextDay }).toStrictEqual({
+      set: { cap: 2, stopped: false, sentToday: 0 },
+      day: ["sent", "sent", "E_DAILY_LIMIT_EXCEEDED 2"],
+      other: "sent",
+      counted: { cap: 2, stopped: false, sentToday: 2 },
+      nextDay: "sent",
+    });
+  });
+
+  it("refuses every mail of an organization staff stopped, for good, until they start it again", async () => {
+    const acme = crypto.randomUUID();
+    const before = await exports.MailControl.limitsOf(acme);
+    await exports.MailControl.setStopped(acme, true);
+    const stopped = [await dayOutcome(acme), await dayOutcome(acme)];
+    const other = await dayOutcome(crypto.randomUUID());
+    const after = await exports.MailControl.setStopped(acme, false);
+    const again = await dayOutcome(acme);
+
+    expect({ before, stopped, other, after, again }).toStrictEqual({
+      before: { cap: 1000, stopped: false, sentToday: 0 },
+      stopped: ["E_ACCOUNT_SUSPENDED", "E_ACCOUNT_SUSPENDED"],
+      other: "sent",
+      after: { cap: 1000, stopped: false, sentToday: 0 },
+      again: "sent",
+    });
+  });
+
+  it("takes from the admin only an organization's id and a limit it may have", async () => {
+    expect({
+      notAnId: await refused(
+        async () => await exports.MailControl.limitsOf("acme/../other")
+      ),
+      zero: await refused(
+        async () => await exports.MailControl.setCap(crypto.randomUUID(), 0)
+      ),
+      fraction: await refused(
+        async () => await exports.MailControl.setCap(crypto.randomUUID(), 1.5)
+      ),
+    }).toStrictEqual({
+      notAnId: "refused",
+      zero: "refused",
+      fraction: "refused",
+    });
+  });
+
+  it("sends a guest's sign-in code past the day's limit, uncounted, and none while stopped", async () => {
+    const acme = crypto.randomUUID();
+    await exports.MailControl.setCap(acme, 2);
+    const code = { signInCode: true };
+    const roster = [await dayOutcome(acme), await dayOutcome(acme)];
+    const atLimit = {
+      roster: await dayOutcome(acme),
+      code: await dayOutcome(acme, code),
+    };
+    const counted = await exports.MailControl.limitsOf(acme);
+    await exports.MailControl.setStopped(acme, true);
+    const stopped = await dayOutcome(acme, code);
+
+    expect({ roster, atLimit, counted, stopped }).toStrictEqual({
+      roster: ["sent", "sent"],
+      atLimit: { roster: "E_DAILY_LIMIT_EXCEEDED 2", code: "sent" },
+      counted: { cap: 2, stopped: false, sentToday: 2 },
+      stopped: "E_ACCOUNT_SUSPENDED",
+    });
+  });
+
+  it("holds a core that marks every mail a sign-in code only to the limit a minute, not the day's", async () => {
+    const acme = crypto.randomUUID();
+    await exports.MailControl.setCap(acme, 1);
+    // The limit a minute, three here, as Cloudflare counts it for one location.
+    const minute = rateLimiter(3);
+    const outcomes: string[] = [];
+    for (let sent = 0; sent < 5; sent += 1) {
+      outcomes.push(
+        // oxlint-disable-next-line no-await-in-loop -- one mail after another
+        await outcome(
+          async () =>
+            await mailFor(
+              { organization: acme },
+              emailSending().binding,
+              minute
+            ).send(handed({ signInCode: true }))
+        )
+      );
+    }
+
+    expect({
+      outcomes,
+      counted: await exports.MailControl.limitsOf(acme),
+    }).toStrictEqual({
+      outcomes: [
+        "sent",
+        "sent",
+        "sent",
+        "E_RATE_LIMIT_EXCEEDED",
+        "E_RATE_LIMIT_EXCEEDED",
+      ],
+      counted: { cap: 1, stopped: false, sentToday: 0 },
+    });
+  });
+
+  it("sends nothing, and sets nothing, on a quota record it can't read", async () => {
+    const acme = crypto.randomUUID();
+    const quota = quotaOf(
+      { MAIL_QUOTA: env.MAIL_QUOTA, DURABLE_OBJECT_JURISDICTION: "none" },
+      acme
+    );
+    const stored = async () =>
+      await runInDurableObject(quota, (_instance, state) => ({
+        settings: state.storage.kv.get("settings"),
+        count: state.storage.kv.get("count"),
+      }));
+    await runInDurableObject(quota, (_instance, state) => {
+      state.storage.kv.put("settings", { stopped: "no" });
+    });
+    const unreadableSettings = {
+      send: await dayOutcome(acme),
+      setCap: await refused(
+        async () => await exports.MailControl.setCap(acme, 5000)
+      ),
+      setStopped: await refused(
+        async () => await exports.MailControl.setStopped(acme, false)
+      ),
+      stored: await stored(),
+    };
+    await runInDurableObject(quota, (_instance, state) => {
+      state.storage.kv.put("settings", { stopped: false });
+      state.storage.kv.put("count", { day: "today", sent: -1 });
+    });
+    const unreadableCount = await dayOutcome(acme);
+
+    expect({ unreadableSettings, unreadableCount }).toStrictEqual({
+      unreadableSettings: {
+        send: "E_INTERNAL_SERVER_ERROR",
+        setCap: "refused",
+        setStopped: "refused",
+        stored: { settings: { stopped: "no" }, count: undefined },
+      },
+      unreadableCount: "E_INTERNAL_SERVER_ERROR",
     });
   });
 });

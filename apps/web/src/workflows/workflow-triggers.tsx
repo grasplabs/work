@@ -143,8 +143,14 @@ const TriggerWhat = ({
   const found = connections.find(
     (each) => each.id === summary.connection?.connectionId
   );
+  // The builder's own connections list names it; where that list hasn't
+  // it (connect didn't answer), its ID, as this tab always has.
+  const account =
+    found?.accountName ?? found?.provider ?? summary.connection?.connectionId;
   return triggerDescription(summary, {
-    accountName: found?.accountName ?? found?.provider,
+    ...(account === undefined
+      ? {}
+      : { connection: { where: "named", account } }),
     address: trigger.address,
   });
 };

@@ -10,6 +10,8 @@ import {
   appFor,
   auditEvents,
   callAs,
+  choose,
+  classesNow,
   connectWith,
   outcome,
   someone,
@@ -198,6 +200,8 @@ describe("a connector's server", () => {
     }));
     const anna = someone();
     const connectionId = await connectLinear(await addLinear(), anna);
+    // Allowed by name: a list that can't be read still sends nothing.
+    await choose(connectionId, "list_things_1", "read");
 
     await expect(
       outcome(
@@ -434,6 +438,7 @@ describe("a connector's server", () => {
       });
       return await outcome(
         exports.default.finishConnection({
+          ...classesNow,
           person,
           state: consent.state,
           code: consent.code,
@@ -488,6 +493,8 @@ describe("a connector's server", () => {
     );
     const call = linear.calls.find(({ name }) => name === "get_project");
     const [owner] = await exports.default.connectionOwners([connectionId]);
+    // Allowed by name: what isn't offered is still never called.
+    await choose(connectionId, "get_cycle", "read");
 
     expect({
       param: call?.headers["mcp-param-authorization"],
@@ -864,7 +871,7 @@ describe("a connector made from a URL, as core sends it", () => {
     });
   });
 
-  it("is checked by its source and the manifest its code makes, never by whether the code was built from that source: code written by hand that makes the generated manifest is kept, one with tools or hosts of its own is not", async () => {
+  it("is checked by its source and the manifest its code makes, never by whether the code was built from that source: code written by hand that makes the generated manifest is kept, one with tools, hosts or a catalog entry of its own is not", async () => {
     const asked = generatedConnector(admin(), {
       name: "Linear",
       url: linear.url,
@@ -893,13 +900,24 @@ describe("a connector made from a URL, as core sends it", () => {
       host: await outcome(
         exports.default.addConnector(answering({ hosts: ["api.linear.app"] }))
       ),
+      catalog: await outcome(
+        exports.default.addConnector(
+          answering({
+            catalog: { group: "Projects and tasks", products: ["Issues"] },
+          })
+        )
+      ),
     };
     // Kept, though not built from its source: connect loads stored code
     // only to read its manifest, in an isolate that reaches nothing, and
     // whatever runs it later must check it against its source first.
     const { id } = await exports.default.addConnector(answering({}));
     expect({ refused, added: id }).toStrictEqual({
-      refused: { tool: "connection.invalid", host: "connection.invalid" },
+      refused: {
+        tool: "connection.invalid",
+        host: "connection.invalid",
+        catalog: "connection.invalid",
+      },
       added: asked.id,
     });
   });

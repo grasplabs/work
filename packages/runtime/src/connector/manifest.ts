@@ -542,7 +542,7 @@ export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;
 
 /**
- * How the catalog shows a native connector: its group among Grasp's kinds
+ * How the catalog shows a release's connector: its group among Grasp's kinds
  * of app, its categories, and the products it reaches, by their own names,
  * which a routine naming one of them is in.
  */
@@ -561,7 +561,7 @@ export const connectorManifestSchema = z
      * shows of a connector without a provider record to name it.
      */
     title: connectorTitleSchema.optional(),
-    /** How the catalog shows it; none for one serving an MCP server. */
+    /** How the catalog shows it; none for one made from a URL. */
     catalog: connectorCatalogSchema.optional(),
     /**
      * Whose token or key a call gets: a connection with this provider's.
@@ -676,9 +676,13 @@ export const connectorManifestSchema = z
     "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
   )
   .refine(
-    ({ mcp, catalog }) => mcp === undefined || catalog === undefined,
-    // The catalog lists it as a connector, by its title alone.
-    "A connector serving an MCP server has no catalog entry of its own"
+    ({ name, catalog }) =>
+      catalog === undefined || !urlConnectorIdSchema.safeParse(name).success,
+    // One made from a URL is what core generates from what an admin typed,
+    // its name and its server alone (mcp-connectors.ts `addConnector`):
+    // the catalog lists it by its title. A group, categories or products,
+    // which a routine is matched to, are a release's to say.
+    "A connector made from a URL has no catalog entry of its own"
   )
   .refine(
     ({ signIn, scopes }) =>

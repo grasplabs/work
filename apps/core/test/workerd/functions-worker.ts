@@ -211,6 +211,7 @@ export default {
       { manifest, run },
       {
         principal: "person-stand-in",
+        origin: "page",
         actor: { type: "person", userId: "person-stand-in" },
         // A test of the host, on a store only it reaches.
         sensitiveReads: null,

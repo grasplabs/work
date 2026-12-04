@@ -9,6 +9,12 @@
  * tenants, spoofed emails). No test runner imports here: it also runs as a
  * Worker of its own.
  */
+import {
+  googleEndpoints,
+  microsoftOrigin,
+} from "@grasp-os/shared/identity-providers";
+import { calculateJwkThumbprint } from "jose";
+
 import { entraClient, googleClient } from "./sign-in-config.ts";
 
 export type Claims = Record<string, unknown>;
@@ -19,6 +25,8 @@ interface Grant {
   redirectUri: string;
   codeChallenge: string;
   issuer: string;
+  /** The authorization request's `nonce`, which the ID token carries back. */
+  nonce: string | null;
 }
 
 const encoder = new TextEncoder();
@@ -32,62 +40,77 @@ const base64url = (data: ArrayBuffer | string): string => {
     .replaceAll("=", "");
 };
 
-const keyId = "test-signing-key";
-const generated = await crypto.subtle.generateKey(
-  {
-    name: "RSASSA-PKCS1-v1_5",
-    modulusLength: 2048,
-    publicExponent: new Uint8Array([1, 0, 1]),
-    hash: "SHA-256",
-  },
-  true,
-  ["sign", "verify"]
-);
-if (!("privateKey" in generated)) {
-  throw new Error("Expected a key pair");
-}
-const keys = generated;
-const publicJwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
-if (publicJwk instanceof ArrayBuffer) {
-  throw new TypeError("Expected a JSON Web Key");
+/** A key the IdP signs ID tokens with, and its public half as it publishes it. */
+interface SigningKey {
+  id: string;
+  privateKey: CryptoKey;
+  publicJwk: JsonWebKey;
 }
 
-const signIdToken = async (claims: Claims): Promise<string> => {
+/**
+ * A new key pair, with an ID of its own, its thumbprint (RFC 7638), as a
+ * real IdP gives each key. Core keeps the keys it fetched (10 minutes) and
+ * fetches them again only for an ID it doesn't know, and then only once
+ * 30 s have passed since it last did, refusing the token until then. So a
+ * restarted or rotated IdP's new key needs a new ID.
+ */
+const newSigningKey = async (): Promise<SigningKey> => {
+  const generated = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"]
+  );
+  if (!("privateKey" in generated)) {
+    throw new Error("Expected a key pair");
+  }
+  const publicJwk = await crypto.subtle.exportKey("jwk", generated.publicKey);
+  if (publicJwk instanceof ArrayBuffer) {
+    throw new TypeError("Expected a JSON Web Key");
+  }
+  const id = await calculateJwkThumbprint({
+    kty: "RSA",
+    n: publicJwk.n,
+    e: publicJwk.e,
+  });
+  return { id, privateKey: generated.privateKey, publicJwk };
+};
+
+/**
+ * The key every IdP signs with until a test rotates its own: made once, as
+ * a real IdP's key outlives any one sign-in.
+ */
+const firstKey = await newSigningKey();
+
+const signIdToken = async (
+  key: SigningKey,
+  claims: Claims
+): Promise<string> => {
   const header = base64url(
-    JSON.stringify({ alg: "RS256", typ: "JWT", kid: keyId })
+    JSON.stringify({ alg: "RS256", typ: "JWT", kid: key.id })
   );
   const payload = base64url(JSON.stringify(claims));
   const signature = await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5",
-    keys.privateKey,
+    key.privateKey,
     encoder.encode(`${header}.${payload}`)
   );
   return `${header}.${payload}.${base64url(signature)}`;
 };
 
-const secrets = new Map([
+/** The OAuth apps the IdPs know, by client id: their secrets. */
+const testApps: ReadonlyMap<string, string> = new Map([
   [entraClient.id, entraClient.secret],
   [googleClient.id, googleClient.secret],
 ]);
 
-/** Where Microsoft Entra ID answers, unless the IdP stands in elsewhere. */
-export const microsoftOrigin = "https://login.microsoftonline.com";
-
 /** Entra's endpoints under its origin, by tenant. */
 const entraPath =
   /^\/(?<tenant>[^/]+)\/(?<endpoint>oauth2\/v2\.0\/(?:authorize|token)|discovery\/v2\.0\/keys)$/u;
-
-/** Google's endpoints, at Google's own URLs or under a local stand-in's `/google`. */
-const googleAt = (local: string | undefined) => {
-  const base = local === undefined ? undefined : `${local}/google`;
-  const issuer = base ?? "https://accounts.google.com";
-  return {
-    issuer,
-    authorize: `${issuer}/o/oauth2/v2/auth`,
-    token: `${base ?? "https://oauth2.googleapis.com"}/token`,
-    keys: `${base ?? "https://www.googleapis.com"}/oauth2/v3/certs`,
-  };
-};
 
 /** Cloudflare's DNS resolver, which workerd's `node:dns` asks over HTTPS. */
 const dnsResolver = "https://cloudflare-dns.com/dns-query";
@@ -102,11 +125,19 @@ const oauthError = (error: string): Response =>
  * An IdP with Entra and Google at their own URLs, unless it stands in for
  * both at the local address `localOrigin`: Entra under the tenant's path,
  * Google under `/google`, as core's config.ts points a local stack there.
+ * It knows the OAuth apps `apps` (client id to secret): the tests' own
+ * unless told otherwise.
  */
-export const createIdp = (localOrigin?: string) => {
+export const createIdp = (
+  localOrigin?: string,
+  apps: ReadonlyMap<string, string> = testApps
+) => {
   const grants = new Map<string, Grant>();
+  /** The key it signs with, and the keys it publishes at its key endpoint. */
+  let signing = firstKey;
+  let published = [firstKey];
   const entraOrigin = localOrigin ?? microsoftOrigin;
-  const google = googleAt(localOrigin);
+  const google = googleEndpoints(localOrigin);
 
   /** The tenant and endpoint of an Entra URL at this IdP's origin. */
   const entraEndpoint = (url: URL) =>
@@ -121,21 +152,22 @@ export const createIdp = (localOrigin?: string) => {
       return `${entraOrigin}/${tenant}/v2.0`;
     }
     const endpoint = `${url.origin}${url.pathname}`;
-    return endpoint === google.token || endpoint === google.authorize
+    return endpoint === google.tokenEndpoint ||
+      endpoint === google.authorizationEndpoint
       ? google.issuer
       : undefined;
   };
 
   const isTokenEndpoint = (url: URL): boolean =>
-    `${url.origin}${url.pathname}` === google.token ||
+    `${url.origin}${url.pathname}` === google.tokenEndpoint ||
     entraEndpoint(url)?.endpoint === "oauth2/v2.0/token";
 
   /** The names the IdPs' endpoints are at. */
   const hosts = new Set([
     new URL(entraOrigin).hostname,
-    new URL(google.authorize).hostname,
-    new URL(google.token).hostname,
-    new URL(google.keys).hostname,
+    new URL(google.authorizationEndpoint).hostname,
+    new URL(google.tokenEndpoint).hostname,
+    new URL(google.jwksEndpoint).hostname,
   ]);
 
   /**
@@ -158,7 +190,7 @@ export const createIdp = (localOrigin?: string) => {
   };
 
   const isKeysEndpoint = (url: URL): boolean =>
-    `${url.origin}${url.pathname}` === google.keys ||
+    `${url.origin}${url.pathname}` === google.jwksEndpoint ||
     entraEndpoint(url)?.endpoint === "discovery/v2.0/keys";
 
   const token = async (request: Request, issuer: string) => {
@@ -182,19 +214,20 @@ export const createIdp = (localOrigin?: string) => {
       grant.issuer !== issuer ||
       field("grant_type") !== "authorization_code" ||
       field("client_id") !== grant.clientId ||
-      field("client_secret") !== secrets.get(grant.clientId) ||
+      field("client_secret") !== apps.get(grant.clientId) ||
       field("redirect_uri") !== grant.redirectUri ||
       challenge !== grant.codeChallenge
     ) {
       return oauthError("invalid_grant");
     }
     const now = Math.floor(Date.now() / 1000);
-    const idToken = await signIdToken({
+    const idToken = await signIdToken(signing, {
       iss: issuer,
       aud: grant.clientId,
       iat: now,
       nbf: now,
       exp: now + 3600,
+      ...(grant.nonce === null ? {} : { nonce: grant.nonce }),
       ...grant.claims,
     });
     return Response.json({
@@ -227,11 +260,30 @@ export const createIdp = (localOrigin?: string) => {
         redirectUri,
         clientId: searchParams.get("client_id") ?? "",
         codeChallenge: searchParams.get("code_challenge") ?? "",
+        nonce: searchParams.get("nonce"),
       });
       const callback = new URL(redirectUri);
       callback.searchParams.set("code", code);
       callback.searchParams.set("state", searchParams.get("state") ?? "");
       return callback;
+    },
+
+    /**
+     * Signs with a new key from now on, published beside the ones before
+     * it, as a real IdP rotates: tokens it issued already stay valid.
+     */
+    rotateKey: async (): Promise<void> => {
+      signing = await newSigningKey();
+      published = [...published, signing];
+    },
+
+    /**
+     * Stops publishing the key it signs with, and keeps signing with it: a
+     * key the IdP withdrew, as after it leaked, in the hands of whoever
+     * still signs with it.
+     */
+    withdrawKey: (): void => {
+      published = published.filter((key) => key !== signing);
     },
 
     /** Answers core's calls to the IdPs; anything else is a test failure. */
@@ -247,16 +299,14 @@ export const createIdp = (localOrigin?: string) => {
       }
       if (isKeysEndpoint(url)) {
         return Response.json({
-          keys: [
-            {
-              kty: publicJwk.kty,
-              n: publicJwk.n,
-              e: publicJwk.e,
-              kid: keyId,
-              alg: "RS256",
-              use: "sig",
-            },
-          ],
+          keys: published.map((key) => ({
+            kty: key.publicJwk.kty,
+            n: key.publicJwk.n,
+            e: key.publicJwk.e,
+            kid: key.id,
+            alg: "RS256",
+            use: "sig",
+          })),
         });
       }
       const issuer = issuerOf(url);

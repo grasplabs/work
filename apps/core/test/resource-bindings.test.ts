@@ -556,7 +556,8 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       withProvider,
       user,
       sealed.app,
-      requestFor(sealed.release, "assist.twice", {})
+      requestFor(sealed.release, "assist.twice", {}),
+      "workflow"
     );
     while (provider.requests.length === 0) {
       // oxlint-disable-next-line no-await-in-loop -- until the first request is out
@@ -606,7 +607,8 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       withProvider,
       guest,
       sealed.app,
-      requestFor(sealed.release, "assist.draft", { prompt: "Hi" })
+      requestFor(sealed.release, "assist.draft", { prompt: "Hi" }),
+      "workflow"
     );
     expect(outcomeOf(result)).toBe("A short draft.");
   });
@@ -633,6 +635,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       sealed.owner,
       sealed.app,
       requestFor(sealed.release, "assist.twice", {}),
+      "workflow",
       Date.now() + 60_000,
       stillAllowed
     );

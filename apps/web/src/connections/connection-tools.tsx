@@ -1,0 +1,575 @@
+import type {
+  ConnectionToolChoice,
+  ConnectorToolView,
+  ListedConnection,
+} from "@grasp-os/shared/connect";
+import { isAdmin } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { Button } from "@grasp-os/ui/components/button";
+import {
+  Select,
+  SelectContent,
+  SelectTrigger,
+  SelectValue,
+} from "@grasp-os/ui/components/select";
+import { toast } from "@grasp-os/ui/components/toast";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+
+import type { Session } from "../core.ts";
+import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
+import { useCore } from "../use-core.ts";
+import type { AppTool, AppToolChoice } from "./app/model.ts";
+import { RowAlert } from "./app/rows.tsx";
+import { isAllowed } from "./app/tools.ts";
+import { useAppIntegrationWords } from "./app/words.ts";
+import type { PageAudiences } from "./connection-audience.tsx";
+import type { Integration } from "./integrations.ts";
+import { blockToolsOf, choosesTools, chosenToolsOf } from "./tool-choices.ts";
+import { useChange } from "./use-change.ts";
+
+// What "What Grasp may do" (app/page.tsx) shows of a connector's or a
+// suite's tools (GRA-2383): their choices on one connection, as core has
+// them now, Never, Read or Write, set in the card's groups and Selects.
+// The card is the connector's, the choice each connection's: a person
+// who chooses for several of its connections (their own, and as an
+// admin the shared ones) picks which in the card's head, and an admin
+// has one more entry there, set apart, for blocking a tool over every
+// connection. A member sees counts alone for a shared connection: connect
+// answers its choices to its admin only. Above the groups, what to do
+// before anything works: sign in again, allow the reads in one press,
+// open a shared connection to someone, or the kind of access a tool needs
+// that isn't on. Core and connect decide who may and check each choice;
+// every change goes to core and the choices are read again.
+
+const styles = stylex.create({
+  // The picker's words start where the card's title does, as a lone
+  // connection's name does: past a ghost trigger's start padding.
+  pull: { marginInlineStart: `calc(-1 * ${space["2"]})` },
+});
+
+/** The picker's entry for the block view: never a connection's ID. */
+const BLOCKS = ":blocks";
+
+/** `connectionId`'s tools with their choices, as core has them now. */
+const readChoices = async (
+  core: Parameters<typeof loadFromCore>[0],
+  connectionId: string,
+  signal?: AbortSignal
+): Promise<Loaded<ConnectionToolChoice[]>> =>
+  await loadFromCore(
+    core,
+    async (session) =>
+      await session.connections.connectionToolChoices(connectionId),
+    signal
+  );
+
+/**
+ * Runs `run` once all `queues` holds for connection `id` is done, in its
+ * place: a connection's changes and reads in turn, so a read never
+ * overtakes a change, nor one asked before a change answers after one
+ * asked after it. Another connection's go meanwhile.
+ */
+const inTurn = (
+  queues: Map<string, Promise<void>>,
+  id: string,
+  run: () => Promise<void>
+): void => {
+  const before = queues.get(id) ?? Promise.resolve();
+  queues.set(
+    id,
+    (async () => {
+      await before;
+      await run();
+    })()
+  );
+};
+
+/** What the card draws for a connector's or a suite's page. */
+export interface ConnectionTools {
+  /** The tools in place of the catalog's, with their choices; none where they aren't read. */
+  tools: AppTool[] | undefined;
+  /** Whether their choices may be changed here. */
+  editable: boolean;
+  head: ReactNode;
+  notes: ReactNode;
+  onToolsChange:
+    | ((changes: readonly { id: string; choice: AppToolChoice }[]) => void)
+    | undefined;
+  /** Saves a block: it ends once the block worked, and fails when it didn't. */
+  onBlock: ((id: string, blocked: boolean) => Promise<unknown>) | undefined;
+}
+
+/** How the card names a connection: whose account, and for whom. */
+const useConnectionLabel = (
+  integration: Integration
+): ((connection: ListedConnection) => string) => {
+  const { t } = useLingui();
+  return (connection) => {
+    const account = connection.accountName ?? integration.name;
+    return connection.scope === "personal"
+      ? t`${account} · Only you`
+      : t`${account} · For the company`;
+  };
+};
+
+/**
+ * The card's head: which connection it shows, picked from those its
+ * reader chooses for, and for an admin, set apart after them, the block
+ * view; the one connection's name where there is nothing to pick.
+ */
+const ConnectionPicker = ({
+  choosable,
+  current,
+  blockable,
+  integration,
+  onPick,
+}: {
+  choosable: readonly ListedConnection[];
+  current: string | undefined;
+  blockable: boolean;
+  integration: Integration;
+  onPick: (picked: string) => void;
+}) => {
+  const { t } = useLingui();
+  const words = useAppIntegrationWords();
+  const labelOf = useConnectionLabel(integration);
+  return (
+    <Select
+      value={current ?? null}
+      items={[
+        ...choosable.map((each) => ({
+          value: each.id,
+          label: labelOf(each),
+          ...(each.status === "active"
+            ? {}
+            : { description: words.signInAgain }),
+        })),
+        ...(blockable
+          ? [
+              { type: "separator" as const },
+              {
+                value: BLOCKS,
+                label: t`Block tools`,
+                description: t`For every connection, a person's own too`,
+              },
+            ]
+          : []),
+      ]}
+      onValueChange={(next) => {
+        if (next !== null) {
+          onPick(next);
+        }
+      }}
+    >
+      <SelectTrigger
+        aria-label={t`Connection shown`}
+        size="sm"
+        style={styles.pull}
+        variant="ghost"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent />
+    </Select>
+  );
+};
+
+/** Above the block view: what a block does, and why it may be empty. */
+const BlockNotes = ({ empty }: { empty: boolean }) => {
+  const { t } = useLingui();
+  return (
+    <>
+      <RowAlert>
+        {t`A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it.`}
+      </RowAlert>
+      {empty ? (
+        <RowAlert>{t`Its tools show here once someone connects it.`}</RowAlert>
+      ) : null}
+    </>
+  );
+};
+
+/** Why a connection's choices aren't shown: signed out, or not read. */
+const UnreadNote = ({
+  account,
+  failed,
+}: {
+  account: string;
+  /** The read that failed; none for a connection signed out. */
+  failed?: Loaded<unknown>;
+}) => {
+  const { t, i18n } = useLingui();
+  return failed === undefined ? (
+    <RowAlert>
+      {t`Sign in to ${account} again to choose what Grasp may do with it.`}
+    </RowAlert>
+  ) : (
+    <RowAlert variant="destructive">
+      {notLoadedText(failed, i18n) ?? ""}
+    </RowAlert>
+  );
+};
+
+/**
+ * Above a connection's groups, what to do before anything works: allow
+ * the reads in one press, open a shared connection to someone, or the
+ * kind of access a tool needs that isn't on.
+ */
+const ChoiceNotes = ({
+  choices,
+  tools,
+  closed,
+  admin,
+  busy,
+  onAllowReads,
+}: {
+  choices: readonly ConnectionToolChoice[];
+  tools: readonly AppTool[];
+  /** A shared connection open to nobody, with something allowed. */
+  closed: boolean;
+  admin: boolean;
+  busy: boolean;
+  onAllowReads: () => void;
+}) => {
+  const { t } = useLingui();
+  const allowed = tools.filter(isAllowed).length;
+  // Only those "Allow" can allow: unchosen, unblocked, their kind on.
+  const reads = choices.filter(
+    ({ readOnly, blocked, classOff, choice }) =>
+      readOnly && !blocked && classOff === undefined && choice === null
+  ).length;
+  const allowReads =
+    reads === 0 ? undefined : (
+      <Button
+        disabled={busy}
+        onClick={onAllowReads}
+        size="xs"
+        variant="outline"
+      >
+        {t`${plural(reads, { one: "Allow the # tool that only reads", other: "Allow the # tools that only read" })}`}
+      </Button>
+    );
+  let allowing: ReactNode = null;
+  if (tools.length > 0 && allowed === 0) {
+    allowing = (
+      <RowAlert action={allowReads} variant="warning">
+        {t`Nothing here can be used in chats yet: every tool stays on Never until you allow it.`}
+      </RowAlert>
+    );
+  } else if (allowReads !== undefined) {
+    allowing = (
+      <RowAlert action={allowReads}>
+        {t`Some tools that only read aren't allowed yet.`}
+      </RowAlert>
+    );
+  }
+  const off = tools.some(({ unavailable }) => unavailable === "class-off");
+  return (
+    <>
+      {tools.length === 0 ? (
+        <RowAlert>{t`Its tools show here once Grasp has loaded them.`}</RowAlert>
+      ) : null}
+      {allowing}
+      {closed && allowed > 0 ? (
+        <RowAlert>
+          {t`No one can use this connection in chats yet: it's open to nobody. Choose who may use it below, under Who may use this connection.`}
+        </RowAlert>
+      ) : null}
+      {off ? (
+        <RowAlert>
+          {admin
+            ? t`Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access.`
+            : t`Some tools aren't available yet: your company hasn't turned on the kind of access they need.`}
+        </RowAlert>
+      ) : null}
+    </>
+  );
+};
+
+/** Whether a shared connection is open to nobody, as its audience reads now. */
+const openToNobody = (
+  connection: ListedConnection,
+  audiences: PageAudiences
+): boolean => {
+  if (connection.scope !== "shared" || audiences.read.state !== "ready") {
+    return false;
+  }
+  const setting = audiences.read.data.settings.find(
+    ({ connectionId }) => connectionId === connection.id
+  );
+  return (setting?.audience.kind ?? "nobody") === "nobody";
+};
+
+/**
+ * The block list as read last, kept while the page reads it again after a
+ * change (`blockable` is none until then): the card stays on it, its groups
+ * as they were opened, rather than drop out and back. None for anyone but
+ * an admin, or where it didn't load.
+ */
+const useHeldBlocks = (
+  blockable: Loaded<ConnectorToolView[]> | undefined,
+  integration: string
+): ConnectorToolView[] | undefined => {
+  const [held, setHeld] = useState<{
+    integration: string;
+    tools: ConnectorToolView[];
+  }>();
+  const settled = blockable?.state === "ready" ? blockable.data : undefined;
+  if (settled !== undefined && held?.tools !== settled) {
+    setHeld({ integration, tools: settled });
+  }
+  if (settled !== undefined || blockable !== undefined) {
+    return settled;
+  }
+  return held?.integration === integration ? held.tools : undefined;
+};
+
+/**
+ * The block list as read last, each block saved since shown on it until
+ * the list is read again: a switch turns once its block worked (its
+ * `onSave`), which may be before the list read after it is in, and its
+ * words turn with it. A list read again starts afresh, so what core has
+ * wins, and a block that failed never shows.
+ */
+const useSavedBlocks = (
+  blocks: ConnectorToolView[] | undefined
+): {
+  shown: ConnectorToolView[] | undefined;
+  saved: (tool: string, blocked: boolean) => void;
+} => {
+  const [saves, setSaves] = useState<{
+    on: ConnectorToolView[] | undefined;
+    blocked: ReadonlyMap<string, boolean>;
+  }>({ on: blocks, blocked: new Map() });
+  if (saves.on !== blocks) {
+    setSaves({ on: blocks, blocked: new Map() });
+  }
+  return {
+    shown:
+      saves.on === blocks
+        ? blocks?.map((each) => {
+            const blocked = saves.blocked.get(each.name);
+            return blocked === undefined ? each : { ...each, blocked };
+          })
+        : blocks,
+    saved: (tool, blocked) => {
+      setSaves((last) => ({
+        on: last.on,
+        blocked: new Map(last.blocked).set(tool, blocked),
+      }));
+    },
+  };
+};
+
+/**
+ * What the card shows: what was picked while it can still be shown, else
+ * the first connection, else the block view.
+ */
+const shownOf = (
+  picked: string | undefined,
+  choosable: readonly ListedConnection[],
+  blockable: boolean
+): string | undefined => {
+  if (
+    (picked === BLOCKS && blockable) ||
+    choosable.some(({ id }) => id === picked)
+  ) {
+    return picked;
+  }
+  return choosable[0]?.id ?? (blockable ? BLOCKS : undefined);
+};
+
+/**
+ * The card's connection and block view for `integration`, a connector's
+ * or a suite's; undefined for any other (a Composio connection keeps its
+ * own choices).
+ */
+export const useConnectionTools = ({
+  integration,
+  identity,
+  blockable,
+  audiences,
+}: {
+  integration: Integration;
+  identity: Identity;
+  /** Its tools as its admin blocks them; none for anyone else. */
+  blockable: Loaded<ConnectorToolView[]> | undefined;
+  audiences: PageAudiences;
+}): ConnectionTools | undefined => {
+  const { t } = useLingui();
+  const core = useCore();
+  const labelOf = useConnectionLabel(integration);
+  const { busy, change } = useChange();
+  const [picked, setPicked] = useState<string>();
+  // Those working first: the one shown before anyone picks.
+  const choosable = integration.connections
+    .filter((connection) => choosesTools(connection, identity))
+    .toSorted(
+      (a, b) => Number(a.status !== "active") - Number(b.status !== "active")
+    );
+  const blocks = useHeldBlocks(blockable, integration.id);
+  const saving = useSavedBlocks(blocks);
+  const current = shownOf(picked, choosable, blocks !== undefined);
+  const connection = choosable.find(({ id }) => id === current);
+  // Only a connection that works is read: one signed out says so instead.
+  const reading = connection?.status === "active" ? connection.id : undefined;
+  // What was read of each connection, by its ID: a read that lands late,
+  // after another connection was picked, keeps to its own.
+  const [read, setRead] = useState<
+    Readonly<Record<string, Loaded<ConnectionToolChoice[]>>>
+  >({});
+  // Each connection's changes and reads, in turn (`inTurn`).
+  const queues = useRef(new Map<string, Promise<void>>());
+  useEffect(() => {
+    const left = new AbortController();
+    if (reading !== undefined) {
+      inTurn(queues.current, reading, async () => {
+        if (left.signal.aborted) {
+          return;
+        }
+        const tools = await readChoices(core, reading, left.signal);
+        if (!left.signal.aborted) {
+          setRead((had) => ({ ...had, [reading]: tools }));
+        }
+      });
+    }
+    return () => {
+      left.abort();
+    };
+  }, [core, queues, reading]);
+  if (integration.source !== "connector" && integration.source !== "native") {
+    return undefined;
+  }
+  // A change, then what core has now, never a copy of it. One made while
+  // another is on its way waits for it and the read after it, then goes:
+  // the choices stay open meanwhile, and none is lost. Each is a choice
+  // in full (Write, not "one more"), so the last one made is what stays.
+  const changed = (make: (session: Session) => Promise<unknown>): void => {
+    if (reading === undefined) {
+      return;
+    }
+    inTurn(queues.current, reading, async () => {
+      await change(make, (reason) => {
+        toast.error(reason);
+      });
+      const tools = await readChoices(core, reading);
+      setRead((had) => ({ ...had, [reading]: tools }));
+    });
+  };
+  const picking = choosable.length + (blocks === undefined ? 0 : 1) > 1;
+  const shown: ConnectionTools = {
+    tools: undefined,
+    editable: false,
+    head: picking ? (
+      <ConnectionPicker
+        blockable={blocks !== undefined}
+        choosable={choosable}
+        current={current}
+        integration={integration}
+        onPick={setPicked}
+      />
+    ) : (
+      connection && labelOf(connection)
+    ),
+    notes: undefined,
+    onToolsChange: undefined,
+    onBlock: undefined,
+  };
+  if (current === BLOCKS && saving.shown !== undefined) {
+    return {
+      ...shown,
+      tools: blockToolsOf(saving.shown, integration.id, t`No longer offered`),
+      // Each switch holds still while its own block saves; the others stay
+      // where a keyboard left them.
+      editable: true,
+      notes: <BlockNotes empty={saving.shown.length === 0} />,
+      onBlock: async (tool, blocked) => {
+        const done = await change(
+          async (session) => {
+            await (integration.suite === true
+              ? session.connections.blockSuiteTool({
+                  provider: integration.id,
+                  tool,
+                  blocked,
+                })
+              : session.connections.blockConnectorTool({
+                  connector: integration.id,
+                  tool,
+                  blocked,
+                }));
+          },
+          (reason) => {
+            toast.error(reason);
+          }
+        );
+        if (!done) {
+          // Said in the toast already; the switch stays where it was.
+          throw new Error("The block was not saved.");
+        }
+        saving.saved(tool, blocked);
+      },
+    };
+  }
+  if (connection === undefined) {
+    return shown;
+  }
+  const account = connection.accountName ?? integration.name;
+  if (connection.status !== "active") {
+    return { ...shown, notes: <UnreadNote account={account} /> };
+  }
+  const choices = reading === undefined ? undefined : read[reading];
+  if (choices === undefined) {
+    return shown;
+  }
+  if (choices.state !== "ready") {
+    return {
+      ...shown,
+      notes: <UnreadNote account={account} failed={choices} />,
+    };
+  }
+  const { id } = connection;
+  const tools = chosenToolsOf(
+    choices.data,
+    integration.id,
+    connection.scope === "personal"
+  );
+  return {
+    ...shown,
+    tools,
+    editable: true,
+    notes: (
+      <ChoiceNotes
+        admin={isAdmin(identity.role)}
+        busy={busy}
+        choices={choices.data}
+        closed={openToNobody(connection, audiences)}
+        tools={tools}
+        onAllowReads={() => {
+          changed(async (session) => {
+            await session.connections.allowReadTools(id);
+          });
+        }}
+      />
+    ),
+    onToolsChange: (changes) => {
+      if (changes.length === 0) {
+        return;
+      }
+      changed(async (session) => {
+        await session.connections.setToolChoices({
+          connectionId: id,
+          choices: changes.map((each) => ({
+            tool: each.id,
+            choice: each.choice,
+          })),
+        });
+      });
+    },
+  };
+};

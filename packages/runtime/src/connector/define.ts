@@ -613,10 +613,11 @@ interface DeclarationBase {
   /** What a workflow can start on, by name (`event`). */
   events?: Readonly<Record<string, ConnectorEvent>>;
   syncs?: Readonly<Record<string, ConnectorReader>>;
+  catalog?: CatalogDeclaration;
 }
 
 /**
- * How the catalog shows a connector of its own tools: its `group` among
+ * How the catalog shows a connector: its `group` among
  * Grasp's kinds of app, its `categories`, and the `products` it reaches,
  * by their own names, which a routine naming one of them is in.
  */
@@ -625,7 +626,6 @@ export type CatalogDeclaration = ConnectorCatalogInput;
 /** A connector of its own tools, each a route of the vendor's API. */
 interface ApiConnectorDeclaration extends DeclarationBase {
   mcp?: never;
-  catalog?: CatalogDeclaration;
   /**
    * Whose connections its calls get, and whose sign-in its `auth` is:
    * its `name` unless it says otherwise.
@@ -668,7 +668,6 @@ interface ApiConnectorDeclaration extends DeclarationBase {
  */
 interface McpConnectorDeclaration extends DeclarationBase {
   mcp: McpDeclaration;
-  catalog?: never;
   provider?: never;
   hosts?: never;
   base?: never;

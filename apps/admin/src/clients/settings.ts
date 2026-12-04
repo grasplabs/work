@@ -10,6 +10,11 @@
  * client
  * (`configChangedAt`), so its Setup says a change waits until staff
  * apply it, or a deploy of its next release carries it.
+ *
+ * Its mail is the exception: its daily limit and whether it is stopped
+ * live in the gateway (its src/mail-quota.ts), which the admin reaches
+ * through its `MAIL_CONTROL` binding, and change at once. Each change is
+ * audited first, on its own, as a change outside the admin's database is.
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
@@ -25,10 +30,12 @@ import {
   adminUnreachable,
   clientSignInSchema,
 } from "@grasp-os/shared/deployer/sign-in";
+import { mailLimitsSchema } from "@grasp-os/shared/mail-limits";
+import type { MailControl, MailLimits } from "@grasp-os/shared/mail-limits";
 import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import type { Staff } from "../access-token.ts";
-import { actIfChanged, adminDatabase } from "../db/act.ts";
+import { actIfChanged, adminDatabase, audit } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients, clientSealedSecrets } from "../db/schema.ts";
 import { signInApps } from "../deploy/context.ts";
@@ -382,4 +389,83 @@ export const setTeamsBot = async (
       detail: { appId, tenantId, secretExpiresOn },
     }
   );
+};
+
+/**
+ * Calls `method` of the gateway's `MailControl` through the admin's
+ * binding to it (wrangler.jsonc), whose types name it only as a Service,
+ * and reads what it answers.
+ */
+const callMailControl = async <Method extends keyof MailControl>(
+  env: Env,
+  method: Method,
+  ...args: Parameters<MailControl[Method]>
+): Promise<MailLimits> => {
+  const call: unknown = Reflect.get(env.MAIL_CONTROL, method);
+  if (typeof call !== "function") {
+    throw new TypeError("MAIL_CONTROL isn't the gateway's MailControl");
+  }
+  const answer: unknown = await Reflect.apply(call, env.MAIL_CONTROL, args);
+  return mailLimitsSchema.parse(answer);
+};
+
+/** Client `clientId`'s mail as the gateway keeps it; null for no such client. */
+export const readMailLimits = async (
+  env: Env,
+  clientId: string
+): Promise<MailLimits | null> => {
+  const [client] = await adminDatabase(env.DB)
+    .select({ id: clients.id })
+    .from(clients)
+    .where(eq(clients.id, clientId));
+  return client === undefined
+    ? null
+    : await callMailControl(env, "limitsOf", clientId);
+};
+
+/**
+ * Sets the most mail client `clientId` sends in a day (UTC), as `staff`,
+ * at once: audited (`client.mail_cap`, with the limit) when it changes.
+ */
+export const setMailCap = async (
+  env: Env,
+  staff: Staff,
+  { clientId, cap }: { clientId: string; cap: number }
+): Promise<boolean> => {
+  const db = adminDatabase(env.DB);
+  await assertClient(db, clientId);
+  const before = await callMailControl(env, "limitsOf", clientId);
+  if (before.cap === cap) {
+    return false;
+  }
+  await audit(db, staff, {
+    action: "client.mail_cap",
+    clientId,
+    detail: { cap },
+  });
+  await callMailControl(env, "setCap", clientId, cap);
+  return true;
+};
+
+/**
+ * Stops client `clientId`'s mail, or starts it again, as `staff`, at
+ * once: audited (`client.mail_stop`, `client.mail_start`) when it changes.
+ */
+export const setMailStopped = async (
+  env: Env,
+  staff: Staff,
+  { clientId, stopped }: { clientId: string; stopped: boolean }
+): Promise<boolean> => {
+  const db = adminDatabase(env.DB);
+  await assertClient(db, clientId);
+  const before = await callMailControl(env, "limitsOf", clientId);
+  if (before.stopped === stopped) {
+    return false;
+  }
+  await audit(db, staff, {
+    action: stopped ? "client.mail_stop" : "client.mail_start",
+    clientId,
+  });
+  await callMailControl(env, "setStopped", clientId, stopped);
+  return true;
 };

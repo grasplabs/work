@@ -1,7 +1,8 @@
 /**
- * What an isolate remembers per hostname, each entry for `ttlMs`. Bounded:
- * the wildcard route sends any subdomain to the router, unknown ones
- * included, so past `maxEntries` the oldest entry goes.
+ * What an isolate remembers per key (a hostname, an IdP's issuer), each
+ * entry for `ttlMs`. Bounded: the wildcard route sends any subdomain to
+ * the router, unknown ones included, and the broker takes any tenant id,
+ * so past `maxEntries` the oldest entry goes.
  */
 export const routeCache = <T>(maxEntries: number, ttlMs: number) => {
   const entries = new Map<string, { value: T; expiresAt: number }>();

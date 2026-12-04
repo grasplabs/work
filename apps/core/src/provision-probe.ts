@@ -118,7 +118,12 @@ const registration = async (
  * The sandbox's no-op: a fresh isolate of a module that answers one
  * constant, on whichever sandbox this deployment runs App code in (the
  * Loader on Cloudflare, the sandbox host elsewhere: sandboxed.ts). It
- * reaches nothing: no env, no network.
+ * reaches nothing: no env, no network. Fresh on purpose, one billed
+ * Dynamic Worker a probe: the admin probes only to let a deploy go live
+ * (its provisioning step 7), and only a cold start proves the sandbox
+ * can still load code. A bound `LOADER` can refuse to (Dynamic Workers
+ * off for the account, the sandbox's limits refused), and a warm isolate
+ * would answer all the same: it proves only that the Loader answers.
  */
 const sandboxProbe = {
   mainModule: "probe.js",

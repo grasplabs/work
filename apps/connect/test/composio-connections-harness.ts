@@ -17,7 +17,13 @@ import {
 } from "../src/composio-connections.ts";
 import type Connect from "../src/index.ts";
 import { fakeComposioApi } from "./composio-api.ts";
-import { auditEvents, clientOrigin, connectWith, someone } from "./connect.ts";
+import {
+  auditEvents,
+  classesNow,
+  clientOrigin,
+  connectWith,
+  someone,
+} from "./connect.ts";
 
 // What composio-connections*.test.ts share: the fake Composio, the
 // connections made through it, and the walks of the crash tests.
@@ -210,6 +216,7 @@ export const back = async (
 ) => {
   const params = new URL(callback).searchParams;
   return await connect.finishConnection({
+    ...classesNow,
     person,
     state: params.get("state") ?? "",
     status: params.get("status") ?? undefined,

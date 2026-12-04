@@ -1,0 +1,37 @@
+/**
+ * A Worker standing in for a client's connect, bound to the tests as
+ * `CONNECT_STAND_IN` in vite.config.ts: the tests' stand-in dispatch
+ * namespace hands it out, so the gateway calls it over real RPC and gets
+ * real answers back, each with the disposer the runtime adds to every
+ * object an RPC returns. Imported by vite.config.ts (Node), so it only
+ * holds data.
+ */
+
+/** What the stand-in's `page` answers, as data. */
+export const standInPage = {
+  sources: [{ id: "s-1", due: 3 }],
+  next: null,
+  at: "2026-12-03T00:00:00.000Z",
+};
+
+export const connectStandInScript = `
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+const page = ${JSON.stringify(standInPage)};
+
+export default class Connect extends WorkerEntrypoint {
+  async page() {
+    return { ...page, at: new Date(page.at) };
+  }
+  async list() {
+    return [page.sources[0], page.sources[0]];
+  }
+  async count() {
+    return 2;
+  }
+  async nothing() {}
+  async channelFetch() {
+    return new Response("connect's body");
+  }
+}
+`;

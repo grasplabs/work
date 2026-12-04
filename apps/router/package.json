@@ -11,7 +11,10 @@
   },
   "dependencies": {
     "@better-auth/core": "catalog:",
-    "@grasp-os/shared": "workspace:*"
+    "@grasp-os/shared": "workspace:*",
+    "jose": "catalog:",
+    "oauth4webapi": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",

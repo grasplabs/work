@@ -252,14 +252,16 @@ describe(
         // a workflow's mutations, and the run and whether one may start, are
         // a page's alone, no function of the App's.
         agent: outcomeOf(
-          await callAppFunction(env, builder.acting, app, start)
+          await callAppFunction(env, builder.acting, app, start, "workflow")
         ),
         read: await Promise.all(
           [
             queryCall(reference, "run", { runId: "run-1" }),
             queryCall(reference, "canStart", {}),
           ].map(async (read) =>
-            outcomeOf(await callAppFunction(env, builder.acting, app, read))
+            outcomeOf(
+              await callAppFunction(env, builder.acting, app, read, "workflow")
+            )
           )
         ),
         runs: await env.DB.prepare(

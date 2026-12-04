@@ -1,6 +1,15 @@
-import { defaultToolClassAudiences } from "@grasp-os/shared/connect";
+import {
+  connectErrors,
+  defaultToolClassAudiences,
+} from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
@@ -15,18 +24,25 @@ import {
   settledResult,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { allEvents } from "./audit-events.ts";
+import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { consentCode, graphSentUrl } from "./connect-providers.ts";
+import {
+  consentCode,
+  googleHoldUrl,
+  graphSentUrl,
+} from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
-// The classes a company turned on, as core keeps them and checks the chat's
-// agent's calls against before it signs anything for connect. These start
-// from the ways it can fail: a call of a class that is off reaches connect
-// (and so Microsoft) anyway; a class on for one team lets everyone in; a
+// The classes a company turned on, as core keeps them, and the gate core
+// checks the chat's agent's calls of a suite's tools against before it
+// signs anything for connect: each tool's choice on its connection
+// (GRA-2383), and its class on for anyone, as Grasp asks the suite only
+// for the rights of those. These start from the ways it can fail: a tool
+// nobody allowed, or whose class is off, reaches connect (and so
+// Microsoft) anyway; a tool is allowed while Grasp asks no right for it; a
 // change leaves no trace, or is made by someone who isn't the company's
 // admin; a change to nothing is recorded as one.
 
@@ -68,11 +84,12 @@ const connectShared = async (admin: Admin, granted?: string) => {
 };
 
 /**
- * A grant that holds Read company's rights, and a shared mailbox's, to read
- * and send from it, as pointing Stephen at one asks for.
+ * A grant that holds the defaults' rights (a consent short of them isn't
+ * kept), Read company's, and a shared mailbox's, to read and send from
+ * it, as pointing Stephen at one asks for: none to send from its own.
  */
 const readCompanyGrant =
-  "openid profile email offline_access User.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send.Shared Files.Read.All Sites.Read.All Calendars.Read.Shared Tasks.Read";
+  "openid profile email offline_access User.Read MailboxSettings.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send.Shared Calendars.ReadWrite Calendars.Read.Shared Files.ReadWrite.All Files.Read.All Sites.Read.All Tasks.ReadWrite Tasks.Read Notes.ReadWrite";
 
 /**
  * A grant that holds the rights of every class but Change company's, as
@@ -100,6 +117,80 @@ const sentWith = async (subject: string) => {
   return sentSchema
     .parse(await response.json())
     .filter((sent) => sent.subject === subject);
+};
+
+/**
+ * Someone's own Google Workspace connection, through core's callback:
+ * a consent started, coming back granted all it asked (the refusal it
+ * ends with, if any), and their connections' statuses.
+ */
+const googleConsent = (person: Admin) => {
+  const mailbox = String(person.person.email);
+  const [subject = "", domain = ""] = mailbox.split("@");
+  return {
+    consent: async (): Promise<URL> => {
+      const { url } = await person.api.connections.start({
+        provider: "google",
+        scope: "personal",
+      });
+      return new URL(url);
+    },
+    comeBack: async (authorization: URL): Promise<string | null> => {
+      const response = await routed(
+        `/api/connections/callback?${new URLSearchParams({
+          code: consentCode(
+            authorization,
+            domain,
+            subject,
+            authorization.searchParams.get("scope") ?? ""
+          ),
+          state: authorization.searchParams.get("state") ?? "",
+        }).toString()}`,
+        { headers: { cookie: person.session } }
+      );
+      return new URL(
+        response.headers.get("location") ?? "/",
+        "https://acme.test"
+      ).searchParams.get("connectionError");
+    },
+    connected: async (): Promise<string[]> => {
+      const listed = await person.api.connections.list();
+      return listed
+        .filter(({ accountName }) => accountName === mailbox)
+        .map(({ status }) => status);
+    },
+  };
+};
+
+/** Tells the providers' fakes at `url` what `body` says. */
+const providersAt = async (url: string, body?: unknown): Promise<Response> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  return await providers.fetch(
+    url,
+    body === undefined
+      ? undefined
+      : { method: "POST", body: JSON.stringify(body) }
+  );
+};
+
+/** Waits, a bounded while, until a call held at Google is reached. */
+const heldAtGoogle = async (): Promise<void> => {
+  for (let tries = 0; tries < 200; tries += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- until it is reached
+    const response = await providersAt(googleHoldUrl);
+    // oxlint-disable-next-line no-await-in-loop -- until it is reached
+    const body: unknown = await response.json();
+    const { reached } = z.object({ reached: z.boolean() }).parse(body);
+    if (reached) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- until it is reached
+    await scheduler.wait(25);
+  }
+  throw new Error("The held call was never reached");
 };
 
 /** A team of the company's, with `userIds` in it. */
@@ -172,6 +263,29 @@ const answer = (answers: { list: string; send: string }) =>
 
 /** What the chat's agent reads of a class that is off. */
 const off = classOff().message;
+
+/** What it reads of a tool nobody allowed on its connection, or Never. */
+const notChosen = connectErrors.create("connect.tool_off").message;
+
+/** What it reads of a tool an admin blocked over its connection. */
+const blockedByAdmin = connectErrors.create("connect.tool_blocked").message;
+
+/**
+ * What `person` chooses for `tool` of `connectionId` on its page
+ * (GRA-2383): "ok", or the code it was refused with.
+ */
+const choose = async (
+  person: Admin,
+  connectionId: string,
+  tool: string,
+  choice: "never" | "read" | "write"
+): Promise<string> =>
+  await outcome(
+    person.api.connections.setToolChoices({
+      connectionId,
+      choices: [{ tool, choice }],
+    })
+  );
 
 /** The calls connect saw of `connectionId`: none, when core refused them. */
 const connectCalls = async (connectionId: string) => {
@@ -257,13 +371,14 @@ const onByDefault = new Set(
   )
 );
 
-// Whatever a native tool's class lets through by default, the chat's agent
-// may call before any admin chooses: reading and changing what is the
-// person's own, and nothing that reaches anyone else. A tool moving into
-// one of these classes, by what its manifest says it reaches, needs a
+// Whatever a native tool's class is on for by default, Grasp asks the
+// suite's rights for before any admin chooses, and the tool may be allowed
+// on a connection without turning a class on: reading and changing what is
+// the person's own, and nothing that reaches anyone else. A tool moving
+// into one of these classes, by what its manifest says it reaches, needs a
 // review here: for some, such as Google's
 // gmail.users.messages.send (a token that may change mail may send
-// it too), the class is the only guard.
+// it too), the class is the only guard of the right.
 describe("the native tools on by default", () => {
   it("are exactly the reviewed ones, each checked as a class on for everyone until an admin changes it", () => {
     const tools = Object.entries(nativeToolClasses).flatMap(
@@ -318,23 +433,32 @@ describe("the classes a company turned on", setUpTime, () => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM tool_class_settings"),
       env.DB.prepare("DELETE FROM shared_mailbox_pointers"),
-      env.DB.prepare("DELETE FROM app_tool_classes"),
       env.DB.prepare("DELETE FROM agent_tool_classes"),
     ]);
   });
 
-  it("refuse, by default, the chat's agent's send in core, so connect never sees it", async () => {
+  it("refuse a suite's tool nobody allowed on its connection in core, so connect never sees it", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
-    const { id, mailbox } = await connectShared(admin, readCompanyGrant);
+    const { id, mailbox } = await connectShared(admin, everyRightGrant);
     await pointedAt(admin, mailbox);
+    await admin.api.connections.setToolClass("reach-others", {
+      who: "everyone",
+    });
     const chat = await chatCalling(admin, person.userId, mailbox, id);
-
+    // The list as Read; the send nobody chose, then Never.
+    await expect(
+      choose(admin, id, "users.messages.list", "read")
+    ).resolves.toBe("ok");
     await expect(chat.answered()).resolves.toBe(
-      // Reading the mailbox it is pointed at is on; Reach others is off
-      // until an admin turns it on.
-      answer({ list: "done", send: off })
+      answer({ list: "done", send: notChosen })
     );
+    await choose(admin, id, "users.sendMail", "never");
+    const never = await chatCalling(admin, person.userId, mailbox, id);
+    await expect(never.answered()).resolves.toBe(
+      answer({ list: "done", send: notChosen })
+    );
+
     const calls = await connectCalls(id);
     expect({
       sends: calls.filter(({ detail }) => detail.action === "users.sendMail"),
@@ -342,13 +466,37 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({ sends: [], sent: [] });
   });
 
-  it("refuse, by default, the chat's agent's send from a person's own Gmail in core, so connect never sees it", async () => {
+  it("keep a suite's send from being allowed while Reach others is off for everyone, so connect never sees it", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const { id, mailbox } = await connectShared(admin, readCompanyGrant);
+    await pointedAt(admin, mailbox);
+    const chat = await chatCalling(admin, person.userId, mailbox, id);
+
+    expect({
+      list: await choose(admin, id, "users.messages.list", "read"),
+      // Grasp asks Microsoft for no right to send while the class is off.
+      send: await choose(admin, id, "users.sendMail", "write"),
+    }).toStrictEqual({ list: "ok", send: "connection.tool_class_off" });
+    await expect(chat.answered()).resolves.toBe(
+      answer({ list: "done", send: notChosen })
+    );
+    const calls = await connectCalls(id);
+    expect(
+      calls.filter(({ detail }) => detail.action === "users.sendMail")
+    ).toStrictEqual([]);
+  });
+
+  it("keep the send from a person's own Gmail from being allowed, by its owner too, while Reach others is off", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const { id, mailbox } = await ownGmail(person);
 
+    await expect(
+      choose(person, id, "gmail.users.messages.send", "write")
+    ).resolves.toBe("connection.tool_class_off");
     await expect(chatSending(admin, person.userId, mailbox, id)).resolves.toBe(
-      returnedText(off)
+      returnedText(notChosen)
     );
     const calls = await connectCalls(id);
     expect(
@@ -358,28 +506,218 @@ describe("the classes a company turned on", setUpTime, () => {
     ).toStrictEqual([]);
   });
 
-  it("let a class through once an admin turns it on for everyone", async () => {
+  it("refuse a suite's tool chosen while its class was on once the class is off for everyone", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
+    const { id, mailbox } = await connectShared(admin, everyRightGrant);
+    await pointedAt(admin, mailbox);
+    await admin.api.connections.setToolClass("reach-others", {
+      who: "everyone",
+    });
+    await choose(admin, id, "users.messages.list", "read");
+    await choose(admin, id, "users.sendMail", "write");
+    await admin.api.connections.setToolClass("reach-others", {
+      who: "nobody",
+    });
+    const chat = await chatCalling(admin, person.userId, mailbox, id);
+
+    await expect(chat.answered()).resolves.toBe(
+      answer({ list: "done", send: off })
+    );
+  });
+
+  it("let a suite's tool chosen as Write through for everyone its connection is open to, once its class is on, and the send waits for its person", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const inTeam = await signedInApi(idp, "user");
+    const outside = await signedInApi(idp, "user");
     // Granted every right already, so turning it on asks no one to connect
     // again.
     const { id, mailbox } = await connectShared(admin, everyRightGrant);
     await pointedAt(admin, mailbox);
-    const chat = await chatCalling(admin, person.userId, mailbox, id);
-
+    // On, for the company: which rights Grasp asks for, not who may.
     await admin.api.connections.setToolClass("reach-others", {
       who: "everyone",
     });
+    expect({
+      list: await choose(admin, id, "users.messages.list", "read"),
+      send: await choose(admin, id, "users.sendMail", "write"),
+    }).toStrictEqual({ list: "ok", send: "ok" });
 
-    await expect(chat.answered()).resolves.toBe(
+    const theirs = await chatCalling(admin, inTeam.userId, mailbox, id);
+    await expect(theirs.answered()).resolves.toBe(
       answer({ list: "done", send: "held" })
+    );
+    const others = await chatCalling(admin, outside.userId, mailbox, id);
+    await expect(others.answered()).resolves.toBe(
+      answer({ list: "done", send: "held" })
+    );
+    // Held for the person to confirm: nothing has gone out yet.
+    await expect(sentWith(theirs.subject)).resolves.toStrictEqual([]);
+  });
+
+  it("let a suite's tool be Read only when it only reads, and be chosen on a shared connection by its admins alone", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const { id } = await connectShared(admin, everyRightGrant);
+    await admin.api.connections.setToolClass("reach-others", {
+      who: "everyone",
+    });
+    const readOfSend = await choose(admin, id, "users.sendMail", "read");
+    const byMember = await choose(member, id, "users.messages.list", "read");
+    const tools = await admin.api.connections.connectionToolChoices(id);
+
+    expect({
+      readOfSend,
+      member: byMember,
+      shown: tools
+        .filter(({ name }) =>
+          ["users.messages.list", "users.sendMail"].includes(name)
+        )
+        .map(({ name, readOnly, choice }) => ({ name, readOnly, choice })),
+    }).toStrictEqual({
+      readOfSend: "connection.tool_not_read_only",
+      member: "role.forbidden",
+      shown: [
+        { name: "users.messages.list", readOnly: true, choice: null },
+        { name: "users.sendMail", readOnly: false, choice: null },
+      ],
+    });
+  });
+
+  it("refuse a member's choices on a shared suite connection as theirs to make, before what the class allows, each refusal recorded", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    // Reach others off: an admin's Write of a send would be refused for
+    // its class, a member's for who they are, first.
+    const { id } = await connectShared(admin, readCompanyGrant);
+
+    // Connect's events too: it records the refusals it makes.
+    const after = await logHead();
+    expect({
+      memberSend: await choose(member, id, "users.sendMail", "write"),
+      memberReads: await outcome(member.api.connections.allowReadTools(id)),
+      adminSend: await choose(admin, id, "users.sendMail", "write"),
+    }).toStrictEqual({
+      memberSend: "role.forbidden",
+      memberReads: "role.forbidden",
+      adminSend: "connection.tool_class_off",
+    });
+    const events = await eventsAfter(after);
+
+    expect(
+      events
+        .filter(
+          ({ action, detail }) =>
+            action === "connection.tool.chosen" && detail.outcome === "refused"
+        )
+        .map(({ detail }) => detail.reason)
+    ).toStrictEqual([
+      "role.forbidden",
+      "role.forbidden",
+      // The admin's, for what it asks: its class is off.
+      "connection.tool_class_off",
+    ]);
+  });
+
+  it("let an admin block a suite's tool over a person's own connection, which its owner then can't allow, and only an admin", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const person = await signedInApi(idp, "user");
+    const { id, mailbox } = await ownGmail(person);
+    const tool = "gmail.users.messages.list";
+    const blockList = async (who: Admin, blocked: boolean) =>
+      await outcome(
+        who.api.connections.blockSuiteTool({
+          provider: "google",
+          tool,
+          blocked,
+        })
+      );
+    onTestFinished(async () => {
+      await blockList(admin, false);
+    });
+    const chosen = await choose(person, id, tool, "read");
+    const byMember = await blockList(member, true);
+    const byAdmin = await blockList(admin, true);
+    const allowAgain = await choose(person, id, tool, "write");
+    const chat = await chatOf(
+      person.userId,
+      codeStep(
+        `export default async (self, env) => { try { await env.connections.call(${JSON.stringify(id)}, ${JSON.stringify(tool)}, { userId: ${JSON.stringify(mailbox)} }); return "read"; } catch (error) { return error.message; } };`
+      ),
+      says("Done.")
+    );
+    await chat.ask("What's in my inbox?");
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    const listed = await admin.api.connections.suiteTools("google");
+
+    expect({
+      chosen,
+      byMember,
+      byAdmin,
+      allowAgain,
+      // Refused as blocked, before connect sees it: nobody asks its owner.
+      called: result?.text,
+      listed: listed.find(({ name }) => name === tool)?.blocked,
+    }).toStrictEqual({
+      chosen: "ok",
+      byMember: "role.forbidden",
+      byAdmin: "ok",
+      allowAgain: "connect.tool_blocked",
+      called: returnedText(blockedByAdmin),
+      listed: true,
+    });
+    const calls = await connectCalls(id);
+    expect(calls.filter(({ detail }) => detail.action === tool)).toStrictEqual(
+      []
     );
   });
 
-  it("keep Read others' words off by default, refusing the agent's read of Teams chats in core until an admin turns it on", async () => {
+  it("allow a suite connection's reads in one go, but those whose class is off for everyone", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { id } = await connectShared(admin, everyRightGrant);
+
+    const { allowed } = await admin.api.connections.allowReadTools(id);
+    const tools = await admin.api.connections.connectionToolChoices(id);
+    const toolOf = (name: string) => tools.find((tool) => tool.name === name);
+    const choiceOf = (name: string) => toolOf(name)?.choice;
+
+    expect({
+      some: allowed > 0,
+      // What it leaves out is said, by the class that is off.
+      off: {
+        list: toolOf("users.messages.list")?.classOff,
+        drive: toolOf("drives.items.children.list")?.classOff,
+        teams: toolOf("me.chats.list")?.classOff,
+      },
+      // Its own mailbox's list is Read own's, on by default.
+      list: choiceOf("users.messages.list"),
+      // Read the company's and Read others' words are off: never asked.
+      drive: choiceOf("drives.items.children.list"),
+      teams: choiceOf("me.chats.list"),
+      // A change is never allowed this way.
+      send: choiceOf("users.sendMail"),
+    }).toStrictEqual({
+      some: true,
+      off: {
+        list: undefined,
+        drive: "read-company",
+        teams: "read-others",
+      },
+      list: "read",
+      drive: null,
+      teams: null,
+      send: null,
+    });
+  });
+
+  it("keep Read others' words off by default, so the agent's read of Teams chats can't be allowed and is refused in core", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const { id } = await connectShared(admin, everyRightGrant);
+    await expect(choose(admin, id, "me.chats.list", "read")).resolves.toBe(
+      "connection.tool_class_off"
+    );
     const chat = await chatOf(
       person.userId,
       codeStep(
@@ -401,80 +739,14 @@ describe("the classes a company turned on", setUpTime, () => {
     });
     await chat.ask("What did Lisa ask me in Teams?");
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(result?.text).toBe(returnedText(off));
+    expect(result?.text).toBe(returnedText(notChosen));
     const calls = await connectCalls(id);
     expect(
       calls.filter(({ detail }) => detail.action === "me.chats.list")
     ).toStrictEqual([]);
   });
 
-  it("let a class on for one team through for its people only, and the send still waits for the person", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const inTeam = await signedInApi(idp, "user");
-    const outside = await signedInApi(idp, "user");
-    const { id, mailbox } = await connectShared(admin, everyRightGrant);
-    await pointedAt(admin, mailbox);
-    const team = await teamOf(inTeam.userId);
-    await admin.api.connections.setToolClass("reach-others", {
-      who: "teams",
-      teams: [team],
-    });
-    const theirs = await chatCalling(admin, inTeam.userId, mailbox, id);
-    await expect(theirs.answered()).resolves.toBe(
-      answer({ list: "done", send: "held" })
-    );
-
-    // One chat at a time: each answers before the next is set up.
-    const others = await chatCalling(admin, outside.userId, mailbox, id);
-    await expect(others.answered()).resolves.toBe(
-      answer({ list: "done", send: off })
-    );
-    // Held for the person to confirm: nothing has gone out yet.
-    await expect(sentWith(theirs.subject)).resolves.toStrictEqual([]);
-  });
-
-  it("let an app narrow a class to some teams, from the next call on, but never widen it", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const inTeam = await signedInApi(idp, "user");
-    const outside = await signedInApi(idp, "user");
-    // Granted Read company's rights already: the class is turned on below.
-    const { id, mailbox } = await connectShared(admin, readCompanyGrant);
-    await pointedAt(admin, mailbox);
-    const team = await teamOf(inTeam.userId);
-    await admin.api.connections.setToolClass("read-company", {
-      who: "everyone",
-    });
-    // Microsoft 365 reads the company's for one team only; Reach others,
-    // off for the company, stays off however the app has it.
-    await admin.api.connections.setAppToolClass("microsoft", "read-company", {
-      who: "teams",
-      teams: [team],
-    });
-    await admin.api.connections.setAppToolClass("microsoft", "reach-others", {
-      who: "everyone",
-    });
-
-    const theirs = await chatCalling(admin, inTeam.userId, mailbox, id);
-    await expect(theirs.answered()).resolves.toBe(
-      answer({ list: "done", send: off })
-    );
-    const others = await chatCalling(admin, outside.userId, mailbox, id);
-    await expect(others.answered()).resolves.toBe(
-      answer({ list: off, send: off })
-    );
-
-    // As the class again: the person outside the team reads from the next
-    // call on.
-    await admin.api.connections.setAppToolClass("microsoft", "read-company", {
-      who: "asClass",
-    });
-    const again = await chatCalling(admin, outside.userId, mailbox, id);
-    await expect(again.answered()).resolves.toBe(
-      answer({ list: "done", send: off })
-    );
-  });
-
-  it("are changed by the company's admins only, and only to teams it has", async () => {
+  it("are changed by the company's admins only, and on for everyone or off, never some teams", async () => {
     const member = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
 
@@ -483,10 +755,11 @@ describe("the classes a company turned on", setUpTime, () => {
         member.api.connections.setToolClass("reach-others", { who: "everyone" })
       ),
       memberReads: await outcome(member.api.connections.toolClasses()),
-      unknownTeam: await outcome(
+      // On for some teams restricts nobody: refused, a team it has too.
+      someTeams: await outcome(
         admin.api.connections.setToolClass("reach-others", {
           who: "teams",
-          teams: [crypto.randomUUID()],
+          teams: [await teamOf(member.userId)],
         })
       ),
       never: await outcome(
@@ -505,7 +778,7 @@ describe("the classes a company turned on", setUpTime, () => {
     }).toStrictEqual({
       member: "role.forbidden",
       memberReads: "role.forbidden",
-      unknownTeam: "connection.invalid",
+      someTeams: "connection.invalid",
       never: "connection.invalid",
       noTeams: "connection.invalid",
     });
@@ -523,21 +796,16 @@ describe("the classes a company turned on", setUpTime, () => {
     );
   });
 
-  it("record each change in the audit log, with its teams, and nothing for a change to nothing", async () => {
+  it("record each change in the audit log, and nothing for a change to nothing", async () => {
     const admin = await signedInApi(idp, "admin");
-    const first = await teamOf();
-    const second = await teamOf();
 
     const events = await auditedDuring(async () => {
       await admin.api.connections.setToolClass("change-company", {
-        who: "teams",
-        // Twice, and out of order: kept once each, sorted.
-        teams: [second, first, second],
+        who: "everyone",
       });
       // The same again, and a default as it is: neither changes anything.
       await admin.api.connections.setToolClass("change-company", {
-        who: "teams",
-        teams: [first, second],
+        who: "everyone",
       });
       await admin.api.connections.setToolClass("read-own", { who: "everyone" });
       await admin.api.connections.setToolClass("change-company", {
@@ -545,7 +813,6 @@ describe("the classes a company turned on", setUpTime, () => {
       });
     });
 
-    const [low, high] = [first, second].toSorted();
     expect(
       events
         .filter(({ action }) => action === "connection.class.changed")
@@ -554,12 +821,7 @@ describe("the classes a company turned on", setUpTime, () => {
       {
         actor: { type: "person", userId: admin.userId },
         target: { type: "tool_class", id: "change-company" },
-        detail: {
-          toolClass: "change-company",
-          who: "teams",
-          team1: low,
-          team2: high,
-        },
+        detail: { toolClass: "change-company", who: "everyone" },
       },
       {
         actor: { type: "person", userId: admin.userId },
@@ -594,8 +856,7 @@ describe("the classes a company turned on", setUpTime, () => {
 
     const before = await asked();
     await admin.api.connections.setToolClass("reach-others", {
-      who: "teams",
-      teams: [await teamOf(person.userId)],
+      who: "everyone",
     });
     const sending = await asked();
     // Its grant holds sending, but not changing the company's sites.
@@ -627,5 +888,56 @@ describe("the classes a company turned on", setUpTime, () => {
         reading.includes(right)
       )
     ).toStrictEqual(["Chat.Read", "OnlineMeetingTranscript.Read.All"]);
+  });
+
+  it("keep someone's consent only if it was granted what the classes on as it comes back need", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const google = googleConsent(person);
+
+    // Started before Read company was turned on, which asks Drive's reading.
+    const started = await google.consent();
+    await admin.api.connections.setToolClass("read-company", {
+      who: "everyone",
+    });
+    const refused = await google.comeBack(started);
+    const afterRefusal = await google.connected();
+    const accepted = await google.comeBack(await google.consent());
+    expect({
+      refused,
+      afterRefusal,
+      accepted,
+      afterAccepting: await google.connected(),
+    }).toStrictEqual({
+      refused: "connection.consent_partial",
+      afterRefusal: [],
+      accepted: null,
+      afterAccepting: ["active"],
+    });
+  });
+
+  it("ask a consent to be given again for a class turned on while it was being stored", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const google = googleConsent(person);
+    const started = await google.consent();
+    // Held after connect checked its grant, before it stores the connection.
+    await providersAt(googleHoldUrl, { hold: true });
+    const finishing = google.comeBack(started);
+    try {
+      await heldAtGoogle();
+      await admin.api.connections.setToolClass("read-company", {
+        who: "everyone",
+      });
+    } finally {
+      await providersAt(googleHoldUrl, { hold: false });
+    }
+    expect({
+      ended: await finishing,
+      connections: await google.connected(),
+    }).toStrictEqual({
+      ended: "connection.consent_partial",
+      connections: ["needs_reauth"],
+    });
   });
 });

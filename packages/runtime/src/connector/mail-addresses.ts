@@ -14,6 +14,12 @@ import { decodeWords } from "postal-mime";
 // name's encoded words (RFC 2047) are postal-mime's to decode, as core's
 // inbound mail decodes them. Linear in the header's length: a sender
 // writes it, so nothing here backtracks or recurses.
+//
+// `@grasp-os/runtime/connector/mail-addresses`, an entry of its own apart
+// from `./connector.ts`: core imports that one as it starts, and a module
+// it re-exports goes into core's startup with postal-mime (about 90 KB)
+// whether or not startup uses it. Core reads mail with it only once a
+// message arrives (core's workflows/mail-reading.ts).
 
 /** A mailbox an address header names. */
 export interface Address {

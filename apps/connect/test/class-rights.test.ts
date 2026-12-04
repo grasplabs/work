@@ -14,6 +14,7 @@ import { connections, connectionTokens } from "../src/db/schema.ts";
 import { finishConnection } from "../src/oauth.ts";
 import {
   auditEvents,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -404,6 +405,8 @@ describe("a class turned on", () => {
     expect(url.searchParams.get("scope")?.split(" ")).toContain("Mail.Send");
     const { connectionId } = await exports.default.finishConnection({
       person: anna,
+      classes: ["read-own", "change-own", "reach-others"],
+      sharedMailbox: false,
       state: stateOf(url),
       code: providers.authorize(url.href, {
         ...ownAccount(anna),
@@ -499,13 +502,24 @@ const googleDefaultGrant = [
   ...googleDefaults.slice(googleSignIn.length),
 ].join(" ");
 
-/** Connects `person`'s own Google account, granted `granted`. */
-const connectGoogle = async (granted?: string) => {
+/**
+ * Connects someone's own Google account, granted `granted`, the company
+ * having `classes` on as the consent comes back.
+ */
+const connectGoogle = async (
+  granted?: string,
+  classes?: CompanyToolClass[]
+) => {
   const person = someone();
-  const connectionId = await connectAccount(providers, person, {
-    ...ownAccount(person, "google"),
-    ...(granted === undefined ? {} : { granted }),
-  });
+  const connectionId = await connectAccount(
+    providers,
+    person,
+    {
+      ...ownAccount(person, "google"),
+      ...(granted === undefined ? {} : { granted }),
+    },
+    classes === undefined ? {} : { classes }
+  );
   return { person, connectionId };
 };
 
@@ -564,7 +578,8 @@ describe("Google Workspace", () => {
     // So turning Reach others on asks again only a grant that can't send.
     const modifying = await connectGoogle(googleDefaultGrant);
     const reading = await connectGoogle(
-      `openid ${googleScope("userinfo.email")} ${googleScope("gmail.readonly")}`
+      `openid ${googleScope("userinfo.email")} ${googleScope("gmail.readonly")}`,
+      ["read-own"]
     );
     await exports.default.requireClassRights({ classes: ["reach-others"] });
     expect({
@@ -646,6 +661,8 @@ describe("Google Workspace", () => {
     );
     const { connectionId } = await exports.default.finishConnection({
       person: anna.person,
+      classes: ["read-own", "change-own", "read-company"],
+      sharedMailbox: false,
       state: stateOf(url),
       code: providers.authorize(url.href, {
         ...ownAccount(anna.person, "google"),
@@ -669,6 +686,223 @@ describe("Google Workspace", () => {
       kept: await stored(kept.connectionId),
       unkept: await stored(unkept.connectionId),
     }).toStrictEqual({ kept: active, unkept: askedAgain });
+  });
+});
+
+/** How many connections `person` owns, live or not. */
+const connectionsOf = async (person: ConnectionPerson): Promise<number> => {
+  const rows = await drizzle(env.DB)
+    .select({ id: connections.id })
+    .from(connections)
+    .where(eq(connections.ownerUserId, person.userId));
+  return rows.length;
+};
+
+/**
+ * How a refused consent ends: no connection, and at Google no grant
+ * (Microsoft revokes none).
+ */
+const refused = (provider: "google" | "microsoft") => ({
+  ended: "connection.consent_partial",
+  connections: 0,
+  grantLive: provider === "microsoft",
+});
+
+/** How a kept consent ends. */
+const kept = { ended: "ok", connections: 1, grantLive: true };
+
+/** Every right in `grant` as Entra may list it: lower case, by its full URI. */
+const asEntraLists = (grant: string): string =>
+  grant
+    .split(" ")
+    .map((right) =>
+      /^[A-Z]/u.test(right)
+        ? `https://graph.microsoft.com/${right.toLowerCase()}`
+        : right
+    )
+    .join(" ");
+
+// A consent coming back is kept only if its grant holds what the classes
+// on as it comes back need. The ways it can fail: a right the person left
+// unticked on Google's consent screen, or an organization's policy didn't
+// grant, kept as connected, to fail at the provider's first call; a grant
+// read too strictly (another order, case or prefix, more besides, a right
+// that takes in the one asked) refused; a refused consent leaving a
+// connection or a live grant behind, or revoking the grant of the same
+// account's live connection; a reconnect in place granted too little
+// taken; the classes as the consent started counted, not as it comes back.
+describe("a consent coming back", () => {
+  it("is refused when granted less than the classes on need, and read past order, case, prefix and what else it holds", async () => {
+    const answers = {
+      // Google's consent screen lets a person leave a right unticked.
+      "google, drive.file unticked": {
+        provider: "google",
+        granted: googleDefaultGrant.replace(
+          ` ${googleScope("drive.file")}`,
+          ""
+        ),
+      },
+      "google, all but reading mail unticked": {
+        provider: "google",
+        granted: `openid ${googleScope("userinfo.email")} ${googleScope("gmail.readonly")}`,
+      },
+      "microsoft, without writing calendars": {
+        provider: "microsoft",
+        granted: defaultGrant.replace(" Calendars.ReadWrite", ""),
+      },
+      "microsoft, a shared mailbox pointed at, without its rights": {
+        provider: "microsoft",
+        granted: defaultGrant,
+        sharedMailbox: true,
+      },
+      "google, in reverse order, with more besides": {
+        provider: "google",
+        granted: [
+          ...googleDefaultGrant.split(" ").toReversed(),
+          googleScope("drive.readonly"),
+        ].join(" "),
+      },
+      // Modifying mail takes in reading it, which Read own asks for.
+      "google, Read own on, granted the wider right": {
+        provider: "google",
+        granted: `openid ${googleScope("gmail.modify")}`,
+        classes: ["read-own"],
+      },
+      "microsoft, in lower case, by full URIs": {
+        provider: "microsoft",
+        granted: asEntraLists(defaultGrant),
+      },
+    } satisfies Record<
+      string,
+      {
+        provider: "google" | "microsoft";
+        granted: string;
+        classes?: CompanyToolClass[];
+        sharedMailbox?: boolean;
+      }
+    >;
+    const outcomes: Record<string, unknown> = {};
+    for (const [name, answer] of Object.entries(answers)) {
+      const person = someone();
+      const account = {
+        ...ownAccount(person, answer.provider),
+        granted: answer.granted,
+      };
+      // oxlint-disable-next-line no-await-in-loop -- each with its own answer
+      const ended = await outcome(
+        connectAccount(providers, person, account, {
+          ...("classes" in answer ? { classes: answer.classes } : {}),
+          ...("sharedMailbox" in answer
+            ? { sharedMailbox: answer.sharedMailbox }
+            : {}),
+        })
+      );
+      outcomes[name] = {
+        ended,
+        // oxlint-disable-next-line no-await-in-loop -- each with its own answer
+        connections: await connectionsOf(person),
+        grantLive: providers.grantHolds(account),
+      };
+    }
+    expect(outcomes).toStrictEqual({
+      "google, drive.file unticked": refused("google"),
+      "google, all but reading mail unticked": refused("google"),
+      "microsoft, without writing calendars": refused("microsoft"),
+      "microsoft, a shared mailbox pointed at, without its rights":
+        refused("microsoft"),
+      "google, in reverse order, with more besides": kept,
+      "google, Read own on, granted the wider right": kept,
+      "microsoft, in lower case, by full URIs": kept,
+    });
+  });
+
+  it("is held to the classes on as it comes back, not as it started", async () => {
+    const person = someone();
+    // Started with the defaults on; Read company turned on meanwhile.
+    const url = await startAs(person, { provider: "google" });
+    const account = {
+      ...ownAccount(person, "google"),
+      granted: googleDefaultGrant,
+    };
+    await expect(
+      outcome(
+        exports.default.finishConnection({
+          person,
+          classes: ["read-own", "change-own", "read-company"],
+          sharedMailbox: false,
+          state: stateOf(url),
+          code: providers.authorize(url.href, account),
+        })
+      )
+    ).resolves.toBe("connection.consent_partial");
+    expect({
+      connections: await connectionsOf(person),
+      grantLive: providers.grantHolds(account),
+    }).toStrictEqual({ connections: 0, grantLive: false });
+  });
+
+  it("refused in place, leaves the connection waiting to be connected again, until one holds the rights", async () => {
+    const anna = await connectGoogle(googleDefaultGrant);
+    await exports.default.requireClassRights({ classes: ["read-company"] });
+    const classes: CompanyToolClass[] = [
+      "read-own",
+      "change-own",
+      "read-company",
+    ];
+    const again = async (granted: string) =>
+      await outcome(
+        connectAccount(
+          providers,
+          anna.person,
+          { ...ownAccount(anna.person, "google"), granted },
+          { classes }
+        )
+      );
+    // Drive's reading left unticked.
+    const short = await again(googleDefaultGrant);
+    const waiting = await stored(anna.connectionId);
+    const whole = await again(
+      `${googleDefaultGrant} ${googleScope("drive.readonly")}`
+    );
+    expect({
+      short,
+      waiting,
+      whole,
+      now: await stored(anna.connectionId),
+      connections: await connectionsOf(anna.person),
+    }).toStrictEqual({
+      short: "connection.consent_partial",
+      waiting: askedAgain,
+      whole: "ok",
+      now: active,
+      connections: 1,
+    });
+  });
+
+  it("refused for an account they may not connect, says that before what the consent lacks, and leaves a connection of it and its grant as they are", async () => {
+    const anna = await connectGoogle(googleDefaultGrant);
+    const short = `openid ${googleScope("gmail.readonly")}`;
+    const annas = { ...ownAccount(anna.person, "google"), granted: short };
+    const someoneElses = {
+      ...ownAccount(someone(), "google"),
+      granted: short,
+    };
+    expect({
+      connectedAlready: await outcome(
+        connectAccount(providers, anna.person, annas)
+      ),
+      notTheirs: await outcome(
+        connectAccount(providers, anna.person, someoneElses)
+      ),
+    }).toStrictEqual({
+      connectedAlready: "connection.already_connected",
+      notTheirs: "connection.not_own_account",
+    });
+    // At Google, revoking any token of the account would end its grant.
+    expect({
+      annas: await stored(anna.connectionId),
+      grantLive: providers.grantHolds(annas),
+    }).toStrictEqual({ annas: active, grantLive: true });
   });
 });
 
@@ -723,6 +957,7 @@ const comingBack = async (
   // In connect itself: the request finishing it is under way.
   const finishing = finishConnection(env, {
     person,
+    ...classesNow,
     state: stateOf(url),
     code: providers.authorize(url.href, account),
   });
@@ -783,6 +1018,7 @@ describe("a grant asked to connect again", () => {
       classes: ["read-own", "change-own", "read-company"],
     });
     await exports.default.finishConnection({
+      ...classesNow,
       person: anna.person,
       state: stateOf(url),
       code: providers.authorize(url.href, {

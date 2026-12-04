@@ -3,8 +3,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { useLingui } from "@lingui/react/macro";
 
 import { canConnect } from "./connect-dialog.tsx";
+import { descriptionOf } from "./descriptions.ts";
 import type { Integration } from "./integrations.ts";
-import { descriptionOf } from "./native-descriptions.ts";
 
 // What the Integrations pages say about one app, in the same words
 // wherever they say it: what it is for, and why this person can't connect

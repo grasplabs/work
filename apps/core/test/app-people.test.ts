@@ -230,7 +230,8 @@ const call = async (
     env,
     by,
     app,
-    requestOf(release, path, input)
+    requestOf(release, path, input),
+    "workflow"
   );
   return result;
 };
@@ -261,7 +262,8 @@ const read = async (
     env,
     by,
     app,
-    readRequestOf(reference, input, forged)
+    readRequestOf(reference, input, forged),
+    "workflow"
   );
   return result;
 };

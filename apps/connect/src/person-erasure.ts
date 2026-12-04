@@ -11,6 +11,7 @@ import {
   callChanges,
   composioCleanups,
   connections,
+  connectionToolChoices,
   connectionTools,
   connectorEvents,
   erasedPeople,
@@ -215,6 +216,11 @@ export const erasePersonal = async (
       db
         .delete(connectionTools)
         .where(sql`${connectionTools.connectionId} IN ${theirs}`),
+      // What they chose each tool of their own connections may do, which
+      // names them.
+      db
+        .delete(connectionToolChoices)
+        .where(sql`${connectionToolChoices.connectionId} IN ${theirs}`),
       db
         .delete(pendingActions)
         .where(eq(pendingActions.onBehalfOf, ownerUserId)),

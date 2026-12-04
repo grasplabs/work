@@ -74,6 +74,7 @@ const view: OnboardingView = {
   waiting: 0,
   mailSends: true,
   mailDomain: "mail.example.test",
+  mailHeld: null,
 };
 
 const data: SetupData = {

@@ -1,5 +1,5 @@
 import { signCapability } from "@grasp-os/shared/capability";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -8,7 +8,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { callChanges } from "../src/db/schema.ts";
-import { agentFor, callAs, chatOrigin, outcome } from "./connect.ts";
+import {
+  agentFor,
+  callAs,
+  chatOrigin,
+  classesNow,
+  outcome,
+} from "./connect.ts";
 import {
   childrenSkipToken,
   contractCount,
@@ -57,6 +63,16 @@ import type { Connection, Input } from "./tool-calls.ts";
 // egress (which adds the token and holds each call to its routes), and
 // back. Scoping comes first: a call for one mailbox or drive reaches only
 // that one, by construction.
+
+/**
+ * The classes on in a company whose people's chats read its shared drives
+ * and sites: a refusal there is Graph's, not a right the grant lacks.
+ */
+const readingCompany: CompanyToolClass[] = [
+  "read-own",
+  "change-own",
+  "read-company",
+];
 
 describe("the Microsoft 365 connector's file tools", () => {
   it("list a drive's top folder or a folder in it, page by page", async () => {
@@ -338,7 +354,7 @@ describe("the Microsoft 365 connector's file tools", () => {
   });
 
   it("give no versions of a file the person may not open, of a folder or of another drive's file", async () => {
-    const connection = await connected();
+    const connection = await connected(readingCompany);
     const refusals = await Promise.all(
       (
         [
@@ -553,7 +569,7 @@ describe("the Microsoft 365 connector's list tools", () => {
   });
 
   it("refuse a list in a site the person can't open, as Graph does", async () => {
-    const connection = await connected();
+    const connection = await connected(readingCompany);
     await expect(
       toolError(
         call(
@@ -1241,6 +1257,7 @@ describe("the Microsoft 365 connector's Excel tools", () => {
           action: held.action,
           idempotencyKey: held.idempotencyKey,
           origin: chatOrigin,
+          classesOn: classesNow.classes,
           decision: { kind: "confirm", pendingActionId: held.id },
         }),
       });

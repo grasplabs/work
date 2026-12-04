@@ -23,6 +23,7 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { commitDefined } from "./apps.ts";
+import { functionRuns } from "./function-runs.ts";
 import { makeLive } from "./live-version.ts";
 import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
@@ -288,10 +289,16 @@ describe("an App's tests", { timeout: 180_000 }, () => {
         "tests/notes.test.ts": passingSuite,
       })
     );
-    await makeLive(env, built.owner, built.app, 1);
+    // Its tests run as it is made live, each run of the App's functions a
+    // test's, as its line names it.
+    const ran = await functionRuns(async () => {
+      await makeLive(env, built.owner, built.app, 1);
+    });
     await expect(findApp(env, built.app)).resolves.toMatchObject({
       currentVersion: 1,
     });
+    expect(ran.length).toBeGreaterThan(0);
+    expect(ran.every(({ origin }) => origin === "test")).toBeTruthy();
 
     // The App's own store holds nothing the tests wrote.
     const answer = await callAppFunction(
@@ -301,7 +308,8 @@ describe("an App's tests", { timeout: 180_000 }, () => {
       JSON.stringify({
         reference: { name: "notes.titles", kind: "query" },
         args: {},
-      })
+      }),
+      "workflow"
     );
     expect(answer.result).toStrictEqual({ ok: true, value: [] });
     // And no fixture store is left.
@@ -502,7 +510,8 @@ export default appTest(schema, {
       JSON.stringify({
         reference: { name: "notes.titles", kind: "query" },
         args: {},
-      })
+      }),
+      "workflow"
     );
     expect(answer.result).toStrictEqual({ ok: true, value: [] });
     await expect(fixturesLeft()).resolves.toBe(0);

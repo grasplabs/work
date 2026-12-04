@@ -15,9 +15,10 @@ import {
 } from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { waitUntil } from "cloudflare:workers";
 
 import { functionRoles } from "./app-access.ts";
+import { appFollowUrl, appToldSchema } from "./app-followers.ts";
+import type { AppTold } from "./app-followers.ts";
 import {
   callsDecisionQuery,
   callsWorkflowQuery,
@@ -57,10 +58,11 @@ import { followObject } from "./upstream.ts";
 //
 // Delivery (spec 11.3): a query is read, then watched with the generation
 // of each table it read, compared on the spot with the store's own, so a
-// write between the read and the watch is never missed; changes are
-// gathered for a while and the query read once for all of them; each
-// subscription's pushes are numbered, the page dropping any older than
-// what it shows. Threat model, and how each is closed:
+// write between the read and the watch is never missed, and its result
+// pushed while the watch opens; a change is read again at once, and the
+// changes that come while that read runs are read once for all of them;
+// each subscription's pushes are numbered, the page dropping any older
+// than what it shows. Threat model, and how each is closed:
 //
 // - A snapshot reaches someone who lost access: every read runs as the
 //   person behind the connection's session now (`check`), through the
@@ -88,11 +90,11 @@ import { followObject } from "./upstream.ts";
 //     and its own session and the database decide. Only core reaches an
 //     App's host, and the person a connection follows for is its
 //     session's, never the page's word.
-//   - An event missed while the host restarted: the host lets go of every
-//     callback with it, and a connection let go of looks at once and
-//     follows again, then looks once more, so an event sent in between
-//     is found by that look. A connection that can't follow at all stops
-//     its queries of the App, as when its store can't be watched.
+//   - An event missed while the host restarted: its sockets close with
+//     it, and each connection opens its socket again and looks once as
+//     it opens, at every kind of event, so an event sent in between is
+//     found by that look. A connection the host won't take stops its
+//     queries of the App, as when its store can't be watched.
 //   - A query followed just before the event lands, or right after it on
 //     a session read before it: nothing of the App is read on a
 //     connection until it follows the App's revocations, and then the
@@ -136,9 +138,9 @@ import { followObject } from "./upstream.ts";
 //   `liveReads` budget of the App, held by the App's host across tabs;
 //   past it a read waits and gathers every change meanwhile; each page a
 //   paginated list follows is one live query, charged as one. A connection
-//   runs `concurrentReads` reads at once, the rest queued, and gathers a
-//   query's changes for longer the more of its queries wait (up to
-//   `maxCoalesceMs`). A query is never read twice at once.
+//   runs `concurrentReads` reads at once, the rest queued, each gathering
+//   its query's changes while it waits. A query is never read twice at
+//   once.
 // - Memory: what waits to be pushed is at most one replacement per
 //   subscription and `unsentBytes` for the whole connection; past that,
 //   results in between are dropped, and the subscription gets the latest
@@ -157,11 +159,11 @@ const accessCacheMs = 1000;
 /**
  * How many reads of a live query in a row may find their reads torn by
  * writes landing while they read (`query.concurrent_change`) before core
- * lets go of it. Each is read again after a gathering window that doubles
- * with every torn read, so a writer making one write after another, each
- * landing while the last read was under way, is waited out rather than
- * dropped; only writes that keep landing past that let go of the query,
- * which the page then follows again.
+ * lets go of it. Each is read again after a wait that doubles with every
+ * torn read (`tornReadWaitMs`), so a writer making one write after
+ * another, each landing while the last read was under way, is waited out
+ * rather than dropped; only writes that keep landing past that let go of
+ * the query, which the page then follows again.
  */
 export const maxTornReads = 5;
 
@@ -292,13 +294,23 @@ interface Evaluation {
   latest: Snapshot | undefined;
   /** Its watch in the store, once made (`#keepWatched`). */
   watch: StoreWatch | undefined;
-  /** Its gathering window, or its wait for budget. */
+  /** Its wait after torn reads (`#changed`), or for budget. */
   timer: ReturnType<typeof setTimeout> | undefined;
   /** Waiting in the connection's queue, or being read. */
   queued: boolean;
   running: boolean;
   /** Changed again while it was queued or read. */
   dirty: boolean;
+  /**
+   * The generation of each table the read under way saw, once it has read
+   * (`#missedWhatWasTold`).
+   */
+  seen: Readonly<Record<string, number>> | undefined;
+  /**
+   * What the store told of while it was read: the newest generation of
+   * each table, `Infinity` for one it named none of.
+   */
+  readonly toldMeanwhile: Map<string, number>;
   /** Its next read is one a write caused, charged to the person's budget. */
   charged: boolean;
   /**
@@ -348,16 +360,34 @@ interface StoreWatch {
 const maxQueuedTellings = 64 * 1024;
 
 /**
- * This connection's place among those an App's host tells of revocations
- * (`followAccess`): its ID there once the host answered, and the wait for
- * that answer, which every read of the App waits for first.
+ * This connection's following of an App's host (app-followers.ts): its
+ * socket, once open, and the wait for it to be open, or to fail to,
+ * which every read of the App waits for first: a socket closed and opening
+ * again waits anew.
  */
 interface Following {
-  id: string | undefined;
-  ready: Promise<void>;
-  /** Let go of by the host before its answer was taken. */
-  early: boolean;
+  socket: Disposable | undefined;
+  ready: Promise<unknown>;
+  /** Whether its socket is open now: a read of the App starts only then. */
+  open: boolean;
+  /** Its wait for the socket to open (`appFollowWaitMs`), while it waits. */
+  waiting: ReturnType<typeof setTimeout> | undefined;
 }
+
+/**
+ * How long a connection waits for its socket to an App's host to open
+ * (again) before it gives up and lets go of the App's queries and
+ * callbacks, which their pages follow again later: as long as the longest
+ * pause between two tries to open it (upstream.ts), so a host that is
+ * away for good never leaves a page waiting on it.
+ */
+export const appFollowWaitMs = 15_000;
+
+/**
+ * The most a connection holds of an App host's tellings waiting to be
+ * taken, in UTF-16 code units: each a few dozen.
+ */
+const maxQueuedAppTellings = 16 * 1024;
 
 /**
  * What the connection's access check says, before each push of data: open,
@@ -453,6 +483,7 @@ const evaluatePage = async (
     const answer = await callDraftOn(env, by, app, request, {
       deadline,
       kind: "query",
+      origin: "page",
       observeReads: (storeId, readSet) => {
         reads = { storeId: storeIdSchema.parse(storeId), readSet };
       },
@@ -760,6 +791,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       queued: false,
       running: false,
       dirty: false,
+      seen: undefined,
+      toldMeanwhile: new Map(),
       charged: false,
       followsRuns: callsWorkflowQuery(request),
       followsDecisions: callsDecisionQuery(request),
@@ -773,8 +806,12 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   }
 
   /**
-   * Something it read changed: read it again, gathered over a window
-   * that stretches with how many of the connection's reads wait.
+   * Something it read changed: read it again at once. Changes that come
+   * while a read of it runs or waits its turn, or while it waits for
+   * budget, are gathered into the one read after it, so a burst of writes
+   * costs one read more, not one each. Only after reads that writes tore
+   * does it wait first, longer with each in a row, so writes still landing
+   * one after another are over by the time it reads again.
    */
   #changed(evaluation: Evaluation): void {
     if (evaluation.closed) {
@@ -787,19 +824,56 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     if (evaluation.timer !== undefined) {
       return;
     }
-    const waiting = this.#queue.length + this.#running;
-    // Longer after each read writes tore, so writes still landing one
-    // after another are over by the time it reads again.
-    const windowMs = Math.min(
-      querySubscriptionLimits.maxCoalesceMs,
-      querySubscriptionLimits.coalesceMs *
-        (1 + Math.floor(waiting / querySubscriptionLimits.concurrentReads)) *
-        2 ** evaluation.torn
-    );
-    evaluation.timer = setTimeout(() => {
-      evaluation.timer = undefined;
+    if (evaluation.torn === 0) {
       this.#enqueue(evaluation, true);
-    }, windowMs);
+      return;
+    }
+    evaluation.timer = setTimeout(
+      () => {
+        evaluation.timer = undefined;
+        this.#enqueue(evaluation, true);
+      },
+      querySubscriptionLimits.tornReadWaitMs * 2 ** (evaluation.torn - 1)
+    );
+  }
+
+  /**
+   * The store told of writes to tables `evaluation` read: read it again
+   * (`#changed`), or, while it is read, kept for when that read ends
+   * (`#missedWhatWasTold`).
+   */
+  #storeTold(
+    evaluation: Evaluation,
+    told: { tables: string[]; generations: Record<string, number> }
+  ): void {
+    if (!evaluation.running) {
+      this.#changed(evaluation);
+      return;
+    }
+    for (const table of told.tables) {
+      evaluation.toldMeanwhile.set(
+        table,
+        Math.max(
+          evaluation.toldMeanwhile.get(table) ?? 0,
+          told.generations[table] ?? Number.POSITIVE_INFINITY
+        )
+      );
+    }
+  }
+
+  /**
+   * Whether the read of `evaluation` that just ended missed a write the
+   * store told of while it ran: one it never read the tables of, or one
+   * whose generation is past what it read. A write that landed after the
+   * read began but before it reached the store (most of a burst: a read
+   * spends most of its time on its checks) was seen, and isn't read again.
+   */
+  static #missedWhatWasTold(evaluation: Evaluation): boolean {
+    const { seen } = evaluation;
+    return [...evaluation.toldMeanwhile].some(
+      ([table, generation]) =>
+        seen === undefined || (seen[table] ?? -1) < generation
+    );
   }
 
   /** Queues a read of `evaluation`, charged when a write caused it. */
@@ -822,17 +896,38 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       const next = this.#queue.shift();
       if (next !== undefined) {
         next.queued = false;
-        if (!next.closed) {
-          void this.#evaluate(next);
+        if (next.closed) {
+          continue;
         }
+        if (this.#following.get(next.app)?.open === false) {
+          // Waits for the App's host outside the reads under way, so one
+          // App's wait never holds up another's.
+          this.#whenFollowed(next);
+          continue;
+        }
+        void this.#evaluate(next);
       }
     }
+  }
+
+  /**
+   * Queues `evaluation` again once the connection follows its App, or
+   * can't (its queries then let go of, which closes it).
+   */
+  #whenFollowed(evaluation: Evaluation): void {
+    evaluation.queued = true;
+    void (async () => {
+      await this.#followed(evaluation.app);
+      evaluation.queued = false;
+      this.#enqueue(evaluation, evaluation.charged);
+    })();
   }
 
   /** Reads `evaluation`'s query, keeps it watched and pushes the result. */
   async #evaluate(evaluation: Evaluation): Promise<void> {
     evaluation.running = true;
     evaluation.dirty = false;
+    evaluation.seen = undefined;
     this.#running += 1;
     try {
       await this.#readAndPush(evaluation);
@@ -842,6 +937,11 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     } finally {
       evaluation.running = false;
       this.#running -= 1;
+      if (QuerySubscriptions.#missedWhatWasTold(evaluation)) {
+        evaluation.dirty = true;
+      }
+      evaluation.toldMeanwhile.clear();
+      QuerySubscriptions.#forgetDelivered(evaluation);
       if (evaluation.dirty && !evaluation.closed) {
         this.#changed(evaluation);
       }
@@ -913,31 +1013,41 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       this.#lose(evaluation);
       return;
     }
+    // Watched from what this read saw, its result pushed while the watch
+    // opens: the store compares the read's generations with its own as it
+    // takes the watch (store-watches.ts), so a write that lands in between
+    // is told as it takes it, and the query read again (`#changed`).
     const { reads } = evaluated;
+    evaluation.seen = reads?.readSet;
+    let watching = Promise.resolve(true);
     if (reads === undefined) {
       // Nothing read that could be watched.
       QuerySubscriptions.#unwatch(evaluation);
-    } else if (!(await this.#keepWatched(evaluation, before.by, reads))) {
-      this.#lose(evaluation);
-      return;
+    } else {
+      watching = this.#keepWatched(evaluation, before.by, reads);
     }
     // The person and the build, checked again before any data goes out
     // (and again before each push of it, `#send`).
     const after = await this.#gate(evaluation);
     if ("refusal" in after) {
       this.#end(evaluation, after.refusal);
-      return;
-    }
-    if (
+    } else if (
       after.roles !== before.roles ||
       this.#revocations.get(app) !== revocations
     ) {
       evaluation.dirty = true;
-      return;
+    } else {
+      // Waited for the budget no more once a read went through.
+      evaluation.budgetWaitMs = 0;
+      this.#publish(evaluation, result, await digestOf(result), before.roles);
     }
-    // Waited for the budget no more once a read went through.
-    evaluation.budgetWaitMs = 0;
-    this.#publish(evaluation, result, await digestOf(result), before.roles);
+    // A store that won't take the watch now lets go of the query, which
+    // the page follows again, from a fresh read, later. The result pushed
+    // meanwhile may reach the page first, or not: one whose send is still
+    // at its gate is dropped (`#send`).
+    if (!(await watching)) {
+      this.#lose(evaluation);
+    }
   }
 
   /**
@@ -945,7 +1055,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * landed while it read, each run of it (store-reader.ts): one writer's
    * writes one after another do that as surely as concurrent ones. Its
    * watch, if any, and what it pushed stay; it is read again once a
-   * longer window has passed (`#changed`), and let go of only once
+   * longer wait has passed (`#changed`), and let go of only once
    * `maxTornReads` reads in a row were torn. A read writes didn't tear
    * (or tore once too often, and is let go of) makes the next torn read
    * the first in a row again.
@@ -1083,12 +1193,13 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * Watches what `evaluation` read in its store (store-watches.ts): keeps
    * its socket when it read the same tables of the same store, from this
    * read should it open again, and opens one anew otherwise. A telling
-   * reads the query again; a watch the store ends for good (discarded)
-   * lets go of the query, which the page follows again. False when the
-   * store won't take it now (at the person's bound or its own: core tries
-   * again later, and lets go of none of the person's other queries); a
-   * store that can't be reached now is opened later, from this read, and
-   * tells then what changed meanwhile.
+   * reads the query again; a watch the store ends for good (discarded, or
+   * refusing it as it opens again past a bound) lets go of the query,
+   * which the page follows again. False when the store won't take it now
+   * (at the person's bound or its own: core tries again later, and lets go
+   * of none of the person's other queries); a store that can't be reached
+   * now is opened later, from this read, and tells then what changed
+   * meanwhile.
    */
   async #keepWatched(
     evaluation: Evaluation,
@@ -1125,9 +1236,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
             { headers: { Upgrade: "websocket" } }
           ),
         parse: (frame) => storeToldSchema.parse(frame),
-        deliver: () => {
+        deliver: (told) => {
           if (current()) {
-            this.#changed(evaluation);
+            this.#storeTold(evaluation, told);
           }
         },
         maxQueued: maxQueuedTellings,
@@ -1218,9 +1329,18 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     QuerySubscriptions.#forgetDelivered(evaluation);
   }
 
-  /** Drops `evaluation`'s latest result once every subscription has it. */
+  /**
+   * Drops `evaluation`'s latest result once every subscription has it,
+   * but not while it is read: a subscription made then, which no read
+   * will answer, is offered the result that read pushed (`subscribe`,
+   * `#catchUp`), and it is dropped once the read ends (`#evaluate`).
+   */
   static #forgetDelivered(evaluation: Evaluation): void {
-    if (evaluation.latest !== undefined && allHaveLatest(evaluation)) {
+    if (
+      !evaluation.running &&
+      evaluation.latest !== undefined &&
+      allHaveLatest(evaluation)
+    ) {
       evaluation.latest = undefined;
     }
   }
@@ -1371,9 +1491,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   }
 
   /**
-   * Once the connection follows `app`'s revocations, or can't: waits for
-   * whichever following is current when the last one answered, so a
-   * following its host let go of early and replaced is waited out too.
+   * Once the connection follows `app`'s revocations, or can't: waits until
+   * its socket to the host is open, again if it closed meanwhile, so a
+   * read never runs while a revocation could go untold.
    */
   async #followed(app: AppId): Promise<void> {
     for (;;) {
@@ -1381,9 +1501,10 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       if (following === undefined) {
         return;
       }
-      // oxlint-disable-next-line no-await-in-loop -- until the current one answered
-      await following.ready;
-      if (this.#following.get(app) === following) {
+      const { ready } = following;
+      // oxlint-disable-next-line no-await-in-loop -- until the current one is open
+      await ready;
+      if (this.#following.get(app) === following && following.ready === ready) {
         return;
       }
     }
@@ -1415,7 +1536,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * `versioned`, if given, is called each time the App's host says another
    * of its versions was made current (`versionChanged`): a page following
    * the App's version (pages-rpc.ts, `watchVersion`). An event missed
-   * while the host restarted is made up for by the look that follows.
+   * while the host restarted is made up for as the connection's socket to
+   * it opens again (`#follow`).
    */
   follow(
     by: By,
@@ -1458,115 +1580,139 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   }
 
   /**
-   * Has `app`'s host tell this connection when `userId`'s role in it may
-   * have dropped (`followAccess`), until the connection follows no query
-   * of it (`#unfollow`). Once the host answered, looks once (`#revoked`):
-   * whatever changed before it followed is seen by that look. Let go of
-   * by the host (restarted), it looks at once and follows again; when it
-   * can't follow, the App's queries stop, as when a store can't be
-   * watched, and the pages follow again later.
+   * Has `app`'s host tell this connection, over a socket that hibernates
+   * with the host (app-followers.ts), when `userId`'s role in it may have
+   * dropped, another of its versions was made current, or its runs or
+   * their decisions changed, until the connection follows no query of it
+   * (`#unfollow`). As the socket first opens it looks at the person's
+   * access once, so whatever changed before it followed is seen; as it
+   * closes (the host reset) it looks again at once, for a revocation whose
+   * telling the reset lost, and reads nothing more of the App until it
+   * opens again, when it looks at every kind of change once. When the host
+   * won't take it (past the person's bound), ends it, or it hasn't opened
+   * within `appFollowWaitMs`, the App's queries stop, as when a store
+   * can't be watched, and the pages follow again later.
    */
-  #follow(
-    userId: string,
-    app: AppId,
-    /**
-     * Whether it follows again, after the host let go of it: a run change
-     * the host had no connection to tell of meanwhile is made up for once
-     * it follows (`#runsChanged`), as a revocation is by its look.
-     */
-    again = false
-  ): void {
+  #follow(userId: string, app: AppId): void {
+    let opened = Promise.withResolvers<null>();
     const following: Following = {
-      id: undefined,
-      ready: Promise.resolve(),
-      early: false,
+      socket: undefined,
+      ready: opened.promise,
+      open: false,
+      waiting: undefined,
     };
     this.#following.set(app, following);
     const current = (): boolean => this.#following.get(app) === following;
-    // Let go of by the host: an event may have been missed, so look now,
-    // and follow again while a query of the App is still followed here.
-    const letGo = (): void => {
-      this.#following.delete(app);
-      this.#revoked(app);
-      if (this.#follows(app)) {
-        this.#follow(userId, app, true);
-      }
-    };
-    const watcher = Object.assign(
-      (
-        revoked: boolean,
-        runsChanged = false,
-        versionChanged = false,
-        decisionsChanged = false
-      ): void => {
-        // Once it no longer follows, it says it is gone, so the host drops
-        // it even if core's word that it let go never arrived.
-        if (!current()) {
-          throw new Error("This App's revocations are no longer followed.");
-        }
-        if (revoked) {
-          this.#revoked(app);
-        }
-        if (runsChanged) {
-          this.#runsChanged(app);
-        }
-        if (versionChanged) {
-          this.#versionChanged(app);
-        }
-        if (decisionsChanged) {
-          this.#decisionsChanged(app);
-        }
-      },
-      {
-        [Symbol.dispose]: (): void => {
-          if (!current()) {
-            return;
-          }
-          if (following.id === undefined) {
-            // Before the host's answer was taken: once it is (`answered`).
-            following.early = true;
-            return;
-          }
-          letGo();
-        },
-      }
-    );
-    const answered = async (): Promise<void> => {
-      try {
-        following.id = await appHost(this.#env, app).followAccess(
-          userId,
-          watcher
-        );
-      } catch (error) {
-        log.warn("query.follow_access_failed", errorFields(error));
-        if (current()) {
-          this.#following.delete(app);
-          // Its other callbacks too: let go of, so their pages follow
-          // again later, and nothing stays on screen unwatched.
-          // A Set iterates safely as each lets go of its own entry.
-          for (const { lose } of this.#looks.get(app) ?? []) {
-            lose();
-          }
-          for (const evaluation of this.#evaluations.values()) {
-            if (evaluation.app === app) {
-              this.#lose(evaluation);
-            }
-          }
-        }
+    /** It can't follow: the App's callbacks and queries are let go of. */
+    const cannot = (): void => {
+      clearTimeout(following.waiting);
+      opened.resolve(null);
+      following.socket?.[Symbol.dispose]();
+      if (!current()) {
         return;
       }
-      if (current() && following.early) {
-        letGo();
-      } else if (current()) {
-        this.#revoked(app);
-        if (again) {
-          this.#runsChanged(app);
+      this.#following.delete(app);
+      // A Set iterates safely as each lets go of its own entry.
+      for (const { lose } of this.#looks.get(app) ?? []) {
+        lose();
+      }
+      for (const evaluation of this.#evaluations.values()) {
+        if (evaluation.app === app) {
+          this.#lose(evaluation);
         }
-      } else {
-        await this.#leave(app, following.id);
       }
     };
-    following.ready = answered();
+    /** Gives up if the socket hasn't opened within `appFollowWaitMs`. */
+    const wait = (): void => {
+      clearTimeout(following.waiting);
+      following.waiting = setTimeout(() => {
+        if (current() && !following.open) {
+          log.warn("query.follow_access_failed", { reason: "unopened" });
+          cannot();
+        }
+      }, appFollowWaitMs);
+    };
+    wait();
+    let first = true;
+    void (async () => {
+      try {
+        const socket = await followObject({
+          open: async () =>
+            await appHost(this.#env, app).fetch(appFollowUrl(userId), {
+              headers: { Upgrade: "websocket" },
+            }),
+          parse: (frame) => appToldSchema.parse(frame),
+          deliver: (told) => {
+            if (current()) {
+              this.#told(app, told);
+            }
+          },
+          maxQueued: maxQueuedAppTellings,
+          opened: () => {
+            if (!current()) {
+              return;
+            }
+            clearTimeout(following.waiting);
+            following.open = true;
+            // Whatever changed before it first followed is seen by one
+            // look at the person's access; a telling of any kind missed
+            // while a socket was down is made up for as it opens again.
+            this.#told(
+              app,
+              first
+                ? { revoked: true }
+                : {
+                    revoked: true,
+                    runsChanged: true,
+                    versionChanged: true,
+                    decisionsChanged: true,
+                  }
+            );
+            first = false;
+            opened.resolve(null);
+          },
+          closed: () => {
+            if (!current()) {
+              return;
+            }
+            // Nothing more of the App is read until it follows again, and
+            // a revocation whose telling the host's reset lost is looked
+            // for now.
+            following.open = false;
+            opened = Promise.withResolvers<null>();
+            following.ready = opened.promise;
+            wait();
+            this.#revoked(app);
+          },
+          ended: cannot,
+          logged: { purpose: "app_follow" },
+        });
+        if (current()) {
+          following.socket = socket;
+        } else {
+          socket[Symbol.dispose]();
+        }
+      } catch (error) {
+        log.warn("query.follow_access_failed", errorFields(error));
+        cannot();
+      }
+    })();
+  }
+
+  /** Looks again at what the App's host told the connection of. */
+  #told(app: AppId, told: AppTold): void {
+    if (told.revoked === true) {
+      this.#revoked(app);
+    }
+    if (told.runsChanged === true) {
+      this.#runsChanged(app);
+    }
+    if (told.versionChanged === true) {
+      this.#versionChanged(app);
+    }
+    if (told.decisionsChanged === true) {
+      this.#decisionsChanged(app);
+    }
   }
 
   /** Stops following `app`'s revocations: no query of it is followed. */
@@ -1577,27 +1723,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // follow starts afresh, so a connection keeps nothing per App it left.
     this.#revocations.delete(app);
     this.#rolesSeen.delete(app);
-    if (following === undefined) {
-      return;
-    }
-    // Past the release: left to a request that ended, the word never
-    // reaches the App's host, which keeps its stub of the watcher until
-    // the runtime evicts it, unreleased. Not answered yet, `#follow`
-    // leaves once it is.
-    waitUntil(
-      following.id === undefined
-        ? following.ready
-        : this.#leave(app, following.id)
-    );
-  }
-
-  async #leave(app: AppId, id: string): Promise<void> {
-    try {
-      await appHost(this.#env, app).unfollowAccess(id);
-    } catch (error) {
-      // The host drops it at its next telling.
-      log.warn("query.unfollow_access_failed", errorFields(error));
-    }
+    clearTimeout(following?.waiting);
+    // Not open yet, `#follow` closes it once it is.
+    following?.socket?.[Symbol.dispose]();
   }
 
   /**

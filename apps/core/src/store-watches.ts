@@ -88,8 +88,16 @@ const storeWatcherSchema = personWatcherSchema.extend({
   readSet: readSetSchema,
 });
 
-/** What a watch is told: the tables a write moved past its read. */
-export const storeToldSchema = z.object({ tables: z.array(z.string()) });
+/**
+ * What a watch is told: the tables a write moved past its read, and the
+ * generation each moved to (none for a table the store no longer holds),
+ * so a read that began before the write and saw it needn't read again.
+ */
+export const storeToldSchema = z.object({
+  tables: z.array(z.string()),
+  // None from a store on the release before (deploy, rollback): read again.
+  generations: z.record(z.string(), z.number()).default({}),
+});
 
 /** The address core opens a watch of `storeId` at, for `principal`'s query that read `readSet`. */
 export const storeWatchUrl = (
@@ -131,11 +139,18 @@ const tell = (
     return;
   }
   const readSet = { ...state.readSet };
+  const moved: Record<string, number> = {};
   for (const table of tables) {
-    readSet[table] = generations[table] ?? readSet[table] ?? 0;
+    const generation = Object.hasOwn(generations, table)
+      ? generations[table]
+      : undefined;
+    if (generation !== undefined) {
+      moved[table] = generation;
+    }
+    readSet[table] = generation ?? readSet[table] ?? 0;
   }
   setWatcherState(socket, { ...state, readSet });
-  sendFrame(socket, { tables });
+  sendFrame(socket, { tables, generations: moved });
 };
 
 /**

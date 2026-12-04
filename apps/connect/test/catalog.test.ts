@@ -157,14 +157,15 @@ describe("the catalog", () => {
     });
   });
 
-  it("describes each Composio toolkit in one sentence, leaves a native entry's words to the web with the products it reaches, and places each in one of Grasp's groups", async () => {
+  it("describes each Composio toolkit in one sentence, leaves the words of the release's connectors to the web with the products they reach, and places each in one of Grasp's groups, a built-in serving its vendor's MCP server where its manifest says", async () => {
     const { entries } = await exports.default.catalog();
     expect(
-      entries.map(({ id, description, products, group }) => [
+      entries.map(({ id, description, products, group, categories }) => [
         id,
         description,
         products,
         group,
+        ...(categories.length === 0 ? [] : [categories]),
       ])
     ).toStrictEqual([
       [
@@ -172,27 +173,37 @@ describe("the catalog", () => {
         null,
         ["Outlook", "OneDrive", "SharePoint"],
         "Email and calendar",
+        ["Productivity"],
       ],
       [
         "google",
         null,
         ["Gmail", "Google Calendar", "Google Drive"],
         "Email and calendar",
+        ["Productivity"],
       ],
       ["sample-tenant", null, undefined, "Other"],
-      ["linear", null, undefined, "Other"],
-      ["notion", null, undefined, "Other"],
-      ["sentry", null, undefined, "Other"],
+      ["linear", null, [], "Projects and tasks", ["Issue tracking"]],
+      ["notion", null, [], "Files and documents", ["Documents", "Wiki"]],
+      ["sentry", null, [], "Developer tools", ["Error monitoring"]],
+      // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", null, undefined, "Other"],
       [
         "hubspot",
         "HubSpot is a CRM platform for marketing, sales and service.",
         undefined,
         "CRM",
+        ["CRM", "Marketing"],
       ],
-      ["linear", null, undefined, "Projects and tasks"],
+      [
+        "linear",
+        null,
+        undefined,
+        "Projects and tasks",
+        ["News & lifestyle", "Project management"],
+      ],
       ["acme_erp", "Acme ERP toolkit", undefined, "Other"],
-      ["notion", null, undefined, "Other"],
+      ["notion", null, undefined, "Other", ["Fitness"]],
     ]);
   });
 

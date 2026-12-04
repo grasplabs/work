@@ -199,12 +199,14 @@ const listUpdateSchema = z.discriminatedUnion("kind", [
     kind: z.literal("first"),
     chats: z.array(listedChatSchema),
     archived: z.number(),
+    searchComplete: z.boolean(),
   }),
   z.object({
     kind: z.literal("changed"),
     chats: z.array(listedChatSchema),
     removed: z.array(z.string()),
     archived: z.number(),
+    searchComplete: z.boolean(),
   }),
 ]);
 

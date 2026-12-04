@@ -15,9 +15,9 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { canConnect, canReconnect, ConnectDialog } from "./connect-dialog.tsx";
+import { descriptionOf } from "./descriptions.ts";
 import type { Integration } from "./integrations.ts";
 import { kindOf, stateOf } from "./integrations.ts";
-import { descriptionOf } from "./native-descriptions.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 import { UsedBy } from "./workflows-using.tsx";
 import type { ConnectionUses } from "./workflows-using.tsx";

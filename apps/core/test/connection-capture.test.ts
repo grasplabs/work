@@ -29,12 +29,17 @@ import { requestGranted } from "./apps.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import {
+  askedAnd,
   consentCode,
   stephenGoogleUrl,
   stephenGraphUrl,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  mailConnection,
+  mailWithSearch,
+  suiteToolsChosen,
+} from "./mail-connection.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { openRpc, outcome, routed, signedInApi } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -105,7 +110,12 @@ const ownConnection = async (
   const tenant =
     provider === "google" ? signInConfig.google.hostedDomain : acmeTenant;
   const query = new URLSearchParams({
-    code: consentCode(authorization, tenant, subject, rights),
+    code: consentCode(
+      authorization,
+      tenant,
+      subject,
+      askedAnd(authorization, rights)
+    ),
     state: authorization.searchParams.get("state") ?? "",
   });
   await routed(`/api/connections/callback?${query.toString()}`, {
@@ -118,6 +128,9 @@ const ownConnection = async (
   if (connection === undefined) {
     throw new Error(`Expected ${subject}'s connection`);
   }
+  // Each tool allowed in chats as what it is, as its owner would on its
+  // page (GRA-2383).
+  await suiteToolsChosen(connection.id, provider);
   return { connectionId: connection.id, mailbox: `${subject}@acme.test` };
 };
 

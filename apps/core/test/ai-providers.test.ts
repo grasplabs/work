@@ -1028,10 +1028,12 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("arranges the company's teams into regions with the organization's default model", async () => {
+      // Arranged here, as the store's alarm would, never by itself: held
+      // before the key is connected, so an alarm the last test's end let
+      // go of can't send this test's key a call of its own.
+      await holdAlarm();
       const key = await connected(openaiCase);
       const { admin: by } = await admin();
-      // Arranged here, as the store's alarm would, never by itself.
-      await holdAlarm();
       const tag = unique();
       await by.api.onboarding.saveRoster(
         await teamsMade({
@@ -1454,15 +1456,15 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
       const listing = await by.api.aiProviders.list();
 
-      // Always at their providers' EU hosts: Grasp's to keep there.
+      // OpenAI at its EU host; ElevenLabs at its usual one, Grasp has no EU residency workspace there.
       expect(
         listing.platform.map(
           ({ feature, provider }) => `${feature}: ${provider.whereItRuns}`
         )
       ).toStrictEqual([
         "transcription: OpenAI, European Union",
-        "speech: ElevenLabs, European Union",
-        "conversation: ElevenLabs, European Union",
+        "speech: ElevenLabs, United States",
+        "conversation: ElevenLabs, United States",
         "opportunity_map: OpenAI, European Union",
       ]);
     });
