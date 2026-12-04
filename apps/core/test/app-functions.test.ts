@@ -360,6 +360,10 @@ const valueOf = ({ result }: { result: FunctionResult }): Json => {
   return result.value;
 };
 
+/** The category of a call's failure, or "ok". */
+const categoryOfAnswer = ({ result }: FunctionAnswer): string =>
+  result.ok ? "ok" : result.error.category;
+
 /** The error code of a call that failed, or "ok". */
 const codeOf = ({ result }: { result: FunctionResult }): string =>
   result.ok ? "ok" : result.error.code;
@@ -1431,13 +1435,34 @@ const titlesFiles: TestApp = testApp(
     tables: {
       titles: {
         fields: { title: "v.string()" },
-        access: { read: "owner", write: "owner" },
+        access: { read: "appMembers", write: "appMembers" },
       },
     },
   },
   {
     "server/titles.ts": `import { AppError, v } from "@grasp-os/sdk";
-import { mutation, query } from "@server/_generated/server";
+import { internalQuery, mutation, query } from "@server/_generated/server";
+
+export const tally = internalQuery({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => (await ctx.db.query("titles").take(100)).length,
+});
+
+// As \`add\`, with a query it runs between its read and its check: a
+// request the caller is admitted to again.
+export const addCounted = mutation({
+  args: { title: v.string() },
+  returns: v.id("titles"),
+  handler: async (ctx, args) => {
+    const held = await ctx.db.query("titles").take(100);
+    await ctx.runQuery(tally, {});
+    if (held.some((row) => row.title === args.title)) {
+      throw new AppError("title.taken", "That title is taken.");
+    }
+    return await ctx.db.insert("titles", args);
+  },
+});
 
 export const add = mutation({
   args: { title: v.string() },
@@ -1591,6 +1616,89 @@ describe(
         first: "string",
         resent: answered.result,
         later: answered.result,
+        records: 1,
+      });
+    });
+  }
+);
+
+describe(
+  "a mutation's answer to a person who lost access",
+  { timeout: 120_000 },
+  () => {
+    it("is the refusal, never the first attempt's saved outcome: to a resend that ran meanwhile, and to one sent after", async () => {
+      const app = await sealedNotes(titlesFiles);
+      const member = await person("user");
+      await share(app, member);
+      const add = async (coreEnv: Env) =>
+        await callAppFunction(
+          coreEnv,
+          member,
+          app.app,
+          JSON.stringify({
+            reference: referenceTo(app.release, "titles.addCounted"),
+            args: { title: "Launch" },
+            idempotencyKey: "add-launch",
+          }),
+          "workflow"
+        );
+      const claimedFirst = Promise.withResolvers<null>();
+      const commitLet = Promise.withResolvers<null>();
+      const committed = Promise.withResolvers<null>();
+      const first = add(
+        storeCallsAround({
+          claim: async (claim) => {
+            try {
+              return await claim();
+            } finally {
+              claimedFirst.resolve(null);
+            }
+          },
+          commit: async (commit) => {
+            await commitLet.promise;
+            try {
+              return await commit();
+            } finally {
+              committed.resolve(null);
+            }
+          },
+        })
+      );
+      await claimedFirst.promise;
+      // The resend reads once the first attempt committed, and the App is
+      // no longer shared with the person by the time it asks again.
+      let reads = 0;
+      const resent = await add(
+        storeCallsAround({
+          read: async (read) => {
+            reads += 1;
+            if (reads === 1) {
+              commitLet.resolve(null);
+              await committed.promise;
+              await drizzle(env.DB)
+                .delete(appMembers)
+                .where(
+                  and(
+                    eq(appMembers.appId, app.app),
+                    eq(appMembers.memberId, member.userId)
+                  )
+                );
+            }
+            return await read();
+          },
+        })
+      );
+      const answered = await first;
+      const later = await add(env);
+      expect({
+        first: categoryOfAnswer(answered),
+        resent: categoryOfAnswer(resent),
+        later: categoryOfAnswer(later),
+        records: valueOf(await call(app, app.owner, "titles.count", {})),
+      }).toStrictEqual({
+        first: "ok",
+        resent: "authorization",
+        later: "authorization",
         records: 1,
       });
     });

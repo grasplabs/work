@@ -27,6 +27,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { deadline as timeLimit, whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { ErrorCategory } from "@grasp-os/shared/error-categories";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import {
   appErrorDetailsMaxBytes,
@@ -1322,6 +1323,22 @@ const safeDetails = (details: unknown): Json | undefined => {
   return bytesOf(rest) <= appErrorDetailsMaxBytes ? rest : undefined;
 };
 
+/**
+ * What `error` is, as its caller is told (`payloadOf`): the App's own
+ * failure (`domain`), the category of an error the host raised, or an
+ * unexpected one (`operational`).
+ */
+const categoryOfFailure = (error: unknown): ErrorCategory => {
+  if (error instanceof Error && domainFailures.has(error)) {
+    return "domain";
+  }
+  return isExpectedError(error) &&
+    hostErrors.has(error) &&
+    error.code !== "internal.unexpected"
+    ? categoryOf(error.code)
+    : "operational";
+};
+
 /** What a caller gets of `error`, in request `requestId`. */
 const payloadOf = (
   error: unknown,
@@ -1353,7 +1370,7 @@ const payloadOf = (
     return {
       code: error.code,
       message: error.message,
-      category: categoryOf(error.code),
+      category: categoryOfFailure(error),
       retryable: isRetryableCode(error.code),
       requestId,
       ...(details === undefined ? {} : { details }),
@@ -3422,6 +3439,19 @@ const resourcesDeclaring = (
   );
 
 /**
+ * The failures of a mutation's own work, which what its reads saw may
+ * have caused: the App's (`domain`), its code's (`source`) and its
+ * contract's (a return or a staged write it doesn't allow). Never a
+ * refusal of who calls (`authorization`), nor the platform's
+ * (`operational`, `uncertain`).
+ */
+const ownWork: ReadonlySet<ErrorCategory> = new Set([
+  "domain",
+  "source",
+  "contract",
+]);
+
+/**
  * Runs a mutation under its receipt (`key`): claimed first (a submission
  * that committed already answers its outcome), run, its return checked,
  * the caller authorized again, then committed with its read set; run
@@ -3472,26 +3502,33 @@ const runMutation = async (
     }
     return outcome.result;
   };
-  // A failure of this attempt, unless another attempt of the submission
-  // committed meanwhile: then its outcome. The claim is a read taken
-  // before this run's reads, which may have seen that commit (a resend
-  // while the first attempt ran, which committed before this one read):
-  // a failure computed on it must not pass for the submission's. One that
-  // commits after this look leaves this failure standing, computed on the
-  // store as it was before that commit, as any transaction that read
-  // before another committed would be.
-  // A look that fails itself leaves the failure as it was.
+  // A failure of this attempt's own work, unless another attempt of the
+  // submission committed meanwhile: then its outcome. The claim is a read
+  // taken before this run's reads, which may have seen that commit (a
+  // resend while the first attempt ran, which committed before this one
+  // read): a failure computed on it must not pass for the submission's.
+  // Only the work's own (`ownWork`): a refusal of who calls, or of the
+  // platform, stands whatever was committed, and an outcome is answered
+  // only past the gate a commit passes, so it never reaches someone who
+  // may no longer have it. One that commits after this look leaves the
+  // failure standing, computed on the store as it was before that
+  // commit, as any transaction that read before another committed would
+  // be. A look that fails itself leaves the failure as it was.
   const failedUnlessCommitted = async (error: unknown): Promise<Json> => {
+    if (!ownWork.has(categoryOfFailure(error))) {
+      throw error;
+    }
     let again: Claimed;
     try {
       again = await claim();
     } catch {
       throw error;
     }
-    if ("outcome" in again) {
-      return answered(again.outcome);
+    if (!("outcome" in again)) {
+      throw error;
     }
-    throw error;
+    await admit(invocation);
+    return answered(again.outcome);
   };
   const claimed = await claim();
   if ("outcome" in claimed) {
