@@ -13199,6 +13199,10 @@ msgstr "Ses outils s’affichent ici dès que quelqu’un le connecte."
 msgid "Its trigger can't start it"
 msgstr "Son déclencheur ne peut pas le lancer"
 
+#: src/workflows/workflow-section.tsx
+msgid "Its trigger waits to be allowed"
+msgstr "Le déclencheur attend l'autorisation"
+
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
 msgstr "Son URL n’accepte plus rien, et aucun workflow ne se lance sur ses événements. C’est irréversible."
@@ -27866,10 +27870,6 @@ msgstr "En attente de l’approbation d’un administrateur"
 #: src/brain/activity-page.tsx
 msgid "Waiting for an answer"
 msgstr "En attente d’une réponse"
-
-#: src/workflows/workflow-section.tsx
-msgid "Waiting for its trigger to be allowed"
-msgstr "En attente de l'autorisation du déclencheur"
 
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"

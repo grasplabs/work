@@ -13199,6 +13199,10 @@ msgstr "Its tools show here once someone connects it."
 msgid "Its trigger can't start it"
 msgstr "Its trigger can't start it"
 
+#: src/workflows/workflow-section.tsx
+msgid "Its trigger waits to be allowed"
+msgstr "Its trigger waits to be allowed"
+
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
 msgstr "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
@@ -27866,10 +27870,6 @@ msgstr "Waiting for an admin's approval"
 #: src/brain/activity-page.tsx
 msgid "Waiting for an answer"
 msgstr "Waiting for an answer"
-
-#: src/workflows/workflow-section.tsx
-msgid "Waiting for its trigger to be allowed"
-msgstr "Waiting for its trigger to be allowed"
 
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"

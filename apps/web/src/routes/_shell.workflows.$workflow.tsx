@@ -380,17 +380,20 @@ const WorkflowBar = ({
       back={back}
       crumbs={crumbs}
       name={label}
+      // Its builders read where it stands in the sidebar (workflow-section.tsx).
       state={
-        <span {...stylex.props(styles.state)}>
-          <WorkflowStatus
-            admin={admin}
-            blocked={blocked}
-            builder={builder}
-            live={live}
-            paused={paused}
-            who={members === undefined ? undefined : memberNames(members)}
-          />
-        </span>
+        builder ? undefined : (
+          <span {...stylex.props(styles.state)}>
+            <WorkflowStatus
+              admin={admin}
+              blocked={blocked}
+              builder={builder}
+              live={live}
+              paused={paused}
+              who={members === undefined ? undefined : memberNames(members)}
+            />
+          </span>
+        )
       }
     />
   );

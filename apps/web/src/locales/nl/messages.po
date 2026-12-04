@@ -13199,6 +13199,10 @@ msgstr "De tools verschijnen hier zodra iemand hem koppelt."
 msgid "Its trigger can't start it"
 msgstr "De trigger kan hem niet starten"
 
+#: src/workflows/workflow-section.tsx
+msgid "Its trigger waits to be allowed"
+msgstr "Trigger wacht op toestemming"
+
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
 msgstr "De URL ervan neemt niets meer aan, en geen workflow start meer op de gebeurtenissen ervan. Dit kan niet ongedaan worden gemaakt."
@@ -27866,10 +27870,6 @@ msgstr "Wacht op goedkeuring van een beheerder"
 #: src/brain/activity-page.tsx
 msgid "Waiting for an answer"
 msgstr "Wacht op een antwoord"
-
-#: src/workflows/workflow-section.tsx
-msgid "Waiting for its trigger to be allowed"
-msgstr "Wacht tot de trigger is toegestaan"
 
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"

@@ -13199,6 +13199,10 @@ msgstr "Die Werkzeuge erscheinen hier, sobald jemand die App verbindet."
 msgid "Its trigger can't start it"
 msgstr "Sein Auslöser kann ihn nicht starten"
 
+#: src/workflows/workflow-section.tsx
+msgid "Its trigger waits to be allowed"
+msgstr "Auslöser wartet auf Freigabe"
+
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
 msgstr "Ihre URL nimmt nichts mehr an, und kein Workflow startet mehr bei ihren Ereignissen. Das lässt sich nicht rückgängig machen."
@@ -27866,10 +27870,6 @@ msgstr "Wartet auf die Freigabe eines Admins"
 #: src/brain/activity-page.tsx
 msgid "Waiting for an answer"
 msgstr "Wartet auf eine Antwort"
-
-#: src/workflows/workflow-section.tsx
-msgid "Waiting for its trigger to be allowed"
-msgstr "Wartet auf die Freigabe des Auslösers"
 
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"

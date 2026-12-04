@@ -13199,6 +13199,10 @@ msgstr "Sus herramientas aparecen aquí cuando alguien la conecta."
 msgid "Its trigger can't start it"
 msgstr "Su disparador no puede iniciarlo"
 
+#: src/workflows/workflow-section.tsx
+msgid "Its trigger waits to be allowed"
+msgstr "El activador espera permiso"
+
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
 msgstr "Su URL ya no acepta nada y ningún flujo de trabajo se inicia con sus eventos. No se puede deshacer."
@@ -27866,10 +27870,6 @@ msgstr "Esperando la aprobación de un administrador"
 #: src/brain/activity-page.tsx
 msgid "Waiting for an answer"
 msgstr "Esperando respuesta"
-
-#: src/workflows/workflow-section.tsx
-msgid "Waiting for its trigger to be allowed"
-msgstr "Esperando a que se permita su activador"
 
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"
