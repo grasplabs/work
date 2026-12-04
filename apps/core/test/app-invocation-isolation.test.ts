@@ -601,6 +601,7 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
       const used = await previewed(other, "notes.useKept");
       const theirs = await previewed(other, "notes.tell");
       const said = await previewed(other, "notes.say", { what: "B said" });
+      const forged = await previewed(other, "notes.sayWhenNever");
       await previewed(owner, "notes.create", { title: "release" });
       const unheld = await held;
       // The same channel, A's call over.
@@ -620,6 +621,8 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
         used,
         theirs,
         said,
+        forged,
+        forgedLines: linesOf("notes.sayWhenNever").length,
         released: unheld,
         usedAfter,
         after,
@@ -653,6 +656,9 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
           last: "B said 16",
         },
         said: null,
+        // Its answer, whatever it forged; its lines dropped.
+        forged: "answered",
+        forgedLines: 0,
       });
     });
 

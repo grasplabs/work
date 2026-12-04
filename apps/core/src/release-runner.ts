@@ -286,11 +286,22 @@ interface Settled {
   readonly ok: boolean;
 }
 
-/** What one call wrote with `console`, as core reads it: untrusted. */
+/**
+ * The furthest a `Date` reaches either side of 1970, in milliseconds
+ * (ECMA-262's time value range): a line's time past it can't be written
+ * as a date.
+ */
+const dateMaxMs = 8.64e15;
+
+/**
+ * What one call wrote with `console`, as core reads it: untrusted, its
+ * isolate's code able to forge any of it. Lines a date can't be made of,
+ * or past their bounds, are dropped, never the call's answer.
+ */
 const linesSchema = z
   .array(
     z.strictObject({
-      at: z.number(),
+      at: z.number().min(-dateMaxMs).max(dateMaxMs),
       level: z.enum(serverLogLevels),
       message: z.string().max(serverLogMaxMessage),
     })

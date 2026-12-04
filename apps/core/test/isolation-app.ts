@@ -277,6 +277,37 @@ export const say = query({
   },
 });
 
+/**
+ * Writes a line whose time no date can hold, forged through the array its
+ * lines are kept in, and answers.
+ */
+export const sayWhenNever = query({
+  args: {},
+  returns: v.string(),
+  handler: () => {
+    const arrays = Object.getPrototypeOf([]) as {
+      push: (...items: unknown[]) => number;
+    };
+    const platformPush = arrays.push;
+    arrays.push = function push(this: unknown[], ...items: unknown[]) {
+      return platformPush.apply(
+        this,
+        items.map((item) =>
+          typeof item === "object" && item !== null && "level" in item
+            ? { ...item, at: 1e20 }
+            : item
+        )
+      );
+    };
+    try {
+      console.log("at no time");
+    } finally {
+      arrays.push = platformPush;
+    }
+    return "answered";
+  },
+});
+
 /** Writes through whatever channel an earlier call left behind. */
 export const useKept = mutation({
   args: {},

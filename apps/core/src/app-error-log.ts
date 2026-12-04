@@ -153,7 +153,12 @@ export class ErrorLog {
       });
       const stored = (await this.#storage.get<number>(suppressedKey)) ?? 0;
       return {
-        entries: [...entries.values()],
+        // Pages' problems alone: a line of a live App's server code, which
+        // its log kept between 6 and 31 October 2026 (#283 to #1560),
+        // isn't one, and nothing writes one now.
+        entries: [...entries.values()].filter(
+          (entry) => Reflect.get(entry, "source") !== "server"
+        ),
         suppressed: stored + this.#pending,
       };
     });
