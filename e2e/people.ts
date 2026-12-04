@@ -544,6 +544,7 @@ const cast = {
     colleague: "user",
   },
   notesApp: { builder: "builder" },
+  optimisticBoard: { builder: "builder" },
   pageNavigation: { builder: "builder" },
   appUnshared: { builder: "builder", user: "user" },
   notesAppSwitch: { first: "builder", next: "user" },

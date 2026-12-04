@@ -325,7 +325,9 @@ const scheduleOf = (
 
 /**
  * A trigger asking to start its workflow: what kind it is, the workflow
- * by its name, and what it listens to. Undefined for any other request.
+ * by its name, what it listens to, and a connection's trigger's event in
+ * its connector's words (what it listens to otherwise). Undefined for any
+ * other request.
  */
 export const triggerStartOf = ({
   trigger,
@@ -333,7 +335,7 @@ export const triggerStartOf = ({
   actions,
   workflowNames,
 }: Permission):
-  | { kind: TriggerKind; workflow: string; what: string }
+  | { kind: TriggerKind; workflow: string; what: string; event: string }
   | undefined => {
   const startsWorkflow =
     object.type === "workflow" &&
@@ -342,23 +344,26 @@ export const triggerStartOf = ({
   if (trigger === undefined || !startsWorkflow) {
     return undefined;
   }
+  const what = triggerDescription(trigger);
   return {
     kind: trigger.kind,
     workflow: workflowNames?.[object.workflowId] ?? object.workflowId,
-    what: triggerDescription(trigger),
+    what,
+    event: trigger.eventDescription ?? what,
   };
 };
 
 /**
  * A trigger asking to start its workflow, by its kind and the workflow; a
  * webhook trigger by its source too (`triggerDescription`), as an admin
- * may have several. The others say no more: a connection trigger's own
+ * may have several, and a connection's trigger by its event, in its
+ * connector's words. The others say no more: a connection trigger's own
  * request to hear its connection says where it listens.
  */
 const startAskers = {
   email: msg({ message: "Email trigger for {workflow}" }),
   schedule: msg({ message: "Schedule for {workflow}" }),
-  connector: msg({ message: "Connection trigger for {workflow}" }),
+  connector: msg({ message: "Connection trigger for {workflow} ({event})" }),
   webhook: msg({ message: "Webhook trigger for {workflow} ({what})" }),
 } as const satisfies Record<TriggerKind, MessageDescriptor>;
 
@@ -384,7 +389,11 @@ export const requestAsker = (
   }
   return i18n._({
     ...startAskers[started.kind],
-    values: { workflow: started.workflow, what: started.what },
+    values: {
+      workflow: started.workflow,
+      what: started.what,
+      event: started.event,
+    },
   });
 };
 

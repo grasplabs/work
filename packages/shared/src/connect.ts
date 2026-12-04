@@ -2630,23 +2630,6 @@ export interface UnknownOutcomesApi {
 }
 
 /**
- * Connect's own event types, each with the connector's read action whose
- * data it carries. Kept only for the web's trigger picker, until it lists
- * a connection's events (`ConnectApi.connectionEvents`): GRA-2400 removes
- * it. Nothing else reads it: a trigger keeps its event's action as it is
- * created.
- */
-export const connectorEventActions = {
-  "m365.mail.received": "users.messages.list",
-  "m365.file.created": "drives.items.children.list",
-  "google.mail.received": "gmail.users.messages.list",
-  "google.file.created": "drive.files.list",
-} as const satisfies Record<string, string>;
-
-/** One of connect's own event types. */
-export type ConnectorEventType = keyof typeof connectorEventActions;
-
-/**
  * An event a connection reports (`ConnectApi.connectionEvents`): its type,
  * one of connect's own (`m365.mail.received`) or one its connector
  * declares (`<connector>/<event>`); what it says happened, in English, as
@@ -3334,7 +3317,7 @@ export const connectionErrors = defineErrorFamily({
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",
   "connection.tools_changed":
-    "Someone else changed this connection's tools at the same time. Reload the page, then make your change again.",
+    "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again.",
   "connection.no_tools":
     "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
   "connection.tool_not_read_only":
@@ -3638,6 +3621,16 @@ export const connectErrors = defineErrorFamily({
    */
   "connect.rate_limited":
     "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening.",
+  /**
+   * A connector's server no longer speaks the protocol version its tool
+   * was read in: the call isn't tried in another, and its tool list is
+   * read again, so trying again works.
+   */
+  "connect.server_changed":
+    "The service changed how it talks to Grasp, so nothing was done. Try again.",
+  /** A connector's server speaks no version of MCP that Grasp does. */
+  "connect.server_unsupported":
+    "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support.",
   "connect.catalog_entry_not_found": "This connector isn't available.",
   /** Composio's toolkits can't be listed or described right now. */
   "connect.catalog_unavailable":

@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 
+import { act, adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { orgSections } from "../src/admin/sections.ts";
-import { act, adminDatabase } from "../src/db/act.ts";
-import { clients } from "../src/db/schema.ts";
-import { fakeCloudflareApi } from "./cloudflare-api.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
 
 /**
  * The admin's frame, shared by the admin-pages*.test.ts files that render

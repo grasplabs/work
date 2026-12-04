@@ -1,5 +1,3 @@
-import "@tanstack/react-start/server-only";
-import { deadline } from "@grasp-os/shared/deadline";
 /**
  * What each company pays Grasp and whether it is paid, for the admin's
  * Billing under Contract: its customer in Grasp's Stripe, linked by hand
@@ -11,11 +9,13 @@ import { deadline } from "@grasp-os/shared/deadline";
  * What reaches the browser is `Billing`: what the page shows, worked out
  * here, never Stripe's objects as it sent them, and never the key.
  */
+import "@tanstack/react-start/server-only";
+import { deadline } from "@grasp-os/shared/deadline";
+import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
 
 import { orgLinksOf } from "../admin/org-links.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { ifStored, storeSecret } from "../secrets-store.ts";
 import { readStripeCustomer } from "./stripe.ts";
 import type {
   StripeInvoice,

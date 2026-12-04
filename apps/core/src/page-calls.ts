@@ -37,6 +37,7 @@ import {
   refusalOf,
 } from "./app-functions.ts";
 import type { FunctionAnswer, FunctionRequest } from "./app-functions.ts";
+import { requireNotRevoked } from "./app-releases.ts";
 import { currentVersionOf } from "./apps.ts";
 import { readSession, sessionPerson } from "./auth/identity.ts";
 import { admittedFrom, callerIn, readCall } from "./call-admission.ts";
@@ -52,7 +53,6 @@ import {
   requireDelivery,
 } from "./page-delivery.ts";
 import type { PageLease, Standing } from "./page-delivery.ts";
-import { requireNotRevoked } from "./release-runner.ts";
 import { isOwnOrigin } from "./rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 

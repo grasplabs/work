@@ -61,6 +61,8 @@ export type SandboxedEnv = Pick<
 export interface SandboxedWorker {
   mainModule: string;
   modules: Record<string, string>;
+  /** Whether it gets `AsyncLocalStorage` alone of Node.js (`nodejs_als`). */
+  asyncContext?: boolean;
 }
 
 /** The sandbox didn't answer, or can't run here: nothing the App's code did. */
@@ -173,12 +175,14 @@ const onHost = async (
         [sandboxDeadlineHeader]: String(deadlineMs),
         [sandboxWaitHeader]: String(sandboxWaitMs),
       },
-      // Only the code: the sandbox host sets everything else itself.
+      // Only the code, and whether it gets `AsyncLocalStorage`: the
+      // sandbox host sets everything else itself.
       body: JSON.stringify({
         worker: { mainModule: worker.mainModule, modules: worker.modules },
         entrypoint,
         method,
         args: [],
+        asyncContext: worker.asyncContext === true,
       }),
       signal: AbortSignal.timeout(sandboxWaitMs + deadlineMs + backstopMs),
     });
@@ -283,10 +287,16 @@ export const callSandboxed = async (
       { started: false }
     );
   }
+  const { mainModule, modules, asyncContext } = worker;
   const stub = quietLoader(env.LOADER)
     .get(null, () => ({
       ...sandbox,
-      ...worker,
+      compatibilityFlags: [
+        ...sandbox.compatibilityFlags,
+        ...(asyncContext === true ? ["nodejs_als"] : []),
+      ],
+      mainModule,
+      modules,
       env: {},
     }))
     .getEntrypoint(entrypoint);

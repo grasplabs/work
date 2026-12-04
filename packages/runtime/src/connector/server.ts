@@ -68,7 +68,13 @@ export interface ToolChange {
   after: Json;
 }
 
-/** What went wrong in a tool's error, for code to act on. */
+/**
+ * What went wrong in a tool's error, for code to act on. `access_denied`
+ * is the provider refusing the connection's access, which connecting
+ * again may fix; `service_off` is the provider refusing a whole service
+ * to the app Grasp connects with (an API not switched on for it), which
+ * no connection fixes (`VendorErrors.isServiceOff`).
+ */
 export type ToolErrorCode =
   | "invalid"
   | "egress_refused"
@@ -76,6 +82,7 @@ export type ToolErrorCode =
   | "throttled"
   | "unavailable"
   | "access_denied"
+  | "service_off"
   | "not_found"
   | "failed"
   | "too_large"

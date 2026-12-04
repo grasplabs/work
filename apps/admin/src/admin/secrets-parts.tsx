@@ -1,6 +1,6 @@
 /**
  * The shared secrets on Platform: whether the old values can be revoked at
- * their providers, read live when staff ask (src/rollout/shared-secrets.ts).
+ * their providers, read live when staff ask (apps/deployer/src/rollout/shared-secrets.ts).
  * What Secrets Store holds reaches every company by itself: the reconciler
  * deploys it, as it deploys a release.
  */
