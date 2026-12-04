@@ -914,10 +914,6 @@ msgstr "{leadsWaiting, plural, =0 {Elke teamleider heeft gepraat} one {# moet no
 msgid "{line}; {failed}"
 msgstr "{line}; {failed}"
 
-#: src/apps/app-code.tsx
-msgid "{lines, plural, one {# line, read only} other {# lines, read only}}"
-msgstr "{lines, plural, one {# regel, alleen lezen} other {# regels, alleen lezen}}"
-
 #: src/settings/interview-teams.tsx
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Je herinnering ging naar # persoon} other {Je herinnering ging naar # mensen}} {teams, plural, one {in # team.} other {in # teams.}}"
@@ -2321,6 +2317,7 @@ msgstr "Geaccepteerd"
 #: src/agents/agent-section.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/share-with-team.tsx
+#: src/drafts/sharing.tsx
 msgid "Access"
 msgstr "Toegang"
 
@@ -6320,7 +6317,7 @@ msgctxt "workflow status"
 msgid "Designed"
 msgstr "Ontworpen"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Desktop"
 msgstr "Desktop"
 
@@ -6758,10 +6755,6 @@ msgstr "Diagram downloaden"
 #: src/frame/ui-words.tsx
 msgid "Download table"
 msgstr "Tabel downloaden"
-
-#: src/apps/app-code.tsx
-msgid "Download the file"
-msgstr "Bestand downloaden"
 
 #: src/activity/audit-words.ts
 msgid "Downloaded a file"
@@ -7930,6 +7923,10 @@ msgstr "Financiën en boekhouding"
 msgid "Find a chat"
 msgstr "Een chat zoeken"
 
+#: src/apps/preview-controls.tsx
+msgid "Find a page or type its address"
+msgstr "Zoek een pagina of typ het adres"
+
 #: src/apps/app-data.tsx
 msgid "Find a record by its ID"
 msgstr "Zoek een record op zijn ID"
@@ -8406,6 +8403,10 @@ msgstr "Opgegeven op {date}"
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar en bestanden in Google Drive."
+
+#: src/apps/preview-controls.tsx
+msgid "Go to {target}"
+msgstr "Naar {target}"
 
 #: src/chat/composer.tsx
 #: src/chat/connect-ai-provider.tsx
@@ -9181,6 +9182,11 @@ msgstr "Ingedrukt houden om de sleutel te verwijderen"
 #: src/frame/app-sidebar.tsx
 msgid "Home"
 msgstr "Start"
+
+#: src/apps/preview-controls.tsx
+msgctxt "an App's first page"
+msgid "Home"
+msgstr "Startpagina"
 
 #: src/brain/opportunities-page.tsx
 msgid "Hours a week"
@@ -10688,7 +10694,6 @@ msgstr "link"
 
 #: src/apps/app-own-link.tsx
 #: src/apps/app-settings.tsx
-#: src/apps/app-workspace.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/interview-links.tsx
 msgid "Link"
@@ -11370,7 +11375,6 @@ msgstr "Maandbudget voor AI"
 msgid "Moon"
 msgstr "Maan"
 
-#: src/apps/app-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "More"
 msgstr "Meer"
@@ -11438,7 +11442,6 @@ msgstr "Meer voor {label}"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-page.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/event-sources.tsx
 msgid "More for {name}"
@@ -12142,6 +12145,10 @@ msgstr "Nog niemand doet mee"
 #: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "Nog niemand: open het om mensen toe te voegen"
+
+#: src/apps/preview-controls.tsx
+msgid "No page has that name or address"
+msgstr "Geen pagina heeft die naam of dat adres"
 
 #: src/apps/app-page.tsx
 msgid "No page yet"
@@ -13565,7 +13572,6 @@ msgid "Open Files and apps"
 msgstr "Bestanden en apps openen"
 
 #: src/apps/app-page.tsx
-#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 msgid "Open full page"
 msgstr "Volledige pagina openen"
@@ -13619,10 +13625,6 @@ msgstr "Open de campagnepagina"
 msgid "Open the chat"
 msgstr "De chat openen"
 
-#: src/apps/app-workspace.tsx
-msgid "Open the chat in Chat"
-msgstr "De chat openen in Chat"
-
 #: src/inbox/item-detail.tsx
 msgid "Open the connection"
 msgstr "Verbinding openen"
@@ -13652,6 +13654,7 @@ msgstr "Versie {version} openen"
 msgid "OpenAI-compatible endpoint"
 msgstr "OpenAI-compatibel endpoint"
 
+#: src/apps/preview-controls.tsx
 #: src/frame/sign-in/sign-in.tsx
 msgid "Opened"
 msgstr "Geopend"
@@ -13903,10 +13906,6 @@ msgstr "Pakketten"
 msgid "Packages of {name} were revoked as malware"
 msgstr "Pakketten van {name} zijn ingetrokken als malware"
 
-#: src/apps/preview-controls.tsx
-msgid "Page"
-msgstr "Pagina"
-
 #: src/frame/ui-words.tsx
 msgid "Page {current} of {count}"
 msgstr "Pagina {current} van {count}"
@@ -13914,6 +13913,10 @@ msgstr "Pagina {current} van {count}"
 #: src/frame/ui-words.tsx
 msgid "Page {page}"
 msgstr "Pagina {page}"
+
+#: src/apps/preview-controls.tsx
+msgid "Page: {name}"
+msgstr "Pagina: {name}"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -14205,7 +14208,7 @@ msgstr "Persoonlijke koppelingen"
 msgid "Personal Knowledge and memories"
 msgstr "Persoonlijke Kennis en herinneringen"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Phone"
 msgstr "Telefoon"
 
@@ -14384,6 +14387,7 @@ msgstr "Druk op spatie of Enter om het op te pakken, op de pijltjestoetsen om he
 msgid "Presses \"{words}\""
 msgstr "Drukt op \"{words}\""
 
+#: src/apps/preview-controls.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Preview"
 msgstr "Voorbeeld"
@@ -14400,9 +14404,9 @@ msgstr "Voorbeeld van je chatachtergrond"
 msgid "Preview or code"
 msgstr "Voorbeeld of code"
 
-#: src/apps/app-section.tsx
-msgid "Preview width"
-msgstr "Breedte van het voorbeeld"
+#: src/apps/preview-controls.tsx
+msgid "Preview width: {name}"
+msgstr "Breedte van het voorbeeld: {name}"
 
 #: src/pages/page-frame.tsx
 msgid "Preview: changes nothing, reads no real data"
@@ -15020,6 +15024,7 @@ msgid "Release address…"
 msgstr "Adres vrijgeven…"
 
 #: src/apps/app-data.tsx
+#: src/apps/app-page.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Opnieuw laden"
@@ -17876,21 +17881,18 @@ msgstr "Overstappen op je eigen sleutels"
 msgid "System"
 msgstr "Systeem"
 
-#: src/apps/app-data.tsx
-msgid "Table"
-msgstr "Tabel"
-
 #: src/frame/ui-words.tsx
 msgctxt "a table in a text"
 msgid "Table"
 msgstr "Tabel"
 
 #: src/apps/app-data-model.tsx
+#: src/apps/app-data.tsx
 #: src/brain/sources-page.tsx
 msgid "Tables"
 msgstr "Tabellen"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Tablet"
 msgstr "Tablet"
 

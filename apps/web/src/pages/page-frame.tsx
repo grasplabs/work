@@ -108,14 +108,14 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
+  // What failed takes the whole canvas, its backdrop edge to edge, as a
+  // page that failed takes the card (frame/page-states.tsx).
   failure: {
     display: "flex",
+    flexDirection: "column",
     flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
     minHeight: 0,
     overflowY: "auto",
-    padding: space[6],
   },
   frame: { flexGrow: 1, width: "100%", borderWidth: 0 },
   hidden: { display: "none" },

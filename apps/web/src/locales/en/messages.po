@@ -914,10 +914,6 @@ msgstr "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} 
 msgid "{line}; {failed}"
 msgstr "{line}; {failed}"
 
-#: src/apps/app-code.tsx
-msgid "{lines, plural, one {# line, read only} other {# lines, read only}}"
-msgstr "{lines, plural, one {# line, read only} other {# lines, read only}}"
-
 #: src/settings/interview-teams.tsx
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
@@ -2321,6 +2317,7 @@ msgstr "Accepted"
 #: src/agents/agent-section.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/share-with-team.tsx
+#: src/drafts/sharing.tsx
 msgid "Access"
 msgstr "Access"
 
@@ -6320,7 +6317,7 @@ msgctxt "workflow status"
 msgid "Designed"
 msgstr "Designed"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Desktop"
 msgstr "Desktop"
 
@@ -6758,10 +6755,6 @@ msgstr "Download diagram"
 #: src/frame/ui-words.tsx
 msgid "Download table"
 msgstr "Download table"
-
-#: src/apps/app-code.tsx
-msgid "Download the file"
-msgstr "Download the file"
 
 #: src/activity/audit-words.ts
 msgid "Downloaded a file"
@@ -7930,6 +7923,10 @@ msgstr "Finance and accounting"
 msgid "Find a chat"
 msgstr "Find a chat"
 
+#: src/apps/preview-controls.tsx
+msgid "Find a page or type its address"
+msgstr "Find a page or type its address"
+
 #: src/apps/app-data.tsx
 msgid "Find a record by its ID"
 msgstr "Find a record by its ID"
@@ -8406,6 +8403,10 @@ msgstr "Given up {date}"
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar, and files in Google Drive."
+
+#: src/apps/preview-controls.tsx
+msgid "Go to {target}"
+msgstr "Go to {target}"
 
 #: src/chat/composer.tsx
 #: src/chat/connect-ai-provider.tsx
@@ -9179,6 +9180,11 @@ msgid "Hold to delete the key"
 msgstr "Hold to delete the key"
 
 #: src/frame/app-sidebar.tsx
+msgid "Home"
+msgstr "Home"
+
+#: src/apps/preview-controls.tsx
+msgctxt "an App's first page"
 msgid "Home"
 msgstr "Home"
 
@@ -10688,7 +10694,6 @@ msgstr "link"
 
 #: src/apps/app-own-link.tsx
 #: src/apps/app-settings.tsx
-#: src/apps/app-workspace.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/interview-links.tsx
 msgid "Link"
@@ -11370,7 +11375,6 @@ msgstr "Monthly budget for AI"
 msgid "Moon"
 msgstr "Moon"
 
-#: src/apps/app-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "More"
 msgstr "More"
@@ -11438,7 +11442,6 @@ msgstr "More for {label}"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-page.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/event-sources.tsx
 msgid "More for {name}"
@@ -12142,6 +12145,10 @@ msgstr "No one takes part yet"
 #: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "No one yet: open it to add people"
+
+#: src/apps/preview-controls.tsx
+msgid "No page has that name or address"
+msgstr "No page has that name or address"
 
 #: src/apps/app-page.tsx
 msgid "No page yet"
@@ -13565,7 +13572,6 @@ msgid "Open Files and apps"
 msgstr "Open Files and apps"
 
 #: src/apps/app-page.tsx
-#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 msgid "Open full page"
 msgstr "Open full page"
@@ -13619,10 +13625,6 @@ msgstr "Open the campaign page"
 msgid "Open the chat"
 msgstr "Open the chat"
 
-#: src/apps/app-workspace.tsx
-msgid "Open the chat in Chat"
-msgstr "Open the chat in Chat"
-
 #: src/inbox/item-detail.tsx
 msgid "Open the connection"
 msgstr "Open the connection"
@@ -13652,6 +13654,7 @@ msgstr "Open version {version}"
 msgid "OpenAI-compatible endpoint"
 msgstr "OpenAI-compatible endpoint"
 
+#: src/apps/preview-controls.tsx
 #: src/frame/sign-in/sign-in.tsx
 msgid "Opened"
 msgstr "Opened"
@@ -13903,10 +13906,6 @@ msgstr "Packages"
 msgid "Packages of {name} were revoked as malware"
 msgstr "Packages of {name} were revoked as malware"
 
-#: src/apps/preview-controls.tsx
-msgid "Page"
-msgstr "Page"
-
 #: src/frame/ui-words.tsx
 msgid "Page {current} of {count}"
 msgstr "Page {current} of {count}"
@@ -13914,6 +13913,10 @@ msgstr "Page {current} of {count}"
 #: src/frame/ui-words.tsx
 msgid "Page {page}"
 msgstr "Page {page}"
+
+#: src/apps/preview-controls.tsx
+msgid "Page: {name}"
+msgstr "Page: {name}"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -14205,7 +14208,7 @@ msgstr "Personal connections"
 msgid "Personal Knowledge and memories"
 msgstr "Personal Knowledge and memories"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Phone"
 msgstr "Phone"
 
@@ -14384,6 +14387,7 @@ msgstr "Press Space or Enter to pick it up, the arrow keys to move it, Space or 
 msgid "Presses \"{words}\""
 msgstr "Presses \"{words}\""
 
+#: src/apps/preview-controls.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Preview"
 msgstr "Preview"
@@ -14400,9 +14404,9 @@ msgstr "Preview of your chat background"
 msgid "Preview or code"
 msgstr "Preview or code"
 
-#: src/apps/app-section.tsx
-msgid "Preview width"
-msgstr "Preview width"
+#: src/apps/preview-controls.tsx
+msgid "Preview width: {name}"
+msgstr "Preview width: {name}"
 
 #: src/pages/page-frame.tsx
 msgid "Preview: changes nothing, reads no real data"
@@ -15020,6 +15024,7 @@ msgid "Release address…"
 msgstr "Release address…"
 
 #: src/apps/app-data.tsx
+#: src/apps/app-page.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Reload"
@@ -17876,21 +17881,18 @@ msgstr "Switch to your own keys"
 msgid "System"
 msgstr "System"
 
-#: src/apps/app-data.tsx
-msgid "Table"
-msgstr "Table"
-
 #: src/frame/ui-words.tsx
 msgctxt "a table in a text"
 msgid "Table"
 msgstr "Table"
 
 #: src/apps/app-data-model.tsx
+#: src/apps/app-data.tsx
 #: src/brain/sources-page.tsx
 msgid "Tables"
 msgstr "Tables"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Tablet"
 msgstr "Tablet"
 

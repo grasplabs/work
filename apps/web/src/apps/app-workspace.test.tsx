@@ -737,13 +737,11 @@ const placeholder = (): string | null | undefined =>
 const changesLine = (): HTMLElement | null =>
   document.querySelector('section[aria-label="Changes only you see"]');
 
-/** What "…" offers, once open. */
-const moreMenu = async (): Promise<string[]> => {
-  await press(button("More"));
-  return [...document.querySelectorAll('[role="menuitem"]')].map(
-    (item) => item.textContent?.trim() ?? ""
-  );
-};
+/** Where the changes line's "See what your team sees" leads, if it shows. */
+const teamViewLink = (): string | null | undefined =>
+  [...(changesLine()?.querySelectorAll("a") ?? [])]
+    .find((each) => each.textContent?.trim() === "See what your team sees")
+    ?.getAttribute("href");
 
 /** The button named `name` the person can reach: none under what covers it (`inert`). */
 const reachable = (name: string): HTMLButtonElement | undefined =>
@@ -757,10 +755,6 @@ const toasts = (): string[] =>
   [...document.querySelectorAll('[data-slot="toast"]:not([inert])')].map(
     (each) => each.textContent?.trim() ?? ""
   );
-
-/** The App's status badge, in the bar. */
-const status = (): string | null | undefined =>
-  document.querySelector('[data-slot="badge"]')?.textContent;
 
 /** Whether the App's chat takes a question: its box, in a chat not closed. */
 const askable = (): boolean =>
@@ -1028,7 +1022,9 @@ describe(AppWorkspace, () => {
       await settled();
       seen[role] = {
         name: document.querySelector("h1")?.textContent,
-        controls: document.querySelector('[aria-label="Reload"]') !== null,
+        controls:
+          document.querySelector('[role="group"][aria-label="Preview"]') !==
+          null,
         share: [...document.querySelectorAll("button")].some(
           (each) => nameOf(each) === "Publish"
         ),
@@ -1139,7 +1135,7 @@ describe(AppWorkspace, () => {
     ]);
   });
 
-  it("shows the builders' own version, and what the team sees from …, once the team has a version, with the way back", async () => {
+  it("shows the builders' own version, and what the team sees from the line of their changes, once the team has a version, with the way back", async () => {
     // Set up, as its draft passes its check: nothing shared yet.
     await opened(
       fakeApps({ currentVersion: null }).apps,
@@ -1152,13 +1148,11 @@ describe(AppWorkspace, () => {
       async () => await Promise.resolve(changesOf())
     );
     await settled();
-    const nothingShared = await moreMenu();
+    const nothingShared = teamViewLink();
     takenDown();
-    await opened(fakeApps().apps);
-    const offered = await moreMenu();
-    const link = [...document.querySelectorAll('[role="menuitem"]')]
-      .find((item) => item.textContent?.trim() === "See what your team sees")
-      ?.getAttribute("href");
+    await opened(fakeApps({ sharedWith: [memberOf("team", "t-fin")] }).apps);
+    await settled();
+    const link = teamViewLink();
     takenDown();
     await opened(
       fakeApps().apps,
@@ -1177,14 +1171,12 @@ describe(AppWorkspace, () => {
 
     expect({
       switch: document.querySelector('nav[aria-label="Draft or live"]'),
-      nothingShared: nothingShared.includes("See what your team sees"),
-      offered: offered.includes("See what your team sees"),
+      nothingShared,
       link,
       back,
     }).toStrictEqual({
       switch: null,
-      nothingShared: false,
-      offered: true,
+      nothingShared: undefined,
       link: "/apps/invoice-desk?env=live",
       back: "/apps/invoice-desk",
     });
@@ -1215,15 +1207,13 @@ describe(AppWorkspace, () => {
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      const menu = await moreMenu();
       seen[state] = {
         teams:
           document.querySelector(
             '[aria-label="Invoices, as your team sees it"]'
           ) !== null,
         previews: core.asked.length,
-        offered: menu.includes("See what your team sees"),
+        offered: teamViewLink() !== undefined,
       };
       takenDown();
     }
@@ -1510,7 +1500,7 @@ describe(AppWorkspace, () => {
     const { calls, apps } = fakeApps({ archived: true });
     await opened(apps);
     const archived = {
-      status: status(),
+      says: says("This App is archived"),
       chat: [...document.querySelectorAll("button")].some(
         (each) => nameOf(each) === "Chat"
       ),
@@ -1521,10 +1511,8 @@ describe(AppWorkspace, () => {
 
     await press(button("Restore"));
 
-    expect({ archived, restored: status(), calls }).toStrictEqual({
-      archived: { status: "Archived", chat: false, share: false },
-      // Shared with nobody yet.
-      restored: "Only you see this",
+    expect({ archived, calls }).toStrictEqual({
+      archived: { says: true, chat: false, share: false },
       calls: ["restore"],
     });
   });
@@ -1586,18 +1574,10 @@ describe(AppWorkspace, () => {
       "chat-built-in"
     );
     await settled();
-    await press(button("More"));
 
-    expect({
-      askedForApp,
-      kept: activeChat(deskSlot),
-      openInChat: document
-        .querySelector('[role="menuitem"][href^="/chats/"]')
-        ?.getAttribute("href"),
-    }).toStrictEqual({
+    expect({ askedForApp, kept: activeChat(deskSlot) }).toStrictEqual({
       askedForApp: [],
       kept: "chat-built-in",
-      openInChat: "/chats/chat-built-in",
     });
   });
 
@@ -2060,18 +2040,15 @@ describe(AppWorkspace, () => {
     const said = says(
       "Too much is open on this page at once. Reload the page."
     );
-    await press(button("More"));
 
     expect({
       askedForApp,
       says: said,
-      openInChat: document
-        .querySelector('[role="menuitem"][href^="/chats/"]')
-        ?.getAttribute("href"),
+      kept: activeChat(deskSlot),
     }).toStrictEqual({
       askedForApp: [],
       says: true,
-      openInChat: "/chats/chat-handed-over",
+      kept: "chat-handed-over",
     });
   });
 
@@ -2153,7 +2130,6 @@ describe(AppWorkspace, () => {
     );
     await settled();
     const before = {
-      status: status(),
       lime: lime(publishButton()),
       asked: [...asked],
     };
@@ -2184,7 +2160,7 @@ describe(AppWorkspace, () => {
       after: { panel: panel() !== null, toasts: toasts() },
     }).toStrictEqual({
       // Nobody looks at the check as the workspace opens: core runs none.
-      before: { status: "Only you see this", lime: true, asked: [] },
+      before: { lime: true, asked: [] },
       // Publish waits for the check its dialog asked for.
       checking: {
         facts: ["None yet", "Only its builders", "Checking it…"],
@@ -2441,7 +2417,7 @@ describe(AppWorkspace, () => {
         )
     );
     await settled();
-    const before = { status: status(), lime: lime(shareButton()) };
+    const before = { lime: lime(shareButton()) };
 
     await press(shareButton());
     const shown = {
@@ -2455,14 +2431,12 @@ describe(AppWorkspace, () => {
       shown,
       published,
       calls: fake.calls,
-      status: status(),
     }).toStrictEqual({
       // Publish is the page's main action, never Share.
-      before: { status: "Only you see this", lime: false },
+      before: { lime: false },
       shown: { title: "Share Invoices", sees: true },
       published: [],
       calls: ["share team:t-fin as user"],
-      status: "Finance team uses it",
     });
   });
 
@@ -2803,18 +2777,16 @@ describe(AppWorkspace, () => {
       ),
       reads,
       calls: fake.calls,
-      status: status(),
     }).toStrictEqual({
       said: true,
       // Its review and its check, as the workspace opened and again after
       // the refusal.
       reads: 4,
       calls: [],
-      status: "Only you see this",
     });
   });
 
-  it("says where it stands in plain words: only you until it is shared, then who uses it, whatever changes only you see", async () => {
+  it("shows the line of changes only you see once it is shared and something changed", async () => {
     const seen: Record<string, unknown> = {};
     const cases = {
       notShared: fakeApps({ currentVersion: null }),
@@ -2842,18 +2814,15 @@ describe(AppWorkspace, () => {
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
-      seen[name] = { status: status(), line: changesLine() !== null };
+      seen[name] = changesLine() !== null;
       takenDown();
     }
 
     expect(seen).toStrictEqual({
-      notShared: { status: "Only you see this", line: false },
-      sharedWithNobody: { status: "Only you see this", line: false },
-      sharedWithTeam: { status: "Finance team uses it", line: false },
-      changedSinceShared: {
-        status: "Finance team and Bo use it",
-        line: true,
-      },
+      notShared: false,
+      sharedWithNobody: false,
+      sharedWithTeam: false,
+      changedSinceShared: true,
     });
   });
 

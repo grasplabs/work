@@ -196,6 +196,8 @@ export default defineConfig(({ command }) => ({
       // it runs (core's page-frame.ts).
       "/page-frame": "http://localhost:8787",
       "/page-modules": "http://localhost:8787",
+      // The App kit's files a page's import map names (core's page-frame.ts).
+      "/_kit": "http://localhost:8787",
       // The SDK docs, which core's build adds to its static files.
       "/docs": "http://localhost:8787",
     },

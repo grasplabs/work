@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { pagesOf, pathOfRoute } from "./preview-controls.tsx";
+import { pageAt, pageName, pagesOf, pathOfRoute } from "./preview-controls.tsx";
 
 describe("an App's pages, from its route files", () => {
   it("names each page by the path its file serves", () => {
@@ -27,10 +27,71 @@ describe("an App's pages, from its route files", () => {
     ]);
   });
 
-  it("leaves out what is no page: parameters, layouts, excluded files and other files", () => {
+  it("keeps a page with a parameter as its pattern, and finds it by a path it serves", () => {
+    const pages = [
+      "src/routes/index.tsx",
+      "src/routes/orders.tsx",
+      "src/routes/orders/$orderId.tsx",
+      "src/routes/orders.$orderId.edit.tsx",
+      "src/routes/files/$.tsx",
+    ].map((file) => pathOfRoute(file) ?? "");
+
+    expect({
+      pages,
+      at: [
+        "/",
+        "/orders",
+        "/orders/12",
+        "/orders/12/edit",
+        "/files/a/b.pdf",
+        "/files",
+        "/nowhere",
+      ].map((path) => pageAt(pages, path)),
+    }).toStrictEqual({
+      pages: [
+        "/",
+        "/orders",
+        "/orders/$orderId",
+        "/orders/$orderId/edit",
+        "/files/$",
+      ],
+      at: [
+        "/",
+        "/orders",
+        "/orders/$orderId",
+        "/orders/$orderId/edit",
+        "/files/$",
+        undefined,
+        undefined,
+      ],
+    });
+  });
+
+  it("names a page in words, from its last segment that is no parameter", () => {
     expect(
       [
-        "src/routes/orders/$orderId.tsx",
+        "/",
+        "/orders",
+        "/settings/billing-history",
+        "/orders/$orderId",
+        "/team_members",
+        "/caf%C3%A9",
+        "/$slug",
+      ].map(pageName)
+    ).toStrictEqual([
+      undefined,
+      "Orders",
+      "Billing history",
+      "Orders",
+      "Team members",
+      "Café",
+      undefined,
+    ]);
+  });
+
+  it("leaves out what is no page: layouts, excluded files and other files", () => {
+    expect(
+      [
         "src/routes/__root.tsx",
         "src/routes/_layout.tsx",
         "src/routes/-parts.tsx",
@@ -39,7 +100,6 @@ describe("an App's pages, from its route files", () => {
         "src/routes/notes.md",
       ].map(pathOfRoute)
     ).toStrictEqual([
-      undefined,
       undefined,
       undefined,
       undefined,
