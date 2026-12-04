@@ -184,8 +184,14 @@ const claimedSchema = z.union([
   z.strictObject({ outcome: committedSchema, startedAt: z.number().int() }),
 ]);
 
-const claimedOf = (answered: string): Claimed =>
-  claimedSchema.parse(JSON.parse(answered));
+const claimedOf = (answered: string): Claimed => {
+  const claimed = claimedSchema.safeParse(JSON.parse(answered));
+  // As `commit`'s answer: one in a store's form from a release before.
+  if (!claimed.success) {
+    throw submissionErrors.create("submission.expired");
+  }
+  return claimed.data;
+};
 
 /** A page of a record's history, as JSON text over RPC (data-store.ts). */
 const historyOf = (answered: string): RecordChangePage => {
@@ -618,10 +624,10 @@ const storeClient = (
       const committed = committedSchema.safeParse(
         JSON.parse(await stub.commit({ ...commit, storeId }))
       );
-      // A store on the release before answered in its own form: the
-      // change is made, its answer this release's to read no more.
+      // A store on the release before answered in its own form: whether
+      // the change was made can't be told, as of an expired receipt.
       if (!committed.success) {
-        throw submissionErrors.create("submission.outdated");
+        throw submissionErrors.create("submission.expired");
       }
       return committed.data;
     },

@@ -521,13 +521,14 @@ export type TableWriters = ReadonlyMap<string, ReadonlySet<string>>;
 
 /**
  * A committed receipt's outcome, which `commit` wrote from a `Committed`:
- * one kept before outcomes had their present form (`generations`) is
- * refused as outdated, never read as though the change hadn't been made.
+ * one kept by a release before in another form (pre-launch, no
+ * compatibility) can't tell what the change did, as an expired one can't
+ * (`submission.expired`), never read as though it hadn't been made.
  */
 const outcomeOf = (stored: string): Committed => {
   const outcome = committedSchema.safeParse(JSON.parse(stored));
   if (!outcome.success) {
-    throw submissionErrors.create("submission.outdated");
+    throw submissionErrors.create("submission.expired");
   }
   return outcome.data;
 };

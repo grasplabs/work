@@ -37,11 +37,7 @@ export const submissionErrors = defineErrorFamily({
   "submission.key_conflict":
     "This idempotency key was already used for a different change. Use a new key for a new change.",
   "submission.expired":
-    "This idempotency key's receipt has expired, so whether the change was made can't be told. Check, then use a new key.",
-  // A receipt, or a commit's answer, from a release before the one that
-  // reads it, in a form this one doesn't (pre-launch: no compatibility).
-  "submission.outdated":
-    "This change may already be saved, but Grasp was updated while it was sent, so it can't tell. Reload to check before you make it again.",
+    "Grasp can't tell whether this change was saved. Reload and check before you make it again.",
   "submission.superseded":
     "A newer attempt of this change took over, so this one wrote nothing.",
   "submission.deadline_passed":

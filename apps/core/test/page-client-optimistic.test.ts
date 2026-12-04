@@ -3,11 +3,16 @@ import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
 import { GraspError } from "@grasp-os/runtime/page";
 import type { OptimisticLocalStore } from "@grasp-os/runtime/react";
+import { storeIdSchema } from "@grasp-os/shared/ids";
 import { querySubscriptionLimits } from "@grasp-os/shared/pages";
+import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
+import { RpcStub } from "capnweb";
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { QuerySubscriptions } from "../src/query-subscriptions.ts";
 import { definedWith, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { pastAccessRecheck } from "./apps.ts";
@@ -130,6 +135,15 @@ const withAudits = (): TestApp =>
     }),
     {
       "server/notes.ts": `${notesFiles.files["server/notes.ts"] ?? ""}
+export const audit = mutation({
+  args: { note: v.id("notes") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.db.insert("audits", { note: args.note });
+    return null;
+  },
+});
+
 export const logged = mutation({
   args: { title: v.string() },
   returns: v.id("notes"),
@@ -178,10 +192,9 @@ const idsIn = (value: unknown): string[] =>
     .parse(value)
     .items.map((note) => note._id);
 
-/** The generation of the notes a push's read saw. */
-const notesReadAt = (push: unknown): number =>
-  z.object({ generations: z.object({ notes: z.number() }) }).parse(push)
-    .generations.notes;
+/** An injected live query's request, by its arguments. */
+const requestFor = (args: Record<string, number>): string =>
+  JSON.stringify({ reference: { name: "q", kind: "query" }, args });
 
 /** The code a call was refused with. */
 const codeOf = (error: unknown): string | undefined =>
@@ -625,77 +638,221 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   });
 
   it("tells a page that fell behind its connection's bound that its own write was read, once it catches up", async () => {
-    const opened = await openedApp();
-    const api = apiOf(opened.release);
+    const opened = await openedApp(withAudits());
+    const storeId = storeIdSchema.parse(opened.release.store?.storeId);
+    const store = storeObjectOf(opened);
     const { client } = clientFor(opened);
-    const probe = await client.mutation(api.create, { title: "F0" });
-    const kept = await client.mutation(api.create, { title: "Kept" });
-    const frame = opened.pages.frame(opened.app, opened.lease);
-    const keptPushes: unknown[] = [];
-    await frame.watchQuery(
-      requestOf(api.get, { id: kept }),
-      (push: unknown) => {
-        keptPushes.push(push);
-      }
+    const note = await client.mutation(apiOf(opened.release).create, {
+      title: "Kept",
+    });
+    const audit = referenceTo<{ note: string }, null, "mutation">(
+      opened.release,
+      "notes.audit"
     );
+    const reader = { userId: opened.userId };
+    // Six queries whose pushes fill what a connection may have unsent but
+    // for a few bytes, less than a push of generations alone; and the kept
+    // one, which alone reads the audits too.
+    const notesAt = await store.generations(storeId, ["notes"]);
+    const pushBytes = (value: string) =>
+      JSON.stringify({
+        revision: 1,
+        result: { ok: true, value },
+        generations: notesAt,
+      }).length;
+    const room = querySubscriptionLimits.unsentBytes - 10;
+    const filler = (index: number) => {
+      const size = Math.floor(room / 6) - pushBytes("");
+      const extra = index === 6 ? room - 6 * (size + pushBytes("")) : 0;
+      return "x".repeat(size + extra);
+    };
+    let keptReads = 0;
+    const queries = new QuerySubscriptions<typeof reader>(env, {
+      check: async () => await Promise.resolve(reader),
+      access: async () => await Promise.resolve("open" as const),
+      roles: async () => await Promise.resolve("builder"),
+      admit: async () => await Promise.resolve(true),
+      revocable: false,
+      uncached: () => true,
+      forget: () => {
+        // Each reading is the test's own.
+      },
+      evaluate: async (_by, _app, _build, request) => {
+        const { args } = z
+          .object({ args: z.object({ filler: z.number().optional() }) })
+          .parse(JSON.parse(request));
+        if (args.filler === undefined) {
+          keptReads += 1;
+        }
+        return {
+          result: {
+            ok: true as const,
+            value: args.filler === undefined ? "kept" : filler(args.filler),
+          },
+          reads: {
+            storeId,
+            readSet: await store.generations(
+              storeId,
+              args.filler === undefined ? ["notes", "audits"] : ["notes"]
+            ),
+          },
+        };
+      },
+    });
+    const keptPushes: unknown[] = [];
+    const subscriptions = [
+      queries.subscribe(
+        reader,
+        opened.app,
+        undefined,
+        requestFor({}),
+        new RpcStub((push: QuerySnapshotPush) => {
+          keptPushes.push(push);
+        })
+      ),
+    ];
     await eventually(() => {
       expect(keptPushes).toHaveLength(1);
     });
-    // The notes' generation once six more are saved, each a commit.
-    const read = notesReadAt(keptPushes[0]) + 6;
-    // A push of a note with an empty body read then, as JSON: a body of n
-    // more characters makes it n bytes longer.
-    const emptyBytes = JSON.stringify({
-      revision: 1,
-      result: { ok: true, value: await client.query(api.get, { id: probe }) },
-      generations: { notes: read },
-    }).length;
-    // Six notes whose pushes fill what a connection may have unsent but
-    // for a few bytes: less than a push of generations alone.
-    const room = querySubscriptionLimits.unsentBytes - 10;
-    const body = Math.floor(room / 6) - emptyBytes;
-    const fillers: string[] = [];
-    for (let note = 1; note <= 6; note += 1) {
-      const extra = note === 6 ? room - 6 * (body + emptyBytes) : 0;
-      fillers.push(
-        // oxlint-disable-next-line no-await-in-loop -- one after the other
-        await client.mutation(api.create, {
-          title: `F${note}`,
-          body: "x".repeat(body + extra),
-        })
-      );
-    }
-    // The kept note was read again after each, and the page told.
-    await eventually(() => {
-      expect(notesReadAt(keptPushes.at(-1))).toBe(read);
-    });
-    const told = keptPushes.length;
     // Pages that take their first push only when let go.
     const letGo = Promise.withResolvers<null>();
     const sizes: number[] = [];
-    for (const id of fillers) {
-      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- core waits for what a page's callback answers
-      const holding: (push: unknown) => void = async (push) => {
-        sizes.push(JSON.stringify(push).length);
-        await letGo.promise;
-      };
-      // oxlint-disable-next-line no-await-in-loop -- one after the other
-      await frame.watchQuery(requestOf(api.get, { id }), holding);
+    for (let index = 1; index <= 6; index += 1) {
+      subscriptions.push(
+        queries.subscribe(
+          reader,
+          opened.app,
+          undefined,
+          requestFor({ filler: index }),
+          new RpcStub(async (push: QuerySnapshotPush) => {
+            sizes.push(JSON.stringify(push).length);
+            await letGo.promise;
+          })
+        )
+      );
     }
     await eventually(() => {
       expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(room);
     });
 
-    // The person's own write, which leaves the kept note as it was: told
-    // past the connection's bound, so held back.
-    await client.mutation(api.create, { title: "Mine" });
-    await scheduler.wait(1000);
+    // The person's own writes, which leave the kept query's result as it
+    // was: told past the connection's bound, so held back. The second
+    // writes only what the kept query alone reads, so its read again
+    // starts once the read of the first ended, told and all.
+    await client.mutation(audit, { note });
+    await until(() => keptReads >= 2);
+    await client.mutation(audit, { note });
+    await until(() => keptReads >= 3);
     letGo.resolve(null);
 
     await eventually(() => {
-      expect(keptPushes.length).toBeGreaterThan(told);
+      expect(keptPushes.length).toBeGreaterThan(1);
     });
-    expect(notesReadAt(keptPushes.at(-1))).toBe(read + 1);
+    // Caught up whole: a page that never had the result it was to be
+    // told of by generations alone gets it.
+    expect(
+      z
+        .object({ result: z.object({ value: z.string() }) })
+        .safeParse(keptPushes.at(-1)).data?.result.value
+    ).toBe("kept");
+    await Promise.all(
+      subscriptions.map(async (subscription) => {
+        await subscription.release();
+      })
+    );
+  });
+
+  it("never tells a page a result's generations alone once that result was held back at its gate", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const storeId = storeIdSchema.parse(opened.release.store?.storeId);
+    const store = storeObjectOf(opened);
+    const { client } = clientFor(opened);
+    const reader = { userId: opened.userId };
+    // What the query answers; the roles the gate reads, one look of which
+    // is held and then answers other roles, as a revocation landing while
+    // a push waits at its gate makes it drop that push.
+    let value = "first";
+    let evaluations = 0;
+    let looks = 0;
+    let heldLook = 0;
+    let admits = 0;
+    const heldRoles = Promise.withResolvers<string>();
+    let third: Promise<unknown> | undefined;
+    const queries = new QuerySubscriptions<typeof reader>(env, {
+      check: async () => await Promise.resolve(reader),
+      access: async () => await Promise.resolve("open" as const),
+      roles: async () => {
+        looks += 1;
+        return looks === heldLook
+          ? await heldRoles.promise
+          : await Promise.resolve("builder");
+      },
+      // Past the second read a write caused, the budget is spent: no
+      // read after it takes the place of what it left pending.
+      admit: async () => {
+        admits += 1;
+        return await Promise.resolve(admits <= 2);
+      },
+      revocable: false,
+      uncached: () => true,
+      forget: () => {
+        // Each reading is the test's own.
+      },
+      evaluate: async () => {
+        evaluations += 1;
+        if (evaluations === 2) {
+          // Its push's own look at the gate, after the read's second.
+          heldLook = looks + 2;
+        }
+        if (evaluations === 3) {
+          // A write while it is read: once it is pushed, the read that
+          // write causes asks for the budget, which shows this one ended.
+          third = client.mutation(api.create, { title: "Third" });
+        }
+        return {
+          result: { ok: true as const, value },
+          reads: {
+            storeId,
+            readSet: await store.generations(storeId, ["notes"]),
+          },
+        };
+      },
+    });
+    const pushed: unknown[] = [];
+    const subscription = queries.subscribe(
+      reader,
+      opened.app,
+      undefined,
+      requestOf(api.list, { pagination: {} }),
+      new RpcStub((push: QuerySnapshotPush) => {
+        pushed.push(push);
+      })
+    );
+    await eventually(() => {
+      expect(pushed).toHaveLength(1);
+    });
+
+    // A new result, whose push waits at its gate.
+    value = "second";
+    await client.mutation(api.create, { title: "One" });
+    await until(() => looks >= heldLook && heldLook > 0);
+    // The person's own write, read again the same: what would follow the
+    // waiting push as its generations alone.
+    await client.mutation(api.create, { title: "Two" });
+    await until(() => admits >= 3);
+    // The waiting push is dropped at its gate.
+    heldRoles.resolve("other");
+    await third;
+
+    await eventually(() => {
+      expect(
+        z
+          .object({ result: z.object({ value: z.string() }) })
+          .safeParse(pushed.at(-1)).data?.result.value
+      ).toBe("second");
+    });
+    await subscription.release();
   });
 
   it("names only the tables the writer may read in what a commit moved, never one it only writes or a cascade reached", async () => {
@@ -732,7 +889,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     }).toStrictEqual({ logged: ["notes"], removed: ["notes"] });
   });
 
-  it("refuses a resend whose receipt is from a release before, saying the change may be saved", async () => {
+  it("refuses a resend whose receipt is from a release before, as one whose outcome can't be told", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const { client } = clientFor(opened);
@@ -752,7 +909,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       .mutation(api.create, { title: "Once" }, { idempotencyKey: "once" })
       .catch((error: unknown) => error);
 
-    expect(codeOf(resent)).toBe("submission.outdated");
+    expect(codeOf(resent)).toBe("submission.expired");
   });
 
   it("drops every guess when the person's access ends while the mutation is in flight", async () => {

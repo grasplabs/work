@@ -738,12 +738,12 @@ const refusalResult = (error: unknown): Result => ({
 const pushOf = (
   result: Result,
   revision: number,
-  generations?: Record<string, number>
+  generations: Record<string, number>
 ): { readonly push: QuerySnapshotPush; readonly bytes: number } => {
   const push: QuerySnapshotPush = {
     revision,
     result,
-    ...(generations === undefined || !result.ok ? {} : { generations }),
+    ...(result.ok ? { generations } : {}),
   };
   const bytes = jsonBytes(push, pageLimits.answerBytes + 1);
   if (bytes <= pageLimits.answerBytes) {
@@ -1518,7 +1518,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     }: {
       readonly roles: string;
       /** What the read saw of each table (`QuerySnapshotPush.generations`). */
-      readonly generations: Record<string, number> | undefined;
+      readonly generations: Record<string, number>;
     }
   ): void {
     if (evaluation.closed) {
@@ -1527,7 +1527,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     evaluation.published = true;
     // The person's own writes this read includes (`Evaluation.mine`).
     const mine = [...evaluation.mine].filter(
-      ([table, generation]) => (generations?.[table] ?? -1) >= generation
+      ([table, generation]) => (generations[table] ?? -1) >= generation
     );
     for (const [table] of mine) {
       evaluation.mine.delete(table);
@@ -1539,7 +1539,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // pushes nothing, and so never tells them the table was written.
     const same =
       shown !== undefined && shown.roles === roles && shown.digest === digest;
-    if (same && mine.length > 0 && generations !== undefined) {
+    if (same && mine.length > 0) {
       // After a write of their own, which they know of: numbered as a push
       // of its own, kept as the full result, and sent as its generations
       // alone to whoever had the result already, so their page knows its
@@ -1694,6 +1694,14 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         listener.sent = sentBefore;
         listener.behind = true;
         listener.behindBytes = 0;
+        // Nor what was to follow it as its generations alone (`#publish`),
+        // which needs this result delivered first: the page catches up on
+        // the latest whole (`#catchUp`).
+        const next = listener.pending;
+        if (next !== undefined && !("result" in next.push)) {
+          listener.pending = undefined;
+          this.#unsent -= next.bytes;
+        }
       } else if (!listener.released) {
         await listener.toPage(snapshot.push);
       }
