@@ -19,6 +19,12 @@ const withLogin = (host: string, rest: string): string =>
 const inLists = (depth: number, inner: string): string =>
   `${"[".repeat(depth)}${inner}${"]".repeat(depth)}`;
 
+// A credential's whole value, a list: only reading by values redacts all
+// of it, the rules over text stop at its bracket. With its object and its
+// list, two levels deeper than the lists around it.
+const login = '{"password":[1]}';
+const loginRedacted = '{"password":"[redacted]"}';
+
 describe("redacting credentials", () => {
   it("redacts a signed URL's signature, and nothing else of the URL", () => {
     expect(
@@ -514,17 +520,45 @@ describe("redacting JSON text by its values", () => {
 
   it("reads JSON by its values as deep as its bound, redacts one level deeper whole, and counts no bracket inside a string", () => {
     // Brackets, braces and escaped quotes in a string, and an escaped
-    // backslash before its closing quote: none of them nests.
-    const noisy = `"${String.raw`[{\"`.repeat(jsonMaxDepth)}${String.raw`\\"`}`;
+    // backslash before its closing quote: none of them nests. It opens
+    // with a letter, so it isn't read as JSON in turn.
+    const noisy = `"x${String.raw`[{\"`.repeat(jsonMaxDepth)}${String.raw`\\"`}`;
     expect([
-      redact(inLists(jsonMaxDepth, '"password: x"')),
-      redact(inLists(jsonMaxDepth + 1, '"password: x"')),
-      redact(inLists(jsonMaxDepth, `"password: x",${noisy}`)),
+      redact(inLists(jsonMaxDepth - 2, login)),
+      redact(inLists(jsonMaxDepth - 1, login)),
+      redact(inLists(jsonMaxDepth - 2, `${login},${noisy}`)),
     ]).toStrictEqual([
-      inLists(jsonMaxDepth, '"password: [redacted]"'),
+      inLists(jsonMaxDepth - 2, loginRedacted),
       "[redacted]",
-      inLists(jsonMaxDepth, `"password: [redacted]",${noisy}`),
+      inLists(jsonMaxDepth - 2, `${loginRedacted},${noisy}`),
     ]);
+  });
+
+  it("reads JSON held in strings within the depth it shares with the JSON around it, the same however much stack is left", () => {
+    // Twelve texts, each lists as deep as the bound allows around the next
+    // one as a string: together far deeper than the bound.
+    let text = '"password: x"';
+    for (let level = 0; level < 12; level += 1) {
+      text = inLists(
+        jsonMaxDepth - 1,
+        level === 0 ? text : JSON.stringify(text)
+      );
+    }
+    /** `redact(text)` from under `frames` calls of its own. */
+    const redactUnder = (frames: number): string =>
+      frames === 0 ? redact(text) : redactUnder(frames - 1);
+    // A text 256 deep inside lists 256 deep: the two fit.
+    const shared = inLists(256, JSON.stringify(inLists(254, login)));
+    expect({
+      under: [0, 1000, 2000, 4000, 6000].map(redactUnder),
+      shared: redact(shared),
+    }).toStrictEqual({
+      // The outermost leaves one level for the next: too few for it.
+      under: Array.from({ length: 5 }, () =>
+        inLists(jsonMaxDepth - 1, '"[redacted]"')
+      ),
+      shared: inLists(256, JSON.stringify(inLists(254, loginRedacted))),
+    });
   });
 
   it("redacts a megabyte of JSON in one pass, every value in it", () => {
