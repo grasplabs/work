@@ -199,18 +199,22 @@ export class CallWrites extends DurableObject<Env> {
 }
 
 /**
- * The object of run `run`, in the EU unless turned off: as connect's
- * clock (clock.ts), workerd and on-prem pass
- * `DURABLE_OBJECT_JURISDICTION=none`.
+ * The runs' objects, in the EU unless turned off: as connect's clock
+ * (clock.ts), workerd and on-prem pass `DURABLE_OBJECT_JURISDICTION=none`.
+ * The provisioning probe asks it too (probe.ts).
  */
+export const callWritesNamespace = (
+  env: Pick<Env, "CALL_WRITES" | "DURABLE_OBJECT_JURISDICTION">
+): DurableObjectNamespace<CallWrites> =>
+  env.DURABLE_OBJECT_JURISDICTION === "none"
+    ? env.CALL_WRITES
+    : env.CALL_WRITES.jurisdiction("eu");
+
+/** The object of run `run`. */
 const callWrites = (
   env: Pick<Env, "CALL_WRITES" | "DURABLE_OBJECT_JURISDICTION">,
   run: string
-): DurableObjectStub<CallWrites> =>
-  (env.DURABLE_OBJECT_JURISDICTION === "none"
-    ? env.CALL_WRITES
-    : env.CALL_WRITES.jurisdiction("eu")
-  ).getByName(run);
+): DurableObjectStub<CallWrites> => callWritesNamespace(env).getByName(run);
 
 /** Whether an error of the object's says so of itself (`retryable`). */
 const says = (error: unknown, property: string): boolean =>

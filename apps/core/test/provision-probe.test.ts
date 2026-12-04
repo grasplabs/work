@@ -251,6 +251,7 @@ describe("the console's provisioning probe", () => {
           "connect.DB": true,
           "connect.LOADER": true,
           "connect.SYNC_INDEX": true,
+          "connect.CALL_WRITES": true,
           "connect.CLOCK": true,
         },
       },
