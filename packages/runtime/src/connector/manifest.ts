@@ -430,10 +430,13 @@ const requiresText = (
  * at most its place, the action's resource, and its payload is what each
  * record it reads is, which names the record by its required string `id`.
  * It may declare reads of its own (`routes`), GETs and HEADs on the
- * connector's hosts, each naming the action's resource as a path
+ * connector's hosts, each naming the action's resource as its only path
  * parameter where the action has one, so connect's egress holds them to
  * the place as it holds the action's: a poll reaches the action's routes
- * and those. Its permission is still its action's.
+ * and those. Its permission is still its action's. Where the action has
+ * no resource, they name no parameter, and nothing ties them to what the
+ * action reads: they are any reads on the connector's hosts that this
+ * manifest shows whoever reviews or approves the connector.
  */
 export const eventManifestSchema = z
   .strictObject({
@@ -601,23 +604,30 @@ const syncPageSchema = z
 
 /**
  * What a connector answers to `events/poll` of a sync (`sync: true`) in
- * `mode` from `cursor`, as connect takes it: never the isolate's word for
- * it. At most `maxPollEvents` records, each an object with its `id`, of
- * at most `maxEventDataBytes` of JSON; at most as many IDs of records
- * gone, none in a listing; the checkpoint the next poll goes on from, as
- * its `cursor`, which with `hasMore` is another than `cursor`; how many
- * records the connector's server left out (`droppedEventsMetaKey`), and
- * the IDs of those it could name (`droppedIdsMetaKey`). Each ID once in
- * all, as a page says one thing of each record.
+ * `mode` from `cursor`, as connect takes it. At most `maxPollEvents`
+ * records, each an object with its `id`, of at most `maxEventDataBytes`
+ * of JSON; at most as many IDs of records gone, none in a listing; the
+ * checkpoint the next poll goes on from, as its `cursor`, which with
+ * `hasMore` is another than `cursor`; how many records the connector's
+ * server left out (`droppedEventsMetaKey`), and the IDs of those it could
+ * name (`droppedIdsMetaKey`). Each ID once in all, as a page says one
+ * thing of each record.
  *
- * Its reader keeps each record named as left out as it has it, never
- * deleting it. A page that left out more records than it names left out
- * one nobody can tell: a listing it is part of isn't the whole of the
- * records, so its end deletes none of those it didn't name. The server
- * checked each record against the record the sync declares (event.ts). A
- * failed poll of a sync whose error's `data.code` is `restart` says its
- * checkpoint can never be read again: the next poll is a listing from
- * null.
+ * This checks a page's shape, its IDs and its sizes, never the isolate's
+ * word for them. Each record was checked against the record the sync
+ * declares only inside the isolate (event.ts), which connect doesn't
+ * trust: whoever keeps the records (GRA-2451) checks each against the
+ * sync's declared record (its manifest's `contract.payload`) before the
+ * Brain keeps it.
+ *
+ * What the reader does beyond applying a page is `isWhole`'s to say.
+ * A failed poll whose error's `data.code` is `restart` says its
+ * checkpoint can't be gone on from: the next poll is a listing from null.
+ * The reader counts the restarts and pages of each listing and backs off
+ * between them; a `restart` during a listing that itself began from a
+ * restart fails the source rather than starting over again; and a
+ * checkpoint that comes back to one already read in the same listing is
+ * the reader's to bound, as the server can't tell.
  */
 export const syncPollResultSchemaOf = ({
   mode,
@@ -636,6 +646,30 @@ export const syncPollResultSchemaOf = ({
       "More comes from another checkpoint than the one polled"
     );
 export type SyncPollResult = z.infer<typeof syncPageSchema>;
+
+/**
+ * Whether a sync's page, read in `mode`, said all it read, so its reader
+ * need do nothing but apply it. One that didn't left records out
+ * (`droppedEventsMetaKey`, `droppedIdsMetaKey`):
+ *
+ * - In a listing, a record named as left out is kept as the reader has
+ *   it, never deleted, and that alone leaves the page whole. A page that
+ *   left out more than it names left out one nobody can tell: the reader
+ *   keeps "this listing left out a record it couldn't name" beside its
+ *   checkpoint until the listing ends, and that end deletes nothing.
+ * - In changes, any record left out, named or not, and any deleted entry
+ *   that wasn't an ID, may leave the reader's records stale past the new
+ *   checkpoint, which never reads that change again: the reader applies
+ *   the page, keeps the named records as it has them, and schedules a new
+ *   listing.
+ */
+export const isWhole = (
+  page: SyncPollResult,
+  mode: (typeof syncModes)[number]
+): boolean =>
+  mode === "listing"
+    ? page._meta[droppedEventsMetaKey] === page._meta[droppedIdsMetaKey].length
+    : page._meta[droppedEventsMetaKey] === 0;
 
 /**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
@@ -972,14 +1006,18 @@ export const connectorManifestSchema = z
         const resource = Object.hasOwn(actions, action)
           ? (actions[action]?.resource ?? null)
           : null;
-        return (
-          resource === null ||
-          routes.every(({ path }) => pathParameters(path).includes(resource))
-        );
+        return routes.every(({ path }) => {
+          const parameters = pathParameters(path);
+          return resource === null
+            ? parameters.length === 0
+            : parameters.length > 0 &&
+                parameters.every((each) => each === resource);
+        });
       }),
     // The egress binds that parameter to the place a poll is sent, as it
-    // binds the action's: a route without it would reach any place.
-    "A sync's own routes each name its read action's resource as a path parameter"
+    // binds the action's, and nothing else: a route without it, or with
+    // another, would reach anything there.
+    "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource"
   )
   .refine(
     ({ actions }) =>

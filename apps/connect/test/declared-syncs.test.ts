@@ -14,6 +14,7 @@ import { eventServer } from "../src/connectors.ts";
 import { connections } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { someone } from "./connect.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
@@ -101,6 +102,15 @@ const dealsPage = (query: URLSearchParams): Response => {
 // Registered first: the internet hands sign-in's own requests on to them.
 fakeProviders();
 const { sent } = fakeInternet((_request, url) => {
+  // The sample CRM (fixtures/sample-deals): its account lookup, and
+  // whatever its pipeline sync reads.
+  if (url.hostname === sampleDealsHost) {
+    return Response.json(
+      url.pathname === "/api/v2/users/me"
+        ? { data: { id: `crm-${(accounts += 1)}` } }
+        : {}
+    );
+  }
   if (url.hostname !== host) {
     return new Response("Taken");
   }
@@ -132,18 +142,34 @@ const connected = async () => {
   return { id: connectionIdSchema.parse(connectionId), person };
 };
 
-/** Pipedrive's connector, as this release ships it. */
-const pipedrive = () => {
-  const connector = nativeConnector("pipedrive");
-  if (connector === undefined) {
-    throw new Error("Pipedrive isn't in the test release");
-  }
-  return connector;
+/** An admin's shared connection to the sample CRM. */
+const crmConnected = async () => {
+  const { connectionId } = await exports.default.connectWithKey({
+    person: someone("admin"),
+    provider: "sample-deals",
+    scope: "shared",
+    key: "a-deals-key",
+  });
+  return connectionIdSchema.parse(connectionId);
 };
 
-/** What the deals sync on `id` answers a poll in `mode` from `cursor`, unchecked. */
-const poll = async (
-  id: string,
+/**
+ * What `sync`, of `connector` on connection `id`, answers a poll in `mode`
+ * from `cursor`, unchecked: through a fresh isolate and the egress, as
+ * connect polls an event, held to `place` if the sync takes one.
+ */
+const pollSync = async (
+  {
+    id,
+    connector: name,
+    sync,
+    place = null,
+  }: {
+    id: string;
+    connector: string;
+    sync: string;
+    place?: string | null;
+  },
   mode: "listing" | "changes",
   cursor: string | null
 ) => {
@@ -151,34 +177,48 @@ const poll = async (
     .select()
     .from(connections)
     .where(eq(connections.id, id));
-  if (connection === undefined) {
-    throw new Error("No such connection");
-  }
-  const connector = pipedrive();
-  const declared = connector.manifest.events?.deals;
+  const connector = nativeConnector(name);
+  const events = connector?.manifest.events ?? {};
+  const declared = Object.hasOwn(events, sync) ? events[sync] : undefined;
   const action =
     declared === undefined
       ? undefined
-      : connector.manifest.actions[declared.action];
-  if (declared === undefined || action === undefined) {
-    throw new Error("Pipedrive's deals sync has no read action");
+      : connector?.manifest.actions[declared.action];
+  if (
+    connection === undefined ||
+    connector === undefined ||
+    declared === undefined ||
+    action === undefined
+  ) {
+    throw new Error(`No ${name}/${sync} to poll on ${id}`);
   }
   const server = await eventServer(
     env,
     connection,
     connector,
     { action, declared },
-    null,
+    place,
     2 * 1024 * 1024,
     10_000
   );
   return await server.send(eventsPollMethod, {
-    name: "deals",
-    arguments: {},
+    name: sync,
+    arguments:
+      action.resource === null || place === null
+        ? {}
+        : { [action.resource]: place },
     cursor,
     _meta: { [syncModeMetaKey]: mode },
   });
 };
+
+/** What Pipedrive's deals sync on `id` answers a poll, unchecked. */
+const poll = async (
+  id: string,
+  mode: "listing" | "changes",
+  cursor: string | null
+) =>
+  await pollSync({ id, connector: "pipedrive", sync: "deals" }, mode, cursor);
 
 /** One page of the deals sync on `id`, in `mode`, from `cursor`, as connect takes it. */
 const page = async (
@@ -264,6 +304,62 @@ describe("a declared sync", () => {
       { code: -32_603, data: undefined },
     ]);
     expect(sent.slice(before)).toStrictEqual([]);
+  });
+
+  it("holds a placed sync's own route to its place at the egress, refusing another place, a route it never declared and a plain fetch past its API", async () => {
+    const id = await crmConnected();
+    const pipeline = {
+      id,
+      connector: "sample-deals",
+      sync: "pipeline.deals",
+      place: "7",
+    };
+    const pageOf = async (cursor: string | null) => {
+      const mode: "listing" | "changes" =
+        cursor === null ? "listing" : "changes";
+      return syncPollResultSchemaOf({ mode, cursor }).parse(
+        await pollSync(pipeline, mode, cursor)
+      );
+    };
+    // Through the SDK's API: its own route, to its place.
+    const read = await pageOf(null);
+    // Past it, as code that skips the SDK could.
+    const probed = await pageOf(
+      JSON.stringify({
+        probe: [
+          "/api/v2/pipelines/7/changes",
+          "/api/v2/pipelines/8/changes",
+          "/api/v2/pipelines/7/stages",
+          "/api/v2/pipelines/7/deals",
+        ],
+      })
+    );
+    expect({
+      read: read.records,
+      probed: probed.records,
+      sent: sent
+        .filter((request) => request.host === sampleDealsHost)
+        .map(({ path }) => path)
+        .filter((path) => path.startsWith("/api/v2/pipelines/"))
+        .toSorted(),
+    }).toStrictEqual({
+      read: [{ id: "/api/v2/pipelines/7/changes", status: 200 }],
+      probed: [
+        // Its own route, to its place.
+        { id: "/api/v2/pipelines/7/changes", status: 200 },
+        // Its own route, to another place.
+        { id: "/api/v2/pipelines/8/changes", status: 403 },
+        // A route neither it nor its action declares.
+        { id: "/api/v2/pipelines/7/stages", status: 403 },
+        // Its action's route, to its place.
+        { id: "/api/v2/pipelines/7/deals", status: 200 },
+      ],
+      sent: [
+        "/api/v2/pipelines/7/changes",
+        "/api/v2/pipelines/7/changes",
+        "/api/v2/pipelines/7/deals",
+      ],
+    });
   });
 
   it("isn't an event a trigger can listen for, and isn't polled as one", async () => {

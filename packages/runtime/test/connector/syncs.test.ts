@@ -14,6 +14,7 @@ import {
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   event,
+  isWhole,
   eventErrorCodes,
   maxEventCursorBytes,
   maxEventDataBytes,
@@ -658,7 +659,11 @@ describe("a sync's listing and manifest", () => {
       ],
       [
         { routes: [route("/feed")] },
-        "A sync's own routes each name its read action's resource as a path parameter",
+        "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource",
+      ],
+      [
+        { routes: [route("/{kind}/{shelf}/feed")] },
+        "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource",
       ],
       [
         { input: ["shelf", "since"] },
@@ -704,12 +709,19 @@ const quietPage = (): SyncPage<typeof Item> => ({
   hasMore: false,
 });
 
-/** A shelf's sync declaring `routes` of its own, whatever its types say. */
-const routedOn = (routes: readonly string[]) => {
+/**
+ * A sync declaring `routes` of its own, whatever its types say: a
+ * shelf's, through `items.list`, or every item's, through `items.all`,
+ * which has no resource.
+ */
+const routedOn = (
+  routes: readonly string[],
+  action: "items.list" | "items.all" = "items.list"
+) => {
   const declaration = {
     description: "A shelf's items",
-    action: "items.list",
-    place: v.string(),
+    action,
+    ...(action === "items.list" ? { place: v.string() } : {}),
     record: Item,
     read: async () => await Promise.resolve(quietPage()),
   };
@@ -718,7 +730,7 @@ const routedOn = (routes: readonly string[]) => {
 };
 
 describe("a sync's definition", () => {
-  it("declares reads of its own only: GETs and HEADs, on the connector's hosts, each naming its place, delivering to nobody", () => {
+  it("declares reads of its own only: GETs and HEADs, on the connector's hosts, each naming its place and no other parameter, delivering to nobody", () => {
     expect(
       routedOn(["GET /shelves/{shelf}/feed", "HEAD /shelves/{shelf}/feed"])
         .manifest.events?.items?.routes
@@ -729,14 +741,30 @@ describe("a sync's definition", () => {
     expect(() => routedOn(["POST /shelves/{shelf}/items"])).toThrow(
       "items: a sync only reads, so its own routes are GETs and HEADs, which POST /shelves/{shelf}/items isn't"
     );
-    expect(() => routedOn(["GET /feed"])).toThrow(
-      "items: its read action is held to its shelf, so each of its own routes names {shelf}, which GET /feed doesn't"
-    );
     expect(() => routedOn(["GET /shelves/{shelf}/chat.postMessage"])).toThrow(
       "items: a sync runs on its own, so its routes may not deliver to people, as GET /shelves/{shelf}/chat.postMessage does"
     );
     expect(() => routedOn(["GET elsewhere.test/shelves/{shelf}/feed"])).toThrow(
       "names a host the connector doesn't list"
+    );
+  });
+
+  it("holds each of its own routes to its place: one without it, or with another parameter, which the egress wouldn't bind, isn't built", () => {
+    expect(() => routedOn(["GET /feed"])).toThrow(
+      "items: its read action is held to its shelf, so each of its own routes names {shelf} and no other path parameter, which GET /feed doesn't"
+    );
+    expect(() => routedOn(["GET /{kind}/{shelf}/feed"])).toThrow(
+      "items: its read action is held to its shelf, so each of its own routes names {shelf} and no other path parameter, which GET /{kind}/{shelf}/feed doesn't"
+    );
+  });
+
+  it("declares, where its action has no resource, own reads with no path parameter, nothing tying them to what the action reads but the manifest an approver reads", () => {
+    expect(
+      routedOn(["GET /items/changes"], "items.all").manifest.events?.items
+        ?.routes
+    ).toStrictEqual([{ method: "GET", host, path: "/items/changes" }]);
+    expect(() => routedOn(["GET /items/{item}"], "items.all")).toThrow(
+      "items: its read action has no resource to hold a path parameter to, so its own routes name none, as GET /items/{item} does"
     );
   });
 
@@ -803,21 +831,40 @@ describe("a sync's definition", () => {
  */
 const hostileAnswers = new Map<string, Record<string, unknown>>();
 
+/** The hostile sync's answer for `place` (`hostileAnswers`). */
+const hostileRead = async ({
+  args: { place },
+}: {
+  args: { place: string };
+}) => {
+  const answer = quietPage();
+  for (const [field, value] of Object.entries(
+    hostileAnswers.get(place) ?? {}
+  )) {
+    Reflect.set(answer, field, value);
+  }
+  return await Promise.resolve(answer);
+};
+
 const hostile = shelves({
   items: sync({
     description: "A shelf's items",
     action: "items.list",
     place: v.string(),
     record: Item,
-    read: async ({ args: { place } }) => {
-      const answer = quietPage();
-      for (const [field, value] of Object.entries(
-        hostileAnswers.get(place) ?? {}
-      )) {
-        Reflect.set(answer, field, value);
-      }
-      return await Promise.resolve(answer);
-    },
+    read: hostileRead,
+  }),
+  // Its records' IDs trimmed, as its `record` says.
+  "items.trimmed": sync({
+    description: "A shelf's items, by trimmed ID",
+    action: "items.list",
+    place: v.string(),
+    record: v.object({
+      id: v.string().trim(),
+      name: v.string(),
+      count: v.number().integer(),
+    }),
+    read: hostileRead,
   }),
   "items.fed": sync({
     description: "A shelf's items, from its feed",
@@ -985,6 +1032,26 @@ describe("a sync's page, never taken on the connector's word", () => {
     });
   });
 
+  it("names each ID as its record's own id reads it, trimmed where it trims, kept, left out or deleted alike", async () => {
+    hostileAnswers.set("trimmed", {
+      records: [{ ...item(" a "), count: "many" }, item(" c ")],
+      deleted: [" b "],
+      checkpoint: "next",
+    });
+    const { result } = await pollOf(
+      hostile,
+      "items.trimmed",
+      "changes",
+      "from",
+      "trimmed"
+    );
+    expect(result).toMatchObject({
+      records: [{ ...item(" c "), id: "c" }],
+      deleted: ["b"],
+      _meta: { [droppedEventsMetaKey]: 1, [droppedIdsMetaKey]: ["a"] },
+    });
+  });
+
   it("names a record a listing left out, and says when it left out one it couldn't name, so its reader can tell the listing isn't whole", async () => {
     const named = await pollHostile(
       "front",
@@ -1004,14 +1071,47 @@ describe("a sync's page, never taken on the connector's word", () => {
       // didn't name.
       { [droppedEventsMetaKey]: 1, [droppedIdsMetaKey]: [] },
     ]);
+    // A named record is kept as it is: the listing stays whole.
     expect(
-      [named.result, unnamed.result].map(
-        (result) =>
-          syncPollResultSchemaOf({ mode: "listing", cursor: null }).safeParse(
+      [named.result, unnamed.result].map((result) =>
+        isWhole(
+          syncPollResultSchemaOf({ mode: "listing", cursor: null }).parse(
             result
-          ).success
+          ),
+          "listing"
+        )
       )
-    ).toStrictEqual([true, true]);
+    ).toStrictEqual([true, false]);
+  });
+
+  it("says a page of changes that left anything out isn't whole, named or not, a deleted entry that wasn't an ID too, so its reader lists again", async () => {
+    const answers: Record<string, unknown>[] = [
+      { records: [item("a")], deleted: ["b"] },
+      { records: [{ ...item("a"), count: "many" }] },
+      { records: [{ ...item("a"), id: 7 }] },
+      { deleted: [7] },
+      // Both changed and gone: which can't be told.
+      { records: [item("a")], deleted: ["a"] },
+    ];
+    const pages = await Promise.all(
+      answers.map(async (answer, index) => {
+        const { result } = await pollHostile(`whole-${index}`, {
+          checkpoint: "next",
+          ...answer,
+        });
+        return syncPollResultSchemaOf({
+          mode: "changes",
+          cursor: "from",
+        }).parse(result);
+      })
+    );
+    expect(pages.map((each) => isWhole(each, "changes"))).toStrictEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("passes restart on only where a listing can start over: never from a listing that began at null, an event's poll or a tool's call", async () => {
@@ -1061,12 +1161,12 @@ describe("a sync's page, never taken on the connector's word", () => {
     expect([sneaky.error, elsewhere.error]).toMatchObject([
       {
         code: -32_603,
-        message: "POST /shelves/{shelf}/items isn't one of the tool's routes",
+        message: "POST /shelves/{shelf}/items isn't one of the sync's routes",
       },
       {
         code: -32_603,
         message:
-          "GET /shelves/{shelf}/elsewhere isn't one of the tool's routes",
+          "GET /shelves/{shelf}/elsewhere isn't one of the sync's routes",
       },
     ]);
     expect(vendor.asked).toStrictEqual([

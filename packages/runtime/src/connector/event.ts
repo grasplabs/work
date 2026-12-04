@@ -4,6 +4,7 @@ import { builtOnce } from "#connector-manifest";
 
 import { jsonSchemaOf } from "../common/json-schema.ts";
 import type { ValueSchema } from "../common/value-descriptor.ts";
+import { schemaOf } from "../common/value-schema.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type {
   InferInput,
@@ -373,13 +374,28 @@ const isRecordId = (value: unknown): value is string =>
   isNonEmptyString(value) && value.length <= maxEventIdLength;
 
 /**
+ * `value` as a record's ID, read with the record's own `id` schema
+ * (`ids`), so an ID is named as a kept record carries it (trimmed, where
+ * the schema trims it). Undefined for one that isn't a record's ID.
+ */
+const idIn = (ids: AnySchema, value: unknown): string | undefined => {
+  const checked = ids["~standard"].validate(value);
+  return checked instanceof Promise ||
+    checked.issues !== undefined ||
+    !isRecordId(checked.value)
+    ? undefined
+    : checked.value;
+};
+
+/**
  * What a sync's read answered as one record, as far as its server can
  * read it: the record, checked (`recordOf`), if it fits; otherwise its
- * `id`, if that is a record's ID, so the page can say it left it out.
- * Neither, for one that throws as it is read.
+ * `id` (`idIn`), so the page can say it left it out. Neither, for one
+ * that throws as it is read.
  */
 const readRecord = (
   record: AnySchema,
+  ids: AnySchema,
   each: unknown
 ): { id?: string; value?: JsonObject } => {
   try {
@@ -391,8 +407,8 @@ const readRecord = (
     // Its ID may still be read, below.
   }
   try {
-    const id: unknown = isRecord(each) ? each.id : undefined;
-    return isRecordId(id) ? { id } : {};
+    const id = isRecord(each) ? idIn(ids, each.id) : undefined;
+    return id === undefined ? {} : { id };
   } catch {
     return {};
   }
@@ -417,6 +433,7 @@ const readRecord = (
  */
 const pageOf = (
   record: AnySchema,
+  ids: AnySchema,
   answer: unknown,
   mode: SyncMode,
   from: string | null
@@ -443,7 +460,7 @@ const pageOf = (
   // event's.
   const last = new Map<string, JsonObject | undefined>();
   for (const { id, value } of Array.from(records, (each: unknown) =>
-    readRecord(record, each)
+    readRecord(record, ids, each)
   )) {
     if (id === undefined) {
       unnamed += 1;
@@ -453,11 +470,11 @@ const pageOf = (
     }
   }
   const gone = new Set<string>();
-  for (const each of Array.from(deleted, (id: unknown) => id)) {
-    if (isRecordId(each)) {
-      gone.add(each);
-    } else {
+  for (const each of Array.from(deleted, (id: unknown) => idIn(ids, id))) {
+    if (each === undefined) {
       unnamed += 1;
+    } else {
+      gone.add(each);
     }
   }
   const kept: JsonObject[] = [];
@@ -615,7 +632,11 @@ const builtDeclared = <Args extends ValueShape>(
         `Not a cursor: a string of at most ${maxEventCursorBytes} bytes, or null ${declared.fromNull}`
       );
     }
-    const { api } = apiFor(connector, routes);
+    const { api } = apiFor(
+      connector,
+      routes,
+      kind === "sync" ? "sync" : "tool"
+    );
     return await declared.poll({ params, args: parsed.value, cursor }, api);
   };
   return {
@@ -748,7 +769,9 @@ export interface SyncPage<Item extends AnySchema> {
   /**
    * The IDs of records gone since the checkpoint: in `changes` only, at
    * most `maxPollEvents`. A listing says what there is, so it names none.
-   * An ID also among `records` is left out of both, as left out.
+   * An ID also among `records` is left out of both, as left out, and
+   * its reader then lists again: fold a feed that may name an ID twice
+   * by ID, its last entry winning, before splitting it into these.
    */
   deleted?: string[];
   /** Where the next read goes on from: at most `maxEventCursorBytes`. */
@@ -781,8 +804,11 @@ export interface SyncDeclaration<
    * Reads of its own besides its action's routes, GETs and HEADs, such as
    * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
    * connector's hosts. With a place, each names the action's resource as
-   * a path parameter (`{board}`), which connect's egress holds to the
-   * place, as it holds the action's.
+   * its only path parameter (`{board}`), which connect's egress holds to
+   * the place, as it holds the action's. Without one, they name none, and
+   * nothing ties them to what the action reads: they are any reads on the
+   * connector's hosts, which its manifest shows whoever reviews or
+   * approves the connector.
    */
   routes?: readonly (`GET ${string}` | `HEAD ${string}`)[];
   /**
@@ -799,8 +825,9 @@ export interface SyncDeclaration<
    * token), or one the read can't parse or doesn't recognise, throws a
    * `ToolError` with code `restart`: the caller starts a new listing from
    * null. One of the other mode is a plain failure: the caller asked
-   * wrong. A listing from null that throws `restart` fails as any other
-   * failure does, as it can't start over from where it began.
+   * wrong. `restart` thrown by the first page of a listing, read from
+   * null, fails as any other failure does, as there is nowhere further
+   * back to start from.
    */
   read: (
     request: {
@@ -830,19 +857,21 @@ const builtSync = <
   }
   // One that isn't an object is refused as such (`builtDeclared`).
   const { descriptor } = record;
-  if (descriptor.kind === "object") {
-    const id = Object.hasOwn(descriptor.fields, "id")
+  const id =
+    descriptor.kind === "object" && Object.hasOwn(descriptor.fields, "id")
       ? descriptor.fields.id
       : undefined;
-    if (
-      id === undefined ||
+  if (
+    descriptor.kind === "object" &&
+    (id === undefined ||
       id.kind !== "string" ||
       id.nullable ||
-      id.presence !== "required"
-    ) {
-      throw new Error(`${name}: a sync's record has a required string \`id\``);
-    }
+      id.presence !== "required")
+  ) {
+    throw new Error(`${name}: a sync's record has a required string \`id\``);
   }
+  // What a kept record's `id` is read with, and so every ID a page names.
+  const ids = id === undefined ? v.string() : schemaOf(id);
   const own = (declaration.routes ?? []).map((text) => {
     const route = routeOf(text, connector.hosts, connector.base);
     const { method, path } = route;
@@ -856,9 +885,20 @@ const builtSync = <
         `${name}: a sync runs on its own, so its routes may not deliver to people, as ${text} does`
       );
     }
-    if (resource !== undefined && !pathParameters(path).includes(resource)) {
+    // Connect's egress binds only the read action's resource to a value:
+    // any other parameter would take anything.
+    const parameters = pathParameters(path);
+    if (resource === undefined && parameters.length > 0) {
       throw new Error(
-        `${name}: its read action is held to its ${resource}, so each of its own routes names {${resource}}, which ${text} doesn't`
+        `${name}: its read action has no resource to hold a path parameter to, so its own routes name none, as ${text} does`
+      );
+    }
+    if (
+      resource !== undefined &&
+      (parameters.length === 0 || parameters.some((each) => each !== resource))
+    ) {
+      throw new Error(
+        `${name}: its read action is held to its ${resource}, so each of its own routes names {${resource}} and no other path parameter, which ${text} doesn't`
       );
     }
     return route;
@@ -904,10 +944,13 @@ const builtSync = <
           api
         );
       } catch (error) {
-        // A listing from null is where a restart would start over.
+        // The first page of a listing, read from null, is where a restart
+        // would start over.
         return pollFailure(error, cursor !== null);
       }
-      return checkedAnswer("sync", () => pageOf(record, answer, mode, cursor));
+      return checkedAnswer("sync", () =>
+        pageOf(record, ids, answer, mode, cursor)
+      );
     },
   });
 };
@@ -918,7 +961,7 @@ const builtSync = <
  * where that tool has no resource or none where it has one, whose record
  * isn't a strict object with a required string `id`, or one of whose own
  * routes writes, delivers to people, is on no host of the connector's,
- * or leaves out the place's path parameter.
+ * or names a path parameter other than the place's, or not the place's.
  */
 export const sync = <
   const Item extends AnySchema,

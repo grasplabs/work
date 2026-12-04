@@ -121,6 +121,7 @@ export {
   syncNameSchema,
   syncParamsSchema,
   syncPlacesParamsSchema,
+  isWhole,
   syncPollResultSchemaOf,
 } from "./manifest.ts";
 export type {

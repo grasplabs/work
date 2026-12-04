@@ -304,7 +304,12 @@ export const droppedEventsMetaKey = "grasp-os/dropped";
  * it has it, never deleting it: the page said something of it that
  * couldn't be passed on. A record left out whose ID couldn't be read is
  * counted alone, so a page that left out more than it names left out one
- * nobody can tell: a listing it is part of isn't the whole of the records.
+ * nobody can tell. Of a listing, the reader then keeps "this listing left
+ * out a record it couldn't name" beside its checkpoint until the listing
+ * ends, and that end deletes nothing. Of changes, any record left out,
+ * named or not, and any deleted entry that wasn't an ID, may leave the
+ * reader's records stale past the new checkpoint: it schedules a new
+ * listing. `isWhole` (manifest.ts) says which a page needs.
  */
 export const droppedIdsMetaKey = "grasp-os/dropped-ids";
 

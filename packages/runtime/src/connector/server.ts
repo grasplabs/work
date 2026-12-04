@@ -105,8 +105,9 @@ export interface ToolErrorDetails {
 
 /**
  * `details` as a failure passes them on where no listing can start over:
- * a tool's call, an event's poll, a sync's listing from null. There
- * `restart` (`ToolErrorCode`) says only that it failed.
+ * a tool's call, an event's poll, the first page of a sync's listing,
+ * read from `null`. There `restart` (`ToolErrorCode`) says only that it
+ * failed.
  */
 export const outsideSync = (
   details: ToolErrorDetails | undefined
