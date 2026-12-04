@@ -26,7 +26,7 @@ import { z } from "zod";
 //
 // It answers calls alone: no alarm, nothing left running, so it sleeps
 // between them, and an organization that sends no mail has none. Staff
-// read and set it from the admin (mail-control.ts).
+// read and set it from the deployer (mail-control.ts).
 
 /**
  * Every organization's daily limit until staff set its own: a roster of a

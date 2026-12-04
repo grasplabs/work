@@ -1,9 +1,9 @@
 /**
  * The status screens' words for where a rollout and each organization
- * stand (src/rollout/progress.ts): one plain line each, a time as the
+ * stand (apps/deployer/src/rollout/progress.ts): one plain line each, a time as the
  * admin writes it (UTC, with its day when it isn't today). No promise of
  * when anyone has a release: the one time said is how long a deploy
- * usually takes (src/rollout/deploy-length.ts), and a deploy past that is
+ * usually takes (apps/deployer/src/rollout/deploy-length.ts), and a deploy past that is
  * said to take longer than usual.
  */
 

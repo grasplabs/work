@@ -87,9 +87,13 @@ export const rename = mutation({
 
 Throw `AppError` for a failure the caller should see: a stable, dotted `code` to branch on and a `message` safe to show. Any other error is an unexpected failure to the caller.
 
-A mutation may run more than once: again when what it read changed before it committed, and again when its caller retries it. Each run computes the same thing. Inside a mutation, `Date.now()` and `new Date()` give the time the mutation started, and `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` give the same values in every run of it. Queries and actions use the real clock and randomness.
+A mutation may run more than once: again when what it read changed before it committed, and again when its caller retries it. Inside a mutation, `Date.now()` and `new Date()` give the time the mutation started, and `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` give the same values in every run of it. A library that keeps state of its own, such as a pool of random values it drew earlier, can give a different result in another run. Queries and actions use the real clock and randomness.
 
-Variables outside a function do not persist between calls: every call of any function starts with your server code as it was written, so keep anything that must last in the App's data. What any code writes to `globalThis`, or to a built-in object, can persist: your App's other calls may find it, whoever makes them, and that includes what a package writes there. Don't patch globals or built-ins, and don't write to `globalThis`.
+Variables outside a function are shared between calls and between people, as on any server: a value one call leaves there, the next call may find, whoever makes it. The same goes for what any code, a package's included, writes to `globalThis`. Never keep a person's data outside a function, and don't count on it lasting either: keep what must last in the App's data. Don't patch globals.
+
+Built-in objects (`Object.prototype`, `Array`, `JSON`, `URL` and the rest) are fixed once the App has loaded: a package may patch one as its module loads, never later, and a call that changes one fails with a `TypeError` such as "Cannot add property sum, object is not extensible". Import a package that patches them at the top of a file, never with `import()` inside a function. An object a built-in makes, such as a generator, a promise or a `Response`, takes a method of its own only through `Object.defineProperty`, not by assignment.
+
+Never deep-merge parsed or outside data, such as text a person sent or a webhook's or connection's payload: copy the fields you need into a new object (`{ ...defaults, theme: input.theme }`).
 
 ## Actions
 
@@ -115,7 +119,7 @@ export const addAll = action({
 
 An action isn't atomic: each mutation it runs commits on its own. When a change depends on what you read, read and write in one mutation instead.
 
-Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`). An HTTP connection has `fetch(path, init)` instead, answered as a `Response`. The platform's functions sit under their namespace, such as `await ctx.grasp.statistics.read({ ... })`.
+Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`). The platform's functions sit under their namespace, such as `await ctx.grasp.statistics.read({ ... })`.
 
 ## A connection's tools, from a chat
 

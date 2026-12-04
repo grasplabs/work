@@ -9,7 +9,7 @@ import { quotaOf } from "./mail-quota.ts";
 import type { QuotaEnv } from "./mail-quota.ts";
 
 // The gateway's mail (@grasp-os/mail): every hosted organization's core
-// sends its mail through its `EMAIL` binding, which the admin binds to
+// sends its mail through its `EMAIL` binding, which the deployer binds to
 // this entrypoint with props naming the organization. The mail goes out
 // from the stage's one sender (`platformMailSender`) through the `MAIL`
 // binding, Cloudflare's Email Sending, locked to that address: no core

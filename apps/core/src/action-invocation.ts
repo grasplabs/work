@@ -26,13 +26,13 @@ import { functionRoles } from "./app-access.ts";
 import type { FunctionRoles } from "./app-access.ts";
 import { invokeAppAction, refusalOf } from "./app-functions.ts";
 import type { FunctionRequest } from "./app-functions.ts";
+import { requireNotRevoked } from "./app-releases.ts";
 import { formSubmissionOf, queueFormSent } from "./app-webhook-queue.ts";
 import type { FormSubmission } from "./app-webhook-queue.ts";
 import { currentVersionOf } from "./apps.ts";
 import { actionInvocations } from "./db/core/schema.ts";
 import { draftRunOf, invokeDraftAction } from "./draft-runs.ts";
 import { appHost, CoreObject, inJurisdiction } from "./durable-objects.ts";
-import { requireNotRevoked } from "./release-runner.ts";
 
 // One foreground action's invocation, in a Durable Object of its own,
 // named by who runs it, which App, version and contract, and the caller's

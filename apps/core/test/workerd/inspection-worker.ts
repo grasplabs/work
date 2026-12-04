@@ -21,6 +21,7 @@ import type {
 } from "../../src/migration-run.ts";
 import { SandboxUnavailableError } from "../../src/sandboxed.ts";
 import type { SandboxedEnv } from "../../src/sandboxed.ts";
+import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
 // A seal's inspection and a migration's transform on plain workerd
 // (scripts/workerd-sandbox-inspection.test.ts): the same `inspected` a
@@ -76,7 +77,7 @@ const inspect = async (
   const entry = appModuleName(serverEntryPath);
   try {
     const text = await inspected(
-      env,
+      { ...env, ASSETS: callRuntimeStandIn },
       {
         modules: { [entry]: apps[app] ?? "" },
         maps: broken ? { [entry]: brokenMap } : {},

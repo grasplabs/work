@@ -1,6 +1,6 @@
 /**
  * What the deployer answers of the releases it imported
- * (apps/admin/src/releases/).
+ * (apps/deployer/src/releases/).
  */
 import type { ReleaseCommit } from "../release.ts";
 
@@ -55,6 +55,6 @@ export interface ImportFailure {
   failedAt: Date;
   /** When it's tried again. */
   nextAttemptAt: Date;
-  /** Why, in plain words, as its alert said it (apps/admin/src/alerts/message.ts); its last try's failure when unknown. */
+  /** Why, in plain words, as its alert said it (apps/deployer/src/alerts/message.ts); its last try's failure when unknown. */
   why: string;
 }

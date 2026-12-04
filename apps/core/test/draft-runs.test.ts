@@ -4,6 +4,7 @@ import {
 } from "@grasp-os/runtime/definition";
 import { schemaHash } from "@grasp-os/runtime/host";
 import { storeIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -15,6 +16,7 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
+import { nothingToUndo } from "./page-revocation.ts";
 import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   failedWith,
@@ -39,6 +41,59 @@ import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 
 const idp = mockIdp();
 const { setUp } = previewDraftsOf(idp);
+
+/**
+ * What the preview of App `app`'s draft at `revision` reported, once it
+ * reported a problem, as the agent's check finds it.
+ */
+const reportedOn = async (app: AppId, revision: number) =>
+  await vi.waitFor(async () => {
+    const reports = await previewOf(app).reports(revision, 0);
+    expect(reports.problems).not.toStrictEqual([]);
+    return reports;
+  });
+
+/**
+ * Holds what every preview's calls report for the agent's check
+ * (`AppPreview.called`) until `release`, counting the reports.
+ */
+const holdReports = async (app: AppId) => {
+  const held = Promise.withResolvers<null>();
+  const counted = { reports: 0 };
+  let undo = nothingToUndo;
+  await runInDurableObject(previewOf(app), (instance) => {
+    // SAFETY: an object's prototype holds its methods.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const methods = Object.getPrototypeOf(instance) as {
+      called: (...args: unknown[]) => unknown;
+    };
+    const original: unknown = Reflect.get(methods, "called");
+    if (typeof original !== "function") {
+      throw new TypeError("A preview keeps what its calls report");
+    }
+    methods.called = async function called(
+      this: unknown,
+      ...args: unknown[]
+    ): Promise<unknown> {
+      counted.reports += 1;
+      await held.promise;
+      return Reflect.apply(original, this, args);
+    };
+    undo = () => {
+      Reflect.set(methods, "called", original);
+    };
+  });
+  return {
+    reports: () => counted.reports,
+    release: () => {
+      held.resolve(null);
+    },
+    undo: () => {
+      held.resolve(null);
+      undo();
+    },
+  };
+};
 
 describe("a draft's preview", { timeout: 180_000 }, () => {
   it("runs the draft's code on its own store, never the App's, and follows its live query", async () => {
@@ -90,7 +145,8 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     const broken = outcome(
       await previewCall(builder, app, await requestFor(at, "notes.broken"))
     );
-    const reports = await previewOf(app).reports(revision, 0);
+    // Kept behind the answer: there once the check looks.
+    const reports = await reportedOn(app, revision);
     expect({
       consulted,
       broken,
@@ -105,6 +161,37 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
       seen: true,
       problems: [{ source: "server", at: "notes.broken" }],
     });
+  });
+
+  it("answers a call before what it ran into is kept for the agent's check, which still gets it", async () => {
+    const { builder, app, revision } = await setUp();
+    const at = { app, revision };
+    const reports = await holdReports(app);
+    try {
+      const answered: { broken?: unknown } = {};
+      const calling = previewCall(
+        builder,
+        app,
+        await requestFor(at, "notes.broken")
+      ).then((answer) => {
+        answered.broken = outcome(answer);
+      });
+      // Its report is held, and its answer is in all the same.
+      await vi.waitFor(() => {
+        expect({
+          reports: reports.reports(),
+          broken: answered.broken,
+        }).toStrictEqual({ reports: 1, broken: "internal.unexpected" });
+      });
+      reports.release();
+      await calling;
+      const { problems } = await reportedOn(app, revision);
+      expect(
+        problems.map(({ source, at: where }) => ({ source, at: where }))
+      ).toStrictEqual([{ source: "server", at: "notes.broken" }]);
+    } finally {
+      reports.undo();
+    }
   });
 
   it("runs an action under its key once, as a release's page does", async () => {

@@ -5,10 +5,9 @@
  * the team's keys, for the admin's application, or it is refused.
  */
 import "@tanstack/react-start/server-only";
+import { devStaff, staffOfToken } from "@grasp-os/shared/deployer/access-token";
+import type { AccessEnv, Staff } from "@grasp-os/shared/deployer/access-token";
 import { loopbackHosts } from "@grasp-os/shared/router";
-
-import { devStaff, staffOfToken } from "./access-token.ts";
-import type { AccessEnv, Staff } from "./access-token.ts";
 
 const assertionHeader = "cf-access-jwt-assertion";
 

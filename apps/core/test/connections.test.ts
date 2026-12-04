@@ -393,8 +393,8 @@ describe("connecting an account", () => {
 });
 
 describe("connecting an account in relay mode", () => {
-  const hostedOrigin = "https://acme.ongrasp.app";
-  const relayOrigin = "https://auth.ongrasp.app";
+  const hostedOrigin = "https://acme.joingrasp.app";
+  const relayOrigin = "https://auth.joingrasp.app";
   const relayEnv = withSignIn({
     origin: hostedOrigin,
     callbackOrigin: relayOrigin,

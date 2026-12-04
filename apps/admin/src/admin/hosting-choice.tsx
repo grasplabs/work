@@ -1,6 +1,6 @@
 /**
  * Where an organization's Grasp runs, as staff choose it on the create
- * page (src/hosting/organization.ts): Grasp Cloud, its data kept in the
+ * page (apps/deployer/src/hosting/organization.ts): Grasp Cloud, its data kept in the
  * EU unless unticked, or its own premises. Fixed once it is provisioned.
  */
 import type { OrganizationHosting } from "@grasp-os/shared/deployer/hosting";

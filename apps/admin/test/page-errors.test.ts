@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { mockAccess } from "../../deployer/test/access.ts";
 import { reportPageErrorFn } from "../src/admin/page-error-functions.ts";
 import { pageErrorsPerMinute } from "../src/admin/page-error-limit.ts";
-import { mockAccess } from "./access.ts";
 import { callServerFn } from "./pages.ts";
 
 // What the admin's pages report of an error they hit in the browser

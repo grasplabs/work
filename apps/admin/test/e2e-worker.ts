@@ -1,7 +1,10 @@
 /**
  * The admin as the browser journeys run it (vite.e2e.config.ts): its own
  * entry (src/server.ts) unchanged, with what the admin's tests stand in
- * for around it. Never built or deployed: production runs src/server.ts.
+ * for around it, and the deployer beside it in this Worker, which the
+ * admin reaches through its `DEPLOYER` binding to this Worker's own
+ * `Deployer` entrypoint, as in the admin's tests (test/workers.ts). Never
+ * built or deployed: production runs the two Workers' own entries.
  *
  * - Cloudflare's API answers from the fake the tests use
  *   (test/cloudflare-api.ts), in place of `fetch` in this isolate, where
@@ -27,15 +30,14 @@ import { loopbackHosts } from "@grasp-os/shared/router";
 import { env as adminEnv } from "cloudflare:workers";
 import { z } from "zod";
 
-import { rolloutPass } from "../src/rollout/scheduler.ts";
+import { rolloutPass } from "../../deployer/src/rollout/scheduler.ts";
+import { base } from "../../deployer/test/cloudflare-api-kit.ts";
+import type { CoreState } from "../../deployer/test/cloudflare-api-kit.ts";
+import { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
 import server from "../src/server.ts";
-import { base } from "./cloudflare-api-kit.ts";
-import type { CoreState } from "./cloudflare-api-kit.ts";
-import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { seed, seedCreate, seedOrganizations, seedPlaced } from "./e2e-seed.ts";
 
-export { AdminRuns } from "../src/run-object.ts";
-export { AdminLive } from "../src/live.ts";
+export { AdminLive, AdminRuns, Deployer } from "../../deployer/src/index.ts";
 
 /** The tokens the fake lets in, which the seed puts in Secrets Store. */
 const tokens = {
@@ -91,12 +93,12 @@ if (held === undefined) {
 }
 
 // Clients' cores answer from the fake's namespace in Grasp's account, as
-// the admin reaches them through its own binding of the namespace. The
+// the deployer reaches them through its own binding of the namespace. The
 // binding's `get` is replaced, not the binding: a workflow's steps get
 // their own env, which shares the binding but not this module's object,
 // so a binding swapped in here is one they never see, and they would ask
 // the real (empty) namespace. The unit tests' mock does the same
-// (cloudflare-api-mock.ts).
+// (apps/deployer/test/cloudflare-api-mock.ts).
 const namespace = cloudflare.dispatcher(
   platformAccountId,
   clientsNamespace("production")
@@ -158,8 +160,8 @@ export default {
       cloudflare.reset();
       return Response.json(await seed(cloudflare, tokens));
     }
-    // The cron's rollout pass, once: what a journey waits on, as a deploy
-    // starts at the next tick (src/rollout/scheduler.ts).
+    // The deployer's cron's rollout pass, once: what a journey waits on,
+    // as a deploy starts at the next tick (its apps/deployer/src/rollout/scheduler.ts).
     if (url.pathname === "/__e2e/tick" && request.method === "POST") {
       await rolloutPass(env);
       return new Response(null, { status: 204 });

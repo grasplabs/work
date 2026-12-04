@@ -114,7 +114,7 @@ const opened = async (): Promise<AppRequestInput[]> => {
             }}
             open
           />
-          <RequestedApps requests={requests} search={undefined} />
+          <RequestedApps requests={requests} />
         </>
       );
     },

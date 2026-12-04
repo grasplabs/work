@@ -317,6 +317,13 @@ export interface Invocation {
    */
   readonly observeReads?: (readSet: Record<string, number>) => void;
   /**
+   * Told what the mutation the caller named committed, or committed
+   * before (a receipt answered again): the generation each table it
+   * changed moved to, which a page's optimistic update waits for
+   * (client-optimistic.ts).
+   */
+  readonly observeCommit?: (generations: Record<string, number>) => void;
+  /**
    * How core starts the workflows the App binds, for this call; none
    * started without it. A workflow run's call (app-functions.ts,
    * `runInvocationFor`) has none, so App code in a run's step starts nothing, now or after its
@@ -3455,6 +3462,9 @@ const runMutation = async (
       })
   );
   if ("outcome" in claimed) {
+    if (run.depth === 0) {
+      invocation.observeCommit?.(claimed.outcome.generations);
+    }
     return claimed.outcome.result;
   }
   if (run.depth === 0) {
@@ -3689,6 +3699,9 @@ const runMutation = async (
             attachable: resourcesDeclaring(run.app.manifest, "attach"),
           })
       );
+      if (run.depth === 0) {
+        invocation.observeCommit?.(committed.generations);
+      }
       return committed.result;
     } catch (error) {
       if (dataErrors.codeOf(error) !== "data.reads_changed") {

@@ -226,7 +226,7 @@ export const check = async (
  * outdated (`PublishSteps.outdated`): its draft is then published
  * unchanged, the same source sealed again as a new version.
  */
-const outdatedLive = async (
+export const outdatedLive = async (
   env: Env,
   kind: SubjectKind,
   id: string,

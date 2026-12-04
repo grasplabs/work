@@ -2,6 +2,15 @@ import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import {
+  setStoreSecret,
+  useStoreSecrets,
+} from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import { setStripeCustomerFn } from "../src/billing/functions.ts";
@@ -11,25 +20,22 @@ import {
   fetchClientAdmin,
   fetchClientAdmins,
 } from "../src/clients/org-functions.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clients, orgLinks } from "../src/db/schema.ts";
-import { accessJwt, mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
+import { auditEvents, orgLinks } from "../src/db/schema.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 import { daysFrom, fakeStripeMcp } from "./stripe-mcp.ts";
 
 const token = "test-deployer-token-admin-billing-7d2e41";
 /** A restricted key, as Stripe makes them; never a real one. */
 const stripeKey = "rk_test_console_billing_fake_key_4f1c";
 
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 mockAccess();
 const stripe = fakeStripeMcp(stripeKey);
 
 const db = adminDatabase(env.DB);
+const adminDb = adminOwnDatabase(env.ADMIN_DB);
 const staff = { email: "ops@grasp.test" };
 
 /**
@@ -402,7 +408,7 @@ describe("an organization's billing, with Stripe's key", () => {
     const again = await link(clientId, customerId);
     const unlinked = await link(clientId, null);
     const unknown = await link("no-such-client", customerId);
-    const events = await db
+    const events = await adminDb
       .select({
         actor: auditEvents.actor,
         target: auditEvents.target,
@@ -415,7 +421,7 @@ describe("an organization's billing, with Stripe's key", () => {
         )
       )
       .orderBy(auditEvents.at);
-    const [row] = await db
+    const [row] = await adminDb
       .select({ customerId: orgLinks.stripeCustomerId })
       .from(orgLinks)
       .where(eq(orgLinks.clientId, clientId));
