@@ -176,8 +176,9 @@ const writeRefused = (status: number): boolean =>
  * its writes' object saw (call-writes.ts): its connector sent a request
  * after its write, answered while its write was out or had no answer, or
  * said it did nothing, or was refused access, after a write that went out
- * and that its vendor didn't refuse (`writeRefused`). Its key is spent
- * and it is never sent again under it (call.ts).
+ * and that its vendor didn't refuse (`writeRefused`). Its key is spent,
+ * and it is never sent again under it unless its action declares a
+ * recovery (call.ts `recover`).
  */
 const writeUnknown: McpToolResult = {
   output: JSON.stringify(

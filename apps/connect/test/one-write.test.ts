@@ -43,8 +43,11 @@
 //   reads the ending it stored ("opens its run once when the object's
 //   answer to opening it is lost", "lets its write out once when the
 //   object's answer to counting it is lost", "keeps its write's answer
-//   when the object's answer to being told it is lost", "reads its ending
-//   again when the object's answer to ending it is lost"); an overloaded
+//   when telling the object fails retryably after the object kept it",
+//   "reads its ending again when the object's answer to ending it is
+//   lost"); and before it reached the object, tried once more, the write's
+//   answer is told after all ("keeps its write's answer when telling the
+//   object fails retryably before it reached the object"); an overloaded
 //   object isn't asked again ("doesn't ask an overloaded object again");
 // - a write goes out while a read is out, whose answer may yet say the
 //   call did nothing; a read that never answers holds the write back
@@ -522,23 +525,28 @@ describe("a native connector's call", () => {
     }).toStrictEqual({ first: "ok", asked: 2, waited: 1, written: 1 });
   });
 
-  it("keeps its write's answer when the object's answer to being told it is lost: the call ends as its write was answered", async () => {
-    const update = await updateDeal();
-    const waits = noWaits();
-    // The read's answer is told; the object kept the write's, and its
-    // answer was lost.
-    const backs = failing("back", objectError({ retryable: true }), {
-      skip: 1,
-      ran: true,
-    });
-    const first = await update();
-    expect({
-      first,
-      asked: backs.asked,
-      waited: waits.mock.calls.length,
-      written: api.dealsWritten,
-    }).toStrictEqual({ first: "ok", asked: 3, waited: 1, written: 1 });
-  });
+  it.each([
+    { lost: "before it reached the object", ran: false },
+    { lost: "after the object kept it", ran: true },
+  ])(
+    "keeps its write's answer when telling the object fails retryably $lost: the call ends as its write was answered",
+    async ({ ran }) => {
+      const update = await updateDeal();
+      const waits = noWaits();
+      // The read's answer is told; telling the write's fails once.
+      const backs = failing("back", objectError({ retryable: true }), {
+        skip: 1,
+        ran,
+      });
+      const first = await update();
+      expect({
+        first,
+        asked: backs.asked,
+        waited: waits.mock.calls.length,
+        written: api.dealsWritten,
+      }).toStrictEqual({ first: "ok", asked: 3, waited: 1, written: 1 });
+    }
+  );
 
   it("lets its write out once when the object's answer to counting it is lost: asked again, the object lets out the write it counted", async () => {
     const update = await updateDeal();
