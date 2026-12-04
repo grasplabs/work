@@ -547,6 +547,8 @@ const StepLine = ({
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
   const { t } = useLingui();
+  // Opened once: its detail is drawn from then on, never before.
+  const [opened, setOpened] = useState(false);
   const status = traceStatuses[step.status];
   const result = step.result ?? "";
   if (step.input === "" && result === "") {
@@ -563,7 +565,13 @@ const StepLine = ({
     <TraceLine status={status}>
       <StepMark step={step} />
       <Item>
-        <TraceCollapsible>
+        <TraceCollapsible
+          onOpenChange={(open) => {
+            if (open) {
+              setOpened(true);
+            }
+          }}
+        >
           <TraceCollapsibleTrigger asChild>
             <button
               type="button"
@@ -577,26 +585,28 @@ const StepLine = ({
             </button>
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent>
-            <div {...stylex.props(styles.detail)}>
-              {step.input === "" ? null : (
-                <StepData
-                  label={t({
-                    message: "Input",
-                    context: "what a tool was given",
-                  })}
-                  language={step.from === "code" ? "ts" : "json"}
-                  text={step.input}
-                />
-              )}
-              {result === "" ? null : (
-                <StepResultParts
-                  failed={step.status === "failed"}
-                  from={step.from}
-                  sourceNames={sourceNames}
-                  text={result}
-                />
-              )}
-            </div>
+            {opened ? (
+              <div {...stylex.props(styles.detail)}>
+                {step.input === "" ? null : (
+                  <StepData
+                    label={t({
+                      message: "Input",
+                      context: "what a tool was given",
+                    })}
+                    language={step.from === "code" ? "ts" : "json"}
+                    text={step.input}
+                  />
+                )}
+                {result === "" ? null : (
+                  <StepResultParts
+                    failed={step.status === "failed"}
+                    from={step.from}
+                    sourceNames={sourceNames}
+                    text={result}
+                  />
+                )}
+              </div>
+            ) : null}
           </TraceCollapsibleContent>
         </TraceCollapsible>
       </Item>
