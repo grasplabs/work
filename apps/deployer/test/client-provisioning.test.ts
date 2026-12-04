@@ -138,7 +138,7 @@ describe("provisioning a client's resources", () => {
       for (const worker of Object.values(manifest.workers)) {
         expect(() =>
           renderClientWorker(worker, run.placement, inventories[index] ?? [], {
-            connectGateway: platformWorkerName("connect-gateway", "production"),
+            gateway: platformWorkerName("gateway", "production"),
           })
         ).not.toThrow();
       }

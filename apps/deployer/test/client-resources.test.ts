@@ -1,7 +1,7 @@
 import {
   gatewayScriptOf,
   packageBuilderService,
-} from "@grasp-os/shared/connect-gateway";
+} from "@grasp-os/shared/gateway";
 import { platformWorkerName } from "@grasp-os/shared/names";
 import { releaseManifestSchema } from "@grasp-os/shared/release";
 import type { ReleaseManifest } from "@grasp-os/shared/release";
@@ -56,7 +56,7 @@ const observeDatabases = async (
 
 /** How a Workers for Platforms namespace takes a Worker: its services and its mail through the gateway. */
 const inNamespace = {
-  connectGateway: platformWorkerName("connect-gateway", "production"),
+  gateway: platformWorkerName("gateway", "production"),
 };
 
 /** Each of `manifest`'s Workers rendered for a client, by app. */
@@ -609,11 +609,11 @@ describe("rendering a client's Worker", () => {
     ).toThrow(expect.objectContaining({ code: "resource_missing" }));
   });
 
-  it("binds a service through the connect gateway in a namespace, with props naming only the client's own script, which the gateway accepts", async () => {
+  it("binds a service through the gateway in a namespace, with props naming only the client's own script, which the gateway accepts", async () => {
     const { core, a, b } = await setUp();
     const connectBinding = (inventory: typeof a.inventory) =>
       renderClientWorker(core, a.placement, inventory, {
-        connectGateway: platformWorkerName("connect-gateway", "production"),
+        gateway: platformWorkerName("gateway", "production"),
       }).bindings.find(({ name }) => name === "CONNECT");
     const ownConnect = a.inventory.find(
       ({ role }) => role === "worker:grasp-os-connect"
@@ -621,12 +621,12 @@ describe("rendering a client's Worker", () => {
 
     const bound = connectBinding(a.inventory);
     // The connect script the admin generated for a's new placement is one
-    // the gateway reaches (@grasp-os/shared/connect-gateway).
+    // the gateway reaches (@grasp-os/shared/gateway).
     expect({ bound, accepted: gatewayScriptOf(bound?.props) }).toStrictEqual({
       bound: {
         type: "service",
         name: "CONNECT",
-        service: platformWorkerName("connect-gateway", "production"),
+        service: platformWorkerName("gateway", "production"),
         props: { script: ownConnect },
       },
       accepted: ownConnect,
@@ -648,7 +648,7 @@ describe("rendering a client's Worker", () => {
         },
         a.placement,
         a.inventory,
-        { connectGateway: platformWorkerName("connect-gateway", "production") }
+        { gateway: platformWorkerName("gateway", "production") }
       )
     ).toThrow(expect.objectContaining({ code: "unsupported_binding" }));
   });
@@ -678,14 +678,14 @@ describe("rendering a client's Worker", () => {
       a: {
         type: "service",
         name: "EMAIL",
-        service: inNamespace.connectGateway,
+        service: inNamespace.gateway,
         entrypoint: "Mail",
         props: { organization: a.clientId },
       },
       b: {
         type: "service",
         name: "EMAIL",
-        service: inNamespace.connectGateway,
+        service: inNamespace.gateway,
         entrypoint: "Mail",
         props: { organization: b.clientId },
       },
@@ -719,14 +719,14 @@ describe("rendering a client's Worker", () => {
       a: {
         type: "service",
         name: "PACKAGE_BUILDER",
-        service: inNamespace.connectGateway,
+        service: inNamespace.gateway,
         entrypoint: "Builder",
         props: { organization: a.clientId },
       },
       b: {
         type: "service",
         name: "PACKAGE_BUILDER",
-        service: inNamespace.connectGateway,
+        service: inNamespace.gateway,
         entrypoint: "Builder",
         props: { organization: b.clientId },
       },

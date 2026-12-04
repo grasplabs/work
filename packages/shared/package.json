@@ -90,7 +90,7 @@
     "./client-secrets": "./src/client-secrets.ts",
     "./config": "./src/config.ts",
     "./connect": "./src/connect.ts",
-    "./connect-gateway": "./src/connect-gateway.ts",
+    "./gateway": "./src/gateway.ts",
     "./connect-names": "./src/connect-names.ts",
     "./connector-attachment-rules": "./src/connector-attachment-rules.ts",
     "./connector-attachments": "./src/connector-attachments.ts",

@@ -473,7 +473,7 @@ const ownStageOf = (loaded: Loaded): Stage => {
  * the gateway's `Mail`, with props naming the client.
  */
 const renderOptionsOf = (loaded: Loaded): RenderOptions => ({
-  connectGateway: platformWorkerName("connect-gateway", ownStageOf(loaded)),
+  gateway: platformWorkerName("gateway", ownStageOf(loaded)),
   durableObjects: loaded.client.jurisdiction,
 });
 

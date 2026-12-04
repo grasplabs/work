@@ -1,3 +1,4 @@
+import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 /**
  * A client's private resources in its hosting destination (spec 37.2, 39):
  * which destination it's placed in, and one inventory row per
@@ -15,9 +16,8 @@
  * (src/deploy/), which doesn't read it yet: the real-account qualification
  * comes first.
  */
-import { packageBuilderService } from "@grasp-os/shared/connect-gateway";
-import type { ConnectGatewayProps } from "@grasp-os/shared/connect-gateway";
-import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
+import { packageBuilderService } from "@grasp-os/shared/gateway";
+import type { GatewayConnectProps } from "@grasp-os/shared/gateway";
 import {
   clientResourceName,
   deploymentIdAlphabet,
@@ -514,13 +514,13 @@ export interface RenderOptions {
   /**
    * A Workers for Platforms namespace: a user Worker can't bind another
    * by a service binding (10143, GRA-430), so each service binding binds
-   * the connect gateway instead, its props naming the client's own script
-   * (@grasp-os/shared/connect-gateway, GRA-1217): this one, the gateway of
+   * the gateway instead, its props naming the client's own script
+   * (@grasp-os/shared/gateway, GRA-1217): this one, the gateway of
    * the namespace's stage (@grasp-os/shared/names). A `send_email`
    * binding binds its `Mail` entrypoint, its props naming the client, so
    * the client holds no sender of its own.
    */
-  connectGateway: string;
+  gateway: string;
   /**
    * Where the Worker makes its Durable Objects: in the EU-restricted
    * namespace (unset, the default), or in none, for an organization that
@@ -551,7 +551,7 @@ export const renderClientWorker = (
   worker: WorkerEntry,
   placement: ClientPlacement,
   inventory: readonly ClientResource[],
-  { connectGateway, durableObjects = "eu" }: RenderOptions
+  { gateway, durableObjects = "eu" }: RenderOptions
 ): RenderedWorker => {
   const byRole = new Map(inventory.map((row) => [row.role, row]));
   const resource = (
@@ -650,7 +650,7 @@ export const renderClientWorker = (
           return {
             type: "service",
             name: binding.name,
-            service: connectGateway,
+            service: gateway,
             entrypoint: "Builder",
             props: { organization: placement.clientId },
           };
@@ -664,7 +664,7 @@ export const renderClientWorker = (
         if (binding.entrypoint !== undefined) {
           throw new InventoryError(
             "unsupported_binding",
-            `${worker.name}'s ${binding.name} names an entrypoint, which the connect gateway doesn't forward to`
+            `${worker.name}'s ${binding.name} names an entrypoint, which the gateway doesn't forward to`
           );
         }
         // Only what the binding is, its target and props: nothing else of
@@ -672,8 +672,8 @@ export const renderClientWorker = (
         return {
           type: "service",
           name: binding.name,
-          service: connectGateway,
-          props: { script } satisfies ConnectGatewayProps,
+          service: gateway,
+          props: { script } satisfies GatewayConnectProps,
         };
       }
       case "send_email": {
@@ -682,7 +682,7 @@ export const renderClientWorker = (
         return {
           type: "service",
           name: binding.name,
-          service: connectGateway,
+          service: gateway,
           entrypoint: "Mail",
           props: { organization: placement.clientId },
         };

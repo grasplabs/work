@@ -1,10 +1,7 @@
-import {
-  forwardsMethod,
-  gatewayScriptOf,
-} from "@grasp-os/shared/connect-gateway";
+import { forwardsMethod, gatewayScriptOf } from "@grasp-os/shared/gateway";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-// The connect gateway (@grasp-os/shared/connect-gateway, GRA-1217): every
+// The gateway (@grasp-os/shared/gateway, GRA-1217): every
 // method a placed core calls on its `CONNECT` binding, `fetch` included,
 // is its own connect's, called on the one script the binding's props name
 // (the deployer sets them as it uploads core), whatever the caller passes.

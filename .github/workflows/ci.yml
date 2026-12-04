@@ -6,7 +6,7 @@
 # clients. A release staging accepted reaches production's deployer only
 # through the Promote release workflow. Both stages share Grasp's one
 # Cloudflare account. A push to main also deploys staging's router,
-# connect gateway, deployer and admin (deploy-platform, below);
+# gateway, deployer and admin (deploy-platform, below);
 # production's are deployed only by hand with the Deploy platform
 # workflow. Jobs with secrets never run for pull requests from forks. CI
 # deploys no client: the deployers roll releases out.
