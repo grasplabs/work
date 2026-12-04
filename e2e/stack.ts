@@ -5,7 +5,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -94,18 +94,22 @@ export const modelFakeOrigin = `http://localhost:${modelFakePort}`;
 
 /**
  * Where the origin's certificate is for a run, outside the checkout, so
- * no key is ever committed: set by the run's first process
+ * no key is ever committed: set by the process that makes it
  * (`makeOriginCertificate`), and so passed to every process it starts.
  */
 const certificateDirVariable = "E2E_CERTIFICATE_DIR";
 
 /**
  * The origin's certificate and its key, self-signed for `localhost`, made
- * afresh as a run starts (playwright.config.ts, in Playwright's own
- * process) and read by every process of it (`originCertificate`). Browsers
- * take it as Playwright tells them to (`ignoreHTTPSErrors`); Node, which
- * the tests and their setup reach the stack with too, trusts it
- * (playwright.config.ts). By OpenSSL's command, which CI's runners and
+ * as a run starts (playwright.config.ts) by the first process to load it,
+ * Playwright's own, and read by every process that one starts
+ * (`originCertificate`), which finds it set. A folder of its own for each
+ * run, which only its owner can read, removed as that process ends: a
+ * second load of the config elsewhere (a listing of the tests, another
+ * run) makes its own and leaves this run's certificate as the stack holds
+ * it. Browsers take it as Playwright tells them to (`ignoreHTTPSErrors`);
+ * Node, which the tests and their setup reach the stack with too, trusts
+ * it (playwright.config.ts). By OpenSSL's command, which CI's runners and
  * macOS have: Node makes keys but no certificates. A key of RSA, which
  * LibreSSL's (macOS) writes as every TLS client reads it.
  */
@@ -113,33 +117,47 @@ export const makeOriginCertificate = (): void => {
   if (process.env[certificateDirVariable] !== undefined) {
     return;
   }
-  const dir = path.join(
-    tmpdir(),
-    `grasp-e2e-certificate-${createHash("sha256").update(root).digest("hex").slice(0, 12)}`
-  );
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  execFileSync(
-    "openssl",
-    [
-      "req",
-      "-x509",
-      "-newkey",
-      "rsa:2048",
-      "-nodes",
-      "-days",
-      "2",
-      "-subj",
-      "/CN=localhost",
-      "-addext",
-      "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1",
-      "-keyout",
-      path.join(dir, "key.pem"),
-      "-out",
-      path.join(dir, "cert.pem"),
-    ],
-    { stdio: "ignore" }
-  );
+  const dir = mkdtempSync(path.join(tmpdir(), "grasp-e2e-certificate-"));
+  process.on("exit", () => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  try {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=localhost",
+        "-addext",
+        "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1",
+        "-keyout",
+        path.join(dir, "key.pem"),
+        "-out",
+        path.join(dir, "cert.pem"),
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] }
+    );
+  } catch (error) {
+    // What OpenSSL wrote to stderr, or, where it never ran, why not.
+    const written =
+      error instanceof Error && "stderr" in error ? error.stderr : undefined;
+    const stderr =
+      Buffer.isBuffer(written) || typeof written === "string"
+        ? written.toString().trim()
+        : "";
+    const said =
+      stderr === "" && error instanceof Error ? error.message : stderr;
+    throw new Error(
+      `The e2e stack makes its HTTPS certificate with the openssl command, which failed: install OpenSSL and run again. It said: ${said}`,
+      { cause: error }
+    );
+  }
   process.env[certificateDirVariable] = dir;
 };
 

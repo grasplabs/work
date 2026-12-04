@@ -51,18 +51,21 @@ const agent = new Agent({ keepAlive: true, ca: cert });
 /**
  * The request's headers as HTTP/1.1 has them, with the router secret,
  * whatever it sent as one: HTTP/2's pseudo-headers (`:path` and the rest)
- * dropped, and its `:authority` the host.
+ * dropped, and its `:authority` the host where it sent no `Host`.
  */
 const routedHeaders = (request: IncomingMessage | Http2ServerRequest) => {
   const headers = Object.fromEntries(
     Object.entries(request.headers).filter(([name]) => !name.startsWith(":"))
   );
   const authority = request.headers[":authority"];
+  const host =
+    request.headers.host ??
+    (typeof authority === "string" ? authority : undefined);
+  // Left out when the request named none: Node refuses a header of no
+  // value, which would end the stand-in, and core answers it as it would.
   return {
     ...headers,
-    host:
-      request.headers.host ??
-      (typeof authority === "string" ? authority : undefined),
+    ...(host === undefined ? {} : { host }),
     [routerSecretHeader]: coreRouterSecret,
   };
 };
@@ -183,6 +186,12 @@ const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
   // Either side failing takes the other with it.
   upstream.on("error", () => {
     socket.destroy();
+  });
+  // Core gone: an end it sent is passed on (above) and kept to finish.
+  upstream.on("close", () => {
+    if (!socket.writableEnded) {
+      socket.destroy();
+    }
   });
   socket.on("error", () => {
     upstream.destroy();
