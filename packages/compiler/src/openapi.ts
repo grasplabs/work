@@ -10,8 +10,8 @@ import {
   signInScopesSchema,
 } from "@grasp-os/runtime/connector";
 import { isRecord } from "@grasp-os/shared/json";
-import { dereference, upgrade, validate } from "@scalar/openapi-parser";
 
+import { documentOf, SpecError } from "./openapi-document.ts";
 import {
   built,
   fieldsOf,
@@ -44,9 +44,9 @@ const specMethods = [
 ] as const;
 
 // The OpenAPI generator's reading of a spec (GRA-2319): a vendor's spec, read
-// by a conformant parser (Scalar's: validated, upgraded to 3.1 and
-// dereferenced, with nothing fetched), as the tools it becomes, one per
-// operation. The generator writes them as source (openapi-source.ts) and
+// by a conformant parser (Scalar's: upgraded to 3.1 and dereferenced,
+// with nothing fetched, each part read checked first: openapi-document.ts),
+// as the tools it becomes, one per operation. The generator writes them as source (openapi-source.ts) and
 // the mirror check holds tools to them (mirror.ts).
 //
 // A spec is a vendor's text, so it is read as hostile: every name it gives
@@ -56,9 +56,6 @@ const specMethods = [
 // can't be typed is left out and said: an optional parameter or a field of
 // an answer is dropped, which makes a narrower tool, and an operation that
 // can't be called without it is skipped with the reason.
-
-/** The largest spec read: the largest public ones are about 7 MB. */
-export const specMaxBytes = 16 * 1024 * 1024;
 
 /** How long a description may be; the rest is cut. */
 const descriptionMaxLength = 1000;
@@ -146,14 +143,6 @@ export interface Spec {
   readonly auth: SpecAuth | undefined;
   readonly operations: readonly SpecOperation[];
   readonly skipped: readonly SkippedOperation[];
-}
-
-/** A spec that can't be read at all. */
-export class SpecError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SpecError";
-  }
 }
 
 type Node = Readonly<Record<string, unknown>>;
@@ -823,51 +812,6 @@ const named = (
   return operations;
 };
 
-/**
- * What the parser threw reading a spec's text, as the spec's refusal: the
- * text is a vendor's, so whatever stops the parser (YAML it can't read, an
- * alias that expands without end, nesting deeper than its stack) is a
- * verdict on the spec, said by the first line of what the parser said.
- */
-const unreadable = (error: unknown): SpecError => {
-  if (error instanceof SpecError) {
-    return error;
-  }
-  if (error instanceof RangeError) {
-    return new SpecError(
-      "The spec nests too deeply to read. Use a smaller spec, or one with only the operations the connector needs."
-    );
-  }
-  const said = (error instanceof Error ? error.message : String(error))
-    .split("\n")[0]
-    ?.trim()
-    .replace(/:$/u, "");
-  return new SpecError(
-    `The spec can't be read as JSON or YAML${said === undefined || said === "" ? "" : `: ${said}`}.`
-  );
-};
-
-/** The spec as a document: validated, as OpenAPI 3.1, every reference resolved. */
-const documentOf = async (input: string): Promise<Node> => {
-  if (new TextEncoder().encode(input).byteLength > specMaxBytes) {
-    throw new SpecError("The spec is larger than 16 MiB.");
-  }
-  try {
-    const checked = await validate(input);
-    if (!checked.valid) {
-      const message = checked.errors[0]?.message ?? "it can't be read";
-      throw new SpecError(`The spec isn't valid OpenAPI: ${message}`);
-    }
-    const { specification } = upgrade(checked.specification);
-    if (specification === null) {
-      throw new SpecError("The spec's OpenAPI version isn't one read here.");
-    }
-    return record(dereference(specification).schema);
-  } catch (error) {
-    throw unreadable(error);
-  }
-};
-
 /** A sign-in that asks for the scopes its tools need, and no others. */
 const neededAuth = (
   auth: SpecAuth,
@@ -897,14 +841,18 @@ const neededAuth = (
 /**
  * Reads a spec as tools: what both the generator and the mirror check work
  * from. `url` is where the spec was read from. Throws `SpecError` for a
- * spec that isn't valid OpenAPI or names no plain HTTPS server.
+ * spec that can't be read as OpenAPI (openapi-document.ts) or names no
+ * plain HTTPS server.
  */
 export const readSpec = async (
   input: string,
   url: string,
   scheme?: string
 ): Promise<Spec> => {
-  const document = await documentOf(input);
+  const document = documentOf(
+    input,
+    specMethods.map((method) => method.toLowerCase())
+  );
   const { host, base } = serverOf(document, url);
   const global = list(document.security);
   const skipped: SkippedOperation[] = [];

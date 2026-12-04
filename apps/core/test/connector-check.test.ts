@@ -1,3 +1,4 @@
+import { isRecord } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -88,6 +89,102 @@ const placed = ({
   diagnostics.map(({ rule, line }) =>
     line === undefined ? rule : `${rule}@${line}`
   );
+
+/** An answer of 200 with the schema of \`name\`. */
+const ok = (name: string) => ({
+  "200": {
+    description: "ok",
+    content: {
+      "application/json": {
+        schema: { $ref: `#/components/schemas/${name}` },
+      },
+    },
+  },
+});
+
+const idParameter = {
+  name: "id",
+  in: "path",
+  required: true,
+  schema: { type: "integer" },
+};
+
+/** A spec of one deal's route, its \`schemas\` and \`paths\` added. */
+const dealSpec = (
+  schemas: Record<string, unknown> = {},
+  paths: Record<string, unknown> = {}
+) => ({
+  openapi: "3.1.0",
+  info: { title: "Deals", version: "1" },
+  servers: [{ url: "https://api.example.test/v1" }],
+  components: {
+    schemas: {
+      Deal: {
+        type: "object",
+        properties: { id: { type: "integer" }, title: { type: "string" } },
+      },
+      ...schemas,
+    },
+  },
+  paths: {
+    "/deals/{id}": {
+      get: {
+        operationId: "getDeal",
+        parameters: [idParameter],
+        responses: ok("Deal"),
+      },
+      patch: {
+        operationId: "updateDeal",
+        parameters: [idParameter],
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: { title: { type: "string" } },
+              },
+            },
+          },
+        },
+        responses: ok("Deal"),
+      },
+    },
+    ...paths,
+  },
+});
+
+/** {@link dealSpec}'s text with \`value\` put at \`path\`, key by key. */
+const dealSpecWith = (path: readonly string[], value: unknown): string => {
+  const document = dealSpec();
+  let at: unknown = document;
+  for (const key of path.slice(0, -1)) {
+    if (!isRecord(at)) {
+      throw new Error(`No ${key} in the spec.`);
+    }
+    at = at[key];
+  }
+  const last = path.at(-1);
+  if (!isRecord(at) || last === undefined) {
+    throw new Error("No place for the value in the spec.");
+  }
+  at[last] = value;
+  return JSON.stringify(document);
+};
+
+/** What generating tools from \`spec\` (its text or bytes) refuses, by its first message. */
+const refusalOf = async (given: string | Uint8Array): Promise<string> => {
+  const answer = await generateConnectorTools(
+    env,
+    whose,
+    typeof given === "string" ? new TextEncoder().encode(given) : given,
+    "https://api.example.test/openapi.json"
+  );
+  return answer.ok
+    ? "generated"
+    : answer.diagnostics
+        .map(({ rule, message }) => `${rule} ${message}`)
+        .join("\n");
+};
 
 describe("a connector's source, checked in the sandbox", () => {
   it("checks Pipedrive's source clean against the connector SDK's types, and gives its built code", async () => {
@@ -186,69 +283,251 @@ describe("a connector's spec, read in the sandbox", () => {
     expect(answer.ok && answer.source).toBe(files["tools.gen.ts"]);
   });
 
-  it("refuses a spec it can't read, one that points at other documents among them, as the spec's own", async () => {
-    const pointing = JSON.stringify({
-      openapi: "3.1.0",
-      info: { title: "t", version: "1" },
-      servers: [{ url: "https://api.example.test" }],
-      paths: {
-        "/deals": {
-          get: {
-            operationId: "getDeals",
-            responses: {
-              "200": {
-                description: "ok",
-                content: {
-                  "application/json": {
-                    schema: {
-                      $ref: "https://169.254.169.254/latest/meta-data#/x",
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-    const generated = await Promise.all(
-      ["paths: [\n  not: yaml", pointing].map(
-        async (text) =>
-          await generateConnectorTools(
-            env,
-            whose,
-            new TextEncoder().encode(text),
-            "https://api.example.test/openapi.json"
-          )
+  it("refuses a malformed spec where it goes wrong, naming the place and what was expected there", async () => {
+    const deal = ["paths", "/deals/{id}"];
+    const malformed: Record<string, string> = {
+      paths: dealSpecWith(["paths"], 5),
+      parameters: dealSpecWith([...deal, "get", "parameters"], { id: 1 }),
+      requestBody: dealSpecWith([...deal, "patch", "requestBody"], "json"),
+      responses: dealSpecWith([...deal, "get", "responses"], [200]),
+      schema: dealSpecWith(
+        ["components", "schemas", "Deal", "properties"],
+        ["id"]
+      ),
+      refNowhere: dealSpecWith(
+        [...deal, "get", "parameters"],
+        [{ $ref: "#/components/parameters/Id" }]
+      ),
+      refItself: dealSpecWith(["components", "schemas", "Deal"], {
+        $ref: "#/components/schemas/Deal",
+      }),
+      refOutside: dealSpecWith(["components", "schemas", "Deal"], {
+        $ref: "https://169.254.169.254/latest/meta-data#/x",
+      }),
+    };
+    const refusals = await Promise.all(
+      Object.entries(malformed).map(
+        async ([name, text]) => [name, await refusalOf(text)] as const
       )
     );
 
-    expect(
-      generated.map((answer) =>
-        answer.ok ? "generated" : answer.diagnostics.map(({ rule }) => rule)
-      )
-    ).toStrictEqual([["openapi"], ["openapi"]]);
+    expect(Object.fromEntries(refusals)).toStrictEqual({
+      paths:
+        "openapi The spec isn't valid OpenAPI at /paths: expected an object.",
+      parameters:
+        "openapi The spec isn't valid OpenAPI at /paths/~1deals~1{id}/get/parameters: expected a list.",
+      requestBody:
+        "openapi The spec isn't valid OpenAPI at /paths/~1deals~1{id}/patch/requestBody: expected an object.",
+      responses:
+        "openapi The spec isn't valid OpenAPI at /paths/~1deals~1{id}/get/responses: expected an object.",
+      schema:
+        "openapi The spec isn't valid OpenAPI at /components/schemas/Deal/properties: expected an object.",
+      refNowhere:
+        "openapi The spec's reference at /paths/~1deals~1{id}/get/parameters/0 points at #/components/parameters/Id, which isn't in the spec.",
+      refItself:
+        "openapi The spec's reference at /components/schemas/Deal refers back to itself (#/components/schemas/Deal).",
+      refOutside:
+        "openapi The spec's reference at /components/schemas/Deal points outside the spec (https://169.254.169.254/latest/meta-data#/x): a spec is read on its own, so everything it refers to must be in it.",
+    });
   });
 
-  it("holds Pipedrive's tools to its spec, and names a tool that breaks the rule", async () => {
+  it("refuses as the spec's own what stops its parser: YAML it can't read, nesting deeper than its stack, aliases that expand without end", async () => {
+    const aliases = [
+      "openapi: 3.1.0",
+      "info: { title: t, version: '1' }",
+      "a0: &a0 [x, x, x, x, x, x, x, x, x, x]",
+      ...Array.from(
+        { length: 11 },
+        (_, at) =>
+          `a${at + 1}: &a${at + 1} [${Array.from({ length: 10 }, () => `*a${at}`).join(", ")}]`
+      ),
+      "paths: {}",
+    ].join("\n");
+    const deep = JSON.stringify(dealSpec()).replace(
+      '"paths":',
+      `"x-deep":${'{"a":'.repeat(10_000)}1${"}".repeat(10_000)},"paths":`
+    );
+    const texts = {
+      yaml: "openapi: 3.1.0\npaths: [\n  not: yaml",
+      yamlNested: `openapi: 3.1.0\ninfo: { title: t, version: '1' }\npaths: {}\nx: ${"[".repeat(10_000)}${"]".repeat(10_000)}\n`,
+      deep,
+      aliases,
+      empty: "   ",
+      notOpenApi: JSON.stringify({ info: { title: "t" }, paths: {} }),
+    };
+    const refusals = await Promise.all(
+      Object.entries(texts).map(async ([name, text]) => {
+        const refusal = await refusalOf(text);
+        return [name, refusal.split(":")[0] ?? ""] as const;
+      })
+    );
+
+    expect(Object.fromEntries(refusals)).toStrictEqual({
+      yaml: "openapi The spec can't be read as JSON or YAML",
+      yamlNested: "openapi The spec can't be read as JSON or YAML",
+      deep: "openapi The spec nests too deeply to read. Use a smaller spec, or one with only the operations the connector needs.",
+      aliases: "openapi The spec can't be read as JSON or YAML",
+      empty: "openapi The spec can't be read as JSON or YAML",
+      notOpenApi: "openapi The spec's OpenAPI version isn't one read here.",
+    });
+  });
+
+  it("stops at a recursive schema, one too deep and one that doubles at each level, and types the rest", async () => {
+    let nested: unknown = {
+      type: "object",
+      properties: { id: { type: "integer" } },
+    };
+    for (let level = 0; level < 100; level += 1) {
+      nested = { type: "object", properties: { next: nested } };
+    }
+    const wide: Record<string, unknown> = {};
+    for (let level = 0; level < 40; level += 1) {
+      const next =
+        level === 0
+          ? { type: "string" }
+          : { $ref: `#/components/schemas/Wide${level - 1}` };
+      wide[`Wide${level}`] = {
+        type: "object",
+        properties: { left: next, right: next },
+      };
+    }
+    const one = (name: string) => ({
+      get: { parameters: [idParameter], responses: ok(name) },
+    });
+    const document = dealSpec(
+      {
+        Deal: {
+          type: "object",
+          properties: {
+            id: { type: "integer" },
+            parent: { $ref: "#/components/schemas/Deal" },
+          },
+        },
+        Deep: nested,
+        ...wide,
+      },
+      { "/deep/{id}": one("Deep"), "/wide/{id}": one("Wide39") }
+    );
+    const answer = await generateConnectorTools(
+      env,
+      whose,
+      new TextEncoder().encode(JSON.stringify(document)),
+      "https://api.example.test/openapi.json"
+    );
+
+    expect(
+      answer.ok && {
+        tools: answer.tools,
+        skipped: answer.skipped,
+        parentFree: answer.source.includes("parent: v.json()"),
+      }
+    ).toStrictEqual({
+      tools: 3,
+      skipped: [
+        { operation: "GET /wide/{id}", reason: "Its schemas are too large." },
+      ],
+      parentFree: true,
+    });
+  });
+
+  it("refuses a spec over its cap before reading a byte of it, and one that isn't UTF-8", async () => {
+    const refusals = await Promise.all(
+      [
+        new Uint8Array(16 * 1024 * 1024 + 1),
+        new Uint8Array([0x6f, 0x70, 0xe9, 0x0a]),
+      ].map(async (bytes) => await refusalOf(bytes))
+    );
+
+    expect(refusals).toStrictEqual([
+      "openapi The spec is larger than 16 MiB. Use a smaller spec, or one with only the operations the connector needs.",
+      "openapi The spec isn't UTF-8 text.",
+    ]);
+  });
+
+  it("holds Pipedrive's tools to its spec: names a tool that breaks the rule or hides from the check, and the wrong spec or none", async () => {
     const renamed = answered((tools) => {
       const get = tools["deals.get"];
       if (get !== undefined) {
         get.args = { deal: get.args.id };
       }
     });
-
-    const renamedFound = await checkConnectorMirror(env, whose, renamed, spec);
+    const hidden = answered((tools) => {
+      Reflect.deleteProperty(tools, "deals.get");
+    });
+    const other = new TextEncoder().encode(`${fixtureFile("openapi.yaml")}\n`);
+    const found = async (
+      declared: { declared: unknown; manifest: unknown },
+      given?: Uint8Array
+    ): Promise<string[]> => {
+      const diagnostics = await checkConnectorMirror(
+        env,
+        whose,
+        declared,
+        given
+      );
+      return diagnostics.map(({ rule, message }) => `${rule} ${message}`);
+    };
+    const [pipedriveFound, renamedFound, hiddenFound, otherFound, none] =
+      await Promise.all([
+        found(answered(), spec),
+        found(renamed, spec),
+        found(hidden, spec),
+        found(answered(), other),
+        found(answered()),
+      ]);
 
     expect({
-      pipedrive: await checkConnectorMirror(env, whose, answered(), spec),
-      renamed: renamedFound.map(
-        ({ rule, message }) => `${rule} ${message.split(":")[0] ?? ""}`
+      pipedrive: pipedriveFound,
+      renamed: renamedFound.map((line) =>
+        line.startsWith("mirror deals.get: ")
       ),
+      hidden: hiddenFound,
+      other: otherFound.map((line) => line.split(":")[0]),
+      none,
     }).toStrictEqual({
       pipedrive: [],
-      renamed: ["mirror deals.get"],
+      renamed: [true],
+      hidden: [
+        "mirror deals.get: Its manifest has it, but it declares no such tool.",
+      ],
+      other: [
+        "mirror The spec given isn't the one its tools were generated from",
+      ],
+      none: [
+        `mirror It declares the spec its tools were generated from (${specUrl}): give that spec to hold its tools to it.`,
+      ],
     });
+  });
+
+  it("refuses shapes that aren't a declaration's, as a connector's code may answer anything", async () => {
+    const { manifest } = answered();
+    const answers = [
+      {
+        tools: {
+          "deals.get": {
+            routes: ["GET /deals/{id}"],
+            args: { id: { kind: "function" } },
+            returns: {},
+          },
+        },
+      },
+      { tools: {}, extra: true },
+      "shapes",
+    ];
+    const found = await Promise.all(
+      answers.map(
+        async (declared) =>
+          await checkConnectorMirror(env, whose, { declared, manifest }, spec)
+      )
+    );
+
+    expect(
+      found.map((each) => each.map(({ message }) => message))
+    ).toStrictEqual(
+      answers.map(() => [
+        "What the connector declares can't be read as a connector's declaration and manifest.",
+      ])
+    );
   });
 
   it("says a spec or a check the sandbox stopped at its own bounds needs too much, and throws on a stop the load caused", async () => {

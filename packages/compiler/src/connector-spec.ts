@@ -18,9 +18,10 @@ import type { ConnectorToolsAnswer } from "./connector-check.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { checkMirror, mirrorToolsOf } from "./mirror.ts";
 import type { MirrorProblem } from "./mirror.ts";
+import { SpecError, specMaxBytes } from "./openapi-document.ts";
 import { generateConnector } from "./openapi-source.ts";
 import type { GenerateOptions } from "./openapi-source.ts";
-import { readSpec, SpecError, specMaxBytes } from "./openapi.ts";
+import { readSpec } from "./openapi.ts";
 import type { Spec } from "./openapi.ts";
 
 /**
