@@ -3,8 +3,9 @@ import type {
   InterviewLocale as Locale,
 } from "@grasp-os/shared/onboarding";
 
-import { escapeHtml } from "../mail-outbox.ts";
 import type { QueuedMail } from "../mail-outbox.ts";
+import { mailHtml } from "./mail-html.ts";
+import type { MailLayout } from "./mail-html.ts";
 
 // The mails the onboarding sends (store.ts), in the five languages an
 // interview is held in: each text
@@ -15,26 +16,29 @@ import type { QueuedMail } from "../mail-outbox.ts";
 // outbox's `{{link}}` slot, filled in only as the mail is sent; the
 // admin's update holds numbers only, never a name or a word anyone said.
 
-/** Someone's link, and what it is for. */
+/** Someone's link, and what it is for: a title, one line, the button. */
 interface LinkWords {
   subject: string;
-  hello: string;
+  /** The line a mail list shows after the subject. */
+  preheader: string;
+  title: string;
+  /** What it is, for someone's own interview and for a team lead's. */
   own: string;
   lead: string;
-  private: string;
   button: string;
-  yours: string;
-  until: string;
-  reply: string;
-  /** Who signs the mail, in its language. */
-  signed: string;
+  /** The one promise the mail makes, under the button. */
+  safe: string;
+  /** When it closes, and that a reply reaches someone. */
+  open: string;
 }
 
 /** The one reminder. */
 interface ReminderWords {
   subject: string;
+  title: string;
   body: string;
-  last: string;
+  /** When it closes, that no other reminder comes, and that a reply reaches someone. */
+  open: string;
 }
 
 /** The admin's update. */
@@ -45,119 +49,95 @@ interface UpdateWords {
   asked: string;
   talked: string;
   leads: string;
+  /** When the interviews close. */
+  until: string;
 }
 
 const LINK: Record<Locale, LinkWords> = {
   en: {
-    subject: "{company} x Grasp: Your personal link to talk with Stephen",
-    hello: "Hi {name},",
-    own: "{company} has partnered with Grasp to see where repetitive work slows teams down—so we can take the manual admin off your plate. Stephen, Grasp’s AI interviewer, would like to have a short conversation with you (20 minutes at most) about your day-to-day work.",
-    lead: "{company} has partnered with Grasp to see where repetitive work slows teams down—so we can take the manual admin off your team’s plate. Stephen, Grasp’s AI interviewer, would like to have a short conversation with you (20 minutes at most) about how your team works.",
-    private:
-      "You stay in full control: nothing is shared until you review and approve it. Process details are shared as how your team works (never under your name), and opinions are only shown anonymously once at least five people mention the same thing. You can pause anytime, and delete everything up to 7 days afterwards.",
-    button: "Start conversation",
-    yours:
-      "This link is personal—please don’t forward it. Sign in with your work account to open it.",
-    until: "Interviews are open until {closes}.",
-    reply:
-      "Questions? Just reply to this email—it goes straight to the person organizing this at {company}.",
-    signed: "Stephen at Grasp",
+    subject: "Talk with Stephen about your work at {company}",
+    preheader: "20 minutes. Nothing is shared until you approve it.",
+    title: "Hi {name}, got 20 minutes to talk about your work?",
+    own: "{company} asks everyone for a short conversation with Stephen, Grasp’s AI interviewer.",
+    lead: "{company} asks everyone for a short conversation with Stephen, Grasp’s AI interviewer. With you, it’s about how your team works.",
+    button: "Start the conversation",
+    safe: "Nothing is shared until you approve it, and your voice isn’t saved.",
+    open: "Open until {closes}. Questions? Just reply.",
   },
   nl: {
-    subject:
-      "{company} x Grasp: Je persoonlijke link voor het gesprek met Stephen",
-    hello: "Hoi {name},",
-    own: "{company} werkt samen met Grasp om te kijken waar herhalend regelwerk tijd kost—zodat we dat straks voor je kunnen verlichten. Stephen, de AI-interviewer van Grasp, gaat graag kort met je in gesprek (maximaal 20 minuten) over je dagelijkse werk.",
-    lead: "{company} werkt samen met Grasp om te kijken waar herhalend regelwerk tijd kost—zodat we dat voor je team kunnen verlichten. Stephen, de AI-interviewer van Grasp, gaat graag kort met je in gesprek (maximaal 20 minuten) over hoe je team werkt.",
-    private:
-      "Jij houdt de volledige controle: er wordt niets gedeeld voordat je het hebt nagelezen en goedgekeurd. Hoe het werk loopt wordt gedeeld als werkwijze van je team (nooit onder jouw naam), en meningen worden alleen anoniem meegenomen zodra minstens vijf mensen hetzelfde aangeven. Je kunt altijd pauzeren en tot 7 dagen na afloop alles verwijderen.",
+    subject: "Praat met Stephen over je werk bij {company}",
+    preheader: "20 minuten. Er wordt niets gedeeld voordat jij het goedkeurt.",
+    title: "Hoi {name}, heb je 20 minuten om over je werk te praten?",
+    own: "{company} vraagt iedereen om een kort gesprek met Stephen, de AI-interviewer van Grasp.",
+    lead: "{company} vraagt iedereen om een kort gesprek met Stephen, de AI-interviewer van Grasp. Met jou gaat het over hoe je team werkt.",
     button: "Start het gesprek",
-    yours:
-      "Deze link is persoonlijk—stuur hem niet door. Log in met je werkaccount om te starten.",
-    until: "De interviews staan open tot en met {closes}.",
-    reply:
-      "Vragen? Beantwoord gewoon deze mail, dan kom je direct bij de organisator binnen {company} terecht.",
-    signed: "Stephen van Grasp",
+    safe: "Er wordt niets gedeeld voordat jij het goedkeurt, en je stem wordt niet opgeslagen.",
+    open: "Open tot en met {closes}. Vragen? Beantwoord gewoon deze mail.",
   },
   de: {
-    subject:
-      "{company} x Grasp: Dein persönlicher Link für das Gespräch mit Stephen",
-    hello: "Hallo {name},",
-    own: "{company} arbeitet mit Grasp zusammen, um herauszufinden, wo wiederkehrende Routinearbeit Zeit frisst – damit wir dir das künftig abnehmen können. Stephen, der KI-Interviewer von Grasp, möchte ein kurzes Gespräch (höchstens 20 Minuten) mit dir über deinen Arbeitsalltag führen.",
-    lead: "{company} arbeitet mit Grasp zusammen, um herauszufinden, wo wiederkehrende Routinearbeit Zeit frisst – damit wir dein Team entlasten können. Stephen, der KI-Interviewer von Grasp, möchte ein kurzes Gespräch (höchstens 20 Minuten) mit dir über die Arbeit deines Teams führen.",
-    private:
-      "Du behältst die volle Kontrolle: Nichts wird geteilt, bevor du es geprüft und freigegeben hast. Abläufe werden als Arbeitsweise deines Teams geteilt (nie unter deinem Namen), und Meinungen fließen nur anonym ein, wenn mindestens fünf Personen dasselbe sagen. Du kannst jederzeit pausieren und bis zu 7 Tage danach alles löschen.",
+    subject: "Sprich mit Stephen über deine Arbeit bei {company}",
+    preheader: "20 Minuten. Nichts wird geteilt, bevor du es freigibst.",
+    title:
+      "Hallo {name}, hast du 20 Minuten für ein Gespräch über deine Arbeit?",
+    own: "{company} bittet alle um ein kurzes Gespräch mit Stephen, dem KI-Interviewer von Grasp.",
+    lead: "{company} bittet alle um ein kurzes Gespräch mit Stephen, dem KI-Interviewer von Grasp. Mit dir geht es um die Arbeit deines Teams.",
     button: "Gespräch starten",
-    yours:
-      "Dieser Link ist persönlich – bitte nicht weiterleiten. Melde dich mit deinem Arbeitskonto an, um ihn zu öffnen.",
-    until: "Die Interviews sind bis zum {closes} geöffnet.",
-    reply:
-      "Fragen? Antworte einfach auf diese E-Mail – sie geht direkt an deine Ansprechperson bei {company}.",
-    signed: "Stephen von Grasp",
+    safe: "Nichts wird geteilt, bevor du es freigibst, und deine Stimme wird nicht gespeichert.",
+    open: "Offen bis zum {closes}. Fragen? Antworte einfach auf diese E-Mail.",
   },
   fr: {
-    subject:
-      "{company} x Grasp : Votre lien personnel pour échanger avec Stephen",
-    hello: "Bonjour {name},",
-    own: "{company} s’est associé à Grasp pour identifier les tâches répétitives qui font perdre du temps, afin de vous en décharger. Stephen, l’intervieweur IA de Grasp, aimerait échanger brièvement avec vous (20 minutes maximum) sur votre travail au quotidien.",
-    lead: "{company} s’est associé à Grasp pour identifier les tâches répétitives qui ralentissent les équipes, afin d’alléger la charge de votre équipe. Stephen, l’intervieweur IA de Grasp, aimerait échanger brièvement avec vous (20 minutes maximum) sur le fonctionnement de votre équipe.",
-    private:
-      "Vous gardez le contrôle total : rien n’est partagé avant votre relecture et validation. Les étapes de travail sont partagées comme la façon de travailler de votre équipe (jamais sous votre nom), et vos avis restent anonymes et n’apparaissent que si au moins cinq personnes mentionnent la même chose. Vous pouvez mettre en pause à tout moment et tout supprimer jusqu’à 7 jours après.",
+    subject: "Échangez avec Stephen sur votre travail chez {company}",
+    preheader: "20 minutes. Rien n’est partagé sans votre accord.",
+    title:
+      "Bonjour {name}, avez-vous 20 minutes pour parler de votre travail ?",
+    own: "{company} propose à chacun un court échange avec Stephen, l’intervieweur IA de Grasp.",
+    lead: "{company} propose à chacun un court échange avec Stephen, l’intervieweur IA de Grasp. Avec vous, il porte sur le fonctionnement de votre équipe.",
     button: "Démarrer l’échange",
-    yours:
-      "Ce lien est personnel, merci de ne pas le transférer. Connectez-vous avec votre compte professionnel pour l’ouvrir.",
-    until: "Les entretiens sont ouverts jusqu’au {closes}.",
-    reply:
-      "Des questions ? Répondez simplement à cet e-mail pour joindre la personne en charge chez {company}.",
-    signed: "Stephen chez Grasp",
+    safe: "Rien n’est partagé sans votre accord, et votre voix n’est pas enregistrée.",
+    open: "Ouvert jusqu’au {closes}. Des questions ? Répondez simplement à cet e-mail.",
   },
   es: {
-    subject: "{company} x Grasp: Tu enlace personal para hablar con Stephen",
-    hello: "Hola {name},",
-    own: "{company} colabora con Grasp para ver dónde las tareas repetitivas quitan tiempo, y así poder quitarte esa carga de encima. Stephen, el entrevistador de IA de Grasp, quiere tener una breve conversación contigo (máximo 20 minutos) sobre tu trabajo diario.",
-    lead: "{company} colabora con Grasp para ver dónde las tareas repetitivas frenan a los equipos, y así aliviar la carga del tuyo. Stephen, el entrevistador de IA de Grasp, quiere tener una breve conversación contigo (máximo 20 minutos) sobre cómo trabaja tu equipo.",
-    private:
-      "Tú mantienes el control total: no se comparte nada hasta que lo revises y apruebes. Los pasos del trabajo se comparten como la forma de trabajar de tu equipo (nunca con tu nombre), y tus opiniones solo se muestran de forma anónima cuando al menos cinco personas dicen lo mismo. Puedes pausar cuando quieras y borrarlo todo hasta 7 días después.",
-    button: "Empezar conversación",
-    yours:
-      "Este enlace es personal, por favor no lo reenvíes. Inicia sesión con tu cuenta de trabajo para abrirlo.",
-    until: "Las entrevistas están abiertas hasta el {closes}.",
-    reply:
-      "¿Preguntas? Responde a este correo y llegará directamente a quien organiza esto en {company}.",
-    signed: "Stephen de Grasp",
+    subject: "Habla con Stephen sobre tu trabajo en {company}",
+    preheader: "20 minutos. No se comparte nada hasta que lo apruebes.",
+    title: "Hola {name}, ¿tienes 20 minutos para hablar de tu trabajo?",
+    own: "{company} pide a todo el mundo una breve conversación con Stephen, el entrevistador de IA de Grasp.",
+    lead: "{company} pide a todo el mundo una breve conversación con Stephen, el entrevistador de IA de Grasp. Contigo, trata sobre cómo trabaja tu equipo.",
+    button: "Empezar la conversación",
+    safe: "No se comparte nada hasta que lo apruebes, y tu voz no se guarda.",
+    open: "Abierto hasta el {closes}. ¿Preguntas? Responde a este correo.",
   },
 };
 
 const REMINDER: Record<Locale, ReminderWords> = {
   en: {
-    subject:
-      "Reminder — {company} x Grasp: Your personal link to talk with Stephen",
-    body: "A few days ago we sent you a link for a short conversation with Stephen about your work. If you haven’t had a chance yet, it takes 20 minutes at most—and you can pause and pick up where you left off anytime.",
-    last: "This is the only reminder we’ll send.",
+    subject: "Reminder: talk with Stephen about your work at {company}",
+    title: "{name}, there’s still time to talk with Stephen",
+    body: "It takes 20 minutes, and you can pause whenever you like.",
+    open: "Open until {closes}. This is the only reminder. Questions? Just reply.",
   },
   nl: {
-    subject:
-      "Herinnering — {company} x Grasp: Je persoonlijke link voor het gesprek met Stephen",
-    body: "Een paar dagen geleden kreeg je een link voor een kort gesprek met Stephen over je werk. Nog geen tijd gehad? Het duurt maximaal 20 minuten—en je kunt altijd pauzeren en later verdergaan waar je gebleven was.",
-    last: "Dit is de enige herinnering die we sturen.",
+    subject: "Herinnering: praat met Stephen over je werk bij {company}",
+    title: "{name}, er is nog tijd om met Stephen te praten",
+    body: "Het duurt 20 minuten, en je kunt pauzeren wanneer je wilt.",
+    open: "Open tot en met {closes}. Dit is de enige herinnering. Vragen? Beantwoord gewoon deze mail.",
   },
   de: {
-    subject:
-      "Erinnerung — {company} x Grasp: Dein persönlicher Link für das Gespräch mit Stephen",
-    body: "Vor ein paar Tagen haben wir dir einen Link für ein kurzes Gespräch mit Stephen über deine Arbeit geschickt. Falls du noch keine Zeit hattest: Es dauert höchstens 20 Minuten – und du kannst jederzeit pausieren und später weitermachen.",
-    last: "Das ist die einzige Erinnerung, die wir schicken.",
+    subject: "Erinnerung: Sprich mit Stephen über deine Arbeit bei {company}",
+    title: "{name}, noch ist Zeit für ein Gespräch mit Stephen",
+    body: "Es dauert 20 Minuten, und du kannst jederzeit pausieren.",
+    open: "Offen bis zum {closes}. Das ist die einzige Erinnerung. Fragen? Antworte einfach auf diese E-Mail.",
   },
   fr: {
-    subject:
-      "Rappel — {company} x Grasp : Votre lien personnel pour échanger avec Stephen",
-    body: "Il y a quelques jours, nous vous avons envoyé un lien pour un court échange avec Stephen sur votre travail. Si vous n’avez pas encore eu le temps, cela prend 20 minutes maximum — et vous pouvez mettre en pause et reprendre plus tard.",
-    last: "C’est le seul rappel que nous vous enverrons.",
+    subject: "Rappel : échangez avec Stephen sur votre travail chez {company}",
+    title: "{name}, il est encore temps d’échanger avec Stephen",
+    body: "Cela prend 20 minutes, et vous pouvez faire une pause quand vous voulez.",
+    open: "Ouvert jusqu’au {closes}. C’est le seul rappel. Des questions ? Répondez simplement à cet e-mail.",
   },
   es: {
-    subject:
-      "Recordatorio — {company} x Grasp: Tu enlace personal para hablar con Stephen",
-    body: "Hace unos días te enviamos un enlace para una breve conversación con Stephen sobre tu trabajo. Si aún no has tenido tiempo, dura 20 minutos como máximo y puedes pausar y seguir más tarde donde lo dejaste.",
-    last: "Este es el único recordatorio que te enviaremos.",
+    subject: "Recordatorio: habla con Stephen sobre tu trabajo en {company}",
+    title: "{name}, aún estás a tiempo de hablar con Stephen",
+    body: "Dura 20 minutos, y puedes pausar cuando quieras.",
+    open: "Abierto hasta el {closes}. Este es el único recordatorio. ¿Preguntas? Responde a este correo.",
   },
 };
 
@@ -169,6 +149,7 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "People asked so far: {asked}.",
     talked: "People who talked with Stephen: {talked}.",
     leads: "Team leads who talked: {leadsTalked} of {leads}.",
+    until: "The interviews are open until {closes}.",
   },
   nl: {
     subject: "Hoe de interviews bij {company} ervoor staan",
@@ -177,6 +158,7 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "Tot nu toe gevraagd: {asked}.",
     talked: "Met Stephen gepraat: {talked}.",
     leads: "Teamleiders die gepraat hebben: {leadsTalked} van {leads}.",
+    until: "De interviews staan open tot en met {closes}.",
   },
   de: {
     subject: "Wo die Interviews bei {company} stehen",
@@ -185,6 +167,7 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "Bisher gefragt: {asked}.",
     talked: "Mit Stephen gesprochen: {talked}.",
     leads: "Teamleitungen, die gesprochen haben: {leadsTalked} von {leads}.",
+    until: "Die Interviews sind bis zum {closes} geöffnet.",
   },
   fr: {
     subject: "Où en sont les entretiens chez {company}",
@@ -193,6 +176,7 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "Personnes sollicitées jusqu’ici : {asked}.",
     talked: "Personnes qui ont parlé avec Stephen : {talked}.",
     leads: "Responsables d’équipe qui ont parlé : {leadsTalked} sur {leads}.",
+    until: "Les entretiens sont ouverts jusqu’au {closes}.",
   },
   es: {
     subject: "Cómo van las entrevistas en {company}",
@@ -201,14 +185,12 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "Personas a las que se ha preguntado: {asked}.",
     talked: "Personas que han hablado con Stephen: {talked}.",
     leads: "Responsables de equipo que han hablado: {leadsTalked} de {leads}.",
+    until: "Las entrevistas están abiertas hasta el {closes}.",
   },
 };
 
 /** Where the link goes in a mail: the outbox fills it in as it is sent. */
 const linkSlot = "{{link}}";
-
-/** What a mail says, in order: a paragraph, or the link's button. */
-type Part = string | { button: string };
 
 /**
  * `text` with each `{name}` filled in from `values`. What goes in loses
@@ -227,29 +209,26 @@ const dayIn = (day: string, locale: Locale): string =>
     timeZone: "UTC",
   }).format(new Date(`${day}T12:00:00Z`));
 
-/** A mail of `parts`, as text and as HTML, signed. */
+/** A mail laid out as `layout` says, as HTML and as text. */
 const mailOf = (
   locale: Locale,
   subject: string,
-  parts: readonly Part[],
+  layout: Omit<MailLayout, "locale">,
   headers: Pick<QueuedMail, "replyTo" | "unsubscribe">
 ): QueuedMail => {
   const text = [
-    ...parts.map((part) => (typeof part === "string" ? part : linkSlot)),
-    LINK[locale].signed,
+    layout.title,
+    ...layout.paragraphs,
+    ...(layout.button === undefined
+      ? []
+      : [`${layout.button.text}: ${layout.button.href}`]),
+    ...(layout.note === undefined ? [] : [layout.note]),
+    ...layout.footer,
   ].join("\n\n");
-  const html = [
-    ...parts.map((part) =>
-      typeof part === "string"
-        ? `<p>${escapeHtml(part)}</p>`
-        : `<p><a href="${linkSlot}">${escapeHtml(part.button)}</a></p><p>${linkSlot}</p>`
-    ),
-    `<p>${escapeHtml(LINK[locale].signed)}</p>`,
-  ].join("\n");
   return {
     subject,
     text,
-    html: `<!doctype html>\n<html lang="${locale}"><body>\n${html}\n</body></html>`,
+    html: mailHtml({ ...layout, locale }),
     language: locale,
     ...headers,
   };
@@ -273,6 +252,8 @@ export interface PersonMail {
   closes: string;
   /** The company's onboarding admin, whom replies reach. */
   replyTo: string | undefined;
+  /** The deployment's address, where the mail's pictures are. */
+  origin: string | undefined;
 }
 
 /** Someone's link, on its day. */
@@ -288,15 +269,16 @@ export const linkMail = (
   return mailOf(
     mail.locale,
     fill(words.subject, values),
-    [
-      fill(words.hello, values),
-      fill(mail.kind === "lead" ? words.lead : words.own, values),
-      words.private,
-      { button: words.button },
-      words.yours,
-      fill(words.until, values),
-      fill(words.reply, values),
-    ],
+    {
+      origin: mail.origin,
+      preheader: words.preheader,
+      title: fill(words.title, values),
+      stephen: true,
+      paragraphs: [fill(mail.kind === "lead" ? words.lead : words.own, values)],
+      button: { text: words.button, href: linkSlot },
+      note: words.safe,
+      footer: [fill(words.open, values)],
+    },
     repliesTo(mail.replyTo)
   );
 };
@@ -313,15 +295,16 @@ export const reminderMail = (mail: PersonMail): QueuedMail => {
   return mailOf(
     mail.locale,
     fill(words.subject, values),
-    [
-      fill(link.hello, values),
-      words.body,
-      { button: link.button },
-      link.yours,
-      fill(link.until, values),
-      words.last,
-      fill(link.reply, values),
-    ],
+    {
+      origin: mail.origin,
+      preheader: words.body,
+      title: fill(words.title, values),
+      stephen: true,
+      paragraphs: [words.body],
+      button: { text: link.button, href: linkSlot },
+      note: link.safe,
+      footer: [fill(words.open, values)],
+    },
     repliesTo(mail.replyTo)
   );
 };
@@ -337,12 +320,12 @@ export interface UpdateNumbers {
 /** The company's admin's update: numbers only. */
 export const updateMail = (mail: {
   locale: Locale;
+  origin: string | undefined;
   company: string;
   closes: string;
   numbers: UpdateNumbers;
 }): QueuedMail => {
   const words = UPDATE[mail.locale];
-  const link = LINK[mail.locale];
   const { asked, talked, leadsTalked, leads } = mail.numbers;
   const values = {
     company: mail.company,
@@ -352,17 +335,24 @@ export const updateMail = (mail: {
     leadsTalked: String(leadsTalked),
     leads: String(leads),
   };
+  const subject = fill(words.subject, values);
   return mailOf(
     mail.locale,
-    fill(words.subject, values),
-    [
-      words.hello,
-      words.intro,
-      fill(words.asked, values),
-      fill(words.talked, values),
-      fill(words.leads, values),
-      fill(link.until, values),
-    ],
+    subject,
+    {
+      origin: mail.origin,
+      preheader: words.intro,
+      title: subject,
+      stephen: false,
+      paragraphs: [
+        words.hello,
+        words.intro,
+        fill(words.asked, values),
+        fill(words.talked, values),
+        fill(words.leads, values),
+      ],
+      footer: [fill(words.until, values)],
+    },
     {}
   );
 };

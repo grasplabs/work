@@ -37,6 +37,15 @@ describe("the company's name", () => {
     expect(companyNameOf("", ["acme.test"])).toBe("Acme");
   });
 
+  it("takes the name staff gave the client before the domain's", () => {
+    expect(
+      companyNameOf(placeholderOrganizationName, ["joingrasp.com"], " Grasp ")
+    ).toBe("Grasp");
+    expect(
+      companyNameOf("Noordkade Finance", ["noordkade.nl"], "Noordkade")
+    ).toBe("Noordkade Finance");
+  });
+
   it("is none when nothing gives a name", () => {
     expect(companyNameOf(placeholderOrganizationName, [])).toBeNull();
   });
