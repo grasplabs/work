@@ -28,15 +28,18 @@ import type { Fixed, MutationStart } from "./mutation-runtime.ts";
 //   none.
 //
 // A call's async context is what its code continues in: awaits, the
-// channel's answers, timers and microtasks it starts. App code that sets
-// out to run something in another call's context (with its own
-// `AsyncLocalStorage` snapshot, say) reaches that call's clock and its
-// console, never what it reads or who it is for, which the context
-// doesn't hold. Installed by the first module of the isolate, before any
-// App module loads (core's release-runner.ts).
+// channel's answers, timers and microtasks it starts. It keeps calls'
+// clocks and lines apart for code that means no harm; it is not a
+// security boundary. App code that sets out to run something in another
+// call's context (an `AsyncLocalStorage` snapshot taken there, say)
+// reaches that call's clock and console, never what it reads or who it is
+// for, which the context doesn't hold. `getStore` and `run` are bound as
+// the runtime installs, before any App module loads (core's
+// release-runner.ts), so App code that replaces them on
+// `AsyncLocalStorage.prototype` later changes nothing here.
 
 /** A line one call wrote with `console`, as the isolate hands it back. */
-export interface CallLine {
+interface CallLine {
   /** When, in milliseconds since the epoch, by the platform's clock. */
   readonly at: number;
   readonly level: (typeof serverLogLevels)[number];
@@ -82,13 +85,16 @@ export type RunCall = <Answer>(
  */
 export const installCallRuntime = (): RunCall => {
   const calls = new AsyncLocalStorage<Call>();
+  // Bound now, before any App module loads: see the header.
+  const current = calls.getStore.bind(calls);
+  const within = calls.run.bind(calls);
   // The platform's clock, before the mutation runtime replaces it: a line
   // keeps when it was written, in a mutation too.
   const platformNow = Date.now.bind(Date);
-  installMutationRuntime(() => calls.getStore()?.fixed);
+  installMutationRuntime(() => current()?.fixed);
   for (const level of serverLogLevels) {
     console[level] = (...parts: unknown[]): void => {
-      const call = calls.getStore();
+      const call = current();
       if (
         call === undefined ||
         !call.open ||
@@ -118,7 +124,7 @@ export const installCallRuntime = (): RunCall => {
       open: true,
     };
     try {
-      const answer = await calls.run(call, work);
+      const answer = await within(call, work);
       return { answer, lines: [...call.lines] };
     } finally {
       call.open = false;

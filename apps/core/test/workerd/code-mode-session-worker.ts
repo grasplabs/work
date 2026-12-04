@@ -113,7 +113,8 @@ class Caps {
         run: releaseRunner(
           { ...this.#env, ASSETS: callRuntimeStandIn },
           release,
-          "app-jobs"
+          "app-jobs",
+          "release"
         ),
       },
       {

@@ -64,9 +64,7 @@ import {
 // @grasp-os/runtime/page): an App's page to load, its server to
 // call and its current version. Next to them, never on the frame bridge
 // and for the App's builders only, its error log (`errors`): its pages'
-// problems and what its server code wrote with `console`. Pages run code
-// nobody
-// reviewed line by line, which the page passes on as it is, so everything
+// problems. Pages run code nobody reviewed line by line, which the page passes on as it is, so everything
 // here takes the frame's input as untrusted and checks the person's
 // session and role on every call.
 //

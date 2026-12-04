@@ -10,6 +10,7 @@ import { z } from "zod";
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appMembers } from "../src/db/core/schema.ts";
+import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, release as released } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -284,12 +285,27 @@ describe(
       const sealed = await sealedApp();
       const { owner, other } = sealed;
       // A reads its time, holds while B's mutation starts and ends in the
-      // same isolate, then reads it again: still the time A started. B
-      // starts later than A: a timer first, as the runtime's clock moves
-      // only with I/O.
+      // same isolate, then reads it again: still the time A started. Core's
+      // clock is the test's: B starts a second after A.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const startedAt = Date.parse("2026-12-01T09:00:00Z");
+      let theirs: unknown;
+      vi.setSystemTime(startedAt);
       const held = call(sealed, owner, "notes.clockHeld");
-      await scheduler.wait(50);
-      const theirs = valueOf(await call(sealed, other, "notes.letGo"));
+      try {
+        await vi.waitFor(
+          async () => {
+            expect(
+              valueOf(await call(sealed, other, "notes.clockStarted"))
+            ).toBeTruthy();
+          },
+          { timeout: 10_000, interval: 50 }
+        );
+        vi.setSystemTime(startedAt + 1000);
+        theirs = valueOf(await call(sealed, other, "notes.letGo"));
+      } finally {
+        vi.useRealTimers();
+      }
       const clocked = z
         .object({
           before: z.tuple([z.number(), z.number()]),
@@ -298,8 +314,103 @@ describe(
         .parse(detailsOf(await held));
       expect({
         after: clocked.after,
-        theirsLater: typeof theirs === "number" && theirs > clocked.before[0],
-      }).toStrictEqual({ after: clocked.before, theirsLater: true });
+        theirsElse: theirs !== clocked.before[0],
+      }).toStrictEqual({ after: clocked.before, theirsElse: true });
+    });
+
+    it("never share an isolate with the App's tests, which run on the same build as it is published", async () => {
+      // The tests count in module state as the version is made live
+      // (`sealedApp`): its people's calls count from 1 all the same.
+      const sealed = await sealedApp(
+        withFiles(isolationFiles(), {
+          "tests/count.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "counts in the build's module state": async (t) => {
+    const ada = t.withIdentity({ name: "Ada" });
+    await ada.query(api.notes.count, {});
+    expect(await ada.query(api.notes.count, {})).toBe(2);
+  },
+});
+`,
+        })
+      );
+      expect(valueOf(await call(sealed, sealed.owner, "notes.count"))).toBe(1);
+    });
+
+    it("read what they need before the Loader starts their isolate, so one failed read fails one call", async () => {
+      // Core's static assets, failing the first read of the call runtime.
+      let refused = false;
+      const flaky: Fetcher = {
+        fetch: async (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (!refused && url.endsWith("call-runtime.js")) {
+            refused = true;
+            return new Response("unavailable", { status: 503 });
+          }
+          return await env.ASSETS.fetch(input, init);
+        },
+        connect: (address, options) => env.ASSETS.connect(address, options),
+      };
+      const on = { ...env, ASSETS: flaky };
+      const sealed = await sealedApp();
+      expect(
+        [
+          await call(sealed, sealed.owner, "notes.build", {}, { on }),
+          await call(sealed, sealed.owner, "notes.build", {}, { on }),
+          await call(sealed, sealed.other, "notes.build", {}, { on }),
+        ].map(valueOf)
+      ).toStrictEqual(["internal.unexpected", "one", "one"]);
+    });
+
+    it("run a query or a mutation once more when the runtime ends their isolate under them, never an action", async () => {
+      // A Loader whose isolate is ended under the next call it is handed,
+      // as a neighbour's memory or an eviction would.
+      let losing = false;
+      const loader: WorkerLoader = {
+        get: (name, getCode) =>
+          new Proxy(env.LOADER.get(name, getCode), {
+            get: (stub, property): unknown =>
+              property === "getEntrypoint"
+                ? (...given: Parameters<WorkerStub["getEntrypoint"]>) =>
+                    new Proxy(stub.getEntrypoint(...given), {
+                      get: (entry, method): unknown =>
+                        method === "run" && losing
+                          ? async () => {
+                              losing = false;
+                              return await Promise.reject(
+                                new Error("Worker was ended")
+                              );
+                            }
+                          : Reflect.get(entry, method, entry),
+                    })
+                : Reflect.get(stub, property, stub),
+          }),
+        load: (code) => env.LOADER.load(code),
+      };
+      const on = { ...env, LOADER: loader };
+      const sealed = await sealedApp();
+      const { owner } = sealed;
+      const lose = async (path: string, input: Json = {}) => {
+        losing = true;
+        return valueOf(await call(sealed, owner, path, input, { on }));
+      };
+      expect({
+        query: await lose("notes.count"),
+        mutation: typeof (await lose("notes.addMine", { title: "Once" })),
+        rows: valueOf(await call(sealed, owner, "notes.mineTitles")),
+        action: await lose("notes.countNested"),
+        next: valueOf(await call(sealed, owner, "notes.count", {}, { on })),
+      }).toStrictEqual({
+        query: 1,
+        mutation: "string",
+        rows: ["Once"],
+        action: "internal.unexpected",
+        next: 2,
+      });
     });
 
     it("go on serving the next call after one throws, runs out of its host calls or leaves errors behind", async () => {
@@ -332,16 +443,15 @@ describe(
       const used = await call(sealed, other, "notes.useKept");
       await call(sealed, other, "notes.create", { title: "release" });
       await held;
-      // Work scheduled past its call finds its channel ended.
-      const kept = await call(sealed, other, "notes.keepAfter");
-      await scheduler.wait(1000);
+      // The same channel, A's call over.
+      const after = await call(sealed, other, "notes.useKept");
       expect({
         used: valueOf(used),
-        kept: valueOf(kept),
+        after: valueOf(after),
         titles: valueOf(await call(sealed, owner, "notes.titles")),
       }).toStrictEqual({
         used: "internal.unexpected",
-        kept: null,
+        after: "internal.unexpected",
         titles: ["A holding", "release"],
       });
     });
@@ -427,8 +537,8 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
       const said = await previewed(other, "notes.say", { what: "B said" });
       await previewed(owner, "notes.create", { title: "release" });
       const unheld = await held;
-      const kept = await previewed(other, "notes.keepAfter");
-      await scheduler.wait(1000);
+      // The same channel, A's call over.
+      const usedAfter = await previewed(other, "notes.useKept");
       const after = await previewed(other, "notes.titles");
       const counted = [
         await previewed(owner, "notes.count"),
@@ -445,7 +555,7 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
         theirs,
         said,
         released: unheld,
-        kept,
+        usedAfter,
         after,
         counted,
         holdLines: linesOf("notes.hold").map(({ message }) => message),
@@ -462,8 +572,8 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
         // channel or rows.
         theirs: { who: other.userId, mine: [] },
         released: { before: owner.userId, after: owner.userId, mine: ["held"] },
-        kept: null,
-        // Nothing the kept work would have written.
+        usedAfter: "internal.unexpected",
+        // Nothing written through A's channel.
         after: ["A holding", "release"],
         // One isolate for the build, whoever calls.
         counted: [1, 2],

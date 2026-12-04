@@ -196,7 +196,8 @@ export default {
         modules: { [appModuleName(serverEntryPath)]: appModule },
         sdk: { [kitModuleName("@grasp-os/runtime/host")]: runner },
       },
-      searchParams.get("owner") ?? "app-stand-in"
+      searchParams.get("owner") ?? "app-stand-in",
+      "release"
     );
     const started = Date.now();
     const within = Number(searchParams.get("within") ?? "60000");

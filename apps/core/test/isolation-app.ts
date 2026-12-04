@@ -7,8 +7,7 @@ import type { TestApp } from "./app-definitions.ts";
 // `hold`), its errors (`fail`), what it writes with `console` (`say`), its host calls (`spend`), its writes
 // (`writeHeld`), a mutation's time (`clockHeld`, `letGo`). Others try
 // to carry one call's authority into another (`hold` keeps its channel in
-// module state, `useKept` writes through it, `keepAfter` schedules work
-// for after its call), break the isolate for the next call (`crash`,
+// module state, `useKept` writes through it, while `hold` runs and after), break the isolate for the next call (`crash`,
 // `strew`), or leave something for the next caller (`poison`, `probe`,
 // `count`). `build` names the build. Shared by every path that calls an
 // App's functions (app-invocation-isolation.test.ts).
@@ -39,7 +38,12 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // What these functions leave for later callers, typed loose on purpose:
 // they reach where an App's code never should.
 type Kept = { runMutation: (reference: unknown, args: unknown) => Promise<unknown> };
-const shared = globalThis as unknown as { kept?: Kept; poisoned?: string; letGo?: boolean };
+const shared = globalThis as unknown as {
+  kept?: Kept;
+  poisoned?: string;
+  letGo?: boolean;
+  clockStarted?: boolean;
+};
 const loose = (value: object) => value as Record<string, unknown>;
 
 /** Calls of this build's isolate so far, as its module state counts them. */
@@ -183,18 +187,6 @@ export const useKept = mutation({
   },
 });
 
-/** Keeps its channel for work that runs after the call has answered. */
-export const keepAfter = action({
-  args: {},
-  returns: v.null(),
-  handler: (ctx) => {
-    setTimeout(() => {
-      void ctx.runMutation(create, { title: "after the call" }).catch(() => undefined);
-    }, 200);
-    return null;
-  },
-});
-
 /** Reads the store \`count\` times: each read one of the call's host calls. */
 export const spend = query({
   args: { count: v.number() },
@@ -238,6 +230,7 @@ export const clockHeld = mutation({
   returns: v.null(),
   handler: async () => {
     const before = [Date.now(), performance.now()];
+    shared.clockStarted = true;
     for (let polls = 0; polls < 200 && shared.letGo !== true; polls += 1) {
       await wait(20);
     }
@@ -246,6 +239,13 @@ export const clockHeld = mutation({
       after: [Date.now(), performance.now()],
     });
   },
+});
+
+/** Whether \`clockHeld\` has read its time. */
+export const clockStarted = query({
+  args: {},
+  returns: v.boolean(),
+  handler: () => shared.clockStarted === true,
 });
 
 /** Lets \`clockHeld\` go, as a mutation of its own, with a time of its own. */

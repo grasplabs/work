@@ -293,25 +293,20 @@ export interface ServerLog {
   method: string | null;
 }
 
-/**
- * What reaches an App's error log: a problem one of its pages reported,
- * or a line its server code wrote with `console`.
- */
-export type ReportedEntry =
-  | (PageProblem & {
-      /** When it was reported, ISO 8601. */
-      at: string;
-      source: "page";
-      version: number;
-      /** Where in the App it happened: the route the frame showed. */
-      path: string;
-    })
-  | (ServerLog & { source: "server"; version: number });
+/** What reaches an App's error log: a problem one of its pages reported. */
+export type ReportedEntry = PageProblem & {
+  /** When it was reported, ISO 8601. */
+  at: string;
+  source: "page";
+  version: number;
+  /** Where in the App it happened: the route the frame showed. */
+  path: string;
+};
 
 /**
  * One entry of an App's error log, and how often it was reported. The
- * same problem at the same route and version is one entry, and so is the
- * same line from the same method and version; `at` is the last time.
+ * same problem at the same route and version is one entry; `at` is the
+ * last time.
  */
 export type AppErrorEntry = ReportedEntry & {
   /** How many times it was reported. */
@@ -324,7 +319,7 @@ export interface AppErrorLog {
   entries: AppErrorEntry[];
   /**
    * At least how many reports were dropped unread because the App's
-   * pages and server reported more than they may: counted, never kept one by one.
+   * pages reported more than they may: counted, never kept one by one.
    * The last minute's count is held in memory before it is written, so a
    * flood right before the App's host restarts is counted short.
    */

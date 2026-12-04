@@ -35,10 +35,10 @@ import { plainDataBounds } from "./value-bounds.ts";
 // bundle's. That holds on either profile; on Cloudflare it drops nothing
 // the runtime wouldn't.
 //
-// No isolate either loads has a tail, which would take what a silenced
-// console no longer writes (`quietCode` refuses one): what an App's server
-// code writes comes back with each call's answer instead, recorded by the
-// isolate's call runtime (core's release-runner.ts, GRA-919).
+// No isolate either loads has a tail, which would take nothing from a
+// silenced console: what an App's server code writes comes back with each
+// call's answer instead, recorded by the isolate's call runtime (core's
+// release-runner.ts, GRA-919).
 
 /**
  * What `quietLoader` needs of a Loader's code: the Worker Loader's own
@@ -50,8 +50,6 @@ export interface QuietableCode {
   readonly modules: Readonly<Record<string, unknown>>;
   readonly compatibilityDate?: string;
   readonly compatibilityFlags?: readonly string[];
-  readonly tails?: readonly unknown[];
-  readonly streamingTails?: readonly unknown[];
 }
 
 /** A Worker Loader, as `quietLoader` wraps one. */
@@ -872,10 +870,6 @@ const rethrowing = (entry: object): object =>
     },
   });
 
-/** Whether `code` has a tail, which a silenced console would hand nothing. */
-const hasTail = (code: QuietableCode): boolean =>
-  (code.tails?.length ?? 0) > 0 || (code.streamingTails?.length ?? 0) > 0;
-
 /**
  * `code`'s main module as JavaScript text. An ES module given as `{ js }`
  * counts: a module given as text is read by its name's extension, which
@@ -920,18 +914,13 @@ const nodejsCompatOf = (code: QuietableCode): boolean =>
 /**
  * `code` with its console silenced first, what it leaves uncaught caught,
  * and its main module wrapped so export `entrypoint`'s call throws nothing
- * to workerd. Code with a tail is refused: its console writes nothing.
+ * to workerd.
  */
 const quietCode = <Code extends QuietableCode>(
   code: Code,
   entrypoint: string,
   kind: ExportKind = "entrypoint"
 ): Code => {
-  if (hasTail(code)) {
-    throw new TypeError(
-      "An isolate's console is silenced: it can't have a tail."
-    );
-  }
   const modules = quietModules(
     code.mainModule,
     { ...code.modules, [code.mainModule]: mainSource(code) },
@@ -1070,8 +1059,7 @@ const quietStub = <Stub extends QuietableStub>(
 
 /**
  * `loader`, loading every isolate with its console silenced first and its
- * entrypoint's thrown errors crossing as values (see the header): one
- * with a tail is refused. Core and connect read their `LOADER` through this, so no
+ * entrypoint's thrown errors crossing as values (see the header). Core and connect read their `LOADER` through this, so no
  * isolate either loads prints to the deployment's logs. An isolate `kept`
  * keeps is kept per entrypoint, as its wrapper main is that entrypoint's,
  * under a name that ends in the digest of its settings and the wrapper
@@ -1124,18 +1112,12 @@ export const quietLoader = <
           `${name}\u0000${contentHash}\u0000quiet:${entrypoint}:${keptDigestOf(settings, entrypoint, "entrypoint")}`,
           async () => quietCode(await codeOf(), entrypoint)
         ),
-      (className) =>
-        loader
-          .get(
-            `${name}\u0000${contentHash}\u0000quiet-class:${className}:${keptDigestOf(settings, entrypointOf(className), "durableObject")}`,
-            async () =>
-              quietCode(
-                await codeOf(),
-                entrypointOf(className),
-                "durableObject"
-              )
-          )
-          .getDurableObjectClass?.(className)
+      // Entrypoints only: a Durable Object class from a kept isolate
+      // would hold state for whoever reaches the isolate under its name,
+      // and nothing kept is one.
+      () => {
+        throw new TypeError("A kept isolate has no Durable Object class.");
+      }
     );
   },
   load: (code) => {
