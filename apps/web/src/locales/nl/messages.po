@@ -3376,7 +3376,7 @@ msgstr "Elke app met een eigen MCP-server. Grasp bewaart de toegang in je eigen 
 
 #: src/workflows/binding-approvals.tsx
 msgid "Any event its connection reports of the types its contract admits"
-msgstr "Elke gebeurtenis die de koppeling meldt, van de typen die het contract toelaat"
+msgstr "Elke gebeurtenis die de verbinding meldt, van de typen die het contract toelaat"
 
 #: src/workflows/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
@@ -6493,7 +6493,7 @@ msgstr "Niet aangekomen"
 
 #: src/activity/audit-words.ts
 msgid "Didn't hand a connection's event to the run waiting for it"
-msgstr "Heeft een gebeurtenis van een koppeling niet doorgegeven aan de run die erop wachtte"
+msgstr "Heeft een gebeurtenis van een verbinding niet doorgegeven aan de run die erop wachtte"
 
 #: src/activity/audit-words.ts
 msgid "Didn't hand a webhook event to the run waiting for it"
@@ -6501,7 +6501,7 @@ msgstr "Heeft een webhookgebeurtenis niet doorgegeven aan de run die erop wachtt
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a connection's event: it keeps as many as it may"
-msgstr "Heeft een gebeurtenis van een koppeling niet bewaard: de koppeling bewaart er al zoveel als mag"
+msgstr "Heeft een gebeurtenis van een verbinding niet bewaard: de verbinding bewaart er al zoveel als mag"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a webhook event: its source keeps as many as it may"
@@ -10665,7 +10665,7 @@ msgstr "{workflow} laten starten als de webhook wordt aangeroepen?"
 
 #: src/activity/audit-words.ts
 msgid "Let a connection's events no run waited for expire"
-msgstr "Heeft gebeurtenissen van een koppeling laten verlopen waarop geen run wachtte"
+msgstr "Heeft gebeurtenissen van een verbinding laten verlopen waarop geen run wachtte"
 
 #: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"
