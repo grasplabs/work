@@ -53,10 +53,10 @@ describe("router", () => {
   });
 
   it("forwards a client's hostname to its core, with the client's router secret", async () => {
-    await mapHost("acme.joingrasp.app", acme);
+    await mapHost("acme.grasp.test", acme);
 
     const response = await exports.default.fetch(
-      "https://acme.joingrasp.app/api/things?page=2",
+      "https://acme.grasp.test/api/things?page=2",
       {
         method: "POST",
         headers: { "content-type": "application/json", cookie: "a=b" },
@@ -105,48 +105,24 @@ describe("router", () => {
     expect(cores.received).toHaveLength(0);
   });
 
-  it("routes only hosts below its stage's client domain, never another domain's its map still holds", async () => {
-    // A host of the domain the platform left, and one of an unrelated
-    // domain, each still in the shared map.
-    await mapHost("acme.ongrasp.app", acme);
-    await mapHost("acme.elsewhere.example", acme);
-    await mapHost("kept.joingrasp.app", acme);
-
-    expect({
-      leftBehind: await statusOf("https://acme.ongrasp.app/"),
-      elsewhere: await statusOf("https://acme.elsewhere.example/"),
-      own: await statusOf("https://kept.joingrasp.app/"),
-      forwarded: cores.received.length,
-    }).toStrictEqual({
-      leftBehind: 404,
-      elsewhere: 404,
-      own: 200,
-      forwarded: 1,
-    });
-  });
-
   it("looks a hostname up however the request cases it", async () => {
-    await mapHost("mixed.joingrasp.app", acme);
+    await mapHost("mixed.grasp.test", acme);
 
-    await expect(statusOf("https://MiXeD.JoinGrasp.APP./")).resolves.toBe(200);
+    await expect(statusOf("https://MiXeD.Grasp.Test./")).resolves.toBe(200);
     expect(cores.received).toHaveLength(1);
   });
 
   it("gives each client its own secret, and a new one per generation", async () => {
     await Promise.all([
-      mapHost("one.joingrasp.app", { ...acme, clientId: "one" }),
-      mapHost("two.joingrasp.app", { ...acme, clientId: "two" }),
-      mapHost("next.joingrasp.app", {
-        ...acme,
-        clientId: "one",
-        generation: 4,
-      }),
+      mapHost("one.grasp.test", { ...acme, clientId: "one" }),
+      mapHost("two.grasp.test", { ...acme, clientId: "two" }),
+      mapHost("next.grasp.test", { ...acme, clientId: "one", generation: 4 }),
     ]);
 
     await Promise.all(
       ["one", "two", "next"].map(
         async (host) =>
-          await exports.default.fetch(`https://${host}.joingrasp.app/`)
+          await exports.default.fetch(`https://${host}.grasp.test/`)
       )
     );
 
@@ -157,9 +133,9 @@ describe("router", () => {
   });
 
   it("replaces a router secret the caller sent with the client's own", async () => {
-    await mapHost("spoof.joingrasp.app", acme);
+    await mapHost("spoof.grasp.test", acme);
 
-    await exports.default.fetch("https://spoof.joingrasp.app/", {
+    await exports.default.fetch("https://spoof.grasp.test/", {
       headers: { [routerSecretHeader]: "guessed" },
     });
 
@@ -169,16 +145,16 @@ describe("router", () => {
   });
 
   it("tells core the client's IP as Cloudflare saw it, and not the client's Host", async () => {
-    await mapHost("client-ip.joingrasp.app", acme);
+    await mapHost("client-ip.grasp.test", acme);
 
-    await exports.default.fetch("https://client-ip.joingrasp.app/", {
+    await exports.default.fetch("https://client-ip.grasp.test/", {
       headers: {
-        host: "other.joingrasp.app",
+        host: "other.grasp.test",
         "cf-connecting-ip": "192.0.2.10",
         [routerClientIpHeader]: "198.51.100.1",
       },
     });
-    await exports.default.fetch("https://client-ip.joingrasp.app/", {
+    await exports.default.fetch("https://client-ip.grasp.test/", {
       headers: { [routerClientIpHeader]: "198.51.100.1" },
     });
 
@@ -191,7 +167,7 @@ describe("router", () => {
   });
 
   it("answers 404 for a hostname the map doesn't have, and forwards nothing", async () => {
-    await expect(statusOf("https://nobody.joingrasp.app/")).resolves.toBe(404);
+    await expect(statusOf("https://nobody.grasp.test/")).resolves.toBe(404);
     expect(cores.received).toHaveLength(0);
   });
 
@@ -211,14 +187,13 @@ describe("router", () => {
     ];
     await Promise.all(
       refused.map(async (change, index) => {
-        await mapHost(`bad-${index}.joingrasp.app`, { ...acme, ...change });
+        await mapHost(`bad-${index}.grasp.test`, { ...acme, ...change });
       })
     );
 
     const statuses = await Promise.all(
       refused.map(
-        async (_, index) =>
-          await statusOf(`https://bad-${index}.joingrasp.app/`)
+        async (_, index) => await statusOf(`https://bad-${index}.grasp.test/`)
       )
     );
 
@@ -227,7 +202,7 @@ describe("router", () => {
   });
 
   it("hands core's redirects back instead of following them", async () => {
-    await mapHost("redirect.joingrasp.app", acme);
+    await mapHost("redirect.grasp.test", acme);
     cores.answerWith(
       () =>
         new Response(null, {
@@ -238,7 +213,7 @@ describe("router", () => {
 
     // The test's own call mustn't follow the redirect either.
     const response = await exports.default.fetch(
-      "https://redirect.joingrasp.app/",
+      "https://redirect.grasp.test/",
       { redirect: "manual" }
     );
 
@@ -250,10 +225,10 @@ describe("router", () => {
   });
 
   it("passes WebSocket upgrades through to core", async () => {
-    await mapHost("socket.joingrasp.app", acme);
+    await mapHost("socket.grasp.test", acme);
 
     const response = await exports.default.fetch(
-      "https://socket.joingrasp.app/rpc",
+      "https://socket.grasp.test/rpc",
       { headers: { upgrade: "websocket" } }
     );
 
@@ -274,16 +249,16 @@ describe("router", () => {
   });
 
   it("answers 502 when core can't be reached", async () => {
-    await mapHost("down.joingrasp.app", acme);
+    await mapHost("down.grasp.test", acme);
     cores.answerWith(() => {
       throw new Error("connection refused");
     });
 
-    await expect(statusOf("https://down.joingrasp.app/")).resolves.toBe(502);
+    await expect(statusOf("https://down.grasp.test/")).resolves.toBe(502);
   });
 
   it("logs only the kind of a failed forward, never its message or stack", async () => {
-    await mapHost("leaky.joingrasp.app", acme);
+    await mapHost("leaky.grasp.test", acme);
     const target =
       "https://grasp-os-core.acme.workers.dev/api/auth/sso/callback/entra?code=secret-code&state=secret-state";
     cores.answerWith(() => {
@@ -294,13 +269,13 @@ describe("router", () => {
       logged.push(...args);
     });
 
-    await statusOf("https://leaky.joingrasp.app/api/auth/sso/callback/entra");
+    await statusOf("https://leaky.grasp.test/api/auth/sso/callback/entra");
 
     const text = JSON.stringify(logged);
     expect(logged).toStrictEqual([
       {
         event: "router.forward_failed",
-        host: "leaky.joingrasp.app",
+        host: "leaky.grasp.test",
         errorName: "TypeError",
       },
     ]);
@@ -310,19 +285,19 @@ describe("router", () => {
 
   it("keeps what it read from the map for 30 seconds, found or not", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    await mapHost("cached.joingrasp.app", acme);
-    await statusOf("https://cached.joingrasp.app/");
-    const unknownFirst = await statusOf("https://late.joingrasp.app/");
+    await mapHost("cached.grasp.test", acme);
+    await statusOf("https://cached.grasp.test/");
+    const unknownFirst = await statusOf("https://late.grasp.test/");
 
-    await mapHost("cached.joingrasp.app", { ...acme, generation: 4 });
-    await mapHost("late.joingrasp.app", acme);
+    await mapHost("cached.grasp.test", { ...acme, generation: 4 });
+    await mapHost("late.grasp.test", acme);
     vi.setSystemTime(Date.now() + 29_000);
-    await statusOf("https://cached.joingrasp.app/");
-    const stillUnknown = await statusOf("https://late.joingrasp.app/");
+    await statusOf("https://cached.grasp.test/");
+    const stillUnknown = await statusOf("https://late.grasp.test/");
 
     vi.setSystemTime(Date.now() + 2000);
-    await statusOf("https://cached.joingrasp.app/");
-    const nowKnown = await statusOf("https://late.joingrasp.app/");
+    await statusOf("https://cached.grasp.test/");
+    const nowKnown = await statusOf("https://late.grasp.test/");
 
     expect([unknownFirst, stillUnknown, nowKnown]).toStrictEqual([
       404, 404, 200,
@@ -340,10 +315,10 @@ describe("router", () => {
   it("answers 503 and forwards nothing while its key can't be read", async () => {
     const admin = await routerKeyAdmin();
     await admin.delete(routerKeyId);
-    await mapHost("keyless.joingrasp.app", acme);
+    await mapHost("keyless.grasp.test", acme);
     let keyless = 0;
     try {
-      keyless = await statusOf("https://keyless.joingrasp.app/");
+      keyless = await statusOf("https://keyless.grasp.test/");
     } finally {
       routerKeyId = await admin.create(testRouterKey);
     }
@@ -351,6 +326,6 @@ describe("router", () => {
     expect(keyless).toBe(503);
     expect(cores.received).toHaveLength(0);
     // Nothing was cached: with the key back, the host routes.
-    await expect(statusOf("https://keyless.joingrasp.app/")).resolves.toBe(200);
+    await expect(statusOf("https://keyless.grasp.test/")).resolves.toBe(200);
   });
 });

@@ -31,7 +31,7 @@ interface Disposition {
 
 const raw = [
   "From: Ben <ben@acme.test>",
-  "To: invoices@acme.joingrasp.app",
+  "To: invoices@acme.grasp.test",
   "Subject: Invoice INV-7",
   "",
   "Please pay by Friday.",
@@ -81,19 +81,19 @@ describe("the mail sorter", () => {
   });
 
   it("hands a message to the core of the client whose hostname is its recipient's domain, signed for it alone", async () => {
-    await mapHost("acme.joingrasp.app", {
+    await mapHost("acme.grasp.test", {
       clientId: "acme",
       coreUrl: "https://grasp-os-core.acme.workers.dev",
       generation: 2,
     });
-    await mapHost("globex.joingrasp.app", {
+    await mapHost("globex.grasp.test", {
       clientId: "globex",
       coreUrl: "https://grasp-os-core.globex.workers.dev",
       generation: 1,
     });
     cores.answerWith(() => new Response(null, { status: 202 }));
 
-    const disposition = await deliver("Invoices@ACME.joingrasp.app");
+    const disposition = await deliver("Invoices@ACME.grasp.test");
 
     expect(disposition).toStrictEqual({});
     expect(cores.received).toHaveLength(1);
@@ -118,7 +118,7 @@ describe("the mail sorter", () => {
       method: "POST",
       secret,
       mail: {
-        to: "Invoices@ACME.joingrasp.app",
+        to: "Invoices@ACME.grasp.test",
         from: "bounces@acme.test",
         sha256: await sha256HexOfBytes(bytes),
         size: bytes.byteLength,
@@ -141,10 +141,10 @@ describe("the mail sorter", () => {
   it("bounces mail for a domain no client has, and sends it nowhere", async () => {
     const dispositions = await Promise.all(
       [
-        "invoices@unknown.joingrasp.app",
+        "invoices@unknown.grasp.test",
         "invoices@grasp.test",
         "no-domain",
-        "@acme-sorted.joingrasp.app",
+        "@acme-sorted.grasp.test",
       ].map(async (to) => await deliver(to))
     );
 
@@ -155,7 +155,7 @@ describe("the mail sorter", () => {
   });
 
   it("bounces with core's reason, and fails for now, for the sender to try again, when core doesn't take it", async () => {
-    await mapHost("bounce.joingrasp.app", {
+    await mapHost("bounce.grasp.test", {
       clientId: "bounce",
       coreUrl: "https://grasp-os-core.bounce.workers.dev",
       generation: 1,
@@ -163,49 +163,47 @@ describe("the mail sorter", () => {
     cores.answerWith(() =>
       Response.json({ reason: "No such address." }, { status: 422 })
     );
-    await expect(deliver("nobody@bounce.joingrasp.app")).resolves.toStrictEqual(
-      {
-        rejected: "No such address.",
-      }
-    );
+    await expect(deliver("nobody@bounce.grasp.test")).resolves.toStrictEqual({
+      rejected: "No such address.",
+    });
 
     for (const status of [500, 503, 403]) {
       cores.answerWith(() => new Response("no", { status }));
       // oxlint-disable-next-line no-await-in-loop -- one answer at a time
-      await expect(deliver("invoices@bounce.joingrasp.app")).rejects.toThrow(
+      await expect(deliver("invoices@bounce.grasp.test")).rejects.toThrow(
         `(${status})`
       );
     }
   });
 
   it("bounces a message too large to pass on, without reading it", async () => {
-    await mapHost("large.joingrasp.app", {
+    await mapHost("large.grasp.test", {
       clientId: "large",
       coreUrl: "https://grasp-os-core.large.workers.dev",
       generation: 1,
     });
 
     await expect(
-      deliver("invoices@large.joingrasp.app", raw, 26 * 1024 * 1024)
+      deliver("invoices@large.grasp.test", raw, 26 * 1024 * 1024)
     ).resolves.toStrictEqual({ rejected: "The message is too large." });
     expect(cores.received).toStrictEqual([]);
   });
 
   it("never lets a public request reach core's mail ingress, or carry its headers", async () => {
-    await mapHost("public.joingrasp.app", {
+    await mapHost("public.grasp.test", {
       clientId: "public",
       coreUrl: "https://grasp-os-core.public.workers.dev",
       generation: 1,
     });
 
     const direct = await exports.default.fetch(
-      `https://public.joingrasp.app${mailIngressPath}`,
+      `https://public.grasp.test${mailIngressPath}`,
       { method: "POST", body: raw }
     );
-    await exports.default.fetch("https://public.joingrasp.app/api/things", {
+    await exports.default.fetch("https://public.grasp.test/api/things", {
       method: "POST",
       headers: {
-        [mailToHeader]: "invoices@public.joingrasp.app",
+        [mailToHeader]: "invoices@public.grasp.test",
         [mailFromHeader]: "ceo@acme.test",
         [mailSha256Header]: "0".repeat(64),
         [mailSizeHeader]: "1",

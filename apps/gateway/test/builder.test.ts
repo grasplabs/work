@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // The gateway's package builder (src/builder.ts), from outside its
 // container, which no test runs: the ways in it refuses, and the package
 // store its container fetches from. The ways it can fail, tried here:
-// 1. Something but a build or types request, or a caller the admin didn't
+// 1. Something but a build or types request, or a caller the deployer didn't
 //    bind (no organization), reaches the builder's container; or one
 //    organization floods it past its rate.
 // 2. The store serves a tarball that isn't the version the build asked
@@ -77,7 +77,7 @@ describe("the gateway's package builder", () => {
       ).resolves.toStrictEqual([404, 404, 404]);
     });
 
-    it("takes them only from an organization the admin bound, for an App", async () => {
+    it("takes them only from an organization the deployer bound, for an App", async () => {
       const unbound = exports.Builder({ props: {} });
       const build = { method: "POST", body: "{}" };
 

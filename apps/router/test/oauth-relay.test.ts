@@ -363,11 +363,11 @@ describe("the OAuth relay", () => {
 
   it("forwards nothing to a core, even with an auth hostname in the map", async () => {
     await mapHost(relayHost, entry("acme"));
-    await mapHost("auth.elsewhere.joingrasp.app", entry("acme"));
+    await mapHost("auth.elsewhere.test", entry("acme"));
 
     const responses = await Promise.all([
       get(`${relay}/api/rpc`),
-      get("https://auth.elsewhere.joingrasp.app/api/rpc"),
+      get("https://auth.elsewhere.test/api/rpc"),
     ]);
 
     expect({
@@ -375,7 +375,7 @@ describe("the OAuth relay", () => {
       cores: cores.received.length,
     }).toStrictEqual({ statuses: [404, 404], cores: 0 });
     await env.HOSTS.delete(relayHost);
-    await env.HOSTS.delete("auth.elsewhere.joingrasp.app");
+    await env.HOSTS.delete("auth.elsewhere.test");
   });
 
   it("builds where it sends the browser from the state alone, never the Host it was asked at", async () => {
@@ -385,10 +385,8 @@ describe("the OAuth relay", () => {
       // The same host, as a browser may spell it.
       get(`https://AUTH.JOINGRASP.APP./callback/sign-in?${search}`),
       // A host that only starts like the relay's.
-      get(
-        `https://auth.joingrasp.app.evil.joingrasp.app/callback/sign-in?${search}`
-      ),
-      get(`https://auth.evil.joingrasp.app/callback/sign-in?${search}`),
+      get(`https://auth.joingrasp.app.evil.test/callback/sign-in?${search}`),
+      get(`https://auth.evil.test/callback/sign-in?${search}`),
     ]);
 
     expect({

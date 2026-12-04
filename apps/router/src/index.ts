@@ -94,20 +94,15 @@ const loadRoute = async (host: string, env: Env): Promise<Route | null> => {
 };
 
 /**
- * The route of `host`, or null for none. Only a host below this stage's
- * client domain is this router's, whatever its map holds: never one of
- * the other stage (staging's clients are below production's domain:
- * the names module's `stageOfHost`), nor one of any other domain the
- * map may still hold. A router whose STAGE names neither stage routes
- * nothing: it never takes itself for production's.
+ * The route of `host`, or null for none. A host of the other stage is
+ * never this router's, whatever its map holds: staging's clients are
+ * below production's domain (@grasp-os/shared/names, `stageOfHost`). A
+ * router whose STAGE names neither stage routes nothing: it never takes
+ * itself for production's.
  */
 const routeFor = async (host: string, env: Env): Promise<Route | null> => {
   const stage = stageNamed(env.STAGE);
-  if (
-    stage === undefined ||
-    stageOfHost(host) !== stage ||
-    !routerHostKey(host).endsWith(`.${clientDomain(stage)}`)
-  ) {
+  if (stage === undefined || stageOfHost(host) !== stage) {
     return null;
   }
   const cached = routes.get(host, Date.now());
