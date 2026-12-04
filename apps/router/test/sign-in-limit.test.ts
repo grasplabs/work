@@ -47,14 +47,22 @@ describe("sign-in rate limit", () => {
     await admin.create(testRouterKey);
     const core = { coreUrl: "https://grasp-os-core.acme.workers.dev" };
     await Promise.all([
-      mapHost("acme.limit.test", { ...core, clientId: "acme", generation: 1 }),
-      mapHost("beta.limit.test", { ...core, clientId: "beta", generation: 1 }),
+      mapHost("acme.limit.joingrasp.app", {
+        ...core,
+        clientId: "acme",
+        generation: 1,
+      }),
+      mapHost("beta.limit.joingrasp.app", {
+        ...core,
+        clientId: "beta",
+        generation: 1,
+      }),
     ]);
   });
 
   it("limits sign-in per hostname and client IP, without reaching core", async () => {
     const limiter = limiterAllowing(2);
-    const signIn = "https://acme.limit.test/api/auth/sign-in/sso";
+    const signIn = "https://acme.limit.joingrasp.app/api/auth/sign-in/sso";
 
     const first = await signInFrom("192.0.2.1", signIn, limiter);
     const second = await signInFrom("192.0.2.1", signIn, limiter);
@@ -62,7 +70,7 @@ describe("sign-in rate limit", () => {
     const otherIp = await signInFrom("192.0.2.2", signIn, limiter);
     const otherHost = await signInFrom(
       "192.0.2.1",
-      "https://beta.limit.test/api/auth/sign-in/sso",
+      "https://beta.limit.joingrasp.app/api/auth/sign-in/sso",
       limiter
     );
 
@@ -93,7 +101,7 @@ describe("sign-in rate limit", () => {
 
   it("counts every IPv6 address in one /64 against one budget", async () => {
     const limiter = limiterAllowing(2);
-    const signIn = "https://acme.limit.test/api/auth/sign-in/sso";
+    const signIn = "https://acme.limit.joingrasp.app/api/auth/sign-in/sso";
 
     const first = await signInFrom("2001:db8:1:2::1", signIn, limiter);
     const second = await signInFrom("2001:db8:1:2:aaaa::7", signIn, limiter);
@@ -114,7 +122,7 @@ describe("sign-in rate limit", () => {
 
     const signOut = await signInFrom(
       "192.0.2.6",
-      "https://acme.limit.test/api/auth/sign-out",
+      "https://acme.limit.joingrasp.app/api/auth/sign-out",
       limiter
     );
 
@@ -138,7 +146,7 @@ describe("sign-in rate limit", () => {
       paths.map(async (path) => {
         const response = await signInFrom(
           "192.0.2.3",
-          `https://acme.limit.test${path}`,
+          `https://acme.limit.joingrasp.app${path}`,
           limiter
         );
         return response.status;
@@ -158,7 +166,7 @@ describe("sign-in rate limit", () => {
 
     const response = await signInFrom(
       "192.0.2.4",
-      "https://acme.limit.test/api/auth/sign-in/sso",
+      "https://acme.limit.joingrasp.app/api/auth/sign-in/sso",
       broken
     );
 
@@ -167,7 +175,7 @@ describe("sign-in rate limit", () => {
 
   it("counts with the rate limiter binding it's deployed with", async () => {
     const response = await exports.default.fetch(
-      "https://acme.limit.test/api/auth/get-session",
+      "https://acme.limit.joingrasp.app/api/auth/get-session",
       { headers: { "cf-connecting-ip": "192.0.2.5" } }
     );
 
@@ -182,7 +190,7 @@ describe("event source rate limits", () => {
     const admin = await routerKeyAdmin();
     await admin.create(testRouterKey);
     const core = { coreUrl: "https://grasp-os-core.acme.workers.dev" };
-    await mapHost("acme.public.test", {
+    await mapHost("acme.public.joingrasp.app", {
       ...core,
       clientId: "acme",
       generation: 1,
@@ -195,7 +203,7 @@ describe("event source rate limits", () => {
     const before = cores.received.length;
     const deliver = async (ip: string, token: string) =>
       await worker.fetch(
-        new Request(`https://acme.public.test/api/hooks/${token}`, {
+        new Request(`https://acme.public.joingrasp.app/api/hooks/${token}`, {
           method: "POST",
           headers: { "cf-connecting-ip": ip },
           body: "{}",
@@ -237,11 +245,14 @@ describe("event source rate limits", () => {
     const before = cores.received.length;
     const deliver = async (ip: string) =>
       await worker.fetch(
-        new Request(`https://acme.public.test/api/hooks/${"e".repeat(32)}`, {
-          method: "POST",
-          headers: { "cf-connecting-ip": ip },
-          body: "{}",
-        }),
+        new Request(
+          `https://acme.public.joingrasp.app/api/hooks/${"e".repeat(32)}`,
+          {
+            method: "POST",
+            headers: { "cf-connecting-ip": ip },
+            body: "{}",
+          }
+        ),
         {
           ...env,
           WEBHOOK_RATE_LIMIT: perAddress,
@@ -272,11 +283,14 @@ describe("event source rate limits", () => {
     const stage = { ...env };
     Reflect.deleteProperty(stage, "WEBHOOK_RATE_LIMIT");
     const unbound = await worker.fetch(
-      new Request(`https://acme.public.test/api/hooks/${"f".repeat(32)}`, {
-        method: "POST",
-        headers: { "cf-connecting-ip": "192.0.2.23" },
-        body: "{}",
-      }),
+      new Request(
+        `https://acme.public.joingrasp.app/api/hooks/${"f".repeat(32)}`,
+        {
+          method: "POST",
+          headers: { "cf-connecting-ip": "192.0.2.23" },
+          body: "{}",
+        }
+      ),
       stage
     );
     expect({
@@ -313,12 +327,12 @@ describe("interview link rate limit", () => {
     await admin.create(testRouterKey);
     const core = { coreUrl: "https://grasp-os-core.acme.workers.dev" };
     await Promise.all([
-      mapHost("acme.interview.test", {
+      mapHost("acme.interview.joingrasp.app", {
         ...core,
         clientId: "acme",
         generation: 1,
       }),
-      mapHost("beta.interview.test", {
+      mapHost("beta.interview.joingrasp.app", {
         ...core,
         clientId: "beta",
         generation: 1,
@@ -328,7 +342,7 @@ describe("interview link rate limit", () => {
 
   it("limits an interview link's endpoint per hostname and client address, without reaching core", async () => {
     const limiter = limiterAllowing(2);
-    const interview = "https://acme.interview.test/api/interview";
+    const interview = "https://acme.interview.joingrasp.app/api/interview";
     const statuses = [
       await interviewFrom("192.0.2.21", interview, limiter),
       await interviewFrom("192.0.2.21", interview, limiter),
@@ -340,7 +354,7 @@ describe("interview link rate limit", () => {
       await interviewFrom("192.0.2.22", interview, limiter),
       await interviewFrom(
         "192.0.2.21",
-        "https://beta.interview.test/api/interview",
+        "https://beta.interview.joingrasp.app/api/interview",
         limiter
       ),
     ].map(({ status }) => status);
@@ -357,12 +371,12 @@ describe("interview link rate limit", () => {
     const statuses = [
       await interviewFrom(
         "192.0.2.24",
-        "https://acme.interview.test/api/interview",
+        "https://acme.interview.joingrasp.app/api/interview",
         limiter
       ),
       await interviewFrom(
         "192.0.2.24",
-        "https://acme.interview.test/api/interview/voice",
+        "https://acme.interview.joingrasp.app/api/interview/voice",
         limiter
       ),
     ].map(({ status }) => status);
@@ -374,12 +388,12 @@ describe("interview link rate limit", () => {
     const statuses = [
       await interviewFrom(
         "192.0.2.26",
-        "https://acme.interview.test/api/interview",
+        "https://acme.interview.joingrasp.app/api/interview",
         limiter
       ),
       await interviewFrom(
         "192.0.2.26",
-        "https://acme.interview.test/api/speech",
+        "https://acme.interview.joingrasp.app/api/speech",
         limiter
       ),
     ].map(({ status }) => status);
@@ -391,12 +405,12 @@ describe("interview link rate limit", () => {
     const statuses = [
       await interviewFrom(
         "192.0.2.27",
-        "https://acme.interview.test/api/interview",
+        "https://acme.interview.joingrasp.app/api/interview",
         limiter
       ),
       await interviewFrom(
         "192.0.2.27",
-        "https://acme.interview.test/api/transcription",
+        "https://acme.interview.joingrasp.app/api/transcription",
         limiter
       ),
     ].map(({ status }) => status);
@@ -408,12 +422,12 @@ describe("interview link rate limit", () => {
     const statuses = [
       await interviewFrom(
         "192.0.2.28",
-        "https://acme.interview.test/api/interview",
+        "https://acme.interview.joingrasp.app/api/interview",
         limiter
       ),
       await interviewFrom(
         "192.0.2.28",
-        "https://acme.interview.test/api/interview/hear",
+        "https://acme.interview.joingrasp.app/api/interview/hear",
         limiter
       ),
     ].map(({ status }) => status);
@@ -427,7 +441,7 @@ describe("interview link rate limit", () => {
         async (path) => {
           const response = await interviewFrom(
             "192.0.2.23",
-            `https://acme.interview.test${path}`,
+            `https://acme.interview.joingrasp.app${path}`,
             none
           );
           return response.status;
@@ -439,7 +453,7 @@ describe("interview link rate limit", () => {
 
   it("counts with the rate limiter binding it's deployed with", async () => {
     const response = await exports.default.fetch(
-      "https://acme.interview.test/api/interview",
+      "https://acme.interview.joingrasp.app/api/interview",
       { method: "POST", headers: { "cf-connecting-ip": "192.0.2.24" } }
     );
     expect(response.status).toBe(200);
@@ -474,12 +488,12 @@ describe("chat platform rate limit", () => {
     await admin.create(testRouterKey);
     const core = { coreUrl: "https://grasp-os-core.acme.workers.dev" };
     await Promise.all([
-      mapHost("acme.channels.test", {
+      mapHost("acme.channels.joingrasp.app", {
         ...core,
         clientId: "acme",
         generation: 1,
       }),
-      mapHost("beta.channels.test", {
+      mapHost("beta.channels.joingrasp.app", {
         ...core,
         clientId: "beta",
         generation: 1,
@@ -489,7 +503,7 @@ describe("chat platform rate limit", () => {
 
   it("limits every platform's webhook per hostname and client address, without reaching core", async () => {
     const limiter = limiterAllowing(2);
-    const teams = "https://acme.channels.test/api/channels/teams";
+    const teams = "https://acme.channels.joingrasp.app/api/channels/teams";
     const statuses = [
       await channelFrom("192.0.2.31", teams, limiter),
       await channelFrom("192.0.2.31", teams, limiter),
@@ -497,13 +511,13 @@ describe("chat platform rate limit", () => {
       // Another platform's door shares the address's budget.
       await channelFrom(
         "192.0.2.31",
-        "https://acme.channels.test/api/channels/slack",
+        "https://acme.channels.joingrasp.app/api/channels/slack",
         limiter
       ),
       await channelFrom("192.0.2.32", teams, limiter),
       await channelFrom(
         "192.0.2.31",
-        "https://beta.channels.test/api/channels/teams",
+        "https://beta.channels.joingrasp.app/api/channels/teams",
         limiter
       ),
     ].map(({ status }) => status);
@@ -522,7 +536,7 @@ describe("chat platform rate limit", () => {
         async (path) => {
           const response = await channelFrom(
             "192.0.2.33",
-            `https://acme.channels.test${path}`,
+            `https://acme.channels.joingrasp.app${path}`,
             none
           );
           return response.status;
@@ -534,7 +548,7 @@ describe("chat platform rate limit", () => {
 
   it("counts with the rate limiter binding it's deployed with", async () => {
     const response = await exports.default.fetch(
-      "https://acme.channels.test/api/channels/teams",
+      "https://acme.channels.joingrasp.app/api/channels/teams",
       { method: "POST", headers: { "cf-connecting-ip": "192.0.2.34" } }
     );
     expect(response.status).toBe(200);

@@ -58,6 +58,7 @@ import {
 } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { log } from "@grasp-os/shared/log";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -68,7 +69,6 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { adminCaller } from "../clients/admin-call.ts";
 import { clientAdmins } from "../clients/admin.ts";
 import type { AdminReadOptions } from "../clients/admin.ts";
@@ -239,7 +239,7 @@ const serverFor = (
     }
     // Recorded before anything is read, so a call that fails is still an
     // audited attempt.
-    await audit(adminDatabase(env.DB), staff, {
+    await audit(adminDatabase(env.ADMIN_DB), staff, {
       action: "admin.mcp.call",
       target: name,
       detail: auditedArguments(input),

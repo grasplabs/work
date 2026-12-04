@@ -43,7 +43,7 @@ const secretOf = async (clientId: string, generation: number) =>
 
 const raw = [
   "From: Ben <ben@acme.test>",
-  "To: invoices@acme.wfp.test",
+  "To: invoices@acme.wfp.joingrasp.app",
   "Subject: Invoice INV-7",
   "",
   "Please pay by Friday.",
@@ -94,18 +94,21 @@ describe("the router on Workers for Platforms", () => {
   });
 
   it("dispatches each hostname into its own client's script, on the hostname it was asked at, with that client's secret", async () => {
-    await mapHost("acme.wfp.test", acme);
-    await mapHost("beta.wfp.test", beta);
+    await mapHost("acme.wfp.joingrasp.app", acme);
+    await mapHost("beta.wfp.joingrasp.app", beta);
     // Never over the internet: the router's own fetch isn't called.
     const internet = vi.spyOn(globalThis, "fetch");
 
     const [forAcme, forBeta] = await Promise.all([
-      exports.default.fetch("https://acme.wfp.test/api/things?page=2", {
-        method: "POST",
-        headers: { cookie: "a=b" },
-        body: "hello",
-      }),
-      exports.default.fetch("https://beta.wfp.test/"),
+      exports.default.fetch(
+        "https://acme.wfp.joingrasp.app/api/things?page=2",
+        {
+          method: "POST",
+          headers: { cookie: "a=b" },
+          body: "hello",
+        }
+      ),
+      exports.default.fetch("https://beta.wfp.joingrasp.app/"),
     ]);
 
     expect({
@@ -123,7 +126,7 @@ describe("the router on Workers for Platforms", () => {
     }).toStrictEqual({
       // What the stand-in core says reached it.
       acme: {
-        url: "https://acme.wfp.test/api/things?page=2",
+        url: "https://acme.wfp.joingrasp.app/api/things?page=2",
         method: "POST",
         host: null,
         secret: await secretOf("acme", 3),
@@ -134,13 +137,13 @@ describe("the router on Workers for Platforms", () => {
       dispatched: [
         {
           script: "grasp-core-acme",
-          url: "https://acme.wfp.test/api/things?page=2",
+          url: "https://acme.wfp.joingrasp.app/api/things?page=2",
           secret: await secretOf("acme", 3),
           cookie: "a=b",
         },
         {
           script: "grasp-core-beta",
-          url: "https://beta.wfp.test/",
+          url: "https://beta.wfp.joingrasp.app/",
           secret: await secretOf("beta", 1),
           cookie: null,
         },
@@ -150,7 +153,7 @@ describe("the router on Workers for Platforms", () => {
   });
 
   it("forwards the admin's calls, as its service binding sends them: the client's hostname in the URL, no client address, never limited", async () => {
-    await mapHost("acme.wfp.test", acme);
+    await mapHost("acme.wfp.joingrasp.app", acme);
     const limiters = [
       env.AUTH_RATE_LIMIT,
       env.CHANNELS_RATE_LIMIT,
@@ -164,7 +167,7 @@ describe("the router on Workers for Platforms", () => {
     const answers = await Promise.all(
       ["/platform/admin", "/platform/summary", "/health"].map(
         async (path) =>
-          await exports.default.fetch(`https://acme.wfp.test${path}`, {
+          await exports.default.fetch(`https://acme.wfp.joingrasp.app${path}`, {
             method: path === "/health" ? "GET" : "POST",
             body: path === "/health" ? null : "{}",
           })
@@ -199,15 +202,15 @@ describe("the router on Workers for Platforms", () => {
   });
 
   it("replaces what a caller made up: a router secret, a client IP, a Host and mail ingress headers", async () => {
-    await mapHost("spoof.wfp.test", acme);
+    await mapHost("spoof.wfp.joingrasp.app", acme);
 
-    await exports.default.fetch("https://spoof.wfp.test/", {
+    await exports.default.fetch("https://spoof.wfp.joingrasp.app/", {
       headers: {
-        host: "beta.wfp.test",
+        host: "beta.wfp.joingrasp.app",
         "cf-connecting-ip": "192.0.2.10",
         [routerClientIpHeader]: "198.51.100.1",
         [routerSecretHeader]: await secretOf("beta", 1),
-        [mailToHeader]: "invoices@beta.wfp.test",
+        [mailToHeader]: "invoices@beta.wfp.joingrasp.app",
         [mailSignatureHeader]: "0".repeat(64),
       },
     });
@@ -231,7 +234,7 @@ describe("the router on Workers for Platforms", () => {
   });
 
   it("fails a hostname whose script the namespace doesn't have, and tries no other client", async () => {
-    await mapHost("gone.wfp.test", {
+    await mapHost("gone.wfp.joingrasp.app", {
       clientId: "gone",
       script: "grasp-core-gone",
       generation: 1,
@@ -243,7 +246,7 @@ describe("the router on Workers for Platforms", () => {
     });
 
     const response = await exports.default.fetch(
-      "https://gone.wfp.test/api/auth/callback?code=secret-code"
+      "https://gone.wfp.joingrasp.app/api/auth/callback?code=secret-code"
     );
 
     expect({
@@ -261,7 +264,7 @@ describe("the router on Workers for Platforms", () => {
       logged: [
         {
           event: "router.forward_failed",
-          host: "gone.wfp.test",
+          host: "gone.wfp.joingrasp.app",
           errorName: "Error",
         },
       ],
@@ -300,10 +303,10 @@ describe("the router on Workers for Platforms", () => {
   });
 
   it("never lets a public request reach a client's mail ingress", async () => {
-    await mapHost("public.wfp.test", acme);
+    await mapHost("public.wfp.joingrasp.app", acme);
 
     const direct = await exports.default.fetch(
-      `https://public.wfp.test${mailIngressPath}`,
+      `https://public.wfp.joingrasp.app${mailIngressPath}`,
       { method: "POST", body: raw }
     );
 
@@ -314,11 +317,11 @@ describe("the router on Workers for Platforms", () => {
   });
 
   it("hands mail to the script of the client whose hostname is the recipient's domain, signed for exactly its bytes and recipient", async () => {
-    await mapHost("acme-mail.wfp.test", acme);
-    await mapHost("beta-mail.wfp.test", beta);
+    await mapHost("acme-mail.wfp.joingrasp.app", acme);
+    await mapHost("beta-mail.wfp.joingrasp.app", beta);
     namespace.answerWith(() => new Response(null, { status: 202 }));
 
-    const disposition = await deliver("Invoices@ACME-mail.wfp.test");
+    const disposition = await deliver("Invoices@ACME-mail.wfp.joingrasp.app");
 
     const [sent] = namespace.received;
     const bytes = new TextEncoder().encode(raw);
@@ -345,12 +348,12 @@ describe("the router on Workers for Platforms", () => {
       dispatched: [
         {
           script: "grasp-core-acme",
-          url: `https://acme-mail.wfp.test${mailIngressPath}`,
+          url: `https://acme-mail.wfp.joingrasp.app${mailIngressPath}`,
           body: raw,
         },
       ],
       mail: {
-        to: "Invoices@ACME-mail.wfp.test",
+        to: "Invoices@ACME-mail.wfp.joingrasp.app",
         from: "bounces@acme.test",
         sha256: await sha256HexOfBytes(bytes),
         size: bytes.byteLength,
@@ -362,8 +365,8 @@ describe("the router on Workers for Platforms", () => {
   });
 
   it("keeps what core does with a message: a bounce with its reason, a failure for now, or a script gone, never another client", async () => {
-    await mapHost("kept.wfp.test", acme);
-    await mapHost("gone-mail.wfp.test", {
+    await mapHost("kept.wfp.joingrasp.app", acme);
+    await mapHost("gone-mail.wfp.joingrasp.app", {
       clientId: "gone",
       script: "grasp-core-gone",
       generation: 1,
@@ -372,17 +375,17 @@ describe("the router on Workers for Platforms", () => {
     namespace.answerWith(() =>
       Response.json({ reason: "No such address." }, { status: 422 })
     );
-    const bounced = await deliver("nobody@kept.wfp.test");
+    const bounced = await deliver("nobody@kept.wfp.joingrasp.app");
     namespace.answerWith(() => new Response("no", { status: 503 }));
-    const failedForNow = await deliver("invoices@kept.wfp.test").then(
+    const failedForNow = await deliver("invoices@kept.wfp.joingrasp.app").then(
       () => "taken",
       (error: unknown) => (error instanceof Error ? error.message : "thrown")
     );
-    const gone = await deliver("invoices@gone-mail.wfp.test").then(
+    const gone = await deliver("invoices@gone-mail.wfp.joingrasp.app").then(
       () => "taken",
       () => "thrown"
     );
-    const unknown = await deliver("invoices@nobody.wfp.test");
+    const unknown = await deliver("invoices@nobody.wfp.joingrasp.app");
 
     expect({
       bounced,

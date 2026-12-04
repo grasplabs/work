@@ -4,9 +4,8 @@
  * (src/core-address.ts).
  */
 import "@tanstack/react-start/server-only";
+import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import { requestIdHeader } from "@grasp-os/shared/http";
-
-import type { CoreAddress } from "../core-address.ts";
 
 /** Client `hostname`'s core as the router reaches it, over its service binding `router`. */
 export const routedCore = (router: Fetcher, hostname: string): CoreAddress => ({

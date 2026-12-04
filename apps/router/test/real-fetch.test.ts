@@ -15,7 +15,7 @@ describe("router, through the real fetch", () => {
   beforeAll(async () => {
     const admin = await routerKeyAdmin();
     await admin.create(testRouterKey);
-    await mapHost("acme.real.test", {
+    await mapHost("acme.real.joingrasp.app", {
       clientId: "acme",
       coreUrl: "https://grasp-os-core.acme.workers.dev",
       generation: 2,
@@ -24,11 +24,11 @@ describe("router, through the real fetch", () => {
 
   it("forwards to the client's core with its secret, and nothing the client made up", async () => {
     const response = await exports.default.fetch(
-      "https://acme.real.test/api/things?page=2",
+      "https://acme.real.joingrasp.app/api/things?page=2",
       {
         method: "POST",
         headers: {
-          host: "other.real.test",
+          host: "other.real.joingrasp.app",
           "cf-connecting-ip": "192.0.2.20",
           [routerClientIpHeader]: "198.51.100.1",
           "x-grasp-router-secret": "guessed",
@@ -53,7 +53,7 @@ describe("router, through the real fetch", () => {
 
   it("hands core's redirects back instead of following them", async () => {
     const response = await exports.default.fetch(
-      "https://acme.real.test/redirect",
+      "https://acme.real.joingrasp.app/redirect",
       { redirect: "manual" }
     );
 
@@ -62,9 +62,12 @@ describe("router, through the real fetch", () => {
   });
 
   it("passes a WebSocket through to core and back", async () => {
-    const response = await exports.default.fetch("https://acme.real.test/rpc", {
-      headers: { upgrade: "websocket" },
-    });
+    const response = await exports.default.fetch(
+      "https://acme.real.joingrasp.app/rpc",
+      {
+        headers: { upgrade: "websocket" },
+      }
+    );
 
     const socket = response.webSocket;
     if (socket === null) {
