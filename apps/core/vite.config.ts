@@ -488,7 +488,6 @@ export default {
       "test/stephen-real-model.test.ts",
       "build-blueprints.test.ts",
       "build-seal-code.test.ts",
-      "host-json.bundle.test.ts",
       "dev-shortcuts.bundle.test.ts",
     ],
   }),

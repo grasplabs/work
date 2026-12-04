@@ -5,6 +5,8 @@ import {
   serverLogMaxLines,
   serverLogMaxMessage,
 } from "@grasp-os/shared/function-limits";
+import { readJsonValue } from "@grasp-os/shared/functions";
+import { valueDepth } from "@grasp-os/shared/value-depth";
 
 import { fixedOf, installMutationRuntime } from "./mutation-runtime.ts";
 import type { Fixed, MutationStart } from "./mutation-runtime.ts";
@@ -37,6 +39,26 @@ import type { Fixed, MutationStart } from "./mutation-runtime.ts";
 // the runtime installs, before any App module loads (core's
 // release-runner.ts), so App code that replaces them on
 // `AsyncLocalStorage.prototype` later changes nothing here.
+//
+// It also reads what App code answers, as the host reads a value
+// (`jsonAnswer`), with the built-ins this module took as it loaded, before
+// any App module: App code that replaces `JSON.stringify` or what the
+// reading uses (`readJsonValue`) in one call doesn't change how another
+// call's answer is read.
+
+/** `JSON.stringify`, as this module loads: before any App module. */
+const { stringify } = JSON;
+
+/**
+ * The JSON text of `value`, what App code answered, read as the host reads
+ * a value before it is serialized (JSON alone would turn NaN, or an
+ * undefined in an array, into a valid null): undefined for anything JSON
+ * can't carry as it is.
+ */
+export const jsonAnswer = (value: unknown): string | undefined => {
+  const json = readJsonValue(value, 1, valueDepth);
+  return json === undefined ? undefined : stringify(json);
+};
 
 /** A line one call wrote with `console`, as the isolate hands it back. */
 interface CallLine {

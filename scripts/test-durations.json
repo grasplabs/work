@@ -1059,7 +1059,6 @@
   "docs reference.test.ts": 4.1,
   "scripts apps/admin/vite.config.test.ts": 1.1,
   "scripts apps/core/build-blueprints.test.ts": 0.7,
-  "scripts apps/core/host-json.bundle.test.ts": 3.2,
   "scripts scripts/brain-eval-extraction-scoring.test.ts": 1,
   "scripts scripts/brain-eval-model.test.ts": 3.5,
   "scripts scripts/brain-eval-scoring.test.ts": 0.5,

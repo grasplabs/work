@@ -714,7 +714,6 @@ export default defineConfig({
             "apps/core/build-blueprints.test.ts",
             "apps/core/build-seal-code.test.ts",
             "apps/connect/build.test.ts",
-            "apps/core/host-json.bundle.test.ts",
             "apps/core/dev-shortcuts.bundle.test.ts",
             "apps/admin/vite.config.test.ts",
             "apps/admin/server-only-check.test.ts",

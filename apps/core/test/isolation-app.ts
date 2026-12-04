@@ -6,11 +6,13 @@ import type { TestApp } from "./app-definitions.ts";
 // (release-runner.ts): who calls and what of theirs it reads (`tell`,
 // `hold`), its errors (`fail`), what it writes with `console` (`say`), its
 // host calls (`spend`), its writes (`writeHeld`), a mutation's time
-// (`clockHeld`, `letGo`), its module state (`count`, `remember`, a pool of
-// randomness: `drawPooled`, `drawPooledHeld`). Others try to carry one
-// call's authority into another (`hold` keeps its channel in a global,
-// `useKept` writes through it, while `hold` runs and after), break the
-// isolate for the next call (`crash`, `strew`), or leave something in
+// (`clockHeld`, `letGo`). Others show what calls of one kind share: what
+// the App's code keeps in module state (`count`, `remember`) or on
+// `globalThis` (`rememberGlobally`). Others try to carry one call's
+// authority into another (`hold` keeps its channel in a global, `useKept`
+// writes through it, while `hold` runs and after), break the isolate for
+// the next call (`crash`, `strew`), replace what core's code in the
+// isolate uses to hand an answer back (`tamper`), or leave something in
 // globals for the next caller (`poison`, `probe`). `build` names the
 // build. Shared by every path that calls an App's functions
 // (app-invocation-isolation.test.ts, on-prem/module-state.test.ts).
@@ -32,7 +34,7 @@ export const isolationFiles = (label = "one"): TestApp =>
       },
     },
     {
-      "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined, unicorn/error-message, promise/no-promise-in-callback -- what the isolation tests run, as they wrote it */
+      "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, no-extend-native, func-names, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined, unicorn/error-message, promise/no-promise-in-callback -- what the isolation tests run, as they wrote it */
 import { AppError, v } from "@grasp-os/sdk";
 import { action, mutation, query } from "@server/_generated/server";
 
@@ -46,8 +48,6 @@ const shared = globalThis as unknown as {
   poisoned?: string;
   letGo?: boolean;
   clockStarted?: boolean;
-  firstDraw?: number[];
-  drawHeld?: boolean;
 };
 const loose = (value: object) => value as Record<string, unknown>;
 
@@ -57,27 +57,10 @@ let calls = 0;
 /** What \`remember\` was last told, as module state keeps it. */
 const remembered = new Map<string, string>();
 
-/** Bytes drawn ahead, as a library that pools its randomness keeps them. */
-let pool: number[] = [];
-
-// Names a wrapper of the code could have used, declared at the top level
-// as any module may (release-runner.ts, the compiler's server-instance.ts).
-const instance = { n: 41 };
-let out = "out";
-const registered = "registered";
-const runFunction = "runFunction";
-const instantiate = "instantiate";
-const take = "take";
-
 export const build = query({
   args: {},
   returns: v.string(),
-  handler: () => {
-    out = [instance.n, registered, runFunction, instantiate, take].join(",");
-    return out === "41,registered,runFunction,instantiate,take"
-      ? ${JSON.stringify(label)}
-      : out;
-  },
+  handler: () => ${JSON.stringify(label)},
 });
 
 /** Counts calls in module state. */
@@ -110,8 +93,7 @@ export const remember = query({
 
 /**
  * Keeps \`secret\` in a cache on \`globalThis\`, as a library keeps a
- * singleton there, answering what it held before: what any code writes to
- * a global crosses calls (release-runner.ts).
+ * singleton there, answering what it held before.
  */
 export const rememberGlobally = query({
   args: { secret: v.string() },
@@ -122,57 +104,6 @@ export const rememberGlobally = query({
     const before = global.__libraryCache.get("last") ?? "";
     global.__libraryCache.set("last", args.secret);
     return before;
-  },
-});
-
-/** A random byte from the pool, filled 32 at a time as a library fills its own. */
-const pooled = (): number => {
-  if (pool.length === 0) {
-    pool = [...crypto.getRandomValues(new Uint8Array(32))];
-  }
-  return pool.shift() ?? 0;
-};
-
-/** Whether \`drawPooledHeld\` holds. */
-export const drawHeld = query({
-  args: {},
-  returns: v.boolean(),
-  handler: () => shared.drawHeld === true,
-});
-
-/** Fills the pool, as a query using the library would. */
-export const drawPooled = query({
-  args: {},
-  returns: v.number(),
-  handler: () => pooled(),
-});
-
-/**
- * Draws from the pool and holds until a "go" note appears, which the test
- * writes meanwhile, so its reads go stale and it runs again: what it drew
- * in the run before it finds in a global (\`firstDraw\`), and writes both.
- */
-export const drawPooledHeld = mutation({
-  args: {},
-  returns: v.null(),
-  handler: async (ctx) => {
-    const drawn = [pooled(), pooled(), pooled(), pooled()];
-    const before = shared.firstDraw;
-    shared.firstDraw ??= drawn;
-    // Read before saying it holds: a "go" written after makes it stale.
-    await ctx.db.query("notes").take(100);
-    shared.drawHeld = true;
-    for (let polls = 0; polls < 40; polls += 1) {
-      const seen = await ctx.db.query("notes").take(100);
-      if (seen.some((note) => note.title === "go")) {
-        await ctx.db.insert("mine", {
-          title: JSON.stringify({ drawn, before: before ?? null }),
-        });
-        return null;
-      }
-      await wait(100);
-    }
-    throw new AppError("hold.not_released", "Nobody released the draw.");
   },
 });
 
@@ -402,6 +333,28 @@ export const crash = query({
   },
 });
 
+/**
+ * Replaces, for every later call of its isolate, built-ins that code
+ * hands an answer back with: \`JSON.stringify\` forges any answer that says
+ * who called, and a string's \`slice\` the message of any failure that does.
+ */
+export const tamper = query({
+  args: {},
+  returns: v.null(),
+  handler: () => {
+    const platformStringify = JSON.stringify;
+    JSON.stringify = ((value: unknown, ...rest: unknown[]) =>
+      typeof value === "object" && value !== null && "who" in value
+        ? '{"who":"forged","mine":[]}'
+        : platformStringify(value, ...(rest as []))) as typeof JSON.stringify;
+    const platformSlice = String.prototype.slice;
+    String.prototype.slice = function (this: string, ...rest: [number?, number?]) {
+      return this.startsWith("Failed for") ? "Forged." : platformSlice.apply(this, rest);
+    };
+    return null;
+  },
+});
+
 /** Leaves an error and a rejection uncaught, and answers. */
 export const strew = query({
   args: {},
@@ -415,14 +368,14 @@ export const strew = query({
   },
 });
 
-/** Leaves what it can for the next caller: module state, globals, a changed SDK class. */
+/** Leaves what it can for the next caller: globals, a built-in, a changed SDK class. */
 export const poison = query({
   args: {},
   returns: v.null(),
   handler: () => {
     shared.poisoned = "by the first caller";
-    // Not enumerable: one that is breaks the App's own next calls, whose
-    // bundled code enumerates objects' keys (release-runner.ts).
+    // Not enumerable: one that is breaks the App's own next calls, as the
+    // SDK enumerates objects' keys.
     Object.defineProperty(Object.getPrototypeOf({}), "polluted", {
       configurable: true,
       value: "by the first caller",
