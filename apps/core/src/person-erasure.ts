@@ -103,6 +103,7 @@ import { onboardingStore } from "./onboarding/store.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
+import { keptOfOwnerDeleted } from "./workflows/event-waits.ts";
 import { stopRunsFor } from "./workflows/resource-runs.ts";
 import { erasedChatPin } from "./workflows/run-evidence.ts";
 
@@ -677,10 +678,12 @@ const connect: ErasureStep = {
     await env.CONNECT.erasePersonal({ ownerUserId: userId });
     const db = drizzle(env.DB);
     // What native sync read through their connections from (brain-sync.ts):
-    // whose they were and the account's address, gone with the area, not
-    // only with each disconnect's drain.
+    // whose they were and the account's address; and what their
+    // connections reported that waits may take (workflows/event-waits.ts):
+    // gone with the area, not only with each disconnect's drain.
     await db.batch([
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
+      ...keptOfOwnerDeleted(db, userId),
       completed(db, userId, "connect"),
     ]);
   },

@@ -38,7 +38,7 @@ import {
 } from "./workflow-resources.ts";
 import type { PinnedBinding } from "./workflow-resources.ts";
 import { envelopedSchemaText } from "./workflows/connector-schemas.ts";
-import { outsideTypesOf } from "./workflows/event-waits.ts";
+import { eventListenSchema, outsideTypesOf } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 
 // Approved bindings of independent workflows (platform specification 13.2):
@@ -425,6 +425,35 @@ const requireEventServes = async (
     target.source
   );
   return undefined;
+};
+
+/**
+ * Whether approval `approvalId` still hears its connection's events as
+ * its target serves them now (`served`, `requireTargetServes`): the same
+ * owner, and each type by the same read action. Connect listens by the
+ * action the approval kept, so after a connector release reads a type by
+ * another, a run's waits would never wake: a start is refused until the
+ * binding is approved again.
+ */
+export const listensAsApproved = async (
+  env: Env,
+  approvalId: string,
+  served: EventListen
+): Promise<boolean> => {
+  const row = await drizzle(env.DB)
+    .select({ eventListen: workflowBindingApprovals.eventListen })
+    .from(workflowBindingApprovals)
+    .where(eq(workflowBindingApprovals.id, approvalId))
+    .get();
+  const kept =
+    row?.eventListen === null || row?.eventListen === undefined
+      ? undefined
+      : eventListenSchema.safeParse(JSON.parse(row.eventListen)).data;
+  return (
+    kept !== undefined &&
+    kept.owner === served.owner &&
+    canonicalJson(kept.actions) === canonicalJson(served.actions)
+  );
 };
 
 /**

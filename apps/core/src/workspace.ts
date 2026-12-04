@@ -72,6 +72,7 @@ import {
   chatRequestKeys,
   chats,
   deletedChats,
+  keptEventPayloads,
   memoryUses,
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
@@ -1144,6 +1145,65 @@ export class Workspace extends CoreObject {
       DO UPDATE SET used_at = max(used_at, excluded.used_at)`,
       JSON.stringify(used.map(({ store, memory }) => [store, memory])),
       Date.now()
+    );
+  }
+
+  /**
+   * Keeps `data`, the payload of an event a personal connection of this
+   * person's reported, under `id`, the ID core's D1 keeps the event's
+   * checks under (workflows/event-waits.ts `kept`), until `expiresAt`
+   * (milliseconds): once, the first payload kept under an ID staying.
+   * Those past their time go as it keeps one. Nothing once their erasure
+   * began (`#erasing`): nothing of theirs lands after it.
+   */
+  keepEventPayload(id: string, data: string, expiresAt: number): void {
+    if (this.#erasing) {
+      return;
+    }
+    this.ctx.storage.transactionSync(() => {
+      this.#db
+        .delete(keptEventPayloads)
+        .where(lte(keptEventPayloads.expiresAt, new Date()))
+        .run();
+      this.#db
+        .insert(keptEventPayloads)
+        .values({ id, data, expiresAt: new Date(expiresAt) })
+        .onConflictDoNothing()
+        .run();
+    });
+  }
+
+  /**
+   * The payload kept under `id` (`keepEventPayload`), unless it is past its
+   * time or gone: what core hands a run of this person's once its wait took
+   * the event in D1, which decided that it may.
+   */
+  keptEventPayload(id: string): string | undefined {
+    return this.#db
+      .select({ data: keptEventPayloads.data })
+      .from(keptEventPayloads)
+      .where(
+        and(
+          eq(keptEventPayloads.id, id),
+          gt(keptEventPayloads.expiresAt, new Date())
+        )
+      )
+      .get()?.data;
+  }
+
+  /**
+   * Deletes the payloads kept under `ids`: as core deletes their events
+   * (expired, or their connection disconnected). One statement however
+   * many, as each a bound value would pass the object's bound on a
+   * statement's variables (100).
+   */
+  deleteEventPayloads(ids: readonly string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      "DELETE FROM kept_event_payloads WHERE id IN (SELECT value FROM json_each(?))",
+      JSON.stringify(ids)
     );
   }
 

@@ -1,12 +1,28 @@
 ALTER TABLE `event_waits` RENAME COLUMN "source_id" TO "origin";--> statement-breakpoint
-ALTER TABLE `kept_events` RENAME COLUMN "source_id" TO "origin";--> statement-breakpoint
 -- By hand: every wait and kept event before now is an event source's,
--- named by its origin from now on (workflows/event-waits.ts).
+-- named by its origin from now on (workflows/event-waits.ts); a kept
+-- event's in the rebuild below, which reads the old `source_id`.
 UPDATE `event_waits` SET `origin` = 'source:' || `origin`;--> statement-breakpoint
-UPDATE `kept_events` SET `origin` = 'source:' || `origin`;--> statement-breakpoint
 DROP INDEX `event_waits_match`;--> statement-breakpoint
 CREATE INDEX `event_waits_match` ON `event_waits` (`origin`,`event_type`,`match_hash`);--> statement-breakpoint
-DROP INDEX `kept_events_source`;--> statement-breakpoint
-ALTER TABLE `kept_events` ADD `action` text;--> statement-breakpoint
+PRAGMA foreign_keys=OFF;--> statement-breakpoint
+CREATE TABLE `__new_kept_events` (
+	`id` text PRIMARY KEY NOT NULL,
+	`origin` text NOT NULL,
+	`event_type` text NOT NULL,
+	`data` text,
+	`received_at` integer NOT NULL,
+	`expires_at` integer NOT NULL,
+	`action` text,
+	`stamped_run` text,
+	`owner_id` text
+);
+--> statement-breakpoint
+INSERT INTO `__new_kept_events`("id", "origin", "event_type", "data", "received_at", "expires_at", "action", "stamped_run", "owner_id") SELECT "id", 'source:' || "source_id", "event_type", "data", "received_at", "expires_at", NULL, NULL, NULL FROM `kept_events`;--> statement-breakpoint
+DROP TABLE `kept_events`;--> statement-breakpoint
+ALTER TABLE `__new_kept_events` RENAME TO `kept_events`;--> statement-breakpoint
+PRAGMA foreign_keys=ON;--> statement-breakpoint
 CREATE INDEX `kept_events_origin` ON `kept_events` (`origin`,`received_at`);--> statement-breakpoint
+CREATE INDEX `kept_events_expires` ON `kept_events` (`expires_at`);--> statement-breakpoint
+CREATE INDEX `kept_events_owner` ON `kept_events` (`owner_id`);--> statement-breakpoint
 ALTER TABLE `workflow_binding_approvals` ADD `event_listen` text;

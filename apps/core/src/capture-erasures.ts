@@ -62,7 +62,7 @@ const ownersOf = async (
 };
 
 /** The connection a disconnect that stopped it names, if `event` is one. */
-const stoppedConnectionOf = (event: AuditEvent): string | undefined =>
+export const stoppedConnectionOf = (event: AuditEvent): string | undefined =>
   event.action === "connection.disconnect" &&
   event.detail.outcome === "ok" &&
   event.target?.type === "connection"

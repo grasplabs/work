@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2811182d-f144-4d82-aa91-4e0df00c4d8e",
+  "id": "f9965631-c131-4e01-8014-b126aec1b8c4",
   "prevId": "8e8751fb-b002-4a1c-b701-2a6de2b4dfcf",
   "tables": {
     "access_revocations": {
@@ -6560,7 +6560,7 @@
           "name": "data",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "received_at": {
@@ -6583,6 +6583,20 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "stamped_run": {
+          "name": "stamped_run",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -6598,6 +6612,13 @@
           "name": "kept_events_expires",
           "columns": [
             "expires_at"
+          ],
+          "isUnique": false
+        },
+        "kept_events_owner": {
+          "name": "kept_events_owner",
+          "columns": [
+            "owner_id"
           ],
           "isUnique": false
         }

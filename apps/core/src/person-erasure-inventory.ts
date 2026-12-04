@@ -323,15 +323,18 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "counts of deliveries by source, outcome and hour",
   },
   "core.event_waits": { none: "runs' waits, by run and hash" },
-  // An outside system's events, an event source's or a connection's (a
-  // personal one's its owner's mail), may name people anywhere in their
-  // data, under no key of ours: erasing a person can't find them, so each
-  // is deleted within a day (workflows/event-waits.ts), and with its
-  // source.
-  "core.kept_events": {
-    expires:
-      "an outside system's events, which may name people; deleted within 24 hours",
-  },
+  // An outside system's events, an event source's or a connection's, may
+  // name people anywhere in their data, under no key of ours: each is
+  // deleted within a day (workflows/event-waits.ts), with its source, and
+  // once its connection is disconnected (audit-drains.ts). A personal
+  // connection's events are its owner's (their mail, their files): their
+  // data isn't here but in the owner's own Workspace object
+  // (`workspace.kept_event_payloads`); here only each one's ID, type,
+  // read action, the run that sent it if any, and its owner (`owner_id`),
+  // with the hashes of its values (`kept_event_keys`), for up to a day.
+  // Their erasure deletes these by `owner_id`, in the batch that completes
+  // its `connect` area, with their keys and takes.
+  "core.kept_events": { erased: "connect" },
   "core.kept_event_keys": {
     expires:
       "hashes of a kept event's values; deleted with it, within 24 hours",
@@ -477,6 +480,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // their erasure removes neither, and the IDs stay in this person's chat,
   // as the company's records keep an erased person's ID (D3).
   "workspace.memory_uses": { erased: "workspace" },
+  // What their personal connections reported that their runs may wait
+  // for: the payloads alone, by the IDs core's `kept_events` keeps them
+  // under, each within a day; erased with their workspace.
+  "workspace.kept_event_payloads": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },
@@ -816,6 +823,7 @@ export const reviewedPersonColumns: Readonly<
   "core.hidden_connectors": ["hidden_by"],
   "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
+  "core.kept_events": ["owner_id"],
   "core.member_removals": ["user_id"],
   // `suspended_by` names what suspended the member (the directory's read),
   // never a person; the row goes with the removal erasure needs first.

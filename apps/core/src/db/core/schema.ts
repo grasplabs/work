@@ -3802,11 +3802,17 @@ export const eventWaits = sqliteTable(
  * after it came (workflows/event-waits.ts): its ID is its delivery's (an
  * event source and its `webhook-id`, or a connection and the event's own
  * ID, hashed), its origin as `event_waits` names it, its data the event's
- * (a connection's: its payload), and for a connection's the read action
- * whose data it carries, which a run's grant must allow. Each run takes
- * one at most once (`kept_event_takes`), however many runs take it.
- * Deleted on the clock past `expires_at`, its data with it, and once its
- * source is deleted, which no run takes it from.
+ * (a shared connection's: its payload), and for a connection's the read
+ * action whose data it carries, which a run's grant must allow. A
+ * personal connection's names its owner (`owner_id`) and has no data
+ * here: its payload is in the owner's own Workspace object
+ * (`kept_event_payloads`), read only once a wait of theirs took it here.
+ * A run's own mail names the run that sent it (`stamped_run`), which
+ * never takes it. Each run takes one at most once (`kept_event_takes`),
+ * however many runs take it. Deleted on the clock past `expires_at`, its
+ * data with it (a payload in a Workspace object too); once its source is
+ * deleted, which no run takes it from; once its connection is
+ * disconnected; and a personal connection's with its owner's erasure.
  */
 export const keptEvents = sqliteTable(
   "kept_events",
@@ -3814,14 +3820,18 @@ export const keptEvents = sqliteTable(
     id: text().primaryKey(),
     origin: text().notNull(),
     eventType: text("event_type").notNull(),
-    data: text().notNull(),
+    /** Null for a personal connection's (`owner_id`): see above. */
+    data: text(),
     receivedAt: timestamp("received_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     action: text(),
+    stampedRun: text("stamped_run"),
+    ownerId: text("owner_id"),
   },
   (table) => [
     index("kept_events_origin").on(table.origin, table.receivedAt),
     index("kept_events_expires").on(table.expiresAt),
+    index("kept_events_owner").on(table.ownerId),
   ]
 );
 
