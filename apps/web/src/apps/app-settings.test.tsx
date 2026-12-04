@@ -500,7 +500,9 @@ describe(AppSettings, () => {
   it("lists an HTTP connection the App uses among its connections in use", async () => {
     await opened(fakeCore("builder"), "workspace", "connections", "builder");
 
-    const used = document.querySelector('[aria-labelledby="app-used"]');
+    const used = document.querySelector(
+      '[aria-label="Connected accounts in use"]'
+    );
     expect({
       listed: used?.querySelector("h4")?.textContent,
       origin: used?.textContent.includes("https://billing.example.com"),

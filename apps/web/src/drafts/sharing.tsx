@@ -20,6 +20,13 @@ import {
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@grasp-os/ui/components/card";
+import {
   Item,
   ItemActions,
   ItemContent,
@@ -484,38 +491,49 @@ export const Sharing = ({
     );
   }
   return (
-    <div {...stylex.props(styles.section)}>
-      <Text color="muted" size="sm">
-        {owner === identity.userId
-          ? t`Created by you. It opens for you, the admins, and whoever it is shared with.`
-          : t`It opens for the member who created it, the admins, and whoever it is shared with.`}
-      </Text>
-      {editable ? (
-        <ShareWith
-          members={members}
-          named={named}
-          onChanged={() => {
-            setChanges((before) => before + 1);
-          }}
-          owner={owner}
-          subject={subject}
-        />
-      ) : null}
-      {members.length === 0 ? (
-        <Text color="muted" size="sm">
-          {t`It isn’t shared with anyone.`}
-        </Text>
-      ) : null}
-      {!editable && members.length > 0 ? (
-        <ItemGroup aria-label={t`Shared with`}>
-          {members.map((member, at) => (
-            <Fragment key={keyOf(member)}>
-              {at === 0 ? null : <ItemSeparator />}
-              <MemberRow member={member} name={named(member)} />
-            </Fragment>
-          ))}
-        </ItemGroup>
-      ) : null}
-    </div>
+    // One card, as every settings section is: who it opens for under its
+    // title, then the add row and whom it is shared with.
+    <Card asChild>
+      <section aria-label={t`Access`}>
+        <CardHeader>
+          <CardTitle>{t`Access`}</CardTitle>
+          <CardDescription>
+            {owner === identity.userId
+              ? t`Created by you. It opens for you, the admins, and whoever it is shared with.`
+              : t`It opens for the member who created it, the admins, and whoever it is shared with.`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div {...stylex.props(styles.section)}>
+            {editable ? (
+              <ShareWith
+                members={members}
+                named={named}
+                onChanged={() => {
+                  setChanges((before) => before + 1);
+                }}
+                owner={owner}
+                subject={subject}
+              />
+            ) : null}
+            {members.length === 0 ? (
+              <Text color="muted" size="sm">
+                {t`It isn’t shared with anyone.`}
+              </Text>
+            ) : null}
+            {!editable && members.length > 0 ? (
+              <ItemGroup aria-label={t`Shared with`}>
+                {members.map((member, at) => (
+                  <Fragment key={keyOf(member)}>
+                    {at === 0 ? null : <ItemSeparator />}
+                    <MemberRow member={member} name={named(member)} />
+                  </Fragment>
+                ))}
+              </ItemGroup>
+            ) : null}
+          </div>
+        </CardContent>
+      </section>
+    </Card>
   );
 };

@@ -30,7 +30,6 @@ import {
   FieldLabel,
   FieldTitle,
 } from "@grasp-os/ui/components/field";
-import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Select,
   SelectContent,
@@ -849,6 +848,7 @@ const Connections = ({
   identity: Identity;
   builds: boolean;
 }) => {
+  const { t } = useLingui();
   const decides = decidesRequests(identity);
   const declared = useAppRead(app.id, readDeclared);
   const used = useAppRead(app.id, readUsed);
@@ -869,49 +869,56 @@ const Connections = ({
           />
         )}
       </Read>
-      <section aria-labelledby="app-used" {...stylex.props(styles.section)}>
-        <Heading id="app-used" level={3} size="xs">
-          <Trans>Connected accounts in use</Trans>
-        </Heading>
-        <Read notedAbove read={used}>
-          {({ integrations, http }) =>
-            integrations.length === 0 && http.length === 0 ? (
-              <Text size="sm" color="muted">
-                <Trans>This App doesn&apos;t use a connection yet.</Trans>
-              </Text>
-            ) : (
-              <>
-                {integrations.length === 0 ? null : (
-                  <div>
-                    <ul {...stylex.props(styles.integrations)}>
-                      {integrations.map((integration) => (
-                        <IntegrationRow
-                          identity={identity}
-                          integration={integration}
-                          key={integration.key}
-                        />
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {http.length === 0 ? null : (
-                  <ul {...stylex.props(styles.list)}>
-                    {http.map((listed) => (
-                      // Revoked from Integrations, never from an App.
-                      <HttpConnectionItem
-                        heading="h4"
-                        key={listed.connection.id}
-                        listed={listed}
-                        manages={false}
-                      />
-                    ))}
-                  </ul>
-                )}
-              </>
-            )
-          }
-        </Read>
-      </section>
+      {/* A card as the sections round it are, not a heading on the page. */}
+      <Card size="sm" asChild>
+        <section aria-label={t`Connected accounts in use`}>
+          <CardHeader>
+            <CardTitle level={3}>
+              <Trans>Connected accounts in use</Trans>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Read notedAbove read={used}>
+              {({ integrations, http }) =>
+                integrations.length === 0 && http.length === 0 ? (
+                  <Text size="sm" color="muted">
+                    <Trans>This App doesn&apos;t use a connection yet.</Trans>
+                  </Text>
+                ) : (
+                  <>
+                    {integrations.length === 0 ? null : (
+                      <div>
+                        <ul {...stylex.props(styles.integrations)}>
+                          {integrations.map((integration) => (
+                            <IntegrationRow
+                              identity={identity}
+                              integration={integration}
+                              key={integration.key}
+                            />
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {http.length === 0 ? null : (
+                      <ul {...stylex.props(styles.list)}>
+                        {http.map((listed) => (
+                          // Revoked from Integrations, never from an App.
+                          <HttpConnectionItem
+                            heading="h4"
+                            key={listed.connection.id}
+                            listed={listed}
+                            manages={false}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )
+              }
+            </Read>
+          </CardContent>
+        </section>
+      </Card>
       <AppAccessRequests app={app} />
       <Read notedAbove read={resources}>
         {(page) => <ResourceBindings decides={decides} page={page} />}
