@@ -3556,7 +3556,6 @@ msgstr "Nach einem Tag ohne Antwort"
 msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
 msgstr "Nach einem Grasp-Update lässt sich die Version Ihres Teams nicht mehr öffnen. Wenn Sie sie unverändert erneut veröffentlichen, ist sie wieder da."
 
-
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Nach Schritt {position} gehen manche zu {system}: {step}"
@@ -23240,7 +23239,6 @@ msgstr "Erneut testen"
 #: src/apps/app-workspace.tsx
 msgid "Test data"
 msgstr "Testdaten"
-
 
 #: src/apps/test-data.tsx
 msgid "Test data emptied"

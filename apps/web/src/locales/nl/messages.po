@@ -3556,7 +3556,6 @@ msgstr "Na een dag zonder antwoord"
 msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
 msgstr "Na een Grasp-update opent de versie van je team niet meer. Publiceer je hem ongewijzigd opnieuw, dan werkt hij weer."
 
-
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Na stap {position} gaan sommigen naar {system}: {step}"
@@ -23240,7 +23239,6 @@ msgstr "Opnieuw testen"
 #: src/apps/app-workspace.tsx
 msgid "Test data"
 msgstr "Testgegevens"
-
 
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
