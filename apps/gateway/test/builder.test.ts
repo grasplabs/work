@@ -1,6 +1,8 @@
-import { runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { Builder } from "../src/builder.ts";
 
 // The gateway's package builder (src/builder.ts), from outside its
 // container, which no test runs: the ways in it refuses, and the package
@@ -142,6 +144,37 @@ describe("the gateway's package builder", () => {
         large: large.status,
         bound: bound.status,
       }).toStrictEqual({ unbound: 403, large: 413, bound: 503 });
+    });
+
+    it("answers a builder object that fails (reset under its request) as unavailable", async () => {
+      const ctx = createExecutionContext();
+      Object.defineProperty(ctx, "props", { value: { organization: "acme" } });
+      const builders = env.BUILDERS;
+      if (builders === undefined) {
+        throw new Error("No BUILDERS namespace in the tests");
+      }
+      // The tests' namespace, its objects' fetch failing as a reset one's does.
+      const failing = new Proxy(builders, {
+        get: (target, key): unknown =>
+          key === "get"
+            ? () => ({
+                fetch: async () => {
+                  await Promise.resolve();
+                  throw new Error("The Durable Object was reset.");
+                },
+              })
+            : Reflect.get(target, key),
+      });
+      const entry = new Builder(ctx, {
+        BUILDERS: failing,
+        DURABLE_OBJECT_JURISDICTION: "none",
+      });
+      const answer = await entry.fetch(
+        new Request("http://builder/build", { method: "POST", body: "{}" })
+      );
+
+      expect(answer.status).toBe(503);
+      await expect(answer.json()).resolves.toStrictEqual({ unavailable: true });
     });
   });
 

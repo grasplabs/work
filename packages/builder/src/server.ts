@@ -11,10 +11,10 @@
  *
  * Each request is built by a process of its own (process.ts) in a folder
  * of its own, deleted after the answer: like a build on a person's own
- * computer, it has the machine, its heap and Rolldown's threads pinned so
- * it behaves the same on every machine. What doesn't fit (the disk, the
- * memory) or runs past `buildMs` is refused with one sentence
- * (`tooLargeToBuild`), 422, the same every time on the same machine.
+ * computer, it has the machine, its heap and Rolldown's threads pinned.
+ * What doesn't fit the disk or the memory is refused as too large
+ * (`tooLargeToBuild`), what runs past `buildMs` as too long (`tookTooLong`,
+ * never for good): both 422.
  *
  * A request that can't be read is 400; anything else, 404. 503
  * (`unavailable`) answers only what may pass (the registry failed or

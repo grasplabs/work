@@ -74,6 +74,9 @@ const cutChunked = new Set<string>();
 const changedOnce = new Set<string>();
 /** How often the stand-in was asked for each path. */
 const asked = new Map<string, number>();
+/** Slow downloads being sent now, and the most at once. */
+let sending = 0;
+let mostSending = 0;
 const registry = createServer((request, response) => {
   asked.set(request.url ?? "", (asked.get(request.url ?? "") ?? 0) + 1);
   if (hanging.has(request.url ?? "")) {
@@ -111,6 +114,11 @@ const registry = createServer((request, response) => {
     return;
   }
   response.writeHead(200, { "content-length": String(tarball.byteLength) });
+  sending += 1;
+  mostSending = Math.max(mostSending, sending);
+  response.on("close", () => {
+    sending -= 1;
+  });
   let sent = 0;
   const drip = setInterval(() => {
     response.write(tarball.subarray(sent, sent + 64 * 1024));
@@ -351,6 +359,26 @@ const nested = (at: number, depth: number): string =>
 const pathsUnder = (dir: string): string[] =>
   readdirSync(dir, { recursive: true, encoding: "utf-8" });
 
+/** An App of one package `name` of about 300 KB of text, which compresses little. */
+const slowAppOf = (name: string): FixtureApp => ({
+  name,
+  packages: [
+    {
+      name,
+      version: "1.0.0",
+      files: {
+        "index.js": "export const value = 1;",
+        "data.txt": Array.from({ length: 300_000 }, (_, at) =>
+          ((at * 2_654_435_761) % 36).toString(36)
+        ).join(""),
+      },
+    },
+  ],
+  direct: { [name]: "1.0.0" },
+  imports: { [name]: ["value"] },
+  code: "",
+});
+
 const caseNamed = (name: string): FixtureApp => {
   const found = cases.find((app) => app.name === name);
   if (found === undefined) {
@@ -561,6 +589,16 @@ describe("the package builder", () => {
       expect(answer.ok && answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports https://example.com/x.js, which is never fetched.",
       ]);
+    });
+
+    it("keeps a refusal to its first 500 characters, however long what it names", async () => {
+      const url = `http://${"a".repeat(3_000_000)}.com/x.js`;
+      const answer = await built(
+        refusalApp({ "index.js": `export { value } from "${url}";` })
+      );
+      const [reason = ""] = (answer.ok ? answer.refused.subject : []) ?? [];
+
+      expect(reason).toHaveLength(500);
     });
 
     it("refuses a page any React but the kit's", async () => {
@@ -1076,12 +1114,21 @@ describe("the package builder", () => {
       });
     });
 
-    it("refuses a build whose files are past their size, every entry", async () => {
-      const answer = await built(fixture, builder({ outputBytes: 10 }));
+    it("refuses an entry whose module is past its size", async () => {
+      const answer = await built(fixture, builder({ moduleBytes: 10 }));
 
       expect(answer.ok && answer.refused.subject).toStrictEqual([
         tooLargeSentence("subject", true),
       ]);
+    });
+
+    it("refuses an answer past what core takes of one, modules and refusals together, as too large", async () => {
+      await expect(
+        askedOf(fixture, { outputBytes: 10 })
+      ).resolves.toStrictEqual({
+        status: 422,
+        body: { refusal: tooLargeToBuild },
+      });
     });
 
     it("refuses an entry whose module fits its size but not as the answer carries it, never stopping the build", async () => {
@@ -1089,7 +1136,7 @@ describe("the package builder", () => {
       const quoted = refusalApp({
         "index.js": `export const value = '${'"'.repeat(20_000)}';`,
       });
-      const answer = await built(quoted, builder({ outputBytes: 30_000 }));
+      const answer = await built(quoted, builder({ moduleBytes: 30_000 }));
 
       expect(answer.ok && answer.refused.subject).toStrictEqual([
         tooLargeSentence("subject", true),
@@ -1142,23 +1189,32 @@ describe("the package builder", () => {
       expect(header).not.toMatch(/subject|builds-/u);
     });
 
-    it("builds one request at a time, each after the last build's folder is deleted", async () => {
-      const workDir = mkdtempSync(path.join(work, "builds-"));
-      const handle = builder({}, workDir);
-      const request = async (text: string) =>
-        await ask(handle, "/build", {
-          lock: subjectLock(await tarballOf([fileEntry("index.js", text)])),
-          target: "browser",
-          imports: { subject: ["value"] },
-        });
-      const first = await request("export const value = 7;");
-      const left = readdirSync(workDir);
-      const second = await request("export const value = 8;");
+    it("builds the requests it is sent together one at a time", async () => {
+      // Two Apps' packages, each sent slowly: one build's download never
+      // overlaps the other's.
+      const handle = builder();
+      const apps = [slowAppOf("together-one"), slowAppOf("together-two")];
+      const locks = await Promise.all(apps.map(lockOf));
+      for (const app of apps) {
+        dripping.add(npmTarballPath(app.name, "1.0.0"));
+      }
+      mostSending = 0;
+      const statuses = await Promise.all(
+        apps.map(async (app, at) => {
+          const response = await ask(handle, "/build", {
+            lock: locks[at],
+            target: "browser",
+            imports: app.imports,
+          });
+          return response.status;
+        })
+      );
+      dripping.clear();
 
-      expect([first.status, second.status]).toStrictEqual([200, 200]);
-      expect(
-        readdirSync(workDir).filter((name) => left.includes(name))
-      ).toStrictEqual([]);
+      expect({ statuses, mostSending }).toStrictEqual({
+        statuses: [200, 200],
+        mostSending: 1,
+      });
     });
 
     it("answers only its build, types and health requests", async () => {

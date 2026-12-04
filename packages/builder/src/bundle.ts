@@ -209,13 +209,13 @@ const bundleOnce = async (
       write: false,
     });
     const files = new Map<string, string>();
-    let total = 0;
     for (const chunk of output) {
       if (chunk.type === "chunk") {
-        // As the answer carries it, in JSON.
-        const size = Buffer.byteLength(JSON.stringify(chunk.code));
-        total += size;
-        if (size > limits.moduleBytes || total > limits.outputBytes) {
+        // As the answer carries it, in JSON; the whole answer is measured
+        // once, as it is printed (process.ts).
+        if (
+          Buffer.byteLength(JSON.stringify(chunk.code)) > limits.moduleBytes
+        ) {
           return { ok: false, output: true };
         }
         files.set(chunk.fileName, chunk.code);
@@ -245,16 +245,13 @@ const bundleOnce = async (
       return { ok: false, missing };
     }
     const [first] = logs;
-    return {
-      ok: false,
-      refusal:
-        refusals[0] ??
-        plain(first instanceof Error ? first.message : textOf(first, "message"))
-          .split("\n")[0]
-          ?.replace(/^\[[A-Z_]+\] /u, "")
-          .slice(0, 500) ??
-        "The packages can't be built.",
-    };
+    const why =
+      refusals[0] ??
+      plain(first instanceof Error ? first.message : textOf(first, "message"))
+        .split("\n")[0]
+        ?.replace(/^\[[A-Z_]+\] /u, "") ??
+      "The packages can't be built.";
+    return { ok: false, refusal: why.slice(0, 500) };
   }
 };
 

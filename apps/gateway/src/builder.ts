@@ -11,21 +11,11 @@ import type { BuilderInstance } from "./builder-instance.ts";
 // reaches it: the gateway has no address, and the container is reached
 // only through the Durable Object that owns it.
 //
-// `Builder` takes only a build or a types request, and hands each to a
-// `BuilderInstance` of its own (builder-instance.ts), in the EU
-// jurisdiction, which starts a fresh container for it and throws it away
-// with the answer: no build sees another's files, and nothing is kept
-// between builds but the tarballs in the package store (package-store.ts),
-// the container's one way out, and core's own cache of what was built.
-//
-// How many build at once is core's to bound: one build in flight per App,
-// and what was built kept and reused (core's cutover to this builder). No
-// rate limit of the gateway's: Cloudflare's is approximate (measured on
-// staging: a steady flood passed it whole), and each build is bounded by
-// its own time (builder-instance.ts).
-//
-// Until core calls it (its cutover to this builder), only the deploy's
-// smoke test does (scripts/builder-smoke.ts).
+// `Builder` takes only a build or a types request and hands each to a
+// `BuilderInstance` of its own, in the EU, with a fresh container
+// (builder-instance.ts). How many build at once is core's to bound, where
+// builds start (core's cutover; until then only the deploy's smoke test,
+// scripts/builder-smoke.ts, calls it).
 
 /** What the package builder binds. */
 interface BuilderEnv {
@@ -36,14 +26,6 @@ interface BuilderEnv {
 
 /** A request's body, at most, by its stated length (the builder holds a streamed one to it too). */
 const requestBytes = 4 * 1024 * 1024;
-
-/**
- * The longest a build is waited for: the builder's own five minutes and
- * one more for its container to start. Past it the request is cancelled,
- * its object goes inactive and the platform stops its container
- * (builder-instance.ts), whatever the builder does.
- */
-const requestMs = 6 * 60 * 1000;
 
 /** The organization a binding's props name, or undefined for none. */
 const organizationOf = (props: unknown): string | undefined => {
@@ -90,11 +72,10 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
             "x-grasp-organization": organization,
           },
           body: request.body,
-          signal: AbortSignal.timeout(requestMs),
         })
       );
     } catch {
-      // Its object reset or the build cancelled at `requestMs`: may pass.
+      // Its object reset: may pass.
       return Response.json({ unavailable: true }, { status: 503 });
     }
   }

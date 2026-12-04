@@ -13,8 +13,10 @@ import { packagesHost } from "./package-store.ts";
 //
 // The platform owns the container's life: with no inactivity timeout set,
 // Cloudflare stops a container shortly after its object becomes inactive
-// (the answer streamed, the request cancelled or the object reset;
-// measured: 16 to 24 s), so nothing here stops it or keeps a timer.
+// (the answer streamed, or the object reset; measured: 16 to 24 s), so
+// nothing here stops it or keeps a timer. A build that doesn't answer is
+// bounded by the builder's own `buildMs` (five minutes), behind it by the
+// platform's own cap on an object's pending work (15 minutes).
 
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
@@ -30,7 +32,9 @@ const recordSchema = z
 /** Whether the builder behind `port` answers its health check. */
 const serving = async (port: Fetcher): Promise<boolean> => {
   try {
-    const health = await port.fetch("http://container/health");
+    const health = await port.fetch("http://container/health", {
+      signal: AbortSignal.timeout(1000),
+    });
     return health.ok;
   } catch {
     return false;

@@ -44,8 +44,9 @@ export interface BuilderLimits {
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
   /**
-   * All of one answer's modules together, as JSON: core takes the answer
-   * whole, in a Worker of 128 MB (250 versions came to about 3.5 MB).
+   * One whole answer, modules and refusals together, as JSON: core takes
+   * the answer whole, in a Worker of 128 MB (250 versions came to about
+   * 3.5 MB).
    */
   outputBytes: number;
   /** One module of an answer, as JSON: what core keeps of one (core's packages/build.ts `maxModuleBytes`). */
