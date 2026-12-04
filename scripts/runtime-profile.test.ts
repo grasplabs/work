@@ -75,8 +75,12 @@ describe("the runtime profile each deployment says", () => {
       port: 8790,
       sandboxSocket: "/run/grasp-sandbox/supervisor.sock",
       routerSecret: "s",
+      capabilitySigningKey: "c",
+      tokenEncryptionKey: "t",
       modules: [],
+      connectModules: [],
       storage: "/tmp/storage",
+      connectStorage: "/tmp/connect-storage",
       files: "/tmp/files",
     });
     const profiles = [
@@ -84,7 +88,8 @@ describe("the runtime profile each deployment says", () => {
         /name = "RUNTIME_PROFILE", text = "(?<value>[^"]*)"/gu
       ),
     ].map((match) => match.groups?.value);
-    expect(profiles).toStrictEqual(["workerd"]);
+    // Core's and connect's.
+    expect(profiles).toStrictEqual(["workerd", "workerd"]);
   });
 
   // A deployed core's vars are exactly what the admin gives it, without

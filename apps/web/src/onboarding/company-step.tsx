@@ -690,10 +690,15 @@ export const CompanyStep = (props: StepProps) => {
   const navigate = useNavigate();
   const search: unknown = useSearch({ strict: false });
   const returned = returnedSchema.safeParse(search).success;
+  // Back from a sign-in on this visit: from the moment it is seen for as long as the step stays,
+  // after the read clears the connection from the address.
+  const [cameBack, setCameBack] = useState(false);
   const [reading, setReading] = useState<DirectorySuite | "list" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // Kept on this visit, from where and how many: shown as read while Stephen says so, then the step moves on.
   const [kept, setKept] = useState<Kept | null>(null);
+  // A list being kept, or kept: from the moment it is read; over only if core refused it.
+  const [keeping, setKeeping] = useState(false);
   const { roster } = props.data.view;
   const { directory, suites } = props.data;
   const accounts = devAccounts() ?? props.data.directoryAccounts ?? [];
@@ -717,6 +722,7 @@ export const CompanyStep = (props: StepProps) => {
     found: RosterInput,
     from: DirectorySuite | "list"
   ): Promise<boolean> => {
+    setKeeping(true);
     const saved = await run(
       async (session) => await session.onboarding.saveRoster(found),
       () => {
@@ -724,6 +730,7 @@ export const CompanyStep = (props: StepProps) => {
       }
     );
     if (saved === undefined) {
+      setKeeping(false);
       return false;
     }
     setKept({ from, people: found.people.length, teams: found.teams.length });
@@ -768,6 +775,7 @@ export const CompanyStep = (props: StepProps) => {
   // Back from the sign-in: the directory is read once, made a roster and kept, and the step moves on;
   // when it can't be, the step stays, says why, and the address forgets the connection.
   const readOnReturn = async () => {
+    setCameBack(true);
     // The account whose sign-in came back: the connection in the address, one of several.
     const connectionId =
       returnedSchema.safeParse(search).data?.connection ?? null;
@@ -820,6 +828,9 @@ export const CompanyStep = (props: StepProps) => {
           <CompanyWay known={roster !== null} onward={props.onward} />
         ) : null
       }
+      // Back from a sign-in, or a list on its way in: he says he has it or what went wrong, not what
+      // the step asks.
+      silent={returned || cameBack || reading !== null || keeping}
       spoken={spoken}
       title={title}
     >

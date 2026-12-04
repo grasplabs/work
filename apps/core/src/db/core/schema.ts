@@ -17,7 +17,10 @@ import {
 } from "@grasp-os/shared/directory";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import type { StoredPackage } from "@grasp-os/shared/packages";
+import type {
+  PackageTypesLock,
+  StoredPackage,
+} from "@grasp-os/shared/packages";
 import type {
   BlueprintWorkflow,
   DeclaredPermission,
@@ -214,8 +217,9 @@ export const organizations = sqliteTable("organizations", {
 
 /**
  * The organization's settings an admin keeps beside its name and time zone
- * (org-settings.ts): one row per kind (`billing`, `own_agents`), its value as
- * JSON, checked again as it is read. None until an admin saves one.
+ * (org-settings.ts): one row per kind (`billing`, `own_agents`,
+ * `staff_access`), its value as JSON, checked again as it is read. None
+ * until an admin saves one.
  */
 export const orgSettings = sqliteTable("org_settings", {
   kind: text().primaryKey(),
@@ -546,21 +550,16 @@ export const channelSignals = sqliteTable(
 export const chatAudiences = sqliteTable(
   "chat_audiences",
   {
-    /** Its key; written and found by the ref. */
-    chatId: text("chat_id").$type<ChatId>().primaryKey(),
     /** The Workspace object that holds the chat. */
     workspaceId: text("workspace_id").$type<WorkspaceId>().notNull(),
+    chatId: text("chat_id").$type<ChatId>().notNull(),
     /** The members Grasp knows, by user id. */
     members: text({ mode: "json" }).$type<string[]>().notNull(),
     outsiders: integer({ mode: "boolean" }).notNull(),
     updatedAt: timestamp("updated_at").notNull(),
   },
-  (table) => [
-    uniqueIndex("chat_audiences_chat_ref_idx").on(
-      table.workspaceId,
-      table.chatId
-    ),
-  ]
+  // Keyed by the chat's ref (chat-ref.ts).
+  (table) => [primaryKey({ columns: [table.workspaceId, table.chatId] })]
 );
 
 /**
@@ -936,9 +935,7 @@ export const auditOutboxRejected = sqliteTable(
  * is its workflow resource's ID in `object_id`; an App is its ID in
  * `object_id`: an agent's, to call its functions, with `resource` null; a
  * workflow's, to call one of them, with that function's stable ID in
- * `resource`. `actions` is a JSON array of action names. Rows of a kind
- * the platform removed (a store's) may remain, which every read takes as
- * not there (`servedSql` in permissions.ts).
+ * `resource`. `actions` is a JSON array of action names.
  */
 export const permissions = sqliteTable(
   "permissions",
@@ -1569,6 +1566,19 @@ export const storedPackages = sqliteTable(
 );
 
 /**
+ * Each approved graph's types-only part (`PackageTypesLock`), resolved
+ * once after its approval and pinned by the graph's hash, so every check
+ * of the graph reads the same types, a draft's write as its publish. The
+ * graph's code, its request and its approval never have it. Kept as a
+ * stored package is: it names public packages, nothing personal.
+ */
+export const packageTypes = sqliteTable("package_types", {
+  graphHash: text("graph_hash").primaryKey(),
+  types: text({ mode: "json" }).notNull().$type<PackageTypesLock>(),
+  createdAt: timestamp("created_at").notNull(),
+});
+
+/**
  * What keeps a sealed release past its retention (spec 16.3): an open
  * page's lease, which lapses 15 minutes after its last renewal, or a
  * run, a compatible migration, a pinned trigger or a legal hold, held
@@ -1613,9 +1623,6 @@ export const sdkResourceBindings = sqliteTable(
     resourceId: text("resource_id").notNull(),
     resourceVersion: integer("resource_version").notNull(),
     alias: text().notNull(),
-    // An older row may still say `template`: no binding is of that kind
-    // since workflows lost their template reads, and every read filters
-    // by the kinds still served.
     kind: text({
       enum: [
         "store",
@@ -1978,8 +1985,8 @@ export const runLineageAttempts = sqliteTable(
 );
 
 /**
- * The steps of workflow runs, App runs and independent ones, held because
- * the organization's AI provider refused its key, isn't answering, or is
+ * The steps of workflow runs (`workflow_resource_runs`) held because the
+ * organization's AI provider refused its key, isn't answering, or is
  * limiting requests
  * (src/workflows/ai-waits.ts): one row per step from its first failed call
  * until it runs again, so the run's summary says what it waits for, and
@@ -1989,8 +1996,6 @@ export const workflowAiWaits = sqliteTable(
   "workflow_ai_waits",
   {
     runId: text("run_id").notNull(),
-    /** An independent workflow's run (`workflow_resource_runs`): `resource`. */
-    runKind: text("run_kind", { enum: ["app", "resource"] }).notNull(),
     stepHash: text("step_hash").notNull(),
     /** The provider its call went to (`AiProviderId`). */
     provider: text().notNull(),
@@ -2509,13 +2514,19 @@ export const onboardingGate = sqliteTable("onboarding_gate", {
   id: text().primaryKey(),
   closedAt: timestamp("closed_at"),
   threshold: integer().notNull(),
-  /** When Grasp's go last opened it: staff with the onboarding scope keep 7 days after. */
+  /** When Grasp's go last opened it. */
   openedAt: timestamp("opened_at"),
-  /**
-   * When the company's admin last ended Grasp's staff access: a staff
-   * window the admin opened before then lets nobody in.
-   */
-  staffEndedAt: timestamp("staff_ended_at"),
+  // `staff_ended_at`, when an admin ended the staff window that is gone
+  // (staff-access.ts), is still in the table but no longer declared here,
+  // so no statement of this release names it (Drizzle's select and insert
+  // name every declared column): the release before reads it during the
+  // rollout. Follow-up: drop onboarding_gate.staff_ended_at and
+  // clients.staff_window once every organisation runs the
+  // staff-access-switch release, in a hand-written migration: the
+  // snapshots already lack both, so `db:generate` won't produce the drop.
+  // Until then, no migration may rebuild this table (or `clients`): a
+  // generated rebuild copies only the declared columns and would drop the
+  // column silently, under the release that still reads it.
 });
 
 /**
@@ -3057,24 +3068,6 @@ export const stephenPlaces = sqliteTable("stephen_places", {
 });
 
 /**
- * How an app narrows a class of tools the company turned on
- * (stephen-reach.ts): one row per native app (its provider) and class an
- * admin changed. `asClass`: as the class is. No row: as the class is.
- */
-export const appToolClasses = sqliteTable(
-  "app_tool_classes",
-  {
-    app: text().notNull(),
-    toolClass: text("tool_class").notNull(),
-    who: text({ enum: ["asClass", "nobody", "everyone", "teams"] }).notNull(),
-    teams: text().notNull().default("[]"),
-    changedBy: text("changed_by").notNull(),
-    changedAt: timestamp("changed_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.app, table.toolClass] })]
-);
-
-/**
  * Apps people asked Grasp to add, as the catalog doesn't have them
  * (app-requests.ts): one row each, by its name in lower case, so the
  * same app asked for twice is one request.
@@ -3275,7 +3268,8 @@ export const platformVersions = sqliteTable("platform_versions", {
  * (`trigger_stopped`), that someone else made another version of a
  * workflow their triggers start live (`trigger_workflow_changed`), that
  * connect stopped hearing a source their
- * triggers listen to (`events_stopped`), that packages of an App they
+ * triggers listen to (`events_stopped`) or began leaving out its records
+ * that don't fit (`events_dropped`), that packages of an App they
  * build were revoked as malware
  * (`package_revoked`), or what an App told them (`app_message`). A
  * `gap_asked` row has its gap alone, one per person and gap, unread again
@@ -3296,6 +3290,7 @@ export const notifications = sqliteTable(
         "package_revoked",
         "package_advisory",
         "events_stopped",
+        "events_dropped",
         "app_message",
       ],
     }).notNull(),
@@ -3325,9 +3320,11 @@ export const notifications = sqliteTable(
     packageVersion: text("package_version"),
     advisory: text(),
     /**
-     * Where an `events_stopped` row says connect stopped hearing events
-     * (notifications.ts): the connection, the event type, the part of it
-     * (a mailbox, a drive; null for the account's own), and why
+     * Where an `events_stopped` row says connect stopped hearing events,
+     * or an `events_dropped` row that it began leaving out records that
+     * don't fit (notifications.ts): the connection, the event type, the
+     * part of it (a mailbox, a drive; null for the account's own), and,
+     * for a stop, why
      * (`refused`: the provider refused access; `failed`: its reads kept
      * failing).
      */
@@ -3661,6 +3658,15 @@ export const triggerResources = sqliteTable(
     connectionId: text("connection_id"),
     connectionResource: text("connection_resource"),
     inputMapping: text("input_mapping"),
+    /**
+     * For a connector trigger: its event's read action, which it must be
+     * granted on its connection to hear the event, and what the event says
+     * happened, in English, both as the connection reported them when the
+     * trigger was created (`ConnectApi.connectionEvents`), never changed.
+     * Null for any other kind.
+     */
+    eventAction: text("event_action"),
+    eventDescription: text("event_description"),
     /**
      * For a webhook trigger (GRA-1560): the event source whose events
      * start it (`event_sources`), of type `event_type`; each event's data
@@ -4479,8 +4485,6 @@ export const workflowCatalogContracts = sqliteTable(
   "workflow_catalog_contracts",
   {
     key: text().primaryKey(),
-    // An older row may still say `template`, `operation` or `knowledge`: read as not
-    // there, as every read filters by the kinds still served.
     kind: text({
       enum: ["connector", "model", "decision", "event", "brain", "files"],
     }).notNull(),
@@ -4509,9 +4513,6 @@ export const workflowBindingApprovals = sqliteTable(
       .notNull()
       .references(() => workflowResources.id),
     alias: text().notNull(),
-    // Migration 0252 removed the rows of kinds there are no more
-    // (`template`, `knowledge`, `operation`); every read filters by the
-    // kinds served.
     kind: text({
       enum: ["connector", "model", "decision", "event", "brain", "files"],
     }).notNull(),
@@ -4526,14 +4527,6 @@ export const workflowBindingApprovals = sqliteTable(
     revokedAt: timestamp("revoked_at"),
   },
   (table) => [
-    /**
-     * Unused since an approval serves every version declaring its binding
-     * (src/workflow-bindings.ts): kept while a release that relies on it
-     * may serve or be rolled back to, dropped in a later one.
-     */
-    uniqueIndex("workflow_binding_approvals_active_idx")
-      .on(table.workflowResourceId, table.reviewedVersion, table.alias)
-      .where(sql`${table.status} = 'active'`),
     // One active approval per binding: its alias's declaration.
     uniqueIndex("workflow_binding_approvals_binding_idx")
       .on(

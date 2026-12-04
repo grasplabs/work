@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { actors } from "../src/actors.ts";
 import { applySettings } from "../src/clients/apply.ts";
 import { setSignIn } from "../src/clients/settings.ts";
 import {
@@ -18,6 +19,8 @@ import {
 } from "../src/hosting/operation.ts";
 import { driftOf } from "../src/rollout/drift.ts";
 import { isConfigPending } from "../src/rollout/targets.ts";
+import { claimRun } from "../src/runners.ts";
+import type { HeldClient } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -113,6 +116,26 @@ const runnerOf = async (clientId: string) => {
   return row ?? null;
 };
 
+/** A new attempt holding client `clientId`, as starting a release claims one. */
+const attemptOf = async (clientId: string): Promise<HeldClient> => {
+  const before = await runnerOf(clientId);
+  const runId = await claimRun(
+    db,
+    staff,
+    clientId,
+    before?.runId ?? null,
+    { action: "client.release_placed", clientId },
+    {
+      kind: "provision_placed",
+      runId: `${clientId}-p${crypto.randomUUID().slice(0, 8)}`,
+    }
+  );
+  if (runId === undefined) {
+    throw new Error("The attempt wasn't claimed");
+  }
+  return { clientId, runId };
+};
+
 /** How many uploads each of `client`'s scripts has had. */
 const uploadsOf = (client: PlacedClient): number =>
   client.account.scriptUploads.length;
@@ -137,6 +160,52 @@ describe("applying a client's settings", () => {
       releases: on(release),
       runner: null,
     });
+  });
+
+  it("refuses a client on a release whose core reads an older config, uploading nothing, and a deploy of a current release cures it", async () => {
+    // A release from before shapes were named: older than this admin's.
+    const older = await placedRelease("feat(core): before shapes", {
+      coreConfigShape: "unnamed",
+    });
+    const current = await placedRelease("feat(core): runs");
+    const client = await live(current);
+    // As a client still on it reads: its Workers and its operation on it.
+    await db
+      .update(clientWorkers)
+      .set({ releaseId: older })
+      .where(eq(clientWorkers.clientId, client.clientId));
+    await db
+      .update(clientProvisions)
+      .set({ releaseId: older })
+      .where(eq(clientProvisions.clientId, client.clientId));
+    const uploads = uploadsOf(client);
+    // As Setup's Apply asks it: the refusal comes back for Setup to word.
+    const answer = await actors.applySettings(env, staff, {
+      kind: "applySettings",
+      clientId: client.clientId,
+    });
+    const applied = {
+      answer,
+      uploaded: uploadsOf(client) - uploads,
+      runner: await runnerOf(client.clientId),
+    };
+
+    const held = await attemptOf(client.clientId);
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: current,
+    });
+    await runClientProvision(await deployContext(env), held);
+
+    expect({ applied, after: await releasesOf(client.clientId) }).toStrictEqual(
+      {
+        applied: {
+          answer: { changed: null, refused: "release_older_than_config" },
+          uploaded: 0,
+          runner: null,
+        },
+        after: on(current),
+      }
+    );
   });
 
   it("tries a step a 429 refused again only past Cloudflare's five-minute block, then applies", async () => {
@@ -399,7 +468,7 @@ describe("a client's changes, counted", () => {
     const internal = await live(before);
     const core = await coreScriptOf(internal.clientId);
     const held = await heldForApply(internal.clientId);
-    await startClientRelease(db, staff, held, {
+    await startClientRelease(db, env.RELEASES, staff, held, {
       releaseId: before,
       again: true,
       what: "settings",
@@ -416,7 +485,9 @@ describe("a client's changes, counted", () => {
       .update(clients)
       .set({ configChangedAt: new Date() })
       .where(eq(clients.id, internal.clientId));
-    await startClientRelease(db, staff, held, { releaseId: before });
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: before,
+    });
     await runClientProvision(await deployContext(env), held);
 
     const client = await db
@@ -440,7 +511,7 @@ describe("a client's changes, counted", () => {
     const before = await placedRelease("feat(core): before");
     const internal = await live(before);
     const held = await heldForApply(internal.clientId);
-    await startClientRelease(db, staff, held, {
+    await startClientRelease(db, env.RELEASES, staff, held, {
       releaseId: before,
       again: true,
       what: "settings",

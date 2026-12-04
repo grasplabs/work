@@ -1,3 +1,4 @@
+import type { ChannelProgress } from "@grasp-os/shared/deployer/rollout";
 import { env } from "cloudflare:workers";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -10,7 +11,6 @@ import {
   clientDeploys,
   clientProvisions,
   clients,
-  clientWatch,
   releaseImportFailures,
   releases,
   rollouts,
@@ -18,7 +18,6 @@ import {
 import { importFailures } from "../src/releases/queries.ts";
 import { setMaintenanceWindow } from "../src/rollout/channels.ts";
 import { channelsProgress } from "../src/rollout/progress.ts";
-import type { ChannelProgress } from "../src/rollout/progress.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { promote, releaseToEdge } from "./edge.ts";
@@ -49,28 +48,23 @@ const token = "test-deployer-token-rollout-status-3e9a1c";
 const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
-/** `count` active placed organizations on Stable that run nothing yet, smallest first by `sizes`. */
+/** Active placed organizations on Stable that run nothing yet, each with as many people as `sizes` says, as its core last counted them. */
 const waiting = async (sizes: readonly number[]): Promise<string[]> => {
   const run = crypto.randomUUID().slice(0, 8);
-  const ids = sizes.map((_, index) => `status-${run}-${String(index)}`);
+  const counted = sizes.map((people, index) => ({
+    id: `status-${run}-${String(index)}`,
+    people,
+  }));
   await Promise.all(
-    ids.map(
-      async (id) =>
-        await placedClientRecord(cloudflare, { id, channel: "stable" })
-    )
+    counted.map(async ({ id, people }) => {
+      await placedClientRecord(cloudflare, { id, channel: "stable" });
+      await db
+        .update(clients)
+        .set({ status: "active", people })
+        .where(eq(clients.id, id));
+    })
   );
-  await db
-    .update(clients)
-    .set({ status: "active" })
-    .where(inArray(clients.id, ids));
-  await db.insert(clientWatch).values(
-    ids.map((clientId, index) => ({
-      clientId,
-      readAt: now,
-      signals: JSON.stringify({ people: sizes[index] }),
-    }))
-  );
-  return ids;
+  return counted.map(({ id }) => id);
 };
 
 /** Recent deploys of `release` taking `minutes` each, done, as how long a deploy takes is measured on. */
@@ -439,7 +433,7 @@ describe("the rollout status screens", () => {
     await db.insert(releases).values({
       id: "99.12.950",
       commitSha: "0".repeat(40),
-      manifest: "{}",
+      notes: "",
       manifestSha256: "0".repeat(64),
       builtAt: now,
       importedAt: now,

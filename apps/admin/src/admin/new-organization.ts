@@ -2,7 +2,7 @@
  * Adding an organization: its web address made from its name as staff
  * type it, to put right before it is created (it can't change after).
  */
-import { maxClientIdLength } from "../provision/client-id.ts";
+import { maxClientIdLength } from "@grasp-os/shared/deployer/client-id";
 
 const accents = /\p{M}/gu;
 const notInAnAddress = /[^a-z0-9]+/gu;

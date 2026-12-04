@@ -277,7 +277,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       join: {
         conversationToken: "conversation-token-not-a-key",
-        location: "eu-residency",
+        location: "us",
         context: [
           "This is an interview with an employee about their own work.",
           'Their name: "Oli"',
@@ -291,7 +291,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       asked: [
         {
           method: "GET",
-          host: "api.eu.residency.elevenlabs.io",
+          host: "api.elevenlabs.io",
           path: `/v1/convai/conversation/token?agent_id=${agent.id}`,
         },
       ],
@@ -312,7 +312,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
           seconds: longest,
           transport: "connect",
           credential: "platform",
-          region: "eu",
+          region: "us",
         },
       ],
       auditCarries: [],
@@ -367,7 +367,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const typedId = `conv_${unique()}`;
     const signedPath = `/v1/convai/conversation?agent_id=${agent.id}&conversation_signature=signed&conversation_id=${typedId}`;
     // ElevenLabs answers its usual host, asked at its EU one: joined where it was asked.
-    const signedUrl = `wss://api.eu.residency.elevenlabs.io${signedPath}`;
+    const signedUrl = `wss://api.elevenlabs.io${signedPath}`;
     await plan(platformElevenLabsKey, [
       { status: 200, body: { signed_url: "ws://elsewhere.test/socket" } },
       {

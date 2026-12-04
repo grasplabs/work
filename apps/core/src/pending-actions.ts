@@ -221,8 +221,7 @@ const withServiceWordsCut = (error: unknown): unknown => {
  * the input they were shown (`inputHash`): its answer, as the call would
  * have had it. Refused like any call once the App's or agent's permission
  * is gone, its context is gone, or the person has left; and by
- * connect for anyone the action doesn't wait for, Grasp staff included,
- * which it records. The chat's step that waits on it is told (`tellChat`).
+ * connect for anyone the action doesn't wait for, which it records. The chat's step that waits on it is told (`tellChat`).
  */
 export const confirmPendingAction = async (
   env: Env,
@@ -238,7 +237,7 @@ export const confirmPendingAction = async (
     inputHash,
     ...(via === undefined ? {} : { via }),
   };
-  // Connect finds none for staff, and only the person's own.
+  // Connect finds only the person's own.
   const parsedId = z.uuid().safeParse(id);
   const held = parsedId.success
     ? await env.CONNECT.pendingAction({ person, id: parsedId.data })
@@ -349,24 +348,20 @@ const withWarnings = async (
 };
 
 /**
- * What connect holds for `person` (none for staff), each with its warning
+ * What connect holds for `person`, each with its warning
  * (`withWarnings`): only what was held in Grasp, as a chat app's
- * conversation is no chat here (GRA-1919).
+ * conversation is no chat here (GRA-1919). What the Inbox lists
+ * (waiting-rpc.ts); a chat's own reach it through its follow.
  */
 export const heldInGrasp = async (
   env: Env,
   person: Identity
 ): Promise<PendingAction[]> =>
-  person.staff
-    ? []
-    : await withWarnings(
-        env,
-        person.userId,
-        await env.CONNECT.listPendingActions(
-          await personOf(env, person),
-          "grasp"
-        )
-      );
+  await withWarnings(
+    env,
+    person.userId,
+    await env.CONNECT.listPendingActions(await personOf(env, person), "grasp")
+  );
 
 /** A signed-in person's held actions, over `/rpc`. */
 export class PendingActionsRpc
@@ -380,13 +375,6 @@ export class PendingActionsRpc
     super();
     this.#env = env;
     this.#check = check;
-  }
-
-  async list(): Promise<PendingAction[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await heldInGrasp(this.#env, person)
-    );
   }
 
   async confirm(id: string, inputHash: string): Promise<ConnectResult> {

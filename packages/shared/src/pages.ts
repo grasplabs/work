@@ -80,6 +80,7 @@ export {
   jsonBytes,
   rpcArgumentDepth,
   pageFrameMessage,
+  pictureMoment,
   pageFrameMounted,
   pageFramePath,
   pageFrameReady,
@@ -147,30 +148,6 @@ export interface OpenableApp {
   app: string;
   name: string;
   description: string;
-}
-
-/** An App's sidebar entries (spec 34.1): its surfaces of kind `sidebar`. */
-export interface SidebarApp {
-  app: string;
-  name: string;
-  entries: SurfaceSummary[];
-}
-
-/** Where the host places a surface (spec 34.1). */
-export const surfaceKinds = ["sidebar", "settings"] as const;
-export type SurfaceKind = (typeof surfaceKinds)[number];
-
-/**
- * One of an App's surfaces at its current version, as the host lists it
- * to place it (spec 34.1): the route of the page it opens, where it
- * goes and its title, as the page's file exports them
- * (`export const surface = { kind, title }`).
- */
-export interface SurfaceSummary {
-  /** The route of the page it opens: `/`, `/settings`. */
-  path: string;
-  kind: SurfaceKind;
-  title: string;
 }
 
 /**
@@ -316,25 +293,19 @@ export interface ServerLog {
   method: string | null;
 }
 
-/**
- * What reaches an App's error log: a problem one of its pages reported,
- * or a line its server code wrote with `console` (core's server-logs.ts).
- */
-export type ReportedEntry =
-  | (PageProblem & {
-      /** When it was reported, ISO 8601. */
-      at: string;
-      source: "page";
-      version: number;
-      /** Where in the App it happened: the route the frame showed. */
-      path: string;
-    })
-  | (ServerLog & { source: "server"; version: number });
+/** What reaches an App's error log: a problem one of its pages reported. */
+export type ReportedEntry = PageProblem & {
+  /** When it was reported, ISO 8601. */
+  at: string;
+  version: number;
+  /** Where in the App it happened: the route the frame showed. */
+  path: string;
+};
 
 /**
  * One entry of an App's error log, and how often it was reported. The
- * same problem at the same route and version is one entry, and so is the
- * same line from the same method and version; `at` is the last time.
+ * same problem at the same route and version is one entry; `at` is the
+ * last time.
  */
 export type AppErrorEntry = ReportedEntry & {
   /** How many times it was reported. */
@@ -347,7 +318,7 @@ export interface AppErrorLog {
   entries: AppErrorEntry[];
   /**
    * At least how many reports were dropped unread because the App's
-   * pages and server reported more than they may: counted, never kept one by one.
+   * pages reported more than they may: counted, never kept one by one.
    * The last minute's count is held in memory before it is written, so a
    * flood right before the App's host restarts is counted short.
    */
@@ -371,14 +342,13 @@ export const querySubscriptionLimits = {
    * each holds a watch in the App's store.
    */
   perPerson: 500,
-  /** How long core gathers a query's changes before it reads it again. */
-  coalesceMs: 50,
   /**
-   * The longest it gathers them: the window stretches with how many of
-   * the connection's queries wait to be read, so a write that wakes a
-   * page's every query is read in fewer, later rounds, not a flood.
+   * How long core waits before it reads a query again after writes tore
+   * its read (`query.concurrent_change`), doubled with each torn read in a
+   * row. Any other change is read at once; changes that come while a read
+   * of the query runs or waits are gathered into the one read after it.
    */
-  maxCoalesceMs: 2000,
+  tornReadWaitMs: 100,
   /** Reads of live queries one connection runs at once; the rest wait. */
   concurrentReads: 4,
   /**
@@ -397,12 +367,6 @@ export const querySubscriptionLimits = {
   liveReads: { burst: 200, perMinute: 600 },
   /** How long core waits before reading again past `liveReads`, at most. */
   liveReadWaitMs: 10_000,
-  /**
-   * How often core checks that the store still holds a query's watch,
-   * when nothing else made it look: a watch the store lost without core
-   * hearing of it is then made again, and the query read afresh.
-   */
-  livenessMs: 60_000,
   /**
    * Snapshot bytes core holds for one connection that the page hasn't
    * taken yet: past it, the snapshots in between are dropped, and each
@@ -555,17 +519,6 @@ export interface PagesApi {
    * Which route they show is the frame's router's: core never reads it.
    */
   open: (app: string) => Promise<PageBundle>;
-  /**
-   * The surfaces of the App's current version (spec 34.1), for someone
-   * with a role in it, to place them. Opening one is `open`'s, at its
-   * route.
-   */
-  surfaces: (app: string) => Promise<SurfaceSummary[]>;
-  /**
-   * The sidebar entries of the Apps the person has a role in: each App
-   * with surfaces of kind `sidebar`, with those.
-   */
-  sidebar: () => Promise<SidebarApp[]>;
   /**
    * The live Apps the person may open now, by name: what a guest's home
    * lists (guests reach no other list of Apps).

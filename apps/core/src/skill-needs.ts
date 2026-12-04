@@ -1,7 +1,7 @@
 import { skillFrontmatterOf } from "@grasp-os/brain-next/skills";
 import {
+  appProviderSchema,
   composioToolkitSchema,
-  connectorProviderSchema,
 } from "@grasp-os/shared/connect";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
@@ -21,10 +21,7 @@ import { z } from "zod";
 // declaration is refused there, never read as "needs nothing".
 
 /** A connection's provider, as connect names it: a native one, or a toolkit's slug. */
-const providerSchema = z.union([
-  connectorProviderSchema,
-  composioToolkitSchema,
-]);
+const providerSchema = z.union([appProviderSchema, composioToolkitSchema]);
 
 const needsSchema = z
   .strictObject({

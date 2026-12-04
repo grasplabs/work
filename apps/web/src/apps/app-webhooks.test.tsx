@@ -62,7 +62,7 @@ const secret = "gwhsec_shown-only-once";
  * `failsAfter`, when a list read again fails, as the page shows one.
  */
 const shown = async (
-  viewer: { role: Role; staff: boolean },
+  viewer: { role: Role },
   webhooks: AppWebhook[],
   { failsAfter = false } = {}
 ) => {
@@ -190,8 +190,8 @@ describe(AppWebhooks, () => {
     const webhooks = [webhookOf("waiting", false), webhookOf("approved", true)];
     const seen: Record<string, string[]> = {};
     for (const [who, viewer] of [
-      ["admin", { role: "admin", staff: false }],
-      ["builder", { role: "builder", staff: false }],
+      ["admin", { role: "admin" }],
+      ["builder", { role: "builder" }],
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await shown(viewer, webhooks);
@@ -206,7 +206,7 @@ describe(AppWebhooks, () => {
   });
 
   it("says how many deliveries a webhook missed, and nothing for one that missed none", async () => {
-    await shown({ role: "builder", staff: false }, [
+    await shown({ role: "builder" }, [
       webhookOf("full", true, 3),
       webhookOf("fine", true),
     ]);
@@ -219,7 +219,7 @@ describe(AppWebhooks, () => {
   });
 
   it("shows a new webhook's secret once, as core answers it, though the list read again after fails", async () => {
-    const { added } = await shown({ role: "builder", staff: false }, [], {
+    const { added } = await shown({ role: "builder" }, [], {
       failsAfter: true,
     });
     await press("Add webhook");

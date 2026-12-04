@@ -281,7 +281,6 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       staff: {
         found: await outcome(staff.chats.search(word)),
         hidden: await answersFor(staff, conversation),
-        forget: await outcome(staff.channelAccounts.forgetConversations()),
       },
     }).toStrictEqual({
       admin: {
@@ -292,7 +291,6 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       staff: {
         found: await outcome(staff.chats.search(`${word}-nothing`)),
         hidden: await answersFor(staff, missing),
-        forget: "role.forbidden",
       },
     });
   });
@@ -924,9 +922,15 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       Reflect.set(
         objectEnv,
         "DB",
-        counted(was.DB, "prepare", "settings", ([query]) =>
-          String(query).includes("org_settings")
-        )
+        // A read of a setting, not a check of who acts, which reads
+        // Grasp's staff access inside its own statement
+        // (auth/membership-sql.ts `staffNow`).
+        counted(was.DB, "prepare", "settings", ([query]) => {
+          const text = String(query);
+          return (
+            text.includes("org_settings") && !text.includes("'staff_access'")
+          );
+        })
       );
       Reflect.set(
         objectEnv,

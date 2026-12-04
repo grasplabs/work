@@ -3,14 +3,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { stephenFor } from "../src/stephen-reach.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // Settings › Stephen as core keeps it: who reaches the company's assistant
 // in its chat apps, and whether he acts there, as the chat door asks on
@@ -56,7 +49,6 @@ describe("Settings › Stephen", setUpTime, () => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM stephen_reach"),
       env.DB.prepare("DELETE FROM stephen_places"),
-      env.DB.prepare("DELETE FROM app_tool_classes"),
     ]);
   });
 
@@ -72,7 +64,6 @@ describe("Settings › Stephen", setUpTime, () => {
       on: settings.on,
       audience: settings.audience,
       places: settings.places,
-      microsoft: settings.apps.find(({ app }) => app === "microsoft")?.classes,
     }).toStrictEqual({
       on: true,
       audience: { who: "everyone" },
@@ -85,19 +76,6 @@ describe("Settings › Stephen", setUpTime, () => {
           changedAt: null,
         },
       ],
-      microsoft: [
-        "read-own",
-        "read-company",
-        "change-own",
-        "change-company",
-        "reach-others",
-        "read-others",
-      ].map((toolClass) => ({
-        toolClass,
-        audience: { who: "asClass" },
-        changedBy: null,
-        changedAt: null,
-      })),
     });
   });
 
@@ -163,11 +141,8 @@ describe("Settings › Stephen", setUpTime, () => {
     });
   });
 
-  it("is changed by the company's admins only, never by Grasp staff, and only to places, apps, classes and teams there are", async () => {
+  it("is changed by the company's admins only, and only to places and teams there are", async () => {
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const admin = await signedInApi(idp, "admin");
     const everyone = { who: "everyone" } as const;
 
@@ -179,17 +154,6 @@ describe("Settings › Stephen", setUpTime, () => {
       memberPlace: await outcome(
         member.api.connections.setStephenPlace("teams", everyone, true)
       ),
-      memberApp: await outcome(
-        member.api.connections.setAppToolClass(
-          "microsoft",
-          "reach-others",
-          everyone
-        )
-      ),
-      staff: await outcome(staff.connections.setStephenReach(false, everyone)),
-      staffPlace: await outcome(
-        staff.connections.setStephenPlace("teams", everyone, true)
-      ),
       unknownTeam: await outcome(
         admin.api.connections.setStephenReach(true, {
           who: "teams",
@@ -199,16 +163,14 @@ describe("Settings › Stephen", setUpTime, () => {
       notAPlace: await outcome(
         admin.api.connections.setStephenPlace("web", everyone, true)
       ),
-      notAnApp: await outcome(
-        admin.api.connections.setAppToolClass("zoho", "read-company", everyone)
-      ),
-      // Google Workspace has no tool that changes the company's.
-      classItLacks: await outcome(
-        admin.api.connections.setAppToolClass(
-          "google",
-          "change-company",
-          everyone
-        )
+      // A kind of action is on for the whole company or off: Grasp asks a
+      // suite for its access for every connection, so some teams would
+      // restrict nobody (GRA-2383).
+      classForSomeTeams: await outcome(
+        admin.api.connections.setToolClass("reach-others", {
+          who: "teams",
+          teams: [await teamOf()],
+        })
       ),
       asClassForStephen: await outcome(
         admin.api.connections.setStephenReach(
@@ -221,20 +183,22 @@ describe("Settings › Stephen", setUpTime, () => {
       memberReads: "role.forbidden",
       member: "role.forbidden",
       memberPlace: "role.forbidden",
-      memberApp: "role.forbidden",
-      staff: "role.forbidden",
-      staffPlace: "role.forbidden",
       unknownTeam: "connection.invalid",
       notAPlace: "connection.invalid",
-      notAnApp: "connection.invalid",
-      classItLacks: "connection.invalid",
+      classForSomeTeams: "connection.invalid",
       asClassForStephen: "connection.invalid",
     });
     const settings = await admin.api.connections.stephenReach();
     expect({
       changedBy: settings.changedBy,
       places: settings.places.map(({ changedBy }) => changedBy),
-    }).toStrictEqual({ changedBy: null, places: [null] });
+      // The suites he acts in, with nothing narrowed per app.
+      apps: settings.apps,
+    }).toStrictEqual({
+      changedBy: null,
+      places: [null],
+      apps: [{ app: "google" }, { app: "microsoft" }],
+    });
   });
 
   it("records each change in the audit log, with its teams, and nothing for a change to nothing", async () => {
@@ -258,22 +222,12 @@ describe("Settings › Stephen", setUpTime, () => {
         { who: "asStephen" },
         false
       );
-      await admin.api.connections.setAppToolClass("microsoft", "change-own", {
-        who: "nobody",
-      });
-      await admin.api.connections.setAppToolClass("microsoft", "change-own", {
-        who: "nobody",
-      });
     });
 
     const actor = { type: "person", userId: admin.userId };
     expect(
       events
-        .filter(
-          ({ action }) =>
-            action.startsWith("stephen.") ||
-            action === "connection.app_class.changed"
-        )
+        .filter(({ action }) => action.startsWith("stephen."))
         .map(({ action, actor: by, target, detail }) => ({
           action,
           actor: by,
@@ -292,12 +246,6 @@ describe("Settings › Stephen", setUpTime, () => {
         actor,
         target: { type: "stephen_place", id: "teams" },
         detail: { place: "teams", who: "asStephen", acts: "false" },
-      },
-      {
-        action: "connection.app_class.changed",
-        actor,
-        target: { type: "tool_class", id: "microsoft/change-own" },
-        detail: { app: "microsoft", toolClass: "change-own", who: "nobody" },
       },
     ]);
   });

@@ -369,9 +369,6 @@ const shown = async (
     }
     return decisions.map(({ id }) => ({ id, outcome: "decided" }));
   };
-  const lists = vi.fn<() => Promise<readonly PendingAction[]>>(
-    async () => await Promise.resolve(held)
-  );
   const session = {
     chats: {
       confirmHeldCall: async (_chatId: string, id: string) => {
@@ -418,8 +415,6 @@ const shown = async (
         send();
       },
     },
-    // What the Inbox reads: never the card.
-    pendingActions: { list: lists },
   };
   const core = { withSession: withSessionOn(session) };
   const router = createRouter({
@@ -458,7 +453,6 @@ const shown = async (
     started,
     carriedOn,
     step,
-    lists,
     hold: (next: readonly PendingAction[]) => {
       held = next;
     },
@@ -1235,15 +1229,13 @@ describe("a step's held calls", () => {
     expect(pageText()).toContain("and 3 more");
   });
 
-  it("read nothing of its own: it shows what core sends, never asks connect, and never reads again on a timer", async () => {
-    const { lists } = await shown([issue], { apps: [note] });
+  it("read nothing of its own: it shows what core sends, and never reads again on a timer", async () => {
+    await shown([issue], { apps: [note] });
     await later(60_000);
 
     expect({
-      lists: lists.mock.calls.length,
       shown: answersOf(),
     }).toStrictEqual({
-      lists: 0,
       shown: [
         "Decline: Create issue",
         "Approve: Create issue",

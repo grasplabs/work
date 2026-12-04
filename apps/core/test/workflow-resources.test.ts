@@ -49,9 +49,6 @@ const person = async (
   const userId = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
-    env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
     env.DB.prepare(
@@ -431,38 +428,6 @@ describe("roles in a workflow", () => {
         { id: owned.id, role: "builder" },
       ].toSorted((a, b) => a.id.localeCompare(b.id))
     );
-  });
-
-  it("never lets Grasp staff decide whom it reaches or delete it", async () => {
-    const ada = await person("builder");
-    const bob = await person("builder");
-    const staff = await person("admin", [], true);
-    const workflow = await workflowOf(ada);
-    await shareWorkflowResource(env, ada, workflow.id, {
-      type: "person",
-      id: bob.userId,
-      role: "user",
-    });
-    await expect(
-      outcome(
-        unshareWorkflowResource(env, staff, workflow.id, {
-          type: "person",
-          id: bob.userId,
-        })
-      )
-    ).resolves.toBe("role.forbidden");
-    await expect(
-      outcome(
-        shareWorkflowResource(env, staff, workflow.id, {
-          type: "person",
-          id: staff.userId,
-          role: "builder",
-        })
-      )
-    ).resolves.toBe("role.forbidden");
-    await expect(
-      outcome(deleteWorkflowResource(env, staff, workflow.id))
-    ).resolves.toBe("role.forbidden");
   });
 });
 
@@ -985,16 +950,13 @@ describe("releasing a deleted workflow's name", () => {
     ]);
   });
 
-  it("is for the organization's admins only, never Grasp staff", async () => {
+  it("is for the organization's admins only", async () => {
     const ada = await person("builder");
     const old = await deletedWorkflow(ada);
     const tries = await Promise.all(
-      [
-        ada,
-        await person("user"),
-        await person("builder"),
-        await person("admin", [], true),
-      ].map(async (by) => await outcome(releaseWorkflowName(env, by, old.name)))
+      [ada, await person("user"), await person("builder")].map(
+        async (by) => await outcome(releaseWorkflowName(env, by, old.name))
+      )
     );
     const refused = await eventsOf("workflow.name_release_refused", old.id);
     const events = await allEvents();
@@ -1011,13 +973,8 @@ describe("releasing a deleted workflow's name", () => {
       targeted: refused.length,
       taken: await outcome(createWorkflowResource(env, ada, old.name)),
     }).toStrictEqual({
-      tries: [
-        "role.forbidden",
-        "role.forbidden",
-        "role.forbidden",
-        "role.forbidden",
-      ],
-      audited: 4,
+      tries: ["role.forbidden", "role.forbidden", "role.forbidden"],
+      audited: 3,
       targeted: 0,
       taken: "workflow.name_taken",
     });

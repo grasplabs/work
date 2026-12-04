@@ -1,3 +1,4 @@
+import { maxClientIdLength } from "@grasp-os/shared/deployer/client-id";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -32,7 +33,9 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { fetchCreateOptions } from "../admin/create-functions.ts";
 import { PageLoading } from "../admin/failure.tsx";
+import { HostingChoice } from "../admin/hosting-choice.tsx";
 import {
   providerWords,
   useNewOrganizationForm,
@@ -41,9 +44,6 @@ import type { NewOrganizationForm } from "../admin/new-organization-form.ts";
 import { OnboardingChoice, presetWords } from "../admin/onboarding-choice.tsx";
 import { AdminPage } from "../admin/page.tsx";
 import { GoogleLogo, MicrosoftLogo } from "../admin/sign-in-logos.ts";
-import { HostingChoice } from "../hosting/hosting-choice.tsx";
-import { maxClientIdLength } from "../provision/client-id.ts";
-import { fetchCreateOptions } from "../provision/functions.ts";
 
 const styles = stylex.create({
   // The fields in a measure a field can be read at, the summary beside

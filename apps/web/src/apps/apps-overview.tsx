@@ -91,15 +91,13 @@ const styles = stylex.create({
 });
 
 /** Who looks at the Apps: what they may make and change follows from it. */
-export type Viewer = Pick<Identity, "role" | "staff" | "userId">;
+export type Viewer = Pick<Identity, "role" | "userId">;
 
 /** One App: its card. */
 export const OneApp = ({
-  overview: { app, contents },
-  viewer,
+  overview: { app, contents, picture },
 }: {
   overview: AppOverview;
-  viewer: Viewer;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
@@ -165,7 +163,7 @@ export const OneApp = ({
       // A link, so it also opens in a new tab.
       render: <Link params={{ app: app.id }} to="/apps/$app/settings" />,
     },
-    ...(buildsApp(app, viewer) ? [putAway] : []),
+    ...(buildsApp(app) ? [putAway] : []),
   ];
   return (
     <>
@@ -182,6 +180,7 @@ export const OneApp = ({
           )
         }
         meta={metaOf[status]}
+        picture={picture}
         scene={scene}
         title={name}
       />
@@ -222,12 +221,10 @@ const AppsTab = ({
   apps,
   asked,
   reach,
-  viewer,
 }: {
   apps: readonly AppOverview[];
   asked: string;
   reach: AppReach;
-  viewer: Viewer;
 }) => {
   const { t } = useLingui();
   const none = {
@@ -258,7 +255,7 @@ const AppsTab = ({
       }
     >
       {apps.map((overview) => (
-        <OneApp key={overview.app.id} overview={overview} viewer={viewer} />
+        <OneApp key={overview.app.id} overview={overview} />
       ))}
     </AppCardGrid>
   );
@@ -357,12 +354,7 @@ export const AppsOverview = ({
           </div>
           {REACHES.map((reach) => (
             <TabsContent key={reach} value={reach}>
-              <AppsTab
-                apps={found(reach)}
-                asked={asked}
-                reach={reach}
-                viewer={viewer}
-              />
+              <AppsTab apps={found(reach)} asked={asked} reach={reach} />
             </TabsContent>
           ))}
         </Tabs>

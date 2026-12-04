@@ -1,17 +1,13 @@
-import { v } from "@grasp-os/runtime/connector";
+import { isSuite, v } from "@grasp-os/runtime/connector";
 import { signCapability } from "@grasp-os/shared/capability";
-import {
-  companyToolClasses,
-  oauthProviderSchema,
-  toolClassOf,
-} from "@grasp-os/shared/connect";
+import { companyToolClasses, toolClassOf } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { appRecords, nativeConnector } from "../src/bundled-connectors.ts";
 import { connectionTokens } from "../src/db/schema.ts";
 import { rightKey, rightsFor, rightsHeld } from "../src/provider-rights.ts";
 import { providerFor } from "../src/providers.ts";
@@ -20,6 +16,7 @@ import {
   agentFor,
   callAs,
   chatOrigin,
+  classesNow,
   outcome,
   whilePaused,
 } from "./connect.ts";
@@ -47,11 +44,30 @@ import { callTool as call, claimedAgo, retryable } from "./tool-calls.ts";
 // The sample connector's `probe.*` tools make each attempt from inside the
 // isolate, as connector code gone wrong would.
 
-/** The suites' sign-ins, as their connectors declare them. */
-const suiteConfigs = oauthProviderSchema.options.flatMap((id) => {
-  const config = providerFor(id);
+/**
+ * The suites' sign-ins, as their connectors declare them: the release's
+ * suites are its connectors whose sign-in pins the organization's tenant.
+ */
+const suiteConfigs = appRecords().flatMap((record) => {
+  const config = isSuite(record) ? providerFor(record.provider) : undefined;
   return config?.kind === "oauth" ? [config] : [];
 });
+
+/**
+ * Until the sample provider holds `count` reads: as long as the calls take
+ * to reach it, which on a loaded machine is longer than any fixed wait a
+ * test could name, so the test's own timeout is the bound. It ends with
+ * the test (`signal`, the test's own), so a test that timed out never
+ * takes the next one's held reads. It looks every few milliseconds of
+ * real time and leaves a faked clock where it is.
+ */
+const readsHeld = async (count: number, signal: AbortSignal): Promise<void> => {
+  while (api.held.length < count) {
+    signal.throwIfAborted();
+    // oxlint-disable-next-line no-await-in-loop -- waiting on the calls
+    await scheduler.wait(5);
+  }
+};
 
 /** A 429 that asks callers to wait `seconds`. */
 const rateLimited = (seconds: number): ResponseInit => ({
@@ -64,14 +80,18 @@ const rateLimited = (seconds: number): ResponseInit => ({
  * answered its first read with `answerAt(now)`: `now` is the instant of
  * the answer, in Unix seconds, for an answer that names a time (a reset
  * as a Unix time, a `retry-after` date) rather than a number of seconds.
+ * `signal` is the test's own, which ends its wait (`readsHeld`).
  */
-const pausedBy = async (answerAt: (now: number) => ResponseInit) => {
-  // `vi.waitUntil` moves a faked clock on as it polls: the answer comes, and
-  // is read, at the instant the call began, however long the wait took.
-  // That instant is on a whole second, so a time the answer names is whole
-  // seconds away, and it is this call's own: the clock a call leaves behind
-  // isn't where the test began (in the merge queue a date 75 s on was read
-  // as 74 s, its seventh call a second past the test's start).
+const pausedBy = async (
+  signal: AbortSignal,
+  answerAt: (now: number) => ResponseInit
+) => {
+  // The answer comes, and is read, at the instant the call began, however
+  // long it took to arrive: waiting for it leaves the faked clock where it
+  // is. That instant is on a whole second, so a time the answer names is
+  // whole seconds away, and it is this call's own: the clock a call leaves
+  // behind isn't where the test began (in the merge queue a date 75 s on
+  // was read as 74 s, its seventh call a second past the test's start).
   const asked = Math.ceil(Date.now() / 1000) * 1000;
   vi.setSystemTime(asked);
   const connection = await connectionTo("sample");
@@ -81,8 +101,7 @@ const pausedBy = async (answerAt: (now: number) => ResponseInit) => {
     );
   api.holdingReads = 1;
   const limited = list();
-  await vi.waitUntil(() => api.held.length === 1, { timeout: 10_000 });
-  vi.setSystemTime(asked);
+  await readsHeld(1, signal);
   const [read] = api.held.splice(0, 1);
   if (read === undefined) {
     throw new Error("The read is held");
@@ -225,7 +244,9 @@ describe("a native connector", () => {
     });
   });
 
-  it("pauses a connection its provider rate limits, for every caller, until the provider's time passes", async () => {
+  it("pauses a connection its provider rate limits, for every caller, until the provider's time passes", async ({
+    signal,
+  }) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -239,7 +260,7 @@ describe("a native connector", () => {
     const calls = [list(), list()];
     // Both reached the provider: each read the credential before either
     // was rate limited.
-    await vi.waitUntil(() => api.held.length === 2, { timeout: 10_000 });
+    await readsHeld(2, signal);
     const [longer, shorter] = api.held;
     // The longer wait is stored first, and the shorter one, answered
     // once the first call has ended, doesn't cut it short.
@@ -278,13 +299,15 @@ describe("a native connector", () => {
     });
   });
 
-  it("pauses a connection for as long as its provider's rate limit reset, or a 503's wait, says", async () => {
+  it("pauses a connection for as long as its provider's rate limit reset, or a 503's wait, says", async ({
+    signal,
+  }) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
     expect({
-      resetAt: await pausedBy((now) => ({
+      resetAt: await pausedBy(signal, (now) => ({
         status: 429,
         headers: {
           "x-ratelimit-reset": String(now + 90),
@@ -292,19 +315,19 @@ describe("a native connector", () => {
         },
       })),
       // A limit not used up isn't the one the 429 is for: a minute.
-      notUsedUp: await pausedBy((now) => ({
+      notUsedUp: await pausedBy(signal, (now) => ({
         status: 429,
         headers: {
           "x-ratelimit-reset": String(now + 3000),
           "x-ratelimit-remaining": "12",
         },
       })),
-      resetIn: await pausedBy(() => ({
+      resetIn: await pausedBy(signal, () => ({
         status: 429,
         headers: { "X-HubSpot-RateLimit-Reset": "45" },
       })),
       // Of a vendor's limits per minute and per day, the earliest reset.
-      earliest: await pausedBy((now) => ({
+      earliest: await pausedBy(signal, (now) => ({
         status: 429,
         headers: [
           ["x-ratelimit-reset-minute", "40"],
@@ -312,37 +335,37 @@ describe("a native connector", () => {
         ],
       })),
       // A reset in milliseconds, or one already past, isn't read: a minute.
-      inMilliseconds: await pausedBy((now) => ({
+      inMilliseconds: await pausedBy(signal, (now) => ({
         status: 429,
         headers: { "x-ratelimit-reset": String((now + 30) * 1000) },
       })),
-      past: await pausedBy((now) => ({
+      past: await pausedBy(signal, (now) => ({
         status: 429,
         headers: { "x-ratelimit-reset": String(now - 5) },
       })),
-      date: await pausedBy((now) => ({
+      date: await pausedBy(signal, (now) => ({
         status: 429,
         headers: {
           "retry-after": new Date((now + 75) * 1000).toUTCString(),
         },
       })),
       // Not an HTTP-date, so ignored, as RFC 9110 says: a minute.
-      notADate: await pausedBy(() => ({
+      notADate: await pausedBy(signal, () => ({
         status: 429,
         headers: { "retry-after": "1.5" },
       })),
-      unavailable: await pausedBy(() => ({
+      unavailable: await pausedBy(signal, () => ({
         status: 503,
         headers: { "retry-after": "20" },
       })),
-      forbidden: await pausedBy(() => ({
+      forbidden: await pausedBy(signal, () => ({
         status: 403,
         headers: { "retry-after": "25" },
       })),
       // A 503 or 403 that names no wait is an outage or a refusal, not a
       // rate limit.
-      outage: await pausedBy(() => ({ status: 503 })),
-      refusal: await pausedBy(() => ({ status: 403 })),
+      outage: await pausedBy(signal, () => ({ status: 503 })),
+      refusal: await pausedBy(signal, () => ({ status: 403 })),
     }).toStrictEqual({
       resetAt: { code: "connect.rate_limited", retryAfterSeconds: 90 },
       notUsedUp: { code: "connect.rate_limited", retryAfterSeconds: 60 },
@@ -403,6 +426,7 @@ describe("a native connector", () => {
         capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
           ...keyed,
           origin: chatOrigin,
+          classesOn: classesNow.classes,
           decision: { kind: "confirm", pendingActionId: held.id },
         }),
       });
@@ -418,6 +442,7 @@ describe("a native connector", () => {
       capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
         ...keyed,
         origin: chatOrigin,
+        classesOn: classesNow.classes,
       }),
     });
     const answer: unknown =
@@ -435,6 +460,7 @@ describe("a native connector", () => {
           capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
             ...whole,
             origin: chatOrigin,
+            classesOn: classesNow.classes,
           }),
         })
       )
@@ -463,13 +489,6 @@ describe("a native connector", () => {
       )
     ).resolves.toBe("connect.resource_out_of_scope");
     expect(api.sent).toHaveLength(1);
-  });
-
-  it("loads in a few seconds at most, even on a slow machine", async () => {
-    const connection = await connectionTo("sample");
-    const started = Date.now();
-    await call(connection, "items.list", { mailbox: "invoices@acme.test" });
-    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   it("reads no token for a call it refuses or holds", async () => {
@@ -576,9 +595,13 @@ describe("a native connector", () => {
   });
 
   it("is what each provider's connections run, with the scopes connect asks for when every class is on and a shared mailbox pointed at", () => {
-    expect(suiteConfigs.map(({ id }) => id)).toStrictEqual(
-      oauthProviderSchema.options
-    );
+    // The release's two suites, and the sample app whose sign-in pins a
+    // tenant as theirs do.
+    expect(suiteConfigs.map(({ id }) => id).toSorted()).toStrictEqual([
+      "google",
+      "microsoft",
+      "sample-tenant",
+    ]);
     for (const config of suiteConfigs) {
       const connector = nativeConnector(config.server);
       expect(connector?.manifest.provider).toBe(config.id);

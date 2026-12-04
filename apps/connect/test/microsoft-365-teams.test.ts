@@ -34,9 +34,16 @@ import type { Connection } from "./tool-calls.ts";
 const providers = fakeProviders();
 const graph = fakeGraph(providers);
 
+/**
+ * Someone's connection, consented while Read others' words is on, as it
+ * is wherever these tools run: a refusal is Graph's, not a right the
+ * grant lacks.
+ */
 const connected = async (): Promise<Connection> => {
   const person = someone();
-  const id = await connectAccount(providers, person, ownAccount(person));
+  const id = await connectAccount(providers, person, ownAccount(person), {
+    classes: ["read-own", "change-own", "read-others"],
+  });
   graph.holdMeetings(person.email);
   return { id, person };
 };

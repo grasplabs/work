@@ -1,10 +1,13 @@
+import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import type { Permission } from "@grasp-os/shared/permissions";
+import { errorFields, log } from "@grasp-os/shared/log";
+import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { drizzle } from "drizzle-orm/d1";
 
 import { appsFoundBy, appsReadableBy } from "./app-access.ts";
 import type { Member } from "./auth/identity.ts";
+import { connectionOwnersOf } from "./connections.ts";
 import { workflowResources } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { listPermissions } from "./permissions.ts";
@@ -115,6 +118,60 @@ const namesOfWorkflows = async (
   return new Map(rows.map(({ id, name }) => [id, name]));
 };
 
+/** The connections `permission` names: its object, its trigger's. */
+const connectionsOf = ({ object, trigger }: Permission): string[] => [
+  ...(object.type === "connection" ? [object.connectionId] : []),
+  ...(trigger?.connection ? [trigger.connection.connectionId] : []),
+];
+
+/**
+ * What connect says of connections `ids`, by ID (one it doesn't know is
+ * left out); undefined when connect didn't answer. A connection's label is
+ * only a label: a request lists, and is decided, without it.
+ */
+const ownersOf = async (
+  env: Env,
+  ids: readonly string[]
+): Promise<Map<string, ConnectionOwner> | undefined> => {
+  const unique = [...new Set(ids)];
+  try {
+    const owners = await connectionOwnersOf(env, unique);
+    return new Map(owners.map((owner) => [owner.id, owner]));
+  } catch (error) {
+    log.warn("permissions.connections_unlabelled", {
+      connections: unique.length,
+      ...errorFields(error),
+    });
+    return undefined;
+  }
+};
+
+/**
+ * Connection `owner` (undefined: gone from connect) as `by` may see it in
+ * a request `requestedBy` asked for (`ConnectionLabel`): by its account,
+ * else its provider, where connect lists it to them (`listConnections`:
+ * the shared ones and their own), as a workflow's Triggers tab names it.
+ * Another person's own is never named by its account, which is usually
+ * that person's address and which no page shows `by`, admins included;
+ * its owner only when they asked for the request, which shows them.
+ */
+const labelOf = (
+  owner: ConnectionOwner | undefined,
+  by: Member,
+  requestedBy: string
+): ConnectionLabel => {
+  if (owner === undefined || owner.status === "disconnected") {
+    return { kind: "disconnected" };
+  }
+  if (owner.ownerUserId === null || owner.ownerUserId === by.userId) {
+    return { kind: "named", name: owner.accountName ?? owner.provider };
+  }
+  return {
+    kind: "personal",
+    ownerUserId: owner.ownerUserId === requestedBy ? requestedBy : null,
+  };
+};
+
 /**
  * The permissions `by` may see, of `subject` and in `status` when given
  * (`listPermissions`): each naming only Apps they have a role in
@@ -123,8 +180,10 @@ const namesOfWorkflows = async (
  * is checked once. One naming an independent workflow or trigger
  * only if they have a role in it or manage it (`resourcesOpen`). One a
  * live trigger holds carries what the trigger is (`trigger`), and one
- * naming a workflow that workflow's name (`workflowNames`), so whoever
- * decides it knows which trigger or workflow asks and what it reaches.
+ * naming a workflow that workflow's name (`workflowNames`), and one
+ * naming a connection that connection as `by` may see it (`labelOf`), so
+ * whoever decides it knows which trigger or workflow asks and what it
+ * reaches.
  */
 export const permissionsOpenTo = async (
   env: Env,
@@ -175,6 +234,17 @@ export const permissionsOpenTo = async (
       open.flatMap((permission) => workflowsOf(permission))
     ),
   ]);
+  const described = open.map((permission) => {
+    const { subject: of } = permission;
+    const trigger =
+      of.type === "trigger" ? triggers.get(of.triggerId) : undefined;
+    return trigger === undefined ? permission : { ...permission, trigger };
+  });
+  // Connect is asked while the App registry is: neither waits on the other.
+  const ownersAsked = ownersOf(
+    env,
+    described.flatMap((permission) => connectionsOf(permission))
+  );
   // Imported here, not at the top: the App registry reaches back into
   // this module.
   const { currentFunctionNames } = await import("./app-function-bindings.ts");
@@ -187,31 +257,40 @@ export const permissionsOpenTo = async (
       )
     ),
   ];
-  const functionNames = new Map(
-    await Promise.all(
+  const [owners, ofApps] = await Promise.all([
+    ownersAsked,
+    Promise.all(
       functionApps.map(
         async (app) => [app, await currentFunctionNames(env, app)] as const
       )
-    )
-  );
-  return open.map((permission) => {
-    const { subject: of, object } = permission;
+    ),
+  ]);
+  const functionNames = new Map(ofApps);
+  return described.map((permission) => {
+    const { object } = permission;
     const functionName =
       object.type === "app" && object.function !== undefined
         ? functionNames.get(object.appId)?.get(object.function)
         : undefined;
-    const trigger =
-      of.type === "trigger" ? triggers.get(of.triggerId) : undefined;
     const ofWorkflows = workflowsOf(permission).flatMap((id) => {
       const name = workflowNames.get(id);
       return name === undefined ? [] : [[id, name] as const];
     });
+    const ofConnections =
+      owners === undefined
+        ? []
+        : connectionsOf(permission).map(
+            (id) =>
+              [id, labelOf(owners.get(id), by, permission.requestedBy)] as const
+          );
     return {
       ...permission,
-      ...(trigger === undefined ? {} : { trigger }),
       ...(ofWorkflows.length === 0
         ? {}
         : { workflowNames: Object.fromEntries(ofWorkflows) }),
+      ...(ofConnections.length === 0
+        ? {}
+        : { connectionLabels: Object.fromEntries(ofConnections) }),
       ...(functionName === undefined ? {} : { functionName }),
     };
   });

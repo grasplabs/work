@@ -36,8 +36,7 @@ import type { IdentityCardFact } from "./identity-card.tsx";
 // one; with nothing on file, one quiet line. Its one button opens the
 // details as a form in a Dialog, saved whole through core
 // (`orgSettings.updateBilling`) with Save, as the library's Forms pattern
-// has it, in the page's one queue of billing saves (queued-save.ts). Grasp staff read the card and change nothing, so they have no
-// button. No cover: on this card it would only decorate.
+// has it, in the page's one queue of billing saves (queued-save.ts). No cover: on this card it would only decorate.
 
 const styles = stylex.create({
   fields: { display: "grid", gap: space["4"] },
@@ -178,11 +177,9 @@ const EditBilling = ({
 /** The billing details' card: who is billed, where, and how to reach them; for an admin, Edit. */
 export const BillingCard = ({
   billing,
-  canChange,
   save,
 }: {
   billing: BillingSettings;
-  canChange: boolean;
   /** The page's queue of billing saves (`useQueuedSave`). */
   save: SaveBilling;
 }) => {
@@ -201,9 +198,7 @@ export const BillingCard = ({
   }
   return (
     <IdentityCard
-      {...(canChange
-        ? { action: <EditBilling billing={billing} save={save} /> }
-        : {})}
+      action={<EditBilling billing={billing} save={save} />}
       aria-label={t`Billing information`}
       empty={t`No billing details yet`}
       facts={facts}

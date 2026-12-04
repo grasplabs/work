@@ -26,8 +26,19 @@
  * A channel's history is its `channel.promote` events in the audit log.
  */
 import "@tanstack/react-start/server-only";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type {
+  ChannelInput,
+  PinInput,
+  PromoteInput,
+  WindowInput,
+  Promotion,
+  PromotionEvent,
+  OutsideWindowInput,
+  ResumeInput,
+} from "@grasp-os/shared/deployer/rollout";
 import { canMove } from "@grasp-os/shared/release-apply";
-import { releaseIdSchema } from "@grasp-os/shared/release-id";
 import {
   and,
   desc,
@@ -43,7 +54,7 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { noticeAlert } from "../alerts/notice.ts";
 import type { NoticeEvent } from "../alerts/notice.ts";
 import { actIfChanged, adminDatabase, auditIfChanged } from "../db/act.ts";
@@ -54,35 +65,21 @@ import {
   clientDeploys,
   clients,
   clientWorkers,
-  releases,
   rollouts,
 } from "../db/schema.ts";
-import { importedManifest } from "../deploy/release.ts";
-import { channelIds } from "./channel-ids.ts";
-import type { Channel } from "./channel-ids.ts";
+import { importedManifest, isImported } from "../deploy/release.ts";
+import { notifyChange } from "../live.ts";
 import { previousChannel, promotionRefusal } from "./desired.ts";
-import type { Promotion } from "./desired.ts";
 import { RolloutError } from "./errors.ts";
 import { liveRolloutStatuses } from "./plan.ts";
 import { secretsBehindOf } from "./shared-secrets.ts";
 import { channelReleases, runningSql, targetReleaseOf } from "./targets.ts";
-import { isWindowOpen, maintenanceWindowSchema, windowOf } from "./windows.ts";
+import { isWindowOpen, windowOf } from "./windows.ts";
 
 /** The audit action every change of a channel's release is recorded as. */
 const promoteAction = "channel.promote";
 
 const promotionDetailSchema = z.object({ channel: z.enum(channelIds) });
-
-/** A change of a channel's release, as the audit log has it. */
-export interface PromotionEvent extends Promotion {
-  /** The release it pointed at before; null for its first. */
-  from: string | null;
-  /** Whether it went back to a release the channel had before. */
-  back: boolean;
-  /** Who: a staff member's email, or `system` for Edge's new releases. */
-  actor: string;
-  at: Date;
-}
 
 const eventDetailSchema = promotionDetailSchema.extend({
   from: z.string().nullable().default(null),
@@ -154,31 +151,15 @@ export const channelsOfReleases = async (
   });
 };
 
-/**
- * Release `releaseId` refused unless the admin imported it and has its
- * bundle to deploy. The admin keeps every release's bundle for good; only
- * some never promoted past Edge lost theirs before it did, 14 days on,
- * and are marked so (`bundleDeletedAt`), which nothing writes any more.
- */
-const assertDeployable = async (
+/** Release `releaseId` refused unless the admin imported it. */
+const assertImported = async (
   db: AdminDatabase,
   releaseId: string
 ): Promise<void> => {
-  const release = await db
-    .select({ bundleDeletedAt: releases.bundleDeletedAt })
-    .from(releases)
-    .where(eq(releases.id, releaseId))
-    .get();
-  if (release === undefined) {
+  if (!(await isImported(db, releaseId))) {
     throw new RolloutError(
       "release_not_imported",
       `Release ${releaseId} isn't imported`
-    );
-  }
-  if (release.bundleDeletedAt !== null) {
-    throw new RolloutError(
-      "bundle_deleted",
-      `Release ${releaseId}'s bundle was deleted`
     );
   }
 };
@@ -312,7 +293,11 @@ const pointChannel = async (
     }),
     ...alerted,
   ]);
-  return results[4].length > 0;
+  if (results[4].length === 0) {
+    return false;
+  }
+  notifyChange();
+  return true;
 };
 
 /**
@@ -347,18 +332,6 @@ const assertPreviousGoing = async (
   }
 };
 
-/** Promoting a release to a channel, or setting it back, as staff choose it. */
-export const promoteSchema = z.object({
-  channel: z.enum(channelIds),
-  releaseId: releaseIdSchema,
-  /**
-   * The release the channel had when staff chose this, as the page showed
-   * it (null for none yet): the move is made only from that release.
-   */
-  fromReleaseId: releaseIdSchema.nullable(),
-});
-export type PromoteInput = z.infer<typeof promoteSchema>;
-
 /**
  * Sets `input.channel` to release `input.releaseId`, as `staff`: a
  * promotion from the channel before it (Edge to Beta, Beta to Stable), or
@@ -380,8 +353,8 @@ export const promoteRelease = async (
   input: PromoteInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { channel, releaseId, fromReleaseId } = promoteSchema.parse(input);
-  await assertDeployable(db, releaseId);
+  const { channel, releaseId, fromReleaseId } = input;
+  await assertImported(db, releaseId);
   const pointing = await channelReleases(db);
   const current = pointing[channel];
   // Moved since the page showed it, by someone else: they look again.
@@ -401,8 +374,8 @@ export const promoteRelease = async (
   }
   if (current !== null) {
     const [from, to] = await Promise.all([
-      importedManifest(db, current),
-      importedManifest(db, releaseId),
+      importedManifest(db, env.RELEASES, current),
+      importedManifest(db, env.RELEASES, releaseId),
     ]);
     // No client's scripts are observed here: each client's deploy holds
     // the release to the Durable Object migrations its own scripts ran.
@@ -491,9 +464,6 @@ export const toEdge = (
   ];
 };
 
-/** Resuming a channel's halted rollout. */
-export const resumeSchema = z.object({ channel: z.enum(channelIds) });
-
 /**
  * Sets `input.channel`'s halted rollout going again, as `staff`, audited
  * (`rollout.resume`, with how many failed organizations it cleared), in
@@ -504,10 +474,10 @@ export const resumeSchema = z.object({ channel: z.enum(channelIds) });
 export const resumeRollout = async (
   env: Env,
   staff: Staff,
-  input: z.infer<typeof resumeSchema>
+  input: ResumeInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { channel } = resumeSchema.parse(input);
+  const { channel } = input;
   const halted = await db
     .select({ id: rollouts.id, releaseId: rollouts.releaseId })
     .from(rollouts)
@@ -543,10 +513,8 @@ export const resumeRollout = async (
   if (recorded.length === 0) {
     throw new RolloutError("not_halted", `${channel}'s rollout isn't halted`);
   }
+  notifyChange();
 };
-
-/** Retrying one client's failed deploy. */
-export const retryClientSchema = z.object({ clientId: z.string().min(1) });
 
 /**
  * Clears client `input.clientId`'s failed deploy, as `staff`, audited
@@ -558,10 +526,9 @@ export const retryClientSchema = z.object({ clientId: z.string().min(1) });
 export const retryClient = async (
   env: Env,
   staff: Staff,
-  input: z.infer<typeof retryClientSchema>
+  { clientId }: { clientId: string }
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId } = retryClientSchema.parse(input);
   await actIfChanged(
     db,
     staff,
@@ -627,30 +594,6 @@ const changeClient = async (
   return await actIfChanged(db, staff, change, event, alerted);
 };
 
-/**
- * What the page showed of a client when staff chose a change to it: its
- * channel and pin. The change is made only while they're still so; one
- * that changed in between is refused (`client_changed`), to look again.
- */
-const shownSchema = {
-  fromChannel: z.enum(channelIds),
-  fromPinnedReleaseId: releaseIdSchema.nullable(),
-  /**
-   * The release it ran, when the confirmation showed what the change does
-   * compared with it (src/admin/change-dialog.tsx); left out where nothing
-   * was shown of it.
-   */
-  fromRunningReleaseId: releaseIdSchema.nullable().optional(),
-};
-
-/** Moving a client to a channel, from the channel and pin the page showed. */
-export const channelSchema = z.object({
-  clientId: z.string().min(1),
-  channel: z.enum(channelIds),
-  ...shownSchema,
-});
-export type ChannelInput = z.infer<typeof channelSchema>;
-
 /** Whether client `clientId` is still as the page showed it: `shown`'s channel and pin. */
 const asShown = (
   clientId: string,
@@ -701,7 +644,7 @@ export const setClientChannel = async (
   input: ChannelInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, channel, ...shown } = channelSchema.parse(input);
+  const { clientId, channel, ...shown } = input;
   const { fromChannel } = shown;
   const changed =
     fromChannel !== channel &&
@@ -732,14 +675,6 @@ export const setClientChannel = async (
   }
 };
 
-/** Pinning a client: to a release, or to none (unpinned), from the channel and pin the page showed. */
-export const pinSchema = z.object({
-  clientId: z.string().min(1),
-  releaseId: releaseIdSchema.nullable(),
-  ...shownSchema,
-});
-export type PinInput = z.infer<typeof pinSchema>;
-
 /**
  * Pins client `input.clientId` to release `input.releaseId`, as `staff`,
  * or unpins it (`null`), audited with the pin it had, only while it's
@@ -754,10 +689,10 @@ export const pinClient = async (
   input: PinInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, releaseId, ...shown } = pinSchema.parse(input);
+  const { clientId, releaseId, ...shown } = input;
   const { fromChannel, fromPinnedReleaseId } = shown;
   if (releaseId !== null) {
-    await assertDeployable(db, releaseId);
+    await assertImported(db, releaseId);
   }
   const from = fromPinnedReleaseId;
   const changed =
@@ -794,13 +729,6 @@ export const pinClient = async (
   }
 };
 
-/** Setting a client's maintenance window, or taking it away (`null`). */
-export const windowSchema = z.object({
-  clientId: z.string().min(1),
-  window: maintenanceWindowSchema.nullable(),
-});
-export type WindowInput = z.infer<typeof windowSchema>;
-
 /**
  * Sets client `input.clientId`'s maintenance window, as `staff`, audited
  * (`client.maintenance_window`, with the window, or `cleared`): from the
@@ -814,7 +742,7 @@ export const setMaintenanceWindow = async (
   input: WindowInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, window } = windowSchema.parse(input);
+  const { clientId, window } = input;
   await assertClient(db, clientId);
   const stored = window === null ? null : JSON.stringify(window);
   const current = clients.maintenanceWindow;
@@ -854,15 +782,6 @@ export const setMaintenanceWindow = async (
 };
 
 /**
- * Letting a client's release deploy outside its maintenance window: the
- * release the staff member confirmed.
- */
-export const outsideWindowSchema = z.object({
-  clientId: z.string().min(1),
-  releaseId: releaseIdSchema,
-});
-
-/**
  * Lets client `input.clientId` take release `input.releaseId`, the one it
  * should run now, outside its maintenance window, as `staff`, audited
  * (`client.outside_window`, the release its target): for an urgent
@@ -879,11 +798,11 @@ export const outsideWindowSchema = z.object({
 export const deployOutsideWindow = async (
   env: Env,
   staff: Staff,
-  input: z.infer<typeof outsideWindowSchema>,
+  input: OutsideWindowInput,
   now = new Date()
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { clientId, releaseId } = outsideWindowSchema.parse(input);
+  const { clientId, releaseId } = input;
   const client = await db
     .select({
       window: clients.maintenanceWindow,

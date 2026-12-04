@@ -1,4 +1,4 @@
-import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Container } from "@grasp-os/ui/components/container";
 import { useLingui } from "@lingui/react/macro";
@@ -89,7 +89,7 @@ const AgentRoutePage = () => {
         agent={agent}
         apps={apps}
         documents={documents}
-        editable={mine || isMemberAdmin(identity)}
+        editable={mine || isAdmin(identity.role)}
         instructions={instructions}
         unsaved={unsaved}
         first={!mine && agent.id === managed?.agents.at(0)?.id}
@@ -141,9 +141,8 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
     const page = await loadFromCore(core, async (session) => {
       const own = await session.connections.ownAgents();
       const mine = own.some(({ id }) => id === params.agent);
-      // The company's agents are its admins' to read, Grasp's staff
-      // among them, who change nothing. Anyone else has only their own:
-      // any other ID leads to the Agents page.
+      // The company's agents are its admins' to read. Anyone else has
+      // only their own: any other ID leads to the Agents page.
       if (!mine && !isAdmin(identity.role)) {
         return null;
       }
@@ -161,13 +160,12 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
         session.connections.agentApps(params.agent),
         session.connections.catalog(),
         // Its instruction file, for whoever may change the agent (core's
-        // instruction-files.ts): never Grasp's staff, who change nothing.
-        // With it, what its New agent page couldn't save, once the
-        // editor can show it.
+        // instruction-files.ts). With it, what its New agent page couldn't
+        // save, once the editor can show it.
         agentInstructionsFor(
           session,
           params.agent,
-          mine || isMemberAdmin(identity)
+          mine || isAdmin(identity.role)
         ),
         // Which apps are connected, so a suggested app says whether it
         // still needs connecting.

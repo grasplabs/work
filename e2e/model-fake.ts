@@ -5,7 +5,8 @@
  * the provider's own host (its `AI_PROVIDER_ORIGIN`, set by
  * e2e/connect-config.ts), its path unchanged and the provider's host in
  * `x-forwarded-host`. It answers an agent's turn in a chat a script opens
- * (e2e/model-scripts.ts), and the chat's title where the script names one,
+ * (e2e/model-scripts.ts), the chat's title where the script names one, and
+ * an App card's sample records,
  * streamed as the provider's API streams it, and
  * refuses every other request's key, as a provider refuses one it doesn't
  * know (401, in the provider's own error shape), which the chat tests show
@@ -26,7 +27,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { streamParts } from "../apps/core/test/provider-streams.ts";
 import type { Answer } from "../apps/core/test/provider-streams.ts";
-import { scriptedAnswer, scriptedTitle } from "./model-scripts.ts";
+import {
+  pictureSamples,
+  scriptedAnswer,
+  scriptedTitle,
+} from "./model-scripts.ts";
 import { e2eModelKey, modelFakeOrigin, modelFakePort } from "./stack.ts";
 
 /** Where the fake lists the requests it got: GET, as JSON. */
@@ -84,7 +89,7 @@ const apiOf = (
 };
 
 /** The host Grasp's ElevenLabs key goes to (`platformRouteOf`), as connect names it. */
-const elevenLabsHost = "api.eu.residency.elevenlabs.io";
+const elevenLabsHost = "api.elevenlabs.io";
 
 /** Each conversation opened, by its ID: the agent it was opened with, and when. */
 const conversations = new Map<string, { agent: string; at: number }>();
@@ -200,7 +205,9 @@ const serve = (): void => {
       const scripted =
         api === undefined
           ? undefined
-          : (scriptedAnswer(body) ?? scriptedTitle(body));
+          : (scriptedAnswer(body) ??
+            scriptedTitle(body) ??
+            pictureSamples(body));
       if (api !== undefined && scripted !== undefined) {
         response.writeHead(200, { "content-type": "text/event-stream" });
         void streamTo(response, api, scripted);

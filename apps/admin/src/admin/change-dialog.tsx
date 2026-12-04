@@ -6,6 +6,10 @@
  * the release compared with what runs now, its first few changes. Cancel,
  * or the change itself, under a quiet line that it's recorded and alerted.
  */
+import { changeSchema } from "@grasp-os/shared/deployer/change";
+import type { Change } from "@grasp-os/shared/deployer/change";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { Caution, ChangePreview } from "@grasp-os/shared/deployer/rollout";
 import {
   Alert,
   AlertDescription,
@@ -29,11 +33,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import type { Caution, ChangePreview } from "../rollout/change-preview.ts";
-import { changeSchema } from "../rollout/change.ts";
-import type { Change } from "../rollout/change.ts";
-import { channelWords } from "../rollout/channel-words.ts";
-import { previewChangeFn } from "../rollout/functions.ts";
+import { previewChangeFn } from "./deployer-reads.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
 import { usualSentence } from "./rollout-words.ts";
 import { plural } from "./words.ts";

@@ -1,4 +1,5 @@
 import type { AppOverview } from "@grasp-os/shared/apps";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import type {
   Project,
@@ -804,13 +805,11 @@ const AppsPart = ({
   project,
   makes,
   apps: listed,
-  viewer,
 }: {
   project: Project;
   makes: boolean;
   /** The Apps the person can open, as the Apps page reads them. */
   apps: readonly AppOverview[];
-  viewer: Viewer;
 }) => {
   const { t } = useLingui();
   const byId = new Map<string, AppOverview>(
@@ -849,7 +848,7 @@ const AppsPart = ({
       {apps.length === 0 ? null : (
         <AppCardGrid empty={null}>
           {apps.slice(0, slice).map((overview) => (
-            <OneApp key={overview.app.id} overview={overview} viewer={viewer} />
+            <OneApp key={overview.app.id} overview={overview} />
           ))}
         </AppCardGrid>
       )}
@@ -935,7 +934,8 @@ const Overview = ({
         {...stylex.props(styles.section)}
       >
         <SectionHead
-          count={chats.length}
+          // How many only while all of them came: a full page has more.
+          {...(chats.length < chatListPage ? { count: chats.length } : {})}
           end={
             chats.length === 0 ? null : (
               <ViewAll project={project} tab="chats" />
@@ -946,7 +946,7 @@ const Overview = ({
         />
         {chats.length === 0 ? (
           <EmptyLine
-            action={<AddChat filed={chats} project={project} />}
+            action={<AddChat project={project} />}
             icon={MessageCircleIcon}
           >
             {t`None of your chats are in this project yet.`}
@@ -960,7 +960,7 @@ const Overview = ({
         )}
       </section>
       {askOwner ? null : (
-        <AppsPart apps={apps} makes={makes} project={project} viewer={viewer} />
+        <AppsPart apps={apps} makes={makes} project={project} />
       )}
       <section
         aria-labelledby="project-people"
@@ -1046,7 +1046,7 @@ const TabView = ({
     return (
       <section aria-labelledby="project-tab" {...stylex.props(styles.section)}>
         <SectionHead
-          end={<AddChat filed={chats} project={project} />}
+          end={<AddChat project={project} />}
           id="project-tab"
           title={t`Your chats`}
         />
@@ -1055,7 +1055,7 @@ const TabView = ({
             {t`None of your chats are in this project yet.`}
           </EmptyLine>
         ) : (
-          <ProjectChatList chats={chats} />
+          <ProjectChatList chats={chats} project={project} />
         )}
       </section>
     );

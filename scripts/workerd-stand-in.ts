@@ -17,6 +17,7 @@ import path from "node:path";
 
 import { r2Bindings, r2Services, writeR2Service } from "./workerd-r2.ts";
 import { serveOnWorkerd, storageDir, tempDir } from "./workerd-test-server.ts";
+import type { Served } from "./workerd-test-server.ts";
 
 const repo = path.join(import.meta.dirname, "..");
 
@@ -101,23 +102,19 @@ export const bundle = (
 };
 
 /**
- * Serves `worker` with `SANDBOX_HOST` at `socket` and `SELF` bound to
- * itself (a request it makes, and cancels, as a caller of core would), and
- * answers its URL:
- * `bindings` as text bindings, `files` as text bindings of the files'
- * contents (too large to write into the config itself), and `dataFiles`
- * as data bindings of theirs (bytes that aren't text), and `buckets` as
- * R2 buckets of the on-prem R2 service, through workerd's own R2 client,
- * as on-prem binds core's.
+ * Serves `worker` as `serveStandIn` does (below), and answers its process
+ * too:
+ * for a test that kills core mid-call, as a host's crash or a deploy
+ * would.
  */
-export const serveStandIn = async (
+export const serveStandInProcess = async (
   worker: string,
   socket: string,
   bindings: Readonly<Record<string, string>> = {},
   files: Readonly<Record<string, string>> = {},
   dataFiles: Readonly<Record<string, string>> = {},
   buckets: readonly string[] = []
-): Promise<string> => {
+): Promise<Served> => {
   const out = tempDir();
   const modules = bundle(out, worker);
   const r2: { services: string[]; bindings: string[] } = {
@@ -173,6 +170,35 @@ const core :Workerd.Worker = (
   ],
 );
 `
+  );
+  return served;
+};
+
+/**
+ * Serves `worker` with `SANDBOX_HOST` at `socket` and `SELF` bound to
+ * itself (a request it makes, and cancels, as a caller of core would), and
+ * answers its URL:
+ * `bindings` as text bindings, `files` as text bindings of the files'
+ * contents (too large to write into the config itself), and `dataFiles`
+ * as data bindings of theirs (bytes that aren't text), and `buckets` as
+ * R2 buckets of the on-prem R2 service, through workerd's own R2 client,
+ * as on-prem binds core's.
+ */
+export const serveStandIn = async (
+  worker: string,
+  socket: string,
+  bindings: Readonly<Record<string, string>> = {},
+  files: Readonly<Record<string, string>> = {},
+  dataFiles: Readonly<Record<string, string>> = {},
+  buckets: readonly string[] = []
+): Promise<string> => {
+  const served = await serveStandInProcess(
+    worker,
+    socket,
+    bindings,
+    files,
+    dataFiles,
+    buckets
   );
   return served.url;
 };

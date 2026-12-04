@@ -1,10 +1,10 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
 import { eq } from "drizzle-orm";
 
-import type { Staff } from "../src/access.ts";
+import type { Staff } from "../src/access-token.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import {
   pinClient,
   promoteRelease,

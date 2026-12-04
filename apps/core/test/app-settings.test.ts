@@ -8,22 +8,13 @@ import { newTeam } from "./admin-teams.ts";
 import { outlook, published, release, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { racingDb } from "./racing-db.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // An App's settings besides its code: its name and description, who
 // answers for it, whom it is made for, the business process it serves,
 // and the integrations added to it by hand. What could go wrong: someone without the right changes them (a
-// user of the App, someone it isn't shared with, Grasp staff naming
-// people); someone answers for it who can't open it, or isn't in the
+// user of the App, someone it isn't shared with); someone answers for it who can't open it, or isn't in the
 // organization; it is made for a team or person who isn't the
 // organization's; naming who answers for it hands over what only its
 // owner holds (its builder role, whom its runs act for); a change goes
@@ -183,10 +174,6 @@ describe("who answers for an App", slow, () => {
       personApi("admin"),
       personApi("user"),
     ]);
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
     const app = await newApp(owner);
     await share(owner, app, builder, "builder");
     await share(owner, app, user, "user");
@@ -202,9 +189,6 @@ describe("who answers for an App", slow, () => {
     const refused = {
       user: await outcome(
         user.api.apps.update(app, { responsible: user.userId })
-      ),
-      staff: await outcome(
-        staff.apps.update(app, { responsible: owner.userId })
       ),
       // A member who can't open the App: they couldn't see what they answer for.
       noAccess: await outcome(
@@ -261,7 +245,6 @@ describe("who answers for an App", slow, () => {
       ],
       refused: {
         user: "role.forbidden",
-        staff: "role.forbidden",
         noAccess: "app.responsible_invalid",
         removed: "app.responsible_invalid",
         nobody: "app.responsible_invalid",
@@ -285,10 +268,6 @@ describe("who may answer for an App", slow, () => {
         personApi("user"),
         personApi("admin"),
       ]);
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
     const app = await newApp(owner);
     await share(owner, app, builder, "builder");
     await share(owner, app, user, "user");
@@ -315,7 +294,6 @@ describe("who may answer for an App", slow, () => {
     }
     const refused = {
       user: await outcome(user.api.apps.answerers(app)),
-      staff: await outcome(staff.apps.answerers(app)),
       outsider: await outcome(outsider.api.apps.answerers(app)),
     };
 
@@ -335,7 +313,6 @@ describe("who may answer for an App", slow, () => {
       teamMateNamed: teamMateName,
       refused: {
         user: "role.forbidden",
-        staff: "role.forbidden",
         outsider: "app.not_found",
       },
     });
@@ -530,16 +507,12 @@ describe("whom an App is made for", slow, () => {
 });
 
 describe("the business process an App serves", slow, () => {
-  it("is set and cleared by its builders, never Grasp staff, shown to everyone who opens it, audited, and only one of the list", async () => {
+  it("is set and cleared by its builders, shown to everyone who opens it, audited, and only one of the list", async () => {
     const [owner, builder, user] = await Promise.all([
       personApi("builder"),
       personApi("builder"),
       personApi("user"),
     ]);
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
     const app = await newApp(owner);
     await share(owner, app, builder, "builder");
     await share(owner, app, user, "user");
@@ -559,7 +532,6 @@ describe("the business process an App serves", slow, () => {
         owner.api.apps.update(app, { process: "x2y" })
       ),
     };
-    const byStaff = await outcome(staff.apps.update(app, { process: "r2r" }));
     const cleared = await auditedDuring(
       async () => await owner.api.apps.update(app, { process: null })
     );
@@ -571,7 +543,6 @@ describe("the business process an App serves", slow, () => {
       audited: said([...set, ...cleared]),
       unchanged: unchanged.length,
       refused,
-      byStaff,
       after: after.process,
     }).toStrictEqual({
       before: null,
@@ -590,7 +561,6 @@ describe("the business process an App serves", slow, () => {
       ],
       unchanged: 0,
       refused: { user: "role.forbidden", unknown: "app.invalid" },
-      byStaff: "role.forbidden",
       after: null,
     });
   });

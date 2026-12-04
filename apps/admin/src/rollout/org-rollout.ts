@@ -37,6 +37,9 @@
  * it got anywhere.
  */
 import "@tanstack/react-start/server-only";
+import { operationPhases } from "@grasp-os/shared/deployer/hosting";
+import type { OperationPhase } from "@grasp-os/shared/deployer/hosting";
+import { steps } from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 import { restoresFrom } from "@grasp-os/shared/release-apply";
 import type {
@@ -58,14 +61,13 @@ import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import {
   operationErrorCode,
-  operationPhases,
   provisionOf,
   recordUnstarted,
   runOperationPhase,
   startClientRelease,
   stepReached,
 } from "../hosting/operation.ts";
-import type { OperationPhase, Stopped } from "../hosting/operation.ts";
+import type { Stopped } from "../hosting/operation.ts";
 import { claimRun, takeAttempt } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import {
@@ -88,18 +90,7 @@ const orgRolloutParamsSchema = z.object({
   releaseId: z.string(),
 });
 export type OrgRolloutParams = z.infer<typeof orgRolloutParamsSchema>;
-
-/** The run's steps, in order: its start, then the operation's phases. */
-const steps = ["start", ...operationPhases] as const;
 type Step = (typeof steps)[number];
-
-/**
- * Every step a run takes the client for, by its ordinal less one
- * (`ordinalOf`): its steps, then the restore after them. What the status
- * screens name a deploy's step by (src/rollout/progress.ts).
- */
-export const runSteps = [...steps, "restore"] as const;
-export type RunStep = (typeof runSteps)[number];
 
 /**
  * Each step's place in the run, from 1, as it takes the client
@@ -134,8 +125,8 @@ const stepRetryDelay = retryDelay(10_000);
  * back (`observed`, about 31 s); `migrate` sends each database's
  * migrations and model files; `install` uploads connect and core, each
  * whole after a failed probe; `probe` waits out a new version and its
- * static files (about 80 s each) before the signed probe; `record` also
- * runs the fleet's pass.
+ * static files (up to about 2 minutes each) before the signed probe;
+ * `record` also runs the fleet's pass.
  */
 const timeouts: Readonly<Record<Step, WorkflowDuration>> = {
   start: "2 minutes",
@@ -143,7 +134,7 @@ const timeouts: Readonly<Record<Step, WorkflowDuration>> = {
   snapshot: "2 minutes",
   migrate: "10 minutes",
   install: "10 minutes",
-  probe: "5 minutes",
+  probe: "7 minutes",
   route: "2 minutes",
   record: "2 minutes",
 };
@@ -170,13 +161,16 @@ const restoreConfig = {
 /**
  * Probe failures a moment may cause, which the probe step tries again
  * (`retries`): core didn't answer the signed probe (no answer, a 5xx, a
- * timeout), or its frontend still answered Cloudflare's stub for static
- * files (or nothing). Any other answer is definite: another client,
- * version or release, a database behind, a binding missing, a clock not
- * armed. It fails at once, and the restore runs.
+ * timeout), answered at another version than its health check just did
+ * (two versions of a deploy answering a moment after it), or its frontend
+ * still answered Cloudflare's stub for static files (or nothing). Any
+ * other answer is definite: another client, release, a database behind,
+ * a binding missing, a clock not armed. It fails at once, and the restore
+ * runs.
  */
 const momentaryProbeCodes: ReadonlySet<string> = new Set([
   "probe_unanswered",
+  "probe_version_changed",
   "probe_assets_not_ready",
 ]);
 
@@ -301,7 +295,7 @@ const start = async (
   }
   const running = runningRelease(client);
   try {
-    await startClientRelease(db, "system", held, {
+    await startClientRelease(db, env.RELEASES, "system", held, {
       releaseId,
       again: running === releaseId,
       what: client.rotationPending ? "settings_and_secrets" : "secrets",
@@ -395,6 +389,7 @@ const afterUpload: readonly OperationPhase[] = ["probe", "route", "record"];
 const refusals: ReadonlySet<string> = new Set([
   "rollback_past_migration",
   "rollback_past_chat_storage",
+  "release_older_than_config",
 ]);
 
 /**
@@ -523,7 +518,7 @@ const putBack = async ({
 }: Restoring): Promise<Outcome> => {
   try {
     if (!started) {
-      await startClientRelease(context.db, "system", held, {
+      await startClientRelease(context.db, context.store, "system", held, {
         rollback: true,
         cause,
       });

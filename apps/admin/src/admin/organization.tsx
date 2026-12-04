@@ -20,6 +20,8 @@
  */
 
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import {
   AppShellHeader,
   AppShellPage,
@@ -58,12 +60,17 @@ import {
   useChildMatches,
   useRouter,
 } from "@tanstack/react-router";
-import { createContext, Fragment, Suspense, use, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  createContext,
+  Fragment,
+  Suspense,
+  use,
+  useEffect,
+  useState,
+} from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
-import type { GridRow } from "../clients/grid.ts";
-import { channelWords } from "../rollout/channel-words.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { standingTime } from "./org-status.ts";
 import { AdminHeader } from "./page.tsx";
@@ -117,23 +124,85 @@ export interface AnsweredOrganization {
 
 const OrganizationContext = createContext<AnsweredOrganization | null>(null);
 
-/** What the page read of its organization's core, or will: undefined until it is asked. */
-const OrgReadContext = createContext<Deferred<OrgRead> | undefined>(undefined);
+/** What the page read of its organization's core, or will. */
+const OrgReadContext = createContext<Deferred<OrgRead> | null>(null);
 
-/** Never settles: what a part waits on while its organization's core isn't asked yet. */
-// Never resolved: asked once the page is opened, which loads it anew.
-const notAsked: PromiseLike<never> = {
-  // oxlint-disable-next-line unicorn/no-thenable -- a thenable is what `use` takes
-  then: () => notAsked,
-};
+/** Its page's read of its organization's core, for the parts under it that wait on it (`useOrgRead`). */
+export const OrgReadScope = ({
+  read,
+  children,
+}: PropsWithChildren<{ read: Deferred<OrgRead> }>) => (
+  <OrgReadContext value={read}>{children}</OrgReadContext>
+);
 
 /**
  * What the page read of its organization's core, once it is in: the
  * part that asks waits under its own Suspense until then, and the rest
- * of the page, a Setup being typed in included, stays as it is.
+ * of the page, a Setup being typed in included, stays as it is. Only
+ * ever rendered under its page.
  */
-export const useOrgRead = (): OrgRead =>
-  useSettled(use(OrgReadContext) ?? notAsked);
+export const useOrgRead = (): OrgRead => {
+  const read = use(OrgReadContext);
+  if (read === null) {
+    throw new Error(
+      "What its core answers shows only on its organization's page."
+    );
+  }
+  return useSettled(read);
+};
+
+/** Whether `read` is still a read, rather than its answer. */
+const isUnderWay = (read: Deferred<OrgRead>): read is PromiseLike<OrgRead> =>
+  typeof Reflect.get(read, "then") === "function";
+
+/** Whether React marked `read` settled, as it does a thenable it read (`use`). */
+const isMarkedIn = (
+  read: PromiseLike<OrgRead>
+): read is PromiseLike<OrgRead> & { status: "fulfilled"; value: OrgRead } =>
+  Reflect.get(read, "status") === "fulfilled";
+
+/** `read` when it is in already: its answer, or a read React marked settled; else null. */
+const inAlready = (read: Deferred<OrgRead>): OrgRead | null => {
+  if (!isUnderWay(read)) {
+    return read;
+  }
+  return isMarkedIn(read) ? read.value : null;
+};
+
+/**
+ * What the page read of its organization's core as it stands now: null
+ * until it is in, never waiting for it, so a part that shows at once (a
+ * Setup) says what it can and adds the rest as the answer comes, without
+ * being swapped for anything. A newer read shows once it is in; until
+ * then, the one before.
+ */
+export const useOrgReadNow = (): OrgRead | null => {
+  const read = use(OrgReadContext);
+  if (read === null) {
+    throw new Error(
+      "What its core answers shows only on its organization's page."
+    );
+  }
+  const [now, setNow] = useState(() => inAlready(read));
+  useEffect(() => {
+    let current = true;
+    const answered = async () => {
+      try {
+        const answer = await read;
+        if (current) {
+          setNow(answer);
+        }
+      } catch {
+        // A read that fails is told by the page itself (`ReadNotes`).
+      }
+    };
+    void answered();
+    return () => {
+      current = false;
+    };
+  }, [read]);
+  return now;
+};
 
 /** The organization a section is of: only ever rendered under its page. */
 export const useOrganization = (): AnsweredOrganization => {
@@ -217,6 +286,19 @@ const useReadAgain = (): { busy: boolean; readAgain: () => void } => {
   };
 };
 
+/** What an unread section is titled: not set up, kept out, or not answering. */
+const titleOf = (
+  error: Extract<ClientAdmin, { state: "unreachable" }>["error"],
+  name: string
+): string => {
+  if (error === "not_deployed") {
+    return `${name} isn’t set up yet`;
+  }
+  return error === "staff_access_off"
+    ? `${name} has turned Grasp staff access off`
+    : `${name}’s Grasp didn’t answer`;
+};
+
 /**
  * Where a section would be, for an organization whose core didn't
  * answer: why, and what to do. Not set up yet, its Setup shows how far
@@ -236,9 +318,7 @@ const UnreadSection = ({
     <Empty>
       <EmptyHeader>
         <EmptyMedia icon={unset ? ClockIcon : CircleAlertIcon} variant="icon" />
-        <EmptyTitle level={2}>
-          {unset ? `${name} isn’t set up yet` : `${name}’s Grasp didn’t answer`}
-        </EmptyTitle>
+        <EmptyTitle level={2}>{titleOf(admin.error, name)}</EmptyTitle>
         <EmptyDescription>
           {section === "overview"
             ? `${unreadWhy(admin)} Its Setup shows what the admin itself knows, and what to do.`
@@ -388,16 +468,7 @@ const StatusLine = ({
     standing = "not_deployed";
     facts = ["Its first release isn’t live yet", release];
   } else {
-    facts = [
-      admin.lastAnsweredAt === null ? (
-        "It has never answered"
-      ) : (
-        <>
-          Last answered <Ago at={admin.lastAnsweredAt} />
-        </>
-      ),
-      release,
-    ];
+    facts = [release];
   }
   const shown = facts.filter((fact) => fact !== null);
   return (
@@ -446,10 +517,10 @@ const ReadNotes = ({ section }: { section: OrgSection }) => {
 /**
  * One organization's page: its column of sections and the section it is
  * on, shown at once from what the admin recorded (`client`). What its
- * core answers (`read`; undefined until it is asked) fills in the parts
- * that need it, each in its own place, so the rest of the page stays as
- * it is while it comes: a Setup being typed in keeps what was typed. A
- * section is shown only once its core answered, under it; until then,
+ * core answers (`read`) fills in the parts that need it, each in its own
+ * place, so the rest of the page stays as it is while it comes: a Setup
+ * being typed in keeps what was typed. A section is shown only once its
+ * core answered, under it; until then,
  * only one that shows without it (its Setup) is, and in every other's
  * place the page holds its place while it is read, or says why it isn't
  * read and what to do.
@@ -459,13 +530,13 @@ export const OrganizationPage = ({
   read,
 }: {
   client: GridRow;
-  read: Deferred<OrgRead> | undefined;
+  read: Deferred<OrgRead>;
 }) => {
   const { name } = client;
   const { section, withoutCore } = useShownSection();
   const { title, about } = sectionWords[section];
   return (
-    <OrgReadContext value={read}>
+    <OrgReadScope read={read}>
       <AppShellHeader
         breadcrumb={
           section === "overview"
@@ -511,7 +582,7 @@ export const OrganizationPage = ({
           </Suspense>
         )}
       </AppShellPage>
-    </OrgReadContext>
+    </OrgReadScope>
   );
 };
 

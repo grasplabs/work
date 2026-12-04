@@ -26,11 +26,15 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, RouteText, VendorErrors } from "./api.ts";
+import type { Api, ApiConnector, RouteText, VendorErrors } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
 import type { ConnectorEvent } from "./event.ts";
-import type { ActionManifest, Route } from "./manifest.ts";
+import type {
+  ActionManifest,
+  ConnectorCatalogInput,
+  Route,
+} from "./manifest.ts";
 import {
   changeMetaKey,
   maxChangeBytes,
@@ -190,7 +194,7 @@ interface ToolBase<
   returns: Returns;
   /**
    * The answer's field that names what it read, where the vendor's isn't
-   * `id` (a Google spreadsheet's `spreadsheetId`): its string is a read's
+   * `id` (a spreadsheet's `spreadsheetId`): its string is a read's
    * own provenance.
    */
   idField?: string;
@@ -303,17 +307,6 @@ export type ToolDeclaration<
   Routes extends readonly RouteText[] = readonly RouteText[],
 > = ReadTool<Args, Returns, Routes> | WriteTool<Args, Returns, Routes>;
 
-/**
- * What a tool knows of its connector: its name, the hosts it may reach,
- * the path its routes are under, and how its vendor's error answers read.
- */
-interface ToolConnector {
-  title: string;
-  hosts: readonly string[];
-  base?: string;
-  errors?: VendorErrors;
-}
-
 /** A tool, as `tool` declares it and `defineConnector` takes it. */
 export interface ConnectorTool {
   /** Whether it only reads: only such a tool may carry an event. */
@@ -327,7 +320,7 @@ export interface ConnectorTool {
   readonly args: Readonly<Record<string, ValueDescriptor>>;
   readonly returns: ValueDescriptor;
   /** The tool as the runtime's server serves it, named `name` on `connector`. */
-  readonly serve: (name: string, connector: ToolConnector) => Tool;
+  readonly serve: (name: string, connector: ApiConnector) => Tool;
 }
 
 const methodOf = (route: string): string => route.split(" ", 1)[0] ?? "";
@@ -425,19 +418,33 @@ export type OAuth2Declaration = {
   tokenUrl: string;
   /** RFC 7009; without one, disconnecting deletes the tokens only. */
   revokeUrl?: string;
+  /**
+   * Where an account's owner removes Grasp's access by hand, where the
+   * vendor has one place for it (a page of their account's connected
+   * apps): shown to admins with a revoke connect couldn't make.
+   */
+  revokeByHand?: string;
   /** Each scope it may ask for, and what it allows. */
   scopes: Readonly<Record<string, string>>;
   /** Parameters the authorization request adds; values may hold `{tenant}`. */
   params?: Readonly<Record<string, string>>;
   /**
-   * The kind of the organization's own tenant at the vendor (`guid`, an
-   * Entra tenant ID; `domain`, a hosted domain): the flow is pinned to it.
-   * Only a provider the deployment has a tenant for can be pinned.
+   * The kind of the organization's own tenant at the vendor (`guid`, a
+   * tenant ID that is a GUID; `domain`, a hosted domain): the flow is
+   * pinned to it. Only a provider the deployment has a tenant for can be
+   * pinned.
    */
   tenant?: TenantKind;
   rights?: RightsDeclaration;
   /** A prefix the token answer may put on a scope (a URL ending in `/`). */
   scopePrefix?: string;
+  /**
+   * Other names the token answer may give an OpenID scope among
+   * `scopes`, which an answer may also leave out, such as a URI of the
+   * vendor's own for `email`: none of them a scope, without case or
+   * `scopePrefix` either, and each for one scope only.
+   */
+  scopeAliases?: Readonly<Record<string, readonly string[]>>;
   /** Scopes a renewed token must hold, or its connection is asked to reconnect. */
   renewalRequires?: readonly string[];
   /** `account`: revoking one token revokes the account's whole grant. */
@@ -512,6 +519,7 @@ export const auth = Object.freeze({
     scopes,
     params,
     renewalRequires,
+    scopeAliases,
     hosts,
     addresses,
     ...rest
@@ -528,6 +536,16 @@ export const auth = Object.freeze({
       ...(renewalRequires === undefined
         ? {}
         : { renewalRequires: [...renewalRequires] }),
+      ...(scopeAliases === undefined
+        ? {}
+        : {
+            scopeAliases: Object.fromEntries(
+              Object.entries(scopeAliases).map(([scope, aliases]) => [
+                scope,
+                [...aliases],
+              ])
+            ),
+          }),
       ...rest,
     },
   }),
@@ -590,12 +608,20 @@ export interface McpDeclaration {
 interface DeclarationBase {
   /** Its name: lowercase, as permissions and the catalogue name it. */
   name: string;
-  /** Its vendor's name, as people read it: `Pipedrive`. */
+  /** Its vendor's name, as people read it: `Acme CRM`. */
   title: string;
   /** What a workflow can start on, by name (`event`). */
   events?: Readonly<Record<string, ConnectorEvent>>;
   syncs?: Readonly<Record<string, ConnectorReader>>;
+  catalog?: CatalogDeclaration;
 }
+
+/**
+ * How the catalog shows a connector: its `group` among
+ * Grasp's kinds of app, its `categories`, and the `products` it reaches,
+ * by their own names, which a routine naming one of them is in.
+ */
+export type CatalogDeclaration = ConnectorCatalogInput;
 
 /** A connector of its own tools, each a route of the vendor's API. */
 interface ApiConnectorDeclaration extends DeclarationBase {
@@ -959,7 +985,7 @@ const builtTool = <
   Returns extends AnySchema,
   Routes extends readonly RouteText[],
 >(
-  connector: ToolConnector,
+  connector: ApiConnector,
   name: string,
   declaration: ToolDeclaration<Args, Returns, Routes>
 ): Tool => {
@@ -1060,17 +1086,11 @@ const builtTool = <
         find === undefined
           ? undefined
           : async (data: typeof parsed.value, effect: { key: string }) => {
-              const found = await find(
-                data,
-                apiFor(
-                  connector.title,
-                  connector.hosts,
-                  reads,
-                  connector.base,
-                  connector.errors
-                ).api,
-                { key: effect.key, stamp: meta.stamp, changed }
-              );
+              const found = await find(data, apiFor(connector, reads).api, {
+                key: effect.key,
+                stamp: meta.stamp,
+                changed,
+              });
               return found === null ? null : { output: found };
             },
         parsed.value,
@@ -1081,13 +1101,7 @@ const builtTool = <
       }
       ({ output } = looked);
     } else {
-      const { api, wrote } = apiFor(
-        connector.title,
-        connector.hosts,
-        routes,
-        connector.base,
-        connector.errors
-      );
+      const { api, wrote } = apiFor(connector, routes);
       try {
         output = await handler(parsed.value, api, {
           key: meta.key,
@@ -1137,36 +1151,6 @@ const builtTool = <
 };
 
 /**
- * A declared tool as the runtime's server serves it. Outside a connector's
- * isolate it is built here, so `defineConnector` throws for a tool that
- * breaks the contract before it checks where the connector's credential
- * goes (manifest-check.ts). In the isolate it is built when first read: an
- * isolate serves one call, and builds only the tool it calls (or every
- * description, for `tools/list`).
- */
-const toolOf = <
-  Args extends ValueShape,
-  Returns extends AnySchema,
-  Routes extends readonly RouteText[],
->(
-  connector: ToolConnector,
-  name: string,
-  declaration: ToolDeclaration<Args, Returns, Routes>
-): Tool => {
-  const build = builtOnce(() => builtTool(connector, name, declaration));
-  return {
-    name,
-    get action() {
-      return build().action;
-    },
-    get description() {
-      return build().description;
-    },
-    call: async (input, sent) => await build().call(input, sent),
-  };
-};
-
-/**
  * A tool: one route of the vendor's API. Throws if it declares more than
  * one write, both `repeatable` and `find`, or redirects for anything but
  * a GET route of its own.
@@ -1203,7 +1187,7 @@ export const tool = <
       ])
     ),
     returns: declaration.returns.descriptor,
-    serve: (name, connector) => toolOf(connector, name, declaration),
+    serve: (name, connector) => builtTool(connector, name, declaration),
   };
 };
 
@@ -1219,25 +1203,15 @@ export interface DefinedConnector extends Connector {
  */
 const addressesReaderOf = (
   { routes: declared, handler }: AddressesDeclaration,
-  {
-    title,
-    hosts,
-    base,
-    errors,
-  }: {
-    title: string;
-    hosts: readonly string[];
-    base: string | undefined;
-    errors: VendorErrors | undefined;
-  }
+  connector: ApiConnector
 ): AddressesReader => {
-  const routes = declared.map((route) => routeOf(route, hosts, base));
+  const routes = declared.map((route) =>
+    routeOf(route, connector.hosts, connector.base)
+  );
   return {
     routes,
     read: async () => {
-      const { receives, sends } = await handler(
-        apiFor(title, hosts, routes, base, errors).api
-      );
+      const { receives, sends } = await handler(apiFor(connector, routes).api);
       return { receives: [...receives], sends: [...sends] };
     },
   };
@@ -1273,12 +1247,48 @@ const serveDeclared = (
       }
     }
   }
-  const scopes = new Set(Object.values(tools).flatMap((each) => each.scopes));
-  // Its tools first: a route to a host it doesn't list says so before
-  // anything about where its credential goes.
-  const served = Object.entries(tools).map(([toolName, each]) =>
-    each.serve(toolName, { title, hosts, base, errors })
-  );
+  // An MCP server's sign-in is its own, sent by connect's MCP client: no
+  // credential of a connection goes through the egress.
+  const credentialHosts =
+    declaration.mcp === undefined
+      ? (declaration.auth.hosts ?? (hosts.length === 1 ? hosts : undefined))
+      : [];
+  // None is refused below, after its tools and events are served: a route
+  // to a host it doesn't list says so before anything about where its
+  // credential goes, and nothing served is used once it is refused.
+  const connector: ApiConnector = {
+    title,
+    hosts,
+    credentialHosts: credentialHosts ?? [],
+    base,
+    errors,
+  };
+  // Each tool by its name, read and built when first served: outside a
+  // connector's isolate that is now, so `defineConnector` throws for a tool
+  // that breaks the contract (manifest-check.ts). In the isolate it is when
+  // the call reads it: an isolate serves one call and reads only the tool
+  // it calls, or every tool's description for `tools/list`. A generated
+  // connector's tools are getters (the compiler's openapi-source.ts), so an
+  // unread one costs nothing.
+  const served = Object.keys(tools).map((toolName): Tool => {
+    const build = builtOnce(() => {
+      const each = tools[toolName];
+      if (each === undefined) {
+        throw new Error(`${toolName} isn't a tool`);
+      }
+      return each.serve(toolName, connector);
+    });
+    return {
+      name: toolName,
+      get action() {
+        return build().action;
+      },
+      get description() {
+        return build().description;
+      },
+      call: async (input, sent) => await build().call(input, sent),
+    };
+  });
   // An event reads through its read action alone, so on its own it reads
   // only what that tool's rules let it (tool-rules.ts): never a write,
   // never a path that delivers to people.
@@ -1292,19 +1302,10 @@ const serveDeclared = (
       );
     }
     return each.serve(eventName, {
-      title,
-      hosts,
-      base,
-      errors,
+      ...connector,
       read: { routes: read.routes, resource: read.resource },
     });
   });
-  // An MCP server's sign-in is its own, sent by connect's MCP client: no
-  // credential of a connection goes through the egress.
-  const credentialHosts =
-    declaration.mcp === undefined
-      ? (declaration.auth.hosts ?? (hosts.length === 1 ? hosts : undefined))
-      : [];
   if (credentialHosts === undefined) {
     throw new Error(
       "The connector has several hosts: its auth names those its credential goes to (hosts)"
@@ -1319,20 +1320,26 @@ const serveDeclared = (
       {
         name,
         title,
+        ...(declaration.catalog === undefined
+          ? {}
+          : { catalog: declaration.catalog }),
         provider: declaration.provider ?? name,
         ...(declaration.mcp === undefined
           ? { signIn: { ...declaration.auth.signIn, name: title } }
           : { mcp: declaration.mcp }),
-        scopes: [...scopes],
+        // Read when the manifest is built, which reads every tool.
+        get scopes() {
+          return [
+            ...new Set(Object.values(tools).flatMap((each) => each.scopes)),
+          ];
+        },
         hosts,
         credentialHosts,
       },
       served,
       nativeSyncs,
       servedEvents,
-      reader === undefined
-        ? undefined
-        : addressesReaderOf(reader, { title, hosts, base, errors })
+      reader === undefined ? undefined : addressesReaderOf(reader, connector)
     ),
     { declaration }
   );
@@ -1351,7 +1358,7 @@ export const defineConnector = (
 
 /**
  * `connector` serving the runtime's own native syncs besides (sync.ts),
- * as connect's Brain sync reads them today: Google Workspace's, kept on
+ * as connect's Brain sync reads them today: a suite's, kept on
  * `defineSync` until Phase 4 of the connector layer rewrites them as
  * declared syncs. GRA-2311 removes this. It isn't part of
  * `@grasp-os/sdk/connector`, and only the connector files the import

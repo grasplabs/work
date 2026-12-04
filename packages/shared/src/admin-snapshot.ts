@@ -23,7 +23,7 @@ import { roleSchema } from "./roles.ts";
 // admin-snapshot.ts): the prototype's staff snapshot (`StaffSnapshot` in
 // ./admin/org-record.ts), from what core holds. For Grasp's staff only:
 // the admin asks, signed with the key both derive from the client's
-// auth secret for this purpose alone, as it asks for the onboarding
+// admin call secret for this purpose alone, as it asks for the onboarding
 // summary (`onboarding-summary.ts`), and names the staff member Cloudflare
 // Access let in, whom core's audit log records as the reader. Unlike the
 // summary it names people, so every read is in the company's audit log.
@@ -303,8 +303,8 @@ const notYetHeld = z.unknown().transform((): null => null);
 /**
  * How Stephen fared in the chat apps over a window (core's
  * src/channels/signals.ts), every platform together: counts and answer
- * times only, never who wrote or what, for Grasp's admin to watch
- * (its src/clients/watch.ts).
+ * times only, never who wrote or what, for Grasp's admin to show on the
+ * client's Setup (apps/admin/src/clients/stephen-signals.ts).
  */
 export const adminStephenSignalsSchema = z.object({
   /** How long it covers, ending at the snapshot's `now`, in hours. */

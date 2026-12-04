@@ -20,15 +20,11 @@ import { afterFirstRead } from "./d1-after-first-read.ts";
 import { mockIdp } from "./idp.ts";
 import {
   auditedDuring,
-  openRpc,
   outcome,
-  signedIn,
   signedInApi,
   signedInWithRole,
-  staffPerson,
   unique,
   uniqueWord,
-  whoami,
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -304,14 +300,12 @@ describe("a shared connection's Brain audience", setUpTime, () => {
     });
   });
 
-  it("is nobody's once its team is gone, nor anyone's who isn't a member, Grasp staff included", async () => {
+  it("is nobody's once its team is gone, nor anyone's who isn't a member", async () => {
     const [admin, { userId: seller }, former] = await Promise.all([
       signedInApi(idp, "admin"),
       signedInWithRole(idp, "user"),
       signedInWithRole(idp, "user"),
     ]);
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const { userId: staff } = await whoami(staffSession);
     const sales = await newTeam(seller, former.userId);
     const connectionId = await connection();
     const marker = uniqueWord();
@@ -328,20 +322,16 @@ describe("a shared connection's Brain audience", setUpTime, () => {
           budget: { tokens: recallBudgetMax },
         })
       );
-    // Staff act in a deployment only once added as a user.
-    const staffReads = await readsAs(staff);
     await admin.api.members.remove(former.userId);
     const formerReads = await readsAs(former.userId);
     const sellerBefore = await findsAt(seller, source, marker, [sales]);
     await drizzle(env.DB).delete(teams).where(eq(teams.id, sales));
 
     expect({
-      staffReads,
       formerReads,
       sellerBefore,
       sellerAfter: await findsAt(seller, source, marker, [sales]),
     }).toStrictEqual({
-      staffReads: "permission.person_inactive",
       formerReads: "permission.person_inactive",
       sellerBefore: {
         person: true,
@@ -359,9 +349,6 @@ describe("a shared connection's Brain audience", setUpTime, () => {
       signedInApi(idp, "user"),
       signedInWithRole(idp, "user"),
     ]);
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const sales = await newTeam(member.userId);
     const [shared, personal, disconnected] = await Promise.all([
       connection(),
@@ -372,7 +359,6 @@ describe("a shared connection's Brain audience", setUpTime, () => {
 
     const refused = {
       member: await outcome(chooseAudience(member.api, shared, forSales)),
-      staff: await outcome(chooseAudience(staff, shared, forSales)),
       personal: await outcome(chooseAudience(admin.api, personal, forSales)),
       disconnected: await outcome(
         chooseAudience(admin.api, disconnected, forSales)
@@ -414,7 +400,6 @@ describe("a shared connection's Brain audience", setUpTime, () => {
     }).toStrictEqual({
       refused: {
         member: "role.forbidden",
-        staff: "role.forbidden",
         personal: "connection.invalid",
         disconnected: "connection.invalid",
         unknown: "connection.invalid",

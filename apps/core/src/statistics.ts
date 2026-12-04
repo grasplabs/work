@@ -296,7 +296,7 @@ const runsVisible = async (
   apps: readonly string[]
 ): Promise<{ visible: string[]; unavailable: string[] }> => {
   const userId = authority.onBehalfOf;
-  const role = await memberRole(env.DB, userId);
+  const role = await memberRole(env, userId);
   if (!role) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -311,7 +311,7 @@ const runsVisible = async (
       unavailable: apps.filter((app) => !existing.has(app)),
     };
   }
-  const member = { userId, role, teams: await teamsOf(env.DB, userId) };
+  const member = { userId, role, teams: await teamsOf(env, userId) };
   const visible: string[] = [];
   const unavailable: string[] = [];
   for (const app of apps) {

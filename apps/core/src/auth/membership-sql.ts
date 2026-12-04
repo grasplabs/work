@@ -4,14 +4,16 @@ import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { memberRemovals, members } from "../db/core/schema.ts";
+import { accounts, memberRemovals, members } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { staffAccessOnSql } from "../staff-access.ts";
+import { providerIds, signInConfig } from "./config.ts";
 
 // Who is a member of the organization now, as SQL: apart from auth.ts,
 // which reaches the access revocations, so the access checks those read
 // (project-sql.ts) can use it without a cycle.
 
-/** The deployment's one organization, created on the first sign-in. */
+/** The deployment's one organization, seeded by migration 0318. */
 export const organizationId = "organization";
 
 /**
@@ -75,13 +77,69 @@ const memberWhile = (
 )`;
 
 /**
- * That `userId` is a member who may act now (`mayAct`), with one of
- * `roles` if given, as a SQL condition.
+ * That `userId` is one of Grasp's staff while the organization lets them
+ * in (staff-access.ts), as a SQL condition: someone who signed in through
+ * the Workspace the deployment's sign-in names for staff now
+ * (`SIGN_IN.staff`, the `hd` their latest sign-in kept), and is then an
+ * admin here (`activeMember`). Never, where the deployment names no staff
+ * Workspace, or names another since. Never a member of the organization:
+ * no `members` row, so no list, team or count of its people holds them.
+ *
+ * The provider and the Workspace go in as literals, not bound values, so
+ * a statement that checks many people stays within D1's 100 bound values:
+ * a Workspace is a lowercase domain (`domainSchema`), nothing a literal's
+ * quotes could hold.
  */
-export const activeMember = (
+export const staffNow = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string | SQLiteColumn | SQL
+): SQL => {
+  const workspace = signInConfig(env)?.staff?.hostedDomain;
+  if (workspace === undefined) {
+    return sql`0`;
+  }
+  return sql`(EXISTS (
+    SELECT 1 FROM ${accounts}
+    WHERE ${accounts.userId} = ${userId}
+      AND ${accounts.providerId} = ${sql.raw(`'${providerIds.staff}'`)}
+      AND ${accounts.verifiedTenant} = ${sql.raw(`'${workspace}'`)}
+  ) AND ${staffAccessOnSql})`;
+};
+
+/**
+ * That `userId` is a member of the organization who may act now
+ * (`mayAct`), with one of `roles` if given, as a SQL condition: one of
+ * its own people, never Grasp's staff. For what is a person's own
+ * presence in the company rather than an admin's power: who writes from
+ * a chat app, who links an account of theirs there.
+ */
+export const memberMayAct = (
   userId: string | SQLiteColumn | SQL,
   withRoles?: readonly string[]
 ): SQL => memberWhile(userId, withRoles, mayAct);
+
+/**
+ * That `userId` may act now with one of `roles` if given, as a SQL
+ * condition: a member who may (`mayAct`), or one of Grasp's staff while
+ * the organization lets them in (`staffNow`), who act as an admin.
+ */
+export const activeMember = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string | SQLiteColumn | SQL,
+  withRoles?: readonly string[]
+): SQL => {
+  if (withRoles !== undefined && !withRoles.includes("admin")) {
+    return memberMayAct(userId, withRoles);
+  }
+  if (typeof userId !== "string") {
+    return sql`(${memberMayAct(userId, withRoles)} OR ${staffNow(env, userId)})`;
+  }
+  // The ID bound once for both: a statement that checks many people
+  // stays within D1's 100 bound values.
+  const acting = sql.raw("acting.user_id");
+  return sql`EXISTS (SELECT 1 FROM (SELECT ${userId} AS user_id) AS acting
+    WHERE ${memberMayAct(acting, withRoles)} OR ${staffNow(env, acting)})`;
+};
 
 /**
  * That `userId` is a member an admin hasn't removed, whether or not they

@@ -629,6 +629,34 @@ describe("asking for packages", () => {
     });
   });
 
+  it("never resolve, count or hash the types of a package the App asks for: a new @types version asks for no approval of the same code", async () => {
+    const untyped = named("untyped");
+    await publish(plain(untyped, "1.0.0"));
+    await publish(plain(`@types/${untyped}`, "1.0.0"));
+    const { builder, app } = await appOfBuilder();
+    const first = await asked(builder, app, { [untyped]: "^1.0.0" });
+    await decideDependency(env, builder, first.id, {
+      approved: true,
+      graphHash: first.graphHash,
+    });
+    // DefinitelyTyped publishes again.
+    await publish(plain(`@types/${untyped}`, "1.0.1"));
+
+    const again = await asked(builder, app, { [untyped]: "^1.0.0" });
+
+    expect({
+      packages: Object.keys(first.lock.packages),
+      same: again.graphHash === first.graphHash,
+      request: again.id === first.id,
+      status: again.status,
+    }).toStrictEqual({
+      packages: [`${untyped}@1.0.0`],
+      same: true,
+      request: true,
+      status: "approved",
+    });
+  });
+
   it("refuses sources other than the registry, and someone else's package in the platform's scope", async () => {
     const { builder, app } = await appOfBuilder();
     const sources: Record<string, string>[] = [
@@ -857,7 +885,7 @@ describe("deciding packages", () => {
     });
   });
 
-  it("takes a decision only from a builder of the request's own app, never Grasp staff", async () => {
+  it("takes a decision only from a builder of the request's own app", async () => {
     const name = await published();
     const { builder, app } = await appOfBuilder();
     const request = await asked(builder, app, { [name]: "1" });
@@ -866,12 +894,10 @@ describe("deciding packages", () => {
     expect({
       otherBuilder: await outcome(decided(elsewhere.builder, request)),
       user: await outcome(decided(await person("user"), request)),
-      staff: await outcome(decided({ ...builder, staff: true }, request)),
       still: await pendingOf(builder, app),
     }).toStrictEqual({
       otherBuilder: "dependency.not_found",
       user: "dependency.not_found",
-      staff: "dependency.forbidden",
       still: request.id,
     });
   });
@@ -2009,6 +2035,41 @@ describe("building approved packages", () => {
       said: `${bomb} is too large to use in an App. Choose a smaller package, or one that does less.`,
       pending: null,
     });
+  });
+
+  it("stores and builds a package whose declaration files alone would pass what a build reads of its file list", async () => {
+    // Declaration files whose names together are past what a build reads
+    // of one package's list of files, each empty, beside one module.
+    const name = named("declared");
+    const entries: Entries = [
+      manifestEntry(name, { type: "module", main: "index.js" }),
+      { path: "package/index.js", content: "export const answer = 42;" },
+    ];
+    for (
+      let at = 0, left = packageLimits.indexBytes + 100_000;
+      left > 0;
+      at += 1
+    ) {
+      const length = Math.min(left, 3_000_000);
+      entries.push(
+        {
+          path: "package/PaxHeader",
+          type: "x",
+          pax: { path: `package/${String(at).padEnd(length - 8, "d")}.d.ts` },
+        },
+        { path: "package/name.d.ts", content: "" }
+      );
+      left -= length;
+    }
+    await publish({ name, version: "1.0.0", entries });
+
+    const { modules, refused } = await builtWhole(name, [name]);
+
+    expect({
+      built: Object.keys(modules),
+      refused,
+      answer: modules[name]?.includes("42"),
+    }).toStrictEqual({ built: [name], refused: {}, answer: true });
   });
 
   it("refuses every entry once the package indexes a build reads pass what it holds, saying the packages are too large together, never that a build loads too much", async () => {

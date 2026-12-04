@@ -1,5 +1,6 @@
-import type { Permission } from "@grasp-os/shared/permissions";
+import type { ConnectionLabel, Permission } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import {
   triggerEventsRequest,
   triggerStartRequest,
@@ -8,6 +9,8 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { permissionsOpenTo } from "../src/permissions-open.ts";
+import { grantPermission } from "../src/permissions.ts";
 import {
   deliverConnectorEvent,
   listenersOf,
@@ -15,14 +18,7 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
-import {
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 import { publishOverRpc } from "./workflow-publishing.ts";
 
@@ -117,6 +113,9 @@ const changedFor = async (person: Person) => {
   );
 };
 
+/** A connection core labels by `name`, its account. */
+const namedAs = (name: string): ConnectionLabel => ({ kind: "named", name });
+
 /** The trigger holding a permission, if a trigger does. */
 const triggerOf = ({ subject }: Pick<Permission, "subject">): string =>
   subject.type === "trigger" ? subject.triggerId : "";
@@ -150,6 +149,8 @@ describe("an independent workflow's triggers over /rpc", () => {
         start: "requested",
         // It hears no connection.
         events: null,
+        eventAction: null,
+        eventDescription: null,
       },
       nextAtIsAhead: true,
       listed: [trigger],
@@ -432,31 +433,6 @@ describe("an independent workflow's triggers over /rpc", () => {
     });
   });
 
-  it("are neither listed, created nor deleted by Grasp staff", async () => {
-    const { workflow, trigger } = await ownerWithTrigger();
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(session);
-    const { triggers } = core.authenticate().workflowResources;
-
-    expect({
-      list: await outcome(triggers.list(workflow)),
-      create: await outcome(
-        triggers.create({
-          kind: "schedule",
-          workflowId: workflow,
-          config: nightly,
-        })
-      ),
-      disable: await outcome(triggers.setEnabled(trigger.id, false)),
-      delete: await outcome(triggers.delete(trigger.id)),
-    }).toStrictEqual({
-      list: "role.forbidden",
-      create: "role.forbidden",
-      disable: "role.forbidden",
-      delete: "role.forbidden",
-    });
-  });
-
   it("show a connector trigger's connection, event and mapping as created", async () => {
     const owner = await personApi("builder");
     const workflow = await reporting(owner);
@@ -485,6 +461,179 @@ describe("an independent workflow's triggers over /rpc", () => {
       nextAt: trigger.nextAt,
       listed: await owner.api.workflowResources.triggers.list(workflow),
     }).toStrictEqual({ config, nextAt: null, listed: [trigger] });
+  });
+
+  it("label a connector trigger's connection in its requests as each reader may see it, and list them while connect is down", async () => {
+    const owner = await personApi("builder");
+    const [coBuilder, admin, outsider] = await Promise.all([
+      personApi("builder"),
+      personApi("admin"),
+      personApi("builder"),
+    ]);
+    const workflow = await reporting(owner);
+    await owner.api.workflowResources.members.add(workflow, {
+      type: "person",
+      id: coBuilder.userId,
+      role: "builder",
+    });
+    // The owner's own mailbox, whose account is their address, and the
+    // company's shared one.
+    const mailConnection = async (owned: boolean, account: string) => {
+      const connectionId = `connection-${unique()}`;
+      const now = Date.now();
+      await connectDb()
+        .prepare(
+          "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', ?, ?, 'active', 'native', 'microsoft-365', '[]', ?, ?, ?, ?)"
+        )
+        .bind(
+          connectionId,
+          owned ? "personal" : "shared",
+          owned ? owner.userId : null,
+          account,
+          account,
+          now,
+          now
+        )
+        .run();
+      return connectionId;
+    };
+    const ownAccount = `owner-${unique()}@acme.test`;
+    const sharedAccount = `sales-${unique()}@acme.test`;
+    const own = await mailConnection(true, ownAccount);
+    const shared = await mailConnection(false, sharedAccount);
+    const triggerOn = async (connectionId: string) =>
+      await owner.api.workflowResources.triggers.create({
+        kind: "connector",
+        workflowId: workflow,
+        config: {
+          connection: { connectionId },
+          event: "m365.mail.received",
+          input: { fields: { report: "/payload/subject" }, defaults: {} },
+        },
+      });
+    const [onOwn, onShared] = [await triggerOn(own), await triggerOn(shared)];
+    const ours = (listed: Permission[]) =>
+      listed
+        .filter(({ subject }) =>
+          [onOwn.id, onShared.id].includes(triggerOf({ subject }))
+        )
+        .map(({ subject, binding, connectionLabels }) => ({
+          on: triggerOf({ subject }) === onOwn.id ? "own" : "shared",
+          binding,
+          connectionLabels,
+        }))
+        .toSorted(
+          (one, other) =>
+            one.on.localeCompare(other.on) ||
+            one.binding.localeCompare(other.binding)
+        );
+    // Each request of these triggers `reader` sees, with core's labels.
+    const seenBy = async (reader: Person) =>
+      ours(await reader.api.permissions.list());
+    // Each trigger's two requests, with `ownLabel` and `sharedLabel` for
+    // their connections (none: unlabelled).
+    const both = (ownLabel?: ConnectionLabel, sharedLabel?: ConnectionLabel) =>
+      (
+        [
+          ["own", own, ownLabel],
+          ["shared", shared, sharedLabel],
+        ] as const
+      ).flatMap(([on, id, label]) =>
+        ["EVENTS", "START"].map((binding) => ({
+          on,
+          binding,
+          connectionLabels: label === undefined ? undefined : { [id]: label },
+        }))
+      );
+    // Another person's own mailbox, by its owner, who asked: never by its
+    // account.
+    const owners = { kind: "personal", ownerUserId: owner.userId } as const;
+    const someone = { kind: "personal", ownerUserId: null } as const;
+    const gone = { kind: "disconnected" } as const;
+
+    const before = {
+      owner: await seenBy(owner),
+      coBuilder: await seenBy(coBuilder),
+      admin: await seenBy(admin),
+      outsider: await seenBy(outsider),
+    };
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
+      .bind(shared)
+      .run();
+    const disconnected = {
+      owner: await seenBy(owner),
+      admin: await seenBy(admin),
+    };
+    // The mailbox now the co-builder's own, who didn't ask: a reader other
+    // than its owner reads it as someone's, never by who owns it. And the
+    // shared one gone from connect: an ID connect doesn't know.
+    await connectDb()
+      .prepare("UPDATE connections SET owner_user_id = ? WHERE id = ?")
+      .bind(coBuilder.userId, own)
+      .run();
+    await connectDb()
+      .prepare("DELETE FROM connections WHERE id = ?")
+      .bind(shared)
+      .run();
+    const elsewhere = {
+      owner: await seenBy(owner),
+      coBuilder: await seenBy(coBuilder),
+      admin: await seenBy(admin),
+    };
+    // Connect down: the requests list, unlabelled, and are decided.
+    const down: Env = new Proxy(env, {
+      get: (target, key, receiver): unknown => {
+        if (key === "CONNECT") {
+          throw new Error("connect isn't answering");
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const deciding: Identity = {
+      userId: admin.userId,
+      email: `${admin.userId}@acme.test`,
+      name: "Admin",
+      role: "admin",
+      teams: [],
+      staff: false,
+      expiresAt: new Date(Date.UTC(2100, 0)).toISOString(),
+    };
+    const listedDown = await permissionsOpenTo(down, deciding);
+    const unreached = ours(listedDown);
+    const start = listedDown.find(
+      ({ subject, binding }) =>
+        triggerOf({ subject }) === onShared.id && binding === "START"
+    );
+    const granted = await grantPermission(down, deciding, start?.id, {
+      version: null,
+    });
+
+    expect({
+      before,
+      disconnected,
+      elsewhere,
+      unreached,
+      granted: granted.status,
+    }).toStrictEqual({
+      before: {
+        owner: both(namedAs(ownAccount), namedAs(sharedAccount)),
+        coBuilder: both(owners, namedAs(sharedAccount)),
+        admin: both(owners, namedAs(sharedAccount)),
+        outsider: [],
+      },
+      disconnected: {
+        owner: both(namedAs(ownAccount), gone),
+        admin: both(owners, gone),
+      },
+      elsewhere: {
+        owner: both(someone, gone),
+        coBuilder: both(namedAs(ownAccount), gone),
+        admin: both(someone, gone),
+      },
+      unreached: both(),
+      granted: "active",
+    });
   });
 
   it("ask an admin, as a connector trigger is created, to start and to read its event on exactly its connection, named by what they are, and once granted hear and start", async () => {
@@ -586,15 +735,18 @@ describe("an independent workflow's triggers over /rpc", () => {
     const events = asked.find(({ binding }) => binding === "EVENTS");
     await settle(events?.id ?? "", "reject");
     const refused = await standing();
-    const again = triggerEventsRequest(
-      trigger.id,
-      { connectionId, resource: mailbox },
-      "m365.mail.received"
-    );
-    if (again === undefined) {
-      throw new Error("Expected a request for its events");
+    const [listed] = await triggers.list(workflow);
+    const eventAction = listed?.eventAction;
+    if (typeof eventAction !== "string") {
+      throw new TypeError("Expected the trigger to keep its event's action");
     }
-    await owner.api.permissions.request(again);
+    await owner.api.permissions.request(
+      triggerEventsRequest(
+        trigger.id,
+        { connectionId, resource: mailbox },
+        eventAction
+      )
+    );
     for (const each of await waitingFor()) {
       if (triggerOf(each) === trigger.id) {
         // oxlint-disable-next-line no-await-in-loop -- one decision after another
@@ -614,6 +766,8 @@ describe("an independent workflow's triggers over /rpc", () => {
       event: "m365.mail.received",
       connection: { connectionId, resource: mailbox },
       source: null,
+      eventAction: "users.messages.list",
+      eventDescription: "New mail arrives in a mailbox",
     };
     expect({ created, refused, granted }).toStrictEqual({
       created: {
@@ -638,6 +792,8 @@ describe("an independent workflow's triggers over /rpc", () => {
               event: null,
               connection: null,
               source: null,
+              eventAction: null,
+              eventDescription: null,
             },
           },
         ],

@@ -7,6 +7,12 @@
  * core inspects untrusted App code in workerd processes of its own, killed
  * at their deadline, never in its own (apps/core/src/sandboxed.ts). Its
  * `ASSETS` are the on-prem profile's assets service (workerd-assets.ts).
+ *
+ * Connect runs beside it, as on-prem runs it: core's `CONNECT` is bound to
+ * it, it keeps its D1 on the same D1 service as core and its Durable
+ * Objects on disk of their own, and it goes out only through the three
+ * networks an install gives it (workerd-connect-networks.ts): its own,
+ * public addresses only, the AI endpoints' and the company network's.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -14,6 +20,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { assetsBinding, assetsOf, assetsServices } from "./workerd-assets.ts";
+import { connectNetworks } from "./workerd-connect-networks.ts";
 import { d1Bindings, d1DatabasesOf, d1Service } from "./workerd-d1.ts";
 import { r2Bindings, r2BucketsOf, r2Services } from "./workerd-r2.ts";
 import { parseJsonc } from "./wrangler-config-rules.ts";
@@ -23,25 +30,51 @@ export const coreWranglerConfig = path.join(
   "../apps/core/wrangler.jsonc"
 );
 
+export const connectWranglerConfig = path.join(
+  import.meta.dirname,
+  "../apps/connect/wrangler.jsonc"
+);
+
+/** What a Worker's wrangler.jsonc says of how it runs. */
+const wranglerSchema = z.object({
+  compatibility_date: z.string(),
+  compatibility_flags: z.array(z.string()),
+  durable_objects: z.object({
+    bindings: z.array(z.object({ name: z.string(), class_name: z.string() })),
+  }),
+});
+
 /**
- * Every Durable Object namespace core binds, read from its wrangler.jsonc so
- * none is left out: a class defined but not bound fails every route that
- * reaches it.
+ * A Worker's compatibility date and flags, its Durable Object bindings and
+ * their namespaces, read from its wrangler.jsonc so none is left out: a
+ * class defined but not bound fails every route that reaches it.
  */
-const coreDurableObjects = (): { name: string; className: string }[] =>
-  z
-    .object({
-      durable_objects: z.object({
-        bindings: z.array(
-          z.object({ name: z.string(), class_name: z.string() })
-        ),
-      }),
-    })
-    .parse(parseJsonc(readFileSync(coreWranglerConfig, "utf-8")))
-    .durable_objects.bindings.map(({ name, class_name: className }) => ({
-      name,
-      className,
-    }));
+const workerOf = (wranglerConfig: string) => {
+  const config = wranglerSchema.parse(
+    parseJsonc(readFileSync(wranglerConfig, "utf-8"))
+  );
+  const durableObjects = config.durable_objects.bindings;
+  return {
+    compatibilityDate: config.compatibility_date,
+    compatibilityFlags: JSON.stringify(config.compatibility_flags),
+    durableObjectBindings: durableObjects.map(
+      ({ name, class_name: className }) =>
+        `(name = "${name}", durableObjectNamespace = (className = "${className}"))`
+    ),
+    durableObjectNamespaces: durableObjects.map(
+      ({ class_name: className }) =>
+        `(className = "${className}", uniqueKey = "${className}", enableSql = true)`
+    ),
+  };
+};
+
+/**
+ * The addresses an install opens for its AI endpoints (`AI_PRIVATE_HOSTS`)
+ * and its company network: documentation addresses (RFC 5737) the smoke
+ * never reaches, there only so connect runs with all three networks.
+ */
+const aiHost = "192.0.2.8";
+const companyHost = "192.0.2.9";
 
 /**
  * The deployment's own hostname, as the admin sets it (`SIGN_IN.origin`):
@@ -70,36 +103,42 @@ export interface SmokeConfigInputs {
   sandboxSocket: string;
   /** The router secret every request to core must carry. */
   routerSecret: string;
+  /** The key core signs what it asks connect with, which connect checks. */
+  capabilitySigningKey: string;
+  /** The key connect seals what it keeps with. */
+  tokenEncryptionKey: string;
   /** Core's modules, as capnp module entries. */
   modules: readonly string[];
+  /** Connect's modules, as capnp module entries. */
+  connectModules: readonly string[];
   /**
    * The directory Durable Objects keep their SQLite databases in, core's
    * and the D1 service's: workerd has no SQLite in memory.
    */
   storage: string;
+  /** The directory connect's Durable Objects keep theirs in. */
+  connectStorage: string;
   /** The directory the R2 service keeps the objects' bodies in. */
   files: string;
 }
 
-/** The `config.capnp` text that serves core on plain workerd. */
+/** The `config.capnp` text that serves core, and connect beside it, on plain workerd. */
 export const smokeConfig = ({
   port,
   sandboxSocket,
   routerSecret,
+  capabilitySigningKey,
+  tokenEncryptionKey,
   modules,
+  connectModules,
   storage,
+  connectStorage,
   files,
 }: SmokeConfigInputs): string => {
   const assets = assetsOf(coreWranglerConfig);
-  const durableObjects = coreDurableObjects();
-  const durableObjectBindings = durableObjects.map(
-    ({ name, className }) =>
-      `(name = "${name}", durableObjectNamespace = (className = "${className}"))`
-  );
-  const durableObjectNamespaces = durableObjects.map(
-    ({ className }) =>
-      `(className = "${className}", uniqueKey = "${className}", enableSql = true)`
-  );
+  const core = workerOf(coreWranglerConfig);
+  const connect = workerOf(connectWranglerConfig);
+  const networks = connectNetworks([`${aiHost}/32`], [`${companyHost}/32`]);
   return `using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
@@ -107,9 +146,11 @@ const config :Workerd.Config = (
   structuredLogging = true,
   services = [
     (name = "core", worker = .core),
+    (name = "connect", worker = .connect),
     (name = "storage", disk = (path = "${storage}", writable = true)),
-    # Core's D1 databases, on the on-prem profile's D1 service: workerd
-    # has D1's client but no D1 (apps/core/src/on-prem/d1.ts).
+    (name = "connect-storage", disk = (path = "${connectStorage}", writable = true)),
+    # Core's and connect's D1 databases, on the on-prem profile's D1
+    # service: workerd has D1's client but no D1 (apps/core/src/on-prem/d1.ts).
     ${d1Service("storage")},
     # Core's R2 buckets, on the on-prem profile's R2 service: workerd has
     # R2's client but no R2 (apps/core/src/on-prem/r2.ts).
@@ -122,22 +163,27 @@ const config :Workerd.Config = (
     # profile's assets service: workerd has no assets binding
     # (apps/core/src/on-prem/assets.ts).
     ${assetsServices(assets.directory).join(",\n    ")},
+    # Connect's ways out: its own network, the AI endpoints' and the
+    # company network's (scripts/workerd-connect-networks.ts).
+    ${networks.services.join(",\n    ")},
   ],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "core")],
 );
 
 const core :Workerd.Worker = (
   modules = [${modules.join(", ")}],
-  compatibilityDate = "2026-09-15",
-  compatibilityFlags = ["nodejs_compat"],
+  compatibilityDate = "${core.compatibilityDate}",
+  compatibilityFlags = ${core.compatibilityFlags},
   bindings = [
     (name = "ROUTER_SECRET", text = "${routerSecret}"),
+    (name = "CAPABILITY_SIGNING_KEY", text = "${capabilitySigningKey}"),
     (name = "DURABLE_OBJECT_JURISDICTION", text = "none"),
     (name = "RUNTIME_PROFILE", text = "workerd"),
     (name = "SIGN_IN", text = ${JSON.stringify(JSON.stringify(signIn))}),
     (name = "SANDBOX_HOST", service = "sandbox"),
+    (name = "CONNECT", service = "connect"),
     ${assetsBinding(assets.binding)},
-    ${durableObjectBindings.join(",\n    ")},
+    ${core.durableObjectBindings.join(",\n    ")},
     ${d1Bindings(d1DatabasesOf(coreWranglerConfig)).join(",\n    ")},
     ${r2Bindings(r2BucketsOf(coreWranglerConfig)).join(",\n    ")},
     # No LOADER (experimental in workerd): apps, pages and sealed workflow
@@ -145,11 +191,35 @@ const core :Workerd.Worker = (
     # Durable Object (WORKFLOW_RUNS), bound with the others.
   ],
   durableObjectNamespaces = [
-    ${durableObjectNamespaces.join(",\n    ")},
+    ${core.durableObjectNamespaces.join(",\n    ")},
   ],
   # On disk, as on-prem: workerd keeps no SQLite in memory, and in-memory
   # storage aborts workerd when an alarm fires (the audit log's retention).
   durableObjectStorage = (localDisk = "storage"),
+);
+
+const connect :Workerd.Worker = (
+  modules = [${connectModules.join(", ")}],
+  compatibilityDate = "${connect.compatibilityDate}",
+  compatibilityFlags = ${connect.compatibilityFlags},
+  # Every request connect sends goes out through its own network unless
+  # it takes AI_NETWORK or COMPANY_NETWORK.
+  globalOutbound = ${networks.globalOutbound},
+  bindings = [
+    (name = "CAPABILITY_SIGNING_KEY", text = "${capabilitySigningKey}"),
+    (name = "TOKEN_ENCRYPTION_KEY", text = "${tokenEncryptionKey}"),
+    (name = "DURABLE_OBJECT_JURISDICTION", text = "none"),
+    (name = "RUNTIME_PROFILE", text = "workerd"),
+    (name = "AI_PRIVATE_HOSTS", text = "${aiHost}"),
+    ${networks.bindings.join(",\n    ")},
+    ${connect.durableObjectBindings.join(",\n    ")},
+    ${d1Bindings(d1DatabasesOf(connectWranglerConfig)).join(",\n    ")},
+    # No LOADER either: native connectors need workerd's --experimental.
+  ],
+  durableObjectNamespaces = [
+    ${connect.durableObjectNamespaces.join(",\n    ")},
+  ],
+  durableObjectStorage = (localDisk = "connect-storage"),
 );
 `;
 };

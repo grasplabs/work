@@ -358,7 +358,7 @@ export const Route = createFileRoute("/")({ component: Page });
     await publishApp(api, app.id, appOf(two, first.files));
     // Drafts over the live version 1, each holding a change.
     const live = await findApp(env, app.id);
-    const by = await memberOf(env.DB, userId);
+    const by = await memberOf(env, userId);
     if (by === undefined) {
       throw new Error("Not a member");
     }

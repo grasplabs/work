@@ -14,18 +14,8 @@
  * a bot gets neither, and deploys as before.
  */
 import "@tanstack/react-start/server-only";
-import { z } from "zod";
-
-/** A bot as its client's record keeps it. */
-export const teamsBotSchema = z.object({
-  /** The bot's Microsoft app id: its Entra app registration's client id. */
-  appId: z.guid(),
-  /** The Entra tenant the bot's app is registered in: the client's own. */
-  tenantId: z.guid(),
-  /** The day its client secret expires, as Entra shows it: `YYYY-MM-DD`. */
-  secretExpiresOn: z.iso.date(),
-});
-export type TeamsBot = z.output<typeof teamsBotSchema>;
+import { teamsBotSchema } from "@grasp-os/shared/deployer/organizations";
+import type { TeamsBot } from "@grasp-os/shared/deployer/organizations";
 
 const dayMs = 24 * 60 * 60 * 1000;
 

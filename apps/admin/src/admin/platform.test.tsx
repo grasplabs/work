@@ -1,4 +1,10 @@
 // @vitest-environment happy-dom
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
+import type {
+  ChangePreview,
+  ChannelProgress,
+} from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -10,12 +16,9 @@ import {
   until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
-import type { LiveStatus } from "../clients/grid.ts";
-import type { OffboardedClient } from "../hosting/offboarding.ts";
-import type { ChangePreview } from "../rollout/change-preview.ts";
-import type { ChannelProgress } from "../rollout/progress.ts";
+import { FakeLiveSocket } from "../../test/live-socket.ts";
+import type { LiveStatus } from "../clients/org-live.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
-import type { Readiness } from "./readiness.ts";
 
 // Platform's pages and Home's banner as the browser shows them from what
 // the Worker answers (test/readiness.test.ts, test/client-hosting.test.ts
@@ -363,6 +366,101 @@ describe("Platform's overview at a glance", () => {
   });
 });
 
+describe("Platform when one of its reads fails", () => {
+  it("shows every company that needs a look while the channels can't be read, saying so in their place, until Try again reads them", async () => {
+    let failing = true;
+    const { container } = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: () => {
+        if (failing) {
+          throw new FailedError();
+        }
+        return { channels: [], history: [], events: [], importFailures: [] };
+      },
+      fetchClientGrid: [
+        gridRow({
+          id: "cork",
+          name: "Cork",
+          lastDeploy: {
+            releaseId: "39.01.10",
+            status: "failed",
+            at: new Date(),
+          },
+        }),
+      ],
+      fetchGridLive: { cork: liveOf() },
+    });
+    const part = (id: string) =>
+      container.querySelector(`section[aria-labelledby="${id}"]`)
+        ?.textContent ?? "";
+    const unread = {
+      upToDate: figureOf(container, "Up to date"),
+      channels: part("channels").includes("This didn’t load"),
+      changes: part("changes").includes("This didn’t load"),
+      imports: part("needs-a-look").includes(
+        "Couldn’t check which releases failed to import."
+      ),
+      looked: rowsOf(container, "needs-a-look").map((row) => row.slice(0, 4)),
+    };
+
+    failing = false;
+    await act(() => {
+      [
+        ...(container
+          .querySelector('section[aria-labelledby="channels"]')
+          ?.querySelectorAll("button") ?? []),
+      ]
+        .find((button) => button.textContent?.trim() === "Try again")
+        ?.click();
+    });
+    await settle();
+
+    expect({
+      unread,
+      changes: part("changes").includes(
+        "No release has gone to a channel yet."
+      ),
+    }).toStrictEqual({
+      unread: {
+        upToDate: "Up to dateNot readCouldn’t be read just now",
+        channels: true,
+        changes: true,
+        imports: true,
+        looked: ["Cork"],
+      },
+      changes: true,
+    });
+  });
+});
+
+describe("Platform's channels following what changes", () => {
+  it("reads the channels again, and only them, whenever the admin says something changed", async () => {
+    const { calls } = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchChannels: [],
+    });
+    const count = (fn: string) => calls.filter((call) => call.fn === fn).length;
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.open();
+    });
+    await settle();
+    const before = {
+      channels: count("fetchChannels"),
+      page: count("fetchPlatform"),
+    };
+
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.tell("org:acme");
+    });
+    await settle();
+
+    expect({
+      channels: count("fetchChannels") - before.channels,
+      page: count("fetchPlatform") - before.page,
+    }).toStrictEqual({ channels: 1, page: 0 });
+  });
+});
+
 describe("Grasp's own AI on Platform when its features cost nothing", () => {
   it("still says which organizations' own AI is near its limit", async () => {
     const now = new Date();
@@ -471,6 +569,7 @@ const beta: ChannelProgress = {
   upToDate: 1,
   following: 3,
   halted: true,
+  waitsForAdmin: false,
   clients: [
     {
       id: "a",
@@ -577,6 +676,56 @@ const escape = async () => {
   await settle();
 };
 
+describe("a channel whose release needs a newer admin", () => {
+  it("says so in its badge and on each organization it holds, and says nothing of it once it doesn't", async () => {
+    const [first] = beta.clients;
+    if (first === undefined) {
+      throw new Error("Beta has no organization");
+    }
+    const held = {
+      ...first,
+      state: "waiting" as const,
+      error: null,
+      retrying: "waits_for_admin" as const,
+    };
+    const shown = async (waitsForAdmin: boolean) => {
+      const channel = {
+        ...beta,
+        halted: false,
+        waitsForAdmin,
+        clients: waitsForAdmin ? [held] : beta.clients,
+      };
+      const page = await openAdmin("/platform", {
+        ...platformAnswers(ready),
+        fetchPlatform: {
+          channels: [channel],
+          history: [],
+          events: [],
+          importFailures: [],
+        },
+        fetchChannels: [channel],
+      });
+      await until(() =>
+        (betaPanel(page.container).textContent ?? "").includes("Beta")
+      );
+      const text = betaPanel(page.container).textContent ?? "";
+      return {
+        badge: text.includes("Waits for admin update"),
+        row: text.includes("Waits for the admin to be updated."),
+        platformFault: text.includes("trying again after a platform fault"),
+      };
+    };
+
+    expect({
+      waiting: await shown(true),
+      notWaiting: await shown(false),
+    }).toStrictEqual({
+      waiting: { badge: true, row: true, platformFault: false },
+      notWaiting: { badge: false, row: false, platformFault: false },
+    });
+  });
+});
+
 describe("moving a channel's organizations", () => {
   it("promotes a release only once staff confirm, naming the channel, the release and how many organizations move", async () => {
     const page = await openPlatform();
@@ -659,6 +808,7 @@ describe("a company waiting for its maintenance window", () => {
       ...beta,
       channel: "stable",
       halted: false,
+      waitsForAdmin: false,
       total: 2,
       upToDate: 1,
       following: 2,
@@ -728,6 +878,7 @@ describe("Platform's figure of who is up to date", () => {
       ...beta,
       channel: "stable",
       halted: false,
+      waitsForAdmin: false,
       total: 2,
       upToDate: 1,
       following: 1,
@@ -790,6 +941,7 @@ const stableOn: ChannelProgress = {
   ...beta,
   channel: "stable",
   halted: false,
+  waitsForAdmin: false,
   promotable: [{ releaseId: "39.01.10", back: false }],
 };
 
@@ -972,6 +1124,7 @@ const rollingOut = (
   ...beta,
   channel: "stable",
   halted: false,
+  waitsForAdmin: false,
   total: clients.length,
   upToDate: 0,
   following: clients.length,

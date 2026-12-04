@@ -1,4 +1,5 @@
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vite-plus/test";
 
@@ -20,7 +21,6 @@ import {
   toldSnapshot,
 } from "../../test/snapshots.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
-import type { GridRow } from "../clients/grid.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
 
@@ -44,7 +44,6 @@ const unread = (
 ): ClientAdmin => ({
   client,
   state: "unreachable",
-  lastAnsweredAt: null,
   error,
 });
 
@@ -615,7 +614,7 @@ describe("Home", () => {
     });
   });
 
-  it("says how a company uses Grasp only while it shares it: after it ended Grasp's staff access, not shared", async () => {
+  it("says how a company uses Grasp only while it lets Grasp's staff in: with staff access off, says so", async () => {
     const sharing = row("sharing", { name: "Sharing Co" });
     const ended = row("ended", { name: "Ended Co" });
     const { container } = await openAdmin("/", {
@@ -629,7 +628,7 @@ describe("Home", () => {
         summaryWith(
           ended,
           { stage: "open", open: true, openedAt: daysAgo(3) },
-          { activity: null, asked: null }
+          { staffAccess: "off", activity: null, asked: null }
         ),
       ],
       fetchPlatformSpend: null,
@@ -644,12 +643,12 @@ describe("Home", () => {
       cards: [
         cards.includes("12 runs, 0 failed; 9 active last week"),
         cards.includes("Progress 3 workflows live, 2 Apps, 1 agent on"),
-        cards.includes("Use, 7 days Not shared"),
+        cards.includes("Use, 7 days Staff access off"),
       ],
       sharing: ["3 workflows live", "12 runs", "9 active last week"].map(
         (text) => rowText(container, "sharing").includes(text)
       ),
-      ended: rowText(container, "ended").match(/Not shared/gu)?.length,
+      ended: rowText(container, "ended").match(/Staff access off/gu)?.length,
       endedCounts: ["workflows live", "runs", "active last week"].some((text) =>
         rowText(container, "ended").includes(text)
       ),
@@ -659,6 +658,33 @@ describe("Home", () => {
       ended: 2,
       endedCounts: false,
     });
+  });
+
+  it("shows an organization whose core is a release behind as it answers, its use not reported rather than staff access off", async () => {
+    const behind = row("behind", { name: "Behind Co" });
+    const { staffAccess: _notSent, ...before } = (() => {
+      const answered = summaryWith(
+        behind,
+        { stage: "open", open: true, openedAt: daysAgo(3) },
+        { activity: null, asked: null }
+      );
+      if (answered.state !== "answered") {
+        throw new Error("Expected an answered summary");
+      }
+      return answered.summary;
+    })();
+    const base = answeredSummary({ client: behind });
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [behind],
+      fetchClientSummaries: [{ ...base, summary: before }],
+      fetchPlatformSpend: null,
+    });
+    const text = rowText(container, "behind");
+
+    expect({
+      notReported: text.includes("Not reported"),
+      off: text.includes("Staff access off"),
+    }).toStrictEqual({ notReported: true, off: false });
   });
 
   it("says how each organization's platform runs, and when core hasn't counted last week's people yet", async () => {
@@ -948,7 +974,6 @@ describe("an organization's page and a new one", () => {
           ? unread(platform, "not_deployed")
           : answeredAdmin({ client: acme }),
       fetchClientSetup: null,
-      fetchPinChoices: { releases: [] },
       fetchClientHosting: null,
       fetchProvisioningProgress: null,
       fetchClientAiStatus: null,

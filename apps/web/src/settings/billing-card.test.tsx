@@ -54,7 +54,7 @@ const Page = ({ billing }: { billing: BillingSettings }) => {
   });
   return (
     <>
-      <BillingCard billing={billing} canChange save={save} />
+      <BillingCard billing={billing} save={save} />
       <button
         onClick={() => {
           void save({ emailInvoices: !billing.emailInvoices });

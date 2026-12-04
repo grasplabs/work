@@ -1,9 +1,11 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { waitingOf } from "@grasp-os/shared/chat";
 import { chatIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
@@ -46,7 +48,7 @@ type Session = Awaited<ReturnType<typeof signedInApi>>;
  */
 const workflowFor = async (userId: string, shared = true) => {
   const builder = await signedInApi(idp, "builder");
-  const by = await memberOf(env.DB, builder.userId);
+  const by = await memberOf(env, builder.userId);
   if (by === undefined) {
     throw new Error("Expected the builder to be a member");
   }
@@ -306,6 +308,67 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await expect(runsOf(workflow.id)).resolves.toHaveLength(1);
   });
 
+  it("takes a start refused just after it was held, an erasure found meanwhile, off its chat's page: its card never stays", async () => {
+    const person = await signedInApi(idp, "user");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    const { chatId, workflows } = await chatOf(chats, person);
+    const page = await followedChat(
+      chatObjectOf(chats.stub, chatId),
+      person.userId
+    );
+    /** How many starts the page was sent last; none before its first. */
+    const shown = () => {
+      const waits = page.frames.findLast((frame) => frame.waits)?.waits;
+      const read = waits && waitingOf(waits, "start");
+      return read !== undefined && "found" in read ? read.found.length : -1;
+    };
+    // The check after it is held finds an erasure, once the page shows its
+    // card: as one found between the two checks would. Told by flags, the
+    // object runs in its own context.
+    // oxlint-disable-next-line typescript/unbound-method -- called with its conversation below
+    const { holdChecked } = AgentConversation.prototype;
+    let checks = 0;
+    const spy = vi
+      .spyOn(AgentConversation.prototype, "holdChecked")
+      .mockImplementation(async function checked(
+        this: AgentConversation,
+        ...args: Parameters<AgentConversation["holdChecked"]>
+      ) {
+        checks += 1;
+        if (checks < 2) {
+          return await holdChecked.apply(this, args);
+        }
+        while (shown() < 1) {
+          // oxlint-disable-next-line no-await-in-loop -- until the page shows the card
+          await scheduler.wait(10);
+        }
+        throw agentErrors.create("agent.erasure_unchecked");
+      });
+    onTestFinished(() => {
+      spy.mockRestore();
+    });
+
+    const refused = await outcome(
+      workflows.start(workflow.id, { who: "Ada" }, "ada")
+    );
+    await vi.waitFor(
+      () => {
+        expect(shown()).toBe(0);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({
+      refused,
+      listed: await person.api.heldStarts.list(),
+    }).toStrictEqual({
+      refused: "agent.erasure_unchecked",
+      listed: [],
+    });
+  });
+
   it("starts the version live as its person confirms it, one published since it was held too", async () => {
     const person = await signedInApi(idp, "user");
     const { workflow, builder } = await workflowFor(person.userId);
@@ -313,7 +376,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await grantStart(builder, chats.agent.agentId, workflow.id);
     const { workflows } = await chatOf(chats, person);
     const held = await workflows.start(workflow.id, { who: "Ada" }, "greet");
-    const by = await memberOf(env.DB, builder.userId);
+    const by = await memberOf(env, builder.userId);
     if (by === undefined) {
       throw new Error("Expected the builder to be a member");
     }
@@ -717,7 +780,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     );
     const runId = confirmed.run ?? confirmed.start;
     const ending = await endOf(runId);
-    const by = await memberOf(env.DB, person.userId);
+    const by = await memberOf(env, person.userId);
     if (by === undefined) {
       throw new Error("Expected the person to be a member");
     }

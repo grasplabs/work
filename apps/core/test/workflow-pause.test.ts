@@ -32,15 +32,12 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // An independent workflow's pause (workflow-pause.ts), from its
 // threat model: a paused workflow starts nothing, from people or
 // triggers, a start decided before the pause included, and its schedules
-// skip without stopping; Grasp staff and users change nothing. Each test
+// skip without stopping; users change nothing. Each test
 // makes its own people and workflows.
 
-const person = async (role: Role, staff = false): Promise<Identity> => {
+const person = async (role: Role): Promise<Identity> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -54,7 +51,7 @@ const person = async (role: Role, staff = false): Promise<Identity> => {
     name: "Person",
     role,
     teams: [],
-    staff,
+    staff: false,
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   };
 };
@@ -114,23 +111,20 @@ const pauseEventsOf = async (id: string) => {
 };
 
 describe("a workflow's pause", { timeout: 60_000 }, () => {
-  it("lets only its builders change it, never Grasp staff, while anyone with a role reads it on the workflow", async () => {
+  it("lets only its builders change it, while anyone with a role reads it on the workflow", async () => {
     const owner = await person("builder");
     const workflow = await workflowOf(owner);
-    const staff = await person("admin", true);
     const stranger = await person("builder");
     const read = await getWorkflowResource(env, workflow.user, workflow.id);
 
     expect({
       read: { paused: read.paused, role: read.role },
       user: await outcome(pauseWorkflow(env, workflow.user, workflow.id)),
-      staff: await outcome(pauseWorkflow(env, staff, workflow.id)),
       stranger: await outcome(pauseWorkflow(env, stranger, workflow.id)),
       audited: await pauseEventsOf(workflow.id),
     }).toStrictEqual({
       read: { paused: false, role: "user" },
       user: "role.forbidden",
-      staff: "role.forbidden",
       stranger: "workflow.resource_unavailable",
       audited: [],
     });

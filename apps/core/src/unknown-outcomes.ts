@@ -16,7 +16,7 @@ import type {
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { isMemberAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
@@ -109,8 +109,7 @@ const resolutionCapability = async (
  * signed-in person it acted for: `happened` or `not_happened`. Refused
  * once the call's permission is gone, its App's version unknown, or the
  * person has left; `not_happened` once what it sent is no longer kept;
- * and by connect for anyone the call didn't act for, Grasp staff
- * included, which it records.
+ * and by connect for anyone the call didn't act for, which it records.
  */
 export const resolveUnknownOutcome = async (
   env: Env,
@@ -127,7 +126,7 @@ export const resolveUnknownOutcome = async (
   }
   const person = await personOf(env, identity);
   const request = { person, key: parsedKey.data, choice: parsedChoice.data };
-  // Connect finds none for staff, and only the person's own.
+  // Connect finds only the person's own.
   const found = await env.CONNECT.unknownOutcome({
     person,
     key: parsedKey.data,
@@ -225,9 +224,6 @@ export class UnknownOutcomesRpc
   async list(before?: UnknownOutcomeCursor): Promise<UnknownOutcome[]> {
     return await withPerson(this.#check, async (person) => {
       const page = cursorOf(before);
-      if (person.staff) {
-        return [];
-      }
       return await withInputsChecked(
         this.#env,
         await this.#env.CONNECT.listUnknownOutcomes(
@@ -241,14 +237,14 @@ export class UnknownOutcomesRpc
   /**
    * Every person's open calls of unknown outcome, for the organization's
    * own admins, to follow up with each call's person: read only, without
-   * what was sent (`UnknownOutcomeListing`). Grasp staff are refused, as
-   * is everyone who isn't an admin; connect checks the same again.
+   * what was sent (`UnknownOutcomeListing`). Everyone who isn't an admin
+   * is refused; connect checks the same again.
    */
   async listAll(
     before?: UnknownOutcomeCursor
   ): Promise<UnknownOutcomeListing[]> {
     return await withPerson(this.#check, async (person) => {
-      if (!isMemberAdmin(person)) {
+      if (!isAdmin(person.role)) {
         throw roleErrors.create("role.forbidden");
       }
       const listed = await this.#env.CONNECT.listAllUnknownOutcomes(

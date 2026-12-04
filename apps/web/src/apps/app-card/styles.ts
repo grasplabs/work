@@ -90,6 +90,15 @@ export const styles = stylex.create({
     backgroundColor: colors.background,
     boxShadow: appCard.windowLift,
   },
+  // The App's picture fills the window from its top corner, where the App starts, so its first
+  // words stay whole; what is wider or taller than the window is cut, the frame's foot cropping it.
+  picture: {
+    display: "block",
+    width: "100%",
+    height: "100%",
+    objectFit: "cover",
+    objectPosition: "left top",
+  },
   // No picture of the App yet: the window holds its mark and a quiet line in its middle, above
   // the frame's foot.
   quiet: {

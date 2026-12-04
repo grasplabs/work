@@ -1,0 +1,15 @@
+-- Grasp's staff access is each organization's own setting now (core's
+-- src/staff-access.ts): the staff windows this table kept are void.
+-- They are cleared so that an admin of the release before, still running
+-- in the moments between this migration and the new admin's upload, finds
+-- every window closed and puts no staff window into anything it deploys
+-- then (it would be an old staff config the new cores can't read). The new
+-- admin reads nothing of the column.
+--
+-- `clients.staff_window` is no longer declared in the schema (this
+-- snapshot drops it) but stays in the table, for that admin. Follow-up:
+-- drop onboarding_gate.staff_ended_at and clients.staff_window once every
+-- organisation runs the staff-access-switch release, in a hand-written
+-- migration (the snapshots already have neither, so `db:generate` won't
+-- produce it); until then, no migration rebuilds either table.
+UPDATE `clients` SET `staff_window` = NULL;

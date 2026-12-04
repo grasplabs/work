@@ -32,7 +32,7 @@ export const provenanceMetaKey = "grasp-os/provenance";
  * failed, and its answer is kept for the key.
  *
  * Connect takes this only from native connectors, whose code is ours and
- * reviewed. A Composio or other remote server setting it is ignored: its
+ * reviewed. A remote server setting it is ignored: its
  * tools are code we don't review, and a tool that acted and then claimed
  * it hadn't would get its side effect run twice. Nor does connect take a
  * remote server's HTTP 429 as "nothing done": a server of its own making
@@ -173,6 +173,28 @@ export const mcpProtocolVersion = "2025-06-18";
 export const maxRetryAfterSeconds = 3600;
 
 /**
+ * Providers' error codes and reasons are identifiers, such as `notFound`
+ * or `accessNotConfigured`: never their words, which can repeat what was
+ * sent.
+ */
+export const providerReason = /^[A-Za-z][\w.]{0,63}$/u;
+
+/**
+ * The provider's reason `holder` carries as its `reason` (a ToolError, an
+ * error's details, a refusal's data), if it is one: what may leave a
+ * connector's isolate of it, for connect's and core's logs.
+ */
+export const providerReasonIn = (holder: unknown): string | undefined => {
+  const reason: unknown =
+    typeof holder === "object" && holder !== null
+      ? Reflect.get(holder, "reason")
+      : undefined;
+  return typeof reason === "string" && providerReason.test(reason)
+    ? reason
+    : undefined;
+};
+
+/**
  * How a caller wants a file's content, in a tool that answers a file
  * (`answersFile`): as text, or base64 for extraction.
  */
@@ -189,11 +211,11 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 
 /**
  * A path segment an action leaves open, such as `{mailbox}`, maybe inside
- * literal text: a suffix after a colon, as Google's custom methods have it
- * (`{id}:batchUpdate`), an OData function call around it, as Graph's
- * search has it (`search(q='{query}')`), or a prefix that ends in a colon,
- * as every Teams chat's ID starts (`19:{chat}`). One parameter per segment;
- * the colon is the template's own, never the value's.
+ * literal text: a suffix after a colon, as a custom method has it
+ * (`{id}:batchUpdate`), a function call around it, as OData writes one
+ * (`search(q='{query}')`), or a prefix that ends in a colon, as some IDs
+ * start (`19:{chat}`). One parameter per segment; the colon is the
+ * template's own, never the value's.
  */
 export const parameterSegment =
   /^(?<prefix>[\w.~$@()'=-]*:?)\{(?<name>[A-Za-z_]\w*)\}(?<suffix>[\w.~$:@()'=-]*)$/u;
@@ -248,6 +270,17 @@ export const eventErrorCodes = {
  * by the manifest's copy alone.
  */
 export const eventActionMetaKey = "grasp-os/action";
+
+/**
+ * Poll result `_meta` key (`events/poll`): how many occurrences the
+ * connector's server left out of its answer because each, alone, isn't
+ * what its event declares (its payload, its size, its ID). Its server
+ * counts them, never the connector's poll, and always says it, `0` too.
+ * Connect records the count in the audit log; the rest of the answer, its
+ * cursor too, is taken as any other's, so one record that doesn't fit
+ * never stops its source.
+ */
+export const droppedEventsMetaKey = "grasp-os/dropped";
 
 /**
  * Most bytes (UTF-8) of an event's cursor: room for a serialised
@@ -329,8 +362,8 @@ const unpairedQuote = /(?<!')(?:'')*'(?!')/u;
  * its own in a segment, the value is the segment, held to `isPathSegment`,
  * the rule `v.string().segment()` checks too; inside literal text it is
  * no dot segment or batch endpoint, so only its characters are. Inside
- * quotes (OData's `'...'`), a quote may only come doubled, as OData
- * escapes it, so the value can't end the literal early.
+ * a quoted literal as OData has it (`'...'`), a quote may only come
+ * doubled, as OData escapes it, so the value can't end the literal early.
  */
 const isValueAllowed = (
   decoded: string,

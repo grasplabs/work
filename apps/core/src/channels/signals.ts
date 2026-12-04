@@ -6,9 +6,10 @@ import { drizzle } from "drizzle-orm/d1";
 import { channelSignals } from "../db/core/schema.ts";
 
 // How Stephen fares in the chat apps, counted by the hour, for Grasp's
-// admin to watch (its src/clients/watch.ts) through the admin snapshot
-// (admin-snapshot.ts): requests refused at the door, turns by how they
-// ended, answer times by bucket, and sends the platform didn't take.
+// admin to show on the client's Setup (its src/clients/stephen-signals.ts)
+// through the admin snapshot (admin-snapshot.ts): requests refused at the
+// door, turns by how they ended, answer times by bucket, and sends the
+// platform didn't take.
 //
 // Counts only: never who wrote, what, or in which conversation, so the
 // snapshot can carry them as it carries usage. Kept a week, then swept.

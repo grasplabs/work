@@ -232,7 +232,7 @@ export interface DependenciesApi {
   status: (subject: DependencySubjectRef) => Promise<DependencyStatus>;
   /**
    * Approves or denies a pending request, once, as a builder of its App,
-   * never Grasp staff or an agent. Refused with
+   * never an agent. Refused with
    * `dependency.stale` when the request is no longer the one reviewed.
    */
   decide: (

@@ -4,7 +4,7 @@
  * as each channel's rollout orders it (src/rollout/plan.ts). Nothing else
  * deploys a release. It runs on the admin's cron every minute
  * (src/server.ts), after an import, and after each staff change
- * (src/rollout/functions.ts). `runRolloutPass` is also the hook an
+ * (src/actors.ts). `runRolloutPass` is also the hook an
  * organization's run calls as it ends, to refill the slot it frees at
  * once (src/rollout/org-rollout.ts). The cron is then a safety net: each
  * minute it settles runs that ended without saying so, and starts what
@@ -29,11 +29,15 @@
  * superseded, starts nothing.
  */
 import "@tanstack/react-start/server-only";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
+import { clientDomain } from "../client-domain.ts";
 import { adminDatabase, auditIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { withLease } from "../db/lease.ts";
@@ -46,16 +50,19 @@ import {
   clientProvisions,
   clientRuns,
   clients,
-  clientWatch,
   rollouts,
 } from "../db/schema.ts";
-import { clientDomain } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { needsNewerAdmin } from "../deploy/release.ts";
+import {
+  platformCodes,
+  rateLimitedPrefix,
+  waitsForAdmin,
+} from "../failure-kind.ts";
+import { notifyChange } from "../live.ts";
 import { currentRun, hasEnded, instanceStatus } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import { deployerToken } from "./api-budget.ts";
-import { channelIds } from "./channel-ids.ts";
-import type { Channel } from "./channel-ids.ts";
 import { recordEnd, recordRunEnded } from "./deploy.ts";
 import { isSecretsBehind } from "./desired.ts";
 import type { ChannelReleases, SharedByWorker } from "./desired.ts";
@@ -64,8 +71,6 @@ import {
   isPlatformFault,
   liveRolloutStatuses,
   planPass,
-  platformFaultCodes,
-  rateLimitedPrefix,
   rolloutLimits,
 } from "./plan.ts";
 import type {
@@ -74,7 +79,6 @@ import type {
   Organization,
   PassFacts,
   PassPlan,
-  Rollout,
   RolloutCounts,
 } from "./plan.ts";
 import { desiredShared } from "./shared-secrets.ts";
@@ -90,18 +94,14 @@ const pageSize = 200;
  */
 const passLeaseMs = 2 * 60 * 1000;
 
-/** The people on the client's roster, as the hourly watch last read them (src/clients/watch.ts); 0 while unknown. */
-const sizeSql = sql<number>`COALESCE((SELECT CASE WHEN json_valid(${clientWatch.signals}) THEN json_extract(${clientWatch.signals}, '$.people') END FROM ${clientWatch} WHERE ${clientWatch.clientId} = ${clients.id}), 0)`;
-
 /** What a page of clients is read as. */
 const factColumns = {
   id: clients.id,
   channel: clients.channel,
   pinnedReleaseId: clients.pinnedReleaseId,
-  group: clients.rolloutGroup,
   window: clients.maintenanceWindow,
   outsideWindowReleaseId: clients.outsideWindowReleaseId,
-  size: sizeSql,
+  people: clients.people,
   running: runningSql,
   progress: clientProvisions.progress,
   deployRelease: clientDeploys.releaseId,
@@ -141,11 +141,10 @@ const clientRows = async (
     id: row.id,
     channel: row.channel,
     pinnedReleaseId: row.pinnedReleaseId,
-    group: row.group,
     window: windowOf(row.window),
     outsideWindowReleaseId: row.outsideWindowReleaseId,
     platformFaults: row.deployPlatformFaults ?? 0,
-    size: row.size,
+    size: row.people ?? 0,
     running: row.running,
     secretsBehind: isSecretsBehind(deliveredShared(row.progress), desired),
     deploy:
@@ -283,14 +282,14 @@ const settled = async (
 
 /**
  * How many organizations failed on rollout `rolloutId`, platform faults
- * aside, as SQL: what the claim reads, so a failure that lands mid-pass
+ * (`isPlatformFault`) aside, as SQL: what the claim reads, so a failure that lands mid-pass
  * stops the claims after the one that halts it (`isHalting`). Of the
  * organizations the pass reads, active, placed and still following the
  * rollout's channel, as the plan counts them: one offboarded, pinned or
  * moved since never holds a rollout up.
  */
 const failedSql = (rolloutId: string) =>
-  sql`(SELECT COUNT(*) FROM ${clientDeploys} JOIN ${clients} ON ${clients.id} = ${clientDeploys.clientId} WHERE ${clients.status} = 'active' AND ${clients.pinnedReleaseId} IS NULL AND ${clients.channel} = (SELECT ${rollouts.channel} FROM ${rollouts} WHERE ${rollouts.id} = ${rolloutId}) AND EXISTS (SELECT 1 FROM ${clientPlacements} WHERE ${clientPlacements.clientId} = ${clientDeploys.clientId}) AND ${clientDeploys.rolloutId} = ${rolloutId} AND ${clientDeploys.status} = 'failed' AND COALESCE(${clientDeploys.error}, '') NOT IN (SELECT value FROM json_each(${JSON.stringify(platformFaultCodes)})) AND substr(COALESCE(${clientDeploys.error}, ''), 1, ${rateLimitedPrefix.length}) != ${rateLimitedPrefix})`;
+  sql`(SELECT COUNT(*) FROM ${clientDeploys} JOIN ${clients} ON ${clients.id} = ${clientDeploys.clientId} WHERE ${clients.status} = 'active' AND ${clients.pinnedReleaseId} IS NULL AND ${clients.channel} = (SELECT ${rollouts.channel} FROM ${rollouts} WHERE ${rollouts.id} = ${rolloutId}) AND EXISTS (SELECT 1 FROM ${clientPlacements} WHERE ${clientPlacements.clientId} = ${clientDeploys.clientId}) AND ${clientDeploys.rolloutId} = ${rolloutId} AND ${clientDeploys.status} = 'failed' AND COALESCE(${clientDeploys.error}, '') NOT IN (SELECT value FROM json_each(${JSON.stringify(platformCodes)})) AND substr(COALESCE(${clientDeploys.error}, ''), 1, ${rateLimitedPrefix.length}) != ${rateLimitedPrefix})`;
 
 /** A new organization run's id. */
 const newRunId = (): string =>
@@ -347,7 +346,8 @@ const claim = async (
     last?.status === "failed" &&
     last.releaseId === releaseId &&
     last.rolloutId === rolloutId &&
-    isPlatformFault(last.error)
+    isPlatformFault(last.error) &&
+    !waitsForAdmin(last.error)
       ? row.platformFaults + 1
       : 0;
   const deploy =
@@ -394,7 +394,11 @@ const claim = async (
       )
     );
   const results = await db.batch([takeRunner, deploy, event, undo]);
-  return results[2].length > 0;
+  if (results[2].length === 0) {
+    return false;
+  }
+  notifyChange(row.id);
+  return true;
 };
 
 /**
@@ -617,6 +621,7 @@ const recordHalt = async (
     }),
   ]);
   if (recorded.length > 0) {
+    notifyChange();
     await alertHalt(db, rollout, { done, failed });
   }
 };
@@ -628,7 +633,7 @@ const recordDone = async (
   { done, failed }: RolloutCounts,
   now: Date
 ): Promise<void> => {
-  await db.batch([
+  const [, recorded] = await db.batch([
     db
       .update(rollouts)
       .set({ status: "done", endedAt: now, done, failed })
@@ -644,6 +649,9 @@ const recordDone = async (
       },
     }),
   ]);
+  if (recorded.length > 0) {
+    notifyChange();
+  }
 };
 
 /** Records what `plan` decided of each current rollout: halted, done, or its counts as they are now. */
@@ -675,6 +683,7 @@ const recordRollouts = async (
         .update(rollouts)
         .set({ done: counts.done, failed: counts.failed })
         .where(asRead(rollout, rollout.status));
+      notifyChange();
     }
     if (rollout.status === "halted") {
       // Told again each pass, which `alert` records once: a pass cut off
@@ -702,6 +711,31 @@ const recordBlocked = async (db: AdminDatabase, until: Date): Promise<void> => {
 };
 
 /**
+ * Whether a release's core reads a newer shape of the config than this
+ * admin writes (deployment-config.ts `coreConfigShape`), which no
+ * operation of this admin's may take anywhere (`admin_older_than_release`,
+ * src/hosting/operation.ts): its organizations' runs are held back, not
+ * started, so none fails, counts toward being set aside or alerts, and
+ * none takes a slot from a release that's ready. The rollout waits, and
+ * goes on by itself in the first pass after the admin is updated to that
+ * shape. Each release's manifest is read once a pass; one that can't be
+ * read holds nothing back: its run starts, and fails on it as any
+ * unreadable release does, for that organization alone.
+ */
+const aheadOfAdmin = (env: Env, db: AdminDatabase) => {
+  const shapes = new Map<string, Promise<boolean>>();
+  return async (releaseId: string): Promise<boolean> => {
+    const known = shapes.get(releaseId);
+    if (known !== undefined) {
+      return await known;
+    }
+    const reading = needsNewerAdmin(db, env.RELEASES, releaseId);
+    shapes.set(releaseId, reading);
+    return await reading;
+  };
+};
+
+/**
  * Starts what `facts`' plan admits (`first`), then plans again with what
  * changed, until it admits no one or the pass lost its lease: a client
  * that didn't start (another runner has it, its claim lost) leaves its
@@ -719,6 +753,7 @@ const admitAll = async (
   const rows = new Map(facts.organizations.map((row) => [row.id, row]));
   const skip = new Set<string>();
   let { inFlight } = facts;
+  const isAhead = aheadOfAdmin(env, db);
   let admit = first;
   // Each round only while the pass still holds its lease, held longer: one
   // that outlived it starts nothing beside the pass that took it over.
@@ -734,6 +769,15 @@ const admitAll = async (
           return false;
         }
         try {
+          // Held for the admin: never started, and its slot goes to the
+          // next one the plan finds, the pass planning again without it.
+          if (await isAhead(admission.releaseId)) {
+            log.info("rollout.waits_for_admin", {
+              clientId: row.id,
+              releaseId: admission.releaseId,
+            });
+            return false;
+          }
           return await startOrganisationRun(env, db, row, admission);
         } catch (error) {
           log.error("rollout.start_failed", {

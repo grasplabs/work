@@ -134,6 +134,15 @@ describe("the revokes to make by hand", () => {
     ]);
   });
 
+  it("says where the account's owner removes the access by hand, as the app's sign-in declares it", async () => {
+    const { connectionId } = await owedFor(someone());
+    await failed(connectionId, stuckAttempts);
+
+    await expect(shownFor(connectionId)).resolves.toMatchObject([
+      { revokeByHand: `https://${sampleOAuthAuthHost}/account/apps` },
+    ]);
+  });
+
   it("keeps a revoke given up listed, with nothing to revoke with, and forgets it once it has been for long enough", async () => {
     const person = someone();
     const { connectionId } = await owedFor(person);
@@ -258,7 +267,7 @@ describe("the revokes to make by hand", () => {
     }).toStrictEqual({ before: 1, after: [] });
   });
 
-  it("is for the company's admins, and Grasp's staff read-only on record; anyone else is refused, on record", async () => {
+  it("is for the company's admins, each read by Grasp's staff on record; anyone else is refused, on record", async () => {
     const person = someone();
     const { connectionId } = await owedFor(person);
     await failed(connectionId, stuckAttempts);

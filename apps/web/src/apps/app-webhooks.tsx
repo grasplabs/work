@@ -341,7 +341,7 @@ export const WebhookList = ({
   identity,
   webhooks,
 }: {
-  identity: Pick<Identity, "role" | "staff">;
+  identity: Pick<Identity, "role">;
   webhooks: AppWebhook[];
 }) => {
   const { t } = useLingui();

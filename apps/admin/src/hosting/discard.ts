@@ -17,14 +17,14 @@
  *   nothing else needs keeping.
  */
 import "@tanstack/react-start/server-only";
+import type { DiscardErrorCode } from "@grasp-os/shared/deployer/hosting";
 import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { adminDatabase, auditIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
-  clientAdminReads,
   clientDeploys,
   clientPlacements,
   clientProvisions,
@@ -32,24 +32,9 @@ import {
   clientRuns,
   clients,
   clientSealedSecrets,
-  clientWatch,
   clientWorkers,
 } from "../db/schema.ts";
 import { currentRun, hasEnded } from "../runners.ts";
-
-export const discardErrorCodes = [
-  /** There's no such client. */
-  "client_unknown",
-  /** It isn't being provisioned: it's live or offboarded, which offboarding is for. */
-  "not_provisioning",
-  /** It's placed in a hosting destination: offboard it instead. */
-  "placed",
-  /** It has an operation, a resource or a Worker recorded: something of it may exist. */
-  "has_resources",
-  /** A runner is working on it now. */
-  "client_busy",
-] as const;
-export type DiscardErrorCode = (typeof discardErrorCodes)[number];
 
 export class DiscardError extends Error {
   readonly code: DiscardErrorCode;
@@ -129,9 +114,10 @@ const stillDiscardable = (clientId: string): SQL =>
 
 /**
  * Discards client `clientId`, as `staff`, audited (`client.discard`):
- * its record and what only the admin keeps of it (sealed secrets, reads,
- * its watch and an ended runner's claim), in one batch. Refused unless it was never placed and has nothing recorded
- * anywhere (`DiscardErrorCode`). Its id is free afterwards.
+ * its record and what only the admin keeps of it (sealed secrets, its
+ * deploys and an ended runner's claim), in one batch. Refused unless it
+ * was never placed and has nothing recorded anywhere
+ * (`DiscardErrorCode`). Its id is free afterwards.
  */
 export const discardClient = async (
   env: Env,
@@ -148,12 +134,6 @@ export const discardClient = async (
     db
       .delete(clientSealedSecrets)
       .where(and(eq(clientSealedSecrets.clientId, clientId), still)),
-    db
-      .delete(clientAdminReads)
-      .where(and(eq(clientAdminReads.clientId, clientId), still)),
-    db
-      .delete(clientWatch)
-      .where(and(eq(clientWatch.clientId, clientId), still)),
     db
       .delete(clientDeploys)
       .where(and(eq(clientDeploys.clientId, clientId), still)),

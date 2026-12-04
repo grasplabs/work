@@ -37,9 +37,41 @@ const executeAnswerSchema = z.array(
   z.object({ results: z.array(z.record(z.string(), z.unknown())) })
 );
 
+/** Makes Wrangler's table if it is missing, and reads the migrations it recorded. */
+export const appliedMigrationsQuery = `${createMigrationsTable} SELECT name FROM "d1_migrations";`;
+
 /** One migration as Wrangler applies it: its file, then its row. */
 export const migrationQuery = (name: string, sql: string): string =>
   `${sql}\nINSERT INTO "d1_migrations" (name)\nvalues ('${name.replaceAll("'", "''")}');`;
+
+/**
+ * The migrations in `migrationsDir` that `applied` doesn't name, in
+ * Wrangler's order, and the one query that applies and records them all
+ * (`migrationQuery`); none while none is pending. Also how the admin's
+ * seed migrates the admin's dev server (scripts/seed-admin.ts).
+ */
+export const pendingMigrations = (
+  migrationsDir: string,
+  applied: ReadonlySet<string>
+): { names: string[]; query: string | undefined } => {
+  const names = d1MigrationFiles(migrationsDir).filter(
+    (name) => !applied.has(name)
+  );
+  return {
+    names,
+    query:
+      names.length === 0
+        ? undefined
+        : names
+            .map((name) =>
+              migrationQuery(
+                name,
+                readFileSync(path.join(migrationsDir, name), "utf-8")
+              )
+            )
+            .join("\n"),
+  };
+};
 
 /** The `--config` and `--persist-to` arguments, as given. */
 const argumentsOf = (
@@ -139,7 +171,7 @@ const appliedMigrations = (
   const output = execute(config, persistTo, binding, [
     "--json",
     "--command",
-    `${createMigrationsTable} SELECT name FROM "d1_migrations";`,
+    appliedMigrationsQuery,
   ]);
   const answer = executeAnswerSchema.safeParse(parsedJson(output));
   if (!answer.success) {
@@ -161,26 +193,14 @@ const main = (): void => {
     for (const config of configs) {
       for (const { binding, migrationsDir } of d1DatabasesOf(config)) {
         const applied = appliedMigrations(config, persistTo, binding);
-        const pending = d1MigrationFiles(migrationsDir).filter(
-          (name) => !applied.has(name)
-        );
-        if (pending.length > 0) {
+        const { names, query } = pendingMigrations(migrationsDir, applied);
+        if (query !== undefined) {
           const file = path.join(scratch, `${binding}.sql`);
-          writeFileSync(
-            file,
-            pending
-              .map((name) =>
-                migrationQuery(
-                  name,
-                  readFileSync(path.join(migrationsDir, name), "utf-8")
-                )
-              )
-              .join("\n")
-          );
+          writeFileSync(file, query);
           execute(config, persistTo, binding, ["--file", file, "--yes"]);
         }
         process.stdout.write(
-          `${config} ${binding}: ${pending.length} migrations applied, ${applied.size} already were\n`
+          `${config} ${binding}: ${names.length} migrations applied, ${applied.size} already were\n`
         );
       }
     }

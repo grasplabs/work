@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import {
+  companyNameOf,
   organizationErrors,
   organizationLogoPath,
   organizationNameSchema,
@@ -10,7 +11,11 @@ import type {
   OrganizationApi,
   OrganizationChanges,
 } from "@grasp-os/shared/organization";
-import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
+import {
+  requireAdmin,
+  requireBuilder,
+  roleErrors,
+} from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { defaultTimeZone, nextScheduledRun } from "@grasp-os/shared/workflows";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
@@ -22,7 +27,7 @@ import { activeMember, organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { companyDayZone, midnight } from "./company-day.ts";
 import { organizations, teams } from "./db/core/schema.ts";
-import { requireOwnAdmin, stillAdmin } from "./organization-admin.ts";
+import { stillAdmin } from "./organization-admin.ts";
 import {
   removeOrganizationLogo,
   setOrganizationLogo,
@@ -34,8 +39,7 @@ import type { SessionCheck } from "./session-check.ts";
 // The organization's own settings, as the prototype's Workspace section
 // has them (`routes/settings/workspace.tsx`): its name and the time zone
 // it works in, which its admins change, and where its data lives, which
-// the deployment decides. Grasp staff are admins, but what the client is
-// called and when its day starts are the client's to say.
+// the deployment decides.
 
 /** The organization's name, time zone and logo, as stored. */
 const storedOrganization = async (
@@ -56,14 +60,19 @@ const storedOrganization = async (
   };
 };
 
-/** The organization as stored, with what the deployment says about it. */
+/**
+ * The organization as stored, with what the deployment says about it: its
+ * name, or while it has only the placeholder migration 0318 seeded it
+ * with, the one its first sign-in domain spells (`companyNameOf`).
+ */
 export const readOrganization = async (env: Env): Promise<Organization> => {
   const { name, timeZone, logo } = await storedOrganization(env.DB);
+  const signInDomains = signInConfig(env)?.domains ?? [];
   return {
-    name,
+    name: companyNameOf(name, signInDomains) ?? name,
     timeZone,
     dataRegion: "eu",
-    signInDomains: signInConfig(env)?.domains ?? [],
+    signInDomains,
     logo: logo === null ? null : organizationLogoPath(logo),
   };
 };
@@ -157,10 +166,10 @@ const updateOrganization = async (
   by: Identity,
   changes: unknown
 ): Promise<Organization> => {
-  requireOwnAdmin(by);
+  requireAdmin(by);
   const { name, timeZone } = parseChanges(changes);
   const db = drizzle(env.DB);
-  const admin = activeMember(by.userId, ["admin"]);
+  const admin = activeMember(env, by.userId, ["admin"]);
   const ofOrganization = eq(organizations.id, organizationId);
   const target = { type: "organization", id: organizationId };
   const renames =
@@ -218,15 +227,12 @@ const updateOrganization = async (
 
 /**
  * The organization's teams, by name, to choose one from (a collection's, a
- * person's): for admins and builders; not Grasp staff, who never choose.
+ * person's): for admins and builders.
  */
 export const teamChoices = async (
   env: Env,
   by: Identity
 ): Promise<{ id: string; name: string }[]> => {
-  if (by.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   requireBuilder(by);
   return await drizzle(env.DB)
     .select({ id: teams.id, name: teams.name })

@@ -74,6 +74,13 @@
   // and encrypts sign-in state. CAPABILITY_SIGNING_KEY is shared with
   // connect: core signs the capability every call to connect carries.
   //
+  // What the admin's calls are signed from, ADMIN_CALL_SECRET
+  // (src/console-signed.ts), is not listed here either: the admin gives it
+  // on every client deploy, with ADMIN_CALL_SECRET_PREVIOUS while it
+  // rotates. A core on its own premises has no admin and is set none: it
+  // refuses every admin call. Locally, `vp run dev` gives it from
+  // .dev.vars as a `--var` (scripts/core-dev-vars.ts).
+  //
   // Sign-in is deployment config the admin sets, not listed here: the
   // `SIGN_IN` var (src/auth/config.ts) and the client secret of each IdP it
   // names, ENTRA_CLIENT_SECRET and GOOGLE_CLIENT_SECRET. Without them nobody
@@ -89,9 +96,9 @@
   // once per version.
   //
   // And who the mail core sends is from, `MAIL_FROM` (src/mail.ts): a
-  // name and an address on the deployment's sending domain, set up for
-  // Email Sending outside core. Without it core sends no mail, and each
-  // mail it means to send fails, saying why.
+  // name and an address on a sending domain, hosted the stage's one sender
+  // the gateway sends from. Without it core sends no mail, and each mail
+  // it means to send fails, saying why.
   //
   // And the runtime profile, `RUNTIME_PROFILE` (src/code-mode.ts): only
   // `cloudflare` makes Code Mode's run record claim the CPU limit as
@@ -221,9 +228,10 @@
     },
   ],
   // Sends mail, through the mail outbox (src/mail-outbox.ts), from
-  // `MAIL_FROM`. On-prem binds `EMAIL` to a service of its own that takes
-  // the same message, or leaves it unbound, and core then sends nothing
-  // (src/mail.ts). Mail in comes from Email Routing: a catch-all rule for the
+  // `MAIL_FROM`. Hosted, the admin binds `EMAIL` to the gateway's `Mail`
+  // entrypoint instead (apps/gateway). On-prem binds it to a service of its
+  // own that takes the same message, or leaves it unbound, and core then
+  // sends nothing (src/mail.ts). Mail in comes from Email Routing: a catch-all rule for the
   // deployment's mail domain that sends every message to this Worker's
   // `email` handler (src/workflows/inbound-email.ts), set up with the
   // domain, outside this file.

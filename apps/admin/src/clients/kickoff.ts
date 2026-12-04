@@ -5,11 +5,10 @@
  * it left open, from that organization's Steps. The admin asks the
  * company's own core, as it asks for the admin snapshot
  * (src/clients/admin.ts): through the router's route with the router
- * secret, signed with the key both derive from that client's auth secret
+ * secret, signed with the key both derive from that client's admin call secret
  * for this purpose alone, naming the staff member Access let in, whom
- * core's audit log records. Core reads the transcript and keeps it as the
- * staff page in the company's Grasp did, so what it brought seeds the
- * company's first interviews the same way.
+ * core's audit log records. Core reads the transcript and keeps it, so
+ * what it brought seeds the company's first interviews.
  *
  * The admin keeps nothing of it: not the transcript, nor what core
  * answers, which says which of the ten things it brought and the
@@ -30,12 +29,15 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import {
+  olderStaffOutCode,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
-import { clientCore } from "./client-core.ts";
+import type { Staff } from "../access-token.ts";
+import { adminCallOf } from "./admin-call.ts";
 
 /**
  * How long the company's core may take: reading a long conversation takes
@@ -52,8 +54,10 @@ export const kickoffInputSchema = z.object({
 /**
  * Why the kickoff wasn't brought in or read, as the page words it:
  * - `not_deployed`: the company has no core to ask yet;
- * - `shut_out`: the company keeps Grasp's staff out now (no staff window,
- *   or it ended staff access);
+ * - `shut_out`: the company keeps Grasp's staff out now (its Grasp staff
+ *   access is off);
+ * - `older_release`: its core, of a release before the switch, keeps
+ *   Grasp's staff out while no staff window is open;
  * - `refused`: its core turned the request away;
  * - one of core's own kickoff codes, for a transcript it can't take;
  * - `not_answered`: the request failed or took too long.
@@ -61,6 +65,7 @@ export const kickoffInputSchema = z.object({
 export type KickoffRefusal =
   | "not_deployed"
   | "shut_out"
+  | "older_release"
   | "refused"
   | "kickoff.too_short"
   | "kickoff.too_long"
@@ -108,8 +113,11 @@ const codeOf = async (response: Response): Promise<string | null> => {
 
 /** Why core refused, in the page's terms, from its status and code. */
 const refusalOf = (status: number, code: string | null): KickoffRefusal => {
-  if (code === "onboarding.staff_only") {
+  if (code === staffAccessOffCode) {
     return "shut_out";
+  }
+  if (code === olderStaffOutCode) {
+    return "older_release";
   }
   if (code !== null && isKickoffCode(code)) {
     return code;
@@ -128,7 +136,7 @@ export const askKickoff = async (
   input: z.input<typeof kickoffInputSchema>
 ): Promise<KickoffAnswer> => {
   const { clientId, ask } = kickoffInputSchema.parse(input);
-  const core = await clientCore(env, clientId);
+  const core = await adminCallOf(env, clientId);
   if (core === null) {
     return refusal("not_deployed");
   }
@@ -138,7 +146,7 @@ export const askKickoff = async (
     ask,
   };
   const body = JSON.stringify(request);
-  const key = await hkdfHmacKey(core.authSecret, adminKickoffPurpose, ["sign"]);
+  const key = await hkdfHmacKey(core.callSecret, adminKickoffPurpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
@@ -152,13 +160,12 @@ export const askKickoff = async (
             method: "POST",
             headers: {
               "content-type": "application/json",
-              [routerSecretHeader]: core.routerSecret,
               [platformUpdateSignatureHeader]: signature,
             },
             body,
-            // Never followed: a redirect would send the signed body, the
-            // transcript and the router secret wherever it points. A 3xx
-            // isn't ok, so it reads as not answered.
+            // Never followed: a redirect would send the signed body and the
+            // transcript wherever it points. A 3xx isn't ok, so it reads as
+            // not answered.
             redirect: "manual",
             signal: limit.signal,
           }

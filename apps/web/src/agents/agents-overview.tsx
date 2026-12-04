@@ -341,7 +341,7 @@ export const AgentsOverview = ({
   managed: ManagedAgents | undefined;
   /** The person's own agents, which nobody else sees. */
   own: readonly Agent[];
-  /** Whether the person may make an agent for the company: its own admins. */
+  /** Whether the person may make an agent for the company: its admins. */
   makes: boolean;
   /** Whether the person may make one of their own: anyone of the company, while the company lets them. */
   makesOwn: boolean;
@@ -379,11 +379,7 @@ export const AgentsOverview = ({
   const none = agents.length === 0 && mine.length === 0;
   const company =
     offered === undefined ? null : (
-      <OfferedAgents
-        editable={makes}
-        offered={offered.agents}
-        people={offered.people}
-      />
+      <OfferedAgents offered={offered.agents} people={offered.people} />
     );
   return (
     <AppShellPage>

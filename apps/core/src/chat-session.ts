@@ -54,6 +54,7 @@ import { frameBytes, shownBytes, turnToldSchema } from "./chat-transcript.ts";
 import type {
   ChatListed,
   ChatTranscript,
+  SaidPage,
   Shown,
   TurnTold,
 } from "./chat-transcript.ts";
@@ -520,6 +521,22 @@ export class ChatSession extends ConversationObject {
     }
     await deleteChatFile(this.ownEnv, this.conversation.ref(), fileId);
     this.#files.drop([fileId]);
+  }
+
+  /**
+   * What the chat's messages after message `after` said, a page of them
+   * (chat-transcript.ts `saidAfter`), up to its last message, told to its
+   * list or not yet, and the last message the page went through: its
+   * person's object reads it to index what it couldn't as it was said
+   * (workspace.ts `#catchUpSearch`). Reading past what the list was told
+   * is harmless, as each message is indexed once.
+   */
+  async saidAfter(after: number): Promise<SaidPage> {
+    if ((await this.conversation.factsOrNone()) === undefined) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    const { transcript } = this.conversation;
+    return await transcript.saidAfter(after, await transcript.lastId());
   }
 
   /**
@@ -1394,6 +1411,11 @@ export class ChatSession extends ConversationObject {
       },
       start: async () => {
         const person = await identity();
+        // Never listed with what an erasure took, as held App writes
+        // aren't: checked first while any waits, which withdraws them.
+        if ((await heldStartsWaiting(env, person, ref)) > 0) {
+          await conversation.erasureChecked(userId);
+        }
         // A page, as of held App writes.
         const starts = await heldStartsOf(env, person, ref, heldAppCallsPage);
         more.start =
@@ -1630,6 +1652,16 @@ export class ChatSession extends ConversationObject {
 
   async erase(...args: Parameters<AgentConversation["erase"]>) {
     await this.conversation.erase(...args);
+  }
+
+  async erasureChecked(
+    ...args: Parameters<AgentConversation["erasureChecked"]>
+  ) {
+    await this.conversation.erasureChecked(...args);
+  }
+
+  async holdChecked(...args: Parameters<AgentConversation["holdChecked"]>) {
+    return await this.conversation.holdChecked(...args);
   }
 
   async heldChanged(...args: Parameters<AgentConversation["heldChanged"]>) {

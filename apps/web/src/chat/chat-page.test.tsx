@@ -140,10 +140,10 @@ const opened = async (
     efforts: async () => await Promise.resolve({}),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
+        kind: "first",
         chats: [summaryOf(first)],
-        removed: [],
-        full: true,
         archived: 0,
+        searchComplete: true,
       });
       return await Promise.withResolvers<never>().promise;
     },

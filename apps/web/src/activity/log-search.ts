@@ -16,6 +16,8 @@ export interface LogSearch {
   action?: string;
   /** A person's, agent's, App's or run's ID. */
   actor?: string;
+  /** Only what Grasp's staff did. */
+  staff?: true;
   target?: string;
   /** Days (`yyyy-mm-dd`), in the viewer's time zone, both included. */
   from?: string;
@@ -66,6 +68,7 @@ export const logSearchOf = (search: Record<string, unknown>): LogSearch => ({
   type: auditEventTypeSchema.safeParse(search.type).data,
   action: actionFilter(search.action),
   actor: textFilter(search.actor),
+  staff: search.staff === true ? true : undefined,
   target: textFilter(search.target),
   from: dayFilter(search.from),
   to: dayFilter(search.to),

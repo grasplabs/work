@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import type { DraftHeard } from "../drafts/use-draft.ts";
 import { inWords } from "../error-words.ts";
 import { DecisionConfirmDialog } from "../inbox/decision-confirmation.tsx";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
@@ -39,7 +40,7 @@ import { LeaveConfirmDialog } from "./leave-confirm-dialog.tsx";
 import { frameLocation, locationHold, pageAt } from "./location-hold.ts";
 import type { LocationHold } from "./location-hold.ts";
 import { runPreview, runPage } from "./page-host.ts";
-import type { DraftRevisions, FrameLocation, PageState } from "./page-host.ts";
+import type { DraftTellings, FrameLocation, PageState } from "./page-host.ts";
 
 /**
  * What a frame's page asks the person to confirm: a decision's answer,
@@ -261,7 +262,7 @@ const start = (
   confirmLink: (link: PendingLink) => Promise<boolean>,
   location: FrameLocation,
   leaveGuard: (guarded: boolean) => void,
-  revisions: DraftRevisions
+  tellings: DraftTellings
 ): (() => void) =>
   preview === undefined
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
@@ -279,7 +280,7 @@ const start = (
         location,
         onState,
         onOpened,
-        revisions
+        tellings
       );
 
 /**
@@ -298,7 +299,7 @@ const startAsking = (
   onAsk: (asked: Asked<FrameQuestion> | null) => void,
   location: LocationHold,
   leaveGuard: (guarded: boolean) => void,
-  revisions: DraftRevisions
+  tellings: DraftTellings
 ): (() => void) => {
   const questions = frameQuestions<FrameQuestion>(onAsk, Date.now, pausedFor);
   const stop = start(
@@ -316,7 +317,7 @@ const startAsking = (
     async (link) => await questions.confirm({ kind: "link", link }),
     frameLocation(location),
     leaveGuard,
-    revisions
+    tellings
   );
   return () => {
     questions.end();
@@ -330,11 +331,12 @@ const startAsking = (
 
 interface FrameProps extends FrameSource {
   /**
-   * With `preview`: the newest revision of the App's draft, which the
+   * With `preview`: what the page heard of the App's draft, its newest
+   * revision and its preview's newest build (`DraftHeard`), which the
    * preview open in the frame takes as it changes, without starting
    * again (page-host.ts `runPreview`).
    */
-  revision?: number;
+  told?: DraftHeard | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -357,7 +359,7 @@ const Frame = ({
   preview,
   point,
   version,
-  revision,
+  told,
   title,
   onState,
   onOpened,
@@ -369,17 +371,24 @@ const Frame = ({
   const core = useCore();
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   // Read by the start, not a reason to start again: one object for the
-  // frame's whole life, which each newer revision is passed on through.
-  const revisions = useRef<DraftRevisions>({
-    latest: revision,
+  // frame's whole life, which each newer telling is passed on through.
+  const tellings = useRef<DraftTellings>({
+    latest: told?.revision,
+    built: told?.built,
     listener: undefined,
   });
   useEffect(() => {
-    if (revision !== undefined) {
-      revisions.current.latest = revision;
-      revisions.current.listener?.(revision);
+    if (told === undefined) {
+      return;
     }
-  }, [revision]);
+    const heard = tellings.current;
+    heard.latest = told.revision;
+    heard.listener?.({ revision: told.revision });
+    if (told.built !== undefined && told.built !== heard.built) {
+      heard.built = told.built;
+      heard.listener?.(told.built);
+    }
+  }, [told]);
   useEffect(
     () =>
       frame
@@ -397,7 +406,7 @@ const Frame = ({
             onAsk,
             location.current,
             onGuard,
-            revisions.current
+            tellings.current
           )
         : undefined,
     [
@@ -550,7 +559,7 @@ const startingCover = (state: PageState, preview: boolean): ReactNode =>
  */
 const FramedPage = ({
   source,
-  revision,
+  told,
   title,
   bar,
   embedded,
@@ -565,8 +574,8 @@ const FramedPage = ({
   onPublish,
 }: {
   source: FrameSource;
-  /** The App's preview's: the draft's newest revision (`FrameProps`). */
-  revision?: number;
+  /** The App's preview's: what the page heard of its draft (`FrameProps`). */
+  told?: DraftHeard | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -593,6 +602,7 @@ const FramedPage = ({
   /** Publishes the App's draft as it is (`PageFrameProps`). */
   onPublish?: () => Promise<boolean>;
 }) => {
+  const revision = told?.revision;
   const [state, setState] = useState<PageState>({ status: "loading" });
   // That the preview started afresh by itself, having taken what one
   // frame takes: said until the page does anything else.
@@ -817,7 +827,7 @@ const FramedPage = ({
           {...(source.preview === undefined ? {} : { preview: source.preview })}
           {...(source.point === undefined ? {} : { point: source.point })}
           {...(source.version === undefined ? {} : { version: source.version })}
-          {...(revision === undefined ? {} : { revision })}
+          told={told}
         />
       </FrameCover>
     </div>
@@ -903,9 +913,10 @@ export const PageFrame = ({
  * preview: its server code changes nothing and reads no real data, and
  * what goes wrong goes to the agent. With `point`, of that checkpoint of
  * the draft, or with `version`, of that version of the App, read-only.
- * `onEnded` is told once it failed (`FrameProps`). Without either, `revision`, the draft's
- * newest, comes into the open frame as it changes: each write shows
- * without starting it again, at the route it shows. In the workspace,
+ * `onEnded` is told once it failed (`FrameProps`). Without either, each
+ * newer revision of the draft the page heard (`told`) says a write is on its
+ * way, and its build, once core pushed it, comes into the open frame: each write
+ * shows without starting it again, at the route it shows. In the workspace,
  * with no bar of its own (`bare`), what it is doing told to the
  * workspace's (`onStatus`); on the draft's full page
  * (apps.$app.draft.tsx), at `at` with the page's address following it
@@ -915,7 +926,7 @@ export const PreviewFrame = ({
   app,
   point,
   version,
-  revision,
+  told,
   at,
   onMoved,
   ownPath,
@@ -929,7 +940,7 @@ export const PreviewFrame = ({
   app: string;
   point?: number | undefined;
   version?: number | undefined;
-  revision?: number;
+  told?: DraftHeard | undefined;
   at?: string | undefined;
   onMoved?: (href: string, push: boolean) => void;
   ownPath?: (pathname: string) => boolean;
@@ -962,7 +973,7 @@ export const PreviewFrame = ({
         ...(version === undefined ? {} : { version }),
       }}
       title={t`Your version of the App`}
-      {...(latest && revision !== undefined ? { revision } : {})}
+      told={latest ? told : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}
       {...(ownPath === undefined ? {} : { ownPath })}

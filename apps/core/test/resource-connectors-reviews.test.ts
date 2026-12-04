@@ -10,6 +10,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { reviewResourceBindings } from "../src/resource-bindings.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import {
@@ -33,7 +34,7 @@ import {
   withOutput,
 } from "./resource-connectors-harness.ts";
 import type { Mailer } from "./resource-connectors-harness.ts";
-import { connectDb } from "./test-env.ts";
+import { adminCallSecret, connectDb } from "./test-env.ts";
 
 // An App's connector resources reach an outside system only through
 // connect, under a binding an admin approved and the App's own connection
@@ -100,7 +101,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       async () =>
         await confirmPendingAction(env, mailer.by, held.id, held.inputHash)
     );
-    const waiting = await mailer.builder.api.pendingActions.list();
+    const waiting = await inboxHeld(mailer.builder);
     expect({
       refused,
       sent: await sentCount("Wider"),
@@ -205,6 +206,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     const secrets = [
       env.CAPABILITY_SIGNING_KEY,
       env.BETTER_AUTH_SECRET,
+      adminCallSecret(),
       "access.",
       "refresh.",
       "Bearer",

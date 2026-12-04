@@ -28,7 +28,8 @@ import type {
 } from "@grasp-os/shared/brain-report";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
+import { adminCallerOf } from "./admin-call.ts";
 import { askClientCore, signedCoreReport } from "./core-report.ts";
 
 /** What staff ask of one client's Brain. */
@@ -52,7 +53,7 @@ export const readBrainReport = async (
   clientId: string
 ): Promise<BrainReport | null> =>
   await askClientCore(
-    env,
+    await adminCallerOf(env, clientId),
     clientId,
     "brain_report",
     async (request) =>
@@ -72,7 +73,7 @@ export const actOnBrain = async (
 ): Promise<BrainActionResult> => {
   const { clientId, action } = brainActionInputSchema.parse(input);
   const answer = await askClientCore(
-    env,
+    await adminCallerOf(env, clientId),
     clientId,
     "brain_action",
     async (request) =>
@@ -107,7 +108,7 @@ export const lookUpBrainErasure = async (
 ): Promise<BrainErasureResult> => {
   const { clientId, lookup } = brainErasureInputSchema.parse(input);
   const answer = await askClientCore(
-    env,
+    await adminCallerOf(env, clientId),
     clientId,
     "brain_erasure",
     async (request) =>

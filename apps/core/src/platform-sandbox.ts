@@ -12,7 +12,7 @@ import {
   typeCheckerCode,
   ultraciteCode,
 } from "@grasp-os/compiler";
-import type { PlatformCode } from "@grasp-os/compiler";
+import type { KeptLoader, PlatformCode } from "@grasp-os/compiler";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 
@@ -68,10 +68,11 @@ import {
 //   at 60 s of CPU, or refuses a package the other accepts. Both run
 //   through one runner (`platformRunner`), whose stops map to the same
 //   verdicts.
-// - One shared build multiplies under load: every request waiting on one
-//   that was cancelled starts its own. Waiters share one replacement
-//   (`sharedRun`), and wait as long as the call's own bounds allow
-//   (`PlatformRunner.callMs`).
+// - One shared build multiplies under load: every request asking for it
+//   starts its own. Requests share one build (`sharedRun`), which runs on
+//   past a request cancelled under it; one that dies without settling
+//   (an object reset) is replaced once, after as long as the call's own
+//   bounds allow (`PlatformRunner.callMs`).
 // - Builds take every sandbox process, starving App code (or App code
 //   starves builds). Each kind runs as one owner of its own
 //   (`platform:builder`, `platform:extractor`), held to the supervisor's
@@ -93,10 +94,16 @@ import {
 //   App names another's sub-owner. Enforced there rather than in core,
 //   where builds run in many isolates and objects, and with no queue of
 //   its own: the supervisor holds the places already.
-// - One owner's build reaches another's, or an App's code. One call per
-//   process, killed once the session ends: nothing a build leaves in
-//   memory is there for the next call, whoever's it is. The isolate gets
-//   no env and no network, as App code doesn't.
+// - One owner's build reaches another's, or an App's code. A program is
+//   kept loaded between calls only as hosted keeps it warm (`programKey`):
+//   the compiler, the type checker and Ultracite once per release, the
+//   builder never. Its process serves its program's
+//   calls alone, one at a time, never another program's or App code, and
+//   goes after a stop, after its most calls, past its memory once a call
+//   ended, or when idle (scripts/workerd-sandbox.ts). What it keeps
+//   between calls is the program's own module state, which keeps nothing
+//   of an App's input (`programKey`). The isolate gets no env and no
+//   network, as App code doesn't.
 // - The platform code is far larger than a session's message (the compiler
 //   and what it knows of the kit, about 15 MB; esbuild's WebAssembly, about
 //   12 MB), and not all JavaScript. Core hands it over as its sizes and the
@@ -104,13 +111,13 @@ import {
 //   (`inOrderReader`); it takes only so many modules, and only so much
 //   (on-prem/sandbox-session.ts). The one flag a call may add is
 //   `nodejs_compat`, which the compiler needs.
-// Chosen over keeping the platform modules on the sandbox host itself, to
-// stay warm: with one call per process nothing stays warm across builds,
-// and holding them there would put the compiler in every process of the
-// pool (App code's too), and tie the supervisor to the release's build
-// output. Handing them over on a local socket costs milliseconds; loading
-// the compiler, about a second per build that isn't cached. Cloudflare
-// keeps each App's compiler warm in its Loader (`startAppCompiler`).
+// Chosen over keeping the platform modules on the sandbox host itself:
+// holding them there would put the compiler in every process of the pool
+// (App code's too), and tie the supervisor to the release's build output.
+// Core hands a program over on the first call of each process that keeps
+// it (its key names its bytes: `keyOfCode`),
+// and none of it on the calls after, as Cloudflare's Loader asks for a
+// warm isolate's code only to start it (`startAppCompiler`).
 
 /** What builds run as on the sandbox host: one owner of their own. */
 export const builderOwner = "platform:builder";
@@ -231,6 +238,11 @@ export interface PlatformCall {
   readonly subOwner?: string;
   /** Its process's memory, where it needs more than App code gets. */
   readonly memoryMib?: number;
+  /**
+   * The key its program is kept loaded under between calls
+   * (`programKey`), for a program kept so; none for one loaded fresh.
+   */
+  readonly program?: string;
 }
 
 /**
@@ -244,10 +256,11 @@ export interface PlatformCall {
 export const runPlatformCode = async (
   host: Fetcher,
   code: PlatformCode,
-  { method, args, wallMs, owner, subOwner, memoryMib }: PlatformCall
+  { method, args, wallMs, owner, subOwner, memoryMib, program }: PlatformCall
 ): Promise<unknown> => {
   try {
     return await runInSession(host, {
+      ...(program === undefined ? {} : { program }),
       mainModule: code.mainModule,
       modules: {},
       platformModules: code.modules,
@@ -342,7 +355,7 @@ const loaderCall = async (
  */
 interface WarmProgram {
   readonly start: (
-    loader: WorkerLoader,
+    loader: KeptLoader,
     assets: Fetcher,
     whose?: string
   ) => unknown;
@@ -358,6 +371,37 @@ const warmPrograms: Record<
   "type-checker": { start: startTypeChecker, load: loadTypeChecker },
   ultracite: { start: startUltracite, load: loadUltracite },
 };
+
+/**
+ * What a program kept warm answers (`warm`: a warm isolate in core's
+ * Loader, or a process kept for it on the sandbox host), or, once that was
+ * stopped at a bound, what a fresh one answers (`fresh`): a stop there may
+ * be another call's doing (the memory it left, or shares), and only a
+ * fresh one's is the call's alone. With `once`, a stop at the call's own
+ * CPU time is thrown as it is: the runtime and the supervisor count each
+ * call's CPU on its own, so that stop is the call's wherever it ran.
+ */
+const warmThenFresh = async (
+  warm: () => Promise<unknown>,
+  fresh: () => Promise<unknown>,
+  once: boolean
+): Promise<unknown> => {
+  try {
+    return await warm();
+  } catch (error) {
+    if (
+      !(error instanceof PlatformBoundError) ||
+      (once && error.verdict === "cpu")
+    ) {
+      throw error;
+    }
+    return await fresh();
+  }
+};
+
+/** How many calls one of `program`'s may make: two for a program kept warm (`warmThenFresh`). */
+const callsOf = (program: PlatformProgram): number =>
+  program === "package-builder" ? 1 : 2;
 
 /**
  * The runner in core's own Loader. On Cloudflare the compiler runs warm in
@@ -386,35 +430,26 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
     method: string,
     args: readonly unknown[],
     once: boolean
-  ): Promise<unknown> => {
-    try {
-      return await loaderCall(
-        start(
-          quietLoader(env.LOADER),
-          env.ASSETS,
-          env.RUNTIME_PROFILE === "cloudflare" ? whose : undefined
+  ): Promise<unknown> =>
+    await warmThenFresh(
+      async () =>
+        await loaderCall(
+          start(
+            quietLoader(env.LOADER),
+            env.ASSETS,
+            env.RUNTIME_PROFILE === "cloudflare" ? whose : undefined
+          ),
+          method,
+          args
         ),
-        method,
-        args
-      );
-    } catch (error) {
-      // With `once`, only a CPU stop is the call's own in a warm isolate:
-      // the runtime counts each request's CPU time, but the isolate's
-      // memory is every call's that shares it, so a memory stop there is
-      // tried in a fresh isolate too before its caller splits on it.
-      if (
-        !(error instanceof PlatformBoundError) ||
-        (once && error.verdict === "cpu")
-      ) {
-        throw error;
-      }
-      return await loaderCall(
-        await load(quietLoader(env.LOADER), env.ASSETS),
-        method,
-        args
-      );
-    }
-  };
+      async () =>
+        await loaderCall(
+          await load(quietLoader(env.LOADER), env.ASSETS),
+          method,
+          args
+        ),
+      once
+    );
   return {
     run: async (program, method, args, options) => {
       if (program !== "package-builder") {
@@ -429,12 +464,13 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
       return await loaderCall(await builder, method, args);
     },
     // No wall-clock bound in core: the runtime bounds each call's CPU.
-    // Two calls at most (a call tried again). The compiler's, the type
-    // checker's and Ultracite's are bound by their CPU time alone, as they
-    // compute and wait on nothing; the builder's as long as one may take
-    // on the sandbox host, as it waits on reads of its tarballs.
+    // A warm program's call is tried again at most once (`callsOf`). The
+    // compiler's, the type checker's and Ultracite's are bound by their CPU
+    // time alone, as they compute and wait on nothing; the builder's as
+    // long as one may take on the sandbox host, as it waits on reads of
+    // its tarballs.
     callMs: (program) =>
-      2 *
+      callsOf(program) *
       (platformCodeReadMs +
         (program === "package-builder"
           ? sessionCallMs(programWallMs[program])
@@ -515,13 +551,97 @@ const askingForPlace = async <T>(build: () => Promise<T>): Promise<T> => {
   }
 };
 
+/** `bytes` as lowercase hex. */
+const hexOf = (bytes: ArrayBuffer): string =>
+  [...new Uint8Array(bytes)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+/**
+ * Each program's code hash, by the code core read for it (kept for the
+ * isolate's life): the hash itself, never a pending one, which every
+ * request and object of the isolate would share (`grasp(no-shared-io)`).
+ */
+const codeHashes = new WeakMap<PlatformCode, string>();
+
+/**
+ * The start of a SHA-256 over each of `code`'s modules' name, type and the
+ * SHA-256 of its bytes, in order (each module hashed where it lies: no
+ * copy of 30 MB of code in core's isolate), so a sandbox host keeps a
+ * program loaded under a name that says what loads (a test's stand-in in
+ * a program's place, a release's code). Made on its program's first call
+ * in this isolate, then kept with its code; first calls at once each make
+ * it (about 10 ms each), and they make the same.
+ */
+const hashOfCode = async (code: PlatformCode): Promise<string> => {
+  const known = codeHashes.get(code);
+  if (known !== undefined) {
+    return known;
+  }
+  const parts = await Promise.all(
+    Object.entries(code.modules).map(
+      async ([name, { type, bytes }]) =>
+        `${JSON.stringify(name)} ${type} ${hexOf(await crypto.subtle.digest("SHA-256", bytes))}`
+    )
+  );
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(parts.join("\n"))
+  );
+  const made = hexOf(digest).slice(0, 24);
+  codeHashes.set(code, made);
+  return made;
+};
+
+/**
+ * The key `program`'s code is kept loaded under on the sandbox host
+ * between calls: the program and its code's hash (`hashOfCode`), one
+ * process per program and release, every App's calls in turn, one at a
+ * time. Side by side
+ * with what hosted keeps warm in core's Loader (`inCore`):
+ *
+ * | Program | Hosted (Cloudflare Loader) | On-prem (sandbox host) |
+ * | --- | --- | --- |
+ * | Compiler | warm, one isolate per App and release (`startAppCompiler`), several calls at once | one process per release, one call at a time |
+ * | Type checker | warm, one isolate per release, every App's checks, several at once (`startTypeChecker`) | one process per release, one call at a time |
+ * | Ultracite | warm, one isolate per release, several at once (`startUltracite`) | one process per release, one call at a time |
+ * | Package builder | fresh per runner (`startPackageBuilder`) | fresh per call: none kept |
+ *
+ * Hosted keeps a compiler per App so that one App's builds never share
+ * another's CPU and memory limits; on-prem a process serves one call at a
+ * time, so each call's limits are its own already, and the compiler is
+ * shared as the type checker and Ultracite are on both (and as the
+ * compiler is in core off Cloudflare). A stop on a kept process is tried
+ * once more on a fresh one (`onHost`), as hosted tries a stop in its warm
+ * isolate again in a fresh one. Stricter than hosted: no two calls ever
+ * share a process at once; a process is kept only once core said its call
+ * was over (it has the answer), so a call stopped at a bound, one whose
+ * caller went away, or one that didn't answer takes its process with it,
+ * where hosted keeps the warm isolate; and the supervisor replaces a
+ * process after a number of calls, past a memory bound once a call ended,
+ * or when idle (scripts/workerd-sandbox.ts). What survives between two
+ * calls of one key is what survives in a warm isolate: the program's own
+ * module state, which keeps nothing of an App's input, only what the kit
+ * and the release decide or what is keyed by content alone (the type
+ * checker's kit index, checker.ts; Ultracite's oxc instance,
+ * ultracite-worker.ts; the compiler's Tailwind readings and suggestions,
+ * keyed by class name, classes.ts).
+ */
+const programKey = async (
+  program: PlatformProgram,
+  code: PlatformCode
+): Promise<string | undefined> =>
+  program === "package-builder"
+    ? undefined
+    : `${program}:${await hashOfCode(code)}`;
+
 /**
  * The runner on the sandbox host: a session for each call, as
  * `platform:builder`, each of `whose` builds within its share, asking
- * again for a place while it has none. Nothing is queued in core: a
- * request workerd cancels never runs its continuations or `finally`
- * (@grasp-os/shared/shared-runs), so a queue here would wait for a build
- * that never ends; the supervisor's waiting room is the one queue.
+ * again for a place while it has none. Nothing is queued in core: work
+ * can die without settling (an object reset), and a queue here would then
+ * wait for a build that never ends; the supervisor's waiting room is the
+ * one queue.
  */
 const onHost = (
   env: PlatformEnv,
@@ -531,24 +651,35 @@ const onHost = (
   const wallMs = (program: PlatformProgram): number =>
     platformWallMs(env, programWallMs[program]);
   return {
-    run: async (program, method, args) => {
+    run: async (program, method, args, options) => {
       const code = await programCode[program](env.ASSETS);
       const passed = sessionArgs(args);
-      return await askingForPlace(
-        async () =>
-          await runPlatformCode(host, code, {
-            method,
-            args: passed,
-            wallMs: wallMs(program),
-            owner: builderOwner,
-            subOwner: whose,
-            memoryMib: builderMemoryMib,
-          })
-      );
+      const key = await programKey(program, code);
+      const call = async (kept?: string): Promise<unknown> =>
+        await askingForPlace(
+          async () =>
+            await runPlatformCode(host, code, {
+              method,
+              args: passed,
+              wallMs: wallMs(program),
+              owner: builderOwner,
+              subOwner: whose,
+              memoryMib: builderMemoryMib,
+              ...(kept === undefined ? {} : { program: kept }),
+            })
+        );
+      return key === undefined
+        ? await call()
+        : await warmThenFresh(
+            async () => await call(key),
+            async () => await call(),
+            options?.once === true
+          );
     },
-    // Its place waited for too, beyond one call's own bounds.
+    // Its place waited for too, beyond one call's own bounds (`callsOf`).
     callMs: (program) =>
-      platformCodeReadMs + placeWaitMs + sessionCallMs(wallMs(program)),
+      callsOf(program) *
+      (platformCodeReadMs + placeWaitMs + sessionCallMs(wallMs(program))),
   };
 };
 

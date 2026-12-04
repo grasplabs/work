@@ -26,7 +26,7 @@ import { frozenBindingsOf } from "../src/workflows/resource-authority.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { inboxesAdmitted, inboxOf } from "../src/workflows/run-inboxes.ts";
 import { allEvents } from "./audit-events.ts";
-import { deliver } from "./email-triggers.ts";
+import { arcSet, deliver } from "./email-triggers.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { aroundEngine, liveStatus, runObject, woken } from "./runs.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -58,9 +58,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 const person = async (role: Role): Promise<Identity> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -247,17 +244,10 @@ const dropReasons = async (runId: string) => {
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 /**
- * An ARC set at `instance` (its seal, message signature and results), its
- * seal saying `cv`.
+ * What Email Routing found of a message from Ben: all passing, SPF of its
+ * envelope sender, `deliver`'s `bounces@acme.test`.
  */
-const arcSet = (instance: number, results: string, cv = "none"): string[] => [
-  `ARC-Seal: i=${String(instance)}; a=rsa-sha256; s=cf2024-1; d=cloudflare-email.net; cv=${cv}; b=Lx35lY6/t4g==`,
-  `ARC-Message-Signature: i=${String(instance)}; a=rsa-sha256; c=relaxed/relaxed; d=cloudflare-email.net; s=cf2024-1; h=from:to:subject; bh=x/y=; b=z+w==`,
-  `ARC-Authentication-Results: i=${String(instance)}; ${results}`,
-];
-
-/** What Email Routing found of a message from Ben: all passing. */
-const routingResults = `${trustedAuthservId}; dkim=pass header.d=acme.test header.s=s1 header.b=IRda/jbb; dmarc=pass header.from=acme.test policy.dmarc=reject; spf=pass (${trustedAuthservId}: domain of ben@acme.test designates 2a00:1440::32e as permitted sender) smtp.mailfrom=ben@acme.test; arc=none smtp.remote-ip=2a00:1440::32e`;
+const routingResults = `${trustedAuthservId}; dkim=pass header.d=acme.test header.s=s1 header.b=IRda/jbb; dmarc=pass header.from=acme.test policy.dmarc=reject; spf=pass (${trustedAuthservId}: domain of bounces@acme.test designates 2a00:1440::32e as permitted sender) smtp.mailfrom=bounces@acme.test; arc=none smtp.remote-ip=2a00:1440::32e`;
 
 /** Email Routing's ARC set on a message from Ben, all passing. */
 const routingPass = arcSet(1, routingResults);
@@ -418,7 +408,10 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     // Each with Email Routing's own DMARC pass for acme.test, of the From
     // it judged: which one, the run can't tell, so only a message with one
     // From header holding one mailbox, the one the run gets, at that
-    // domain, keeps it. By subject, each case.
+    // domain, keeps it. A run gets that mailbox as RFC 5322's grammar
+    // reads it, never as a lenient reader would mend it: a message without
+    // one gives its run the envelope sender (`bounces@acme.test` unless
+    // given), which SPF vouches for. By subject, each case.
     const cases: Record<
       string,
       { from: string | null; headers?: string[]; envelopeFrom?: string }
@@ -442,12 +435,11 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       },
       severalMailboxes: { from: "boss@acme.test, ben@acme.test" },
       group: { from: "Team: boss@acme.test;" },
-      // No From postal-mime can read: the run gets the envelope sender.
-      unreadable: { from: "", envelopeFrom: "boss@acme.test" },
+      // An empty From, which the grammar reads as no mailbox.
+      unreadable: { from: "" },
       spacedOnly: {
         from: null,
         headers: [...routingPass, "From : Boss <boss@acme.test>"],
-        envelopeFrom: "boss@acme.test",
       },
       // Several `@`: which domain it names depends on who reads it.
       severalAt: {
@@ -456,6 +448,60 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       // An address the run gets cut to 256 characters, its quoted local
       // part ending, once cut, at another domain.
       cut: { from: `"${"x".repeat(245)}@bank.test tail"@acme.test` },
+      // No From at all: the run gets the envelope sender, which DMARC
+      // never judges.
+      noFrom: { from: null },
+      // Headers RFC 5322's grammar doesn't read, which a lenient reader
+      // mends into one mailbox: DMARC names no one domain for them (RFC
+      // 7489 6.6.1), whatever a verifier read, and the run gets no guess.
+      nameLikeAddress: { from: "boss@bank.test <ben@acme.test>" },
+      twoBare: { from: "ben@acme.test boss@bank.test" },
+      twoAngles: { from: "<ben@acme.test> <boss@bank.test>" },
+      unclosedAngle: { from: "Ben <ben@acme.test" },
+      // Among them some an honest sender's software may write: specials
+      // unquoted in the name, and the obsolete dotted local parts some
+      // old mobile carriers gave out.
+      unquotedComma: { from: "Doe, Ben <ben@acme.test>" },
+      unquotedBrackets: { from: "Acme [Support] <ben@acme.test>" },
+      unquotedAt: { from: "Ben @ Acme <ben@acme.test>" },
+      unquotedSemicolon: { from: "Ben; Acme <ben@acme.test>" },
+      unquotedBackslash: { from: String.raw`Ben \ Acme <ben@acme.test>` },
+      dotEndingLocalPart: { from: "ben.@acme.test" },
+      doubleDotLocalPart: { from: "ben..x@acme.test" },
+      // Read as written: what looks like an address in a name or comment
+      // never is the address.
+      quotedNameLikeAddress: { from: '"boss@bank.test" <ben@acme.test>' },
+      encodedNameLikeAddress: {
+        from: "=?UTF-8?Q?boss=40bank.test?= <ben@acme.test>",
+      },
+      encodedNameWithComma: {
+        from: "=?UTF-8?Q?M=C3=BCller=2C_Ben?= <ben@acme.test>",
+      },
+      utf8Name: { from: "Zoë Müller <ben@acme.test>" },
+      commented: { from: "Ben (CEO) <ben(desk)@acme.test(main)>" },
+      commentLikeAddress: { from: "boss@bank.test (ben@acme.test)" },
+      folded: { from: "Ben\r\n <ben@acme.test>" },
+      longName: { from: `"${"N".repeat(2000)}" <ben@acme.test>` },
+      // A quoted local part holding an `@`: its domain is acme.test, but a
+      // run reading `from` up to its first `@` would take bank.test.
+      quotedLocalPart: { from: '"boss@bank.test"@acme.test' },
+      trailingDot: { from: "Ben <ben@acme.test.>" },
+      // An international domain, which DMARC reports by its A-label: only
+      // a From written in A-labels compares.
+      aLabel: {
+        from: "Ben <ben@xn--bcher-kva.test>",
+        headers: arcSet(
+          1,
+          `${trustedAuthservId}; dmarc=pass header.from=xn--bcher-kva.test`
+        ),
+      },
+      uLabel: {
+        from: "Ben <ben@bücher.test>",
+        headers: arcSet(
+          1,
+          `${trustedAuthservId}; dmarc=pass header.from=xn--bcher-kva.test`
+        ),
+      },
     };
     await Promise.all(
       Object.entries(cases).map(
@@ -467,6 +513,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
     );
 
     const replies = await repliesIn(runId);
+    const pass = { result: "pass", domain: "acme.test" };
 
     expect(
       Object.fromEntries(
@@ -476,18 +523,163 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
         ])
       )
     ).toStrictEqual({
-      aligned: ["ben@acme.test", { result: "pass", domain: "acme.test" }],
-      cased: ["ben@ACME.Test", { result: "pass", domain: "acme.test" }],
-      sameDomain: ["boss@acme.test", { result: "pass", domain: "acme.test" }],
+      aligned: ["ben@acme.test", pass],
+      cased: ["ben@ACME.Test", pass],
+      sameDomain: ["boss@acme.test", pass],
       otherDomain: ["boss@bank.test", null],
-      severalFrom: ["boss@acme.test", null],
-      spacedFrom: ["ben@acme.test", null],
-      severalMailboxes: ["boss@acme.test", null],
-      group: ["boss@acme.test", null],
-      unreadable: ["boss@acme.test", null],
-      spacedOnly: ["boss@acme.test", null],
+      severalFrom: ["bounces@acme.test", null],
+      spacedFrom: ["bounces@acme.test", null],
+      severalMailboxes: ["bounces@acme.test", null],
+      group: ["bounces@acme.test", null],
+      unreadable: ["bounces@acme.test", null],
+      spacedOnly: ["bounces@acme.test", null],
       cut: [`"${"x".repeat(245)}@bank.test`, null],
-      severalAt: ["boss@bank.test@acme.test", null],
+      severalAt: ["bounces@acme.test", null],
+      noFrom: ["bounces@acme.test", null],
+      nameLikeAddress: ["bounces@acme.test", null],
+      twoBare: ["bounces@acme.test", null],
+      twoAngles: ["bounces@acme.test", null],
+      unclosedAngle: ["bounces@acme.test", null],
+      unquotedComma: ["bounces@acme.test", null],
+      unquotedBrackets: ["bounces@acme.test", null],
+      unquotedAt: ["bounces@acme.test", null],
+      unquotedSemicolon: ["bounces@acme.test", null],
+      unquotedBackslash: ["bounces@acme.test", null],
+      dotEndingLocalPart: ["bounces@acme.test", null],
+      doubleDotLocalPart: ["bounces@acme.test", null],
+      quotedNameLikeAddress: ["ben@acme.test", pass],
+      encodedNameLikeAddress: ["ben@acme.test", pass],
+      encodedNameWithComma: ["ben@acme.test", pass],
+      utf8Name: ["ben@acme.test", pass],
+      commented: ["ben@acme.test", pass],
+      commentLikeAddress: ["boss@bank.test", null],
+      folded: ["ben@acme.test", pass],
+      longName: ["ben@acme.test", pass],
+      quotedLocalPart: ['"boss@bank.test"@acme.test', null],
+      trailingDot: ["bounces@acme.test", null],
+      aLabel: [
+        "ben@xn--bcher-kva.test",
+        { result: "pass", domain: "xn--bcher-kva.test" },
+      ],
+      uLabel: ["ben@bücher.test", null],
+    });
+  });
+
+  it("gives a run the envelope sender for a From it can't read only when Email Routing's SPF passed it", async () => {
+    const { runId, address } = await holdingRun(shared);
+    // Email Routing takes mail that passes SPF or DKIM, so a sender
+    // signing with their own domain may name anyone as its envelope
+    // sender. A From RFC 5322's grammar refuses must not let that address
+    // stand in as who sent it. Each the envelope sender `ceo@bank.test`
+    // but where it says, a From the grammar refuses, by subject:
+    const unreadable = "Doe, X <x@evil.test>";
+    const injectedEnvelope = '"x) ; spf=pass smtp.helo=h (y"@bank.test';
+    const signedByEvil = `${trustedAuthservId}; dkim=pass header.d=evil.test; dmarc=fail header.from=evil.test`;
+    const cases: Record<
+      string,
+      { from?: string | null; headers: string[]; envelopeFrom?: string }
+    > = {
+      // Signed by evil.test, its envelope sender failing SPF.
+      forgedEnvelope: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=fail smtp.mailfrom=ceo@bank.test`
+        ),
+      },
+      // No From at all, as forged.
+      forgedNoFrom: {
+        from: null,
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=softfail smtp.mailfrom=ceo@bank.test`
+        ),
+      },
+      // SPF passed, but for another domain than the envelope sender's.
+      otherDomain: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=pass smtp.mailfrom=bounces@evil.test`
+        ),
+      },
+      // A pass after a fail: only the result Email Routing's is read, as
+      // the run's `authentication` reports it.
+      passAfterFail: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=fail smtp.mailfrom=ceo@bank.test; spf=pass smtp.mailfrom=ceo@bank.test`
+        ),
+      },
+      // Another address at the envelope sender's domain.
+      otherAddress: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=pass smtp.mailfrom=boss@bank.test`
+        ),
+      },
+      // An envelope sender whose quoted local part closes Email Routing's
+      // comment and adds a pass of its own, which takes the property
+      // written after it, were that only the domain.
+      injected: {
+        headers: arcSet(
+          1,
+          `${signedByEvil}; spf=fail (${trustedAuthservId}: domain of ${injectedEnvelope} designates 192.0.2.1 as permitted sender) smtp.mailfrom=bank.test`
+        ),
+        envelopeFrom: injectedEnvelope,
+      },
+      // SPF passed the host's HELO, which says nothing of the envelope.
+      heloOnly: {
+        headers: arcSet(1, `${signedByEvil}; spf=pass smtp.helo=bank.test`),
+      },
+      // A pass the message carries itself: a plain results header, and an
+      // ARC set below Email Routing's own.
+      forgedResults: {
+        headers: [
+          ...arcSet(
+            2,
+            `${signedByEvil}; spf=fail smtp.mailfrom=ceo@bank.test`,
+            "pass"
+          ),
+          ...arcSet(
+            1,
+            `${trustedAuthservId}; spf=pass smtp.mailfrom=ceo@bank.test`
+          ),
+          `Authentication-Results: ${trustedAuthservId}; spf=pass smtp.mailfrom=ceo@bank.test`,
+        ],
+      },
+      // An honest sender whose software writes a From the grammar
+      // refuses, its envelope sender passing SPF at its own domain.
+      honest: { headers: routingPass, envelopeFrom: "bounces@acme.test" },
+      // The same, its envelope sender in other capitals than Email
+      // Routing wrote: SPF vouches for the domain, whatever the case.
+      honestCased: { headers: routingPass, envelopeFrom: "Bounces@ACME.test" },
+    };
+    await Promise.all(
+      Object.entries(cases).map(
+        async ([
+          subject,
+          { from = unreadable, headers, envelopeFrom = "ceo@bank.test" },
+        ]) =>
+          await deliver(address, replyMail({ subject, from, headers }), {
+            envelopeFrom,
+          })
+      )
+    );
+
+    const replies = await repliesIn(runId);
+
+    expect(
+      Object.fromEntries(replies.map(({ subject, from }) => [subject, from]))
+    ).toStrictEqual({
+      forgedEnvelope: "",
+      forgedNoFrom: "",
+      passAfterFail: "",
+      otherAddress: "",
+      injected: "",
+      otherDomain: "",
+      heloOnly: "",
+      forgedResults: "",
+      honest: "bounces@acme.test",
+      honestCased: "Bounces@ACME.test",
     });
   });
 

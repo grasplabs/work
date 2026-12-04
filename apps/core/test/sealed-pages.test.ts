@@ -275,7 +275,8 @@ const hello = async (by: Identity, app: string) => {
     JSON.stringify({
       reference: { name: "hello.hello", kind: "query" },
       args: {},
-    })
+    }),
+    "workflow"
   );
   return answer.result;
 };
@@ -427,7 +428,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
         "later.js": 'export const loaded = "loaded only when asked for";',
       },
     });
-    const by = await memberOf(env.DB, builder.userId);
+    const by = await memberOf(env, builder.userId);
     if (by === undefined) {
       throw new Error("No such member.");
     }

@@ -31,6 +31,8 @@ import type {
   ConnectCall,
   ConnectionOwner,
   ConnectorToolView,
+  ConnectionToolChoice,
+  ToolChoice,
   PersonalAccount,
   ConnectionPerson,
   ConnectionSummary,
@@ -48,6 +50,7 @@ import type {
   HeldIn,
   HeldOutcome,
   OutboxedConnectorEvent,
+  ConnectionEvent,
   PendingAction,
   StartConnection,
   ConnectWithKey,
@@ -149,6 +152,7 @@ import {
 } from "./document-places.ts";
 import {
   ackConnectorEvents,
+  connectionEvents,
   syncEventSources,
   takeConnectorEvents,
 } from "./events.ts";
@@ -157,7 +161,6 @@ import { createHttpConnection } from "./http-connections.ts";
 import { catalogLogo } from "./logos.ts";
 import {
   addConnector,
-  blockConnectorTool,
   connectorToolClasses,
   connectorTools,
   keepToolList,
@@ -218,6 +221,15 @@ import {
 } from "./sync.ts";
 import { microsoftTenantOf } from "./tenant-discovery.ts";
 import { requireUnpaused } from "./tokens.ts";
+import {
+  allowReadTools,
+  blockConnectorTool,
+  blockSuiteTool,
+  setToolChoices,
+  suiteTools,
+  toolChoicesFor,
+  toolChoicesView,
+} from "./tool-choices.ts";
 import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
@@ -407,6 +419,10 @@ export default class Connect
     await ackConnectorEvents(this.env, ack);
   }
 
+  async connectionEvents(connectionId: unknown): Promise<ConnectionEvent[]> {
+    return await connectionEvents(this.env, connectionId);
+  }
+
   // Connecting accounts (src/oauth.ts). Core calls these for a signed-in
   // person, whom it names; none of them returns a token.
 
@@ -470,6 +486,34 @@ export default class Connect
 
   async blockConnectorTool(request: unknown): Promise<void> {
     await blockConnectorTool(this.env, request);
+  }
+
+  async toolChoices(
+    connectionIds: unknown
+  ): Promise<Record<string, Record<string, ToolChoice | "blocked">>> {
+    return await toolChoicesFor(this.env, connectionIds);
+  }
+
+  async connectionToolChoices(
+    request: unknown
+  ): Promise<ConnectionToolChoice[]> {
+    return await toolChoicesView(this.env, request);
+  }
+
+  async setToolChoices(request: unknown): Promise<void> {
+    await setToolChoices(this.env, request);
+  }
+
+  async allowReadTools(request: unknown): Promise<{ allowed: number }> {
+    return await allowReadTools(this.env, request);
+  }
+
+  async suiteTools(request: unknown): Promise<ConnectorToolView[]> {
+    return await suiteTools(this.env, request);
+  }
+
+  async blockSuiteTool(request: unknown): Promise<void> {
+    await blockSuiteTool(this.env, request);
   }
 
   async personalAccounts(userId: unknown): Promise<PersonalAccount[]> {

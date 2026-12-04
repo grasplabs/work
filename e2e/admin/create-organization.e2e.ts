@@ -3,8 +3,8 @@ import type { Page } from "@playwright/test";
 
 /**
  * How long a step may take: its attempt against the fake Cloudflare API
- * (apps/admin/test/e2e-worker.ts) and the Setup's 5 s refreshes, on a
- * loaded machine.
+ * (apps/admin/test/e2e-worker.ts) and the Setup reading itself again as
+ * each step is written, on a loaded machine.
  */
 const stepMs = 90_000;
 

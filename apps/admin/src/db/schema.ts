@@ -10,6 +10,12 @@
  * marked either.
  */
 
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import {
+  deployStatuses,
+  sealedSecretNames,
+} from "@grasp-os/shared/deployer/organizations";
+import { alertChannelIds } from "@grasp-os/shared/deployer/platform";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
 import { sql } from "drizzle-orm";
 import {
@@ -21,30 +27,33 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { channelIds } from "../rollout/channel-ids.ts";
-
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 
-/** A release CI built and published, imported once its blobs checked out. */
-export const releases = sqliteTable("releases", {
-  /** `YY.MM.N` (@grasp-os/shared/release-id); the commit is `commitSha`. */
-  id: text().primaryKey(),
-  commitSha: text("commit_sha").notNull(),
-  /** The release's manifest, as CI wrote it: JSON. */
-  manifest: text().notNull(),
-  /** The manifest's sha256, hex. */
-  manifestSha256: text("manifest_sha256").notNull(),
-  builtAt: timestamp("built_at").notNull(),
-  importedAt: timestamp("imported_at").notNull(),
-  /**
-   * When its bundle files left the releases bucket, before the admin kept
-   * every release's: some never promoted past Edge lost theirs 14 days on.
-   * Nothing writes it any more; such a release is refused for a channel
-   * or a pin (src/rollout/channels.ts). Null for every other release; the
-   * record itself is kept for good.
-   */
-  bundleDeletedAt: timestamp("bundle_deleted_at"),
-});
+/**
+ * A release CI built and published, imported once its blobs checked out.
+ * Its manifest stays where CI wrote it, in the releases bucket, held to
+ * `manifestSha256` whenever it's read (src/deploy/release.ts): a row is a
+ * few hundred bytes, so every list, sort and count of releases reads only
+ * this table and its indexes.
+ */
+export const releases = sqliteTable(
+  "releases",
+  {
+    /** `YY.MM.N` (@grasp-os/shared/release-id); the commit is `commitSha`. */
+    id: text().primaryKey(),
+    commitSha: text("commit_sha").notNull(),
+    /** Its release note, as its manifest says it: the merged pull request's title. */
+    notes: text().notNull(),
+    /** The manifest's sha256, hex. */
+    manifestSha256: text("manifest_sha256").notNull(),
+    builtAt: timestamp("built_at").notNull(),
+    importedAt: timestamp("imported_at").notNull(),
+  },
+  (table) => [
+    index("releases_built_at_idx").on(table.builtAt, table.id),
+    index("releases_imported_at_idx").on(table.importedAt),
+  ]
+);
 
 /**
  * A published release the import has tried and not imported yet, and when
@@ -108,7 +117,7 @@ export const leases = sqliteTable("reconciler_lease", {
 /**
  * One channel's rollout of one release: started by a promotion, a
  * rollback or an import, it takes the channel's organizations to the
- * release, smallest to largest, the late ones last (src/rollout/plan.ts).
+ * release, smallest to largest (src/rollout/plan.ts).
  * It halts by itself when 3 have failed since it started or was last
  * resumed; only staff resume it. Done once every organization
  * on the channel runs the release; superseded once the channel points at
@@ -225,14 +234,18 @@ export const clients = sqliteTable(
      * and core the bot's id from it; null for a client without a bot.
      */
     teamsBot: text("teams_bot"),
-    /**
-     * Grasp's staff window, while staff opened one: JSON
-     * (`staffWindowSchema`, src/deploy/core-config.ts), when it opened,
-     * until when, and its scope. Every deploy makes core's `SIGN_IN.staff`
-     * from it, which the kickoff and staff's commands need; null while
-     * none is open.
-     */
-    staffWindow: text("staff_window"),
+    // `staff_window`, the staff window that is gone (Grasp's staff access
+    // is the organization's own setting, core's src/staff-access.ts), is
+    // still in the table but no longer declared here, so no statement of
+    // this admin names it (Drizzle's select and insert name every declared
+    // column): the admin before reads it during the rollout. Follow-up:
+    // drop onboarding_gate.staff_ended_at and clients.staff_window once
+    // every organisation runs the staff-access-switch release, in a
+    // hand-written migration: the snapshots already lack both, so
+    // `db:generate` won't produce the drop. Until then, no migration may
+    // rebuild this table (or `onboarding_gate`): a generated rebuild copies
+    // only the declared columns and would drop the column silently, under
+    // the code that still reads it.
     /**
      * When staff last changed what a deploy sets on its core: its sign-in
      * or a setting (src/clients/settings.ts). A rollout deploys a client
@@ -256,21 +269,6 @@ export const clients = sqliteTable(
       .notNull()
       .default("eu"),
     /**
-     * The client's customer in Grasp's Stripe (`cus_...`), as someone at
-     * Grasp linked it by hand (src/billing/link.ts): never matched by name
-     * or email, so the admin never shows one company another's invoices.
-     * Only the id is kept; what Stripe holds is read each time
-     * (src/billing/stripe.ts). Null until it is linked.
-     */
-    stripeCustomerId: text("stripe_customer_id"),
-    /**
-     * The client's company in Grasp's Attio: its record's id, as someone at
-     * Grasp linked it by hand (src/crm/link.ts), never matched by name or
-     * domain. Only the id is kept; the company, its people and its deals
-     * are read each time (src/crm/attio.ts). Null until it is linked.
-     */
-    attioCompanyId: text("attio_company_id"),
-    /**
      * The onboarding its company starts with, as staff chose it when they
      * added it: the name of one of the flows staff start from
      * (`flowPresetNames`, @grasp-os/shared/onboarding-flow). Every deploy
@@ -290,13 +288,12 @@ export const clients = sqliteTable(
      */
     closedFrom: timestamp("closed_from"),
     /**
-     * When a rollout reaches it: `normal`, smallest first; `late`, last
-     * (src/rollout/plan.ts). `own` reads as `normal` and is no longer
-     * offered: a later contract can drop it.
+     * How many members may use it, as its core last answered the probe
+     * after a deploy (src/hosting/operation.ts): a rollout takes the
+     * smallest first (src/rollout/plan.ts). Null until a core answers with
+     * one, which a rollout counts as 0.
      */
-    rolloutGroup: text("rollout_group", { enum: ["own", "normal", "late"] })
-      .notNull()
-      .default("normal"),
+    people: integer("people"),
     /** The release it stays on while pinned: promotions skip it. */
     pinnedReleaseId: text("pinned_release_id").references(() => releases.id),
     /**
@@ -417,7 +414,7 @@ export const clientDeploys = sqliteTable("client_deploys", {
     .references(() => releases.id),
   /** The deploy's run (src/rollout/org-rollout.ts). */
   runId: text("run_id").notNull(),
-  status: text({ enum: ["deploying", "done", "failed"] }).notNull(),
+  status: text({ enum: deployStatuses }).notNull(),
   /** Why it failed: a code, never a message or a response body. */
   error: text(),
   startedAt: timestamp("started_at").notNull(),
@@ -453,9 +450,7 @@ export const clientSealedSecrets = sqliteTable(
       .notNull()
       .references(() => clients.id),
     /** The Worker secret it becomes, such as `TEAMS_BOT_SECRET`. */
-    name: text({
-      enum: ["TEAMS_BOT_SECRET", "SLACK_BOT_TOKEN", "SLACK_SIGNING_SECRET"],
-    }).notNull(),
+    name: text({ enum: sealedSecretNames }).notNull(),
     /** AES-256-GCM, bound to the client and the name: `v1.<iv>.<ciphertext>`, base64. */
     sealed: text().notNull(),
     /** The staff member who last set it. */
@@ -466,22 +461,26 @@ export const clientSealedSecrets = sqliteTable(
 );
 
 /**
- * When each client's core last answered the admin's read of its admin
- * snapshot (src/clients/admin.ts), and why its latest read failed. Never
- * the snapshot or anything in it: the admin holds no client data, so a
- * client that doesn't answer is shown as not reachable since then, not
- * from a copy.
+ * The admin's own links of each organization to Grasp's other tools, as
+ * someone at Grasp made them by hand, never matched by name: kept beside
+ * the deploy pipeline's records, never in them. One row an organization
+ * once linked; none before.
  */
-export const clientAdminReads = sqliteTable("client_admin_reads", {
-  clientId: text("client_id")
-    .primaryKey()
-    .references(() => clients.id),
-  /** When its core last answered; null before it ever did. */
-  lastAnsweredAt: timestamp("last_answered_at"),
-  /** Why the latest read failed, as a code (`AdminReadError`); null when it answered. */
-  error: text(),
-  /** When it was last asked. */
-  askedAt: timestamp("asked_at").notNull(),
+export const orgLinks = sqliteTable("org_links", {
+  clientId: text("client_id").primaryKey(),
+  /**
+   * Its customer in Grasp's Stripe (`cus_...`; src/billing/link.ts), so
+   * the admin never shows one company another's invoices. Only the id is
+   * kept; what Stripe holds is read each time (src/billing/stripe.ts).
+   * Null until it is linked.
+   */
+  stripeCustomerId: text("stripe_customer_id"),
+  /**
+   * Its company in Grasp's Attio: its record's id (src/crm/link.ts). Only
+   * the id is kept; the company, its people and its deals are read each
+   * time (src/crm/attio.ts). Null until it is linked.
+   */
+  attioCompanyId: text("attio_company_id"),
 });
 
 /**
@@ -491,8 +490,6 @@ export const clientAdminReads = sqliteTable("client_admin_reads", {
 export const staff = sqliteTable("staff", {
   email: text().primaryKey(),
   name: text().notNull(),
-  /** Their Entra object id, which staff sessions in client deployments name. */
-  entraOid: text("entra_oid"),
   addedAt: timestamp("added_at").notNull(),
 });
 
@@ -665,8 +662,8 @@ export const clientProvisions = sqliteTable("client_provisions", {
    * What its steps observed, to resume without repeating them: JSON
    * (`progressSchema`, src/hosting/operation.ts): each Worker's upload
    * fingerprint, its delivered secrets' fingerprint, the core origin its
-   * probe passed at, and its sending domain's zone. Fingerprints are keyed hashes: they tell nothing
-   * of a secret.
+   * probe passed at. Fingerprints are keyed hashes: they tell nothing of a
+   * secret.
    */
   progress: text(),
   /** The runner it was started for, then the one that last recorded a step: a run (src/runners.ts). */
@@ -699,30 +696,6 @@ export const clientProvisions = sqliteTable("client_provisions", {
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
-
-/**
- * What the admin's watch last read of how each client's Stephen fares
- * (src/clients/watch.ts): the signals it reads from the client's admin
- * snapshot, as JSON, and when. Counts only. One row a client, replaced
- * at each read that answered.
- */
-export const clientWatch = sqliteTable("client_watch", {
-  clientId: text("client_id")
-    .primaryKey()
-    .references(() => clients.id),
-  readAt: timestamp("read_at").notNull(),
-  /** `WatchedSignals` (src/clients/watch.ts), as JSON. */
-  signals: text().notNull(),
-});
-
-/**
- * Where the admin alerts staff (src/alerts/alert.ts): mail through
- * Cloudflare's Email Sending, and a Discord channel through its webhook.
- * Defined here, beside the table that stores them, for the alerts'
- * modules alike; pages take only the type.
- */
-export const alertChannelIds = ["mail", "discord"] as const;
-export type AlertChannel = (typeof alertChannelIds)[number];
 
 /**
  * Whether each alert channel is on (src/alerts/alert.ts), as staff set it

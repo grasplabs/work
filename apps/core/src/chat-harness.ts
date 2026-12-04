@@ -82,12 +82,12 @@ import {
   noteKind,
   noticeKind,
   questionContent,
-  questionKind,
   questionText,
   recallTextOf,
   withhold,
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
+import { questionKind, ShownDoc } from "./chat-entries.ts";
 import {
   coreMessageProvider,
   partialOf,
@@ -637,19 +637,6 @@ const StoppedDoc = defineDoc<{ turnId: string }>({
   checkpointWhen: () => true,
 });
 
-/**
- * The last entry the chat shows (`#sync`): its transcript is pi's entries
- * up to it (`shown`), each judged once it is known whether pi went on
- * after it (`cutAttempt`).
- */
-export const ShownDoc = defineDoc<{ after: EntryId | null }>({
-  kind: "grasp.shown",
-  version: 1,
-  scope: "session",
-  initial: () => ({ after: null }),
-  checkpointWhen: () => true,
-});
-
 /** What a Build it shows of what core made (`QuestionBuilt`): its project stays out. */
 const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
   plan,
@@ -1131,7 +1118,7 @@ const restartLimitOf = (
 
 /** The brain as `personId` may read it now: what a step of thinking may name. */
 const brainOf = async (env: Env, personId: string) => {
-  const person = await memberOf(env.DB, personId);
+  const person = await memberOf(env, personId);
   if (person === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -3352,15 +3339,16 @@ export class ChatHarness {
 
   /**
    * What the person said in turn `request`, for `remember` to check a
-   * memory against: its question's words, then those of each question
-   * queued into it (`queueQuestion`) that pi placed so far. A continue's
+   * memory against, one question's words each: its question's, then those
+   * of each question queued into it (`queueQuestion`) that pi placed so
+   * far. A continue's
    * are those of the turn it continues, from the question that asked it
    * (`#askedLast`), and of the questions queued into either since. The
    * agent's last words before the newest queued question become what it
    * answers (`#answering`), as they were before the question for the
    * turn's own.
    */
-  async #saidIn(request: TurnRequest): Promise<string> {
+  async #saidIn(request: TurnRequest): Promise<string[]> {
     const placed = await this.#conversation.commit(
       async (tx) =>
         await tx.submissionByRequest(this.#conversation.id, request.turnId),
@@ -3372,7 +3360,7 @@ export class ChatHarness {
       from = await this.#askedLast();
     }
     if (from === undefined) {
-      return request.question.text;
+      return [request.question.text];
     }
     // A continue's question is read from its entry, as the queued ones are.
     const said = continues ? [] : [request.question.text];
@@ -3405,7 +3393,7 @@ export class ChatHarness {
       }
       cursor = page.next;
     } while (cursor !== undefined);
-    return said.join("\n\n");
+    return said;
   }
 
   /**

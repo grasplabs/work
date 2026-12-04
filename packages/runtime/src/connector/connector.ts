@@ -27,6 +27,7 @@ export type {
   AccountDeclaration,
   AddressesDeclaration,
   AttachedFile,
+  CatalogDeclaration,
   Checkpoint,
   ConnectorAuth,
   ConnectorDeclaration,
@@ -105,10 +106,12 @@ export {
   generatedContractMajor,
   generatedContracts,
   hostSchema,
+  isSuite,
   mcpManifestSchema,
   mcpServerKey,
   provenanceSchema,
   readAsSchema,
+  recordlessConnectors,
   recoveryModes,
   redirectHostMatches,
   routeSchema,
@@ -137,6 +140,7 @@ export {
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
+  droppedEventsMetaKey,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
@@ -164,6 +168,7 @@ export {
   outcomeUnknownMetaKey,
   pathMatches,
   provenanceMetaKey,
+  providerReasonIn,
   resourceMetaKey,
   stampHeader,
   stampMetaKey,
@@ -181,6 +186,7 @@ export {
   endpointHost,
   keyHeaderSchema,
   loginPlaceholderOf,
+  openIdScopes,
   plainEndpointSchema,
   reservedAuthorizationParams,
   scopeToken,
@@ -196,8 +202,6 @@ export {
   hostTemplateOf,
   requestHost,
 } from "./hosts.ts";
-export { addressesOf } from "./mail-addresses.ts";
-export type { Address } from "./mail-addresses.ts";
 export type {
   AccountLookup,
   DeclaredRights,

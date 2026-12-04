@@ -21,6 +21,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { Loaded } from "../load-from-core.tsx";
+import { messages as dutch } from "../locales/nl/messages.po";
 import { IntegrationAppPage } from "./app-page.tsx";
 import { integrationsOf } from "./integrations.ts";
 
@@ -29,9 +30,9 @@ import { integrationsOf } from "./integrations.ts";
 // core's connections as the page reaches them over RPC, faked: a group's
 // or a tool's choice sends the whole new choice of tools with what the
 // page showed, a resource rule goes with it, the last tool allowed can't
-// be taken away, a tool no longer offered can still be, and members and
-// Grasp's staff read what Grasp may do without changing it. A change ends
-// with the page read again at the address it then has.
+// be taken away, a tool no longer offered can still be, and members read
+// what Grasp may do without changing it. A change ends with the page read
+// again at the address it then has.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -181,6 +182,13 @@ const shown = async (
         identity={identity}
         integration={integration}
         tools={{ state: "ready", data: tools }}
+        blockable={undefined}
+        audiences={{
+          read: { state: "loading" },
+          onChanged: () => {
+            // A Composio connection's page reads no audiences.
+          },
+        }}
         uses={uses}
       />
     ),
@@ -274,6 +282,7 @@ describe("changing what Grasp may do in a connected app", () => {
     root = undefined;
     history = undefined;
     document.body.innerHTML = "";
+    i18n.loadAndActivate({ locale: "en", messages: {} });
   });
 
   it("sends the whole new choice for a group, with what the page showed", async () => {
@@ -497,24 +506,14 @@ describe("changing what Grasp may do in a connected app", () => {
     expect(sent).toStrictEqual([]);
   });
 
-  it("shows members and Grasp's staff what Grasp may do, with nothing to change", async () => {
+  it("shows members what Grasp may do, with nothing to change", async () => {
     await shown(connection, { identity: person({ role: "user" }) });
-    const member = {
-      controls: document.querySelectorAll('[role="combobox"]').length,
-      text: document.body.textContent,
-    };
-    act(() => {
-      root?.unmount();
-    });
-    document.body.innerHTML = "";
-    await shown(connection, { identity: person({ staff: true }) });
-    const staff = document.querySelectorAll('[role="combobox"]').length;
+    const text = document.body.textContent;
 
     expect({
-      member: member.controls,
-      says: ["Mixed", "Read"].every((word) => member.text.includes(word)),
-      staff,
-    }).toStrictEqual({ member: 0, says: true, staff: 0 });
+      controls: document.querySelectorAll('[role="combobox"]').length,
+      says: ["Mixed", "Read"].every((word) => text.includes(word)),
+    }).toStrictEqual({ controls: 0, says: true });
   });
 
   it("keeps a search changed while a change is sent, and drops only the flow's notice", async () => {
@@ -540,6 +539,7 @@ describe("changing what Grasp may do in a connected app", () => {
       id: "connection-1",
       source: "native",
       provider: "microsoft",
+      suite: true,
       name: "Microsoft 365",
       scope: "personal",
       status: "active",
@@ -554,6 +554,7 @@ describe("changing what Grasp may do in a connected app", () => {
         ...entry,
         source: "native",
         id: "microsoft",
+        suite: true,
         name: "Microsoft 365",
       },
       more: [
@@ -624,12 +625,51 @@ describe("changing what Grasp may do in a connected app", () => {
     );
   });
 
+  it("heads a built-in serving its vendor's MCP server with its own mark and what it is for, in the page's language", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    await shown(
+      {
+        ...connection,
+        source: "connector",
+        provider: "notion",
+        name: "Notion",
+        tools: [],
+        offeredTools: [],
+        readTools: [],
+      },
+      {
+        app: {
+          ...entry,
+          source: "connector",
+          id: "notion",
+          name: "Notion",
+          categories: ["Documents", "Wiki"],
+          toolCount: null,
+          description: null,
+          group: "Files and documents",
+        },
+      }
+    );
+    const page = document.querySelector('[data-slot="app-page"]');
+    const marks = [
+      ...(page?.querySelectorAll<HTMLElement>('[data-slot="brand-icon"]') ??
+        []),
+    ].map((mark) =>
+      Object.hasOwn(mark.dataset, "fallback") ? "first letter" : "drawn"
+    );
+    expect(marks).toStrictEqual(["drawn"]);
+    expect(page === null ? "" : wordsOf(page)).toContain(
+      "Doorzoek, lees en schrijf pagina's en databases in Notion."
+    );
+  });
+
   it("leaves signing in again and disconnecting to the account's row, not to the head's Manage menu", async () => {
     await shown(
       {
         id: "connection-1",
         source: "native",
         provider: "microsoft",
+        suite: true,
         name: "Microsoft 365",
         scope: "personal",
         status: "needs_reauth",
@@ -644,6 +684,7 @@ describe("changing what Grasp may do in a connected app", () => {
           ...entry,
           source: "native",
           id: "microsoft",
+          suite: true,
           name: "Microsoft 365",
         },
       }
@@ -669,11 +710,12 @@ describe("changing what Grasp may do in a connected app", () => {
     });
   });
 
-  it("leaves a row's buttons to who may use them: a member none on a shared account, Grasp staff none at all", async () => {
+  it("leaves a row's buttons to who may use them: a member none on a shared account", async () => {
     const microsoft: ListedConnection = {
       id: "connection-1",
       source: "native",
       provider: "microsoft",
+      suite: true,
       name: "Microsoft 365",
       scope: "shared",
       status: "needs_reauth",
@@ -687,18 +729,12 @@ describe("changing what Grasp may do in a connected app", () => {
       ...entry,
       source: "native" as const,
       id: "microsoft",
+      suite: true as const,
       name: "Microsoft 365",
     };
     await shown(microsoft, { app, identity: person({ role: "user" }) });
-    const member = rowOf();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.innerHTML = "";
-    await shown(microsoft, { app, identity: person({ staff: true }) });
-    const staff = rowOf();
 
-    expect({ member, staff }).toStrictEqual({ member: 0, staff: 0 });
+    expect(rowOf()).toBe(0);
   });
 
   it("opens signing in again from the row of the account whose access ran out", async () => {
@@ -706,6 +742,7 @@ describe("changing what Grasp may do in a connected app", () => {
       id: "connection-1",
       source: "native",
       provider: "microsoft",
+      suite: true,
       name: "Microsoft 365",
       scope: "personal",
       status: "needs_reauth",
@@ -720,6 +757,7 @@ describe("changing what Grasp may do in a connected app", () => {
         ...entry,
         source: "native",
         id: "microsoft",
+        suite: true,
         name: "Microsoft 365",
       },
     });

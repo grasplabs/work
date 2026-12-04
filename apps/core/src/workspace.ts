@@ -5,8 +5,11 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { chatPlanKinds } from "@grasp-os/shared/chat";
+import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
+  ChatListOptions,
+  ChatListUpdate,
+  ChatSearchOptions,
   ChatMake,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -24,7 +27,6 @@ import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type { Subject } from "@grasp-os/shared/subject";
-import { DurableObject } from "cloudflare:workers";
 import {
   and,
   asc,
@@ -32,7 +34,10 @@ import {
   desc,
   eq,
   gt,
+  inArray,
   lte,
+  ne,
+  or,
   isNotNull,
   isNull,
   sql,
@@ -40,7 +45,7 @@ import {
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { deleteOutside } from "./agent-conversation.ts";
+import { deleteOutside, storageFull } from "./agent-conversation.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -50,7 +55,6 @@ import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
-import type { ChatList } from "./chat-list-watch.ts";
 import { ChatSearchIndex } from "./chat-search-index.ts";
 import { searchTermsOf } from "./chat-search.ts";
 import {
@@ -58,7 +62,7 @@ import {
   turnToldSchema,
   chatSaidSchema,
 } from "./chat-transcript.ts";
-import type { ChatFacts, TurnTold } from "./chat-transcript.ts";
+import type { ChatFacts, SaidPage, TurnTold } from "./chat-transcript.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
@@ -70,7 +74,7 @@ import {
   deletedChats,
   memoryUses,
 } from "./db/workspace/schema.ts";
-import { callObject, chatSession } from "./durable-objects.ts";
+import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
 import { brainMemorySchema } from "./history-access.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
@@ -121,6 +125,19 @@ const makeOf = ({
     : { kind, ...(makeProject === null ? {} : { project: makeProject }) };
 };
 
+/** What a chat's row in its person's list is read from (`#summaryOf`). */
+const summaryColumns = {
+  id: chats.id,
+  title: chats.title,
+  createdAt: chats.createdAt,
+  lastAt: chats.lastAt,
+  makeKind: chats.makeKind,
+  makeProject: chats.makeProject,
+  archivedAt: chats.archivedAt,
+  readUpTo: chats.readUpTo,
+  lastAnswerId: chats.lastAnswerId,
+};
+
 /** What `chat`'s turn reads of its list row (chat-turn.ts `TurnListed`). */
 const listedOf = (chat: Chat): TurnListed => ({
   title: chat.title,
@@ -133,12 +150,6 @@ export interface MemoryUse {
   memory: string;
   at: number;
 }
-
-/**
- * Most chats a person's list shows: their newest. Older ones are still
- * there, and open from a link.
- */
-export const listedChats = 200;
 
 /**
  * How long the object waits to deliver its audit events again while the
@@ -161,8 +172,25 @@ const deleteAttemptsBeforeError = 10;
 /** Deletions one alarm finishes at most: each takes a few subrequests. */
 const deletesPerAlarm = 10;
 
-/** Most chats a person keeps: delete one to make another. */
-export const maxChatsPerPerson = 500;
+/**
+ * Most chats one run reads again into the search index once there is
+ * room (`#catchUpSearch`), a page of what each said: a few of their
+ * objects woken a run.
+ */
+const searchCatchUpChats = 10;
+
+/** The chat the last run of `#catchUpSearch` read last, as `searchCatchUpAfter`: the next run goes on after it. */
+const searchCatchUpAfterKey = "searchCatchUpAfter";
+
+/** How many runs of `#catchUpSearch` in a row indexed nothing, as `searchCatchUpTries`. */
+const searchCatchUpTriesKey = "searchCatchUpTries";
+
+/**
+ * The pauses before `#catchUpSearch` runs again after a run that indexed
+ * nothing, as its chats' objects couldn't be read: the first after
+ * `first`, doubling each time, never past `most`.
+ */
+const searchCatchUpRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /** Most chats one search finds: the most recently active first. */
 export const searchHitsMax = 50;
@@ -221,8 +249,28 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
 
+/**
+ * Which of a person's chats a read narrows to: those archived, or with
+ * `false` the rest (both when left out); those filed in `project`; those
+ * not filed in `notInProject`, which the person could add to it.
+ */
+const narrowedTo = ({
+  archived,
+  project,
+  notInProject,
+}: ChatSearchOptions & Pick<ChatListOptions, "project">) => {
+  const shelved = archived === true ? isNotNull(chats.archivedAt) : undefined;
+  return and(
+    archived === false ? isNull(chats.archivedAt) : shelved,
+    project === undefined ? undefined : eq(chats.projectId, project),
+    notInProject === undefined
+      ? undefined
+      : or(isNull(chats.projectId), ne(chats.projectId, notInProject))
+  );
+};
+
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
-export class Workspace extends DurableObject<Env> {
+export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 
   /** The person's search across their chats (chat-search-index.ts). */
@@ -270,8 +318,11 @@ export class Workspace extends DurableObject<Env> {
     { stood: Date; taking: Set<number>; moves: Set<number> }
   >();
 
-  /** Whether the list's followers are told already this tick (`#listChanged`). */
-  #listTold = false;
+  /**
+   * The chats whose rows changed this tick, for the list's followers
+   * (`#listChanged`); undefined once they are told.
+   */
+  #listChanges: Set<ChatId> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -333,8 +384,14 @@ export class Workspace extends DurableObject<Env> {
    * one only in a title. One found only with what was said carries where
    * it was said, as the chat's own object reads it (`#saidAround`).
    * Refused (`agent.search_unavailable`) where the index can't be made.
+   * Only among those `options` names (`narrowedTo`), before the most is
+   * taken.
    */
-  async searchChats(personId: string, query: string): Promise<ChatSearchHit[]> {
+  async searchChats(
+    personId: string,
+    query: string,
+    options: ChatSearchOptions = {}
+  ): Promise<ChatSearchHit[]> {
     const words = searchWordsOf(query);
     if (words.length === 0) {
       return [];
@@ -343,20 +400,10 @@ export class Workspace extends DurableObject<Env> {
       throw agentErrors.create("agent.search_unavailable");
     }
     const rows = this.#db
-      .select({
-        id: chats.id,
-        title: chats.title,
-        createdAt: chats.createdAt,
-        lastAt: chats.lastAt,
-        makeKind: chats.makeKind,
-        makeProject: chats.makeProject,
-        archivedAt: chats.archivedAt,
-        readUpTo: chats.readUpTo,
-        lastAnswerId: chats.lastAnswerId,
-      })
+      .select(summaryColumns)
       .from(chats)
-      .where(shownInGrasp(personId))
-      .orderBy(desc(chats.lastAt))
+      .where(and(shownInGrasp(personId), narrowedTo(options)))
+      .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
     const saying = words.map((word) => this.#search.saying(word));
     const matching = rows
@@ -392,26 +439,24 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * Refuses `personId` a new chat once they keep {@link maxChatsPerPerson}
-   * in Grasp (`shownInGrasp`). A chat app's conversations have their own
-   * objects (channel-conversation.ts) and count toward no cap.
+   * Whether the person's storage holds its most (agent-conversation.ts
+   * `storageFull`, as a chat's does), which their search index fills,
+   * never their list: then what is said in their chats isn't indexed
+   * until there is room again (`chatChanged`, `#catchUpSearch`), and
+   * search says it doesn't cover it (`ChatListUpdate.searchComplete`).
+   * Deleting chats makes room. How many chats they keep is no limit of
+   * its own: the list comes a page at a time.
    */
-  requireRoomForChat(personId: string): void {
-    const [kept] = this.#db
-      .select({ count: count() })
-      .from(chats)
-      .where(shownInGrasp(personId))
-      .all();
-    if ((kept?.count ?? 0) >= maxChatsPerPerson) {
-      throw agentErrors.create("agent.too_many_chats");
-    }
+  #full(): boolean {
+    return storageFull(this.ctx.storage.sql);
   }
 
   /**
    * A new chat, which belongs to `personId`: the platform's assistant
-   * (`chatAgentId`) answers in it, acting for them. Refused past
-   * {@link maxChatsPerPerson} in Grasp; a chat app's conversation never is
-   * (`requireRoomForChat`). Made `by`
+   * (`chatAgentId`) answers in it, acting for them. Never refused for
+   * what their storage holds: its row is under half a KB, so even the 10
+   * GB at which an object's writes fail would take some 25 million of
+   * them; what is bounded is the search index (`#full`). Made `by`
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
@@ -460,7 +505,7 @@ export class Workspace extends DurableObject<Env> {
     }
     const chat = this.ctx.storage.transactionSync(() => {
       // Never one of the person's own chats made over, nor one under a
-      // deleted chat's ID, nor one past their most.
+      // deleted chat's ID.
       const taken =
         this.#db
           .select({ id: chats.id })
@@ -475,7 +520,6 @@ export class Workspace extends DurableObject<Env> {
       if (taken !== undefined) {
         throw agentErrors.create("agent.chat_not_found");
       }
-      this.requireRoomForChat(personId);
       if (by !== undefined) {
         this.#outboxed(by, "chat.created", id, {});
       }
@@ -501,7 +545,7 @@ export class Workspace extends DurableObject<Env> {
       return made;
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(id);
     return chat;
   }
 
@@ -992,7 +1036,7 @@ export class Workspace extends DurableObject<Env> {
         )
       )
       .run();
-    this.#listChanged();
+    this.#listChanged(chatId);
   }
 
   /**
@@ -1045,6 +1089,9 @@ export class Workspace extends DurableObject<Env> {
     await this.#finishDeletes();
     // Audit events the log didn't take yet go first: a turn may run long.
     await this.#drainAudit(loneNotesPerDrain);
+    // What deletions made room for, among what waits to be indexed: last,
+    // as it reads chats' own objects.
+    await this.#catchUpSearch();
   }
 
   /**
@@ -1075,7 +1122,7 @@ export class Workspace extends DurableObject<Env> {
     const key = `${runningKeyPrefix}${chatId}`;
     if (this.ctx.storage.kv.get(key) !== undefined) {
       this.ctx.storage.kv.delete(key);
-      this.#listChanged();
+      this.#listChanged(chatId);
     }
   }
 
@@ -1131,34 +1178,34 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * `personId`'s chats in Grasp (`shownInGrasp`), the most recently active
-   * first: at most {@link listedChats}. Those they archived only with
-   * `archived`, and then only those; with `project`, only those they filed in
-   * it.
+   * A page of `personId`'s chats in Grasp (`shownInGrasp`), in the list's
+   * order (`listOrder`): at most `chatListPage`, from the start or after
+   * `before`. Those they archived only with `archived`, and then only
+   * those; with `project`, only those they filed in it; with
+   * `notInProject`, only those not filed in it. Read by the
+   * index on the list's order, so a page costs its rows, however many
+   * chats there are: SQLite plans the page after `before` as `SEARCH chats
+   * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
+   * the index's order, with no sort.
    */
-  chats(personId: string, archived = false, project?: string): ChatSummary[] {
+  chats(
+    personId: string,
+    { archived = false, before, ...filed }: ChatListOptions = {}
+  ): ChatSummary[] {
     return this.#db
-      .select({
-        id: chats.id,
-        title: chats.title,
-        createdAt: chats.createdAt,
-        lastAt: chats.lastAt,
-        makeKind: chats.makeKind,
-        makeProject: chats.makeProject,
-        archivedAt: chats.archivedAt,
-        readUpTo: chats.readUpTo,
-        lastAnswerId: chats.lastAnswerId,
-      })
+      .select(summaryColumns)
       .from(chats)
       .where(
         and(
           shownInGrasp(personId),
-          archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
-          project === undefined ? undefined : eq(chats.projectId, project)
+          narrowedTo({ archived, ...filed }),
+          before === undefined
+            ? undefined
+            : sql`(${chats.lastAt}, ${chats.id}) < (${Date.parse(before.lastAt)}, ${before.id})`
         )
       )
-      .orderBy(desc(chats.lastAt))
-      .limit(listedChats)
+      .orderBy(desc(chats.lastAt), desc(chats.id))
+      .limit(chatListPage)
       .all()
       .map((chat) => this.#summaryOf(chat));
   }
@@ -1189,10 +1236,27 @@ export class Workspace extends DurableObject<Env> {
     if (chat === undefined) {
       return false;
     }
+    const shown = JSON.stringify(this.#summaryOf(chat));
+    // What was said goes in the search index, each message once, by its
+    // ID in the chat's own object: not once the person's storage holds
+    // its most, nor while what was said before it waits to be indexed
+    // (`unindexedAfter`), which is read from the chat again, from there,
+    // once there is room (`#catchUpSearch`). So nothing is skipped for
+    // good, and nothing indexed twice.
+    const behind = chat.unindexedAfter !== null;
+    const [first] = saying;
+    const fellBehind = !behind && first !== undefined && this.#full();
     const changed = this.ctx.storage.transactionSync(() => {
-      // Each message once, by its ID in the chat's own object.
-      for (const { id, text } of saying) {
-        this.#search.add(chat.id, id, foldOf(text));
+      if (fellBehind) {
+        this.#db
+          .update(chats)
+          .set({ unindexedAfter: first.id - 1 })
+          .where(eq(chats.id, chat.id))
+          .run();
+      } else if (!behind) {
+        for (const { id, text } of saying) {
+          this.#search.add(chat.id, id, foldOf(text));
+        }
       }
       // A plan in an answer new to the list names the chat after it
       // (`ChatListed.named`), once, whatever it was called.
@@ -1218,11 +1282,196 @@ export class Workspace extends DurableObject<Env> {
       const turned = told !== undefined && this.#keepTurnTold(chat.id, told);
       return { moved, turned };
     });
-    // Its followers are told only of what changed.
-    if (changed.moved || changed.turned) {
-      this.#listChanged();
+    // Its followers are told only of what changed: a message kept while
+    // its row shows the same (working, when last active) is no news; that
+    // search no longer covers all they said is.
+    if (
+      fellBehind ||
+      ((changed.moved || changed.turned) &&
+        JSON.stringify(this.#summaryOf(this.#chat(chat.id))) !== shown)
+    ) {
+      this.#listChanged(chat.id);
+    }
+    // Room again for what waits to be indexed: read it soon.
+    if (behind && !this.#full()) {
+      void this.#armCatchUp();
     }
     return true;
+  }
+
+  /**
+   * Indexes again what the chats said while the person's storage held
+   * its most (`unindexedAfter`), now that there is room: a page of each
+   * of a few chats a run (`searchCatchUpChats`), read from the chat's own
+   * object from where its index stops, in turn by chat ID from where the
+   * last run left off (`searchCatchUpAfterKey`), so a chat that can't be
+   * read never holds up the rest; one whose own object holds it no more
+   * (`agent.chat_not_found`) has nothing left to index, and waits no more. While any wait, the alarm goes again at
+   * once after a run that indexed something, and later each time after
+   * one that couldn't (`searchCatchUpRetryMs`). Stops as the storage
+   * holds its most again, which a told message or a finished deletion
+   * looks at again; and while the person is being erased.
+   */
+  async #catchUpSearch(): Promise<void> {
+    const personId = personOfWorkspace(this.ctx.id.name);
+    if (this.#erasing || personId === undefined || this.#full()) {
+      return;
+    }
+    let indexed = false;
+    for (const { id, after } of this.#waitingForIndex(personId)) {
+      if (this.#full()) {
+        return;
+      }
+      this.ctx.storage.kv.put(searchCatchUpAfterKey, id);
+      let page: SaidPage;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one chat's object at a time
+        page = await this.#toSession(
+          id,
+          async (session) => await session.saidAfter(after)
+        );
+      } catch (error) {
+        // Gone from its own object: nothing is left of it to index.
+        if (agentErrors.codeOf(error) === "agent.chat_not_found") {
+          indexed = true;
+          if (this.#keepCaughtUp(id, after, { said: [], through: after })) {
+            this.#listChanged(id);
+          }
+          continue;
+        }
+        log.warn("chat.search_catch_up_failed", {
+          chatId: id,
+          ...errorFields(error),
+        });
+        continue;
+      }
+      indexed = true;
+      if (this.#keepCaughtUp(id, after, page)) {
+        this.#listChanged(id);
+      }
+    }
+    if (this.#searchComplete(personId)) {
+      this.ctx.storage.kv.delete(searchCatchUpAfterKey);
+      this.ctx.storage.kv.delete(searchCatchUpTriesKey);
+      return;
+    }
+    if (indexed) {
+      this.ctx.storage.kv.delete(searchCatchUpTriesKey);
+      await this.#alarmBy(Date.now());
+      return;
+    }
+    const tries =
+      (z.int().safeParse(this.ctx.storage.kv.get(searchCatchUpTriesKey)).data ??
+        0) + 1;
+    this.ctx.storage.kv.put(searchCatchUpTriesKey, tries);
+    await this.#alarmBy(
+      Date.now() +
+        doublingMs(searchCatchUpRetryMs.first, tries, searchCatchUpRetryMs.most)
+    );
+  }
+
+  /**
+   * The chats of `personId`'s whose index waits (`unindexedAfter`), at most
+   * `searchCatchUpChats`, in turn by ID after the one the last run left off
+   * at, then from the first: none being deleted. Read by their own index
+   * alone (`SEARCH chats USING INDEX chats_unindexed (person_id=? AND
+   * unindexed_after>?)`), sorted among themselves.
+   */
+  #waitingForIndex(personId: string): { id: ChatId; after: number }[] {
+    const left = chatIdSchema.safeParse(
+      this.ctx.storage.kv.get(searchCatchUpAfterKey)
+    ).data;
+    const waiting = (from?: ChatId) =>
+      this.#db
+        .select({ id: chats.id, after: chats.unindexedAfter })
+        .from(chats)
+        .where(
+          and(
+            eq(chats.personId, personId),
+            isNotNull(chats.unindexedAfter),
+            notDeleting,
+            from === undefined ? undefined : gt(chats.id, from)
+          )
+        )
+        .orderBy(asc(chats.id))
+        .limit(searchCatchUpChats)
+        .all();
+    const next = waiting(left);
+    const turn = [
+      ...next,
+      ...(left === undefined || next.length === searchCatchUpChats
+        ? []
+        : waiting().filter(({ id }) => !next.some((taken) => taken.id === id))),
+    ].slice(0, searchCatchUpChats);
+    return turn.flatMap(({ id, after }) =>
+      after === null ? [] : [{ id, after }]
+    );
+  }
+
+  /**
+   * Indexes `page` of what chat `id` said after message `after`, unless
+   * the chat is gone or another run read it meanwhile, and moves where
+   * its index stops on to where the page went: to nothing waiting once
+   * the page went through all the chat told (what it tells from then on
+   * is indexed as it comes), or nowhere (it has nothing more to give).
+   * Whether the chat's index is whole now.
+   */
+  #keepCaughtUp(id: ChatId, after: number, page: SaidPage): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      const now = this.#db
+        .select({
+          after: chats.unindexedAfter,
+          lastMessageId: chats.lastMessageId,
+        })
+        .from(chats)
+        .where(eq(chats.id, id))
+        .get();
+      if (now?.after !== after) {
+        return false;
+      }
+      for (const { id: messageId, text } of page.said) {
+        this.#search.add(id, messageId, foldOf(text));
+      }
+      const done =
+        page.through <= after || page.through >= (now.lastMessageId ?? 0);
+      this.#db
+        .update(chats)
+        .set({ unindexedAfter: done ? null : page.through })
+        .where(eq(chats.id, id))
+        .run();
+      return done;
+    });
+  }
+
+  /** Has the alarm read what waits to be indexed soon (`#catchUpSearch`); a failure to set it is logged, as the next told message sets it again. */
+  async #armCatchUp(): Promise<void> {
+    try {
+      await this.#alarmBy(Date.now());
+    } catch (error) {
+      log.warn("chat.search_catch_up_unarmed", errorFields(error));
+    }
+  }
+
+  /**
+   * Whether search covers all `personId` said: no chat of theirs waits to
+   * be indexed (`unindexedAfter`). Read with every change to their list,
+   * by the waiting chats' own index alone (`chats_unindexed`).
+   */
+  #searchComplete(personId: string): boolean {
+    return (
+      this.#db
+        .select({ id: chats.id })
+        .from(chats)
+        .where(
+          and(
+            eq(chats.personId, personId),
+            isNotNull(chats.unindexedAfter),
+            notDeleting
+          )
+        )
+        .limit(1)
+        .get() === undefined
+    );
   }
 
   /**
@@ -1251,20 +1500,7 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /** A chat as its person's list shows it. */
-  #summaryOf(
-    chat: Pick<
-      typeof chats.$inferSelect,
-      | "id"
-      | "title"
-      | "createdAt"
-      | "lastAt"
-      | "makeKind"
-      | "makeProject"
-      | "archivedAt"
-      | "readUpTo"
-      | "lastAnswerId"
-    >
-  ): ChatSummary {
+  #summaryOf(chat: Pick<Chat, keyof typeof summaryColumns>): ChatSummary {
     const running = this.#isRunning(chat.id);
     return {
       id: chat.id,
@@ -1315,7 +1551,7 @@ export class Workspace extends DurableObject<Env> {
         .set({ readUpTo: seen })
         .where(eq(chats.id, chat.id))
         .run();
-      this.#listChanged();
+      this.#listChanged(chat.id);
     }
     return chat.readUpTo;
   }
@@ -1366,7 +1602,7 @@ export class Workspace extends DurableObject<Env> {
       this.#outboxed(by, "chat.renamed", id);
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(id);
   }
 
   /**
@@ -1438,7 +1674,7 @@ export class Workspace extends DurableObject<Env> {
       );
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(chat.id);
   }
 
   /**
@@ -1509,7 +1745,7 @@ export class Workspace extends DurableObject<Env> {
           .run();
       }
     });
-    this.#listChanged();
+    this.#listChanged(...ids);
   }
 
   /**
@@ -1554,7 +1790,7 @@ export class Workspace extends DurableObject<Env> {
         }
         if (!underWay && !this.#taking.has(id)) {
           this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
-          this.#listChanged();
+          this.#listChanged(id);
         }
       })
     );
@@ -1844,32 +2080,76 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * Tells whoever follows a list of chats that it may have changed: a
-   * chat made, renamed, archived or deleted, asked in, answered, running
-   * or not, read. Once a tick, however many changes it made: each
-   * follower then gets only what of its list did change
-   * (person-connections.ts `pushList`).
+   * Tells whoever follows the list of chats that chats `changed` did: made,
+   * renamed, archived or deleted, asked in, answered, running or not,
+   * read. Once a tick, however many changes it made, with those chats'
+   * rows alone (`#changesOf`), the same to every follower
+   * (person-connections.ts `pushList`): the list is never read whole.
    */
-  #listChanged(): void {
-    if (this.#listTold || !listFollowed(this.ctx)) {
+  #listChanged(...changed: ChatId[]): void {
+    if (!listFollowed(this.ctx)) {
       return;
     }
-    this.#listTold = true;
+    if (this.#listChanges !== undefined) {
+      for (const id of changed) {
+        this.#listChanges.add(id);
+      }
+      return;
+    }
+    const told = new Set(changed);
+    this.#listChanges = told;
     queueMicrotask(() => {
-      this.#listTold = false;
-      pushList(this.ctx, (personId) => this.#listOf(personId));
+      this.#listChanges = undefined;
+      pushList(this.ctx, (personId) => this.#changesOf(personId, told));
     });
   }
 
-  /** `personId`'s list as its watchers follow it: what `chats` gives, and how many they archived. */
-  #listOf(personId: string): ChatList {
+  /**
+   * The list's first page for `personId`, as a follower opens it
+   * (`ChatListUpdate`), with how many chats they archived.
+   */
+  #firstOf(personId: string): ChatListUpdate {
     return {
+      kind: "first",
       chats: this.chats(personId),
       archived: this.#archivedCount(personId),
+      searchComplete: this.#searchComplete(personId),
     };
   }
 
-  /** How many chats `personId` archived. */
+  /**
+   * What of `personId`'s list chats `changed` changed: the row of each
+   * still in it, wherever it stands, and the ID of each that left it
+   * (deleted, being deleted or archived), with how many they archived.
+   */
+  #changesOf(personId: string, changed: ReadonlySet<ChatId>): ChatListUpdate {
+    const listed = this.#db
+      .select(summaryColumns)
+      .from(chats)
+      .where(
+        and(
+          shownInGrasp(personId),
+          isNull(chats.archivedAt),
+          inArray(chats.id, [...changed])
+        )
+      )
+      .all()
+      .map((chat) => this.#summaryOf(chat));
+    const kept = new Set(listed.map(({ id }) => id));
+    return {
+      kind: "changed",
+      chats: listed,
+      removed: [...changed].filter((id) => !kept.has(id)),
+      archived: this.#archivedCount(personId),
+      searchComplete: this.#searchComplete(personId),
+    };
+  }
+
+  /**
+   * How many chats `personId` archived: read with every change to their
+   * list, by its archived rows alone (`SEARCH chats USING INDEX
+   * chats_archived (person_id=? AND archived_at>?)`).
+   */
   #archivedCount(personId: string): number {
     return (
       this.#db
@@ -1931,7 +2211,7 @@ export class Workspace extends DurableObject<Env> {
       .set({ lastAt: new Date() })
       .where(eq(chats.id, chatId))
       .run();
-    this.#listChanged();
+    this.#listChanged(chatId);
   }
 
   /**
@@ -2038,7 +2318,7 @@ export class Workspace extends DurableObject<Env> {
       this.ctx,
       request,
       personOfWorkspace(this.ctx.id.name) ?? "",
-      (personId) => this.#listOf(personId)
+      (personId) => this.#firstOf(personId)
     );
   }
 

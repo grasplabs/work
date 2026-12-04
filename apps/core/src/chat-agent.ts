@@ -34,6 +34,7 @@ import {
 } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { readDocs, searchDocs } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
@@ -59,6 +60,7 @@ import type {
   QuestionAbout,
   TurnContext,
 } from "./agent.ts";
+import { questionKind } from "./chat-entries.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -175,9 +177,6 @@ const withheldKind = "grasp.withheld";
 export const withheldSummary =
   "(summary withheld: it may hold what this chat can no longer read)";
 
-/** A person's question: it starts a turn. */
-export const questionKind = "grasp.question";
-
 /**
  * What the host tells the turn under way that it answers (what the turn's
  * check found, chat-harness.ts): pi's steer while its tools run, else pi's
@@ -293,6 +292,34 @@ const withRecallsNoted = (
   });
   return { message: read ? { ...message, content } : message, read };
 };
+
+/**
+ * `messages` with every character nobody sees in a question shown, as
+ * the model reads a code run's result (`unseenShown`): the person's
+ * words, what someone else wrote that they carry (a mail pasted in, a
+ * quoted reply in a chat app), and the notes beside them (names, files).
+ * pi's summary of earlier questions is a user message of parts too, and
+ * reads so as well: its summarizer read them as written. Only as each
+ * request sends them: the chat keeps and shows each question as written.
+ * Never a recall, which the recall showed so already; the first part is
+ * the person's words (`questionContent`), however they look, so words
+ * written as a recall's tag are shown too. The host's own notes and
+ * notices are text alone, and stay as they are.
+ */
+const questionsShown = (messages: readonly Message[]): Message[] =>
+  messages.map((message) =>
+    message.role !== "user" || typeof message.content === "string"
+      ? message
+      : {
+          ...message,
+          content: message.content.map((part, index) =>
+            part.type !== "text" ||
+            (index > 0 && recallRunOf(part) !== undefined)
+              ? part
+              : { ...part, text: unseenShown(part.text) }
+          ),
+        }
+  );
 
 /** Whether the context withholds every run in `withheld` already. */
 const leftOut = (
@@ -895,7 +922,12 @@ export const chatAgent = (agent: ChatAgent): Extension => {
       hook(GenerationTask, {
         beforeRequest: async ({ messages }, api, context) => {
           agent.asking();
-          const sent = await guarded(agent, messages, api, context);
+          const sent = await guarded(
+            agent,
+            questionsShown(messages),
+            api,
+            context
+          );
           if (sent.stop !== undefined) {
             try {
               agent.stop(sent.stop);

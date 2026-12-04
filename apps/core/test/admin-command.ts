@@ -26,6 +26,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { routed } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // Commands from Grasp's admin as the admin delivers them (src/admin-command.ts):
 // an envelope signed with this company's key for commands, posted through
@@ -37,7 +38,7 @@ export const commandStaff = "grace.hopper@grasp.test";
 /** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
 export const commandSignature = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = adminCommandPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -110,7 +111,7 @@ export const adminSnapshot = async (
         "content-type": "application/json",
         [platformUpdateSignatureHeader]: await commandSignature(
           body,
-          env.BETTER_AUTH_SECRET,
+          adminCallSecret(),
           adminSnapshotPurpose
         ),
       },
@@ -168,6 +169,8 @@ export const adminCommands = (coreEnv: Env = env) => ({
       { type: "onboarding.send_mail_again", payload: { person } },
       coreEnv
     ),
+  deliverMail: async () =>
+    await command({ type: "onboarding.deliver_mail", payload: {} }, coreEnv),
   newStart: async (person: string) =>
     await command(
       { type: "onboarding.new_start", payload: { person } },

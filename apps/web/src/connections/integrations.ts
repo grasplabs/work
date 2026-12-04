@@ -15,7 +15,7 @@ import type {
   ConnectionWorkflows,
 } from "@grasp-os/shared/workflows";
 
-import { matchedDescriptionOf } from "./native-descriptions.ts";
+import { matchedDescriptionOf } from "./descriptions.ts";
 
 // Integrations, as the prototype lists them (`routes/integrations`): every
 // app Grasp can work in, one per catalog entry, each with the connections
@@ -40,7 +40,7 @@ export interface Integration {
   description: string | null;
   /** Whose sign-in app connecting it takes; unknown where the catalog doesn't list it. */
   auth: CatalogAuth | undefined;
-  /** The host of a connector's sign-in page, as the catalog sends it (`CatalogEntry.signInHost`). */
+  /** The host of its sign-in page, as the catalog sends it (`CatalogEntry.signInHost`). */
   signInHost?: string;
   /** Where core serves its logo, or `null`: its first letter stands in. */
   logo: string | null;
@@ -48,6 +48,8 @@ export interface Integration {
   toolCount: number | undefined;
   /** Whether people are offered it; an entry the catalog doesn't list counts as not. */
   offered: boolean;
+  /** Set on a native suite's entry, as the catalog marks it (`CatalogEntry.suite`). */
+  suite?: true;
   /**
    * For a server inside the company's own network, the one address it is
    * reached at through the company network: only admins connect it, shared.
@@ -135,6 +137,7 @@ export const integrationsOf = (
     logo: entry.logo,
     toolCount: entry.toolCount ?? undefined,
     offered: entry.offered,
+    ...(entry.suite === true && { suite: true }),
     ...(entry.companyNetwork === undefined
       ? {}
       : { companyNetwork: entry.companyNetwork }),

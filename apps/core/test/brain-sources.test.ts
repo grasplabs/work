@@ -5,7 +5,6 @@ import {
 } from "@grasp-os/brain-next/contract";
 import type { Reader } from "@grasp-os/brain-next/contract";
 import { brainSearchBudget } from "@grasp-os/shared/brain-sources";
-import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -23,13 +22,7 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { soleReadersOf } from "./brain-next-sole-readers.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";
-import {
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 
 type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 
@@ -438,15 +431,6 @@ describe("the Brain's sources, as a person reads them", () => {
         })
       )
     ).resolves.toBe("brain.request_invalid");
-  });
-
-  it("refuses a Grasp staff session", async () => {
-    const staff = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    await expect(staff.core.authenticate().brainSources.list()).rejects.toThrow(
-      roleErrors.create("role.forbidden").message
-    );
   });
 
   it("pages through what the person may read alone, newest first, and lists nothing erased", async () => {

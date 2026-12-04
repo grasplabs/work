@@ -71,3 +71,70 @@ export const seededCalls = async (
     });
   });
 };
+
+/**
+ * The path of the method `message` calls, as Cap'n Web sends a call
+ * (`["push", ["pipeline", import, path, args]]`), such as
+ * `["chats", "history"]`; none for any other message.
+ */
+const calledPath = (message: string): string[] | undefined => {
+  const parsed: unknown = JSON.parse(message);
+  if (!Array.isArray(parsed)) {
+    return undefined;
+  }
+  const sent: unknown[] = parsed;
+  const [kind, expression] = sent;
+  if (kind !== "push" || !Array.isArray(expression)) {
+    return undefined;
+  }
+  const call: unknown[] = expression;
+  const [form, , path] = call;
+  return form === "pipeline" &&
+    Array.isArray(path) &&
+    path.every((part) => typeof part === "string")
+    ? path
+    : undefined;
+};
+
+/**
+ * Holds core's answers to the page's calls of the method at `path` (such
+ * as `["chats", "history"]`) until the test lets them in with `release`;
+ * every other message passes as it comes. `held` says how many have come
+ * from core and wait.
+ */
+export const heldCalls = async (page: Page, path: readonly string[]) => {
+  const waiting: (() => void)[] = [];
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    const holding = new Set<number>();
+    let calls = 0;
+    socket.onMessage((message) => {
+      const text = String(message);
+      if (makesCall.test(text)) {
+        calls += 1;
+        if (calledPath(text)?.join("/") === path.join("/")) {
+          holding.add(calls);
+        }
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const id = resolved(message);
+      if (id !== undefined && holding.delete(id)) {
+        waiting.push(() => {
+          socket.send(message);
+        });
+        return;
+      }
+      socket.send(message);
+    });
+  });
+  return {
+    held: (): number => waiting.length,
+    release: (): void => {
+      for (const send of waiting.splice(0)) {
+        send();
+      }
+    },
+  };
+};

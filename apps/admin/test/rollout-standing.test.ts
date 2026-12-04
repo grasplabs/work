@@ -1,17 +1,19 @@
+import type {
+  DeployStep,
+  MaintenanceWindow,
+  Rollout,
+  RolloutProgress,
+} from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
 import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
 import { deployLengthOf } from "../src/rollout/deploy-length.ts";
 import { currentOf, planPass } from "../src/rollout/plan.ts";
-import type { Rollout } from "../src/rollout/plan.ts";
 import { channelView } from "../src/rollout/progress.ts";
 import type {
-  DeployStep,
-  RolloutProgress,
   StatusOrganization,
   StatusRead,
 } from "../src/rollout/progress.ts";
-import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 
 // Where an organization stands, said three ways: its row's words, the
 // rollout's counts and the line of who it leaves out, and what the pass
@@ -91,7 +93,6 @@ const organization = (
   running: "26.11.39",
   secretsBehind: false,
   deploy: null,
-  group: "normal",
   size: 0,
   platformFaults: 0,
   window: null,
@@ -242,6 +243,7 @@ const viewOf = (cell: Cell) => {
   );
   const read: StatusRead = {
     releases,
+    waits: new Map(),
     current: currentOf(rollouts),
     steps,
     length,
@@ -452,6 +454,7 @@ describe("a deploy taking longer than usual", () => {
   const wordsOf = (step: DeployStep, minutesAgo: number, measured: number) => {
     const read: StatusRead = {
       releases,
+      waits: new Map(),
       current: currentOf([
         {
           id: "r-stable",
@@ -504,6 +507,7 @@ describe("the order a channel's organizations show in", () => {
   it("puts those waiting with a place in line first, in its order, and one waiting with none after them", () => {
     const read: StatusRead = {
       releases,
+      waits: new Map(),
       current: currentOf([
         {
           id: "r-stable",

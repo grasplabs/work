@@ -291,8 +291,10 @@ export interface MembersApi {
    * until something is shared with them. For admins and builders. Refused
    * for an address someone already holds (a member, someone removed or
    * suspended, Grasp staff), an erased person's, and one of the company's
-   * own sign-in domains or Grasp staff's. An address that is a guest's
-   * already answers that guest. Answers the guest's user ID.
+   * own sign-in domains or Grasp staff's, and for every address where the
+   * deployment sends no mail, as a guest then gets no code. An address
+   * that is a guest's already answers that guest. Answers the guest's user
+   * ID.
    */
   inviteGuest: (email: string) => Promise<{ userId: string }>;
   /**
@@ -392,6 +394,8 @@ export const memberErrors = defineErrorFamily({
   "member.guest_email": "Enter a valid email address.",
   "member.guest_refused":
     "This address belongs to someone in your company or at Grasp, so it can't be a guest's.",
+  "member.guest_no_mail":
+    "Guests sign in with a code sent by email, and Grasp sends no email here, so nobody can be invited as a guest.",
   "member.invitation_not_found":
     "This invitation is no longer open: it was accepted or withdrawn.",
   "member.erase_not_removed":

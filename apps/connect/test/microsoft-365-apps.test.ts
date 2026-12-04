@@ -1,3 +1,4 @@
+import { companyToolClasses } from "@grasp-os/shared/connect";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -50,9 +51,15 @@ import type { Connection, Input } from "./tool-calls.ts";
 const providers = fakeProviders();
 const graph = fakeGraph(providers);
 
+/**
+ * Someone's connection, consented with every class on, as the tools here
+ * are each of one: a refusal is Graph's, not a right the grant lacks.
+ */
 const connected = async (): Promise<Connection> => {
   const person = someone();
-  const id = await connectAccount(providers, person, ownAccount(person));
+  const id = await connectAccount(providers, person, ownAccount(person), {
+    classes: [...companyToolClasses],
+  });
   return { id, person };
 };
 

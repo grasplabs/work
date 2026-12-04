@@ -10,8 +10,8 @@ import { heldWhileOnboarding } from "./landing.ts";
 // Where someone signed in is held while their company's onboarding isn't
 // behind it: its admins in the onboarding, everyone else waiting.
 
-const admin = { role: "admin", staff: false } as const;
-const member = { role: "user", staff: false } as const;
+const admin = { role: "admin" } as const;
+const member = { role: "user" } as const;
 
 describe("someone signed in while the company onboards", () => {
   it.each([
@@ -31,7 +31,7 @@ describe("someone signed in while the company onboards", () => {
     { who: "a member", identity: member, path: "/", to: "/waiting" },
     {
       who: "a builder on a link",
-      identity: { role: "builder", staff: false } as const,
+      identity: { role: "builder" } as const,
       path: "/apps",
       to: "/waiting",
     },

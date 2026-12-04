@@ -1,21 +1,24 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
-import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import {
   adminDeckMaxBytes,
   adminDeckMaxSkewMs,
   adminDeckPurpose,
   adminDeckRequestSchema,
 } from "@grasp-os/shared/opportunity-deck";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 
-import { staffLetIn } from "./admin-kickoff.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { deckSourcesFor } from "./onboarding/opportunity-deck.ts";
 import { onboardingStore } from "./onboarding/store.ts";
+import { staffAccessOn } from "./staff-access.ts";
 
 // The opportunity deck asked for from Grasp's admin
 // (`@grasp-os/shared/opportunity-deck`, which lists what can go wrong):
@@ -26,7 +29,7 @@ import { onboardingStore } from "./onboarding/store.ts";
 // - Only the admin's request signed for this purpose with this company's
 //   key reaches it (console-signed.ts); anything else is 401 or 403.
 // - Grasp's staff act here only while the company lets them in
-//   (`staffLetIn`), checked again by the alarm before it begins.
+//   (staff-access.ts), checked again by the alarm before it begins.
 // - A deck shown though what it was made from changed (a take-back, a
 //   redraw, a list saved, a dismissal): whenever one is kept and read or
 //   described, what it would be made from now is read and the store
@@ -54,7 +57,7 @@ export const adminDeckResponse = async (
       requestId
     );
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: adminDeckPurpose,
     schema: adminDeckRequestSchema,
     maxBytes: adminDeckMaxBytes,
@@ -70,11 +73,11 @@ export const adminDeckResponse = async (
           requestId
         );
   }
-  if (!(await staffLetIn(env))) {
+  if (!(await staffAccessOn(env))) {
     log.info("admin.deck.refused", { reason: "staff_not_let_in" });
     return errorResponse(
       403,
-      onboardingErrors.create("onboarding.staff_only"),
+      orgSettingsErrors.create(staffAccessOffCode),
       requestId
     );
   }

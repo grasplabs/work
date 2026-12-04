@@ -45,7 +45,6 @@ const both: SignInSettings = {
       offered: false,
     },
   ],
-  staffWindow: null,
 };
 
 /** Core's organization settings, answering `signIn` with `settings`. */
@@ -153,7 +152,6 @@ describe("Settings › Workspace › Sign-in", () => {
       configured: false,
       domains: [],
       providers: [],
-      staffWindow: null,
     });
     await shown(session);
 

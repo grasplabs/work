@@ -7,28 +7,27 @@ import {
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
-import {
-  liveReadLimitsOf,
-  pageErrors,
-  pageLimits,
-} from "@grasp-os/shared/pages";
-import type { AppErrorLog, ServerLog } from "@grasp-os/shared/pages";
+import { liveReadLimitsOf, pageLimits } from "@grasp-os/shared/pages";
+import type { AppErrorLog } from "@grasp-os/shared/pages";
 import {
   statisticErrors,
   statisticReadLimitsOf,
 } from "@grasp-os/shared/statistics";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
-import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
+import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { CoreObject } from "./durable-objects.ts";
+import { watcherHandlers } from "./socket-watchers.ts";
 
 // An App's host object: one per App, which every connection of every
 // person to the App ends at, so what it counts can't be skipped by opening
-// another. It keeps the App's error log and its rate buckets, follows its
-// runs and revocations for open pages, and holds the places of its
+// another. It keeps the App's error log and its rate buckets, tells the
+// connections of open pages of its runs and revocations over sockets that
+// hibernate with it (app-followers.ts), and holds the places of its
 // running invocations. No App code runs here: an App's functions run in
 // isolates of their own, from its sealed release (app-functions.ts).
 
@@ -43,42 +42,8 @@ const refusalLogMs = 60_000;
 const refusalAuditMs = 10 * 60_000;
 /** How many refusals `auditOnce` remembers at most. */
 const refusalsKept = 1000;
-/** The one bucket all of an App's reports share, and its server lines. */
+/** The one bucket all of an App's reports share. */
 const appBucket = "app";
-/**
- * The lines kept a minute of what an App's server code writes with
- * `console`, as many as of its pages' reports (`pageLimits.appReports`)
- * but counted apart from them (`logServer`).
- */
-const serverLinesLimit = { burst: 200, perMinute: 200 } as const;
-/**
- * A connection's callback for the App's revocations (`followAccess`):
- * called with `true` when its person's role in the App may have dropped,
- * so it checks their access again now (query-subscriptions.ts), and with
- * `false` only to see that it is still there. Called with `false, true`
- * when the person's independent runs the App started changed
- * (`workflowRunsChanged`), so its workflow queries read again, and with
- * `false, false, true` when another version of the App was made current
- * (`versionChanged`), so its pages see it, and with `false, false, false,
- * true` when a decision of a run the App started changed
- * (`workflowDecisionsChanged`), so its decision queries read again. It
- * throws once the connection no longer follows the App.
- */
-export type AccessWatcher = Rpc.Stub<
-  (
-    revoked: boolean,
-    runsChanged?: boolean,
-    versionChanged?: boolean,
-    decisionsChanged?: boolean
-  ) => void
->;
-
-/**
- * Most connections of one person that follow the App's revocations at
- * once: one per open tab of the App's pages, so this only bounds what a
- * page that follows over and over keeps here.
- */
-const accessFollowersPerPerson = 64;
 /** Where the App's object keeps `userId`'s held places of one kind. */
 const invocationHoldsKey = (userId: string, streaming: boolean): string =>
   `${streaming ? "stream" : "action"}-holds:${userId}`;
@@ -87,13 +52,7 @@ const invocationHoldsKey = (userId: string, streaming: boolean): string =>
  * One App's host object (see above): core reaches it through `appHost`;
  * no App code does.
  */
-export class App extends DurableObject<Env> {
-  /** Connections following the App's revocations, by ID (`followAccess`). */
-  readonly #accessFollowers = new Map<
-    string,
-    { readonly userId: string; readonly onRevoked: AccessWatcher }
-  >();
-
+export class App extends CoreObject {
   /** The platform's statistics the App read in the current minute. */
   #statisticsMinute = { minute: 0, read: 0 };
 
@@ -129,13 +88,6 @@ export class App extends DurableObject<Env> {
   /** The reports kept of each person's pages, and of all of them. */
   readonly #callerReports = new TokenBuckets(pageLimits.callerReports);
   readonly #appReports = new TokenBuckets(pageLimits.appReports);
-
-  /**
-   * The lines kept of what the App's server code writes with `console`:
-   * a budget apart from its pages' reports, so server code that logs
-   * a lot never crowds out a problem a page reports.
-   */
-  readonly #serverLines = new TokenBuckets(serverLinesLimit);
 
   /** The App's error log, in this object's own storage. */
   readonly #errorLog = new ErrorLog(this.ctx.storage);
@@ -367,23 +319,6 @@ export class App extends DurableObject<Env> {
   }
 
   /**
-   * Adds what the App's server code at `version` wrote with `console` to
-   * its error log, for its tail alone (server-logs.ts): each line within
-   * what the App's server lines may use together (`serverLinesLimit`),
-   * apart from its pages' reports, and only counted past it, so code
-   * that logs in a loop writes no more, and suppresses no page's report.
-   */
-  async logServer(version: number, logs: ServerLog[]): Promise<void> {
-    for (const line of logs) {
-      const now = Date.now();
-      // oxlint-disable-next-line no-await-in-loop -- in order, each counted against the App's server lines
-      await (this.#serverLines.take(appBucket, now)
-        ? this.#errorLog.add({ ...line, source: "server", version })
-        : this.#dropReport(now));
-    }
-  }
-
-  /**
    * The App's error log, with every report dropped so far counted.
    * Reading it writes nothing: the count is written only as reports are
    * dropped, at most once a minute (`admitReport`).
@@ -393,118 +328,57 @@ export class App extends DurableObject<Env> {
   }
 
   /**
-   * Keeps `onRevoked`, the callback of a connection of `userId`'s that
-   * follows the App's live queries, and calls it each time their role in
-   * the App may have dropped (`accessRevoked`), until calling it fails.
-   * Kept in memory: a restart of this object drops them, which tells each connection to check its access
-   * and follow again, so an event sent meanwhile is never missed. Past
-   * `accessFollowersPerPerson`, the person's connections that are gone
-   * are let go of first; refused if that frees no place. Returns the ID
-   * `unfollowAccess` drops it by.
+   * Takes core's socket for a connection that follows the App's live
+   * queries (app-followers.ts): told by the methods below what to look at
+   * again.
    */
-  async followAccess(
-    userId: string,
-    onRevoked: AccessWatcher
-  ): Promise<string> {
-    const held = onRevoked.dup();
-    const theirs = (): [string, AccessWatcher][] =>
-      [...this.#accessFollowers]
-        .filter(([, follower]) => follower.userId === userId)
-        .map(([id, follower]) => [id, follower.onRevoked]);
-    if (theirs().length >= accessFollowersPerPerson) {
-      await Promise.all(
-        theirs().map(async ([id, watcher]) => {
-          try {
-            await watcher(false);
-          } catch {
-            this.#dropFollower(id);
-          }
-        })
-      );
-    }
-    if (theirs().length >= accessFollowersPerPerson) {
-      held[Symbol.dispose]();
-      throw pageErrors.create("page.too_many_queries");
-    }
-    const id = crypto.randomUUID();
-    this.#accessFollowers.set(id, { userId, onRevoked: held });
-    return id;
+  override fetch(request: Request): Response {
+    return acceptAppFollower(this.ctx, request);
   }
 
-  /** Drops the callback `followAccess` kept as `id`, if it still does. */
-  unfollowAccess(id: string): void {
-    this.#dropFollower(id);
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketMessage(socket: WebSocket): void {
+    watcherHandlers.message(socket);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketClose(socket: WebSocket, code: number): void {
+    watcherHandlers.close(socket, code);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketError(socket: WebSocket): void {
+    watcherHandlers.error(socket);
   }
 
   /**
    * Tells the connections of `userIds` (of everyone, when `null`) that
    * follow the App's live queries that their role in it may have dropped
    * (access-revocations.ts): each checks again now, and clears what its
-   * pages show if it has. Returns at once, with how many connections it
-   * told; a connection that is gone is dropped.
+   * pages show if it has. Returns at once, with how many it told.
    */
   accessRevoked(userIds: readonly string[] | null): number {
-    let told = 0;
-    for (const [id, { userId, onRevoked }] of this.#accessFollowers) {
-      if (userIds === null || userIds.includes(userId)) {
-        told += 1;
-        void this.#tellRevoked(id, onRevoked);
-      }
-    }
-    return told;
+    return tellAppFollowers(this.ctx, { revoked: true }, userIds);
   }
 
   /**
    * Tells every connection that follows the App that another of its
    * versions was made current (apps.ts, `activateVersion`): each tells the
    * pages that follow its version (pages-rpc.ts, `watchVersion`), which
-   * read it again as their person. Returns at once, with how many
-   * connections it told; a connection that is gone is dropped.
+   * read it again as their person. Returns at once, with how many it told.
    */
   versionChanged(): number {
-    let told = 0;
-    for (const [id, { onRevoked }] of this.#accessFollowers) {
-      told += 1;
-      void this.#tellVersionChanged(id, onRevoked);
-    }
-    return told;
-  }
-
-  async #tellVersionChanged(
-    id: string,
-    onRevoked: AccessWatcher
-  ): Promise<void> {
-    try {
-      await onRevoked(false, false, true);
-    } catch {
-      this.#dropFollower(id);
-    }
-  }
-
-  async #tellRevoked(id: string, onRevoked: AccessWatcher): Promise<void> {
-    try {
-      await onRevoked(true);
-    } catch {
-      this.#dropFollower(id);
-    }
+    return tellAppFollowers(this.ctx, { versionChanged: true }, null);
   }
 
   /**
    * Tells the connections of `userId` that follow the App's live queries
    * that their independent runs the App started changed (run-changes.ts,
    * `tellQueryFollowers`): each reads its workflow queries of the App
-   * again, as its person. Returns at once, with how many connections it
-   * told; a connection that is gone is dropped.
+   * again, as its person. Returns at once, with how many it told.
    */
   workflowRunsChanged(userId: string): number {
-    let told = 0;
-    for (const [id, follower] of this.#accessFollowers) {
-      if (follower.userId === userId) {
-        told += 1;
-        void this.#tellRunsChanged(id, follower.onRevoked);
-      }
-    }
-    return told;
+    return tellAppFollowers(this.ctx, { runsChanged: true }, [userId]);
   }
 
   /**
@@ -513,13 +387,10 @@ export class App extends DurableObject<Env> {
    * revoked, permissions.ts): each reads its workflow queries
    * of the App again, as its person, so a page's `canStart` and
    * `canCancel` follow the grant (page-workflows.ts). Returns at once,
-   * with how many connections it told.
+   * with how many it told.
    */
   workflowPolicyChanged(): number {
-    for (const [id, follower] of this.#accessFollowers) {
-      void this.#tellRunsChanged(id, follower.onRevoked);
-    }
-    return this.#accessFollowers.size;
+    return tellAppFollowers(this.ctx, { runsChanged: true }, null);
   }
 
   /**
@@ -528,38 +399,10 @@ export class App extends DurableObject<Env> {
    * answered (run-changes.ts, `tellDecisionFollowers`): each reads its
    * decision queries of the App again, as its person, since a decision
    * asks people other than its run's. Nothing of the decision goes with
-   * it. Returns at once, with how many connections it told.
+   * it. Returns at once, with how many it told.
    */
   workflowDecisionsChanged(): number {
-    for (const [id, follower] of this.#accessFollowers) {
-      void this.#tellDecisionsChanged(id, follower.onRevoked);
-    }
-    return this.#accessFollowers.size;
-  }
-
-  async #tellDecisionsChanged(
-    id: string,
-    onRevoked: AccessWatcher
-  ): Promise<void> {
-    try {
-      await onRevoked(false, false, false, true);
-    } catch {
-      this.#dropFollower(id);
-    }
-  }
-
-  async #tellRunsChanged(id: string, onRevoked: AccessWatcher): Promise<void> {
-    try {
-      await onRevoked(false, true);
-    } catch {
-      this.#dropFollower(id);
-    }
-  }
-
-  #dropFollower(id: string): void {
-    const follower = this.#accessFollowers.get(id);
-    this.#accessFollowers.delete(id);
-    follower?.onRevoked[Symbol.dispose]();
+    return tellAppFollowers(this.ctx, { decisionsChanged: true }, null);
   }
 
   /**

@@ -1,8 +1,5 @@
 import { deploymentConfig } from "@grasp-os/shared/config";
-import {
-  signInConfigSchema,
-  staffWindowOpen,
-} from "@grasp-os/shared/deployment-config";
+import { signInConfigSchema } from "@grasp-os/shared/deployment-config";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { loopbackHosts } from "@grasp-os/shared/router";
 
@@ -60,10 +57,10 @@ export interface OidcProvider {
 const microsoftOrigin = "https://login.microsoftonline.com";
 
 /**
- * Where a stand-in for Entra answers instead of Microsoft, if anywhere:
- * local development and the end-to-end tests sign in through one on this
- * machine (`DEV_IDP_ORIGIN`, set with `wrangler dev --var`, never in
- * wrangler.jsonc; apps/core/test/idp-worker.ts). It applies only while
+ * Where a stand-in for Entra and Google answers instead of them, if
+ * anywhere: local development and the end-to-end tests sign in through one
+ * on this machine (`DEV_IDP_ORIGIN`, set with `wrangler dev --var`, never
+ * in wrangler.jsonc; apps/core/test/idp-worker.ts). It applies only while
  * both it and the deployment's own origin (`SIGN_IN.origin`) are on this
  * machine. A deployment's origin is its public hostname, set by the
  * admin, so setting the var alone does nothing there; and whoever can set
@@ -104,23 +101,50 @@ const entraProvider = (
   };
 };
 
+const googleIssuer = "https://accounts.google.com";
+
 /**
- * The providers this deployment offers at `now`: configured, with their
- * secret set, and staff sign-in only while its window is open.
+ * Google, for the client's Workspace or Grasp's staff alike: Google
+ * itself, or the local stand-in (`devIdpOrigin`) as its own issuer under
+ * `/google`, as it stands in for Entra under the tenant's path.
+ */
+const googleProvider = (
+  devIdp: string | undefined,
+  providerId: ProviderId,
+  label: string,
+  clientId: string,
+  clientSecret: string
+): OidcProvider => {
+  const local = devIdp === undefined ? undefined : `${devIdp}/google`;
+  return {
+    providerId,
+    label,
+    issuer: local ?? googleIssuer,
+    clientId,
+    clientSecret,
+    authorizationEndpoint: `${local ?? googleIssuer}/o/oauth2/v2/auth`,
+    tokenEndpoint: `${local ?? "https://oauth2.googleapis.com"}/token`,
+    jwksEndpoint: `${local ?? "https://www.googleapis.com"}/oauth2/v3/certs`,
+  };
+};
+
+/**
+ * The providers this deployment offers: configured, with their secret
+ * set. Staff sign-in is offered whenever it is configured; whether the
+ * organization lets staff in is checked as they sign in (auth.ts).
  */
 export const oidcProviders = (
   env: Env,
-  config: SignInConfig,
-  now: number
+  config: SignInConfig
 ): OidcProvider[] => {
   const providers: OidcProvider[] = [];
   const entraSecret = env.ENTRA_CLIENT_SECRET;
   const googleSecret = env.GOOGLE_CLIENT_SECRET;
-  const entra = devIdpOrigin(env, config) ?? microsoftOrigin;
+  const devIdp = devIdpOrigin(env, config);
   if (config.entra && isSet(entraSecret)) {
     providers.push(
       entraProvider(
-        entra,
+        devIdp ?? microsoftOrigin,
         providerIds.entra,
         "Microsoft",
         config.entra.tenantId,
@@ -130,36 +154,26 @@ export const oidcProviders = (
     );
   }
   if (config.google && isSet(googleSecret)) {
-    providers.push({
-      providerId: providerIds.google,
-      label: "Google",
-      issuer: "https://accounts.google.com",
-      clientId: config.google.clientId,
-      clientSecret: googleSecret,
-      authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
-      tokenEndpoint: "https://oauth2.googleapis.com/token",
-      jwksEndpoint: "https://www.googleapis.com/oauth2/v3/certs",
-    });
-  }
-  // Staff sign in through Grasp's own tenant on the same multi-tenant app.
-  // Only for a window that names who may sign in: one without lets
-  // Grasp's admin act, and nobody sign in as staff.
-  const tenantId = config.staff?.tenantId;
-  const clientId = config.staff?.clientId;
-  if (
-    tenantId !== undefined &&
-    clientId !== undefined &&
-    isSet(entraSecret) &&
-    staffWindowOpen(config, now)
-  ) {
     providers.push(
-      entraProvider(
-        entra,
+      googleProvider(
+        devIdp,
+        providerIds.google,
+        "Google",
+        config.google.clientId,
+        googleSecret
+      )
+    );
+  }
+  // Staff sign in with Google, through Grasp's own Workspace, on the same
+  // app.
+  if (config.staff && isSet(googleSecret)) {
+    providers.push(
+      googleProvider(
+        devIdp,
         providerIds.staff,
         "Grasp staff",
-        tenantId,
-        clientId,
-        entraSecret
+        config.staff.clientId,
+        googleSecret
       )
     );
   }

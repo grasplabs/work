@@ -5,6 +5,7 @@ import type { ValueShape } from "../../src/common/value-types.ts";
 import {
   auth,
   defineConnector,
+  droppedEventsMetaKey,
   event,
   eventErrorCodes,
   eventPollResultSchema,
@@ -328,6 +329,45 @@ describe("an event's definition", () => {
     ).toThrow("takes it as a required string argument");
   });
 
+  it("requires no argument but its read action's resource, as a poll is sent that alone", () => {
+    const refusal =
+      "An event requires no argument but its read action's resource: a poll is sent that alone";
+    const { manifest } = boards({
+      "item.added": itemEvent("items.list", {
+        ...onBoard,
+        since: v.string().optional(),
+      }),
+    });
+
+    expect(() =>
+      boards({
+        "item.added": itemEvent("items.list", {
+          ...onBoard,
+          since: v.string(),
+        }),
+      })
+    ).toThrow(refusal);
+    expect(
+      connectorManifestSchema
+        .safeParse({
+          ...manifest,
+          events: {
+            "item.added": {
+              ...manifest.events?.["item.added"],
+              contract: {
+                ...manifest.events?.["item.added"]?.contract,
+                input: {
+                  ...manifest.events?.["item.added"]?.contract.input,
+                  required: ["board", "since"],
+                },
+              },
+            },
+          },
+        })
+        .error?.issues.map(({ message: text }) => text)
+    ).toStrictEqual([refusal]);
+  });
+
   it("refuses args that let any key through, a payload that isn't a strict object, and a name that isn't lowercase words", () => {
     expect(() =>
       boards({
@@ -374,6 +414,7 @@ describe("an event's definition", () => {
     const served = dealWon.serve("deal.won", {
       title: "Deals",
       hosts: [dealsHost],
+      credentialHosts: [dealsHost],
       read: { routes: ["GET /deals"], resource: undefined },
     });
     expect(() =>
@@ -474,6 +515,7 @@ describe("a poll", () => {
       cursor: at("2026-11-30T10:00:00Z", "7", "8"),
       hasMore: false,
       truncated: false,
+      _meta: { [droppedEventsMetaKey]: 0 },
     });
     expect(asked).toStrictEqual([
       `GET https://${dealsHost}/api/v2/deals?status=won&sort_by=update_time&sort_direction=desc&limit=1`,
@@ -531,6 +573,7 @@ describe("a poll", () => {
       cursor: at("2026-11-30T11:00:00Z", "8"),
       hasMore: false,
       truncated: false,
+      _meta: { [droppedEventsMetaKey]: 0 },
     });
     expect(asked).toStrictEqual([
       `GET https://${dealsHost}/api/v2/deals?status=won&pipeline_id=1&updated_since=2026-11-30T10%3A00%3A00Z&sort_by=update_time&sort_direction=asc&limit=50`,
@@ -608,6 +651,7 @@ describe("a poll", () => {
       cursor: at("2026-12-01T08:00:00Z", "9"),
       hasMore: false,
       truncated: true,
+      _meta: { [droppedEventsMetaKey]: 0 },
     });
   });
 
@@ -767,16 +811,9 @@ const notDeclared = {
 describe("a poll's answer, never taken on the connector's word", () => {
   afterEach(forgetVendor);
 
-  it("fails a poll whose handler answers what its event doesn't declare", async () => {
-    // Lists with a hole: no occurrence where one is counted.
-    const hole: unknown[] = [];
-    hole.length = 1;
-    const holeAfter: unknown[] = [occurrence()];
-    holeAfter.length = 2;
+  it("fails a poll whose handler answers what its event doesn't declare as a whole", async () => {
     const changes: Record<string, unknown>[] = [
       { events: "none" },
-      { events: hole },
-      { events: holeAfter },
       { events: Array.from({ length: maxPollEvents + 1 }, () => occurrence()) },
       { cursor: 7 },
       { cursor: "" },
@@ -785,26 +822,8 @@ describe("a poll's answer, never taken on the connector's word", () => {
       { hasMore: "yes" },
       { hasMore: undefined },
       { truncated: 1 },
-      { events: [7] },
-      { events: [occurrence({ id: "" })] },
-      { events: [occurrence({ id: 7 })] },
-      { events: [occurrence({ version: "" })] },
-      { events: [occurrence({ timestamp: "yesterday" })] },
-      { events: [occurrence({ timestamp: "2026-13-01T09:00:00Z" })] },
-      { events: [occurrence({ timestamp: "2026-02-30T09:00:00Z" })] },
-      { events: [occurrence({ timestamp: "2026-12-01T24:00:00Z" })] },
-      { events: [occurrence({ timestamp: "2026-12-01T09:00:00+24:00" })] },
-      // Not text: a lone surrogate, which no event ID can carry.
-      { events: [occurrence({ id: "i\uD800" })] },
-      { events: [occurrence({ version: "\uDC00v" })] },
+      // Not text: a lone surrogate, which no cursor can carry.
       { cursor: "c\uD800" },
-      { events: [occurrence({ data: { id: 1 } })] },
-      { events: [occurrence({ data: { id: "i1", body: "undeclared" } })] },
-      { events: [occurrence({ data: "i1" })] },
-      { events: [occurrence({ id: "x".repeat(600) })] },
-      {
-        events: [occurrence({ data: { id: "x".repeat(maxEventDataBytes) } })],
-      },
     ];
     // By its place in the list: a change that isn't text (a lone
     // surrogate) can't be printed where a failure reports it.
@@ -817,28 +836,91 @@ describe("a poll's answer, never taken on the connector's word", () => {
     expect(answered).toStrictEqual(
       changes.map((_change, index) => ({ index, error: notDeclared }))
     );
-    // A value that throws as it is read is an answer not declared too.
-    const throwing = await pollHostile("throwing", {
-      events: [
-        Object.defineProperty(occurrence(), "data", {
-          get: () => {
-            throw new Error("Read me not");
-          },
-        }),
-      ],
+    // A value that throws as it is read, outside an occurrence, too.
+    hostileAnswers.set(
+      "throwing",
+      Object.defineProperty(quiet(), "cursor", {
+        get: () => {
+          throw new Error("Read me not");
+        },
+      })
+    );
+    const throwing = await rpc(hostile, "events/poll", {
+      name: "item.added",
+      arguments: { board: "throwing" },
+      cursor: "c",
     });
     expect(throwing.error).toStrictEqual(notDeclared);
-    const { result } = await pollHostile("good", {
-      events: [occurrence({ version: "v2" })],
-    });
-    expect(result?.events).toStrictEqual([
-      {
-        eventId: "i1@v2",
-        name: "item.added",
-        timestamp: "2026-12-01T09:00:00.123+01:00",
-        data: { id: "i1" },
+  });
+
+  it("leaves out alone each occurrence that isn't what its event declares, counting it, and answers the others and its cursor", async () => {
+    const throwing = Object.defineProperty(occurrence(), "data", {
+      get: () => {
+        throw new Error("Read me not");
       },
-    ]);
+    });
+    const unfit: unknown[] = [
+      7,
+      occurrence({ id: "" }),
+      occurrence({ id: 7 }),
+      occurrence({ version: "" }),
+      occurrence({ timestamp: "yesterday" }),
+      occurrence({ timestamp: "2026-13-01T09:00:00Z" }),
+      occurrence({ timestamp: "2026-02-30T09:00:00Z" }),
+      occurrence({ timestamp: "2026-12-01T24:00:00Z" }),
+      occurrence({ timestamp: "2026-12-01T09:00:00+24:00" }),
+      // Not text: a lone surrogate, which no event ID can carry.
+      occurrence({ id: "i\uD800" }),
+      occurrence({ version: "\uDC00v" }),
+      occurrence({ data: { id: 1 } }),
+      occurrence({ data: { id: "i1", body: "undeclared" } }),
+      occurrence({ data: "i1" }),
+      occurrence({ id: "x".repeat(600) }),
+      // Its ID fits, but not once its `@`, percent-encoded, is.
+      occurrence({ id: "@".repeat(171) }),
+      occurrence({ data: { id: "x".repeat(maxEventDataBytes) } }),
+      // A value that throws as it is read.
+      throwing,
+    ];
+    const events: unknown[] = [occurrence({ id: "first" })];
+    // A hole: no occurrence where one is counted.
+    events.length = 2;
+    events.push(...unfit, occurrence({ id: "last", version: "v2" }));
+    const { result } = await pollHostile("mixed", {
+      events,
+      cursor: "past-all",
+      hasMore: true,
+    });
+    expect(result).toStrictEqual({
+      resultType: "complete",
+      events: [
+        {
+          eventId: "first",
+          name: "item.added",
+          timestamp: "2026-12-01T09:00:00.123+01:00",
+          data: { id: "i1" },
+        },
+        {
+          eventId: "last@v2",
+          name: "item.added",
+          timestamp: "2026-12-01T09:00:00.123+01:00",
+          data: { id: "i1" },
+        },
+      ],
+      cursor: "past-all",
+      hasMore: true,
+      truncated: false,
+      _meta: { [droppedEventsMetaKey]: unfit.length + 1 },
+    });
+    // What connect takes of it: every one left out, counted.
+    const alone = await pollHostile("alone", {
+      events: [occurrence({ data: "i1" })],
+    });
+    expect(eventPollResultSchema.parse(alone.result)).toMatchObject({
+      events: [],
+      cursor: "c",
+      _meta: { [droppedEventsMetaKey]: 1 },
+    });
   });
 
   it("from a null cursor fails a poll that answers events or more to come, as no backfill", async () => {
@@ -859,8 +941,8 @@ describe("a poll's answer, never taken on the connector's word", () => {
   });
 
   it("answers hasMore as often as its handler says: capping a source that never runs dry is its caller's", async () => {
-    // One poll is one call: the server keeps nothing between polls, so
-    // connect caps how many times in a row it polls again at once.
+    // One poll is one call: the server keeps nothing between polls, and
+    // connect polls a source that said so again at its next sync.
     const endless = { events: [occurrence()], hasMore: true };
     const answered = await Promise.all(
       ["a", "b", "c"].map(async (board) => {
@@ -924,6 +1006,7 @@ describe("a poll's answer, never taken on the connector's word", () => {
       cursor: "c",
       hasMore: false,
       truncated: false,
+      _meta: { [droppedEventsMetaKey]: 1 },
     };
     expect(eventPollResultSchema.safeParse(valid).success).toBeTruthy();
     const changes: Record<string, unknown>[] = [
@@ -941,6 +1024,14 @@ describe("a poll's answer, never taken on the connector's word", () => {
       { events: [{ ...won, data: [7] }] },
       { events: [{ ...won, data: { blob: "x".repeat(maxEventDataBytes) } }] },
       { events: [{ ...won, extra: true }] },
+      // The count of those left out: always said, a whole number, and
+      // with those kept, no more than a poll answers.
+      { _meta: undefined },
+      { _meta: {} },
+      { _meta: { [droppedEventsMetaKey]: -1 } },
+      { _meta: { [droppedEventsMetaKey]: 0.5 } },
+      { _meta: { [droppedEventsMetaKey]: maxPollEvents } },
+      { _meta: { [droppedEventsMetaKey]: 0, extra: true } },
     ];
     expect(
       changes.map((change) => ({

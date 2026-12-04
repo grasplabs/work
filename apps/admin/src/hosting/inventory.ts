@@ -16,7 +16,9 @@
  * comes first.
  */
 import "@tanstack/react-start/server-only";
+import { packageBuilderService } from "@grasp-os/shared/connect-gateway";
 import type { ConnectGatewayProps } from "@grasp-os/shared/connect-gateway";
+import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import {
   clientResourceName,
   deploymentIdAlphabet,
@@ -37,46 +39,6 @@ import {
 import { holdsClient, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import { clientHostingOf, resourceJurisdictionOf } from "./organization.ts";
-
-export const inventoryErrorCodes = [
-  /** No destination by that id. */
-  "destination_unknown",
-  /**
-   * The client is placed elsewhere: moving it is a
-   * migration onto new resources, never a relabel.
-   */
-  "placement_changed",
-  /** The client has no placement yet. */
-  "not_placed",
-  /** A release's bucket binding names no bucket. */
-  "bucket_jurisdiction",
-  /** A Durable Object migration the inventory can't follow without a decision (rename, transfer). */
-  "unsupported_durable_object_migration",
-  /** A recorded resource differs from what the release needs of that role. */
-  "resource_conflict",
-  /** A binding names a resource the client's inventory doesn't have (or hasn't observed). */
-  "resource_missing",
-  /** A resource that belongs to another client, deployment or destination. */
-  "foreign_resource",
-  /** A binding of a kind rendering doesn't map. */
-  "unsupported_binding",
-  /** A release resource the client naming scheme doesn't name (@grasp-os/shared/names). */
-  "resource_unnamed",
-  /** A binding that would take the Workers' Durable Objects out of the EU-restricted namespace. */
-  "durable_object_jurisdiction",
-  /** A binding names a placeholder rendering doesn't fill. */
-  "unknown_placeholder",
-  /** The destination has no Cloudflare account and namespace recorded. */
-  "destination_unsupported",
-  /** A resource exists under a recorded name, but no run of this client asked for it. */
-  "unowned_resource",
-  /** The provider reports a resource outside the jurisdiction the inventory records. */
-  "resource_outside_jurisdiction",
-  /** Another runner took the client over: this one changes nothing more. */
-  "runner_replaced",
-] as const;
-
-export type InventoryErrorCode = (typeof inventoryErrorCodes)[number];
 
 /** Why placing, allocating or rendering stopped: a fixed code and identifiers only. */
 export class InventoryError extends Error {
@@ -534,7 +496,6 @@ export const recordProviderId = async (
 /** Binding kinds that name no resource of the client's: nothing to map. */
 const unmappedBindings = new Set([
   "assets",
-  "send_email",
   "version_metadata",
   "worker_loader",
 ]);
@@ -556,9 +517,11 @@ export interface RenderOptions {
    * by a service binding (10143, GRA-430), so each service binding binds
    * the connect gateway instead, its props naming the client's own script
    * (@grasp-os/shared/connect-gateway, GRA-1217): this one, the gateway of
-   * the namespace's stage (@grasp-os/shared/names). Unset elsewhere.
+   * the namespace's stage (@grasp-os/shared/names). A `send_email`
+   * binding binds its `Mail` entrypoint, its props naming the client, so
+   * the client holds no sender of its own.
    */
-  connectGateway?: string;
+  connectGateway: string;
   /**
    * Where the Worker makes its Durable Objects: in the EU-restricted
    * namespace (unset, the default), or in none, for an organization that
@@ -577,8 +540,9 @@ export interface RenderedWorker {
  * `worker`'s bindings mapped onto client `placement`'s `inventory`: each
  * D1 binding to its database's observed id, each R2 binding to its
  * bucket in the jurisdiction the inventory records, each service to the
- * client's own script and each Durable Object binding to a live class of
- * the Worker's own script. A resource that isn't the placement's own (another
+ * client's own script through the gateway, the mail to the gateway's
+ * `Mail`, and each Durable Object binding to a live class of the Worker's
+ * own script. A resource that isn't the placement's own (another
  * client's, deployment's or destination's), isn't recorded, or is
  * tombstoned stops it, as does any binding kind it doesn't map, any
  * placeholder left and any binding named for the Durable Object
@@ -588,7 +552,7 @@ export const renderClientWorker = (
   worker: WorkerEntry,
   placement: ClientPlacement,
   inventory: readonly ClientResource[],
-  { connectGateway, durableObjects = "eu" }: RenderOptions = {}
+  { connectGateway, durableObjects = "eu" }: RenderOptions
 ): RenderedWorker => {
   const byRole = new Map(inventory.map((row) => [row.role, row]));
   const resource = (
@@ -675,15 +639,28 @@ export const renderClientWorker = (
         break;
       }
       case "service": {
+        // The package builder: the gateway's `Builder`, its props naming
+        // the client, as the mail's do.
+        if (binding.service === packageBuilderService) {
+          if (binding.entrypoint !== undefined) {
+            throw new InventoryError(
+              "unsupported_binding",
+              `${worker.name}'s ${binding.name} names an entrypoint of the package builder`
+            );
+          }
+          return {
+            type: "service",
+            name: binding.name,
+            service: connectGateway,
+            entrypoint: "Builder",
+            props: { organization: placement.clientId },
+          };
+        }
         const script = resource(
           binding.name,
           `worker:${String(binding.service)}`,
           "worker_script"
         ).physicalName;
-        if (connectGateway === undefined) {
-          rendered.service = script;
-          break;
-        }
         // The gateway forwards to the default entrypoint alone.
         if (binding.entrypoint !== undefined) {
           throw new InventoryError(
@@ -698,6 +675,17 @@ export const renderClientWorker = (
           name: binding.name,
           service: connectGateway,
           props: { script } satisfies ConnectGatewayProps,
+        };
+      }
+      case "send_email": {
+        // Only what the binding is, the gateway's mail and its props: no
+        // sender, recipient or other limit of the release's reaches it.
+        return {
+          type: "service",
+          name: binding.name,
+          service: connectGateway,
+          entrypoint: "Mail",
+          props: { organization: placement.clientId },
         };
       }
       case "durable_object_namespace": {

@@ -6,17 +6,14 @@ import {
   auditedDuring,
   openRpc,
   outcome,
-  signedIn,
   signedInApi,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 
 // Apps people ask Grasp to add, as the catalog doesn't have them. What
 // could go wrong: what someone typed reaching the audit log, a link that
 // runs script where the request is shown, the same app piling up as many
-// requests, Grasp staff asking in a client's name, and someone outside
-// the organization reading the list.
+// requests, and someone outside the organization reading the list.
 
 const idp = mockIdp();
 
@@ -176,49 +173,32 @@ describe("app requests", { timeout: 60_000 }, () => {
     ).toStrictEqual([first.userId, second.userId, third.userId].toSorted());
   });
 
-  it("refuse a request it can't keep, Grasp staff, and anyone signed out, keeping and recording nothing", async () => {
+  it("refuse a request it can't keep, and anyone signed out, keeping and recording nothing", async () => {
     const person = await signedInApi(idp, "user");
-    const staff = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
     const nobody = await openRpc();
 
-    const audited = await auditedDuring(
-      async () => {
-        await expect(
-          Promise.all(
-            [
-              { name: "" },
-              { name: "   " },
-              { name: "x".repeat(129) },
-              { name: "Exact", url: ["javascript", "alert(1)"].join(":") },
-              { name: "Exact", url: "not a link" },
-              { name: "Exact", why: "x".repeat(2001) },
-              { name: "Exact", extra: true },
-            ].map(
-              async (request) =>
-                await outcome(person.api.connections.requestApp(request))
-            )
+    const audited = await auditedDuring(async () => {
+      await expect(
+        Promise.all(
+          [
+            { name: "" },
+            { name: "   " },
+            { name: "x".repeat(129) },
+            { name: "Exact", url: ["javascript", "alert(1)"].join(":") },
+            { name: "Exact", url: "not a link" },
+            { name: "Exact", why: "x".repeat(2001) },
+            { name: "Exact", extra: true },
+          ].map(
+            async (request) =>
+              await outcome(person.api.connections.requestApp(request))
           )
-        ).resolves.toStrictEqual(
-          Array.from({ length: 7 }, () => "connection.invalid")
-        );
-        await expect(
-          outcome(
-            staff.core
-              .authenticate()
-              .connections.requestApp({ name: `Staff ${unique()}` })
-          )
-        ).resolves.toBe("role.forbidden");
-      },
-      { staffAccesses: true }
-    );
+        )
+      ).resolves.toStrictEqual(
+        Array.from({ length: 7 }, () => "connection.invalid")
+      );
+    });
 
-    // Nothing of any request is kept; Grasp staff's attempt is on record
-    // as theirs, by where it was made (staff-audit.ts).
-    expect(
-      audited.map(({ action, detail }) => [action, detail.surface])
-    ).toStrictEqual([["staff.accessed", "connections.requestApp"]]);
+    expect(audited).toStrictEqual([]);
     await expect(
       outcome(nobody.core.authenticate().connections.appRequests())
     ).resolves.toBe("auth.unauthenticated");

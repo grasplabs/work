@@ -9,8 +9,7 @@ import { onboardingStages } from "./onboarding-summary.ts";
 // anyone wrote: the admin holds no client data, and this keeps it so, as
 // the onboarding summary does (`onboarding-summary.ts`). Only the admin
 // reads it: the request is signed with the key both derive from the
-// client's auth secret for this purpose alone, as platform updates are
-// (`platform-change.ts`). Unlike the admin snapshot (`admin-snapshot.ts`)
+// client's admin call secret for this purpose alone. Unlike the admin snapshot (`admin-snapshot.ts`)
 // it names nobody, so no staff member is named in the request and no read
 // is in the company's audit log.
 //
@@ -136,12 +135,21 @@ export const adminSummarySchema = z.object({
     .object({ works: count, again: count, stopped: count })
     .nullable(),
   /**
-   * How many apps the company asked Grasp to add; null once the company
-   * ended Grasp's staff access, as it then gets only what running the
-   * service needs (onboarding, needs, connectors).
+   * Whether the company lets Grasp's staff in (core's staff-access.ts).
+   * Off, its admins turned Grasp staff access off: Grasp's admin then gets
+   * only what running the service needs (onboarding, needs, connectors),
+   * and its snapshot, kickoff, commands and deck are refused. A core of a
+   * release before the switch sends none: not reported, as the admin and
+   * each core are a release apart during every rollout, and for a pinned
+   * organization for as long as it stays pinned. Release skew alone: it is
+   * required again, and "Not reported" goes from the admin's home and
+   * overview, once no organization can run a release older than the
+   * staff-access switch.
    */
+  staffAccess: z.enum(["on", "off"]).optional(),
+  /** How many apps the company asked Grasp to add; null while `staffAccess` is off. */
   asked: count.nullable(),
-  /** How the company uses Grasp; null once it ended Grasp's staff access, as `asked`. */
+  /** How the company uses Grasp; null while `staffAccess` is off, as `asked`. */
   activity: z
     .object({
       /** Workflow runs started on each of the last 30 UTC days, oldest first, as they stand now. */

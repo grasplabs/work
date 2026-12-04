@@ -361,16 +361,43 @@ export interface VendorErrors {
 }
 
 /**
+ * What a call's API knows of its connector: its vendor's name in the
+ * errors a caller sees (`title`), the hosts it may reach, those its
+ * connection's credential goes to, the path its routes are under, and how
+ * its vendor's error answers read.
+ */
+export interface ApiConnector {
+  title: string;
+  hosts: readonly string[];
+  credentialHosts: readonly string[];
+  base?: string;
+  errors?: VendorErrors;
+}
+
+/**
+ * `error` as an answer from a host the connection's credential doesn't go
+ * to stands for: a rate limit there (a public API's, a second server's) is
+ * not the connection's, so it fails the call as `unavailable`, with its
+ * wait, and connect pauses nothing for it, as its egress doesn't.
+ */
+const fromAnotherHost = (error: unknown): unknown =>
+  error instanceof ToolError && error.details?.code === "throttled"
+    ? new ToolError(error.message, {
+        ...error.details,
+        code: "unavailable",
+        notPerformed: error.notPerformed,
+        reason: error.reason,
+      })
+    : error;
+
+/**
  * The API one call of a tool may use: its `routes` on the connector's
- * `hosts` under its `base`, at the vendor called `name` in the errors a
- * caller sees, its error answers read as `errors` says.
+ * hosts under its base, its vendor's error answers read as its `errors`
+ * say.
  */
 export const apiFor = (
-  name: string,
-  hosts: readonly string[],
-  routes: readonly Route[],
-  base = "",
-  errors: VendorErrors = {}
+  { title: name, hosts, credentialHosts, base = "", errors = {} }: ApiConnector,
+  routes: readonly Route[]
 ): { api: Api; wrote: () => boolean } => {
   const vendor = providerFetch({
     name,
@@ -451,7 +478,9 @@ export const apiFor = (
         // Refused (a throttle, a 4xx, egress) rather than lost on the way.
         writeDidNothing ||=
           write && error instanceof ToolError && !error.outcomeUnknown;
-        throw error;
+        throw credentialHosts.includes(target.host)
+          ? error
+          : fromAnotherHost(error);
       } finally {
         pending -= 1;
       }

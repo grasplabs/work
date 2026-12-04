@@ -30,6 +30,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { httpApiReceivedUrl } from "./connect-providers.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import {
   definitionOf,
@@ -197,7 +198,8 @@ const call = async (
       reference: { name: path, kind: fn?.kind ?? "action" },
       args: input,
       ...(key === undefined ? {} : { idempotencyKey: key }),
-    })
+    }),
+    "workflow"
   );
   return answered.result;
 };
@@ -256,7 +258,7 @@ describe("an App calling an outside API", () => {
       { amount: 10 },
       "k1"
     );
-    for (const held of await invoices.builder.api.pendingActions.list()) {
+    for (const held of await inboxHeld(invoices.builder)) {
       // oxlint-disable-next-line no-await-in-loop -- one at a time
       await invoices.builder.api.pendingActions.confirm(
         held.id,

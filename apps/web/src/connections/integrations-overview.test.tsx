@@ -52,6 +52,8 @@ const entry = (
   group: "Chat",
   auth: "managed",
   offered: true,
+  // A native entry here is a suite's, as connect marks it.
+  ...(source === "native" && { suite: true }),
 });
 
 const connection = (
@@ -61,6 +63,8 @@ const connection = (
   id: `c-${provider}`,
   source: "native",
   provider,
+  // A native connection here is a suite's, as connect marks it.
+  suite: true,
   name: provider,
   scope: "shared",
   status: "active",
@@ -75,8 +79,8 @@ const connection = (
 let root: Root | undefined;
 
 /** The overview's header and tiles at `/connectors`, and the router, to read where a press went. */
-const admin = { role: "admin", staff: false, userId: "u1" } as const;
-const member = { role: "user", staff: false, userId: "u2" } as const;
+const admin = { role: "admin", userId: "u1" } as const;
+const member = { role: "user", userId: "u2" } as const;
 
 /** The tiles, each opening its app over the page as the overview does (`?app=`). */
 const Tiles = ({
@@ -84,7 +88,7 @@ const Tiles = ({
   identity,
 }: {
   integrations: readonly Integration[];
-  identity: { role: "admin" | "user"; staff: boolean; userId: string };
+  identity: { role: "admin" | "user"; userId: string };
 }) => {
   const navigate = useNavigate({ from: "/connectors/" });
   return (
@@ -106,7 +110,7 @@ const Tiles = ({
 
 const opened = async (
   connections: ListedConnection[],
-  identity: { role: "admin" | "user"; staff: boolean; userId: string } = admin,
+  identity: { role: "admin" | "user"; userId: string } = admin,
   known: Known = nothingKnown
 ) => {
   const integrations = integrationsOf(

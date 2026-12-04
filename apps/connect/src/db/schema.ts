@@ -372,6 +372,50 @@ export const connectorBlockedTools = sqliteTable(
 );
 
 /**
+ * The tools an admin blocked on a native suite (Google Workspace, Microsoft
+ * 365), by its provider (`google`, `microsoft`) and the name its release
+ * declares them under (GRA-2383): what `connector_blocked_tools` is for a
+ * connector, which a suite has no `connectors` row for. No choice on any
+ * of its connections allows such a tool, and a call of it is refused
+ * before anything goes out (src/tool-choices.ts).
+ */
+export const suiteBlockedTools = sqliteTable(
+  "suite_blocked_tools",
+  {
+    provider: text().notNull(),
+    name: text().notNull(),
+    blockedBy: text("blocked_by").notNull(),
+    blockedAt: timestamp("blocked_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.provider, table.name] })]
+);
+
+/**
+ * What each tool of a connection to a connector (one made from a URL or a
+ * vendor's MCP built-in) or to a native suite (Google Workspace, Microsoft
+ * 365) may do when the chat's agent calls it (GRA-2383): `never`, `read`
+ * (only for a tool that only reads) or `write` (held for its person as a
+ * change). One row per connection and tool, set by an admin for a shared
+ * connection and by its owner for a personal one (src/tool-choices.ts). A
+ * tool with no row is refused, as one set to `never` is. Composio's own
+ * choices stay in `connections.tools` until GRA-2329 deletes them.
+ */
+export const connectionToolChoices = sqliteTable(
+  "connection_tool_choices",
+  {
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    tool: text().notNull(),
+    choice: text({ enum: ["never", "read", "write"] }).notNull(),
+    /** Who set it last: an admin, or the personal connection's owner. */
+    chosenBy: text("chosen_by").notNull(),
+    chosenAt: timestamp("chosen_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.connectionId, table.tool] })]
+);
+
+/**
  * The tools a connector's server listed for a connection at its last read
  * (`connections.tool_list_read_at`), each replaced whole by the next read:
  * what a call of it is checked against, what its class is computed from
@@ -934,8 +978,12 @@ export const callChanges = sqliteTable(
  * that failed in a row, each waiting longer. `read_at` is when the last
  * read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
- * last lost its cursor, until it has one again. Events are only of what
- * the source got after `created_at`.
+ * last lost its cursor, until it has one again. `dropping_since` is when
+ * its polls began leaving out records that don't fit its event, until a
+ * poll keeps what it reads with none left out: the owners of its triggers
+ * are told once each time it is set, as they listen (core's
+ * connector-source-notices.ts, which names each notice by it).
+ * Events are only of what the source got after `created_at`.
  */
 export const eventSources = sqliteTable(
   "event_sources",
@@ -951,6 +999,7 @@ export const eventSources = sqliteTable(
     lostAt: timestamp("lost_at"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
+    droppingSince: timestamp("dropping_since"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

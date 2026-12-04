@@ -1,5 +1,4 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { staffWindowOpen } from "@grasp-os/shared/deployment-config";
 import { log } from "@grasp-os/shared/log";
 import {
   billingSettingsSchema,
@@ -7,6 +6,8 @@ import {
   orgSettingsErrors,
   ownAgentsDefault,
   ownAgentsSettingsSchema,
+  staffAccessDefault,
+  staffAccessSettingsSchema,
 } from "@grasp-os/shared/org-settings";
 import type {
   BillingSettings,
@@ -14,40 +15,52 @@ import type {
   OrgSettingsApi,
   OwnAgentsSettings,
   SignInSettings,
+  StaffAccessSettings,
+  StaffAccessView,
 } from "@grasp-os/shared/org-settings";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
-import { orgSettings } from "./db/core/schema.ts";
+import { orgSettings, sessions } from "./db/core/schema.ts";
+import { identityChanged } from "./identity-changes.ts";
 import { ownAgentsKind } from "./own-agents-switch.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import {
+  staffAccessKind,
+  staffAccessOn,
+  staffAccessOnSql,
+} from "./staff-access.ts";
 
 // The organization's settings an admin keeps beside its name and time
-// zone (@grasp-os/shared/org-settings): billing, and whether people may
-// have agents of their own (own-agents-switch.ts), each a row in
-// `org_settings`; and, read only, how people sign in, from the
-// deployment's config. Its admins read them, Grasp staff included (whose every
-// view is audited, staff-audit.ts); only its own admins change them, as
-// for the organization's name: what the client is billed as is the
-// client's to say. A change writes only while the
-// admin still is one and the value differs, with its audit event in the
-// same batch, naming the fields that changed, never their values (an
-// address or an email is the client's business, not the log's).
+// zone (@grasp-os/shared/org-settings): billing, whether people may have
+// agents of their own (own-agents-switch.ts) and whether Grasp's staff may
+// sign in (staff-access.ts), each a row in `org_settings`; and, read only,
+// how people sign in, from the deployment's config. Its admins read and
+// change them, Grasp staff included (whose every view and change is
+// audited, staff-audit.ts), but for Grasp's staff access, which only the
+// organization's own admins change: staff never decide whether they may
+// be here. A change writes only while the admin still is one and the
+// value differs, with its audit event in the same batch, naming the
+// fields that changed, never their values (an address or an email is the
+// client's business, not the log's).
 
 /** A kind of setting: its row, how it is checked, and what it is until set. */
 interface Kind<T> {
-  key: "billing" | typeof ownAgentsKind;
+  key: "billing" | typeof ownAgentsKind | typeof staffAccessKind;
   schema: z.ZodType<T>;
   fallback: T;
-  invalid: "org_settings.billing_invalid" | "org_settings.own_agents_invalid";
+  invalid:
+    | "org_settings.billing_invalid"
+    | "org_settings.own_agents_invalid"
+    | "org_settings.staff_access_invalid";
 }
 
 const billing: Kind<BillingSettings> = {
@@ -62,6 +75,13 @@ const ownAgents: Kind<OwnAgentsSettings> = {
   schema: ownAgentsSettingsSchema,
   fallback: ownAgentsDefault,
   invalid: "org_settings.own_agents_invalid",
+};
+
+const staffAccess: Kind<StaffAccessSettings> = {
+  key: staffAccessKind,
+  schema: staffAccessSettingsSchema,
+  fallback: staffAccessDefault,
+  invalid: "org_settings.staff_access_invalid",
 };
 
 /**
@@ -105,10 +125,10 @@ const changedFields = (before: object, next: object): string => {
     .join(",");
 };
 /**
- * Replaces a setting with `input`, checked, while `by` is one of the
- * organization's own admins: in one batch, the write (only while it
- * differs and they still are an admin) and its audit event, recorded only
- * when it wrote.
+ * Replaces a setting with `input`, checked, while `by` is an admin (Grasp's
+ * staff access: one of the organization's own): in one batch, the write
+ * (only while it differs and they still are an admin) and its audit event,
+ * recorded only when it wrote.
  */
 const saveSetting = async <T extends object>(
   env: Env,
@@ -116,7 +136,7 @@ const saveSetting = async <T extends object>(
   kind: Kind<T>,
   input: unknown
 ): Promise<T> => {
-  if (by.staff || !isAdmin(by.role)) {
+  if (!isAdmin(by.role) || (by.staff && kind.key === staffAccessKind)) {
     log.warn("org_settings.refused", { actor: by.userId, kind: kind.key });
     throw roleErrors.create("role.forbidden");
   }
@@ -138,7 +158,7 @@ const saveSetting = async <T extends object>(
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(activeMember(by.userId, ["admin"]));
+    .where(activeMember(env, by.userId, ["admin"]));
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)
@@ -159,13 +179,31 @@ const saveSetting = async <T extends object>(
     // Nothing written: it already was so, or they stopped being an admin
     // since their session was checked.
     const still = await db.get<{ admin: number }>(
-      sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
+      sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
     );
     if (still.admin !== 1) {
       throw roleErrors.create("role.forbidden");
     }
   }
   return await readSetting(env, kind);
+};
+
+/**
+ * Ends every staff session while Grasp's staff access is off, and tells
+ * their connections (identity-changes.ts), so they are out at once rather
+ * than at their next call. The switch itself is what keeps them out: a
+ * staff session is nobody's while it is off (auth/identity.ts), so this
+ * holds the condition in its own statement and needs no batch with it.
+ */
+const signStaffOut = async (env: Env): Promise<void> => {
+  const ended = await drizzle(env.DB)
+    .delete(sessions)
+    .where(and(eq(sessions.staff, true), not(staffAccessOnSql)))
+    .returning({ userId: sessions.userId });
+  identityChanged(
+    env,
+    ended.map(({ userId }) => userId)
+  );
 };
 
 const isSet = (secret: string | undefined): boolean =>
@@ -175,10 +213,10 @@ const isSet = (secret: string | undefined): boolean =>
  * How people sign in, from the deployment's config (auth/config.ts): what
  * is set up, and whether each secret is, never a secret itself.
  */
-const signInOf = (env: Env, now: number): SignInSettings => {
+const signInOf = (env: Env): SignInSettings => {
   const config = signInConfig(env);
   if (config === undefined) {
-    return { configured: false, domains: [], providers: [], staffWindow: null };
+    return { configured: false, domains: [], providers: [] };
   }
   const entraSecret = isSet(env.ENTRA_CLIENT_SECRET);
   const googleSecret = isSet(env.GOOGLE_CLIENT_SECRET);
@@ -209,10 +247,6 @@ const signInOf = (env: Env, now: number): SignInSettings => {
             },
           ]),
     ],
-    staffWindow:
-      config.staff === undefined
-        ? null
-        : { open: staffWindowOpen(config, now), until: config.staff.until },
   };
 };
 
@@ -256,10 +290,43 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
     );
   }
 
+  async staffAccess(): Promise<StaffAccessView> {
+    return await withPerson(this.#check, async (by) => {
+      requireReader(by);
+      return await this.#staffAccessView();
+    });
+  }
+
+  async updateStaffAccess(input: unknown): Promise<StaffAccessView> {
+    return await withPerson(this.#check, async (by) => {
+      const { on } = await saveSetting(this.#env, by, staffAccess, input);
+      if (!on) {
+        await signStaffOut(this.#env);
+      }
+      return await this.#staffAccessView();
+    });
+  }
+
+  /**
+   * The switch, offered wherever Grasp's staff can get in at all: staff
+   * sign-in is configured, or Grasp's admin can call this core (on its
+   * own premises it can't).
+   */
+  async #staffAccessView(): Promise<StaffAccessView> {
+    return {
+      offered:
+        signInConfig(this.#env)?.staff !== undefined ||
+        isSet(this.#env.ADMIN_CALL_SECRET),
+      // As every check of who acts reads it, so the card never says
+      // otherwise (staff-access.ts).
+      on: await staffAccessOn(this.#env),
+    };
+  }
+
   async signIn(): Promise<SignInSettings> {
     return await withPerson(this.#check, (by) => {
       requireReader(by);
-      return signInOf(this.#env, Date.now());
+      return signInOf(this.#env);
     });
   }
 }

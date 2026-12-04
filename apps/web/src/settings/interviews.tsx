@@ -1,5 +1,9 @@
 import { remindAfterWorkingDays } from "@grasp-os/shared/onboarding";
-import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
+import type {
+  LinkToSend,
+  MailHeld,
+  OnboardingView,
+} from "@grasp-os/shared/onboarding";
 import type { Campaign } from "@grasp-os/shared/onboarding-campaign";
 import { Alert } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -32,7 +36,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
-import { formatDay, formatDayMonth } from "../format.ts";
+import { formatDay, formatDayMonth, formatNumber } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -86,12 +90,36 @@ const readInterviews = async (
 const teamsPlace = "interview-teams";
 const linksPlace = "interview-links";
 
+/** What holds Grasp's mail back: its day's limit, or mail stopped. */
+const MailHeldNotice = ({ held }: { held: MailHeld }) => {
+  const { t } = useLingui();
+  if (held.kind === "stopped") {
+    return (
+      <Alert variant="warning">
+        {t`Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself. Contact Grasp if you didn’t expect this.`}
+      </Alert>
+    );
+  }
+  if (held.limit === null) {
+    return (
+      <Alert>{t`Today’s email limit is reached. The rest go out over the coming days.`}</Alert>
+    );
+  }
+  const limit = formatNumber(held.limit);
+  return (
+    <Alert>
+      {t`Today’s email limit is reached. Grasp sends up to ${limit} emails a day for your organization. The rest go out over the coming days.`}
+    </Alert>
+  );
+};
+
 /** What keeps the links from going out, said before anything else. */
 const Notices = ({ view }: { view: OnboardingView }) => {
   const { t } = useLingui();
   const { waiting } = view;
   return (
     <>
+      {view.mailHeld === null ? null : <MailHeldNotice held={view.mailHeld} />}
       {view.paused ? (
         <Alert variant="warning">
           {t`Grasp paused the interviews: no link opens and none goes out. The links that are due go out once they run again.`}
@@ -436,14 +464,19 @@ const Activity = ({
               value: formatDay(campaign.closes),
             },
             { id: "links", label: t`Links`, value: linksGo },
-            {
-              id: "reminder",
-              label: t`Grasp’s reminder`,
-              value: plural(wait, {
-                one: "Once, after # working day",
-                other: "Once, after # working days",
-              }),
-            },
+            // An email, so none where Grasp sends none.
+            ...(view.mailSends
+              ? [
+                  {
+                    id: "reminder",
+                    label: t`Grasp’s reminder`,
+                    value: plural(wait, {
+                      one: "Once, after # working day",
+                      other: "Once, after # working days",
+                    }),
+                  },
+                ]
+              : []),
           ]}
           orientation="horizontal"
         />
@@ -464,7 +497,7 @@ const Interviews = ({
   links: LinkToSend[];
   onChanged: () => Promise<void>;
 }) => {
-  const rows = linkRows(campaign, links, view.mailSends);
+  const rows = linkRows(campaign, links);
   // The links start on what needs the admin, when anything does.
   const [filter, setFilter] = useState<LinksFilter>(() =>
     rows.some(needsAdmin) ? "attention" : "all"

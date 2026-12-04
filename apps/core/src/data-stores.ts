@@ -5,7 +5,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
 import type { ReadRequest } from "@grasp-os/shared/store-reads";
 import { committedSchema, dataErrors } from "@grasp-os/shared/stores";
@@ -20,6 +20,7 @@ import type {
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requireAppRole, requireNotArchived } from "./app-access.ts";
@@ -28,9 +29,8 @@ import { mayReadBrainTeamsOf } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { appDefaultStores, apps, businessStores } from "./db/core/schema.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { callObject, inJurisdiction } from "./durable-objects.ts";
 import type { FileReader } from "./file-host.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { recordStoreDeleted, storeClosingMs } from "./store-deletion.ts";
 import type { StoreDeletionMark } from "./store-deletion.ts";
 import type {
@@ -72,12 +72,10 @@ import type {
 //   organization's admins among them, never its creator as such. A store
 //   is never shared on its own: whom it serves follows the App's
 //   membership. Anyone else gets `data.store_unavailable`, as for a store
-//   that doesn't exist. Grasp staff never delete a store: whether a
-//   client's data is destroyed is the client's decision.
+//   that doesn't exist.
 // - A removed App's store stuck: a removed App has no builders, so the
-//   organization's own admins (never Grasp staff) read, change and delete
-//   it (`managedBy`), so its records are never
-//   stuck (erasure, GRA-335).
+//   organization's admins read, change and delete it (`managedBy`), so
+//   its records are never stuck (erasure, GRA-335).
 // - A store is deleted while something still relies on it: the store's
 //   own object refuses (`data.store_in_use`) while any receipt not yet
 //   expired refers to it, which an attempt in flight, a retry to come, a
@@ -418,7 +416,7 @@ const managedBy = async (
     // Its admins', and only those in every team whose Brain content it
     // may hold (GRA-1842), as for a live App.
     if (
-      !isMemberAdmin(by) ||
+      !isAdmin(by.role) ||
       !(await mayReadBrainTeamsOf(
         env,
         app.id,
@@ -509,10 +507,9 @@ const boundToRelease = async (env: Env, id: StoreId): Promise<boolean> => {
 };
 
 /**
- * Deletes store `id` for `by`, who must manage it and isn't Grasp staff:
- * marked closing first, by this deletion alone (`markClosing`), and
- * refused, and audited, while another deletion holds the mark
- * (`data.store_closing`), while any sealed release its App keeps is bound
+ * Deletes store `id` for `by`, who must manage it: marked closing first,
+ * by this deletion alone (`markClosing`), and refused, and audited, while
+ * another deletion holds the mark (`data.store_closing`), while any sealed release its App keeps is bound
  * to it (`data.store_bound`: its calls would fail with
  * `data.store_unavailable`), or while a receipt not yet expired refers to
  * it (`data.store_in_use`: the store's object decides, store-host.ts).
@@ -525,7 +522,6 @@ export const deleteStore = async (
   by: Acting,
   id: string
 ): Promise<void> => {
-  requireNotStaff(by);
   const store = await managedBy(env, by, id);
   const actor = by.actor ?? actorOf(by);
   // Marked closing first, by this deletion alone, before its object is
@@ -588,12 +584,21 @@ export const deleteStore = async (
   await recordStoreDeleted(env, store, mark);
 };
 
-/** Store `storeId`'s object, as core calls it, its ID bound to every call. */
+/**
+ * Store `storeId`'s object, as core calls it, its ID bound to every call.
+ * Its reads, which are safe to make twice, are made again on a stub of
+ * their own when the call broke on its way (`callObject`: the object
+ * reset by a deploy or a restart, or anything else the platform marks
+ * retryable; at most 3 attempts, 100 then 200 ms apart), so a read under
+ * way as the store restarts answers rather than fails the query, or a
+ * live query's page.
+ */
 const storeClient = (
   env: Pick<Env, "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
   storeId: StoreId
 ): OpenStore => {
-  const stub = inJurisdiction(env, env.DATA_STORES).getByName(storeId);
+  const stubOf = () => inJurisdiction(env, env.DATA_STORES).getByName(storeId);
+  const stub = stubOf();
   return {
     id: storeId,
     applySchema: async (change) => await stub.applySchema(storeId, change),
@@ -603,15 +608,23 @@ const storeClient = (
     stageMigration: async (batch) => {
       await stub.stageMigration(storeId, JSON.stringify(batch));
     },
-    get: async (table, recordId) => await stub.get(storeId, table, recordId),
+    get: async (table, recordId) =>
+      await callObject(
+        async () => await stubOf().get(storeId, table, recordId)
+      ),
     claim: async (claim) => claimedOf(await stub.claim({ ...claim, storeId })),
     commit: async (commit) =>
       committedSchema.parse(
         JSON.parse(await stub.commit({ ...commit, storeId }))
       ),
     read: async (scope, request, staged) =>
-      readResultOf(await stub.read(storeId, scope, request, staged)),
-    generations: async (names) => await stub.generations(storeId, names),
+      readResultOf(
+        await callObject(
+          async () => await stubOf().read(storeId, scope, request, staged)
+        )
+      ),
+    generations: async (names) =>
+      await callObject(async () => await stubOf().generations(storeId, names)),
     history: async (scope, table, recordId, before) =>
       historyOf(await stub.history(storeId, scope, table, recordId, before)),
     stageImport: async (batch) => {
@@ -626,31 +639,44 @@ const storeClient = (
 };
 
 /**
- * The store `id`, if the inventory lists it and it isn't deleted;
- * otherwise `data.store_unavailable`, the same for a store that never
- * existed as for a deleted one.
+ * Whether the inventory lists store `id` and hasn't deleted it, as a
+ * statement to batch with others (`listedStore` reads it back). `id` may
+ * be SQL, as a batch reads which store a release binds.
  */
+export const listedStoreRead = (db: DrizzleD1Database, id: string | SQL) =>
+  db
+    .select({ id: businessStores.id })
+    .from(businessStores)
+    .where(and(eq(businessStores.id, id), isNull(businessStores.deletedAt)))
+    .limit(1);
+
+/**
+ * The store `id`, once the inventory was read to list it and not have it
+ * deleted (`listed`, from `listedStoreRead`); otherwise
+ * `data.store_unavailable`, the same for a store that never existed as
+ * for a deleted one.
+ */
+export const listedStore = (
+  env: Pick<Env, "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
+  id: string,
+  listed: boolean
+): OpenStore => {
+  const parsed = storeIdSchema.safeParse(id);
+  if (!(parsed.success && listed)) {
+    throw dataErrors.create("data.store_unavailable");
+  }
+  return storeClient(env, parsed.data);
+};
+
+/** `listedStore`, of what `listedStoreRead` reads now. */
 export const openStore = async (
   env: Pick<Env, "DB" | "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
   id: string
 ): Promise<OpenStore> => {
-  const parsed = storeIdSchema.safeParse(id);
-  const row = parsed.success
-    ? await drizzle(env.DB)
-        .select({ id: businessStores.id })
-        .from(businessStores)
-        .where(
-          and(
-            eq(businessStores.id, parsed.data),
-            isNull(businessStores.deletedAt)
-          )
-        )
-        .get()
-    : undefined;
-  if (!parsed.success || row === undefined) {
-    throw dataErrors.create("data.store_unavailable");
-  }
-  return storeClient(env, parsed.data);
+  const listed = storeIdSchema.safeParse(id).success
+    ? await listedStoreRead(drizzle(env.DB), id)
+    : [];
+  return listedStore(env, id, listed.length > 0);
 };
 
 /**

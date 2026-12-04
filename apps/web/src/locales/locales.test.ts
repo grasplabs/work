@@ -3,8 +3,8 @@ import type { Token } from "@messageformat/parser";
 import { describe, expect, it } from "vite-plus/test";
 
 // Every language has every message, each one valid ICU, and each keeps the
-// English placeholders and tags: a translation that drops `{name}` or
-// `<0>` breaks the page. The catalogs are read as text: the Lingui plugin
+// English placeholders, select branches and tags: a translation that drops
+// `{name}`, a branch or `<0>` breaks the page. The catalogs are read as text: the Lingui plugin
 // compiles a `.po` import, and this needs what translators wrote.
 
 interface Entry {
@@ -86,6 +86,11 @@ const slots = (message: string): string[] => {
       if (token.type === "plural" || token.type === "select") {
         names.add(`{${token.arg}}`);
         for (const each of token.cases) {
+          // A select's branches are the same in every language: one
+          // dropped leaves its case in the English words.
+          if (token.type === "select") {
+            names.add(`{${token.arg}, ${each.key}}`);
+          }
           walk(each.tokens);
         }
       }

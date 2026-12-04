@@ -46,6 +46,13 @@ export default withNativeSyncs(
     name: "microsoft-365",
     provider: "microsoft",
     title: "Microsoft 365",
+    // First mail and calendar to the people connecting it, whatever its
+    // category would say.
+    catalog: {
+      group: "Email and calendar",
+      categories: ["Productivity"],
+      products: ["Outlook", "OneDrive", "SharePoint"],
+    },
     auth: microsoftAuth,
     hosts: [graphHost],
     base: graphBase,

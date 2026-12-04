@@ -16,7 +16,6 @@ import {
   permissionRequestSchema,
 } from "@grasp-os/shared/permissions";
 import type { Permission } from "@grasp-os/shared/permissions";
-import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -136,6 +135,11 @@ export interface AskableConnection {
    * a workflow asks for it, never the chat.
    */
   forAppsOnly?: true;
+  /**
+   * Why the chat can't use this shared connection: its audience doesn't
+   * hold the person (GRA-2383). Its account is then left out.
+   */
+  closed?: string;
 }
 
 /** What asking did, as the chat's code reads it. */
@@ -217,7 +221,7 @@ const scopePerson = async (
   scope: Pick<AgentScope, "personId">
 ): Promise<ConnectionPerson> => {
   const [member, user] = await Promise.all([
-    memberOf(env.DB, scope.personId),
+    memberOf(env, scope.personId),
     drizzle(env.DB)
       .select({ email: users.email })
       .from(users)
@@ -626,10 +630,6 @@ const decide = async (
   id: string | undefined,
   decision: Decision
 ): Promise<Permission> => {
-  if (by.staff) {
-    // Grasp staff never decide a client's permissions.
-    throw roleErrors.create("role.forbidden");
-  }
   const found = id === undefined ? undefined : await findRow(env, id);
   if (
     found === undefined ||
@@ -665,7 +665,7 @@ const decide = async (
           eq(permissions.status, "requested"),
           ofChat(permissions, chat),
           eq(permissions.requestedBy, by.userId),
-          activeMember(by.userId),
+          activeMember(env, by.userId),
           granting ? noBindingClash : undefined
         )
       )

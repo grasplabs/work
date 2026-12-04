@@ -25,17 +25,19 @@ const integration = (
   logo: null,
   toolCount: 1,
   offered: true,
+  // A native entry the catalog lists here is a suite's, as connect marks it.
+  ...(source === "native" && { suite: true }),
   listed: true,
   connections: [],
 });
 
-const someone = (role: Identity["role"], staff = false): Identity => ({
+const someone = (role: Identity["role"]): Identity => ({
   userId: "me",
   email: "me@acme.test",
   name: "Me",
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: "2026-10-18T00:00:00.000Z",
 });
 
@@ -55,6 +57,18 @@ describe("connecting from the Connectors page", () => {
         someone("user")
       ),
     ]).toStrictEqual([true, false, true]);
+  });
+
+  it("isn't offered for a native entry the catalog doesn't mark as a suite's", () => {
+    const { suite: _suite, ...unmarked } = integration(
+      "native",
+      "sample-crm",
+      "managed"
+    );
+    expect([
+      canConnect(unmarked, someone("admin")),
+      canConnect(unmarked, someone("user")),
+    ]).toStrictEqual([false, false]);
   });
 
   it("isn't offered to anyone for a toolkit that needs the organization's own sign-in app", () => {
@@ -85,17 +99,7 @@ describe("connecting from the Connectors page", () => {
     expect([
       canConnect(inside, someone("admin")),
       canConnect(inside, someone("user")),
-      canConnect(inside, someone("admin", true)),
-    ]).toStrictEqual([true, false, false]);
-  });
-
-  it("is never offered to Grasp staff", () => {
-    expect(
-      canConnect(
-        integration("native", "microsoft", "managed"),
-        someone("admin", true)
-      )
-    ).toBeFalsy();
+    ]).toStrictEqual([true, false]);
   });
 });
 
@@ -107,6 +111,7 @@ const connection = (
   id,
   source: "native",
   provider: "microsoft",
+  suite: true,
   name: "Microsoft 365",
   scope,
   status,

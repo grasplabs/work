@@ -44,9 +44,9 @@ import type {
  * export default defineWorkflow({
  *   args: v.object({ customer: v.string() }),
  *   returns: v.object({ id: v.string() }),
- *   permissions: { connections: { stripe: { "invoices.create": "invoices.create" } } },
+ *   permissions: { connections: { billing: { "invoices.create": "invoices.create" } } },
  *   handler: async (ctx, args) => {
- *     const invoice = await ctx.connections.stripe.invoices.create(
+ *     const invoice = await ctx.connections.billing.invoices.create(
  *       { customer: args.customer },
  *       { step: "invoice" }
  *     );

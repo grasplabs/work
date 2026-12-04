@@ -1,11 +1,12 @@
 import {
   filledHost,
   hostTemplateOf,
+  openIdScopes,
   tenantKinds,
   withTenant,
 } from "@grasp-os/runtime/connector";
 import type { AccountLookup, IdTokenCheck } from "@grasp-os/runtime/connector";
-import { connectorProviderSchema } from "@grasp-os/shared/connect";
+import { appProviderSchema } from "@grasp-os/shared/connect";
 import { directoryProviderSchema } from "@grasp-os/shared/directory";
 import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { placesProviderSchema } from "@grasp-os/shared/document-places";
@@ -41,8 +42,8 @@ import type { LoginAnswer } from "./session-login.ts";
 // generic OAuth flow (src/oauth.ts) runs them all, and one API-key sign-in
 // those that take a key.
 //
-// The suites, Microsoft 365 and Google Workspace, and every other app are
-// described by the provider record their native connector carries
+// The suites and every other app are described by the provider record
+// their native connector carries
 // (runtime/connector's sign-in.ts), and nothing here changes for a new
 // one. Its client ID and secret, for OAuth, are its entry in
 // `APP_OAUTH_CLIENTS`, found by its provider's name alone, so no record
@@ -65,13 +66,14 @@ export interface OAuthClientCredentials {
 
 /** The account a token is for, from its ID token. */
 export interface ProviderAccount {
-  /** Stable at the provider: an Entra object ID, a Google subject. */
+  /** Stable at the provider: the ID token's subject, or the lookup's ID. */
   id: string;
   /** For people: an email address or user principal name. */
   name: string | null;
   /**
-   * Its email address, as the provider vouches for it: Google's verified
-   * email, or the address the organization's own tenant gives it.
+   * Its email address, as the provider vouches for it: one its sign-in's
+   * claims say is verified, or the address the organization's own tenant
+   * gives it.
    */
   email: string | null;
 }
@@ -122,11 +124,17 @@ export interface OAuthProviderConfig {
   /** RFC 7009 revocation; none where the provider has no such endpoint. */
   revocationEndpoint?: string;
   /**
+   * Where an account's owner removes Grasp's access by hand, as its
+   * sign-in declares; none where that is in the app's own settings.
+   */
+  revokeByHand?: string;
+  /**
    * Where one grant covers every token of an account with one of Grasp's
    * OAuth clients, the group of providers that share it: revoking any
-   * token of the account revokes them all. Google's grant is the account's
-   * with a client, so each Google client is a group of its own (Workspace,
-   * the directory and documents each have theirs). Unset where each token
+   * token of the account revokes them all: a sign-in declaring its grant
+   * the account's (`grant: "account"`) is a group of its own, and so is
+   * each admin connection signing in as it with a client of its own (the
+   * directory's, the documents'). Unset where each token
    * is a grant of its own (RFC 7009), which revoking one token leaves the
    * rest of (src/revocations.ts).
    */
@@ -145,10 +153,15 @@ export interface OAuthProviderConfig {
   grantListed?: boolean;
   /**
    * A prefix the provider's token answer may put on a scope, which is
-   * stripped from its start as scopes are compared: Graph's
-   * `https://graph.microsoft.com/`.
+   * stripped from its start as scopes are compared, as its sign-in
+   * declares it (`scopePrefix`).
    */
   scopePrefix?: string;
+  /**
+   * Other names its token answer may give a scope, as its sign-in
+   * declares them: read for the OpenID scopes (`signInScopesOf`).
+   */
+  scopeAliases?: Readonly<Record<string, readonly string[]>>;
   /**
    * The access a token must be granted, exactly: tokens granted more than
    * `allowed`, or less than `required`, are refused
@@ -231,13 +244,14 @@ export interface OAuthProviderConfig {
     owner: string
   ) => Promise<ProviderAccount | null>;
   /**
-   * For a provider whose reader lists name accounts by address (Google's),
-   * the address the provider confirms, at a renewal, for the account
-   * `accountId` in `tenant`, by the same rules as when it was connected;
-   * `null` when it confirms none. Core counts a connection's address as
-   * proved only while the last renewal confirmed it (connections.ts
+   * For a provider whose reader lists name accounts by address (one whose
+   * ID token check declares a `userinfo` endpoint), the address the
+   * provider confirms, at a renewal, for the account `accountId` in
+   * `tenant`, by the same rules as when it was connected; `null` when it
+   * confirms none. Core counts a connection's address as proved only
+   * while the last renewal confirmed it (connections.ts
    * `personalAccounts`). None where reader lists name an account by a
-   * stable ID (Entra's object ID).
+   * stable ID.
    */
   confirmAddress?: (
     tokens: TokenSet,
@@ -520,7 +534,8 @@ const idTokenAccount = (
         (typeof value === "string" && value.length <= maxAccountField)
     );
   const holds = claimsHold(check, claims, tenant);
-  // Entra's B2B guest is signed in by another tenant's issuer (`idp`).
+  // A guest signed in by another issuer names it in a claim the record
+  // declares (`sameIssuer`).
   const ownIssuer = (check.sameIssuer ?? []).every((name) => {
     const value = claimOf(claims, name);
     return value === undefined || value === iss;
@@ -651,6 +666,9 @@ export const appProvider = ({
     ...(signIn.revocationEndpoint === undefined
       ? {}
       : { revocationEndpoint: signIn.revocationEndpoint }),
+    ...(signIn.revokeByHand === undefined
+      ? {}
+      : { revokeByHand: signIn.revokeByHand }),
     ...(signIn.grant === "account" ? { accountWideGrant: provider } : {}),
     // Without rights by class, all of its scopes; with them, as a suite's,
     // those of the classes on by default (`rightsFor`).
@@ -660,6 +678,9 @@ export const appProvider = ({
     ...(signIn.scopePrefix === undefined
       ? {}
       : { scopePrefix: signIn.scopePrefix }),
+    ...(signIn.scopeAliases === undefined
+      ? {}
+      : { scopeAliases: signIn.scopeAliases }),
     ...(signIn.renewalRequires === undefined
       ? {}
       : { renewalRequires: signIn.renewalRequires }),
@@ -985,7 +1006,7 @@ export const providerFor = (id: string): ProviderConfig | undefined => {
   if (hr.success) {
     return hrProviders[hr.data];
   }
-  const record = connectorProviderSchema.safeParse(id).success
+  const record = appProviderSchema.safeParse(id).success
     ? appRecord(id)
     : undefined;
   return record === undefined ? undefined : appProvider(record);
@@ -993,7 +1014,7 @@ export const providerFor = (id: string): ProviderConfig | undefined => {
 
 /**
  * The scopes a token answer lists, as compared (`rightKey`): without the
- * provider's prefix, as Entra may name Graph's scopes by their full URI.
+ * provider's prefix (`scopePrefix`), which an answer may put on them.
  */
 const scopesOf = (
   { scopePrefix }: Pick<OAuthProviderConfig, "scopePrefix">,
@@ -1046,17 +1067,27 @@ export const grantedAsAsked = (
 };
 
 /**
- * The OpenID scopes, which a provider's answer may name or leave out:
- * Google's answer names email and profile by their full URIs.
+ * The OpenID scopes, which `provider`'s answer may leave out, by their
+ * names and the other names its sign-in declares for them
+ * (`scopeAliases`), as compared (`rightKey`).
  */
-const signInScopes: ReadonlySet<string> = new Set([
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "https://www.googleapis.com/auth/userinfo.email",
-  "https://www.googleapis.com/auth/userinfo.profile",
-]);
+const signInScopesOf = ({
+  scopeAliases = {},
+  scopePrefix,
+}: Pick<
+  OAuthProviderConfig,
+  "scopeAliases" | "scopePrefix"
+>): ReadonlySet<string> =>
+  new Set(
+    openIdScopes.flatMap((scope) =>
+      [
+        scope,
+        ...(Object.hasOwn(scopeAliases, scope)
+          ? (scopeAliases[scope] ?? [])
+          : []),
+      ].map((each) => rightKey(each, scopePrefix))
+    )
+  );
 
 /**
  * Whether a renewal's `tokens` hold what their connection was granted,
@@ -1083,9 +1114,10 @@ export const renewedAsGranted = (
   }
   const scopes = scopesOf(provider, scope);
   const held = [...scopesOf(provider, before)];
+  const signIn = signInScopesOf(provider);
   return (
     [...scopes].every((each) => granted.allowed.has(each)) &&
-    held.every((each) => signInScopes.has(each) || scopes.has(each))
+    held.every((each) => signIn.has(each) || scopes.has(each))
   );
 };
 
@@ -1109,8 +1141,9 @@ export const scopesLacking = (
   scope: string
 ): string[] => {
   const granted = scopesOf(provider, scope);
+  const signIn = signInScopesOf(provider);
   return provider.scopes.filter((each) => {
     const asked = rightKey(each);
-    return !(signInScopes.has(asked) || granted.has(asked));
+    return !(signIn.has(asked) || granted.has(asked));
   });
 };

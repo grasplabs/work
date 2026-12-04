@@ -2,16 +2,14 @@ import {
   canSignInAgain,
   composioConsentText,
   composioKeyConsentText,
-  oauthProviderSchema,
 } from "@grasp-os/shared/connect";
 import type {
   CatalogTool,
   ConnectionScope,
   ListedConnection,
-  OAuthProvider,
   ToolkitKeyField,
 } from "@grasp-os/shared/connect";
-import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -64,7 +62,7 @@ import type { AllowedTool } from "./tool-choices.ts";
 // Connecting an app, in one dialog wherever it opens (onboarding, the
 // Integrations page and panel, an app's page): the app's logo and name, what
 // happens, the one choice it takes, a trust line, and the main action pinned
-// in the footer. A native provider (Microsoft, Google) asks an admin who
+// in the footer. A native provider (a suite's connector) asks an admin who
 // uses it, then signs in. A connector an admin made from a URL is connected
 // as a native suite is: signing in at its server, or typing the key it
 // takes; one whose server is inside the company's own network only by an
@@ -90,25 +88,26 @@ export const goTo = (started: { url: string } | undefined): void => {
 };
 
 /**
- * Whether this person can start connecting `integration`: never Grasp
- * staff, never an entry that isn't offered (core refuses admins too), never
- * one that needs the organization's own sign-in app (connect refuses it);
- * a native provider or a connector made from a URL for anyone, a Composio
- * toolkit and a connector reached through the company network for admins
- * (connect takes only a shared connection there, which only admins make).
+ * Whether this person can start connecting `integration`: never an entry
+ * that isn't offered (core refuses admins too), never one that needs the
+ * organization's own sign-in app (connect refuses it);
+ * a native suite's (`suite`) or a connector made from a URL for anyone, a
+ * Composio toolkit and a connector reached through the company network for
+ * admins (connect takes only a shared connection there, which only admins
+ * make).
  */
 export const canConnect = (
   integration: Integration,
   identity: Identity
 ): boolean => {
-  if (identity.staff || !integration.offered || integration.auth === "own") {
+  if (!integration.offered || integration.auth === "own") {
     return false;
   }
   if (integration.companyNetwork !== undefined) {
     return isAdmin(identity.role);
   }
   if (integration.source === "native") {
-    return oauthProviderSchema.safeParse(integration.id).success;
+    return integration.suite === true;
   }
   return integration.source === "connector" || isAdmin(identity.role);
 };
@@ -117,13 +116,13 @@ export const canConnect = (
 export const waitsForAdmin = (
   integration: Integration,
   identity: Identity
-): boolean => !canConnect(integration, identity) && !isMemberAdmin(identity);
+): boolean => !canConnect(integration, identity) && !isAdmin(identity.role);
 
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
   connection: ListedConnection,
   offered: boolean,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): boolean => canSignInAgain(connection, offered, identity);
 
 /**
@@ -134,7 +133,7 @@ export const canReconnect = (
  */
 export const signInAgainTarget = (
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): ListedConnection | undefined =>
   integration.connections.find(
     (connection) =>
@@ -365,31 +364,6 @@ const Parts = ({
   </>
 );
 
-/**
- * Where a native provider's sign-in page is, shown as the prototype shows
- * it: the host connect sends the browser to (apps/connect/src/providers.ts).
- */
-const signInHosts: Readonly<Record<OAuthProvider, string>> = {
-  microsoft: "login.microsoftonline.com",
-  google: "accounts.google.com",
-};
-
-/**
- * The sign-in host of `integration`: a native provider's, or the one the
- * catalog names for a connector made from a URL, as any public host can
- * draw a look-alike sign-in page.
- */
-export const signInHostOf = (integration: Integration): string | undefined => {
-  if (integration.source === "connector") {
-    return integration.signInHost;
-  }
-  if (integration.source !== "native") {
-    return undefined;
-  }
-  const provider = oauthProviderSchema.safeParse(integration.id);
-  return provider.success ? signInHosts[provider.data] : undefined;
-};
-
 /** An admin's choice: connect for themselves, or for everyone, on one control. */
 const ScopeChoice = ({
   scope,
@@ -475,7 +449,8 @@ const KeyEntry = ({
  * Signing in to a native provider or a connector made from a URL: who uses
  * it (an admin chooses), then signing in, or typing the key a connector's
  * server takes. A connector reached through the company network is shared
- * only, so there is nothing to choose.
+ * only, and so is whatever Grasp's staff connect, so there is nothing to
+ * choose.
  */
 const NativeConnect = ({
   integration,
@@ -492,13 +467,18 @@ const NativeConnect = ({
   const { attempt, begin, busy, failure, support } = useSignInStart();
   const { t } = useLingui();
   const address = integration.companyNetwork;
+  // Grasp's staff make no connection of their own (connect refuses it):
+  // only one for the company, with nothing to choose.
+  const mayOwn = address === undefined && !identity.staff;
   const [scope, setScope] = useState<ConnectionScope>(
-    again?.scope ?? (address === undefined ? "personal" : "shared")
+    again?.scope ?? (mayOwn ? "personal" : "shared")
   );
   const [key, setKey] = useState("");
   const withKey = integration.auth === "key";
   const app = integration.name;
-  const host = signInHostOf(integration);
+  // Where its sign-in page is, as the catalog names it: any public host
+  // can draw a look-alike one.
+  const host = integration.signInHost;
   const start = async (): Promise<void> => {
     await begin(async (session) =>
       withKey
@@ -569,9 +549,7 @@ const NativeConnect = ({
       }
       trust={<TrustLine words={trust()} />}
     >
-      {again === undefined &&
-      address === undefined &&
-      isAdmin(identity.role) ? (
+      {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeChoice onScope={setScope} scope={scope} />
       ) : null}
       {withKey ? (

@@ -1,6 +1,5 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { connectorEventActions } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { EventSourceTrigger } from "@grasp-os/shared/event-sources";
@@ -53,7 +52,6 @@ import {
 import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
 import { revokedWith, triggerRequests } from "./permissions.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { acceptedInput, pinned } from "./workflow-starts.ts";
 import {
@@ -77,7 +75,8 @@ import { quotaLimits } from "./workflows/quotas.ts";
 // - A trigger acting as the workflow's owner. Its starts act for the
 //   person bound when it was created (`principal_binding`): whoever created
 //   it, never the workflow's owner, and only while they are still in the
-//   organization.
+//   organization; one of Grasp's staff's, only while the organization
+//   lets staff in.
 // - A trigger starting a version nobody made live. A trigger names its
 //   workflow, never a version: each start is of the version live as it
 //   is admitted (workflow-starts.ts), so what is published is what every
@@ -102,8 +101,6 @@ import { quotaLimits } from "./workflows/quotas.ts";
 // - Disabling or deleting it under a start. Every start reads the trigger
 //   live and enabled in the statement that admits it, so one admitted
 //   after either never lands. Runs already started go on (spec 15.3).
-// - Grasp staff deciding what starts a client's workflow: they never
-//   create, change or delete a trigger.
 // - A schedule trigger starting what its workflow doesn't take: its input
 //   is literal JSON, checked against the live version's input schema when
 //   the trigger is created, and by every start against the version it
@@ -114,12 +111,17 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   triggers.ts says.
 // - A connector trigger hearing a connection its creator may not use: the
 //   connection must exist and not be disconnected as it is created, and a
-//   personal one must be its creator's own, whom its runs act for. It
-//   hears nothing until an admin grants it the event's read action on
-//   exactly that connection (and part of it), a grant of its own beside
-//   `start` (permissions.ts), which it asks for as it is created, as it
-//   does `start`. Its input is a fixed mapping (JSON Pointers into the
-//   event, RFC 6901) with literal defaults, never an expression.
+//   personal one must be its creator's own, whom its runs act for.
+// - A connector trigger hearing more than its event, or an event its
+//   connection doesn't report. Its event must be one the connection
+//   reports as connect says (`ConnectApi.connectionEvents`), naming a
+//   part of the connection exactly where the event takes one; the trigger
+//   keeps the event's read action as connect reported it, never as its
+//   builder said. It hears nothing until an admin grants it that action
+//   alone on exactly that connection (and part of it), a grant of its own
+//   beside `start` (permissions.ts), which it asks for as it is created,
+//   as it does `start`. Its input is a fixed mapping (JSON Pointers into
+//   the event, RFC 6901) with literal defaults, never an expression.
 //   Its events start runs as workflows/connector-triggers.ts says.
 // - An email trigger taking mail meant for another, or mailed by anyone
 //   who learned its ID: its address is the name its builder chose, as an
@@ -146,6 +148,8 @@ import { quotaLimits } from "./workflows/quotas.ts";
 /** What a trigger keeps of its configuration, by kind. */
 interface KindFields {
   eventType: string | null;
+  eventAction: string | null;
+  eventDescription: string | null;
   scheduleCron: string | null;
   scheduleTimeZone: string | null;
   scheduleInput: string | null;
@@ -157,6 +161,8 @@ interface KindFields {
 
 const noKindFields: KindFields = {
   eventType: null,
+  eventAction: null,
+  eventDescription: null,
   scheduleCron: null,
   scheduleTimeZone: null,
   scheduleInput: null,
@@ -214,7 +220,10 @@ const scheduleInputFor = async (
 /**
  * A connector trigger's fields, from `config`, checked: its connection
  * must exist in connect and not be disconnected, and, if personal, be
- * `principal`'s own, whom its runs act for.
+ * `principal`'s own, whom its runs act for; its event must be one the
+ * connection reports, naming a part of the connection exactly where the
+ * event takes one. It keeps the event's read action and description as
+ * the connection reports them.
  */
 const connectorFieldsOf = async (
   env: Env,
@@ -236,9 +245,26 @@ const connectorFieldsOf = async (
       "config.connection: Not a connection you may use: it must be connected, and a personal one your own."
     );
   }
+  const reported = await env.CONNECT.connectionEvents(connection.connectionId);
+  const heard = reported.find(({ type }) => type === event);
+  if (heard === undefined) {
+    throw invalid("config.event: Not an event this connection reports.");
+  }
+  if (heard.resource === "none" && connection.resource !== undefined) {
+    throw invalid(
+      "config.connection.resource: This event is of the whole connection: name no part of it."
+    );
+  }
+  if (heard.resource === "required" && connection.resource === undefined) {
+    throw invalid(
+      "config.connection.resource: This event needs a part of the connection, such as a mailbox or a drive."
+    );
+  }
   return {
     ...noKindFields,
     eventType: event,
+    eventAction: heard.action,
+    eventDescription: heard.description,
     connectionId: connection.connectionId,
     connectionResource: connection.resource ?? null,
     inputMapping: canonicalJson(input),
@@ -395,7 +421,9 @@ const creationRefusal = async (
  * admin grants it its event's read on its connection, which it asks for
  * beside it. A person has at most the quota limits'
  * `triggerResourcesPerPerson` live triggers (`workflow.trigger_limit`),
- * counted in the insert; the workflow must be live as it lands.
+ * counted in the insert; the workflow must be live as it lands. One a
+ * Grasp staff member adds runs as them while the organization lets staff
+ * in (each start checks it), its runs on record as staff.
  */
 export const createTriggerResource = async (
   env: Env,
@@ -403,7 +431,6 @@ export const createTriggerResource = async (
   input: unknown
 ): Promise<TriggerResource> => {
   requireBuilder(by);
-  requireNotStaff(by);
   const { kind, workflowId, config } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     workflowTriggerCreateSchema,
@@ -435,7 +462,7 @@ export const createTriggerResource = async (
     by,
     id,
     workflow.id,
-    fields.connectionId === null || fields.eventType === null
+    fields.connectionId === null || fields.eventAction === null
       ? undefined
       : {
           connection: {
@@ -444,7 +471,7 @@ export const createTriggerResource = async (
               ? {}
               : { resource: fields.connectionResource }),
           },
-          event: fields.eventType,
+          action: fields.eventAction,
         }
   );
   const batch = auditedBatch(env, db, [
@@ -516,15 +543,14 @@ export const createTriggerResource = async (
 };
 
 /**
- * The live trigger `id`, if `by` may act on it as `as` says, never Grasp
- * staff: to `manage` it (see it, disable or delete it), its owner, an
- * admin, or a builder of the workflow it starts, so no trigger keeps a
- * workflow's builders from stopping it; to `own` it (enable it again), its
- * owner alone, whose person it acts for,
- * and only while they still build the workflow, read now, as creating one
- * needs: an owner demoted or unshared can't undo a builder's disable.
- * Anyone else gets `workflow.trigger_unavailable`, as for one that
- * doesn't exist.
+ * The live trigger `id`, if `by` may act on it as `as` says: to `manage`
+ * it (see it, disable or delete it), its owner, an admin, or a builder of
+ * the workflow it starts, so no trigger keeps a workflow's builders from
+ * stopping it; to `own` it (enable it again), its owner alone, whose
+ * person it acts for, and only while they still build the workflow, read
+ * now, as creating one needs: an owner demoted or unshared can't undo a
+ * builder's disable. Anyone else gets `workflow.trigger_unavailable`, as
+ * for one that doesn't exist.
  */
 export const requireTriggerManager = async (
   env: Env,
@@ -532,7 +558,6 @@ export const requireTriggerManager = async (
   id: unknown,
   as: "manage" | "own" = "manage"
 ): Promise<TriggerResource> => {
-  requireNotStaff(by);
   const parsed = triggerIdSchema.safeParse(id);
   if (!parsed.success) {
     throw unavailable();
@@ -660,7 +685,7 @@ export const triggersFollowing = async (
       );
     }),
     ...[...told].map(([owner, triggerId]) =>
-      triggerWorkflowNoticed(db, {
+      triggerWorkflowNoticed(env, db, {
         triggerId,
         workflowId,
         personId: owner,
@@ -802,6 +827,8 @@ interface TriggerRow {
   principal: string;
   emailAddress: string | null;
   eventType: string | null;
+  eventAction: string | null;
+  eventDescription: string | null;
   scheduleCron: string | null;
   scheduleTimeZone: string | null;
   scheduleInput: string | null;
@@ -905,6 +932,8 @@ const viewOf = (row: TriggerRow): WorkflowTrigger => ({
     (row.failedStarts ?? 0) >= maxFailedStarts,
   start: permissionStatusSchema.nullable().parse(row.start),
   events: permissionStatusSchema.nullable().parse(row.events),
+  eventAction: row.eventAction,
+  eventDescription: row.eventDescription,
 });
 
 /**
@@ -945,12 +974,7 @@ export const startStatusSql = heldStatusSql(
 const eventsStatusSql = heldStatusSql(
   "connection",
   sql`${triggerResources.connectionId}`,
-  sql`(CASE ${triggerResources.eventType} ${sql.join(
-    Object.entries(connectorEventActions).map(
-      ([type, action]) => sql`WHEN ${type} THEN ${action}`
-    ),
-    sql` `
-  )} END)`,
+  sql`${triggerResources.eventAction}`,
   sql` AND ${permissions.resource} IS ${triggerResources.connectionResource}`
 );
 
@@ -970,6 +994,8 @@ const triggersWhere = async (
       principal: triggerResources.principalBinding,
       emailAddress: triggerResources.emailAddress,
       eventType: triggerResources.eventType,
+      eventAction: triggerResources.eventAction,
+      eventDescription: triggerResources.eventDescription,
       scheduleCron: triggerResources.scheduleCron,
       scheduleTimeZone: triggerResources.scheduleTimeZone,
       scheduleInput: triggerResources.scheduleInput,
@@ -1016,6 +1042,8 @@ export const triggerSummaries = async (
       cron: triggerResources.scheduleCron,
       timeZone: triggerResources.scheduleTimeZone,
       event: triggerResources.eventType,
+      eventAction: triggerResources.eventAction,
+      eventDescription: triggerResources.eventDescription,
       connectionId: triggerResources.connectionId,
       resource: triggerResources.connectionResource,
       eventSourceId: triggerResources.eventSourceId,
@@ -1046,6 +1074,8 @@ export const triggerSummaries = async (
             ? null
             : { connectionId: row.connectionId, resource: row.resource },
         source: sourceOf(row),
+        eventAction: row.eventAction,
+        eventDescription: row.eventDescription,
       },
     ])
   );
@@ -1108,17 +1138,16 @@ export const workflowTrigger = async (
 };
 
 /**
- * The live triggers that start workflow `workflowId`, for `by`, never Grasp
- * staff: every one for the organization's admins and the workflow's
- * builders, who may disable any of them; `by`'s own for anyone else, so
- * nobody learns of a trigger they may not manage.
+ * The live triggers that start workflow `workflowId`, for `by`: every one
+ * for the organization's admins and the workflow's builders, who may
+ * disable any of them; `by`'s own for anyone else, so nobody learns of a
+ * trigger they may not manage.
  */
 export const listWorkflowTriggers = async (
   env: Env,
   by: Acting,
   workflowId: unknown
 ): Promise<WorkflowTrigger[]> => {
-  requireNotStaff(by);
   const id = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     z.string().min(1).max(128),

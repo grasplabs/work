@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import { hostPattern, hostTemplateOf } from "./hosts.ts";
 
-// How a person signs in to an app that isn't one of the suites connect
-// handles itself (Microsoft 365, Google Workspace): its provider record.
+// How a person signs in to an app that isn't one of the suites whose
+// sign-in connect handles itself: its provider record.
 // A native connector for such an app carries the record in its manifest,
 // so a new app is one connector package, its record included, and never a
 // change to connect: connect runs one generic OAuth 2.0 flow, and one
@@ -61,7 +61,7 @@ const tenantPlaceholder = "{tenant}";
 
 /**
  * The kinds of tenant a sign-in may be pinned to, as connect gets them
- * (lowercase): an Entra tenant ID (a GUID), or a hosted domain (a DNS
+ * (lowercase): a tenant ID that is a GUID, or a hosted domain (a DNS
  * name). Neither holds a `/`, `?`, `#`, `@`, `:` or `%`, or is a dot
  * segment, so filled into a path or a parameter it stays one segment, or
  * one value.
@@ -223,7 +223,8 @@ export type AccountLookup = z.infer<typeof accountLookupSchema>;
 
 /**
  * An OpenID issuer: an HTTPS URL on a DNS name, with no query or fragment,
- * or a bare DNS name (as Google also names itself), compared exactly.
+ * or a bare DNS name (as some issuers also name themselves), compared
+ * exactly.
  * `{tenant}` may stand in its path, never in its host.
  */
 const isIssuer = (value: string): boolean => {
@@ -294,6 +295,17 @@ const idTokenSchema = z.strictObject({
   userinfo: plainEndpointSchema.optional(),
 });
 export type IdTokenCheck = z.infer<typeof idTokenSchema>;
+
+/**
+ * The OpenID scopes (OpenID Connect Core §5.4, §11), which a token
+ * answer may leave out, or name otherwise (`scopeAliases`).
+ */
+export const openIdScopes: readonly string[] = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+];
 
 /** Scopes, each once. */
 const scopeListSchema = z
@@ -373,6 +385,12 @@ const oauth2SignInSchema = z
     tokenEndpoint: plainEndpointTemplateSchema,
     /** RFC 7009; without one, disconnecting deletes the tokens only. */
     revocationEndpoint: plainEndpointSchema.optional(),
+    /**
+     * Where an account's owner removes Grasp's access by hand, where the
+     * app has one place for it: shown to admins with a revoke connect
+     * couldn't make. Without one, it is in the app's own settings.
+     */
+    revokeByHand: plainEndpointSchema.optional(),
     scopes: signInScopesSchema,
     /** How the scopes are joined: RFC 6749 says a space; some apps a comma. */
     scopeSeparator: z.enum([" ", ","]).default(" "),
@@ -393,6 +411,12 @@ const oauth2SignInSchema = z
     rights: rightsSchema.optional(),
     /** A prefix a token answer may put on a scope, stripped as they're compared. */
     scopePrefix: endpointSchema.optional(),
+    /**
+     * Other names a token answer may give an OpenID scope among its
+     * scopes (`openIdScopes`), as a vendor may name `email` by a URI of its
+     * own: connect reads them where an answer may leave the scope out.
+     */
+    scopeAliases: z.record(scopeSchema, scopeListSchema).optional(),
     /** Scopes a renewal must hold, or its connection is asked to reconnect. */
     renewalRequires: scopeListSchema.optional(),
     /** `account`: revoking one token revokes the account's whole grant. */
@@ -519,6 +543,35 @@ const oauth2SignInSchema = z
         )),
     // Stripped, it would make one scope another's name.
     "A scope prefix is a URL ending in /, which no scope starts with"
+  )
+  .refine(
+    ({ scopes, scopeAliases = {} }) =>
+      Object.keys(scopeAliases).every(
+        (scope) => openIdScopes.includes(scope) && scopes.includes(scope)
+      ),
+    // Connect reads them where an answer may leave a scope out: OpenID's.
+    "Only an OpenID scope among its scopes has aliases"
+  )
+  .refine(
+    ({ scopes, scopeAliases = {}, scopePrefix = "" }) => {
+      const own = new Set(scopes.map((scope) => scope.toLowerCase()));
+      // As connect compares them: without case, and without the prefix.
+      const prefix = scopePrefix.toLowerCase();
+      const aliases = Object.values(scopeAliases)
+        .flat()
+        .map((alias) => {
+          const key = alias.toLowerCase();
+          return prefix !== "" && key.startsWith(prefix)
+            ? key.slice(prefix.length)
+            : key;
+        });
+      return (
+        aliases.every((alias) => !own.has(alias)) &&
+        new Set(aliases).size === aliases.length
+      );
+    },
+    // Else one name would stand for two scopes.
+    "A scope's aliases are other names of one of its scopes, each for that one only"
   );
 
 /**

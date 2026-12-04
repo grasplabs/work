@@ -6,21 +6,19 @@
  * creating it sends. Creating it starts setting it up at once, and opens
  * its Setup, where its progress shows.
  */
+import { clientIdProblem } from "@grasp-os/shared/deployer/client-id";
+import type { OrganizationHosting } from "@grasp-os/shared/deployer/hosting";
 import type { FlowPreset } from "@grasp-os/shared/onboarding-flow";
 import { rootRouteId, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import type { OrganizationHosting } from "../hosting/organization.ts";
-import { clientIdProblem } from "../provision/client-id.ts";
-import {
-  checkClientIdFn,
-  detectSignInFn,
-  startClient,
-} from "../provision/functions.ts";
-import type { DetectedSignIn } from "../provision/sign-in-detect.ts";
-import { useProvisionAction } from "../provision/use-action.ts";
 import { InvalidFieldError } from "../use-action.ts";
+import { detectSignInFn } from "./create-functions.ts";
+import { startClient } from "./deployer-acts.ts";
+import { checkClientIdFn } from "./deployer-reads.ts";
 import { domainOfEmail, slugOf } from "./new-organization.ts";
+import type { DetectedSignIn } from "./sign-in-detect.ts";
+import { useProvisionAction } from "./use-provision-action.ts";
 
 const lookupPauseMs = 400;
 
@@ -200,10 +198,15 @@ export const useNewOrganizationForm = () => {
         },
       });
       if (result.clientId !== null) {
+        // The organizations stand a minute (src/routes/__root.tsx): read
+        // them again, so the one just added is among them.
         await router.invalidate({
           filter: (match) => match.routeId === rootRouteId,
           sync: true,
         });
+      }
+      // Added in part, it stays here to say what to check.
+      if (result.refused === null) {
         await navigate({
           to: "/organizations/$clientId/setup",
           params: { clientId: result.clientId },

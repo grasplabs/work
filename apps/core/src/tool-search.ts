@@ -51,6 +51,11 @@ export interface ToolSearchResult {
   matches: ToolMatch[];
   /** A few more tools that matched, after those, by connection and action. */
   related: Pick<ToolMatch, "connection" | "action" | "ask">[];
+  /**
+   * Shared connections the query names, by what they reach or their
+   * provider, that the chat can't use for its person, and why (GRA-2383).
+   */
+  closed?: { name: string; provider: string; closed: string }[];
 }
 
 /** Most matches a query answers with. */

@@ -36,12 +36,9 @@ import { mockIdp } from "./idp.ts";
 import { noProducers } from "./no-producers.ts";
 import {
   auditedDuring,
-  openRpc,
   outcome,
-  signedIn,
   signedInApi,
   signedInWithRole,
-  staffPerson,
   unique,
   uniqueWord,
 } from "./sign-in.ts";
@@ -991,9 +988,6 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
       signedInApi(idp, "user"),
       signedInWithRole(idp, "user"),
     ]);
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const [shared, personal] = await Promise.all([
       connection(),
       connection(owner),
@@ -1013,7 +1007,6 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
     });
     expect({
       member: await erase(member.api, shared),
-      staff: await erase(staff, shared),
       personal: await erase(admin.api, personal),
       unknown: await erase(admin.api, `connection-${unique()}`),
       shared: await erase(admin.api, shared),
@@ -1028,7 +1021,6 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
       })(),
     }).toStrictEqual({
       member: "role.forbidden",
-      staff: "role.forbidden",
       personal: "connection.invalid",
       unknown: "connection.invalid",
       shared: "ok",

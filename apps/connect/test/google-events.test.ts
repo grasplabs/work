@@ -76,6 +76,10 @@ const listener = (
   connection: id,
   resource: null,
   owner: person.userId,
+  action:
+    changes.type === "google.file.created"
+      ? "drive.files.list"
+      : "gmail.users.messages.list",
   ...changes,
 });
 
@@ -436,11 +440,14 @@ describe("Google Workspace connector events", () => {
     }).toStrictEqual({ read: 100, waited: true, all: 160 });
   });
 
-  it("read a sender's From header in time however it's padded, and unescape its name", async () => {
+  it("read a sender's From header in time however it's padded, unescape its name, and read past its comments", async () => {
     const gmail = await connected();
     await sync([listener(gmail)]);
     const padded = gmailInvoice(1, Date.now());
     const escaped = gmailInvoice(2, Date.now());
+    const commented = gmailInvoice(3, Date.now());
+    const disguised = gmailInvoice(4, Date.now());
+    const cut = gmailInvoice(5, Date.now());
     google.receive(gmail.address, {
       ...padded,
       payload: {
@@ -463,6 +470,42 @@ describe("Google Workspace connector events", () => {
         ],
       },
     });
+    google.receive(gmail.address, {
+      ...commented,
+      payload: {
+        ...commented.payload,
+        headers: [
+          {
+            name: "From",
+            value: "Billing <billing@northwind.example.com> (accounts)",
+          },
+        ],
+      },
+    });
+    // A comment holding a `<` hides no mailbox: the first is mallory's.
+    google.receive(gmail.address, {
+      ...disguised,
+      payload: {
+        ...disguised.payload,
+        headers: [
+          {
+            name: "From",
+            value: "(<) mallory@evil.example, <billing@northwind.example.com>",
+          },
+        ],
+      },
+    });
+    // Cut at the limit, a padded header would end at billing's address:
+    // one past it names no sender.
+    const billing = "billing@northwind.example.com";
+    const padding = `(${"x".repeat(4096 - billing.length - 3)}) `;
+    google.receive(gmail.address, {
+      ...cut,
+      payload: {
+        ...cut.payload,
+        headers: [{ name: "From", value: `${padding}${billing}.evil.example` }],
+      },
+    });
     later();
     await sync([listener(gmail)]);
     const events = await outboxed();
@@ -470,7 +513,9 @@ describe("Google Workspace connector events", () => {
       z
         .object({
           subject: z.string().nullable(),
-          from: z.object({ name: z.string().nullable() }).nullable(),
+          from: z
+            .object({ name: z.string().nullable(), address: z.string() })
+            .nullable(),
         })
         .parse(payload)
     );
@@ -479,10 +524,14 @@ describe("Google Workspace connector events", () => {
       payloads.map(({ subject, from }) => [
         subject?.length ?? 0,
         from?.name ?? null,
+        from?.address ?? null,
       ])
     ).toStrictEqual([
-      [1000, null],
-      [0, 'Billing "Dept"'],
+      [1000, null, null],
+      [0, 'Billing "Dept"', "billing@northwind.example.com"],
+      [0, "Billing", "billing@northwind.example.com"],
+      [0, null, "mallory@evil.example"],
+      [0, null, null],
     ]);
   }, 10_000);
 

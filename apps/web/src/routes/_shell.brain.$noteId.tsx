@@ -1,5 +1,5 @@
 import type { Source, Statement, Workspace } from "@grasp-os/shared/brain";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
@@ -825,7 +825,7 @@ const BrainPageNote = (parts: NoteParts) => {
   const questions = openQuestionsOf(
     note,
     workspace,
-    isMemberAdmin(identity)
+    isAdmin(identity.role)
       ? async (gap) => {
           await core.withSession(async (session) => {
             await session.brain.askAboutGap(gap.id);

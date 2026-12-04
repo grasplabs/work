@@ -10,13 +10,12 @@ import { adminOrgOf } from "@grasp-os/shared/admin/admin-snapshot-adapter";
 import { adminViewOf, byUrgency } from "@grasp-os/shared/admin/admin-view";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
 import type { Billing } from "../billing/billing.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
-import type { GridRow } from "../clients/grid.ts";
-import type { Channel } from "../rollout/channel-ids.ts";
-import { channelWords } from "../rollout/channel-words.ts";
-import { formatDate } from "./words.ts";
 
 /** One organization: the client as the admin reads it, and its view when its core answered. */
 export interface Organization {
@@ -96,6 +95,7 @@ const whyWords: Record<
   no_route: "the router has no route to it",
   unconfigured: "the admin can’t sign or route a request for it",
   not_served: "its release is older than the admin",
+  staff_access_off: "the organization has turned Grasp staff access off",
   refused: "it refused the admin’s request",
   core_error: "it answered with an error",
   invalid_answer: "what it answered can’t be read",
@@ -109,8 +109,8 @@ export const whyUnread = (
 ): string => (error === "not_deployed" ? "it isn’t deployed" : whyWords[error]);
 
 /**
- * Why a client's core isn't read now, in a sentence or two: not deployed
- * yet, or not answering and why, with when it last did.
+ * Why a client's core isn't read now, in a sentence: not deployed yet, or
+ * not answering and why.
  */
 export const unreadWhy = (
   admin: Extract<ClientAdmin, { state: "unreachable" }>
@@ -118,11 +118,10 @@ export const unreadWhy = (
   if (admin.error === "not_deployed") {
     return "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
   }
-  const since =
-    admin.lastAnsweredAt === null
-      ? "It has never answered."
-      : `It last answered on ${formatDate(admin.lastAnsweredAt)}.`;
-  return `Its Grasp can’t be read now: ${whyWords[admin.error]}. ${since}`;
+  if (admin.error === "staff_access_off") {
+    return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";
+  }
+  return `Its Grasp can’t be read now: ${whyWords[admin.error]}.`;
 };
 
 /**

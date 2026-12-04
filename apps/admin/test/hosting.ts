@@ -1,3 +1,4 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { clientsNamespace } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 /**
@@ -17,12 +18,24 @@ import {
   rollouts,
 } from "../src/db/schema.ts";
 import { placeClient } from "../src/hosting/inventory.ts";
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import { liveRolloutStatuses } from "../src/rollout/plan.ts";
 import { buildRelease } from "./releases.ts";
 
 export const db = adminDatabase(env.DB);
-export const staff = { email: "staff@grasp.test", sub: "sub-staff" };
+
+let smokeClockMs = 0;
+
+/**
+ * The smoke check as these tests run it: no wait between tries, on a
+ * clock that moves 1 ms each time it's read, so a check that never passes
+ * gives up after about 100 tries, however fast the machine.
+ */
+export const smoke = {
+  retryDelayMs: 0,
+  windowMs: 100,
+  now: () => (smokeClockMs += 1),
+};
+export const staff = { email: "staff@grasp.test" };
 
 let destinations = 0;
 /**

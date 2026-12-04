@@ -26,6 +26,7 @@ export default defineConnector({
     authorizationEndpoint: `https://${sampleOAuthAuthHost}/oauth/authorize`,
     tokenEndpoint: `https://${sampleOAuthAuthHost}/oauth/token`,
     revocationEndpoint: `https://${sampleOAuthAuthHost}/oauth/revoke`,
+    revokeByHand: `https://${sampleOAuthAuthHost}/account/apps`,
     scopes: ["items:read", "items:write", "offline"],
     // As some apps have it: a comma, and the client in HTTP Basic.
     scopeSeparator: ",",
@@ -60,6 +61,11 @@ export default defineConnector({
         const response = await fetch(
           `${api}/v1/boards/${encodeURIComponent(board)}/items`
         );
+        if (response.status === 403) {
+          throw new ToolError("The app refused access", {
+            code: "access_denied",
+          });
+        }
         if (!response.ok) {
           throw new ToolError(`The app answered ${response.status}`, {
             notPerformed: response.status >= 500,

@@ -1,19 +1,19 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import type { ChannelReleases } from "../src/rollout/desired.ts";
 import { planPass, rolloutLimits } from "../src/rollout/plan.ts";
 import type {
   Admission,
   Organization,
   PassFacts,
-  Rollout,
 } from "../src/rollout/plan.ts";
 
 // What the fleet's rollout pass decides (src/rollout/plan.ts). How it can
 // go wrong:
-// - a large organization before a small one, a late one before any
-//   other (a stored `own` among them), or ties taken in no fixed order;
+// - a large organization before a small one, or ties taken in no fixed
+//   order;
 // - more than one organization deploying a release first;
 // - more runs out than slow start, the fleet's slots or the API budget
 //   allow, or any starting while a 429 blocks the token;
@@ -49,7 +49,6 @@ const org = (
   running: before,
   secretsBehind: false,
   deploy: null,
-  group: "normal",
   size: 0,
   platformFaults: 0,
   window: null,
@@ -170,56 +169,35 @@ const simulate = (
   throw new Error("The passes never settled");
 };
 
-/**
- * `count` organizations on Stable: every tenth late, every seventh a
- * stored `own`, sizes from a fixed spread with ties.
- */
+/** `count` organizations on Stable, sizes from a fixed spread with ties. */
 const fleet = (count: number): Organization[] =>
-  Array.from({ length: count }, (_, index) => {
-    const id = `o${String(index).padStart(4, "0")}`;
-    let group: Organization["group"] = "normal";
-    if (index % 10 === 9) {
-      group = "late";
-    } else if (index % 7 === 0) {
-      group = "own";
-    }
-    return org(id, { group, size: (index * 37) % 23 });
-  });
+  Array.from({ length: count }, (_, index) =>
+    org(`o${String(index).padStart(4, "0")}`, { size: (index * 37) % 23 })
+  );
 
-/** 1 for a late organization, else 0. */
-const late = (organization: Organization) =>
-  organization.group === "late" ? 1 : 0;
-
-/** `organizations` in the order a rollout takes them: late ones last; each part by size, then id. */
+/** `organizations` in the order a rollout takes them: by size, then id. */
 const expectedOrder = (organizations: readonly Organization[]): string[] =>
   organizations
-    .toSorted(
-      (a, b) => late(a) - late(b) || a.size - b.size || (a.id < b.id ? -1 : 1)
-    )
+    .toSorted((a, b) => a.size - b.size || (a.id < b.id ? -1 : 1))
     .map(({ id }) => id);
 
 describe("the order a rollout takes", () => {
-  it("deploys a release to one organization first, the smallest, whatever its group", () => {
+  it("deploys a release to one organization first, the smallest", () => {
     const organizations = [
       org("a-small", { size: 1 }),
-      org("own-big", { group: "own", size: 90 }),
-      org("own-small", { group: "own", size: 5 }),
+      org("big", { size: 90 }),
+      org("middle", { size: 5 }),
       org("b-small", { size: 2 }),
     ];
 
     const { passes } = simulate(factsOf(organizations));
 
-    expect(passes).toStrictEqual([
-      ["a-small"],
-      ["b-small", "own-small"],
-      ["own-big"],
-    ]);
+    expect(passes).toStrictEqual([["a-small"], ["b-small", "middle"], ["big"]]);
   });
 
-  it("goes smallest first, ties by id, late ones last, unknown sizes as 0, a stored own like any other", () => {
+  it("goes smallest first, ties by id, unknown sizes as 0", () => {
     const organizations = [
-      org("late-tiny", { group: "late", size: 0 }),
-      org("ours", { group: "own", size: 4 }),
+      org("d", { size: 4 }),
       org("c", { size: 3 }),
       org("b", { size: 3 }),
       org("unknown"),
@@ -232,14 +210,7 @@ describe("the order a rollout takes", () => {
 
     const plan = planPass(factsOf([...organizations, ...onIt]));
 
-    expect(idsOf(plan.admit)).toStrictEqual([
-      "unknown",
-      "b",
-      "c",
-      "ours",
-      "a",
-      "late-tiny",
-    ]);
+    expect(idsOf(plan.admit)).toStrictEqual(["unknown", "b", "c", "d", "a"]);
   });
 });
 
@@ -429,17 +400,13 @@ describe("when a rollout halts", () => {
     error?: string
   ) => ids.map((id) => deployed(org(id, overrides), "r-stable", status, error));
 
-  it("halts at the third failure, not the second, one of ours like any other", () => {
+  it("halts at the third failure, not the second", () => {
     const three = planPass(
-      factsOf([
-        ...ofRollout(["a", "b"], "failed"),
-        ...ofRollout(["ours"], "failed", { group: "own" }),
-        org("waiting"),
-      ])
+      factsOf([...ofRollout(["a", "b", "ours"], "failed"), org("waiting")])
     );
     const two = planPass(
       factsOf([
-        ...ofRollout(["a", "ours"], "failed", {}),
+        ...ofRollout(["a", "ours"], "failed"),
         ...ofRollout(["x", "y"], "done"),
         org("waiting"),
       ])
@@ -555,6 +522,36 @@ describe("when a rollout halts", () => {
       othersDone: true,
       halted: false,
       setAside: ["a-stuck"],
+    });
+  });
+
+  it("never sets aside an organization whose deploy only waited for the admin, where a platform fault as often would, and tries it again", () => {
+    // Each at the count of faults in a row that sets one aside.
+    const failedWith = (id: string, error: string) =>
+      org(id, {
+        platformFaults: rolloutLimits.platformFaultsToSetAside - 1,
+        deploy: {
+          releaseId: release,
+          status: "failed",
+          error,
+          rolloutId: "r-stable",
+        },
+      });
+    const plan = planPass(
+      factsOf([
+        failedWith("a-waits", "admin_older_than_release"),
+        failedWith("b-faults", "cloudflare_429_10000"),
+      ])
+    );
+
+    expect({
+      setAside: plan.setAside.map(({ clientId }) => clientId),
+      admitted: plan.admit.map(({ clientId }) => clientId),
+      halted: plan.halt.length > 0,
+    }).toStrictEqual({
+      setAside: ["b-faults"],
+      admitted: ["a-waits"],
+      halted: false,
     });
   });
 

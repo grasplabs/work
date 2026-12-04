@@ -13,10 +13,12 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { localIdpPort, localSignIn } from "../apps/core/test/sign-in-config.ts";
 import { withNoBackgroundCompile } from "../apps/core/workerd-v8-flags.ts";
+import { coreDevVarArgs, coreDevVarsPath } from "./core-dev-vars.ts";
 
 const frontend = "http://localhost:5173";
 
@@ -41,18 +43,34 @@ const start = (
 const children = [
   // Core's workerd builds packages in-process, a fresh isolate each, for
   // as long as the dev server runs (workerd-v8-flags.ts).
-  start("vp", ["run", "--filter", "@grasp-os/core", "dev", ...signInVars], {
-    ...process.env,
-    MINIFLARE_WORKERD_V8_FLAGS: withNoBackgroundCompile(
-      process.env.MINIFLARE_WORKERD_V8_FLAGS
-    ),
-    // Connect with the fake outside API beside it, here alone
-    // (scripts/wrangler-local-config.ts).
-    CONNECT_DEV_MAIN: path.join(
-      import.meta.dirname,
-      "../apps/connect/test/dev-entry.ts"
-    ),
-  }),
+  start(
+    "vp",
+    [
+      "run",
+      "--filter",
+      "@grasp-os/core",
+      "dev",
+      ...signInVars,
+      // The admin call secret, which wrangler doesn't load from .dev.vars.
+      ...coreDevVarArgs(
+        existsSync(coreDevVarsPath)
+          ? readFileSync(coreDevVarsPath, "utf-8")
+          : ""
+      ),
+    ],
+    {
+      ...process.env,
+      MINIFLARE_WORKERD_V8_FLAGS: withNoBackgroundCompile(
+        process.env.MINIFLARE_WORKERD_V8_FLAGS
+      ),
+      // Connect with the fake outside API beside it, here alone
+      // (scripts/wrangler-local-config.ts).
+      CONNECT_DEV_MAIN: path.join(
+        import.meta.dirname,
+        "../apps/connect/test/dev-entry.ts"
+      ),
+    }
+  ),
   start("vp", ["run", "--filter", "@grasp-os/web", "dev"]),
   start("wrangler", [
     "dev",

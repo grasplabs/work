@@ -1009,7 +1009,7 @@ const memberGroupsOf = async (
     connected,
   ] = await Promise.all([
     db.batch([
-      ...memberReads(db, id),
+      ...memberReads(env, db, id),
       audiencesRead(db),
       sharedPlacesRead(db),
       signInAccountsRead(db, id),
@@ -3513,7 +3513,7 @@ const skillReaderWithTeamsOf = async (
   reader: PersonReader;
   teamNames: ReadonlyMap<string, string>;
 }> => {
-  const member = await memberOf(env.DB, checked(idSchema, personId));
+  const member = await memberOf(env, checked(idSchema, personId));
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -6023,7 +6023,7 @@ export const shareAudiencesAs = async (
   env: ReaderEnv,
   personId: string
 ): Promise<{ company: boolean; teams: { id: string; name: string }[] }> => {
-  const member = await memberOf(env.DB, checked(idSchema, personId));
+  const member = await memberOf(env, checked(idSchema, personId));
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -6906,7 +6906,9 @@ export const recordEvents = async (
   const teamsOf = new Map<string, string[]>();
   for (const personId of new Set(observed.map((step) => step.personId))) {
     // oxlint-disable-next-line no-await-in-loop -- one person at a time
-    const [membership, memberTeams] = await db.batch(memberReads(db, personId));
+    const [membership, memberTeams] = await db.batch(
+      memberReads(env, db, personId)
+    );
     const member = memberFrom(personId, membership, memberTeams);
     teamsOf.set(personId, member?.teams.map(({ id }) => id) ?? []);
   }

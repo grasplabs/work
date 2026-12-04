@@ -11,7 +11,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { aiModelsKind } from "../src/ai-model-choice.ts";
-import { usageRecorded } from "../src/model-usage.ts";
 import { modelFailureOf, models } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { platformAi } from "../src/platform-ai.ts";
@@ -20,6 +19,7 @@ import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { answersRecorded } from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // The provider behind connect is the outside system here: a fake that
@@ -1911,7 +1911,7 @@ describe("what a model request reads before it is sent", () => {
   beforeEach(makeWork);
 
   it("reads the organization's providers once and its settings in one query, for a turn's request", async () => {
-    const { providerEnv } = await withProvider([answer("Hello.")]);
+    const { provider, providerEnv } = await withProvider([answer("Hello.")]);
     const { count, countedEnv } = countingEnv(providerEnv);
     const agent = await models(countedEnv).agent({
       model: anthropic,
@@ -1928,7 +1928,7 @@ describe("what a model request reads before it is sent", () => {
       })
     );
     await stream.result();
-    await usageRecorded();
+    await answersRecorded(provider);
 
     expect({
       admitted,
@@ -1952,7 +1952,7 @@ describe("what a model request reads before it is sent", () => {
       trigger: newPerson(),
       work: work(),
     });
-    await usageRecorded();
+    await answersRecorded(provider);
 
     expect({ model, sent: provider.requests.length, count }).toStrictEqual({
       model: "mistral/mistral-small-latest",

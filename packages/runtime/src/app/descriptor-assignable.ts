@@ -3,7 +3,8 @@ import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import { validateValue } from "../common/value-interpreter.ts";
 
 // Whether every value one descriptor normalizes to is one another accepts:
-// how a surface's input is checked against its page's. It is
+// how a field's or a function's changed descriptor is checked against the
+// one it replaces (field-change.ts, function-change.ts). It is
 // conservative on purpose: a pair it can't prove is refused, never let
 // through. What it proves, it proves structurally, from the descriptors
 // alone, without running anything.

@@ -975,6 +975,7 @@ class FixtureSession extends TestTarget {
   ): Invocation {
     return {
       principal: identity.principal,
+      origin: "test",
       // The test's person calling, and nobody else to read.
       people: fixturePeople(
         identity.principal,

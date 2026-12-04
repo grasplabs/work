@@ -16,7 +16,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `apps/docs` | SDK docs, for people and the agent; every deployment serves them at `/docs` |
 | `apps/admin` | Grasp's admin (TanStack Start): provisions clients, rolls out releases, manages every client |
 | `apps/router` | Stateless router: `*.<domain>` to each client's core, plus the OAuth relay and inbound mail |
-| `apps/gateway` | Connect gateway: how a client's core reaches its own connect inside the namespace |
+| `apps/gateway` | The gateway: how a client's core reaches its own connect inside the namespace, and sends its mail (`Mail`), holding no secret of either |
 | `packages/sdk` | `@grasp-os/sdk`: the server, page, workflow and connector SDK, the only API App code sees |
 | `packages/runtime` | `@grasp-os/runtime`: what the SDK re-exports, and the hosts, pages and checks only platform code imports |
 | `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages, in its own isolate |
@@ -29,6 +29,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
 | `packages/connectors/*` | Native connectors, each loaded by connect into its own isolate. The built-ins serving a vendor's own MCP server use `@grasp-os/sdk/connector` |
 | `packages/connector-kit` | `@grasp-os/connector-kit`: the old Zod tool definitions, kept until Google Workspace and Microsoft 365 move to `@grasp-os/sdk/connector` |
+| `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |
 | `e2e` | Playwright journeys (`*.e2e.ts`; the admin's in `e2e/admin`) |
 | `scripts` | Repo tooling, run by Node directly (TypeScript, no build step) |
@@ -46,7 +47,7 @@ Vite+ (`vp`) is the toolchain (docs in `node_modules/vite-plus/docs`). Run from 
 - `vp run e2e`, `vp run e2e:admin`: Playwright.
 - `vp run smoke:workerd`: boot core on plain workerd (the on-prem profile).
 - `vp run dev`: the frontend on localhost:5173 with core and connect behind it on localhost:8787. Any address at `acme.test` signs in; admin@acme.test is an admin. Connect has a fake outside API to add as an HTTP connection: `https://api.acme-billing.test`, any credential (`apps/connect/test/outside-api-fake.ts`). `vp -C apps/admin dev` runs the admin.
-- `vp run seed` fills a running dev stack with a demo company; `vp run seed:onboarding` fills a fresh one halfway through onboarding (staff sign in as staff@grasp.test). To start over, stop dev and delete `apps/core/.wrangler/state`. `vp run seed:admin` fills the admin's local database.
+- `vp run seed` fills a running dev stack with a demo company; `vp run seed:onboarding` fills a fresh one halfway through onboarding (staff sign in as staff@grasp.test). To start over, stop dev and delete `apps/core/.wrangler/state`. `vp run seed:admin` fills a running admin dev server's local state (`apps/admin/.cloudflare/state`).
 - After changing a `wrangler.jsonc`: `vp run -r typegen`. After changing a schema: `vp run -r db:generate`. After changing frontend text: `vp run -r i18n:extract`.
 - Repo checks CI runs, among others: `check:docs`, `check:product-name`, `check:migrations`, `check:ui`, `check:app-kit`, `check:runtime-boundary`, `check:secrets` (each `vp run <name>`).
 
@@ -97,7 +98,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 - Simplest design that is secure. No features, settings or toggles nobody asked for; validate input at the boundary only; a fixed choice is a constant in code.
 - Make a change only when it is clearly better overall and makes nothing worse. When reworking code, drop what has little value and say so in the pull request.
 - One system per job: use or extend the mechanism that exists before adding one. Prefer a proven package over own code. Use a library's defaults and documented surface, and change our design so it works as designed.
-- Don't patch dependencies or work around them downstream. The exceptions say why in place: `patchedDependencies` in `pnpm-workspace.yaml` (miniflare, and esbuild-wasm's start-up, whose `initialize` takes no environment for its Go runtime: `GOGC=25`), and the WebAssembly builds in `packages/compiler/oxc-wasm` (patches in `patches/`) and `packages/compiler/tsrs-wasm` (its stack size, in `build.sh`, and three one-line patches in `patches/`: its arena's chunk cap, its memory ceiling and its table of source texts).
+- Don't patch dependencies or work around them downstream. The exceptions say why in place: `patchedDependencies` in `pnpm-workspace.yaml` (miniflare; esbuild-wasm's start-up, whose `initialize` takes no environment for its Go runtime: `GOGC=25`; and the SSO plugin's check of an ID token, which takes no option to keep the IdP's keys and so fetched them on every sign-in: it keeps them in jose's own cache), and the WebAssembly builds in `packages/compiler/oxc-wasm` (patches in `patches/`) and `packages/compiler/tsrs-wasm` (its stack size, in `build.sh`, and three one-line patches in `patches/`: its arena's chunk cap, its memory ceiling and its table of source texts); and the module runner of core's tests, where each import loads for itself rather than wait on another object's (`apps/core/test/module-loads.ts`).
 - Code that reads a standard format (Markdown, URLs, MIME, email headers) uses a conformant parser or follows the specification's grammar exactly.
 - Allow and audit over blocking: block only where the risk is severe and obvious. No arbitrary caps on how much someone may store or list; paging covers size. Limits that protect the platform (request bodies, model tokens, uploads) stay.
 - All React is compiled by the React Compiler and the build fails on what it can't compile. Don't write `useMemo`, `useCallback` or `memo`; fix the component. A kit component that uses a library the compiler lists as incompatible may opt out alone with `"use no memo"`, a comment and an entry in the compiler's `kitOptOuts`. App code never opts out.
@@ -125,6 +126,7 @@ Two design systems, one on each side of an App page's frame.
 - Not translated: product and company names, people's names, what someone typed, core's own error messages, and text whose exact words are recorded (the Composio consent).
 - What a person reads for a core error code is the page's, keyed by the code in `apps/web/src/error-words.ts` (read through its `failureText` or `codeText`); core's English stays for the API and the agent, and shows only for a code with no words there.
 - The admin (`apps/admin`, Grasp's staff, English only) has no Lingui: for a code of a family in `packages/shared` it shows that family's English (`family.create(code).message`), never a copy of its own; the admin's own codes keep their words beside the action that answers them.
+- `packages/shared/src/deployer/` is the contract between the admin and the deployer: the codes both sides record, and the words both show for them (an alert and a screen say the same), so those words live there rather than beside one side's action.
 - `@grasp-os/app-kit` stays free of Lingui: its data table and form fields take `text` to say things otherwise.
 
 ## Testing

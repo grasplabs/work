@@ -152,7 +152,7 @@ const shown = async (
   const rootRoute = createRootRoute({
     component: () => (
       <Sharing
-        editable={sharesApp(viewed, viewer)}
+        editable={sharesApp(viewed)}
         identity={viewer}
         owner={viewed.owner}
         subject={{ kind, id: viewed.id }}

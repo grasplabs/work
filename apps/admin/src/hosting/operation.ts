@@ -48,9 +48,7 @@
  * the client over, runs the operation from its first step, or a phase
  * again, and each step finds what an earlier run did. Resources are found by their recorded
  * names and ids; migrations skip what a database applied, and model
- * files what the bucket holds; the sending
- * domain's zone is found by its name, and sending turned on only where
- * it's off; an upload whose
+ * files what the bucket holds; an upload whose
  * fingerprint (everything that went into it) is recorded, and whose
  * script is observed at the release's migration tag and holding exactly
  * its secrets by name, isn't made again. Nothing here deletes: an
@@ -75,12 +73,10 @@
  * - A Workers for Platforms destination: its documented upload, secrets
  *   and script details calls are used, and any binding its documentation
  *   doesn't list for user Workers is refused before an upload
- *   (`wfp_binding_unqualified`). Mail is the exception: whether a user
- *   Worker can send through a `send_email` binding at all is a spike of
- *   its own (GRA-965), so there a release's `send_email` bindings are left
- *   out (`withoutMail`) rather than refused. Its core then sends no mail,
- *   and says so (core's src/mail.ts), and no sending domain is set up. The
- *   admin probes a user Worker in the
+ *   (`wfp_binding_unqualified`). A release's `send_email` binding is
+ *   rendered as a service binding to the gateway's `Mail` entrypoint
+ *   (src/hosting/inventory.ts), so no client holds a sending domain of its
+ *   own. The admin probes a user Worker in the
  *   namespace it and the router bind (`router.namespace`) through
  *   that binding, as the router then reaches it (GRA-283); one in any
  *   other namespace stops at the probe (`probe_unqualified`), its
@@ -91,6 +87,10 @@
  * fingerprints.
  */
 import "@tanstack/react-start/server-only";
+import { operationPhases } from "@grasp-os/shared/deployer/hosting";
+import type { OperationPhase } from "@grasp-os/shared/deployer/hosting";
+import type { ProvisionOperationErrorCode } from "@grasp-os/shared/deployer/stop-codes";
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { errorName, log } from "@grasp-os/shared/log";
 import {
   deploymentPrefix,
@@ -107,17 +107,16 @@ import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
-import { safeText } from "../alerts/alert.ts";
-import { coreAddressOf } from "../clients/core-address.ts";
-import type { ClientDispatcher, CoreAddress } from "../clients/core-address.ts";
+import { alertStatements, safeText } from "../alerts/alert.ts";
 import { teamsBotOf, teamsBotVars } from "../clients/teams-bot.ts";
 import { findD1Database } from "../cloudflare/accounts.ts";
-import { CloudflareApiError } from "../cloudflare/api.ts";
+import { CloudflareApiError, isRefusedOutright } from "../cloudflare/api.ts";
 import type { CloudflareApi } from "../cloudflare/api.ts";
 import { d1Bookmark } from "../cloudflare/d1-bookmark.ts";
 import {
   appliedMigrationNames,
   isUploadReplay,
+  removeTargetSecrets,
   targetMigrationState,
   targetSettings,
   uploadTargetAssets,
@@ -125,20 +124,25 @@ import {
 } from "../cloudflare/workers.ts";
 import type {
   ScriptTarget,
+  TargetSettings,
   TargetState,
   WorkerUpload,
 } from "../cloudflare/workers.ts";
+import type { CoreAddress } from "../core-address.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
+import { coreAddressOf } from "../deploy/core-address.ts";
+import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
 import type { SignInApps } from "../deploy/core-config.ts";
-import { configuredCoreVars, mailSenderOf } from "../deploy/core-vars.ts";
-import { DeployError, errorCode } from "../deploy/errors.ts";
+import { configuredCoreVars } from "../deploy/core-vars.ts";
+import { DeployError, errorCode, startupRefusal } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
 import { importedAfter, importedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import {
   assetsReady,
   registerHostname,
@@ -155,7 +159,6 @@ import type { DeploySecrets } from "../deploy/secrets.ts";
 import {
   checkBindingNames,
   liveDigest,
-  lockMailSender,
   renderedWorkerUpload,
   uploadFingerprint,
   workerAssets,
@@ -187,109 +190,6 @@ import {
 } from "./probe.ts";
 import type { ProbeRequest } from "./probe.ts";
 import { ensureClientResources } from "./provision.ts";
-
-export const provisionOperationErrorCodes = [
-  /** The client has no record. */
-  "client_unknown",
-  /** The operation's release isn't imported. */
-  "release_not_imported",
-  /** The operation provisions another release: it's fixed for the operation. */
-  "operation_release_changed",
-  /** The release has a Worker other than core and connect. */
-  "unknown_worker",
-  /** A binding kind Workers for Platforms doesn't document for user Workers. */
-  "wfp_binding_unqualified",
-  /** A Workers for Platforms destination in another stage's namespace than the admin's own. */
-  "destination_other_stage",
-  /**
-   * The admin's STAGE is neither staging nor production: it names no
-   * clients' namespace of its own, so it runs no operation, never taking
-   * itself for production.
-   */
-  "stage_unset",
-  /** Cron triggers, which Workers for Platforms doesn't document for user Workers. */
-  "wfp_schedule_unqualified",
-  /** A script isn't at the release's Durable Object migration after its upload. */
-  "upload_unobserved",
-  /** No qualified way to probe core in this destination (Workers for Platforms, until GRA-430). */
-  "probe_unqualified",
-  /** Core didn't answer the admin's signed probe, as a core from before it doesn't. */
-  "probe_unanswered",
-  /** Core answered the probe as another client, or another version than the one live. */
-  "probe_identity_mismatch",
-  /** A private binding the release gives core didn't answer the probe. */
-  "probe_binding_unanswered",
-  /** Core's clock or connect's isn't armed with tasks after the probe. */
-  "probe_clock_unarmed",
-  /** Core answered the probe as another release than the one deployed, or none. */
-  "probe_release_mismatch",
-  /** A database core binds is behind the release's last migration for it. */
-  "probe_schema_mismatch",
-  /** Core's frontend still answers Cloudflare's stub for static files not deployed yet. */
-  "probe_assets_not_ready",
-  /** Cloudflare gave no Time Travel bookmark of a database before its migration. */
-  "snapshot_unavailable",
-  /** A phase ran before the one it follows finished in this change. */
-  "phase_out_of_order",
-  /**
-   * A company that has to start closed for its onboarding is on a release
-   * whose core starts open: its address isn't published.
-   */
-  "probe_starts_open",
-  /** Another runner holds the client: this one changes nothing more. */
-  "runner_replaced",
-  /** The operation's row is gone before it could be recorded done. */
-  "operation_gone",
-  /** A release or rollback of a client that isn't active: it's provisioned first. */
-  "client_not_active",
-  /** A release or rollback while the client's operation still runs: it's resumed, or it ends, first. */
-  "operation_running",
-  /** A rollback of a client with no release before the one it runs. */
-  "nothing_to_roll_back",
-  /**
-   * A rollback past a Durable Object migration: the release since added
-   * one, and a script never goes back past a migration it ran.
-   */
-  "rollback_past_migration",
-  /**
-   * A release to one that lacks a Durable Object migration a script of the
-   * client's ran: an older release, which only a rollback may go to.
-   */
-  "release_behind_migration",
-  /**
-   * A rollback past a release that changed how chats are stored: the
-   * release before can't read the chats the client stores since
-   * (`canMove`).
-   */
-  "rollback_past_chat_storage",
-  /**
-   * A release to one that can't read the chats the client's release
-   * stores: an older one, from before a change in how they're stored.
-   */
-  "release_behind_chat_storage",
-  /**
-   * A release that failed once it started installing, and whose restore
-   * to the release before was refused (`canMove`): past a Durable Object
-   * migration, or chats the release before can't read. The client stays
-   * on the release that failed (src/rollout/org-rollout.ts).
-   */
-  "restore_refused",
-  /**
-   * A release that failed once it started installing, and whose restore
-   * to the release before failed too, its probe or before: the client may
-   * serve nothing (src/rollout/org-rollout.ts).
-   */
-  "restore_failed",
-  /**
-   * An attempt ended at a step without recording how: its isolate was
-   * killed (past its memory or CPU limit) or it timed out. Recorded with
-   * the step (`attemptLostCode`).
-   */
-  "attempt_lost",
-] as const;
-
-export type ProvisionOperationErrorCode =
-  (typeof provisionOperationErrorCodes)[number];
 
 /** Why an operation stopped: a fixed code and identifiers only. */
 export class ProvisionOperationError extends Error {
@@ -458,11 +358,12 @@ const progressSchema = z.object({
    */
   shared: z.record(z.string(), z.record(z.string(), z.string())).default({}),
   /**
-   * Each Worker's secrets its next upload no longer gives, by name: noted
-   * before the upload is sent, recorded as revoked (`recordRevoked`) and
-   * cleared once an upload is observed. A run that dies between, the
-   * upload landed, leaves them here for the next run's, which reads the
-   * script without them.
+   * Each Worker's secrets being removed, by name: noted before the upload
+   * that no longer gives them is sent, and before their removal after it
+   * (`removeStrays`); each recorded as revoked (`recordRevoked`) and
+   * cleared once read back gone. One still read back held stays here. A
+   * run that dies between leaves them for the next run, which records
+   * those it reads gone, and removes the rest again.
    */
   revoking: z.record(z.string(), z.array(z.string())).default({}),
   /**
@@ -536,11 +437,12 @@ const appSchema = z.enum(apps);
  * Workers: D1, R2 and Durable Objects (configuration/bindings), and static assets
  * (configuration/static-assets), and what the GRA-430 run
  * on a real namespace (28 Oct) qualified: the Worker Loader, version
- * metadata and a service binding, which renders to the connect gateway (a
- * user Worker can't bind another, 10143; `renderOptionsOf`). A
- * `send_email` binding uploads, but whether it delivers is GRA-965's
- * spike, still open: it's left out there (`withoutMail`). The vars and
- * secrets the admin adds go in the upload's own metadata.
+ * metadata and a service binding, which renders to the gateway (a user
+ * Worker can't bind another, 10143; `renderOptionsOf`), with a named
+ * entrypoint and props too (qualified on a real namespace, 3 Dec, with a
+ * throwaway pair), and so does a `send_email` binding: to the gateway's
+ * `Mail`. The vars and secrets the admin adds go in the upload's own
+ * metadata.
  */
 const wfpBindings: ReadonlySet<string> = new Set([
   "d1",
@@ -550,42 +452,31 @@ const wfpBindings: ReadonlySet<string> = new Set([
   "worker_loader",
   "version_metadata",
   "service",
+  "send_email",
 ]);
 
-/**
- * `manifest` as a Workers for Platforms namespace runs it: every Worker
- * without its `send_email` bindings, as whether a user Worker can send
- * mail at all is GRA-965's spike, still open. Its core then has no `EMAIL`
- * and sends nothing, saying why (core's src/mail.ts), and the operation
- * sets up no sending domain.
- */
-const withoutMail = (manifest: ReleaseManifest): ReleaseManifest => ({
-  ...manifest,
-  workers: Object.fromEntries(
-    Object.entries(manifest.workers).map(([name, worker]) => [
-      name,
-      {
-        ...worker,
-        bindings: worker.bindings.filter(({ type }) => type !== "send_email"),
-      },
-    ])
-  ),
-});
+/** The stage of this admin's own namespace; an operation runs only with one (`stage_unset`). */
+const ownStageOf = (loaded: Loaded): Stage => {
+  const stage = stageOfNamespace(loaded.ownNamespace);
+  if (stage === undefined) {
+    throw new ProvisionOperationError(
+      "stage_unset",
+      "This admin's STAGE is neither staging nor production: it runs no operation"
+    );
+  }
+  return stage;
+};
 
 /**
  * How `loaded`'s destination takes a Worker's bindings: in a Workers for
- * Platforms namespace, a service binding binds the connect gateway, with
- * props naming the client's own script (GRA-1217).
+ * Platforms namespace, a service binding binds the gateway, with props
+ * naming the client's own connect (GRA-1217), and a `send_email` binding
+ * the gateway's `Mail`, with props naming the client.
  */
-const renderOptionsOf = (loaded: Loaded): RenderOptions => {
-  const stage = stageOfNamespace(loaded.ownNamespace);
-  return {
-    ...(stage === undefined
-      ? {}
-      : { connectGateway: platformWorkerName("connect-gateway", stage) }),
-    durableObjects: loaded.client.jurisdiction,
-  };
-};
+const renderOptionsOf = (loaded: Loaded): RenderOptions => ({
+  connectGateway: platformWorkerName("connect-gateway", ownStageOf(loaded)),
+  durableObjects: loaded.client.jurisdiction,
+});
 
 /** Throws `runner_replaced` unless `held` still holds its client. */
 const assertHolds = async (
@@ -616,6 +507,22 @@ export type ChangeKind = NonNullable<
   (typeof clientProvisions.$inferSelect)["what"]
 >;
 
+/**
+ * Whether `operation` has, for each of `workers`, an upload on record as
+ * live (`uploads`): none sent whose outcome no one saw, or that landed
+ * before what the client runs was recorded (`uploadCountedAsRun`). Only
+ * then do the client's recorded Workers say what it runs.
+ */
+export const uploadsSeen = (
+  operation: { progress: string | null },
+  workers: readonly string[]
+): boolean => {
+  const { uploads } = progressSchema.parse(
+    JSON.parse(operation.progress ?? "{}")
+  );
+  return workers.every((worker) => uploads[worker] !== undefined);
+};
+
 /** Client `clientId`'s operation, if it has one. */
 export const provisionOf = async (db: AdminDatabase, clientId: string) =>
   await db
@@ -623,6 +530,34 @@ export const provisionOf = async (db: AdminDatabase, clientId: string) =>
     .from(clientProvisions)
     .where(eq(clientProvisions.clientId, clientId))
     .get();
+
+/**
+ * Refuses release `releaseId` (its `manifest`) unless its core reads
+ * exactly the shape of the config this admin writes
+ * (deployment-config.ts `coreConfigShape`): a core that reads another
+ * couldn't parse its `SIGN_IN`, and nobody could sign in. An older core
+ * waits for a deploy of a current release (`release_older_than_config`);
+ * a newer one, for this admin to be updated to its shape
+ * (`admin_older_than_release`), which happens by itself.
+ */
+const requireConfigShape = (
+  manifest: Pick<ReleaseManifest, "coreConfigShape">,
+  releaseId: string
+): void => {
+  const reads = manifest.coreConfigShape;
+  if (reads < coreConfigShape) {
+    throw new ProvisionOperationError(
+      "release_older_than_config",
+      `Release ${releaseId} reads config shape ${String(reads)}, older than this admin's ${String(coreConfigShape)}`
+    );
+  }
+  if (reads > coreConfigShape) {
+    throw new ProvisionOperationError(
+      "admin_older_than_release",
+      `Release ${releaseId} reads config shape ${String(reads)}, newer than this admin's ${String(coreConfigShape)}`
+    );
+  }
+};
 
 /**
  * Throws unless the client of `operation` may go to `target` (a rollback
@@ -639,14 +574,15 @@ export const provisionOf = async (db: AdminDatabase, clientId: string) =>
  */
 const assertCanGo = async (
   db: AdminDatabase,
+  store: ManifestStore,
   operation: { releaseId: string; progress: string | null },
   target: string,
   rollback: boolean
 ): Promise<void> => {
   const running = operation.releaseId;
   const [from, to] = await Promise.all([
-    importedManifest(db, running),
-    importedManifest(db, target),
+    importedManifest(db, store, running),
+    importedManifest(db, store, target),
   ]);
   if (to === null) {
     throw new ProvisionOperationError(
@@ -654,6 +590,10 @@ const assertCanGo = async (
       `Release ${target} isn't imported`
     );
   }
+  // Settings applied again, a retry, a rollback or a pin onto a release
+  // whose core can't parse the config it would be sent: refused before
+  // anything is uploaded.
+  requireConfigShape(to, target);
   // Without what runs, what the target would go back past is unknown.
   if (from === null) {
     throw new ProvisionOperationError(
@@ -703,6 +643,7 @@ const assertCanGo = async (
  */
 const switchProvisionRelease = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   operation: Operation,
@@ -721,7 +662,7 @@ const switchProvisionRelease = async (
   if (client?.status !== "provisioning" || operation.status === "done") {
     throw changed;
   }
-  await assertCanGo(db, operation, releaseId, false);
+  await assertCanGo(db, store, operation, releaseId, false);
   await actIfChanged(
     db,
     actor,
@@ -773,6 +714,7 @@ const switchProvisionRelease = async (
  */
 export const startClientProvision = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   releaseId: string
@@ -801,7 +743,22 @@ export const startClientProvision = async (
     throw new Error(`${clientId} has no operation after starting one`);
   }
   if (operation.releaseId !== releaseId) {
-    await switchProvisionRelease(db, actor, held, operation, releaseId);
+    await switchProvisionRelease(db, store, actor, held, operation, releaseId);
+  } else if (operation.runId !== held.runId && operation.status !== "done") {
+    // Resumed by this runner, the one that holds it: running from now,
+    // so how long it goes without a step recorded is this run's
+    // (src/hosting/reconcile.ts), and what it records is its own. Never
+    // over a newer runner's: only while this one holds the client.
+    await db
+      .update(clientProvisions)
+      .set({
+        status: "running",
+        error: null,
+        runId: held.runId,
+        startedBy: actorName(actor),
+        updatedAt: now,
+      })
+      .where(and(eq(clientProvisions.id, operation.id), stillHolds(held)));
   }
   return operation.id;
 };
@@ -903,13 +860,16 @@ export const startedAs = (started: {
  * it runs isn't imported (`release_not_imported`), past a migration a
  * script ran (`rollback_past_migration`, `release_behind_migration`), to
  * one that can't read the chats the client stores
- * (`rollback_past_chat_storage`, `release_behind_chat_storage`), and when
+ * (`rollback_past_chat_storage`, `release_behind_chat_storage`), to one
+ * whose core can't parse the config it would be sent
+ * (`release_older_than_config`), and when
  * the claim or the operation changed as it started
  * (`operation_running`). `cause` goes in the audit event, as when a
  * failed rollout restores the release before (src/rollout/org-rollout.ts).
  */
 export const startClientRelease = async (
   db: AdminDatabase,
+  store: ManifestStore,
   actor: Actor,
   held: HeldClient,
   {
@@ -989,7 +949,7 @@ export const startClientRelease = async (
       change: operation.change,
     };
   }
-  await assertCanGo(db, operation, target, rollback === true);
+  await assertCanGo(db, store, operation, target, rollback === true);
   // Run again, it goes on from what it went on from; a new release, from
   // what every Worker was seen running, or, split between releases (a
   // change that stopped part way), the last whole release carried forward,
@@ -1076,7 +1036,6 @@ interface Loaded {
     generation: number;
     rotationLiveAt: Date | null;
     signIn: string | null;
-    staffWindow: string | null;
     /** The onboarding its company starts with, by name; null for all of it. */
     startingFlow: string | null;
     /** When it was added, where it starts closed; null where it starts open. */
@@ -1448,15 +1407,28 @@ const othersSettled = async (
  * claim, so a call answered after its runner lost the client still clears
  * its own mark, never another's. A call with no answer (aborted, or the
  * connection lost) may still land, so its mark stays until it ages out.
+ *
+ * A removal of a Worker's stray secrets (`removal`, `removeStrays`) is
+ * marked under a key of its own for that Worker: an attempt goes on past
+ * one with no answer, and its next upload, another Worker's, must not
+ * take that mark's place. A later upload of that Worker that gives a
+ * secret back (another fingerprint) waits for it, so the removal can't
+ * land after it and take the secret away.
  */
 const sendHolding = async (
   context: ProvisionContext,
   { operation, held }: Loaded,
   send: (signal: AbortSignal) => Promise<void>,
-  { upload, same }: { upload: MarkedUpload; same: boolean }
+  {
+    upload,
+    same,
+    removal = false,
+  }: { upload: MarkedUpload; same: boolean; removal?: boolean }
 ): Promise<void> => {
   const { db } = context;
-  const sender = senderOf(held);
+  const sender = removal
+    ? `${senderOf(held)}:removal:${upload.script}`
+    : senderOf(held);
   await othersSettled(context, { operation, held }, same ? upload : undefined);
   const marked = await db
     .update(clientProvisions)
@@ -1585,8 +1557,8 @@ const coreVarsOf = (
 ): Record<string, unknown> => {
   const derived = derivedCoreConfig({
     clientId: loaded.held.clientId,
+    stage: ownStageOf(loaded),
     signIn: loaded.client.signIn,
-    staffWindow: loaded.client.staffWindow,
     startingFlow: loaded.client.startingFlow,
     closedFrom: loaded.client.closedFrom,
     domain: context.router.domain,
@@ -1655,6 +1627,7 @@ const secretsOf = async (context: ProvisionContext, loaded: Loaded, app: App) =>
  */
 const load = async (
   db: AdminDatabase,
+  store: ManifestStore,
   held: HeldClient,
   operation: Operation
 ): Promise<Omit<Loaded, "ownNamespace">> => {
@@ -1667,7 +1640,6 @@ const load = async (
       generation: clients.generation,
       rotationLiveAt: clients.rotationLiveAt,
       signIn: clients.signIn,
-      staffWindow: clients.staffWindow,
       startingFlow: clients.startingFlow,
       closedFrom: clients.closedFrom,
       teamsBot: clients.teamsBot,
@@ -1692,13 +1664,16 @@ const load = async (
       `${held.clientId} is offboarded`
     );
   }
-  const manifest = await importedManifest(db, operation.releaseId);
+  const manifest = await importedManifest(db, store, operation.releaseId);
   if (manifest === null) {
     throw new ProvisionOperationError(
       "release_not_imported",
       `Release ${operation.releaseId} isn't imported`
     );
   }
+  // Every phase of every operation, however it started (a client's first
+  // provisioning too): never a config its core can't parse.
+  requireConfigShape(manifest, operation.releaseId);
   const placement = await placementOf(db, held.clientId);
   if (placement === undefined) {
     throw new InventoryError("not_placed", `${held.clientId} isn't placed`);
@@ -1713,7 +1688,7 @@ const load = async (
   return {
     operation,
     held,
-    manifest: withoutMail(manifest),
+    manifest,
     placement,
     destination,
     accountId: destination.accountId,
@@ -1933,14 +1908,18 @@ const recordMigrated = async (
 
 /**
  * Sends Worker `app`'s upload (`send`) with its migrations counted as run
- * from just before: an upload whose answer is lost may have run them, so
- * what's recorded moves forward to the release's last (`laterMigration`)
- * and is trusted lower again only once observed. An upload Cloudflare
- * never took puts back what was recorded before, so it never blocks a
- * rollback it couldn't have made unsafe: one that never went out whole
- * (`send` calls `sent` once it has: its files are read as it goes, and
- * one that can't be read stops it), or one the API refused outright (a
- * 4xx: nothing of it ran).
+ * from just before, and the upload on record as live (`uploads`, `live`,
+ * `startupTimes`) cleared: an upload whose answer is lost may have run
+ * them and replaced it, so what's recorded moves forward to the release's
+ * last migration (`laterMigration`) and is trusted lower again only once
+ * observed. An upload Cloudflare never took puts back what was recorded
+ * before, as nothing of it ran: one that never went out whole (`send`
+ * calls `sent` once it has: its files are read as it goes, and one that
+ * can't be read stops it), or one the API refused outright
+ * (`isRefusedOutright`). So it never blocks a rollback it couldn't have
+ * made unsafe, and the upload on record goes on counting as live: a
+ * Worker with none on record has an upload whose outcome no one saw
+ * (`uploadsSeen`).
  */
 const uploadCountedAsRun = async (
   db: AdminDatabase,
@@ -1953,10 +1932,18 @@ const uploadCountedAsRun = async (
   send: (sent: () => void) => Promise<void>
 ): Promise<void> => {
   const { [app]: recorded, ...others } = progress.migrated;
+  const live = {
+    uploads: progress.uploads[app],
+    live: progress.live[app],
+    startupTimes: progress.startupTimes[app],
+  };
   progress.migrated = {
     ...others,
     [app]: laterMigration(recorded, history.at(-1)?.tag ?? null, history),
   };
+  progress.uploads = withoutApps(progress.uploads, [app]);
+  progress.live = withoutApps(progress.live, [app]);
+  progress.startupTimes = withoutApps(progress.startupTimes, [app]);
   await recordProgress(db, loaded, progress);
   let wentOut = false;
   try {
@@ -1964,19 +1951,20 @@ const uploadCountedAsRun = async (
       wentOut = true;
     });
   } catch (error) {
-    // Only Cloudflare's own refusal, its error code in the answer: a 4xx
-    // with no answer it wrote, or a timeout or rate limit a proxy may send
-    // after passing the upload on, keeps the worst case.
-    const refused =
-      error instanceof CloudflareApiError &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 408 &&
-      error.status !== 429 &&
-      error.codes.length > 0;
-    if (!wentOut || refused) {
+    // Only Cloudflare's own refusal (`isRefusedOutright`): a 4xx with no
+    // answer it wrote, or a timeout or rate limit a proxy may send after
+    // passing the upload on, keeps the worst case.
+    if (!wentOut || isRefusedOutright(error)) {
       progress.migrated =
         recorded === undefined ? others : { ...others, [app]: recorded };
+      const putBack = <T>(
+        map: Record<string, T>,
+        value: T | undefined
+      ): Record<string, T> =>
+        value === undefined ? map : { ...map, [app]: value };
+      progress.uploads = putBack(progress.uploads, live.uploads);
+      progress.live = putBack(progress.live, live.live);
+      progress.startupTimes = putBack(progress.startupTimes, live.startupTimes);
       await recordProgress(db, loaded, progress);
     }
     throw error;
@@ -2014,7 +2002,11 @@ const syncClientModelFiles = async (
   const previous =
     operation.previousReleaseId === null
       ? null
-      : await importedManifest(context.db, operation.previousReleaseId);
+      : await importedManifest(
+          context.db,
+          context.store,
+          operation.previousReleaseId
+        );
   return await syncModelFiles(
     context,
     {
@@ -2059,8 +2051,8 @@ const migrate = async (
 
 /**
  * Records each secret of `removed` as removed from `target`'s script,
- * gone with the upload that no longer gives it, by name only, while
- * `held` holds the client (`provision.secret_revoked`).
+ * read back gone after the upload that no longer gives it, by name only,
+ * while `held` holds the client (`provision.secret_revoked`).
  */
 const recordRevoked = async (
   db: AdminDatabase,
@@ -2106,6 +2098,14 @@ const holdsExactly = (
   present: ReadonlySet<string>
 ): boolean =>
   given.size === present.size && [...given].every((name) => present.has(name));
+
+/** The names of the secrets a script holds, text and keys, as its `settings` read back. */
+const secretNamesOf = (settings: TargetSettings): Set<string> =>
+  new Set(
+    settings.bindings
+      .filter(({ type }) => type === "secret_text" || type === "secret_key")
+      .map(({ name }) => name)
+  );
 
 /**
  * Whether Worker `app`'s script, read as `state` (`digest`, `liveDigest`),
@@ -2159,11 +2159,19 @@ const recordDropped = async (
     app,
     target,
     revoked,
-  }: { app: App; target: ScriptTarget; revoked: readonly string[] }
+    held = [],
+  }: {
+    app: App;
+    target: ScriptTarget;
+    revoked: readonly string[];
+    /** Those still read back on the script: kept for the next run. */
+    held?: readonly string[];
+  }
 ): Promise<void> => {
   await recordRevoked(db, loaded, target, revoked);
   const { [app]: _recorded, ...revoking } = progress.revoking;
-  progress.revoking = revoking;
+  progress.revoking =
+    held.length === 0 ? revoking : { ...revoking, [app]: [...held] };
 };
 
 /**
@@ -2182,14 +2190,103 @@ const isUploadLive = (
   state.modifiedOn !== before.modifiedOn;
 
 /**
+ * Removes from `target`'s script, just uploaded, every secret `given`
+ * doesn't name, as an upload leaves each one the version before held on
+ * the script: all in one call, one version more, and only when there is
+ * one (`removeTargetSecrets`), marked as the upload was (`sendHolding`,
+ * `mark`), and noted in `progress` first (`revoking`), so a run that dies
+ * after it still has them recorded. Cloudflare refusing it, or not
+ * answering, leaves them for the next run, never failing the deploy. The
+ * strays it found, whether it removed them, and the script's
+ * settings as read back after,
+ * until no such secret is left or the read gives up (`observed`): a
+ * secret still read there stays on record as held, for the next run to
+ * remove.
+ */
+const removeStrays = async (
+  context: ProvisionContext,
+  loaded: Loaded,
+  progress: Progress,
+  {
+    app,
+    target,
+    given,
+    mark,
+  }: {
+    app: App;
+    target: ScriptTarget;
+    given: ReadonlySet<string>;
+    mark: { upload: MarkedUpload; same: boolean };
+  }
+): Promise<{
+  strays: readonly string[];
+  removed: boolean;
+  settings: TargetSettings;
+}> => {
+  const { api, db } = context;
+  const read = async () => await targetSettings(api, target);
+  const straysOf = (settings: TargetSettings): string[] =>
+    [...secretNamesOf(settings)].filter((name) => !given.has(name));
+  const settings = await read();
+  const strays = straysOf(settings);
+  if (strays.length === 0) {
+    return { strays, removed: false, settings };
+  }
+  progress.revoking = {
+    ...progress.revoking,
+    [app]: [...new Set([...(progress.revoking[app] ?? []), ...strays])],
+  };
+  await recordProgress(db, loaded, progress);
+  try {
+    await sendHolding(
+      context,
+      loaded,
+      async (signal) => {
+        await removeTargetSecrets(api, target, strays, signal);
+      },
+      { ...mark, removal: true }
+    );
+  } catch (error) {
+    // Only losing the client stops the attempt.
+    if (error instanceof ProvisionOperationError) {
+      throw error;
+    }
+    // A cleanup never fails a deploy whose upload is live: refused, not
+    // answered or past its time, the strays stay noted, and on record with
+    // the step (`unremovedNames`), for the next run to remove; one that may
+    // still land stays marked (`sendHolding`).
+    log.warn("deploy.secrets_unremoved", {
+      script: target.scriptName,
+      code: errorCode(error),
+      error: errorName(error),
+      names: strays.join(","),
+    });
+    return { strays, removed: false, settings };
+  }
+  return {
+    strays,
+    removed: true,
+    settings: await observed(
+      context,
+      read,
+      (now) => straysOf(now).length === 0
+    ),
+  };
+};
+
+/**
  * What an upload was observed at: its script's last migration (null for
- * none), and the script as read back after it (`liveDigest`), unless the
- * read lagged behind it; and its startup time as Cloudflare measured it,
- * null when its answer didn't say (`uploadTargetScript`).
+ * none), the script as read back after it (`liveDigest`), unless the
+ * read lagged behind it, the secrets it dropped, each read back gone, and
+ * those it meant to drop that still read back held;
+ * and its startup time as Cloudflare measured it, null when its answer
+ * didn't say (`uploadTargetScript`).
  */
 interface UploadObserved {
   migrationTag: string | null;
   live?: string;
+  dropped: readonly string[];
+  kept: readonly string[];
   startupTimeMs: number | null;
 }
 
@@ -2199,7 +2296,8 @@ interface UploadObserved {
  * drops (`revoked`) noted in `progress` (`revoking`) and what's on record
  * as live cleared, the script itself, marked (`sendHolding`) and counted
  * as run (`uploadCountedAsRun`); then read back at its release's last
- * Durable Object migration (`UploadObserved`). A retry of the upload that
+ * Durable Object migration, every secret it doesn't give removed
+ * (`removeStrays`, `UploadObserved`). A retry of the upload that
  * Cloudflare refuses as a replay of the attempt before it, whose answer
  * was lost, is that attempt's upload once the script reads as it live
  * (`isUploadLive`): nothing else sends to it meanwhile (`sendHolding`).
@@ -2214,6 +2312,7 @@ const sendUpload = async (
     target,
     upload,
     before,
+    given,
     revoked,
     fingerprint,
     sameUpload,
@@ -2223,6 +2322,8 @@ const sendUpload = async (
     target: ScriptTarget;
     upload: WorkerUpload;
     before: TargetState;
+    /** The secrets it gives, by name: the script holds these alone after it. */
+    given: ReadonlySet<string>;
     revoked: readonly string[];
     /** The upload's fingerprint, marked with it (`sendHolding`). */
     fingerprint: string;
@@ -2274,40 +2375,42 @@ const sendUpload = async (
   if (revoked.length > 0) {
     progress.revoking = { ...progress.revoking, [app]: [...revoked] };
   }
-  // Recorded with the upload counted as run, before it's sent.
-  progress.uploads = withoutApps(progress.uploads, [app]);
-  progress.live = withoutApps(progress.live, [app]);
-  progress.startupTimes = withoutApps(progress.startupTimes, [app]);
   let startupTimeMs: number | null = null;
-  await uploadCountedAsRun(
-    db,
-    loaded,
-    progress,
-    { app, history: worker.durableObjectMigrations },
-    async (sent) => {
-      await sendHolding(
-        context,
-        loaded,
-        async (signal) => {
-          startupTimeMs = await uploadTargetScript(
-            api,
-            target,
-            { ...upload, ...(assetsJwt === undefined ? {} : { assetsJwt }) },
-            {
-              signal,
-              sent,
-              landed: async () =>
-                isUploadLive(await observedLive(), before, lastTag),
-            }
-          );
-        },
-        {
-          upload: { script: target.scriptName, fingerprint },
-          same: sameUpload,
-        }
-      );
-    }
-  );
+  const mark = {
+    upload: { script: target.scriptName, fingerprint },
+    same: sameUpload,
+  };
+  try {
+    await uploadCountedAsRun(
+      db,
+      loaded,
+      progress,
+      { app, history: worker.durableObjectMigrations },
+      async (sent) => {
+        await sendHolding(
+          context,
+          loaded,
+          async (signal) => {
+            startupTimeMs = await uploadTargetScript(
+              api,
+              target,
+              { ...upload, ...(assetsJwt === undefined ? {} : { assetsJwt }) },
+              {
+                signal,
+                sent,
+                landed: async () =>
+                  isUploadLive(await observedLive(), before, lastTag),
+              }
+            );
+          },
+          mark
+        );
+      }
+    );
+  } catch (error) {
+    // Over a startup limit: retried (src/workflow-steps.ts).
+    throw startupRefusal(error) ?? error;
+  }
   // Cloudflare's own figure for the release's startup, upload by upload.
   log.info("deploy.startup_time", {
     script: target.scriptName,
@@ -2321,13 +2424,32 @@ const sendUpload = async (
       `${target.scriptName} isn't at migration ${lastTag ?? "none"} after its upload`
     );
   }
+  const { strays, removed, settings } = await removeStrays(
+    context,
+    loaded,
+    progress,
+    {
+      app,
+      target,
+      given,
+      mark,
+    }
+  );
+  // Read again once a removal changed it: a read that lags behind the
+  // removal records a digest the next run won't match, which uploads the
+  // Worker once more.
+  const now = removed ? await targetMigrationState(api, target) : after;
+  const held = secretNamesOf(settings);
+  const dropping = [...new Set([...revoked, ...strays])];
   // Read as modified before it, the read lagging: none recorded, and the
   // next run uploads it again rather than trust a read it can't place.
   return {
     startupTimeMs,
     migrationTag: after.migrationTag ?? null,
-    ...(isUploadLive(after, before, lastTag)
-      ? { live: await liveDigest(after, await targetSettings(api, target)) }
+    dropped: dropping.filter((name) => !held.has(name)),
+    kept: dropping.filter((name) => held.has(name)),
+    ...(isUploadLive(now, before, lastTag)
+      ? { live: await liveDigest(now, settings) }
       : {}),
   };
 };
@@ -2449,9 +2571,9 @@ const recordWorkerLive = async (
  * Then observed at the release's last Durable Object migration, and
  * recorded as what the client runs. A secret the script held that the
  * upload no longer gives (a previous generation's key past its window, a
- * sealed or shared secret no longer given, one set by hand) is gone with
- * it, and recorded by name (`recordRevoked`). Only the secrets' keyed
- * fingerprint is recorded.
+ * sealed or shared secret no longer given, one set by hand) is removed
+ * after it (`removeStrays`), and recorded by name once read back gone
+ * (`recordRevoked`). Only the secrets' keyed fingerprint is recorded.
  */
 const upload = async (
   context: ProvisionContext,
@@ -2460,7 +2582,7 @@ const upload = async (
   app: App
 ): Promise<void> => {
   const { api, db, store } = context;
-  const { manifest, held, placement } = loaded;
+  const { manifest, placement } = loaded;
   const worker = workerOf(manifest, app);
   const rendered = renderClientWorker(
     worker,
@@ -2468,12 +2590,6 @@ const upload = async (
     inventory,
     renderOptionsOf(loaded)
   );
-  // Its mail sends from the client's onboarding sender alone, as a
-  // deploy's does (`renderBindings`).
-  const mailSender = mailSenderOf(context, held.clientId);
-  for (const binding of rendered.bindings) {
-    lockMailSender(binding, mailSender);
-  }
   const target = targetOf(loaded, inventory, app);
   const vars = varsOf(
     context,
@@ -2486,10 +2602,12 @@ const upload = async (
   const prepared = renderedWorkerUpload(
     store,
     manifest,
+    app,
     worker,
     rendered.bindings,
     vars,
-    secrets
+    secrets,
+    ownStageOf(loaded)
   );
   const fingerprint = await uploadFingerprint(context.secrets.clientKey, {
     target,
@@ -2521,11 +2639,8 @@ const upload = async (
   const settings = before.exists
     ? await targetSettings(api, target)
     : undefined;
-  const present = new Set(
-    (settings?.bindings ?? [])
-      .filter(({ type }) => type === "secret_text")
-      .map(({ name }) => name)
-  );
+  const present =
+    settings === undefined ? new Set<string>() : secretNamesOf(settings);
   const done = runsAlready(progress, app, {
     what: loaded.operation.what,
     fingerprint,
@@ -2562,6 +2677,8 @@ const upload = async (
   // The startup time of the upload the script runs: this run's, or the
   // one on record with the upload it leaves be.
   let startupTimeMs = progress.startupTimes[app];
+  let dropped: readonly string[] = [];
+  let kept: readonly string[] = [];
   if (!done) {
     const migrations = pendingMigrations(
       worker.durableObjectMigrations,
@@ -2579,12 +2696,18 @@ const upload = async (
         },
       },
       before,
+      given,
       revoked,
       fingerprint,
       sameUpload,
     });
-    ({ startupTimeMs } = landed);
-    await recordDropped(db, loaded, progress, { app, target, revoked });
+    ({ startupTimeMs, dropped, kept } = landed);
+    await recordDropped(db, loaded, progress, {
+      app,
+      target,
+      revoked: dropped,
+      held: kept,
+    });
     await recordProgress(db, loaded, {
       ...progress,
       uploads: { ...progress.uploads, [app]: fingerprint },
@@ -2605,12 +2728,14 @@ const upload = async (
   }
   await recordWorkerLive(db, loaded, app, target.scriptName, startupTimeMs);
   // The names removed, never a value: what an operator set by hand and
-  // lost here can be read back from the step.
-  const removed = [...gone, ...revoked];
+  // lost here can be read back from the step. And those it couldn't
+  // remove, which a stray that outlasts run after run shows by.
+  const removed = [...gone, ...dropped];
   await recordStep(db, loaded, app, {
     uploaded: done ? 0 : 1,
     revoked: removed.length,
     revokedNames: removed.join(","),
+    ...(kept.length === 0 ? {} : { unremovedNames: kept.join(",") }),
   });
 };
 
@@ -2644,6 +2769,28 @@ const recordLiveVersions = async (
         )
       );
   }
+};
+
+/**
+ * Records how many members may use the client's deployment, as its core answered
+ * the probe (`people`): the order a rollout takes organizations in
+ * (src/rollout/plan.ts). A core that didn't count them, from a release
+ * before it, leaves the last count as it was. Only while the runner holds
+ * the client.
+ */
+const recordPeople = async (
+  context: ProvisionContext,
+  loaded: Loaded,
+  people: number | undefined
+): Promise<void> => {
+  if (people === undefined) {
+    return;
+  }
+  const { held } = loaded;
+  await context.db
+    .update(clients)
+    .set({ people })
+    .where(and(eq(clients.id, held.clientId), stillHolds(held)));
 };
 
 /**
@@ -2693,6 +2840,7 @@ const freshConnectVersion = async (
  */
 const laterOf = async (
   db: AdminDatabase,
+  store: ManifestStore,
   manifest: ReleaseManifest,
   answer: ProvisionProbe
 ): Promise<ReleaseManifest[]> => {
@@ -2703,7 +2851,7 @@ const laterOf = async (
       return at !== null && at !== migrations.at(-1)?.name;
     }
   );
-  return elsewhere ? await importedAfter(db, manifest.releaseId) : [];
+  return elsewhere ? await importedAfter(db, store, manifest.releaseId) : [];
 };
 
 /** How long core's signed probe may take, its body included. */
@@ -2748,6 +2896,8 @@ const reachableCore = (
  * operation's release and its schema (a core from before it says neither,
  * and is taken as it is), each of its private bindings answering and both
  * clocks armed, reached as the router will reach it (`reachableCore`).
+ * What it answers of how many members may use it is recorded, for
+ * the order a rollout takes organizations in.
  */
 const probe = async (
   context: ProvisionContext,
@@ -2805,7 +2955,7 @@ const probe = async (
     clientId: held.clientId,
     version,
     release: loaded.manifest,
-    later: await laterOf(db, loaded.manifest, answer),
+    later: await laterOf(db, context.store, loaded.manifest, answer),
     bindings: privateBindings(
       workerOf(loaded.manifest, "core"),
       workerOf(loaded.manifest, "connect")
@@ -2829,6 +2979,7 @@ const probe = async (
     core: version,
     connect,
   });
+  await recordPeople(context, loaded, answer.people);
   // What this run superseded is forgotten only once a version is recorded
   // in its place: a retry after a later step fails still refuses it.
   const settled = connect === null ? [] : ["connect"];
@@ -3016,6 +3167,19 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
       // Only while this attempt holds the client: one that timed out and
       // finishes late leaves its retry's claim be.
       releaseRun(db, held.clientId, held.runId, held.attempt, held.attemptKey),
+      // Set up, told in the same batch once it's active: only if its setup
+      // was told as needing a person (src/alerts/alert.ts).
+      ...(loaded.client.unpublished
+        ? alertStatements(
+            db,
+            { kind: "set_up", clientId: held.clientId },
+            {
+              channels: new Set(),
+              now,
+              when: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${clients.id} = ${held.clientId} AND ${clients.status} = 'active')`,
+            }
+          )
+        : []),
     ]
   );
   if (!finished) {
@@ -3028,10 +3192,18 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
 };
 
 /**
+ * The waits before trying again to record how an operation failed, while
+ * the admin's database is too busy for a moment (`d1_overloaded`): a
+ * failure left unrecorded reads as an attempt lost.
+ */
+const recordRetriesMs = [250, 1000];
+
+/**
  * Records that the operation failed in `step` with `code`, while the
  * runner holds the client: one that lost it records nothing, so the
- * runner that holds it now keeps the record. A failure to record it is
- * logged, not thrown.
+ * runner that holds it now keeps the record. Tried again while the
+ * database is too busy (`recordRetriesMs`); a failure to record it after
+ * that is logged, not thrown.
  */
 const recordFailure = async (
   db: AdminDatabase,
@@ -3039,26 +3211,41 @@ const recordFailure = async (
   step: ProvisionStep,
   code: string
 ): Promise<void> => {
-  try {
-    await actIfChanged(
-      db,
-      "system",
-      db
-        .update(clientProvisions)
-        .set({ status: "failed", error: code, updatedAt: new Date() })
-        .where(and(eq(clientProvisions.id, operation.id), stillHolds(held))),
-      {
-        action: "provision.fail",
-        clientId: held.clientId,
-        target: operation.releaseId,
-        detail: { operation: operation.id, run: held.runId, step, error: code },
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- tried in turn
+      await actIfChanged(
+        db,
+        "system",
+        db
+          .update(clientProvisions)
+          .set({ status: "failed", error: code, updatedAt: new Date() })
+          .where(and(eq(clientProvisions.id, operation.id), stillHolds(held))),
+        {
+          action: "provision.fail",
+          clientId: held.clientId,
+          target: operation.releaseId,
+          detail: {
+            operation: operation.id,
+            run: held.runId,
+            step,
+            error: code,
+          },
+        }
+      );
+      return;
+    } catch (recordError) {
+      const wait = recordRetriesMs[attempt];
+      if (wait === undefined || errorCode(recordError) !== "d1_overloaded") {
+        log.error("provision.fail_unrecorded", {
+          operation: operation.id,
+          error: operationErrorCode(recordError),
+        });
+        return;
       }
-    );
-  } catch (recordError) {
-    log.error("provision.fail_unrecorded", {
-      operation: operation.id,
-      error: operationErrorCode(recordError),
-    });
+      // oxlint-disable-next-line no-await-in-loop -- waits between tries
+      await scheduler.wait(wait);
+    }
   }
 };
 
@@ -3156,24 +3343,6 @@ export interface Stopped {
   error: unknown;
 }
 
-/**
- * The operation's phases, in order, each a few of its steps: what a run
- * takes as one step of its own. `preflight` checks and makes its
- * resources (`validated`, `resources`), `snapshot` keeps a restore point
- * of each database about to migrate, `migrate` migrates them, `install`
- * uploads connect and then core, `probe`, `route` and `record` (`done`).
- */
-export const operationPhases = [
-  "preflight",
-  "snapshot",
-  "migrate",
-  "install",
-  "probe",
-  "route",
-  "record",
-] as const;
-export type OperationPhase = (typeof operationPhases)[number];
-
 /** Where a phase is: the step it works on, which a failure is recorded at. */
 interface Reached {
   step: ProvisionStep;
@@ -3211,6 +3380,7 @@ const inventoryOf = async (
  */
 const assertMovable = async (
   db: AdminDatabase,
+  store: ManifestStore,
   operation: Operation
 ): Promise<void> => {
   const from = operation.previousReleaseId;
@@ -3219,6 +3389,7 @@ const assertMovable = async (
   }
   await assertCanGo(
     db,
+    store,
     { releaseId: from, progress: operation.progress },
     operation.releaseId,
     false
@@ -3250,7 +3421,7 @@ const phaseWork: Readonly<
 > = {
   preflight: async (context, loaded, at) => {
     const { api, db } = context;
-    await assertMovable(db, loaded.operation);
+    await assertMovable(db, context.store, loaded.operation);
     await validate(context, loaded);
     at.step = "resources";
     const inventory = await ensureClientResources(
@@ -3402,7 +3573,7 @@ export const runOperationPhase = async (
       );
     }
     const loaded: Loaded = {
-      ...(await load(db, held, operation)),
+      ...(await load(db, context.store, held, operation)),
       ownNamespace,
     };
     const working = afterInstall.has(phase)

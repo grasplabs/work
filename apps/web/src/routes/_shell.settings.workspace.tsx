@@ -1,6 +1,6 @@
-import type { GateView } from "@grasp-os/shared/onboarding-gate";
+import type { StaffAccessView } from "@grasp-os/shared/org-settings";
 import type { Organization } from "@grasp-os/shared/organization";
-import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { FieldGroup } from "@grasp-os/ui/components/field";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
@@ -26,7 +26,7 @@ import { TimeZoneField } from "../settings/time-zone-field.tsx";
 // anyone but the organization's own admins, and everyone else sees the
 // values read-only; for admins, how people sign in, as one of its rows
 // (settings/sign-in-settings.tsx). Then, for admins, Grasp's staff access
-// (settings/staff-access.tsx).
+// (settings/staff-access.tsx), which only the company's own admins change.
 
 const WorkspaceSettings = ({
   organization,
@@ -52,17 +52,17 @@ const WorkspaceSettings = ({
   );
 };
 
-/** Grasp's staff access, as core answered an admin. */
+/** Grasp's staff access, as core answered an admin; `editable` for the company's own. */
 const StaffAccess = ({
   read,
   editable,
 }: {
-  read: Loaded<GateView["staff"]>;
+  read: Loaded<StaffAccessView>;
   editable: boolean;
 }) => {
   const { t } = useLingui();
   if (read.state === "ready") {
-    return <StaffAccessSection editable={editable} staff={read.data} />;
+    return <StaffAccessSection access={read.data} editable={editable} />;
   }
   return (
     <SettingsGroup title={t`Grasp staff access`}>
@@ -94,7 +94,7 @@ const Workspace = () => {
   const { t } = useLingui();
   const { page, staff, ownAgents } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
-  const editable = isMemberAdmin(identity);
+  const editable = isAdmin(identity.role);
   return (
     <>
       {page.state === "ready" ? (
@@ -108,7 +108,7 @@ const Workspace = () => {
         <OwnAgents editable={editable} read={ownAgents} />
       )}
       {staff === undefined ? null : (
-        <StaffAccess editable={editable} read={staff} />
+        <StaffAccess editable={editable && !identity.staff} read={staff} />
       )}
     </>
   );
@@ -119,7 +119,7 @@ const WorkspacePending = () => {
   const { identity } = Route.useRouteContext();
   return (
     <>
-      <OrgCardLoading canChange={isMemberAdmin(identity)} />
+      <OrgCardLoading canChange={isAdmin(identity.role)} />
       <PageSkeletonSettings sections={[2, 2, 1]} />
     </>
   );
@@ -140,10 +140,10 @@ export const Route = createFileRoute("/_shell/settings/workspace")({
     const [page, staff, ownAgents] = await Promise.all([
       loadFromCore(core, async (session) => await session.organization.get()),
       admin
-        ? loadFromCore(core, async (session) => {
-            const gate = await session.onboardingGate.view();
-            return gate.staff;
-          })
+        ? loadFromCore(
+            core,
+            async (session) => await session.orgSettings.staffAccess()
+          )
         : undefined,
       admin
         ? loadFromCore(

@@ -84,12 +84,9 @@ const chooseModel = async (): Promise<void> => {
   await connectModels(`test-model-key-${crypto.randomUUID()}`, [allowedModel]);
 };
 
-const person = async (role: Role, staff = false): Promise<Person> => {
+const person = async (role: Role): Promise<Person> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -103,7 +100,7 @@ const person = async (role: Role, staff = false): Promise<Person> => {
     name: "Person",
     role,
     teams: [],
-    staff,
+    staff: false,
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   };
 };
@@ -366,7 +363,6 @@ describe("the host catalog", () => {
   it("takes a contract once, from an admin, as the profile reads it, and never changes it", async () => {
     const admin = await person("admin");
     const builder = await person("builder");
-    const staff = await person("admin", true);
     const key = modelKey();
     const published = await publishCatalogContract(env, admin, {
       key,
@@ -379,9 +375,6 @@ describe("the host catalog", () => {
       ),
       builder: await outcome(
         publishCatalogContract(env, builder, { key: modelKey(), kind: "model" })
-      ),
-      staff: await outcome(
-        publishCatalogContract(env, staff, { key: modelKey(), kind: "model" })
       ),
       incomplete: await outcome(
         publishCatalogContract(env, admin, {
@@ -408,7 +401,6 @@ describe("the host catalog", () => {
       fingerprint: 64,
       again: "workflow.contract_exists",
       builder: "role.forbidden",
-      staff: "role.forbidden",
       incomplete: "workflow.contract_invalid",
       tooLarge: "workflow.contract_invalid",
     });
@@ -648,7 +640,6 @@ describe("approving a workflow's binding", () => {
   it("is for admins, of a target that can serve it, in a version that declares it", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const staff = await person("admin", true);
     const key = await modelContract(admin);
     const workflow = await workflowOf(ada, key);
     const approve = async (by: Person, target: unknown, version = 1) =>
@@ -660,7 +651,6 @@ describe("approving a workflow's binding", () => {
     const model = { kind: "model", model: allowedModel };
     expect({
       builder: await outcome(approve(ada, model)),
-      staff: await outcome(approve(staff, model)),
       notAllowed: await outcome(
         // A model there is, but one the organization didn't choose.
         approve(admin, { kind: "model", model: "openai/gpt-5.4" })
@@ -672,7 +662,6 @@ describe("approving a workflow's binding", () => {
       approved: await outcome(approve(admin, model)),
     }).toStrictEqual({
       builder: "role.forbidden",
-      staff: "role.forbidden",
       notAllowed: "workflow.binding_invalid",
       wrongKind: "workflow.binding_invalid",
       unpublished: "workflow.binding_invalid",
@@ -1126,7 +1115,6 @@ describe("bindings waiting on an admin", () => {
   it("list a binding again once an admin revokes its approval, which refuses its starts until one approves it again", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
-    const staff = await person("admin", true);
     const key = await modelContract(admin);
     const workflow = await workflowOf(ada, key);
     const approve = async () =>
@@ -1147,14 +1135,9 @@ describe("bindings waiting on an admin", () => {
       waiting: await waiting(),
       start: await outcome(start(ada, workflow.id)),
     };
-    const refusedTo = {
-      builder: await outcome(
-        revokeWorkflowBinding(env, ada, workflow.id, approval.id)
-      ),
-      staff: await outcome(
-        revokeWorkflowBinding(env, staff, workflow.id, approval.id)
-      ),
-    };
+    const refusedTo = await outcome(
+      revokeWorkflowBinding(env, ada, workflow.id, approval.id)
+    );
     const stillApproved = await outcome(start(ada, workflow.id));
 
     await revokeWorkflowBinding(env, admin, workflow.id, approval.id);
@@ -1184,7 +1167,7 @@ describe("bindings waiting on an admin", () => {
       audited,
     }).toStrictEqual({
       approved: { waiting: [], start: "ok" },
-      refusedTo: { builder: "role.forbidden", staff: "role.forbidden" },
+      refusedTo: "role.forbidden",
       stillApproved: "ok",
       revoked: {
         waiting: [{ version: 1, aliases: ["ai"] }],
@@ -1200,24 +1183,19 @@ describe("bindings waiting on an admin", () => {
     });
   });
 
-  it("are listed to the organization's own admins only, never builders, users or Grasp staff", async () => {
-    const [builder, user, staff] = await Promise.all([
+  it("are listed to the organization's admins only, never builders or users", async () => {
+    const [builder, user] = await Promise.all([
       person("builder"),
       person("user"),
-      person("admin", true),
     ]);
 
     const refused = await Promise.all(
-      [builder, user, staff].map(
+      [builder, user].map(
         async (by) => await outcome(pendingWorkflowBindings(env, by))
       )
     );
 
-    expect(refused).toStrictEqual([
-      "role.forbidden",
-      "role.forbidden",
-      "role.forbidden",
-    ]);
+    expect(refused).toStrictEqual(["role.forbidden", "role.forbidden"]);
   });
 });
 
@@ -1569,10 +1547,9 @@ describe("a run an earlier release started", () => {
 describe("parameter configuration", () => {
   beforeAll(chooseModel);
 
-  it("is revision-checked, checked against the current version, and edited by builders, never staff", async () => {
+  it("is revision-checked, checked against the current version, and edited by builders", async () => {
     const ada = await person("builder");
     const reader = await person("builder");
-    const staff = await person("admin", true);
     const workflow = await workflowOf(ada, undefined, "sensitive");
     await shareWorkflowResource(env, ada, workflow.id, {
       type: "person",
@@ -1599,9 +1576,6 @@ describe("parameter configuration", () => {
       reader: await outcome(
         set(reader, { expectedRevision: 1, values: { limit: 2 } })
       ),
-      staff: await outcome(
-        set(staff, { expectedRevision: 1, values: { limit: 2 } })
-      ),
       unknown: await outcome(
         set(ada, { expectedRevision: 0, values: { other: 1 } })
       ),
@@ -1613,7 +1587,6 @@ describe("parameter configuration", () => {
       ),
     }).toStrictEqual({
       reader: "role.forbidden",
-      staff: "role.forbidden",
       unknown: "workflow.params_invalid",
       wrongKind: "workflow.params_invalid",
       leaks: false,

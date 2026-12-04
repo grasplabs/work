@@ -1,5 +1,6 @@
 import { maxRetryAfterSeconds } from "@grasp-os/runtime/connector";
 import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, exists, isNull, like, lte, not, or, sql } from "drizzle-orm";
@@ -29,6 +30,7 @@ import {
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke, revocable } from "./owed-revokes.ts";
+import { holdsClassRights, rightsFor } from "./provider-rights.ts";
 import {
   bearer,
   providerFor,
@@ -190,8 +192,8 @@ export const firstTokens = async (
 /**
  * Revokes tokens that were minted but won't be kept, so no usable grant is
  * left behind that nobody holds (threat model CN14). Only when no live
- * connection holds the grant: Google revokes the whole grant of the
- * account and client, whichever of its tokens is revoked. Best effort:
+ * connection holds the grant: where the grant is the account's
+ * (`accountWideGrant`), revoking any of its tokens revokes it all. Best effort:
  * logged, never thrown.
  */
 export const discardMint = async (
@@ -206,7 +208,7 @@ export const discardMint = async (
       tokens.refreshToken ?? tokens.accessToken
     );
     if (!revoked) {
-      // No endpoint to revoke at (Entra): kept nowhere, it lapses.
+      // No endpoint to revoke at: kept nowhere, it lapses.
       log.info("oauth.discard_unavailable", { provider: provider.id });
     }
   } catch (error) {
@@ -375,21 +377,51 @@ const markDead = async (
   );
 };
 
+/** A refused call of a native tool, as `markIfGrantLacks` weighs it. */
+export interface RefusedCall {
+  /** The tool's class (`toolClassOf` of its declaration). */
+  toolClass: CompanyToolClass;
+  /** Whether the tool only reads. */
+  readOnly: boolean;
+  /**
+   * The classes on for anyone, as core signed them into the call
+   * (`CapabilityClaims.classesOn`).
+   */
+  classesOn: readonly CompanyToolClass[];
+}
+
 /**
- * Marks the connection for reconnecting when its provider refused one of
- * its writes and its tokens weren't granted every scope its provider asks
- * for now: a connection made before its connector asked for a right (a
- * Microsoft 365 one from before Calendars.ReadWrite) can't get it without
- * the person consenting again, and reconnecting keeps its ID and its
- * permissions (oauth.ts `reconnect`). One granted all of them was refused
- * for another reason, and stays as it is; so does one whose grant connect
- * doesn't know (tokens stored before it kept them), until a refresh tells
- * it. Whether it is marked now: by this call, or by another refused while
- * this one was on its way, which took its tokens with it.
+ * Marks the connection for reconnecting when its provider refused a call
+ * and its tokens lack a right the call needs that connecting again would
+ * give: a connection whose grant lacks it (one made before its connector
+ * asked for it, or renewed with less) can't get it without the person
+ * consenting again, and reconnecting keeps its ID and its permissions
+ * (oauth.ts `reconnect`).
+ *
+ * Where its provider asks by class, only the rights of the call's own
+ * class count (`holdsClassRights`), and only while that class is on
+ * (`classesOn`), as a consent then asks for them. A class the company has
+ * off is one connecting again doesn't give: marking for it would ask the
+ * person to reconnect again and again, for an App or workflow, which no
+ * class holds back, each time it is refused. Nor do a shared mailbox's
+ * rights count: pointing at one asks for them (class-rights.ts), and a
+ * call on a mailbox nobody pointed at would otherwise ask for rights no
+ * consent gives. Those refusals, and one a grant holding the rights got
+ * (an item the person may not open, a service switched off), are the
+ * provider's answer to give, and the connection stays as it is.
+ *
+ * A provider not asked by class, whose consent asks for every scope it
+ * declares, is held to them all (`scopesLacking`), on a write only: what
+ * a read is refused says nothing of its grant there. One whose grant
+ * connect doesn't know (tokens stored before it kept them) stays too,
+ * until a refresh tells it. Whether it is marked now: by this call, or by
+ * another refused while this one was on its way, which took its tokens
+ * with it.
  */
 export const markIfGrantLacks = async (
   env: Env,
-  connectionId: string
+  connectionId: string,
+  { toolClass, readOnly, classesOn }: RefusedCall
 ): Promise<boolean> => {
   const connection = await drizzle(env.DB)
     .select({ provider: connections.provider, status: connections.status })
@@ -402,14 +434,15 @@ export const markIfGrantLacks = async (
   if (row === undefined) {
     return connection?.status === "needs_reauth";
   }
-  if (
-    provider?.kind !== "oauth" ||
-    row.grantedScopes === null ||
-    scopesLacking(provider, row.grantedScopes).length === 0
-  ) {
+  if (provider?.kind !== "oauth" || row.grantedScopes === null) {
     return false;
   }
-  return await markDead(env, provider.id, row, "scopes_missing");
+  const lacks =
+    rightsFor(provider.id, [toolClass]) === undefined
+      ? !readOnly && scopesLacking(provider, row.grantedScopes).length > 0
+      : classesOn.includes(toolClass) &&
+        !holdsClassRights(provider.id, row.grantedScopes, [toolClass]);
+  return lacks && (await markDead(env, provider.id, row, "scopes_missing"));
 };
 
 interface RefreshContext {
@@ -602,7 +635,8 @@ const refreshUnderLease = async (
     // renews with what it was granted (`renewedAsGranted`).
     if (!renewedAsGranted(provider, minted, row.grantedScopes)) {
       // What it minted is never kept: revoked where the provider can
-      // (Entra can't, and its refresh token lapses unused).
+      // (one without a revocation endpoint can't, and its refresh token
+      // lapses unused).
       await discardMint(provider, context.client, minted);
       if (!(await markDead(env, provider.id, row, "scopes_changed"))) {
         return undefined;

@@ -2,14 +2,15 @@ import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
+import type { Stage } from "@grasp-os/shared/names";
 /**
  * One of a release's Workers as the Workers API takes it: its metadata
  * with the account's resources filled in, and its modules and static
  * files read from R2 and checked against the manifest. Its secrets are in
  * src/deploy/secrets.ts.
  */
-import { d1IdPlaceholder } from "@grasp-os/shared/release";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
+import { traceSampleRate } from "@grasp-os/shared/trace-sampling";
 import mime from "mime";
 import { z } from "zod";
 
@@ -26,67 +27,6 @@ import type {
 import type { ReleaseStore } from "../releases/import.ts";
 import { DeployError } from "./errors.ts";
 import { readAssetBase64, streamBlob } from "./release.ts";
-
-const unknownPlaceholder = (worker: WorkerEntry, binding: string) =>
-  new DeployError(
-    "unknown_placeholder",
-    `${worker.name}'s binding ${binding} names a placeholder the admin doesn't fill`
-  );
-
-/**
- * `binding`, if it's a `send_email` binding, locked to send from
- * `mailSender` alone (`allowed_sender_addresses`), whatever it said.
- */
-export const lockMailSender = (
-  binding: Record<string, unknown>,
-  mailSender: string
-): void => {
-  if (binding.type === "send_email") {
-    binding.allowed_sender_addresses = [mailSender];
-  }
-};
-
-/**
- * `worker`'s bindings with each D1 binding's id filled in: a D1 binding's
- * `id` must be exactly its own placeholder (`d1IdPlaceholder`), for a
- * database the Worker lists, and is replaced by that database's id in the
- * account. The placeholder list is closed: any other `$` value is refused
- * (`unknown_placeholder`), so the manifest and this change together.
- *
- * Every `send_email` binding is locked to `mailSender`, the onboarding
- * sender's address (src/deploy/core-config.ts): it sends from that address
- * alone (`allowed_sender_addresses`), whatever the manifest says, so no
- * code that reaches the binding sends as anyone else from the client's
- * domain. Limits on whom it sends to, should a release set any, stay.
- */
-export const renderBindings = (
-  worker: WorkerEntry,
-  databases: ReadonlyMap<string, string>,
-  mailSender: string
-): Record<string, unknown>[] =>
-  worker.bindings.map((binding) => {
-    const rendered: Record<string, unknown> = { ...binding };
-    lockMailSender(rendered, mailSender);
-    if (binding.type === "d1") {
-      const database = worker.d1Databases.find(
-        (entry) => entry.binding === binding.name
-      );
-      const id =
-        database === undefined
-          ? undefined
-          : databases.get(database.databaseName);
-      if (binding.id !== d1IdPlaceholder(binding.name) || id === undefined) {
-        throw unknownPlaceholder(worker, binding.name);
-      }
-      rendered.id = id;
-    }
-    for (const value of Object.values(rendered)) {
-      if (typeof value === "string" && value.startsWith("$")) {
-        throw unknownPlaceholder(worker, binding.name);
-      }
-    }
-    return rendered;
-  });
 
 /**
  * The API's content type for each module type in the manifest. A source
@@ -161,23 +101,46 @@ export const durableObjectCodeUpdate = {
 } as const;
 
 /**
- * The subrequests one invocation of a client's Worker may make. A tab's
- * connection to core (`/rpc`) is one invocation for as long as the tab is
- * open, and every D1 query and object call its calls and pushes make
- * counts towards it. Cloudflare's default is 10,000: a tab in steady use
- * (a call every 2 s at about 5 subrequests each, and a session reading of
- * 4 queries every 5 s while it is in use, about 3.3 a second) reaches it
- * in under an hour, after which every call it makes fails. At 1,000,000 a
- * tab in that use lasts about 84 hours of it, more than a working week;
- * Workers Paid allows up to 10,000,000. One limit for every Worker of the
- * client: an invocation of connect's never comes near it.
+ * What one invocation of each of a client's Workers may use.
+ *
+ * Subrequests: a tab's connection to core (`/rpc`) is one invocation for
+ * as long as the tab is open, and every D1 query and object call its calls
+ * and pushes make counts towards it. Cloudflare's default is 10,000: a tab
+ * in steady use (a call every 2 s at about 5 subrequests each, and a
+ * session reading of 4 queries every 5 s while it is in use, about 3.3 a
+ * second) reaches it in under an hour, after which every call it makes
+ * fails. At 1,000,000 a tab in that use lasts about 84 hours of it, more
+ * than a working week; Workers Paid allows up to 10,000,000. Connect's
+ * invocations never come near it.
+ *
+ * CPU, core's alone: that one invocation's CPU adds up over the tab's
+ * whole life, its every message's, towards the cap (Cloudflare resets it
+ * per message only for a Durable Object; measured on a throwaway Workers
+ * for Platforms Worker in December 2026, a socket died at the cap it was
+ * given, 30, 60 or 90 s). A tab on staging used 131 ms of CPU per 153 s
+ * of connection, so the default 30 s ends its connection after about ten
+ * hours of being open; 90 s gives about 29, a whole day's tab with a fifth
+ * to spare. That was a mostly idle tab: a busy one (its App frames share
+ * the socket) reaches the cap sooner. Past it the page connects again by
+ * itself (apps/web core-connection.ts), as after any dropped connection. The cap is the
+ * Worker's, for every invocation of core and every event of its Durable
+ * Objects: what one runaway or hostile request can burn goes from 30 s to
+ * 90 s of CPU, $0.0018 at $0.02 a million CPU ms. What a person can make
+ * core run is bounded far below it where it runs: App code, builds and
+ * code runs in isolates of their own with their own CPU limits
+ * (`platformLimits`), and an App's page requests by their rate
+ * (`pageLimits.requests`). Connect keeps Cloudflare's default 30 s: none
+ * of its invocations lives long.
  */
-export const workerLimits = { subrequests: 1_000_000 } as const;
+export const workerLimits = {
+  core: { subrequests: 1_000_000, cpu_ms: 90_000 },
+  connect: { subrequests: 1_000_000 },
+} as const;
 
 /**
- * What `worker` of `manifest` is uploaded as, `bindings` rendered already:
- * a placed client's, mapped onto its inventory (src/hosting/inventory.ts),
- * its mail locked (`lockMailSender`). Its metadata on the release's
+ * What `worker` of `manifest`, the client's `app`, is uploaded as,
+ * `bindings` rendered already: a placed client's, mapped onto its
+ * inventory (src/hosting/inventory.ts). Its metadata on the release's
  * compatibility date and flags, `vars` added as JSON bindings, `secrets`
  * as secret bindings, and its modules, each read from `store` and checked
  * against the manifest as the upload sends it. Its static files go up
@@ -186,14 +149,20 @@ export const workerLimits = { subrequests: 1_000_000 } as const;
  * The secrets go in the upload itself, as the API takes them: one version
  * with all of them, and exactly them, so no version ever runs without one
  * or with one it's no longer given.
+ *
+ * Its observability is the release's, its traces sampled at `stage`'s
+ * rate (@grasp-os/shared/trace-sampling): a release is built once and runs
+ * in both stages, so its manifest carries no rate.
  */
 export const renderedWorkerUpload = (
   store: ReleaseStore,
   manifest: ReleaseManifest,
+  app: keyof typeof workerLimits,
   worker: WorkerEntry,
   bindings: readonly Record<string, unknown>[],
   vars: Readonly<Record<string, unknown>>,
-  secrets: readonly Secret[]
+  secrets: readonly Secret[],
+  stage: Stage
 ): WorkerUpload => {
   const modules = worker.modules.map((file): WorkerModule => ({
     name: file.name,
@@ -218,9 +187,15 @@ export const renderedWorkerUpload = (
         text: value,
       })),
     ],
-    observability: worker.observability,
+    observability: {
+      ...worker.observability,
+      traces: {
+        ...worker.observability.traces,
+        head_sampling_rate: traceSampleRate(stage),
+      },
+    },
     code_update_strategy: durableObjectCodeUpdate,
-    limits: workerLimits,
+    limits: workerLimits[app],
     ...(worker.assets === undefined
       ? {}
       : { assets: { config: worker.assets.config } }),

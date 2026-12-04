@@ -9,6 +9,13 @@
  * (GRA-1291).
  */
 import "@tanstack/react-start/server-only";
+import type {
+  ClientHostingView,
+  NotStarted,
+  OrganizationHosting,
+  PlacementErrorCode,
+  RunStatus,
+} from "@grasp-os/shared/deployer/hosting";
 import {
   clientsNamespace,
   platformAccountId,
@@ -16,77 +23,18 @@ import {
 } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clients, hostingDestinations } from "../db/schema.ts";
-import { importedManifest } from "../deploy/release.ts";
+import { isImported } from "../deploy/release.ts";
 import { ProvisionError } from "../provision/errors.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
 import { currentRun, hasEnded } from "../runners.ts";
-import type { RunStatus } from "../runners.ts";
 import { InventoryError, placeClient, placementOf } from "./inventory.ts";
-import type { InventoryErrorCode } from "./inventory.ts";
 import { ProvisionOperationError, provisionOf } from "./operation.ts";
-import type { ProvisionOperationErrorCode } from "./operation.ts";
 import { clientHostingOf } from "./organization.ts";
-import type { OrganizationHosting } from "./organization.ts";
 import { provisionPlacedClient } from "./workflow.ts";
-
-/** A client's hosting, as its page shows it. */
-export interface ClientHostingView {
-  clientId: string;
-  /** Where it runs, fixed once provisioned (src/hosting/organization.ts). */
-  hosting: OrganizationHosting;
-  placement: {
-    destinationId: string;
-    placedBy: string;
-    placedAt: Date;
-  } | null;
-  /**
-   * Where it goes, or is: its placement's destination, else its stage's
-   * (`stageDestinationId`); null on an admin whose STAGE names no stage.
-   */
-  destinationId: string | null;
-  /** Whether it's live: its later releases and rollbacks run the operation again. */
-  active: boolean;
-  /** When staff offboarded it; null while they haven't (src/hosting/offboarding.ts). */
-  offboardedAt: Date | null;
-  /** Its provisioning operation (`client_provisions`), if it has one. */
-  operation: {
-    releaseId: string;
-    /** What it ran before its latest release or rollback started; null before its first. */
-    previousReleaseId: string | null;
-    status: "running" | "failed" | "done";
-    /** The last step that finished; null before the first. */
-    step: string | null;
-    /** The code it stopped with. */
-    error: string | null;
-    startedBy: string;
-    updatedAt: Date;
-  } | null;
-  /**
-   * The release it should run (src/rollout/desired.ts): its pin, or its
-   * channel's, what provisioning starts it on; null while its channel
-   * has none.
-   */
-  suggestedReleaseId: string | null;
-  /**
-   * Why its provisioning hasn't started, while it has no operation: no
-   * destination to place it in, or no release it may be provisioned with. Null once it has one, or when nothing keeps it.
-   */
-  notStarted: NotStarted | null;
-  /**
-   * Its current attempt's status, when its runner is a provisioning
-   * attempt; `gone` when its operation runs with no runner at all, as
-   * Setup reads it (src/provision/queries.ts). Null under another kind of
-   * runner, or with nothing running.
-   */
-  run: RunStatus | null;
-  /** Whether that attempt is still going, so the page follows it. */
-  going: boolean;
-}
 
 /** The id of `stage`'s own shared destination, as its admin records it. */
 export const stageDestinationId = (stage: Stage): string =>
@@ -163,14 +111,6 @@ const attemptOf = (
   }
   return current.kind === "provision_placed" ? current.status : null;
 };
-
-/**
- * Why a client's provisioning hasn't started by itself: it runs on its
- * own premises, which Grasp's cloud doesn't provision (`on_prem`); the
- * admin's STAGE names no stage, so it has no destination
- * (`no_destination`); or its channel has no release yet (`no_release`).
- */
-export type NotStarted = "on_prem" | "no_destination" | "no_release";
 
 /** What keeps client `clientId`'s provisioning from starting, given what it would start with. */
 export const notStartedOf = (
@@ -252,22 +192,6 @@ export const getClientHosting = async (
   };
 };
 
-export const placementErrorCodes = [
-  /** The admin's STAGE names no stage, so it has no destination to place in. */
-  "no_destination",
-  /**
-   * The client's last run was another kind's (provisioning in an account of
-   * its own): placing it would take that run's claim, so it could never resume.
-   */
-  "other_run_held",
-  /** Its channel has no release yet: one must be promoted to it first. */
-  "no_release",
-  /** It runs on its own premises: Grasp's cloud provisions nothing for it. */
-  "hosted_on_prem",
-] as const;
-
-export type PlacementErrorCode = (typeof placementErrorCodes)[number];
-
 export class PlacementError extends Error {
   readonly code: PlacementErrorCode;
 
@@ -277,20 +201,6 @@ export class PlacementError extends Error {
     this.code = code;
   }
 }
-
-/** Why placing and provisioning a client was refused: a fixed code staff act on. */
-export type PlaceRefusal =
-  | PlacementErrorCode
-  | InventoryErrorCode
-  | ProvisionOperationErrorCode
-  | Extract<ProvisionError["code"], "already_running" | "not_provisioning">;
-
-/** What staff ask: provision `clientId`, on the release it should run, in its stage's destination. */
-export const placeInputSchema = z.object({
-  clientId: z.string().min(1),
-});
-
-export type PlaceInput = z.infer<typeof placeInputSchema>;
 
 /**
  * Places client `input.clientId`, as `staff`, unless it's placed already,
@@ -307,7 +217,7 @@ export type PlaceInput = z.infer<typeof placeInputSchema>;
 export const placeAndProvision = async (
   env: Env,
   staff: Actor,
-  input: PlaceInput
+  input: { clientId: string }
 ): Promise<string> => {
   const db = adminDatabase(env.DB);
   const { clientId } = input;
@@ -360,7 +270,7 @@ export const placeAndProvision = async (
       `Promote a release to ${target?.channel ?? "its channel"} first`
     );
   }
-  if ((await importedManifest(db, releaseId)) === null) {
+  if (!(await isImported(db, releaseId))) {
     throw new ProvisionOperationError(
       "release_not_imported",
       `Release ${releaseId} isn't imported`

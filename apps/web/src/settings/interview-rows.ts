@@ -54,8 +54,7 @@ export const needsAdmin = (row: LinkRow): boolean =>
  */
 export const linkRows = (
   campaign: Campaign,
-  links: readonly LinkToSend[],
-  mailSends: boolean
+  links: readonly LinkToSend[]
 ): LinkRow[] => {
   const failed = campaign.asks.filter((ask) => ask.kind === "mail");
   const failedPeople = new Set(failed.map(({ person }) => person));
@@ -81,8 +80,8 @@ export const linkRows = (
       let status: LinkStatus = "sent";
       if (link.mailFailed) {
         status = "failed";
-      } else if ((!mailSends && link.fresh) || link.email === "") {
-        // No address: no mail reached them, whatever the deployment sends: theirs to hand over.
+      } else if (link.fresh) {
+        // No mail carried it (no address, or none was sent here) and the admin hasn't marked it sent.
         status = "send";
       }
       rows.push({

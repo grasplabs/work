@@ -853,6 +853,23 @@ describe("a connector's definition", () => {
     );
   });
 
+  it("refuses a batch endpoint as a route, literal or around a parameter", () => {
+    const read = { readOnly: true, reach: "own", args: {} } as const;
+    const routes = [
+      "GET /v1.0/$batch",
+      "GET /batch/stock/v1",
+      "GET /v1/$batch{id}",
+    ] as const;
+    const notATemplate: unknown = expect.stringContaining(
+      '"message": "Not a path template"'
+    );
+    expect(
+      routes.map((route) =>
+        refusalOf(withTool(declared({ ...read, routes: [route] })))
+      )
+    ).toStrictEqual(routes.map(() => notATemplate));
+  });
+
   it("sends its credential to its one host, and with several, only to those its sign-in names", () => {
     const files = "files.stock.test";
     expect(stock.manifest.credentialHosts).toStrictEqual([host]);
@@ -1246,7 +1263,9 @@ describe("a connector's definition", () => {
             "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
         ) === true;
     expect(manifest.mcp?.registration).toStrictEqual({ header: "x-api-key" });
-    expect(() => tracker("google")).toThrow("by an app's name");
+    expect(() => tracker("google-directory")).toThrow(
+      "A reserved provider name"
+    );
     expect(() => tracker("tracker", "http://mcp.tracker.test/mcp")).toThrow(
       "A server takes https"
     );
@@ -1269,7 +1288,37 @@ describe("a connector's definition", () => {
     }).toStrictEqual({ tools: true, hosts: true, scopes: true, syncs: true });
   });
 
-  it("finds a connector serving an MCP server under another connector's provider", () => {
+  it("takes how the catalog shows a connector of the release, its own tools or its vendor's MCP server, and none for one made from a URL", () => {
+    const catalog = { group: "CRM" as const, products: ["Stock"] };
+    const madeFromUrl = `mcp_${"0".repeat(32)}`;
+    const shown = { group: "CRM", categories: [], products: ["Stock"] };
+    expect({
+      own: connectorManifestSchema.parse({ ...stock.manifest, catalog })
+        .catalog,
+      mcp: defineConnector({
+        name: "tracker",
+        title: "Tracker",
+        catalog,
+        mcp: { url: "https://mcp.tracker.test/mcp", registration: "dcr" },
+      }).manifest.catalog,
+      madeFromUrl: connectorManifestSchema
+        .safeParse({
+          ...tracker("tracker").manifest,
+          name: madeFromUrl,
+          provider: madeFromUrl,
+          catalog,
+        })
+        .error?.issues.map(({ message }) => message),
+    }).toStrictEqual({
+      own: shown,
+      mcp: shown,
+      madeFromUrl: [
+        "A connector made from a URL has no catalog entry of its own",
+      ],
+    });
+  });
+
+  it("finds a connector serving an MCP server under another connector's provider, a suite's among them", () => {
     const { manifest } = tracker("tracker");
     const suite = { ...stock.manifest, name: "tracker-suite" };
     expect({
@@ -1278,7 +1327,18 @@ describe("a connector's definition", () => {
         manifest,
         { ...suite, provider: "tracker" },
       ]),
-    }).toStrictEqual({ apart: [], shadowing: ["tracker"] });
+      // A suite's name is an app's, which the manifest alone takes: a
+      // release holds no connector serving an MCP server under it beside
+      // the suite's own.
+      suiteNamed: shadowingConnectors([
+        tracker("google").manifest,
+        { ...suite, provider: "google" },
+      ]),
+    }).toStrictEqual({
+      apart: [],
+      shadowing: ["tracker"],
+      suiteNamed: ["google"],
+    });
   });
 
   it("finds connectors serving one MCP server, its path with a trailing slash or not", () => {

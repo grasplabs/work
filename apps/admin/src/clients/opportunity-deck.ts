@@ -4,9 +4,9 @@
  * deck together, which its onboarding does in the background, and read
  * where it stands until it is in; then the page draws it as one HTML file
  * (src/clients/deck-html.ts) to present or print. The admin asks as it
- * asks for the kickoff (src/clients/kickoff.ts): through the router's
- * route with the router secret, signed with the key both derive from that
- * client's auth secret for this purpose alone, naming the staff member
+ * asks for the kickoff (src/clients/kickoff.ts): through the router
+ * (src/clients/admin-call.ts), signed with the key both derive from that
+ * client's admin call secret for this purpose alone, naming the staff member
  * Access let in, whom core's audit log records.
  *
  * The admin keeps nothing of it: the deck goes to the staff member's
@@ -28,12 +28,15 @@ import type {
   AdminDeckRequest,
   AdminDeckView,
 } from "@grasp-os/shared/opportunity-deck";
+import {
+  olderStaffOutCode,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
-import { clientCore } from "./client-core.ts";
+import type { Staff } from "../access-token.ts";
+import { adminCallOf } from "./admin-call.ts";
 
 /** How long the company's core may take: an ask is only owed, a read only read. */
 export const deckTimeoutMs = 30_000;
@@ -48,12 +51,15 @@ export const deckInputSchema = z.object({
  * Why the deck couldn't be asked for or read, as the page words it:
  * - `not_deployed`: the company has no core to ask yet;
  * - `shut_out`: the company keeps Grasp's staff out now;
+ * - `older_release`: its core, of a release before the switch, keeps
+ *   Grasp's staff out while no staff window is open;
  * - `refused`: its core turned the request away;
  * - `not_answered`: the request failed or took too long.
  */
 export type DeckRefusal =
   | "not_deployed"
   | "shut_out"
+  | "older_release"
   | "refused"
   | "not_answered";
 
@@ -88,7 +94,7 @@ export const askDeck = async (
   input: z.input<typeof deckInputSchema>
 ): Promise<DeckAnswer> => {
   const { clientId, ask } = deckInputSchema.parse(input);
-  const core = await clientCore(env, clientId);
+  const core = await adminCallOf(env, clientId);
   if (core === null) {
     return refusal("not_deployed");
   }
@@ -98,7 +104,7 @@ export const askDeck = async (
     ask,
   };
   const body = JSON.stringify(request);
-  const key = await hkdfHmacKey(core.authSecret, adminDeckPurpose, ["sign"]);
+  const key = await hkdfHmacKey(core.callSecret, adminDeckPurpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
@@ -112,20 +118,22 @@ export const askDeck = async (
             method: "POST",
             headers: {
               "content-type": "application/json",
-              [routerSecretHeader]: core.routerSecret,
               [platformUpdateSignatureHeader]: signature,
             },
             body,
-            // Never followed: a redirect would send the signed body and
-            // the router secret wherever it points.
+            // Never followed: a redirect would send the signed body wherever
+            // it points.
             redirect: "manual",
             signal: limit.signal,
           }
         );
         if (!response.ok) {
           const code = await codeOf(response);
-          if (code === "onboarding.staff_only") {
+          if (code === staffAccessOffCode) {
             return refusal("shut_out");
+          }
+          if (code === olderStaffOutCode) {
+            return refusal("older_release");
           }
           return refusal(
             response.status === 401 || response.status === 403

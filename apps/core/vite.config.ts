@@ -294,6 +294,7 @@ export const coreProject = (
           bindings: {
             ROUTER_SECRET: "test-router-secret",
             BETTER_AUTH_SECRET: "test-better-auth-secret-of-32-chars-or-more",
+            ADMIN_CALL_SECRET: "test-admin-call-secret-of-32-chars-or-more",
             CAPABILITY_SIGNING_KEY: capabilitySigningKey,
             ...testSignIn,
             // The client's Teams bot, so its door is open

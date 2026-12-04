@@ -19,9 +19,10 @@
  * Values go to the API in a request body, never to argv or a log line.
  * Ordinary secrets are written every run: Secrets Store never reads a
  * value back to compare. The master keys (`masterKeys`: ROUTER_KEY,
- * CLIENT_KEY) are created when the store lacks them and never replaced:
- * each keeps a fingerprint of its value as its comment, and a 1Password
- * value that doesn't match it stops the copy before anything is written.
+ * CLIENT_KEY, ADMIN_KEY) are created when the store lacks them and never
+ * replaced: each keeps a fingerprint of its value as its comment, and a
+ * 1Password value that doesn't match it stops the copy before anything is
+ * written.
  * Rotating one is a procedure of its own.
  *
  * Env for `copy`: CLOUDFLARE_API_TOKEN, and each secret by binding name.

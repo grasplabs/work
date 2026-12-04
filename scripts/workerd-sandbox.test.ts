@@ -1001,8 +1001,12 @@ describe("the on-prem config", () => {
       port: 8790,
       sandboxSocket: "/run/grasp-sandbox/supervisor.sock",
       routerSecret: "s",
+      capabilitySigningKey: "c",
+      tokenEncryptionKey: "t",
       modules: [],
+      connectModules: [],
       storage: "/tmp/storage",
+      connectStorage: "/tmp/connect-storage",
       files: "/tmp/files",
     });
     const service = /name = "SANDBOX_HOST", service = "(?<name>[^"]+)"/u.exec(

@@ -449,6 +449,55 @@
       "when": 1796117261294,
       "tag": "0063_drop_channel_stopped_by",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "6",
+      "when": 1796210860833,
+      "tag": "0064_release_manifests_in_bucket",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "6",
+      "when": 1796227763427,
+      "tag": "0065_rollout_people_no_group",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1796247751310,
+      "tag": "0066_drop_stored_answers",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1796258400212,
+      "tag": "0067_org_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1796259610254,
+      "tag": "0068_staff_without_entra",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1796284817092,
+      "tag": "0069_drop_release_bundle_deleted_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "6",
+      "when": 1796290549394,
+      "tag": "0070_staff_window_unread",
+      "breakpoints": true
     }
   ]
 }

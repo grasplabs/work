@@ -81,7 +81,8 @@ export const withMembershipReads = async <O extends Rpc.DurableObjectBranded>(
         return (query: string) => {
           const statement = target.prepare(query);
           if (
-            !query.startsWith('select "role" from "members"') ||
+            // `memberReads`' first read: the membership's role, or staff's.
+            !query.startsWith("select role, staff from (") ||
             (new Error("A read's caller").stack ?? "").includes(".batch")
           ) {
             return statement;
@@ -183,9 +184,9 @@ export const withRevocationReads = async <O extends Rpc.DurableObjectBranded>(
 };
 
 /**
- * A revoked permission of `agentId`, stored as a revocation leaves one:
- * granted before, or (`granted: false`) a request declined before anyone
- * granted it; held everywhere, or in one chat.
+ * A revoked permission of `agentId` on a connection, stored as a
+ * revocation leaves one: granted before, or (`granted: false`) a request
+ * declined before anyone granted it; held everywhere, or in one chat.
  */
 export const revokedRow = async (
   agentId: string,
@@ -195,7 +196,7 @@ export const revokedRow = async (
     `INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id,
       actions, binding, status, requested_by, requested_at, granted_by, granted_at,
       revoked_by, revoked_at, workspace_id, chat_id)
-     VALUES (?, 'agent', ?, 'collection', ?, '["read"]', ?, 'revoked', 'test', 0, ?, ?, 'test', ?, ?, ?)`
+     VALUES (?, 'agent', ?, 'connection', ?, '["mail.search"]', ?, 'revoked', 'test', 0, ?, ?, 'test', ?, ?, ?)`
   )
     .bind(
       crypto.randomUUID(),

@@ -431,7 +431,8 @@ const askedOf = async (
     env,
     by,
     app.app,
-    JSON.stringify({ reference: { name: "brain.ask", kind: fn.kind }, args })
+    JSON.stringify({ reference: { name: "brain.ask", kind: fn.kind }, args }),
+    "workflow"
   );
   return result.ok ? result.value : { failed: result.error.code };
 };
@@ -1371,7 +1372,8 @@ const calledOf = async (
     env,
     by,
     app.app,
-    JSON.stringify({ reference: { name, kind: fn.kind }, args })
+    JSON.stringify({ reference: { name, kind: fn.kind }, args }),
+    "workflow"
   );
   return result.ok ? result.value : { failed: result.error.code };
 };
@@ -1944,7 +1946,7 @@ const carrying = (word: string, answer: unknown): unknown =>
 /** `member` as a request of theirs is signed in now: their teams now. */
 const now = async (member: Member): Promise<Member> => ({
   ...member,
-  teams: await teamsOf(env.DB, member.userId),
+  teams: await teamsOf(env, member.userId),
 });
 
 /** `member`, put in `team` as core keeps it. */

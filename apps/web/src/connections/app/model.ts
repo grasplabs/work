@@ -8,7 +8,7 @@ export type AppToolKind = "read" | "write";
 
 /**
  * What Grasp may do with a tool: `never`, it is not used; `read`, it runs without asking (only for a
- * tool that changes nothing); `write`, it waits for a person to confirm.
+ * tool that changes nothing); `write`, the person in the chat confirms each use.
  */
 export type AppToolChoice = "never" | "read" | "write";
 
@@ -31,6 +31,17 @@ export interface AppTool {
    * (tools.ts).
    */
   group?: string;
+  /**
+   * The choices it may take here, where the host's rules narrow them (a read on a person's own
+   * connection is Read or Never). Without them, `choicesFor` (tools.ts). A choice it has that isn't
+   * one of them (a Read kept of a tool that now changes something) shows, never chosen again.
+   */
+  choices?: readonly AppToolChoice[];
+  /**
+   * Why it can't be chosen at all, where it can't: blocked over every connection, or its kind of
+   * access isn't turned on. It stays on Never, and a group's choice leaves it out.
+   */
+  unavailable?: "blocked" | "class-off";
 }
 
 /**
@@ -89,6 +100,12 @@ export interface App {
   markSrc?: string;
   /** Its tools. Leave them out where the host has not loaded them yet; then `toolCount` says how many. */
   tools?: readonly AppTool[];
+  /**
+   * Whether its tools' choices are known and shown. Where the host doesn't know them (a connection
+   * whose choices it hasn't read, or isn't given), its tools show as counts alone.
+   * @default whether it has a connection
+   */
+  chosen?: boolean;
   /** How many tools it has, where `tools` is not loaded. */
   toolCount?: number;
   /** Its connection, when it has one: the one its tile, panel and head speak of. */

@@ -19,11 +19,11 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { submissionErrors } from "@grasp-os/shared/submissions";
-import { DurableObject } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { functionRoles } from "./app-access.ts";
+import type { FunctionRoles } from "./app-access.ts";
 import { invokeAppAction, refusalOf } from "./app-functions.ts";
 import type { FunctionRequest } from "./app-functions.ts";
 import { formSubmissionOf, queueFormSent } from "./app-webhook-queue.ts";
@@ -31,7 +31,7 @@ import type { FormSubmission } from "./app-webhook-queue.ts";
 import { currentVersionOf } from "./apps.ts";
 import { actionInvocations } from "./db/core/schema.ts";
 import { draftRunOf, invokeDraftAction } from "./draft-runs.ts";
-import { appHost, inJurisdiction } from "./durable-objects.ts";
+import { appHost, CoreObject, inJurisdiction } from "./durable-objects.ts";
 import { requireNotRevoked } from "./release-runner.ts";
 
 // One foreground action's invocation, in a Durable Object of its own,
@@ -99,7 +99,7 @@ import { requireNotRevoked } from "./release-runner.ts";
 /** What a start or an attach names, besides the call itself. */
 export interface InvocationOpen {
   /** Who runs it, as core identified them: never from the request. */
-  readonly by: Pick<Identity, "userId" | "role" | "teams">;
+  readonly by: Pick<Identity, "userId" | "role" | "teams" | "staff">;
   /** The fingerprint of `by`'s access as core admitted it (`accessOf`). */
   readonly access: string;
   readonly app: AppId;
@@ -260,17 +260,15 @@ export const resultOf = (result: FunctionResult): ReadableStream<Uint8Array> =>
   });
 
 /**
- * The fingerprint of the access `by` has in `app` now: their organization
- * role, their teams and their role in the App (`functionRoles`, which
- * refuses someone with none), whatever of it the run's reads depend on.
+ * The fingerprint of the access `by` has with `roles` (`functionRoles`):
+ * their organization role, their teams and their role in the App,
+ * whatever of it the run's reads depend on.
  */
-export const accessOf = async (
-  env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
-  app: AppId
-): Promise<string> => {
-  const roles = await functionRoles(env, by, app);
-  return await sha256Hex(
+export const accessFrom = async (
+  by: Pick<Identity, "role" | "teams">,
+  roles: Pick<FunctionRoles, "appBuilder">
+): Promise<string> =>
+  await sha256Hex(
     canonicalJson({
       role: by.role,
       teams: by.teams
@@ -279,7 +277,17 @@ export const accessOf = async (
       appBuilder: roles.appBuilder,
     })
   );
-};
+
+/**
+ * The fingerprint of the access `by` has in `app` now (`accessFrom`), their
+ * role in the App read now (`functionRoles`, which refuses someone with
+ * none).
+ */
+export const accessOf = async (
+  env: Env,
+  by: Pick<Identity, "userId" | "role" | "teams">,
+  app: AppId
+): Promise<string> => await accessFrom(by, await functionRoles(env, by, app));
 
 /** Wakes every reader of `live` waiting for something new. */
 export const wake = (live: Live): void => {
@@ -403,7 +411,7 @@ export const keepsReceipt = (outcome: Outcome): boolean =>
   (outcome.reached &&
     (outcome.effects > 0 || !nothingRanCodes.has(outcome.result.error.code)));
 
-export class ActionInvocation extends DurableObject<Env> {
+export class ActionInvocation extends CoreObject {
   #live: Live | undefined;
   /** The form the run under way sends, if it sends one. */
   #form: SentForm | undefined;

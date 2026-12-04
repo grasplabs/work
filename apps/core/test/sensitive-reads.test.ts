@@ -244,6 +244,7 @@ const call = async (
       },
       args: input,
     }),
+    "workflow",
     Date.now() + 30_000
   );
   return result;

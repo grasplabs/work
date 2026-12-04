@@ -11,19 +11,29 @@
  * operation (src/hosting/operation.ts) left it: done, failed, or still
  * provisioning.
  *
- * It writes only the admin's local D1, applying its migrations first,
- * through Wrangler's local mode: it never reaches an account. It can run
- * again: each run replaces what the last one wrote. The channels' releases
+ * Run it while the admin's dev server runs: it writes only that server's
+ * local state, the admin's D1, applying its migrations first, and each
+ * release's manifest in its releases bucket, through the server's local
+ * explorer: it never reaches an account. It can run again: each run
+ * replaces what the last one wrote. The channels' releases
  * are every client's, so it refuses a database with clients of its own
  * rather than move them. The destination's account is made up, so the
  * page's live reads find none of the companies; the page says so.
  */
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 import path from "node:path";
 
+import {
+  MANIFEST_VERSION,
+  manifestKey,
+  releaseManifestSchema,
+} from "@grasp-os/shared/release";
 import { z } from "zod";
+
+import {
+  appliedMigrationsQuery,
+  pendingMigrations,
+} from "./d1-local-migrations.ts";
 
 const adminDir = path.join(import.meta.dirname, "../apps/admin");
 
@@ -66,6 +76,49 @@ const releases = [
 /** A day `day` of October, or the last days of September for those before the 1st. */
 const releaseAt = (day: number): number =>
   day >= 1 ? at(day) : Date.parse("2026-09-30T08:00:00Z") + day * 86_400_000;
+
+/**
+ * Each release's manifest as CI's publish writes it, held to the schema
+ * the admin reads it with: the commits up to its own, newest first, and no
+ * Workers, assets or model files, as nothing local deploys one. Stored in
+ * the local releases bucket, and its SHA-256 recorded with the release, as
+ * an import records it: a release's pages read its manifest.
+ */
+const manifests = new Map(
+  releases.map(({ id, commit, day, notes }, index) => {
+    const createdAt = new Date(releaseAt(day)).toISOString();
+    const manifest = releaseManifestSchema.parse({
+      manifestVersion: MANIFEST_VERSION,
+      releaseId: id,
+      commit,
+      createdAt,
+      notes,
+      commits: releases
+        .slice(index)
+        .map((each) => ({ commit: each.commit, subject: each.notes })),
+      wranglerVersion: "local",
+      compatibilityDate: createdAt.slice(0, 10),
+      packages: {},
+      workers: {},
+      assets: {},
+      modelFiles: [],
+    });
+    const bytes = new TextEncoder().encode(JSON.stringify(manifest));
+    return [
+      id,
+      { bytes, sha256: createHash("sha256").update(bytes).digest("hex") },
+    ] as const;
+  })
+);
+
+/** Release `id`'s manifest, as the seed stores it. */
+const manifestOf = (id: string): { bytes: Uint8Array; sha256: string } => {
+  const manifest = manifests.get(id);
+  if (manifest === undefined) {
+    throw new Error(`The seed has no release ${id}`);
+  }
+  return manifest;
+};
 
 const companies = [
   {
@@ -154,20 +207,20 @@ const statements = [
   `DELETE FROM client_placements WHERE client_id IN (${companyIds})`,
   // The companies, releases and workers in place, as anything else a local
   // admin made of them (another rollout's targets, say) may name them.
-  `INSERT INTO releases (id, commit_sha, manifest, manifest_sha256, built_at, imported_at) VALUES ${releases
+  `INSERT INTO releases (id, commit_sha, notes, manifest_sha256, built_at, imported_at) VALUES ${releases
     .map(({ id, commit, day, notes }) =>
       row([
         id,
         commit,
-        JSON.stringify({ notes }),
-        "0".repeat(64),
+        notes,
+        manifestOf(id).sha256,
         releaseAt(day),
         releaseAt(day),
       ])
     )
     .join(
       ", "
-    )} ON CONFLICT(id) DO UPDATE SET commit_sha = excluded.commit_sha, manifest = excluded.manifest, manifest_sha256 = excluded.manifest_sha256, built_at = excluded.built_at, imported_at = excluded.imported_at`,
+    )} ON CONFLICT(id) DO UPDATE SET commit_sha = excluded.commit_sha, notes = excluded.notes, manifest_sha256 = excluded.manifest_sha256, built_at = excluded.built_at, imported_at = excluded.imported_at`,
   `INSERT INTO hosting_destinations (id, account_id, namespace, created_at, updated_at) VALUES ${row(
     [destinationId, "seed-account", "seed-clients", at(1), at(1)]
   )} ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, namespace = excluded.namespace, updated_at = excluded.updated_at`,
@@ -319,67 +372,181 @@ const statements = [
   ].join(", ")}`,
 ];
 
-/** Runs Wrangler in the admin's folder, in its local mode; throws if it fails. */
-const wrangler = (args: string[]): void => {
-  // The admin's own Wrangler, whatever is on PATH.
-  const result = spawnSync(
-    path.join(adminDir, "node_modules/.bin/wrangler"),
-    args,
-    {
-      cwd: adminDir,
-      stdio: "inherit",
+/** The admin's Worker, by its name in wrangler.jsonc. */
+const adminWorker = "grasp-admin";
+
+/** Where the Cloudflare Vite plugin serves its local explorer on the dev server. */
+const explorerPath = "/cdn-cgi/local/explorer/api";
+
+/**
+ * The ports the admin's dev server takes: Vite's first, or the next ones
+ * when another dev server (`vp run dev`'s frontend) has it.
+ */
+const devPorts = [5173, 5174, 5175, 5176, 5177, 5178, 5179];
+
+const localWorkersSchema = z.object({
+  result: z.array(
+    z.object({
+      isSelf: z.boolean(),
+      name: z.string(),
+      bindings: z.object({
+        d1: z.array(z.object({ id: z.string(), bindingName: z.string() })),
+        r2: z.array(z.object({ id: z.string(), bindingName: z.string() })),
+      }),
+    })
+  ),
+});
+
+/** The admin's dev server: its explorer, and its database's and releases bucket's local IDs. */
+interface LocalAdmin {
+  explorer: string;
+  database: string;
+  bucket: string;
+}
+
+/**
+ * The admin's dev server at `origin`, if it is the one answering there:
+ * its explorer's list of local Workers names the admin's own. Anything
+ * else (`vp run dev`'s frontend answers every path with its page) is not.
+ */
+const adminAt = async (origin: string): Promise<LocalAdmin | undefined> => {
+  const explorer = `${origin}${explorerPath}`;
+  let workers: unknown;
+  try {
+    const response = await fetch(`${explorer}/local/workers`);
+    workers = response.ok ? await response.json() : undefined;
+  } catch {
+    return undefined;
+  }
+  const parsed = localWorkersSchema.safeParse(workers);
+  const self = parsed.data?.result.find(
+    ({ isSelf, name }) => isSelf && name === adminWorker
+  );
+  const database = self?.bindings.d1.find(
+    ({ bindingName }) => bindingName === "DB"
+  );
+  const bucket = self?.bindings.r2.find(
+    ({ bindingName }) => bindingName === "RELEASES"
+  );
+  return database === undefined || bucket === undefined
+    ? undefined
+    : { explorer, database: database.id, bucket: bucket.id };
+};
+
+/**
+ * The admin's dev server on this machine (`vp -C apps/admin dev`), at
+ * `ADMIN_DEV_URL` or on the first of `devPorts` it answers: its local
+ * state is the dev server's alone (the plugin keeps it in
+ * `.cloudflare/state`, under its own names), so the seed writes it
+ * through the dev server's local explorer, never an account.
+ */
+const localAdmin = async (): Promise<LocalAdmin> => {
+  const origins =
+    process.env.ADMIN_DEV_URL === undefined
+      ? devPorts.map((port) => `http://localhost:${port}`)
+      : [process.env.ADMIN_DEV_URL];
+  for (const origin of origins) {
+    // oxlint-disable-next-line no-await-in-loop -- the first that answers
+    const found = await adminAt(origin);
+    if (found !== undefined) {
+      return found;
     }
+  }
+  throw new Error(
+    `No admin dev server answers on ${origins.join(", ")}: start it with \`vp -C apps/admin dev\`, or set ADMIN_DEV_URL to its address.`
   );
-  if (result.status !== 0) {
-    const how =
-      result.error?.message ??
-      (result.signal === null
-        ? `exit status ${String(result.status)}`
-        : `signal ${result.signal}`);
-    throw new Error(`wrangler ${args.join(" ")} failed: ${how}`, {
-      cause: result.error,
-    });
+};
+
+const rawSchema = z.object({
+  success: z.boolean(),
+  errors: z.array(z.object({ message: z.string() })).default([]),
+  result: z
+    .array(
+      z.object({
+        results: z.object({
+          columns: z.array(z.string()),
+          rows: z.array(z.array(z.unknown())),
+        }),
+      })
+    )
+    .default([]),
+});
+
+/** Runs `sql` on the admin's local database: the last statement's rows. */
+const query = async (
+  { explorer, database }: LocalAdmin,
+  sql: string
+): Promise<unknown[][]> => {
+  const response = await fetch(`${explorer}/d1/database/${database}/raw`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sql }),
+  });
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = undefined;
+  }
+  const answer = rawSchema.safeParse(body);
+  if (!response.ok || !answer.success || !answer.data.success) {
+    const errors = answer.data?.errors.map(({ message }) => message) ?? [];
+    const said = errors.length > 0 ? errors.join("; ") : text.slice(0, 500);
+    throw new Error(
+      `The admin's local database refused the seed's SQL (${response.status}): ${said}`
+    );
+  }
+  return answer.data.result.at(-1)?.results.rows ?? [];
+};
+
+/**
+ * Applies the admin's migrations the local database hasn't had, as
+ * `vp run dev` applies core's (scripts/d1-local-migrations.ts): in order,
+ * each recorded right after it in Wrangler's `d1_migrations`.
+ */
+const migrate = async (admin: LocalAdmin): Promise<void> => {
+  const recorded = await query(admin, appliedMigrationsQuery);
+  const { query: pending } = pendingMigrations(
+    path.join(adminDir, "src/db/migrations"),
+    new Set(recorded.map(([name]) => String(name)))
+  );
+  if (pending !== undefined) {
+    await query(admin, pending);
   }
 };
 
-/** The ids of clients in the local database other than the seed's. */
-const otherClients = (): string[] => {
-  const result = spawnSync(
-    path.join(adminDir, "node_modules/.bin/wrangler"),
-    [
-      "d1",
-      "execute",
-      "DB",
-      "--local",
-      "--json",
-      `--command=SELECT id FROM clients WHERE id NOT IN (${companyIds})`,
-    ],
-    { cwd: adminDir, encoding: "utf-8" }
-  );
-  if (result.status !== 0) {
-    throw new Error(`Reading the local clients failed: ${result.stderr}`);
+/** Stores each release's manifest in the admin's local releases bucket, where CI's publish writes it. */
+const storeManifests = async ({ explorer, bucket }: LocalAdmin) => {
+  for (const { id } of releases) {
+    const { bytes } = manifestOf(id);
+    // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
+    const response = await fetch(
+      `${explorer}/r2/buckets/${bucket}/objects/${encodeURIComponent(manifestKey(id))}`,
+      { method: "PUT", body: bytes }
+    );
+    if (!response.ok) {
+      throw new Error(
+        `Storing release ${id}'s manifest failed: ${response.status}`
+      );
+    }
   }
-  const [answer] = z
-    .array(z.object({ results: z.array(z.object({ id: z.string() })) }))
-    .parse(JSON.parse(result.stdout));
-  return answer?.results.map(({ id }) => id) ?? [];
 };
 
-wrangler(["d1", "migrations", "apply", "DB", "--local"]);
+const admin = await localAdmin();
+await migrate(admin);
 // The channels' releases are every client's: seeding moves them, so never
 // on a database with clients of its own.
-const others = otherClients();
+const otherRows = await query(
+  admin,
+  `SELECT id FROM clients WHERE id NOT IN (${companyIds})`
+);
+const others = otherRows.map(([id]) => String(id));
 if (others.length > 0) {
   throw new Error(
-    `The local admin has clients the seed didn't make (${others.join(", ")}): seeding sets every channel's release, so it would move them too. Start from an empty local database (delete apps/admin/.wrangler/state) to seed.`
+    `The local admin has clients the seed didn't make (${others.join(", ")}): seeding sets every channel's release, so it would move them too. Start from an empty local database (stop the admin's dev server and delete apps/admin/.cloudflare/state) to seed.`
   );
 }
-const dir = mkdtempSync(path.join(tmpdir(), "seed-admin-"));
-try {
-  const file = path.join(dir, "seed.sql");
-  writeFileSync(file, `${statements.join(";\n")};\n`);
-  wrangler(["d1", "execute", "DB", "--local", `--file=${file}`]);
-} finally {
-  rmSync(dir, { recursive: true, force: true });
-}
+await storeManifests(admin);
+await query(admin, `${statements.join(";\n")};`);
 console.log(`Seeded the admin's local platform, its rollout ${mode}.`);

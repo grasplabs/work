@@ -11,10 +11,11 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, RouteText, VendorErrors } from "./api.ts";
+import type { Api, ApiConnector, RouteText } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import type { EventManifest } from "./manifest.ts";
 import {
+  droppedEventsMetaKey,
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
@@ -112,11 +113,7 @@ export interface EventDeclaration<
 }
 
 /** What an event knows of its connector, and of the tool that carries it. */
-export interface EventConnector {
-  title: string;
-  hosts: readonly string[];
-  base?: string;
-  errors?: VendorErrors;
+export interface EventConnector extends ApiConnector {
   /** The event's read action: its routes, and its resource argument. */
   read: { routes: readonly RouteText[]; resource: string | undefined };
 }
@@ -214,7 +211,8 @@ const notDeclared = refused(
  * An occurrence as `events/poll` answers it, from what a handler
  * answered, checked as if it came from anyone: an ID, a version if any,
  * an RFC 3339 time, and data its payload takes, at most
- * `maxEventDataBytes` of it. Undefined for anything else.
+ * `maxEventDataBytes` of it as the JSON it is answered as. Undefined for
+ * anything else.
  */
 const occurrenceOf = (
   name: string,
@@ -252,9 +250,17 @@ const occurrenceOf = (
 /**
  * A poll's answer as `events/poll` answers it, from what its handler
  * answered, checked as if it came from anyone: at most `maxPollEvents`
- * occurrences (`occurrenceOf`); a cursor, at most `maxEventCursorBytes`;
- * and from now (`fromNow`), no events and nothing more. Undefined for
- * anything else.
+ * occurrences; a cursor, at most `maxEventCursorBytes`; and from now
+ * (`fromNow`), no events and nothing more. Undefined for anything else.
+ *
+ * An occurrence that isn't what its event declares (`occurrenceOf`) is
+ * left out alone, and counted in the answer's `_meta`
+ * (`droppedEventsMetaKey`): the vendor's records are outside input, and
+ * one that doesn't fit, failing the whole answer, would hold its cursor
+ * there for good, every poll answering it again. The answer is built
+ * here, field by field, so nothing of the handler's own reaches it but
+ * what is checked. The count is this server's: the vendor can't set it,
+ * only send records that don't fit, and connect bounds it either way.
  */
 const answerOf = (
   name: string,
@@ -277,18 +283,28 @@ const answerOf = (
     return undefined;
   }
   // Every index, a hole too: `map` would skip one, and leave it a hole.
-  const occurrences = Array.from(events, (each: unknown) =>
-    occurrenceOf(name, payload, each)
-  );
-  return occurrences.every((each) => each !== undefined)
-    ? {
-        resultType: "complete",
-        events: occurrences,
-        cursor,
-        hasMore,
-        truncated,
-      }
-    : undefined;
+  // Reading one runs the connector's own schemas and whatever its values
+  // are: one that throws there is left out alone.
+  const occurrences = Array.from(events, (each: unknown) => {
+    let occurrence: JsonObject | undefined;
+    try {
+      occurrence = occurrenceOf(name, payload, each);
+    } catch {
+      occurrence = undefined;
+    }
+    return occurrence;
+  });
+  const kept = occurrences.filter((each) => each !== undefined);
+  return {
+    resultType: "complete",
+    events: kept,
+    cursor,
+    hasMore,
+    truncated,
+    // Counted from what was read, never from `events.length` again: a
+    // list whose length changes as it is read can't make the two differ.
+    _meta: { [droppedEventsMetaKey]: occurrences.length - kept.length },
+  };
 };
 
 /**
@@ -386,21 +402,15 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
         `Not a cursor: a string of at most ${maxEventCursorBytes} bytes, or null for now`
       );
     }
-    const { api } = apiFor(
-      connector.title,
-      connector.hosts,
-      routes,
-      connector.base,
-      connector.errors
-    );
+    const { api } = apiFor(connector, routes);
     let answer: unknown;
     try {
       answer = await declaration.poll({ cursor, args: parsed.value }, api);
     } catch (error) {
       return pollFailure(error);
     }
-    // Reading the answer runs the connector's own schemas and whatever its
-    // values are: anything that throws there is an answer not declared.
+    // Reading the answer runs whatever its values are: anything that
+    // throws there, outside an occurrence, is an answer not declared.
     let result: JsonObject | undefined;
     try {
       result = answerOf(name, payload, answer, cursor === null);
@@ -438,7 +448,7 @@ export const event = <
 ): ConnectorEvent => ({
   action: declaration.action,
   // Built when first read in a connector's isolate, as a tool is: a poll
-  // builds only the event it polls (define.ts, `toolOf`).
+  // builds only the event it polls (define.ts, `serveDeclared`).
   serve: (name, connector) => {
     const build = builtOnce(() => builtEvent(connector, name, declaration));
     return {

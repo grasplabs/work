@@ -1,13 +1,19 @@
 import type { Role } from "@grasp-os/shared/roles";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   addedSince,
   deliver,
+  emailTriggerFor,
+  inputOf,
   invoiceMail,
   messagesOf,
   messageTriggerFor,
+  objectOf,
   own,
+  runsOf,
   storedObjects,
 } from "./email-triggers.ts";
 import { mockIdp } from "./idp.ts";
@@ -27,6 +33,60 @@ const triggerAt = async (prefix: string) => {
     prefix
   );
   return { id, to: `${name}@${own}` };
+};
+
+/** A name and address, as a message's run takes it. */
+const mailboxField = objectOf({
+  name: { kind: "string" },
+  address: { kind: "string" },
+});
+
+/**
+ * A builder's email trigger whose runs take a message's subject and who
+ * it is from and to, and its address.
+ */
+const peopleTrigger = async () => {
+  const { trigger, address } = await emailTriggerFor(
+    await personApi("builder"),
+    {
+      definition: () =>
+        JSON.stringify({
+          $schema: workflowSchemaUrl,
+          args: objectOf({
+            subject: { kind: "string" },
+            from: mailboxField,
+            to: { kind: "array", item: mailboxField },
+            cc: { kind: "array", item: mailboxField },
+          }),
+          returns: objectOf({ subject: { kind: "string" } }),
+          result: { subject: { $expr: "args.subject" } },
+          steps: [],
+        }),
+      input: {
+        fields: { subject: "/subject", from: "/from", to: "/to", cc: "/cc" },
+        defaults: {},
+      },
+    }
+  );
+  return { id: trigger.id, address };
+};
+
+const peopleSchema = z.object({
+  subject: z.string(),
+  from: z.unknown(),
+  to: z.unknown(),
+  cc: z.unknown(),
+});
+
+/** Who each message trigger `id`'s runs took was from and to, by subject. */
+const peopleOf = async (id: string) => {
+  const runs = await runsOf(id);
+  return Object.fromEntries(
+    runs.map(({ input }) => {
+      const { subject, ...people } = peopleSchema.parse(inputOf(input));
+      return [subject, people];
+    })
+  );
 };
 
 /** What the only run trigger `id` started took of its message. */
@@ -93,6 +153,85 @@ const nestedMail = (depth: number): string =>
   ].join("\r\n");
 
 describe("email triggers", () => {
+  it("read who a message is from and to by RFC 5322's grammar, never by a guess", async () => {
+    const { id, address } = await peopleTrigger();
+    // By subject, each case. What a sender writes in a comment or a
+    // quoted name is never an address, and never splits one; a group
+    // gives its members; a header the grammar doesn't read names nobody.
+    const cases: Record<string, { from: string; to: string; cc?: string }> = {
+      comments: {
+        from: "boss@corp.test (Boss, The)",
+        to: String.raw`"Doe, Jane" <jane@acme.test>, (<) mallory@evil.test, <billing@acme.test>`,
+        cc: "ann@acme.test (Ann <ann@evil.test>)",
+      },
+      groups: {
+        from: '"Ben" <ben@acme.test>',
+        to: 'Team: a@acme.test, "b c"@acme.test;, d@acme.test',
+        cc: "undisclosed-recipients:;",
+      },
+      encoded: {
+        from: "=?UTF-8?Q?M=C3=BCller=2C_Ben?= <ben@acme.test>",
+        to: "=?UTF-8?Q?Ann=2C_=3Cann=40evil.test=3E?= <ann@acme.test>",
+        // A comma unquoted in the name: no address list.
+        cc: "Doe, Jane <jane@acme.test>",
+      },
+      // A From that isn't one mailbox, with no SPF pass of the envelope
+      // sender to stand in for it (inbound-email.ts): no sender. And two
+      // Cc headers, which RFC 5322 allows one of: each is read.
+      unreadableFrom: {
+        from: "Doe, Ben <ben@acme.test>",
+        to: "a@acme.test",
+        cc: "b@acme.test\r\nCc: c@acme.test",
+      },
+    };
+    for (const [subject, { from, to, cc }] of Object.entries(cases)) {
+      // oxlint-disable-next-line no-await-in-loop -- in order, few
+      await deliver(
+        address,
+        invoiceMail({
+          subject,
+          from,
+          to,
+          headers: cc === undefined ? [] : [`Cc: ${cc}`],
+        })
+      );
+    }
+
+    await expect(peopleOf(id)).resolves.toStrictEqual({
+      comments: {
+        from: { name: "", address: "boss@corp.test" },
+        to: [
+          { name: "Doe, Jane", address: "jane@acme.test" },
+          { name: "", address: "mallory@evil.test" },
+          { name: "", address: "billing@acme.test" },
+        ],
+        cc: [{ name: "", address: "ann@acme.test" }],
+      },
+      groups: {
+        from: { name: "Ben", address: "ben@acme.test" },
+        to: [
+          { name: "", address: "a@acme.test" },
+          { name: "", address: '"b c"@acme.test' },
+          { name: "", address: "d@acme.test" },
+        ],
+        cc: [],
+      },
+      encoded: {
+        from: { name: "Müller, Ben", address: "ben@acme.test" },
+        to: [{ name: "Ann, <ann@evil.test>", address: "ann@acme.test" }],
+        cc: [],
+      },
+      unreadableFrom: {
+        from: { name: "", address: "" },
+        to: [{ name: "", address: "a@acme.test" }],
+        cc: [
+          { name: "", address: "b@acme.test" },
+          { name: "", address: "c@acme.test" },
+        ],
+      },
+    });
+  });
+
   it("keep nothing of a message without attachments, or with inline ones only", async () => {
     const { id, to } = await triggerAt("unkept");
     const before = await storedObjects();

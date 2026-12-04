@@ -2185,6 +2185,55 @@
       "when": 1796162539860,
       "tag": "0311_stored_packages",
       "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "6",
+      "when": 1796226859687,
+      "tag": "0312_version_pictures_cleared",
+      "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "6",
+      "when": 1796248007812,
+      "tag": "0313_package_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "6",
+      "when": 1796250752357,
+      "tag": "0314_trigger_event_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 315,
+      "version": "6",
+      "when": 1796258764977,
+      "tag": "0315_release_leftovers_removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "6",
+      "when": 1796270102360,
+      "tag": "0316_staff_access_ended_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "6",
+      "when": 1796295768073,
+      "tag": "0317_app_tool_classes_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "6",
+      "when": 1796342604130,
+      "tag": "0318_organization_seeded_keeps_an_admin",
+      "breakpoints": true
     }
   ]
 }

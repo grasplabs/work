@@ -71,6 +71,7 @@ export const emptyAdminSummary = (
   },
   needs,
   connectors: { works: 0, again: 0, stopped: 0 },
+  staffAccess: "on",
   asked: 0,
   activity: {
     runs: [],

@@ -1,15 +1,20 @@
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
+import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { auditEvents } from "../src/db/schema.ts";
+import { CloudflareApiError } from "../src/cloudflare/api.ts";
+import { auditEvents, clients } from "../src/db/schema.ts";
+import { DeployError } from "../src/deploy/errors.ts";
 import { recordUnstarted } from "../src/hosting/operation.ts";
 import { provisioningProgress } from "../src/hosting/progress.ts";
-import { operationErrorWords } from "../src/hosting/words.ts";
 import { provisionPlacedClient } from "../src/hosting/workflow.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import { takeAttempt } from "../src/runners.ts";
+import { MissingStoreSecretError } from "../src/secrets-store.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
+import { asStepError, endedEarlier } from "../src/workflow-steps.ts";
 import {
   token,
   cloudflare,
@@ -335,6 +340,67 @@ describe("provisioning a placed client", () => {
     }
   });
 
+  it("stops at once, running nothing again, when its attempt loses the step's end after the operation failed for good", async () => {
+    const manifest = await importRelease();
+    const account = graspAccount(cloudflare);
+    const destinationId = await destination({ accountId: account.id });
+    const { clientId } = await placedClient(destinationId);
+    // A company that starts closed, on a core that starts open: its probe
+    // refuses it, which no retry fixes.
+    await db
+      .update(clients)
+      .set({ closedFrom: new Date() })
+      .where(eq(clients.id, clientId));
+    cloudflare.coreOf(clientId).coreProbe = { beforeStartingClosed: true };
+    let held: LostWrite | undefined;
+    // Held once the operation records it failed.
+    using attempts = startsOf(
+      adminWorkflows.provisionPlacedClient,
+      async (stub) => {
+        held = await holdBatchOf(stub, async (database) => {
+          const status = await database
+            .prepare("SELECT status FROM client_provisions WHERE client_id = ?")
+            .bind(clientId)
+            .first<string>("status");
+          return status === "failed";
+        });
+      }
+    );
+    try {
+      await provisionPlacedClient(env, staff, clientId, manifest.releaseId);
+      const [lostOne] = attempts.started;
+      if (lostOne === undefined || held === undefined) {
+        throw new Error("No attempt was started");
+      }
+      await held.committed;
+      const before = cloudflare.calls.length;
+      // The activation is lost before the step's end is kept, as when a
+      // deploy resets the run's object: the step runs again.
+      await deliverAlarm(adminWorkflows.provisionPlacedClient, lostOne);
+      await attemptEnded(lostOne, "errored");
+
+      const journal = await journalOf(
+        adminWorkflows.provisionPlacedClient,
+        lostOne
+      );
+      expect({
+        provision: journal.steps.map(({ name, state, attempt: tried }) => ({
+          name,
+          state,
+          tried,
+        })),
+        calls: cloudflare.calls.length - before,
+        operation: await operationOf(clientId),
+      }).toMatchObject({
+        provision: [{ name: "provision", state: "failed", tried: 2 }],
+        calls: 0,
+        operation: { status: "failed", error: "probe_starts_open" },
+      });
+    } finally {
+      held?.lose();
+    }
+  });
+
   it("provisions a client once when its attempt loses its step's result after the step's first write", async () => {
     const manifest = await importRelease();
     const account = graspAccount(cloudflare);
@@ -391,4 +457,99 @@ describe("provisioning a placed client", () => {
   // - a rollback with nothing before to go back to;
   // - a release that stops part way, resumed: nothing made twice, and its
   //   hostname not moved until it passes its probe.
+});
+
+/** `endedEarlier` of an operation `status` by run `runId` with `error`, for run-1's try. */
+const endedAs = (status: string, error: string | null, runId = "run-1") =>
+  endedEarlier({ status, error, runId }, "run-1");
+
+/** What `endedEarlier` stops run-1's try with, for an operation failed with `code`; null when it goes on. */
+const stoppedWith = (code: string): string | null => {
+  try {
+    endedAs("failed", code);
+    return null;
+  } catch (error) {
+    return error instanceof NonRetryableError ? error.message : "other";
+  }
+};
+
+describe("a try that finds its operation ended by an earlier try of its run", () => {
+  it("succeeds at once when it's done, stops again on a code that stops a run, and goes on otherwise, never on another run's", () => {
+    expect({
+      done: endedAs("done", null),
+      running: endedAs("running", null),
+      passing: endedAs("failed", "smoke_check_failed"),
+      unexpected: endedAs("failed", "unexpected"),
+      anotherRun: endedAs("failed", "probe_starts_open", "run-0"),
+      forGood: stoppedWith("probe_starts_open"),
+      inventory: stoppedWith("resource_conflict"),
+      none: endedEarlier(undefined, "run-1"),
+    }).toStrictEqual({
+      done: true,
+      running: false,
+      passing: false,
+      unexpected: false,
+      anotherRun: false,
+      forGood: "probe_starts_open",
+      inventory: "resource_conflict",
+      none: false,
+    });
+  });
+});
+
+/** Cloudflare answering a call with `status`, and `code` when given, with words never carried on. */
+const answered = (status: number, code?: number) =>
+  new CloudflareApiError(
+    "PUT",
+    "/workers/scripts/x",
+    status,
+    code === undefined ? [] : [{ code, message: "a body never carried" }]
+  );
+
+/** How a step fails with `error`: tried again, or stopped at once, and what it carries. */
+const stepFailure = (error: unknown): string => {
+  const failure = asStepError(error);
+  return `${failure instanceof NonRetryableError ? "stops" : "retries"} ${failure.message}`;
+};
+
+describe("how a step fails with an error", () => {
+  it("tries again what passes and stops at once on what a person or a release must fix, by the one rule", () => {
+    expect([
+      stepFailure(answered(0)),
+      stepFailure(answered(429)),
+      stepFailure(answered(503, 10_013)),
+      stepFailure(answered(403, 10_000)),
+      stepFailure(new DeployError("smoke_check_failed", "still starting")),
+      stepFailure(new DeployError("startup_cpu_exceeded", "over its limit")),
+      stepFailure(new DeployError("hostname_taken", "another client's")),
+      stepFailure(new MissingStoreSecretError("CLIENT_KEY")),
+      stepFailure(
+        new Error("Failed query", {
+          cause: new Error("D1 DB is overloaded. Too many resources consumed"),
+        })
+      ),
+      stepFailure(
+        new Error("Failed query", {
+          cause: new Error("D1_ERROR: D1 DB is overloaded. Requests queued"),
+        })
+      ),
+      stepFailure(new Error("a note quoting D1 DB is overloaded")),
+      stepFailure(new Error("our own words")),
+      stepFailure(new TypeError("a parse error quoting what it read")),
+    ]).toStrictEqual([
+      "retries cloudflare_0",
+      "retries cloudflare_429",
+      "retries cloudflare_503_10013",
+      "stops cloudflare_403_10000",
+      "retries smoke_check_failed: still starting",
+      "retries startup_cpu_exceeded: over its limit",
+      "stops hostname_taken: another client's",
+      "stops store_secret_missing: CLIENT_KEY is missing from Secrets Store",
+      "retries d1_overloaded",
+      "retries d1_overloaded",
+      "retries a note quoting D1 DB is overloaded",
+      "retries our own words",
+      "retries unexpected: TypeError",
+    ]);
+  });
 });

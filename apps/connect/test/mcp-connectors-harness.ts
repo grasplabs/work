@@ -18,7 +18,13 @@ import { z } from "zod";
 
 import builtCode from "#test-url-connector";
 
-import { agentFor, clientOrigin, originOf, someone } from "./connect.ts";
+import {
+  agentFor,
+  classesNow,
+  clientOrigin,
+  originOf,
+  someone,
+} from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { linearCopyOrigin, linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
@@ -172,7 +178,7 @@ export const urlConnectorId = (): string =>
  * What core sends connect when `person` asks for the connector `request`
  * names (core's connections.ts `addConnector`), with `origin` as the
  * deployment's: refused, as core refuses them, for fields that aren't a
- * connector's; it leaves the role and staff for connect to refuse.
+ * connector's; it leaves the role for connect to refuse.
  */
 export const generatedConnector = (
   person: ConnectionPerson,
@@ -243,6 +249,7 @@ export const connectLinear = async (
     await startLinear(connector, person, scope)
   );
   const { connectionId } = await exports.default.finishConnection({
+    ...classesNow,
     person,
     state,
     code,
@@ -282,6 +289,7 @@ export const confirmHeld = async (
       ...call,
       idempotencyKey: waiting?.idempotencyKey,
       origin: originOf(authority),
+      classesOn: classesNow.classes,
       decision: { kind: "confirm", pendingActionId: waiting?.id ?? "" },
     }),
   });

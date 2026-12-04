@@ -36,6 +36,7 @@ import {
   linearToolErrorUrl,
 } from "./linear-service.ts";
 import { mailServerScript } from "./mail-server.ts";
+import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
 import { sampleSyncControlUrl, sampleSyncFake } from "./sample-sync-fake.ts";
 import { stephenGoogleFake } from "./stephen-google-fake.ts";
 import { stephenGraphFake } from "./stephen-graph-fake.ts";
@@ -132,6 +133,13 @@ export const documentsControlUrl = "https://graph-control.test/documents";
 /** What the documents' Entra app is granted, as Entra's token answer says. */
 export const documentsGranted =
   "openid profile email User.Read Files.Read.All Sites.Read.All";
+
+/**
+ * A grant of what the consent at `url` asked for, which connect holds a
+ * suite's consent to (the classes on need it), and `rights` besides.
+ */
+export const askedAnd = (url: URL, rights: string): string =>
+  [url.searchParams.get("scope") ?? "", rights].join(" ");
 
 /** In a code in place of what was granted: what the consent asked for. */
 const asAsked = "-";
@@ -607,6 +615,7 @@ const stephenGraph = (${stephenGraphFake.toString()})();
 const stephenGoogle = (${stephenGoogleFake.toString()})();
 const driveSync = (${driveSyncFake.toString()})();
 const sampleSync = (${sampleSyncFake.toString()})();
+const sampleDeals = (${sampleDealsFake.toString()})();
 const recorded = (${fixtureVendor.toString()})(${JSON.stringify(recordedExchanges)});
 const graphSent = [];
 const graphLosing = new Map();
@@ -1146,6 +1155,13 @@ const handler = {
     const fromSampleSync = sampleSync.answer(request, url);
     if (fromSampleSync !== undefined) {
       return fromSampleSync;
+    }
+    if (url.origin + url.pathname === ${JSON.stringify(sampleDealsControlUrl)}) {
+      return await sampleDeals.control(request);
+    }
+    const fromSampleDeals = sampleDeals.answer(request, url);
+    if (fromSampleDeals !== undefined) {
+      return fromSampleDeals;
     }
     if (url.href === ${JSON.stringify(recordedControlUrl)}) {
       return Response.json(recorded.received);

@@ -6,6 +6,7 @@ import {
 } from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { generatedPaths, symbolicModules } from "@grasp-os/runtime/host";
+import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -145,7 +146,9 @@ const withLine = (from: string, to: string): Record<string, string> => {
 const designLint = async (
   files: Record<string, string>
 ): Promise<{ ok: boolean; diagnostics: Diagnostic[] }> => {
-  const linted = await startUltracite(env.LOADER, env.ASSETS).lint(files);
+  const linted = await startUltracite(quietLoader(env.LOADER), env.ASSETS).lint(
+    files
+  );
   const diagnostics = Object.keys(linted)
     .toSorted()
     .flatMap((path) => linted[path] ?? [])
@@ -417,12 +420,12 @@ export const Route = createFileRoute("/writer")({ component: Writer });
       .object({ typeCheck: z.object({ requests: z.array(z.unknown()) }) })
       .parse(
         await callStub(
-          startAppCompiler(env.LOADER, env.ASSETS, "app-test"),
+          startAppCompiler(quietLoader(env.LOADER), env.ASSETS, "app-test"),
           "build",
           ["pages", typicalApp]
         )
       ).typeCheck;
-    const checker = startTypeChecker(env.LOADER, env.ASSETS);
+    const checker = startTypeChecker(quietLoader(env.LOADER), env.ASSETS);
     const checkAll = async () => {
       const found: unknown[] = [];
       for (const request of requests) {
@@ -602,6 +605,35 @@ export const Tone = ({ on }: { on: boolean }) => (
       more: true,
       fast: true,
     });
+  });
+
+  it("suggests for the same unknown classes whatever an earlier build in the compiler's isolate looked for", async () => {
+    // Twenty unknown classes first: a build looks for the nearest of those
+    // twenty only, so the misspelt one after them gets no suggestion.
+    const crowd = Array.from(
+      { length: 20 },
+      (_, index) => `zz-crowd-${crypto.randomUUID().slice(0, 8)}-${index}`
+    );
+    const page = (classes: readonly string[]) =>
+      app({
+        "src/components/crowd.tsx": `export const Crowd = () => <p className="${classes.join(" ")}">Crowd</p>;\n`,
+      });
+    const messageOf = async (classes: readonly string[]) => {
+      const { diagnostics } = await classChecks(page(classes));
+      return diagnostics.at(-1)?.message;
+    };
+    // Another App's build, in the same isolate, looked for it first.
+    const earlier = await messageOf([
+      `zz-alone-${crypto.randomUUID().slice(0, 8)}`,
+      "itmes-start",
+    ]);
+
+    const after = await messageOf([...crowd, "itmes-start"]);
+
+    expect({
+      earlier: earlier?.includes('Did you mean "items-start"?'),
+      after: after?.includes("Fix the spelling"),
+    }).toStrictEqual({ earlier: true, after: true });
   });
 
   it("builds a page whose file is as long as one may be, every word of it a class candidate", async () => {
@@ -840,7 +872,11 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
   });
 
   it("refuses a target it doesn't know, and an inspection of a target that has none", async () => {
-    const compiler = startAppCompiler(env.LOADER, env.ASSETS, "app-test");
+    const compiler = startAppCompiler(
+      quietLoader(env.LOADER),
+      env.ASSETS,
+      "app-test"
+    );
     // By name, as an RPC caller could send anything.
     const refusals = await Promise.all(
       [
@@ -869,7 +905,11 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
   });
 
   it("answers only its own methods, build, buildIncrementally, transform and inspect: never a type check, which is the checker's", async () => {
-    const compiler = startAppCompiler(env.LOADER, env.ASSETS, "app-test");
+    const compiler = startAppCompiler(
+      quietLoader(env.LOADER),
+      env.ASSETS,
+      "app-test"
+    );
     const answers = await Promise.all(
       ["check", "buildWorkflows", "checkAppCode", "buildServer"].map(
         async (method) =>

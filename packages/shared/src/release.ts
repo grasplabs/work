@@ -62,7 +62,9 @@ export const MAX_RELEASE_COMMITS = 50;
  */
 export const MAX_COMMIT_SUBJECT_LENGTH = 200;
 
-const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+// Made on first use: a segmenter loads ICU's break data, several
+// milliseconds of core's startup when made as the module loads.
+let graphemes: Intl.Segmenter | undefined;
 
 /**
  * `subject` as a release names it: whole when it fits
@@ -75,6 +77,7 @@ export const shortSubject = (subject: string): string => {
     return subject;
   }
   let kept = "";
+  graphemes ??= new Intl.Segmenter("en", { granularity: "grapheme" });
   for (const { segment } of graphemes.segment(subject)) {
     if (kept.length + segment.length > MAX_COMMIT_SUBJECT_LENGTH - 1) {
       break;
@@ -295,6 +298,12 @@ export const releaseManifestSchema = z.object({
    * named names none.
    */
   modelFiles: z.array(modelFileSchema).default([]),
+  /**
+   * The shape of the config its core parses to let people in
+   * (deployment-config.ts `coreConfigShape`), from the build. A release
+   * from before shapes were named reads shape 0: older than any named one.
+   */
+  coreConfigShape: z.int().nonnegative().default(0),
 });
 
 export type ReleaseManifest = z.infer<typeof releaseManifestSchema>;

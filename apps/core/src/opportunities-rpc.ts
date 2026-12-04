@@ -15,8 +15,7 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // Opportunities over `/rpc` (`session.opportunities`, GRA-1750): for
-// admins alone (opportunities.ts), as the signed-in person; like the rest
-// of the workspace it refuses a Grasp staff session.
+// admins alone (opportunities.ts), as the signed-in person.
 
 export class OpportunitiesRpc
   extends CoreRpcTarget

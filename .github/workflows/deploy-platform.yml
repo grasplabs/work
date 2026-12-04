@@ -18,8 +18,8 @@
 # admin and router read them there, and the admin sets them on each
 # client's Workers. Run it with "secrets only" after rotating one in
 # 1Password to copy it without deploying; a secrets rollout from the admin
-# then takes it to every client. The master keys (ROUTER_KEY, CLIENT_KEY)
-# are the exception: a copy creates them but never replaces them, and
+# then takes it to every client. The master keys (ROUTER_KEY, CLIENT_KEY,
+# ADMIN_KEY) are the exception: a copy creates them but never replaces them, and
 # stops when 1Password's value no longer matches the store's, since
 # rotating one is a procedure of its own (scripts/store-secrets-lib.ts). The account and store ids come from the
 # names module, and the admin's settings are its wrangler.jsonc vars, per
@@ -206,16 +206,6 @@ jobs:
             echo "::error::D1 database $db is not in the EU jurisdiction ($jurisdiction)"
             exit 1
           fi
-      # Applied before the deploy that ships their code: until it replaces
-      # the running admin, a request it serves may fail on the new schema.
-      # Recorded in d1_migrations, as Wrangler records them.
-      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
-        working-directory: apps/admin
-        run: |
-          set -euo pipefail
-          db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" adminDatabase)
-          id=$(vp exec cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .uuid')
-          vp exec cf d1 migrations apply "$id" --dir src/db/migrations --table d1_migrations > /dev/null
       # Router first: both bind the stage's hostname map, which
       # scripts/cloudflare-account-setup.ts creates, and the account's Secrets Store
       # (scripts/wrangler-deploy.ts fills in both ids). So a router deploy
@@ -226,13 +216,49 @@ jobs:
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/router
         run: vp exec node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
+      # The package builder's tarball bucket (apps/gateway/src/builder.ts),
+      # in the EU: a bucket's jurisdiction is set only when it is created,
+      # so create it before the gateway's first deploy binds it. Staging's
+      # alone until core builds through the builder there: production's
+      # gateway declares no builder yet (apps/gateway/wrangler.jsonc).
+      - name: Create the package builder's bucket in the EU
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' && inputs.stage == 'staging' }}
+        working-directory: apps/admin
+        run: |
+          set -euo pipefail
+          bucket=$(vp exec node ../../scripts/platform-names.ts "$STAGE" packagesBucket)
+          found=$(vp exec cf r2 buckets list --cf-r2-jurisdiction eu --name-contains "$bucket" | jq -r --arg bucket "$bucket" '[.. | objects | select(.name? == $bucket)] | length')
+          if [ "$found" = "0" ]; then
+            vp exec cf r2 buckets create --name "$bucket" --cf-r2-jurisdiction eu > /dev/null
+          fi
+      # The package builder's image context (packages/builder/image.ts):
+      # the builder bundled and Rolldown with its Linux x64 binding, from
+      # this job's install. The gateway's deploy builds the image from it
+      # with Docker, pushes it to the account's registry and pins it by
+      # digest; an unchanged builder makes the same layers.
+      - name: Write the package builder's image context
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' && inputs.stage == 'staging' }}
+        run: vp exec node packages/builder/image.ts
       # The connect gateway (apps/gateway, GRA-1217), next to the router:
       # every placed client's core reaches its own connect in its stage's
-      # dispatch namespace through it. The admin only binds placed cores to
-      # it, so deploying it changes nothing for anyone until it does.
+      # dispatch namespace through it, sends its mail through it, and will
+      # build its packages through it (its package builder, unused by core
+      # until core's cutover). The admin only binds placed cores to it, so
+      # deploying it changes nothing for anyone until it does.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/gateway
         run: vp exec node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
+      # Applied right before the deploy that ships their code, so the
+      # admin still running serves on the new schema as briefly as can be:
+      # a request it serves meanwhile may fail on it. Recorded in
+      # d1_migrations, as Wrangler records them.
+      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
+        working-directory: apps/admin
+        run: |
+          set -euo pipefail
+          db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" adminDatabase)
+          id=$(vp exec cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .uuid')
+          vp exec cf d1 migrations apply "$id" --dir src/db/migrations --table d1_migrations > /dev/null
       # The admin's settings are its wrangler.jsonc vars, per stage; a stage
       # without its Access application (CF_ACCESS_AUD and CF_ACCESS_ISS),
       # which would lock staff out, isn't deployed (apps/admin/cf-worker.ts).
@@ -266,3 +292,43 @@ jobs:
           # reads), then that build deployed with cf, naming the same mode.
           vp build --mode "$STAGE"
           vp exec cf deploy --prebuilt --mode "$STAGE" --message "deploy-platform $GITHUB_SHA"
+
+  # The package builder's smoke test (scripts/builder-smoke.ts): a small
+  # App's packages built by the deployed builder, in its container, and by
+  # its code here, the same bytes or red. Apart from the deploy, and never
+  # holding the release back while no core builds through it yet (core's
+  # cutover makes it part of the deploy): a failure shows as a failed job
+  # and an error on the run's summary, not as a failed run. Staging's
+  # alone, where the builder is. It needs the deploy's token: a Wrangler
+  # remote binding uploads a preview Worker of its own, which only Workers
+  # Scripts Edit allows, the same permission that deploys any Worker.
+  builder-smoke:
+    name: builder-smoke
+    needs: deploy-platform
+    if: ${{ !cancelled() && !inputs.secrets-only && inputs.stage == 'staging' && needs.deploy-platform.result == 'success' && needs.deploy-platform.outputs.current == 'true' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.stage }}
+    env:
+      STAGE: ${{ inputs.stage }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/load-1password
+        with:
+          environment: ${{ inputs.stage }}
+          service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          secrets: CLOUDFLARE_API_TOKEN
+          required: CLOUDFLARE_API_TOKEN
+      - run: |
+          set -euo pipefail
+          echo "CLOUDFLARE_ACCOUNT_ID=$(vp exec node scripts/platform-names.ts "$STAGE" accountId)" >> "$GITHUB_ENV"
+      - run: vp exec node scripts/builder-smoke.ts --stage "$STAGE"
+      - name: Say the deployed builder failed
+        if: failure()
+        run: |
+          echo "::error title=Package builder::The deployed package builder failed its smoke test on $STAGE"
+          echo "### The deployed package builder failed its smoke test on $STAGE" >> "$GITHUB_STEP_SUMMARY"

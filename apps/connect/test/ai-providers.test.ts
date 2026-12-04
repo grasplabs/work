@@ -743,7 +743,7 @@ describe("AI providers in connect", () => {
     it("asks for a conversation token of Grasp's ElevenLabs agent, or a typed conversation's signed address, or reads how it is set up or how long one conversation ran, with Grasp's key alone, by GET, at their one path each", async () => {
       const elevenKey = "test-platform-elevenlabs-key-0001";
       const withKey = connect({ ELEVENLABS_API_KEY: elevenKey });
-      const host = "api.eu.residency.elevenlabs.io";
+      const host = "api.elevenlabs.io";
       const tokenUrl = `https://${host}/v1/convai/conversation/token`;
       const signedUrl = `https://${host}/v1/convai/conversation/get-signed-url`;
       const empty = await sha256Hex("");
@@ -1306,12 +1306,9 @@ describe("AI providers in connect", () => {
       expect(JSON.stringify(events)).not.toContain(key);
     });
 
-    it("is changed only in a person's name, never staff's, code's or no one's", async () => {
-      const changers = [
-        undefined,
-        { type: "staff", userId: "staff-1" },
-        { type: "system" },
-      ];
+    it("is changed only in a person's or staff's name, never code's or no one's", async () => {
+      const byStaff = { type: "staff", userId: "staff-1" } as const;
+      const changers = [undefined, { type: "system" }];
 
       const refusals = await Promise.all(
         changers.map(
@@ -1325,9 +1322,16 @@ describe("AI providers in connect", () => {
         )
       );
 
+      await connect().saveAiProviderKey(
+        { provider: "openai", key: newKey() },
+        byStaff
+      );
+      const events = await outboxed();
+
       expect(new Set(refusals)).toStrictEqual(new Set(["ai_key.invalid"]));
-      await expect(connect().aiProviderKeys()).resolves.toStrictEqual([]);
-      await expect(outboxed()).resolves.toStrictEqual([]);
+      expect(
+        events.map(({ actor, action }) => ({ actor, action }))
+      ).toStrictEqual([{ actor: byStaff, action: "ai_provider.added" }]);
     });
 
     it("fails a save the database refuses as ai_key.failed, quoting nothing of what was written, and keeps no event", async () => {

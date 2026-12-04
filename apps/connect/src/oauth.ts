@@ -22,6 +22,7 @@ import type {
   ConnectionPerson,
   ConnectionScope,
   ConnectionSummary,
+  ConsentAsked,
   FinishConnection,
   OrganizationConnection,
 } from "@grasp-os/shared/connect";
@@ -44,7 +45,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
 import { recordEventIf, recordEvents } from "./audit.ts";
-import { nativeConnector } from "./bundled-connectors.ts";
+import { nativeConnector, suiteRecord } from "./bundled-connectors.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
 import {
@@ -56,11 +57,7 @@ import {
   takeToolkitFlow,
   toolkitFlowReturnOf,
 } from "./composio-connections.ts";
-import {
-  auditRefusal,
-  connectionEvent,
-  refuseStaff,
-} from "./connection-audit.ts";
+import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import {
   allowedToolNames,
   offeredToolNames,
@@ -78,6 +75,7 @@ import {
 import {
   connections,
   connectionTokens,
+  connectionToolChoices,
   connectionTools,
   httpConnections,
   oauthFlows,
@@ -90,7 +88,7 @@ import { exchangeCode, maxAccountField } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
-import { rightsFor } from "./provider-rights.ts";
+import { holdsClassRights, rightsFor } from "./provider-rights.ts";
 import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
@@ -231,9 +229,16 @@ const renewsInPlace = (
   provider.kind === "oauth" &&
   directoryProviderSchema.safeParse(provider.id).success;
 
-/** Only admins connect or disconnect what the organization shares. */
-const mayManage = (person: ConnectionPerson, scope: ConnectionScope): boolean =>
-  scope === "personal" || isAdmin(person.role);
+/**
+ * Only admins connect or disconnect what the organization shares; anyone
+ * of the company their own, but never Grasp's staff, who act as admins
+ * and have no personal presence in the company: a connection of theirs
+ * would bring their own accounts in, and nobody would ever take it away.
+ */
+const mayManage = (
+  person: ConnectionPerson,
+  scope: ConnectionScope
+): boolean => (scope === "personal" ? !person.staff : isAdmin(person.role));
 
 interface Ready {
   provider: OAuthProviderConfig;
@@ -311,7 +316,6 @@ export const startConnection = async (
     startConnectionSchema,
     request
   );
-  await refuseStaff(env, person, { provider: providerId, scope });
   if (!mayManage(person, scope)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
@@ -853,6 +857,7 @@ type Refuse = (
 ) => Promise<void>;
 
 type RefusalReason =
+  | "connection.consent_partial"
   | "connection.scopes_refused"
   | "connection.wrong_account"
   | "connection.not_own_account"
@@ -885,6 +890,8 @@ const heldRefusal = async (
     provider.kind === "oauth" &&
     "accessToken" in kept &&
     renewedAsGranted(provider, kept, await grantedScopesOf(env, held.id));
+  // Only the directory's connection renews in place: its grant must be
+  // what it asks for, which an admin consenting for the company gives.
   return asHeld ? undefined : "connection.scopes_refused";
 };
 
@@ -892,8 +899,9 @@ const heldRefusal = async (
  * Keeps what a sign-in got (tokens, or a key) for `account`, once it is
  * known to be an account the person may connect: their own for a personal
  * connection, and held by no other connection, unless by one the person
- * may reconnect (`reconnects`), which gets it. The connection's ID.
- * Whatever isn't kept is dropped (`drop`).
+ * may reconnect (`reconnects`), which gets it; and, for tokens, granted
+ * what `asked` needs where it is asked by class (`holdsClassRights`). The
+ * connection's ID. Whatever isn't kept is dropped (`drop`).
  */
 const keepAccount = async (
   env: Env,
@@ -902,6 +910,8 @@ const keepAccount = async (
   person: ConnectionPerson,
   account: ProviderAccount,
   kept: Kept,
+  /** What a consent's grant must hold; none for a key. */
+  asked: ConsentAsked | undefined,
   /** Drops what was minted for the sign-in; none for a key. */
   drop: ((accountId: string | undefined) => Promise<void>) | undefined,
   refuse: Refuse
@@ -923,6 +933,24 @@ const keepAccount = async (
   const refused = await heldRefusal(env, provider, flow, person, held, kept);
   if (refused !== undefined) {
     return await refusal(refused);
+  }
+  // Every right the classes on need, in any order, case or prefix, with
+  // more besides: a person may leave a right unticked on Google's consent
+  // screen, and an organization's policy may grant less, and such a grant
+  // would fail at the provider's first call. Asked after the account is
+  // known to be one they may connect: someone signed in with another
+  // account is told that, not to allow more of it.
+  if (
+    asked !== undefined &&
+    "accessToken" in kept &&
+    !holdsClassRights(
+      provider.id,
+      kept.scope ?? null,
+      asked.classes,
+      asked.sharedMailbox
+    )
+  ) {
+    return await refusal("connection.consent_partial");
   }
   // The account's own addresses, read with the token just issued where
   // its connector's sign-in declares a reader: core counts mail to and
@@ -990,8 +1018,9 @@ const keepAccount = async (
 /**
  * Keeps the tokens a flow came back with, once they are known to be for an
  * account the person may connect: for a suite, in the organization's
- * tenant; for an app, one the app's lookup names; and as `keepAccount`
- * says. Tokens that aren't kept are dropped (`dropMint`).
+ * tenant; for an app, one the app's lookup names; granted what it asks
+ * where it must hold exactly that (`grantedAsAsked`); and as `keepAccount`
+ * says, with `asked`. Tokens that aren't kept are dropped (`dropMint`).
  */
 const keepTokens = async (
   env: Env,
@@ -999,6 +1028,7 @@ const keepTokens = async (
   flow: FlowRow,
   person: ConnectionPerson,
   tokens: TokenSet,
+  asked: ConsentAsked,
   refuse: Refuse
 ): Promise<string> => {
   const { provider, client } = setUp;
@@ -1060,6 +1090,7 @@ const keepTokens = async (
       scope: tokens.scope,
       ...(tokens.hosts === undefined ? {} : { hosts: tokens.hosts }),
     },
+    asked,
     drop,
     refuse
   );
@@ -1165,6 +1196,13 @@ const stop = async (
         .delete(connectionTools)
         .where(
           sql`${connectionTools.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+        ),
+      // And what its tools were allowed to do: a connection made again is
+      // another, chosen anew.
+      db
+        .delete(connectionToolChoices)
+        .where(
+          sql`${connectionToolChoices.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
         ),
     ]
   );
@@ -1342,7 +1380,16 @@ const finishFlow = async (
   env: Env,
   person: ConnectionPerson,
   flow: FlowRow | undefined,
-  { code, error, iss }: Pick<FinishConnection, "code" | "error" | "iss">
+  {
+    code,
+    error,
+    iss,
+    classes,
+    sharedMailbox,
+  }: Pick<
+    FinishConnection,
+    "code" | "error" | "iss" | "classes" | "sharedMailbox"
+  >
 ): Promise<{ connectionId: string; returnTo: string }> => {
   const refuse: Refuse = async (
     reason,
@@ -1369,10 +1416,6 @@ const finishFlow = async (
     await refuse("connection.flow_invalid");
     throw connectionErrors.create("connection.flow_invalid");
   }
-  await refuseStaff(env, person, {
-    provider: flow.provider,
-    scope: flow.scope,
-  });
   // The role is read again: it may have changed since the flow started.
   if (!mayManage(person, flow.scope)) {
     await refuse("role.forbidden");
@@ -1440,6 +1483,7 @@ const finishFlow = async (
     heldTo(open, flow, tokens),
     person,
     tokens,
+    { classes, sharedMailbox },
     refuse
   );
   if (directory && !before.has(connectionId)) {
@@ -1697,7 +1741,6 @@ export const connectWithKey = async (
     connectWithKeySchema,
     request
   );
-  await refuseStaff(env, person, { provider: providerId, scope });
   if (!mayManage(person, scope)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
@@ -1817,6 +1860,7 @@ export const connectWithKey = async (
     account,
     kept,
     undefined,
+    undefined,
     refuse
   );
   return { connectionId };
@@ -1855,6 +1899,8 @@ export const listConnections = async (
     id: row.id,
     source: row.serverKind,
     provider: row.provider,
+    ...(row.serverKind === "native" &&
+      suiteRecord(row.provider) !== undefined && { suite: true }),
     name: http.get(row.id)?.name ?? reachedName({ ...row, connectorName }),
     scope: row.scope,
     status: row.status,
@@ -1960,12 +2006,6 @@ export const disconnect = async (
     await refused("role.forbidden");
     throw roleErrors.create("role.forbidden");
   }
-  // Staff never approve an HTTP connection (`createHttpConnection`), so
-  // they never take one away either.
-  if (connection.serverKind === "http" && person.staff) {
-    await refused("connection.staff_not_allowed");
-    throw connectionErrors.create("connection.staff_not_allowed");
-  }
   if (connection.status === "disconnected") {
     // Already stopped, maybe by a call that failed before it dropped the
     // held actions: dropped now.
@@ -1987,9 +2027,9 @@ export const disconnect = async (
  * none of them finishes into a new connection, and drops every action held
  * for them. For the admin who removed
  * them, or for core itself (`person` null), which retries until a call
- * completes; core calls it only for people it removed. Staff are
- * refused, as they are for connecting. A flow already past its spending
- * when this runs can still finish; core's retry catches that connection.
+ * completes; core calls it only for people it removed. A flow already
+ * past its spending when this runs can still finish; core's retry catches
+ * that connection.
  * Returns how many connections this call stopped.
  */
 export const disconnectPersonal = async (
@@ -2001,7 +2041,7 @@ export const disconnectPersonal = async (
     disconnectPersonalSchema,
     request
   );
-  if (person !== null && (person.staff || !isAdmin(person.role))) {
+  if (person !== null && !isAdmin(person.role)) {
     await auditRefusal(env, person, "connection.disconnect", {
       outcome: "refused",
       reason: "role.forbidden",

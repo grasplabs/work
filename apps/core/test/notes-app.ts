@@ -91,12 +91,13 @@ export const callOf = (
     args: input,
   });
 
-/** A Notes App of `builder`'s, live, and the release that runs. */
+/** A Notes App of `builder`'s (`files`), live, and the release that runs. */
 export const liveNotes = async (
-  builder: Awaited<ReturnType<typeof signedInApi>>
+  builder: Awaited<ReturnType<typeof signedInApi>>,
+  files = notesFiles
 ) => {
   const { id: app } = await builder.api.apps.create({ name: "Notes" });
-  const { version } = await commitApp(builder.api, app, notesFiles);
+  const { version } = await commitApp(builder.api, app, files);
   await makeLive(env, await builder.api.whoami(), app, version);
   return { app, release: await loadRelease(env, app, version) };
 };
@@ -143,7 +144,8 @@ export const noteTitles = async (
     env,
     { userId: builderId, role: "builder", teams: [] },
     app,
-    callOf(release, "notes.titles", {})
+    callOf(release, "notes.titles", {}),
+    "workflow"
   );
   return z
     .object({ ok: z.literal(true), value: z.array(z.string()) })

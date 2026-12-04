@@ -17,6 +17,7 @@ import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   ChartBar,
@@ -60,7 +61,6 @@ import * as stylex from "@stylexjs/stylex";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Suspense, use } from "react";
 
-import type { ClientSetup } from "../clients/setup.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 import { LoadingLines } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
@@ -122,9 +122,17 @@ const useOf = (entry: ClientSummary | undefined): Use => {
   }
   switch (entry.state) {
     case "answered": {
-      return entry.summary.activity === null
-        ? { missing: "Not shared" }
-        : { activity: entry.summary.activity };
+      // Without it, the company turned Grasp staff access off, or, a core
+      // of a release before the switch, says nothing of it.
+      if (entry.summary.activity !== null) {
+        return { activity: entry.summary.activity };
+      }
+      return {
+        missing:
+          entry.summary.staffAccess === "off"
+            ? "Staff access off"
+            : "Not reported",
+      };
     }
     case "older": {
       return { missing: "Update to see" };

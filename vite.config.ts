@@ -376,10 +376,11 @@ export default defineConfig({
         },
       },
       {
-        // Connect reaches the runtime through its connector entry alone,
-        // which carries no React, TanStack or App code
-        // (scripts/check-runtime-boundary.ts), and nothing of the SDK,
-        // which is App code's. Its sample connectors are connectors.
+        // Connect reaches the runtime through its connector entry and that
+        // entry's reader of mail addresses alone, which carry no React,
+        // TanStack or App code (scripts/check-runtime-boundary.ts), and
+        // nothing of the SDK, which is App code's. Its sample connectors
+        // are connectors.
         files: ["apps/connect/**"],
         excludeFiles: [
           "apps/connect/test/fixtures/*-connector.ts",
@@ -396,11 +397,12 @@ export default defineConfig({
                     "@grasp-os/runtime",
                     "@grasp-os/runtime/**",
                     "!@grasp-os/runtime/connector",
+                    "!@grasp-os/runtime/connector/mail-addresses",
                     "@grasp-os/sdk",
                     "@grasp-os/sdk/**",
                   ],
                   message:
-                    "Connect imports @grasp-os/runtime/connector of the runtime, and nothing of the SDK.",
+                    "Connect imports @grasp-os/runtime/connector and @grasp-os/runtime/connector/mail-addresses of the runtime, and nothing of the SDK.",
                 },
               ],
             },
@@ -414,6 +416,37 @@ export default defineConfig({
         // workerd, Cap'n Web's RpcTarget is workerd's own.
         files: ["apps/core/src/**", "apps/web/src/**"],
         rules: { "grasp/no-unbounded-rpc-target": "error" },
+      },
+      {
+        // A Durable Object of core's uses its own env, which refuses a stub
+        // of the object itself (apps/core/src/durable-objects.ts
+        // `objectEnv`): never its constructor's raw one, nor a copy.
+        files: ["apps/core/src/**"],
+        rules: { "grasp/object-own-env": "error" },
+      },
+      {
+        // Module scope is shared by every request and Durable Object of an
+        // isolate: it holds plain data only, never what one request or
+        // object made and another could await or use.
+        files: [
+          "apps/core/src/**",
+          "apps/connect/src/**",
+          "apps/gateway/src/**",
+          "apps/router/src/**",
+          "packages/brain-next/src/**",
+          "packages/chat/src/**",
+          "packages/embed/src/**",
+          "packages/shared/src/**",
+          "packages/workerflow/src/**",
+        ],
+        rules: { "grasp/no-shared-io": "error" },
+      },
+      {
+        // The admin's side reaches the deploy pipeline only through its
+        // interface (apps/admin/src/deployer.ts) and the contract
+        // (@grasp-os/shared/deployer), so the pipeline can move out whole.
+        files: ["apps/admin/src/**"],
+        rules: { "grasp/admin-deployer-boundary": "error" },
       },
       {
         // Core's imports: RpcTarget only through the bounded base, and the

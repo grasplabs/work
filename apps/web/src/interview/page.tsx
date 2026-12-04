@@ -380,8 +380,9 @@ const BeforeTalk = ({
     setSound(true);
     update((now) => begun(now, Date.now(), "talk"));
   };
-  // The times to be reminded at, while any is left before the interviews close.
-  const times = remindTimes(new Date(), session.closes);
+  // The times to be reminded at, while any is left before the interviews
+  // close; none where Grasp can't email them a reminder.
+  const times = session.reminds ? remindTimes(new Date(), session.closes) : [];
   /** Core keeps the time they picked and sends the reminder then; or it says why not. */
   const remind = async (picked: RemindAt): Promise<void> => {
     const link = linkNow();

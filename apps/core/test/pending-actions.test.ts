@@ -10,15 +10,13 @@ import { bindingsFor } from "../src/bindings.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn, newChat } from "./contexts.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
   letSessionRecheckPass,
-  openRpc,
   outcome,
-  signedIn,
   signedInApi,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 
@@ -28,7 +26,7 @@ import {
 // the agent's permission, its chat and the person again.
 // The ways it can fail come first: the write goes out before the person
 // confirms; confirming twice sends twice; someone else confirms it (another
-// member, Grasp staff, a person who was removed); it is confirmed after its
+// member, a person who was removed); it is confirmed after its
 // permission was revoked.
 
 const idp = mockIdp();
@@ -79,7 +77,7 @@ const setUp = async () => {
 
 /** The one held action waiting for `someone`. */
 const heldFor = async (someone: Person): Promise<PendingAction> => {
-  const [held, ...others] = await someone.api.pendingActions.list();
+  const [held, ...others] = await inboxHeld(someone);
   if (held === undefined || others.length > 0) {
     throw new Error("Expected one held action");
   }
@@ -124,7 +122,7 @@ describe("a side effect an agent asks for in chat", () => {
       again,
       repeat: repeat.output,
       after: await mail.did(),
-      waiting: await owner.api.pendingActions.list(),
+      waiting: await inboxHeld(owner),
     }).toStrictEqual({
       asked: held.id,
       shown: JSON.stringify(invoiceMail),
@@ -153,21 +151,15 @@ describe("a side effect an agent asks for in chat", () => {
     ]);
   });
 
-  it("is seen and decided by nobody else: not another member, staff or someone removed", async () => {
+  it("is seen and decided by nobody else: not another member or someone removed", async () => {
     const { owner, admin, mail, send } = await setUp();
     await send();
     const held = await heldFor(owner);
     const other = await person("admin");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staffSession);
-    const staff = { api: core.authenticate() };
     const others = {
-      otherList: await other.api.pendingActions.list(),
-      staffList: await outcome(staff.api.pendingActions.list()),
+      otherList: await inboxHeld(other),
       other: await confirm(other, held),
-      staff: await confirm(staff, held),
       otherDecline: await outcome(other.api.pendingActions.decline(held.id)),
-      staffDecline: await outcome(staff.api.pendingActions.decline(held.id)),
     };
     await admin.api.members.remove(owner.userId);
     using _clock = letSessionRecheckPass();
@@ -177,11 +169,8 @@ describe("a side effect an agent asks for in chat", () => {
       sent: await mail.did(),
     }).toStrictEqual({
       otherList: [],
-      staffList: "role.forbidden",
       other: "connect.pending_not_found",
-      staff: "role.forbidden",
       otherDecline: "connect.pending_not_found",
-      staffDecline: "role.forbidden",
       removed: "auth.unauthenticated",
       sent: { calls: 0, sent: [] },
     });
@@ -193,7 +182,7 @@ describe("a side effect an agent asks for in chat", () => {
     const held = await heldFor(owner);
     await admin.api.permissions.revoke(permissionId);
     const revoked = await confirm(owner, held);
-    const stillWaiting = await owner.api.pendingActions.list();
+    const stillWaiting = await inboxHeld(owner);
     expect({
       revoked,
       sent: await mail.did(),
@@ -222,7 +211,7 @@ describe("a side effect an agent asks for in chat", () => {
     const held = await heldFor(owner);
     await owner.api.pendingActions.decline(held.id);
     expect({
-      waiting: await owner.api.pendingActions.list(),
+      waiting: await inboxHeld(owner),
       confirmed: await confirm(owner, held),
       sent: await mail.did(),
     }).toStrictEqual({

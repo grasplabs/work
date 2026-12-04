@@ -22,6 +22,7 @@ import {
   catalogLogoPath,
   catalogSourceSchema,
   composioReasonSchema,
+  appProviderSchema,
   composioToolkitSchema,
   connectErrors,
   connectionErrors,
@@ -30,9 +31,11 @@ import {
   connectionScopeSchema,
   connectorClientMetadataPath,
   connectorIdSchema,
+  blockSuiteToolSchema,
+  connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
+  suiteToolsRequestSchema,
   connectVersionSchema,
-  oauthProviderSchema,
   releaseNameSchema,
   returnPathMaxLength,
 } from "@grasp-os/shared/connect";
@@ -45,10 +48,12 @@ import type {
   ConnectionScope,
   CatalogTool,
   ComposioToolRule,
+  ConsentAsked,
   ConnectionOwner,
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
+  ConnectionToolChoice,
   ConnectorToolView,
   ListedConnection,
   RevocationToDo,
@@ -73,7 +78,6 @@ import {
   isAdmin,
   requireAdmin,
   roleErrors,
-  roleSchema,
 } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
@@ -117,9 +121,8 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig } from "./auth/config.ts";
-import { identify } from "./auth/identity.ts";
+import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
 import { eraseCaptures } from "./brain-next-origins.ts";
 import { listAppRequests, requestApp } from "./catalog-requests.ts";
 import {
@@ -153,16 +156,17 @@ import { claimConnectedTokens } from "./source-readers.ts";
 import { routeMember } from "./staff-audit.ts";
 import {
   readStephenReach,
-  setAppToolClass,
   setStephenPlace,
   setStephenReach,
 } from "./stephen-reach.ts";
 import { pickSyncPlaces, readSyncPlaces } from "./sync-picks.ts";
 import {
-  anyMailboxPointed,
-  classesOn,
+  allowReadToolsAs,
+  consentAsked,
   readToolClasses,
+  setToolChoicesAs,
   setToolClass,
+  withClassesOff,
 } from "./tool-classes.ts";
 
 // Connecting accounts, as core's part in it: the signed-in person's API
@@ -250,11 +254,11 @@ type ConnectToolkitWithKeyRequest = Parameters<
 
 /**
  * What the frontend sends to start: checked here, as it came over the
- * wire. A native suite, or a connector: a built-in by its name, or one
- * made from a URL by its ID.
+ * wire. A native suite (`isSuiteProvider`), or a connector: a built-in by its
+ * name, or one made from a URL by its ID.
  */
 const startRequestSchema = z.strictObject({
-  provider: z.union([oauthProviderSchema, connectorIdSchema]),
+  provider: connectorIdSchema,
   scope: connectionScopeSchema,
   returnTo: z.string().default("/"),
 });
@@ -315,29 +319,25 @@ export const memberOf = async (
   env: Env,
   userId: string
 ): Promise<{ identity: Identity; person: ConnectionPerson } | null> => {
-  const [row] = await drizzle(env.DB)
-    .select({ role: members.role, email: users.email, name: users.name })
-    .from(members)
-    .innerJoin(users, eq(users.id, members.userId))
-    .where(
-      and(
-        eq(members.organizationId, organizationId),
-        eq(members.userId, userId),
-        activeMember(members.userId)
-      )
-    )
-    .limit(1);
-  const role = roleSchema.safeParse(row?.role);
-  if (row === undefined || !role.success) {
+  const [member, [user]] = await Promise.all([
+    memberOfUser(env, userId),
+    drizzle(env.DB)
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1),
+  ]);
+  if (member === undefined || user === undefined) {
     return null;
   }
   const identity: Identity = {
     userId,
-    email: row.email,
-    name: row.name,
-    role: role.data,
+    email: user.email,
+    name: user.name,
+    role: member.role,
     teams: [],
-    staff: false,
+    // Grasp's staff too, as the admin they are here (auth/identity.ts).
+    staff: member.staff,
     expiresAt: new Date().toISOString(),
   };
   return { identity, person: await personOf(env, identity) };
@@ -390,20 +390,24 @@ const eraseCapturesSoon = async (
 };
 
 /**
+ * Whether `provider` is one of this release's suites: its connector pins
+ * its sign-in to the organization's own tenant (`nativeTenants`, from
+ * runtime/connector's `isSuite`), so connections to it are native and
+ * pinned to that tenant.
+ */
+export const isSuiteProvider = (provider: string): boolean =>
+  Object.hasOwn(nativeTenants, provider);
+
+/**
  * The organization's tenant at `provider`, from the sign-in config: its
  * own of the kind the provider's connector pins its sign-in to
  * (`nativeTenants`), its Entra tenant ID or its hosted domain; none for a
- * provider whose sign-in isn't pinned. Microsoft 365's connector doesn't
- * declare its sign-in yet (GRA-2324): until it does, its tenant is the
- * Entra one here.
+ * provider whose sign-in isn't pinned.
  */
 export const tenantOf = (
   config: SignInConfig,
   provider: string
 ): string | undefined => {
-  if (provider === "microsoft") {
-    return config.entra?.tenantId;
-  }
   const tenants = {
     guid: config.entra?.tenantId,
     domain: config.google?.hostedDomain,
@@ -453,7 +457,10 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 const offerSchema = z.discriminatedUnion("source", [
   z.strictObject({
     source: z.literal("native"),
-    id: oauthProviderSchema,
+    id: appProviderSchema.refine(
+      isSuiteProvider,
+      "Not a suite of this release"
+    ),
     offered: z.boolean(),
   }),
   z.strictObject({
@@ -576,13 +583,18 @@ export const requireOfferedConnection = async (
 };
 
 /**
- * Refuses `id` unless connect's catalog lists it as a connector, as
+ * Refuses `id` unless connect's catalog lists it under `source`, as
  * `connection.invalid`: a connector's name is shaped as an app's, and
- * connect keeps records of apps no person starts here.
+ * connect keeps records of apps no person starts here; a suite whose
+ * connector the catalog doesn't list is started by no one either.
  */
-const requireConnector = async (env: Env, id: string): Promise<void> => {
+const requireListed = async (
+  env: Env,
+  source: "native" | "connector",
+  id: string
+): Promise<void> => {
   try {
-    await env.CONNECT.catalogTools({ source: "connector", id });
+    await env.CONNECT.catalogTools({ source, id });
   } catch (error) {
     if (connectErrors.codeOf(error) === "connect.catalog_entry_not_found") {
       throw connectionErrors.create("connection.invalid");
@@ -674,12 +686,10 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw connectionErrors.create("connection.invalid");
     }
     const { provider, scope, returnTo } = parsed.data;
-    const suite = oauthProviderSchema.safeParse(provider);
-    if (!suite.success) {
-      await requireConnector(this.#env, provider);
-    }
+    const suite = isSuiteProvider(provider);
+    await requireListed(this.#env, suite ? "native" : "connector", provider);
     await requireOffered(this.#env, person, {
-      source: suite.success ? "native" : "connector",
+      source: suite ? "native" : "connector",
       id: provider,
       scope,
     });
@@ -687,10 +697,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // A suite's sign-in is pinned to the organization's tenant there; a
     // connector's names none.
     const tenant =
-      config === undefined || !suite.success
-        ? undefined
-        : tenantOf(config, suite.data);
-    if (config === undefined || (suite.success && tenant === undefined)) {
+      config === undefined || !suite ? undefined : tenantOf(config, provider);
+    if (config === undefined || (suite && tenant === undefined)) {
       throw connectionErrors.create("connection.provider_unavailable");
     }
     const back = onOrigin(config.origin, returnTo);
@@ -705,8 +713,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       returnTo: `${back.pathname}${back.search}`,
       // What a sign-in asked by class asks for (a suite's, or a connector's
       // that declares its rights); connect asks the rest for all they declare.
-      classes: await classesOn(this.#env),
-      sharedMailbox: await anyMailboxPointed(this.#env),
+      ...(await consentAsked(this.#env)),
     });
   }
 
@@ -910,7 +917,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   /**
    * Approves an HTTP connection, as the signed-in person: connect checks
-   * the rest (the role, staff, the origin and where it leads), keeps the
+   * the rest (the role, the origin and where it leads), keeps the
    * credential sealed, and audits it (GRA-1478).
    */
   async createHttp(connection: unknown): Promise<{ connectionId: string }> {
@@ -948,7 +955,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw connectionErrors.create("connection.invalid");
     }
     const { provider, scope, key } = parsed.data;
-    await requireConnector(this.#env, provider);
+    await requireListed(this.#env, "connector", provider);
     await requireOffered(this.#env, person, {
       source: "connector",
       id: provider,
@@ -967,15 +974,15 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   /**
    * Adds a connector by its MCP server's URL, as the signed-in person,
    * with this deployment's origin from its config, where the server's
-   * sign-in returns. Once the person is an admin and not Grasp's staff,
-   * its source is generated from the checked fields alone
-   * (`mcpConnectorSource`: its ID, made here, the name typed as its
-   * title, the URL, how it gets a client and whether its server sits
-   * inside the company's network) and built with the compiler's
-   * `connector` target. Connect checks the person again, and the rest
-   * (that the source is the one generated, the URL and where it leads,
-   * the server's sign-in), keeps it as the connector's version and audits
-   * it (GRA-1375, GRA-2325); what core refuses first, it audits itself.
+   * sign-in returns. Once the person is an admin, its source is generated
+   * from the checked fields alone (`mcpConnectorSource`: its ID, made
+   * here, the name typed as its title, the URL, how it gets a client and
+   * whether its server sits inside the company's network) and built with
+   * the compiler's `connector` target. Connect checks the person again,
+   * and the rest (that the source is the one generated, the URL and where
+   * it leads, the server's sign-in), keeps it as the connector's version
+   * and audits it (GRA-1375, GRA-2325); what core refuses first, it audits
+   * itself.
    * The client an admin entered goes beside the source, never in it.
    */
   async addConnector(request: unknown): Promise<{ id: string }> {
@@ -989,11 +996,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw refusal;
     };
     // Before anything is generated or built.
-    if (person.staff) {
-      return await refuse(
-        connectionErrors.create("connection.staff_not_allowed")
-      );
-    }
     if (!isAdmin(person.role)) {
       return await refuse(roleErrors.create("role.forbidden"));
     }
@@ -1077,7 +1079,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   /**
    * Blocks a connector's tool by its name, or lets it through again, as
-   * the signed-in person: connect checks the role and staff, and audits it.
+   * the signed-in person: connect checks the role, and audits it.
    */
   async blockConnectorTool(request: unknown): Promise<void> {
     const person = await this.#person();
@@ -1088,6 +1090,78 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw connectionErrors.create("connection.invalid");
     }
     await this.#env.CONNECT.blockConnectorTool({ ...parsed.data, person });
+  }
+
+  /**
+   * Each tool of a connection to a connector or a native suite with what
+   * it may do in chats (GRA-2383), as the signed-in person: connect
+   * answers its admin for a shared one, its owner for a personal one.
+   */
+  async connectionToolChoices(
+    connectionId: unknown
+  ): Promise<ConnectionToolChoice[]> {
+    const person = await this.#person();
+    const parsed = connectionToolChoicesRequestSchema
+      .omit({ person: true })
+      .safeParse({ connectionId });
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    const tools = await this.#env.CONNECT.connectionToolChoices({
+      ...parsed.data,
+      person,
+    });
+    return await withClassesOff(this.#env, parsed.data.connectionId, tools);
+  }
+
+  /**
+   * Sets what some tools of a connection may do in chats, all or none, as
+   * the signed-in person (`setToolChoicesAs`).
+   */
+  async setToolChoices(request: unknown): Promise<void> {
+    const person = await this.#person();
+    await setToolChoicesAs(this.#env, person, request);
+  }
+
+  /**
+   * Allows as Read every read-only tool of a connection nobody chose for
+   * yet, as the signed-in person: connect checks who may, and audits it.
+   * A suite's tool whose class is off for everyone stays unchosen: Grasp
+   * asks the suite for none of its rights (`setToolChoicesAs`).
+   */
+  async allowReadTools(connectionId: unknown): Promise<{ allowed: number }> {
+    const person = await this.#person();
+    return await allowReadToolsAs(this.#env, person, connectionId);
+  }
+
+  /**
+   * A suite's tools for an admin, with their classes and the names
+   * blocked, as the signed-in person: connect checks the role.
+   */
+  async suiteTools(provider: unknown): Promise<ConnectorToolView[]> {
+    const person = await this.#person();
+    const parsed = suiteToolsRequestSchema
+      .omit({ person: true })
+      .safeParse({ provider });
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    return await this.#env.CONNECT.suiteTools({ ...parsed.data, person });
+  }
+
+  /**
+   * Blocks a suite's tool by its name, or lets it through again, as the
+   * signed-in person: connect checks the role and staff, and audits it.
+   */
+  async blockSuiteTool(request: unknown): Promise<void> {
+    const person = await this.#person();
+    const parsed = blockSuiteToolSchema
+      .omit({ person: true })
+      .safeParse(request);
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    await this.#env.CONNECT.blockSuiteTool({ ...parsed.data, person });
   }
 
   async disconnect(connectionId: string): Promise<{ revoked: boolean }> {
@@ -1149,10 +1223,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   ): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       requireAdmin(identity);
-      // Staff are admins, but never decide what a client's people connect.
-      if (identity.staff) {
-        throw roleErrors.create("role.forbidden");
-      }
       const parsed = offerSchema.safeParse({ source, id, offered });
       if (!parsed.success) {
         throw connectionErrors.create("connection.invalid");
@@ -1318,16 +1388,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     });
   }
 
-  async setAppToolClass(
-    app: unknown,
-    toolClass: unknown,
-    audience: unknown
-  ): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAppToolClass(this.#env, identity, app, toolClass, audience);
-    });
-  }
-
   async agents(): Promise<Agent[]> {
     return await withPerson(this.#check, async (identity) => {
       requireAdmin(identity);
@@ -1343,9 +1403,9 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   async ownAgents(): Promise<Agent[]> {
-    return await withPerson(this.#check, async (identity) =>
-      // Grasp's staff are no one of the company: they have none.
-      identity.staff ? [] : await listOwnAgents(this.#env, identity.userId)
+    return await withPerson(
+      this.#check,
+      async (identity) => await listOwnAgents(this.#env, identity.userId)
     );
   }
 
@@ -1612,6 +1672,42 @@ export const clientMetadataResponse = (
   });
 };
 
+/**
+ * Whether the connection a consent just stored waits to be connected
+ * again for what was turned on since core read `asked`: a class an admin
+ * turned on, or a shared mailbox pointed at, while connect checked the
+ * grant and stored the connection. Turning it on asks the same of the
+ * connections connect holds by then (tool-classes.ts, shared-mailboxes.ts),
+ * which may be before this one was stored: read again after it was, one
+ * of the two finds it, and it is then read back. Neither Worker reads D1
+ * through a session or a replica, so the read after the store sees it.
+ */
+const askedAgainSince = async (
+  env: Env,
+  person: ConnectionPerson,
+  connectionId: string,
+  asked: ConsentAsked
+): Promise<boolean> => {
+  const now = await consentAsked(env);
+  const mailboxSince = now.sharedMailbox && !asked.sharedMailbox;
+  // A shared mailbox's rights to send from it come with Reach others.
+  const since = now.classes.filter(
+    (each) =>
+      !asked.classes.includes(each) || (mailboxSince && each === "reach-others")
+  );
+  if (since.length === 0 && !mailboxSince) {
+    return false;
+  }
+  await env.CONNECT.requireClassRights({
+    classes: since,
+    sharedMailbox: now.sharedMailbox,
+  });
+  const listed = await env.CONNECT.listConnections(person);
+  return listed.some(
+    ({ id, status }) => id === connectionId && status === "needs_reauth"
+  );
+};
+
 /** What a failed flow's redirect names for support, as its query has it. */
 const supportParams = (env: Env, error: unknown): [string, string][] => {
   const { reason, version, release } = supportOf(env, error);
@@ -1692,8 +1788,12 @@ export const handleConnectionCallback = async (
     return failed(authErrors.create("auth.unauthenticated").code);
   }
   let finished: { connectionId: string; returnTo: string };
+  let askedAgain: boolean;
   try {
     const person = await personOf(env, identity);
+    // What a suite's grant must hold to be kept: the classes on now, as
+    // the consent comes back, not as it started.
+    const asked = await consentAsked(env);
     // Read before finishing, which spends the flow: where to go back to if it fails.
     startedFrom = await env.CONNECT.flowReturn({ person, state });
     finished = await env.CONNECT.finishConnection({
@@ -1713,7 +1813,14 @@ export const handleConnectionCallback = async (
         params.get("connected_account_id"),
         identifierMaxLength
       ),
+      ...asked,
     });
+    askedAgain = await askedAgainSince(
+      env,
+      person,
+      finished.connectionId,
+      asked
+    );
     // The accounts it proves are theirs, for the reader lists the Brain
     // copies (GRA-1761): failed, the flow fails, and connecting again in
     // place claims them.
@@ -1724,6 +1831,11 @@ export const handleConnectionCallback = async (
     );
   } catch (error) {
     return failed(errorCodeOf(error), { error });
+  }
+  // Stored, then asked again for what was turned on since: what the
+  // person must do now is give the consent again.
+  if (askedAgain) {
+    return failed("connection.consent_partial");
   }
   // A chat app may be waiting on it (channels/connect-own.ts).
   onConnected?.(identity.userId);

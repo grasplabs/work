@@ -1,3 +1,9 @@
+import { createAccessControl } from "better-auth/plugins/access";
+import type {
+  Role as AccessRole,
+  Statements,
+} from "better-auth/plugins/access";
+import { defaultStatements } from "better-auth/plugins/organization/access";
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
@@ -14,27 +20,69 @@ export type Role = z.infer<typeof roleSchema>;
  */
 export const guestRole = "guest";
 
-// What each role may do, as allow-lists: a role not named here, such as
-// one added later or one a membership row holds by mistake, gets nothing.
-
-/** Admins: manage members, teams and permissions. */
-export const isAdmin = (role: string): boolean => role === "admin";
+// Roles and what each may do, as Better Auth's organization plugin defines
+// them (its "Custom Permissions": https://www.better-auth.com/docs/plugins/organization):
+// one access control over its own statements and Grasp's, the roles made
+// of it, passed to the plugin (core's auth.ts) and, once the web has
+// Better Auth's client, to its client plugin.
 
 /**
- * One of the organization's own admins: an admin, and not Grasp staff,
- * who are admins too but never decide a client's permissions.
+ * What a role may be allowed: Better Auth's own statements, which its
+ * organization plugin checks on its routes (the organization, members,
+ * invitations, teams), and building Apps, which Grasp checks (`canBuild`).
  */
-export const isMemberAdmin = ({
-  role,
-  staff,
-}: {
-  role: string;
-  staff: boolean;
-}): boolean => isAdmin(role) && !staff;
+const statements = { ...defaultStatements, app: ["build"] } as const;
+
+/** The access control the roles are made of. */
+export const ac = createAccessControl(statements);
+
+/** A role as `ac` makes it. */
+type RoleAccess = AccessRole<Statements, typeof statements>;
+
+/**
+ * Each role and what it may do, the one place that says so: Better Auth's
+ * organization plugin checks its routes against these (auth.ts), and
+ * Grasp's own checks ask them too (`isAdmin`, `canBuild`). Admins manage
+ * members and teams (the plugin asks for `member: update` and
+ * `member: delete` to put someone on a team or take them off) and build;
+ * builders build; users and guests do neither. A role not named here, such
+ * as one a membership row holds by mistake, may do nothing.
+ */
+export const roles: Record<Role | typeof guestRole, RoleAccess> = {
+  admin: ac.newRole({
+    member: ["update", "delete"],
+    team: ["create", "update", "delete"],
+    app: ["build"],
+  }),
+  builder: ac.newRole({ app: ["build"] }),
+  user: ac.newRole({}),
+  // Someone outside the company: nothing here, as nowhere else (`mayAct`).
+  [guestRole]: ac.newRole({}),
+};
+
+/** `roles` by name, for a role read from a membership row. */
+const rolesByName: ReadonlyMap<string, RoleAccess> = new Map(
+  Object.entries(roles)
+);
+
+/**
+ * Whether `role` may do all of `permissions`: the role's own `authorize`,
+ * the check Better Auth's `hasPermission` makes for each of a member's
+ * roles, asked of a role core already read (identity.ts) rather than of a
+ * session, so no request goes back to the database for it.
+ */
+const allows = (
+  role: string,
+  permissions: Parameters<RoleAccess["authorize"]>[0]
+): boolean => rolesByName.get(role)?.authorize(permissions).success === true;
+
+/** Admins: manage members, teams and permissions. */
+export const isAdmin = (role: string): boolean =>
+  allows(role, { member: ["update"] });
 
 /** Admins and builders: build Apps and ask for the permissions they need. */
 export const canBuild = (role: string): boolean =>
-  role === "admin" || role === "builder";
+  allows(role, { app: ["build"] });
 
 /** Why a call was refused for the caller's role. */
 export const roleErrors = defineErrorFamily({

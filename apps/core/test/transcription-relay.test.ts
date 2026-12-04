@@ -33,17 +33,18 @@ import {
   newestSocket,
   realtimeSockets,
 } from "./platform-providers.ts";
-import { clientOrigin, signInConfig } from "./sign-in-config.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import {
+  keepStaffOut,
   openRpc,
   outcome,
   routed,
   signedIn,
+  signedInApi,
   signedInWithRole,
   staffPerson,
   unique,
   whoami,
-  withSignIn,
 } from "./sign-in.ts";
 
 // What someone says, written down as they say it, relayed through core
@@ -81,8 +82,7 @@ import {
 //   (`dictationSetUp`) saying something else than a dictation then does:
 //   offered where core refuses it, or hidden where core listens, for a
 //   member who isn't an admin too; a day's budget spent read as not set
-//   up; the question itself a model call, audited or charged; or answered
-//   to Grasp's staff, whose session reaches the onboarding alone.
+//   up; or the question itself a model call, audited or charged.
 
 const idp = mockIdp();
 
@@ -556,7 +556,11 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       "interviewOnly",
       "auth.unauthenticated",
     ],
-    ["Grasp's staff who aren't admins, no link", "staff", "role.forbidden"],
+    [
+      "Grasp's staff while the organization keeps them out, no link",
+      "staff",
+      "auth.unauthenticated",
+    ],
     ["audio before it says whose it is", "audio", "transcription.invalid"],
     ["a start the relay doesn't take", "invalid", "transcription.invalid"],
   ] as const)(
@@ -564,15 +568,12 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     async (_, kind, refusal) => {
       const { ada, bo } = await openedTwo(kind !== "unagreed");
       const headers: Record<string, string> = {};
-      // Staff the deployment's config makes a member, not an admin.
-      const coreEnv =
-        kind === "staff"
-          ? withSignIn({ staff: { ...signInConfig.staff, role: "user" } })
-          : env;
+      const coreEnv = env;
       if (kind === "staff") {
-        headers.cookie = await signedIn(idp, "grasp-staff", staffPerson(), {
-          coreEnv,
-        });
+        // Signed in, then kept out by the organization's admin.
+        headers.cookie = await signedIn(idp, "grasp-staff", staffPerson());
+        const { api: admin } = await signedInApi(idp, "admin");
+        await keepStaffOut(admin);
       } else if (kind === "interviewOnly") {
         // As signing in for an interview makes one before Grasp's go.
         const member = await signedInWithRole(idp, "user");
@@ -1018,11 +1019,12 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     });
   });
 
-  it("doesn't tell Grasp's staff whether dictation is set up", async () => {
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
+  it("tells Grasp's staff whether dictation is set up, as it tells an admin", async () => {
+    const staff = await signedIn(idp, "grasp-staff", staffPerson());
+    const { session: admin } = await signedInWithRole(idp, "admin");
 
-    await expect(outcome(dictationSetUp(session))).resolves.toBe(
-      "role.forbidden"
+    await expect(outcome(dictationSetUp(staff))).resolves.toBe(
+      await outcome(dictationSetUp(admin))
     );
   });
 
@@ -1046,10 +1048,11 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     expect(result).toStrictEqual(["ready", "partial"]);
   });
 
-  it("relays for Grasp's staff as the onboarding's, audited when it opens and closes, with nothing heard", async () => {
+  it("relays for Grasp's staff as an admin's dictation, on record as theirs, never in the onboarding's name or use", async () => {
     const session = await signedIn(idp, "grasp-staff", staffPerson());
     const { userId } = await whoami(session);
     const head = await logHead();
+    const before = await heardCounted("reading");
 
     await relaying(async () => {
       const page = await listen({ cookie: session });
@@ -1061,36 +1064,17 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       return await page.ended();
     });
 
-    const audited = await transcriptionAudited(head);
-    // The session's close and the gateway's charge land in either order.
-    expect(
-      audited.toSorted((one, other) => one.action.localeCompare(other.action))
-    ).toStrictEqual([
+    await expect(transcriptionAudited(head)).resolves.toStrictEqual([
       {
         actor: { type: "staff", userId },
         action: "model.call",
-        purpose: "onboarding.transcription",
-        platform: undefined,
+        purpose: "chat.dictation",
+        platform: "dictation",
         seconds: 1,
         keys: undefined,
       },
-      {
-        actor: { type: "staff", userId },
-        action: "onboarding.transcription.closed",
-        purpose: undefined,
-        platform: undefined,
-        seconds: 0,
-        keys: ["ended", "seconds", "session"],
-      },
-      {
-        actor: { type: "staff", userId },
-        action: "onboarding.transcription.opened",
-        purpose: undefined,
-        platform: undefined,
-        seconds: undefined,
-        keys: ["session"],
-      },
     ]);
+    expect((await heardCounted("reading")) - before).toBe(0);
   });
 
   it("keeps nothing of the audio: not in the store, the database or the audit log", async () => {

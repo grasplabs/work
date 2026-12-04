@@ -3,10 +3,10 @@
  * chat and its MCP all read the same organizations from here. Each client's
  * core answers what it holds at `adminSnapshotPath` (core's
  * src/admin-snapshot.ts), asked as the grid asks for the onboarding summary
- * (onboarding.ts): through the router's route with the router secret,
- * signed with the key both derive from the client's auth secret, here for
- * the admin's purpose alone, and naming the staff member Access let in,
- * whom core's audit log records as the reader.
+ * (onboarding.ts): through the router (src/clients/admin-call.ts),
+ * signed with the key both derive from the client's admin call secret,
+ * here for the admin's purpose alone, and naming the staff member Access
+ * let in, whom core's audit log records as the reader.
  *
  * Every client the admin knows is read, the live set from D1 each time,
  * so one added since shows up at once; a few at a time, as the grid reads
@@ -15,13 +15,12 @@
  * others. A Worker request has only a few connections out at once and
  * queues the rest: read all at once, clients waiting in that queue would
  * spend their deadline there and show as timed out. A client whose core
- * doesn't answer stays in the list as not reachable, with when it last
- * answered and why it didn't now; one not deployed yet stays too, as not
- * deployed. Offboarded clients are left out: they have no core any more.
+ * doesn't answer stays in the list as not reachable now, and why; one not
+ * deployed yet stays too, as not deployed. Offboarded clients are left
+ * out: they have no core any more.
  *
  * The admin holds no client data (@grasp-os/shared/onboarding-summary):
- * nothing of a snapshot is kept, only when each core last answered and the
- * latest failure's code (`clientAdminReads`).
+ * nothing of a snapshot, nor when one was read, is kept.
  *
  * Beside its core, each deployed client's customer in Grasp's Stripe is
  * read, when one is linked and Secrets Store has the key
@@ -43,28 +42,25 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
-import { sql } from "drizzle-orm";
+import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
 import type { Billing } from "../billing/billing.ts";
+import type { CoreAddress } from "../core-address.ts";
 import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
-import type { AdminDatabase } from "../db/act.ts";
-import { clientAdminReads } from "../db/schema.ts";
-import { deploySecrets, ifStored } from "../deploy/context.ts";
-import { errorCode } from "../deploy/errors.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
-import type { DeploySecrets } from "../deploy/secrets.ts";
+import { failureCode } from "../failure-code.ts";
 import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
-import type { CoreAddress } from "./core-address.ts";
-import { clientGrid, healthTimeoutMs, routeOf } from "./grid.ts";
-import type { GridRow } from "./grid.ts";
+import type { AdminCaller } from "./admin-call.ts";
+import { answeredByCore } from "./core-address.ts";
+import { healthTimeoutMs } from "./org-live.ts";
 
 const encoder = new TextEncoder();
 
@@ -84,6 +80,8 @@ const encoder = new TextEncoder();
  */
 export type AdminReadError =
   | "not_deployed"
+  /** The company turned Grasp staff access off: core keeps its snapshot from staff. */
+  | "staff_access_off"
   | "no_route"
   | "unconfigured"
   | "not_served"
@@ -110,26 +108,30 @@ export type ClientAdmin =
   | {
       client: GridRow;
       state: "unreachable";
-      /** When its core last answered; null when it never has. */
-      lastAnsweredAt: string | null;
       error: AdminReadError;
     };
 
 /** What asking a client's core for its snapshot takes. */
 export interface AdminSnapshotRequestOptions {
   core: CoreAddress;
-  routerSecret: string;
-  /** The client's core auth secret, the signing key's source. */
-  authSecret: string;
+  /** The client's admin call secret, the signing key's source. */
+  callSecret: string;
   /** The staff member asking, as Access verified them. */
   staff: Pick<Staff, "email">;
   signal: AbortSignal;
 }
 
-/** The code for a core's answer that isn't OK. */
-const statusError = (status: number): AdminReadError => {
+/** The code for an answer that isn't OK: core's, or the router's own (`answeredByCore`). */
+const statusError = async (response: Response): Promise<AdminReadError> => {
+  const { status } = response;
   if (status === 404) {
-    return "not_served";
+    return answeredByCore(response) ? "not_served" : "no_route";
+  }
+  if (status === 403 && answeredByCore(response)) {
+    // Its company keeps Grasp's staff out (core's staff-access.ts).
+    const body: unknown = await response.json().catch(() => null);
+    const code = z.object({ code: z.string() }).safeParse(body).data?.code;
+    return code === staffAccessOffCode ? "staff_access_off" : "refused";
   }
   if (status === 401 || status === 403) {
     return "refused";
@@ -144,8 +146,7 @@ const statusError = (status: number): AdminReadError => {
  */
 export const adminSnapshotOf = async ({
   core,
-  routerSecret,
-  authSecret,
+  callSecret,
   staff,
   signal,
 }: AdminSnapshotRequestOptions): Promise<
@@ -156,7 +157,7 @@ export const adminSnapshotOf = async ({
     staff: { email: staff.email },
   };
   const body = JSON.stringify(request);
-  const key = await hkdfHmacKey(authSecret, adminSnapshotPurpose, ["sign"]);
+  const key = await hkdfHmacKey(callSecret, adminSnapshotPurpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
@@ -164,7 +165,6 @@ export const adminSnapshotOf = async ({
     method: "POST",
     headers: {
       "content-type": "application/json",
-      [routerSecretHeader]: routerSecret,
       [platformUpdateSignatureHeader]: signature,
     },
     body,
@@ -175,8 +175,11 @@ export const adminSnapshotOf = async ({
     signal,
   });
   if (!response.ok) {
-    await response.body?.cancel();
-    return { error: statusError(response.status) };
+    const error = await statusError(response);
+    if (!response.bodyUsed) {
+      await response.body?.cancel();
+    }
+    return { error };
   }
   let answer: unknown = undefined;
   try {
@@ -192,10 +195,9 @@ export const adminSnapshotOf = async ({
 
 /** What reading one client takes, read once for every client. */
 interface ReadSources {
-  env: Env;
+  /** The clients' cores, as the admin calls them; null when none can be. */
+  coreOf: AdminCaller | null;
   staff: Staff;
-  /** The keys clients' secrets derive from; null when Secrets Store doesn't have them. */
-  secrets: DeploySecrets | null;
   timeoutMs: number;
 }
 
@@ -209,36 +211,23 @@ export type ReadOutcome =
  * this is called, never throwing.
  */
 const readClient = async (
-  { env, staff, secrets, timeoutMs }: ReadSources,
+  { coreOf, staff, timeoutMs }: ReadSources,
   row: GridRow
 ): Promise<ReadOutcome> => {
   if (row.status !== "active") {
     return { error: "not_deployed" };
   }
-  if (secrets === null) {
-    return { error: "unconfigured" };
-  }
   const limit = deadline(timeoutMs);
   try {
     return await Promise.race([
       (async (): Promise<ReadOutcome> => {
-        const route = await routeOf(
-          env.ROUTER_HOSTS,
-          secrets.routerKey,
-          row.id,
-          row.hostname,
-          env.DISPATCHER
-        );
-        if (route === "no_route") {
-          return { error: "no_route" };
-        }
-        if (route === "unknown") {
+        const call = coreOf === null ? null : await coreOf(row.id);
+        if (call === null) {
           return { error: "unconfigured" };
         }
         const read = await adminSnapshotOf({
-          core: route.core,
-          routerSecret: route.secret,
-          authSecret: await clientAuthSecret(secrets, row.id, route.generation),
+          core: call.address,
+          callSecret: call.callSecret,
           staff,
           signal: limit.signal,
         });
@@ -252,88 +241,11 @@ const readClient = async (
     const timedOut = limit.stopped() === "timeout";
     log.warn("admin.snapshot_unread", {
       clientId: row.id,
-      error: timedOut ? "timeout" : errorCode(error),
+      error: timedOut ? "timeout" : failureCode(error),
     });
     return { error: timedOut ? "timeout" : "no_answer" };
   } finally {
     limit.clear();
-  }
-};
-
-/** When each client's core last answered, by id, as the admin kept it. */
-const lastAnswers = async (
-  db: AdminDatabase
-): Promise<Map<string, Date | null>> => {
-  const rows = await db
-    .select({
-      clientId: clientAdminReads.clientId,
-      lastAnsweredAt: clientAdminReads.lastAnsweredAt,
-    })
-    .from(clientAdminReads);
-  return new Map(rows.map((row) => [row.clientId, row.lastAnsweredAt]));
-};
-
-/**
- * Keeps what each deployed client's read came to: when it answered, or
- * why it didn't. One not deployed yet has nothing to keep. Of two reads
- * at once, whichever lands last, a client keeps the latest answer's time,
- * and the error (or none) of the read asked last. A failure to keep it is
- * logged: the reads stand.
- */
-const keepOutcomes = async (
-  db: AdminDatabase,
-  outcomes: readonly (readonly [string, ReadOutcome])[],
-  askedAt: Date
-): Promise<void> => {
-  // Only a read asked no earlier than the kept one says why it failed, or
-  // that it didn't. SQLite reads the kept row's columns before any is set.
-  const newest = {
-    error: sql`case when excluded.asked_at >= ${clientAdminReads.askedAt} then excluded.error else ${clientAdminReads.error} end`,
-    askedAt: sql`max(${clientAdminReads.askedAt}, excluded.asked_at)`,
-  };
-  const statements = outcomes
-    .filter(
-      ([, outcome]) => !("error" in outcome && outcome.error === "not_deployed")
-    )
-    .map(([clientId, outcome]) => {
-      if ("snapshot" in outcome) {
-        return db
-          .insert(clientAdminReads)
-          .values({
-            clientId,
-            lastAnsweredAt: outcome.at,
-            error: null,
-            askedAt,
-          })
-          .onConflictDoUpdate({
-            target: clientAdminReads.clientId,
-            set: {
-              lastAnsweredAt: sql`max(coalesce(${clientAdminReads.lastAnsweredAt}, 0), excluded.last_answered_at)`,
-              ...newest,
-            },
-          });
-      }
-      return db
-        .insert(clientAdminReads)
-        .values({
-          clientId,
-          lastAnsweredAt: null,
-          error: outcome.error,
-          askedAt,
-        })
-        .onConflictDoUpdate({
-          target: clientAdminReads.clientId,
-          set: newest,
-        });
-    });
-  const [first, ...rest] = statements;
-  if (first === undefined) {
-    return;
-  }
-  try {
-    await db.batch([first, ...rest]);
-  } catch (error) {
-    log.warn("admin.reads_unkept", { error: errorCode(error) });
   }
 };
 
@@ -365,40 +277,32 @@ export const pageReadOptions: AdminReadOptions = {
 };
 
 /**
- * Every client the admin knows but those offboarded, each with its admin
- * snapshot as its core answers `staff` now, or as not reachable since it
- * last answered. Never throws for a client; every one is in the answer.
- * `only` narrows it to one client, as its own page reads it.
+ * Each of `rows` (the grid, as the deployer answers it) but those
+ * offboarded, with its admin snapshot as its core answers `staff` now, or
+ * as not reachable now. Never throws for a client; every one is in the
+ * answer.
  */
 export const clientAdmins = async (
   env: Env,
   staff: Staff,
-  options: AdminReadOptions = defaultAdminReadOptions,
-  only?: string
+  rows: readonly GridRow[],
+  coreOf: AdminCaller | null,
+  options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientAdmin[]> => {
   if (staff.email === "") {
     throw new Error("Reading clients' admin snapshots takes a staff member");
   }
   const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env);
-  const known = grid.filter(
-    ({ id, status }) =>
-      status !== "offboarded" && (only === undefined || id === only)
-  );
-  const [lastAnswered, secrets, key, links, attio, companyLinks] =
-    await Promise.all([
-      lastAnswers(db),
-      ifStored(async (): Promise<DeploySecrets> => await deploySecrets(env)),
-      stripeKey(env),
-      stripeLinks(db),
-      attioKey(env),
-      attioLinks(db),
-    ]);
-  const askedAt = new Date();
+  const known = rows.filter(({ status }) => status !== "offboarded");
+  const [key, links, attio, companyLinks] = await Promise.all([
+    stripeKey(env),
+    stripeLinks(db),
+    attioKey(env),
+    attioLinks(db),
+  ]);
   const sources: ReadSources = {
-    env,
+    coreOf,
     staff,
-    secrets,
     timeoutMs: options.timeoutMs,
   };
   // Each client's deadline starts inside its turn, not here: time spent
@@ -428,11 +332,6 @@ export const clientAdmins = async (
           : null,
       ])
   );
-  const outcomes = known.map(
-    (row, index) =>
-      [row.id, read[index]?.[0] ?? { error: "no_answer" }] as const
-  );
-  await keepOutcomes(db, outcomes, askedAt);
   return known.map((client, index): ClientAdmin => {
     const [outcome, billing, crm] = read[index] ?? [];
     if (outcome !== undefined && "snapshot" in outcome) {
@@ -448,52 +347,7 @@ export const clientAdmins = async (
     return {
       client,
       state: "unreachable",
-      lastAnsweredAt: lastAnswered.get(client.id)?.toISOString() ?? null,
       error: outcome?.error ?? "no_answer",
     };
   });
-};
-
-/**
- * Every active client's admin snapshot alone, as `staff`, or why it isn't
- * here: what the admin's watch reads (src/clients/watch.ts), without the
- * billing and CRM a page shows beside it. Each client's read is
- * kept as `clientAdmins` keeps it.
- */
-export const clientSnapshots = async (
-  env: Env,
-  staff: Staff,
-  options: AdminReadOptions = defaultAdminReadOptions
-): Promise<{ client: GridRow; outcome: ReadOutcome }[]> => {
-  if (staff.email === "") {
-    throw new Error("Reading clients' admin snapshots takes a staff member");
-  }
-  const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env);
-  const active = grid.filter(({ status }) => status === "active");
-  const secrets = await ifStored(
-    async (): Promise<DeploySecrets> => await deploySecrets(env)
-  );
-  const askedAt = new Date();
-  const sources: ReadSources = {
-    env,
-    staff,
-    secrets,
-    timeoutMs: options.timeoutMs,
-  };
-  const read = await eachLimited(
-    active,
-    options.concurrency,
-    async (row) => await readClient(sources, row)
-  );
-  const answered = active.map((client, index) => ({
-    client,
-    outcome: read[index] ?? ({ error: "no_answer" } satisfies ReadOutcome),
-  }));
-  await keepOutcomes(
-    db,
-    answered.map(({ client, outcome }) => [client.id, outcome] as const),
-    askedAt
-  );
-  return answered;
 };

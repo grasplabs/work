@@ -88,6 +88,12 @@ export const npmVersionSchema = z.strictObject({
   cpu: z.array(z.string().max(32)).max(32),
   /** Whether its publisher deprecated it. */
   deprecated: z.boolean(),
+  /**
+   * Whether its package.json names its types (`types`, `typings`, or a
+   * `types` condition in `exports`): else resolving adds the types
+   * DefinitelyTyped publishes for it, where there are any.
+   */
+  typed: z.boolean(),
 });
 export type NpmVersion = z.infer<typeof npmVersionSchema>;
 
@@ -302,6 +308,21 @@ export const packageLimits = {
    */
   storedBytes: 24 * 1024 * 1024,
   /**
+   * The declaration files one version stores beside its code, as they
+   * are (`.d.ts`, `.d.mts`, `.d.cts`), for the type check of the App code
+   * that imports it: of the real requests' 552 versions, the most is
+   * 2.5 MB (@types/node). Past it, or where they would take the version past
+   * `storedBytes` or its index past `indexBytes`, none is stored and the
+   * package is typed loosely: no package is refused for its types.
+   */
+  typesBytes: 8 * 1024 * 1024,
+  /**
+   * The declaration files one type check is handed, of the packages the
+   * App's approved packages reach: the real requests' graphs hold 0.02
+   * to 4.7 MB. Past it, the check types the App's packages loosely.
+   */
+  checkTypesBytes: 8 * 1024 * 1024,
+  /**
    * One version's index as a build reads it: its package.json and every
    * file's path and place. What a build holds of a package it loads
    * from; @mui/icons-material's is 2.3 MB.
@@ -356,6 +377,71 @@ const smallerPackage = "Choose a smaller package, or one that does less.";
 export const tooLargeSentence = (name: string, alone: boolean): string =>
   `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} ${smallerPackage}`;
 
+/**
+ * Node.js's own modules (`builtinModules` of `node:module`, Node 24), by
+ * their bare names: what a package imports of Node rather than of npm,
+ * which no page or App server has.
+ */
+const nodeModules = new Set([
+  "assert",
+  "async_hooks",
+  "buffer",
+  "child_process",
+  "cluster",
+  "console",
+  "constants",
+  "crypto",
+  "dgram",
+  "diagnostics_channel",
+  "dns",
+  "domain",
+  "events",
+  "fs",
+  "http",
+  "http2",
+  "https",
+  "inspector",
+  "module",
+  "net",
+  "os",
+  "path",
+  "perf_hooks",
+  "process",
+  "punycode",
+  "querystring",
+  "readline",
+  "repl",
+  "stream",
+  "string_decoder",
+  "sys",
+  "timers",
+  "tls",
+  "trace_events",
+  "tty",
+  "url",
+  "util",
+  "v8",
+  "vm",
+  "wasi",
+  "worker_threads",
+  "zlib",
+]);
+
+/** The Node.js module `specifier` names (`node:fs/promises`, `stream`), if it names one. */
+export const nodeModuleOf = (specifier: string): string | undefined => {
+  const prefixed = specifier.startsWith("node:");
+  const [name = ""] = (prefixed ? specifier.slice(5) : specifier).split("/");
+  return prefixed || nodeModules.has(name) ? name : undefined;
+};
+
+/** What to try instead of a package made for Node.js. */
+export const forNode =
+  "The package is made for Node.js: look for a browser build of it, or another package that does the same.";
+
+/** Why `who` can't be built: it imports `module` of Node.js. */
+export const needsNode = (who: string, module: string): string =>
+  `${who} needs Node.js's ${module} module, which a page and an App's server don't have. ${forNode}`;
+
 /** Whether `text` is a `tooLargeSentence`, of any package. */
 export const isTooLargeSentence = (text: string): boolean =>
   /^\S+ (?:is too large to use in an App\.|can't be added: the App's packages are too large together\.) Choose a smaller package, or one that does less\.$/u.test(
@@ -401,6 +487,22 @@ export const kitPeers: readonly string[] = [
 export const kitPeerPackages: ReadonlySet<string> = new Set(
   kitPeers.map(entryPackage)
 );
+
+/**
+ * The package DefinitelyTyped publishes `name`'s types as: `@types/<name>`,
+ * `@types/<scope>__<name>` for a scoped one.
+ */
+export const definitelyTyped = (name: string): string =>
+  `@types/${name.startsWith("@") ? name.slice(1).replace("/", "__") : name}`;
+
+/**
+ * Whether the kit types package `name` itself, so App code and packages
+ * alike read the kit's types for it: React and React DOM, and the types
+ * DefinitelyTyped publishes for them.
+ */
+export const kitTyped = (name: string): boolean =>
+  kitPeerPackages.has(name) ||
+  [...kitPeerPackages].some((peer) => definitelyTyped(peer) === name);
 
 /** What the source asks for: its dependencies, and why. */
 export const dependencyIntentSchema = z
@@ -478,6 +580,17 @@ export const graspLockSchema = z
     packages: z.record(z.string(), lockedPackageSchema),
   })
   .superRefine(({ direct, packages }, context) => {
+    // Each version under its own key alone: one listed twice would be two
+    // copies of it, which a build fetches and unpacks once.
+    for (const [key, entry] of Object.entries(packages)) {
+      if (key !== `${entry.name}@${entry.version}`) {
+        context.addIssue({
+          code: "custom",
+          path: ["packages", key],
+          message: `${key} names ${entry.name}@${entry.version}`,
+        });
+      }
+    }
     // Closed: every edge leads to a package of the lock, so a build never
     // reaches one nobody approved.
     const edges = [
@@ -504,6 +617,29 @@ export const graspLockSchema = z
     }
   });
 export type GraspLock = z.infer<typeof graspLockSchema>;
+
+/**
+ * An approved graph's types-only part, which core resolves once, after
+ * the approval, and pins for the graph (`package_types`): the types
+ * DefinitelyTyped publishes for packages the App asks for that name none
+ * of their own (`direct`, by the `@types` package's name), and the
+ * packages only they reach (`packages`). They never run: no build reads
+ * them, no request, approval or graph hash has them, and the type check
+ * of the App's code alone reads their declaration files. Their edges may
+ * lead to the graph's code packages.
+ */
+export const packageTypesLockSchema = z.strictObject({
+  direct: z.record(packageNameSchema, exactVersionSchema),
+  packages: z
+    .record(z.string(), lockedPackageSchema)
+    .refine((packages) => Object.keys(packages).length <= dependencyMaxPackages)
+    .refine((packages) =>
+      Object.entries(packages).every(
+        ([key, entry]) => key === `${entry.name}@${entry.version}`
+      )
+    ),
+});
+export type PackageTypesLock = z.infer<typeof packageTypesLockSchema>;
 
 /**
  * What names a lock, and so a graph: the SHA-256 of its canonical JSON,
@@ -563,8 +699,29 @@ export const moduleExportNameOf = (node: unknown): string | undefined => {
  */
 export const packageChunkPrefix = "~";
 
-/** A chunk's file: its prefix, esbuild's hash of its content, `.js`. */
-const packageChunkSchema = z.string().regex(/^~[A-Z0-9]{1,32}\.js$/u);
+/**
+ * The npm registry's path of version `version` of package `name`'s
+ * tarball, which the package builder fetches each version by and the
+ * gateway's package store serves (apps/gateway/src/builder.ts).
+ */
+export const npmTarballPath = (name: string, version: string): string =>
+  `/${name}/-/${name.split("/").at(-1) ?? name}-${version}.tgz`;
+
+/**
+ * The file the package builder builds an approved package's entry to,
+ * e.g. `date-fns~format.js`, which the files of its build import it by.
+ */
+export const packageFileName = (entry: string): string =>
+  // `~` as `@` first, so `~` stands only for `/`: no two entries (`a~b` and
+  // `a/b`, say) share a name, in only the characters a release artifact's
+  // path takes. An entry (`packageEntrySchema`) has `@` only as its first
+  // character, a scope's, and never starts with `~`, so an `@` after the
+  // first is always a `~`, and no entry's file is a chunk's
+  // (`packageChunkPrefix`).
+  `${entry.replaceAll("~", "@").replaceAll("/", "~")}.js`;
+
+/** A chunk's file: its prefix, a hash of its content (esbuild's in capitals and digits, the package builder's in base 36), `.js`. */
+const packageChunkSchema = z.string().regex(/^~[A-Za-z0-9]{1,32}\.js$/u);
 
 /**
  * Where a stored package version's index is in its blob (`at`, `length`
@@ -579,6 +736,19 @@ export const storedPackageSchema = z.strictObject({
   sha256: z.string().max(64),
   unnamed: z.array(packageNameSchema).max(registryLimits.edges * 3),
   holdsCode: z.boolean(),
+  /**
+   * Where its declaration files' own index is, for the type check of the
+   * App code that imports it: a section of the blob a build never reads,
+   * so they cost a build nothing; none where it stores none.
+   */
+  types: z
+    .strictObject({
+      at: z.number().int().min(0),
+      length: z.number().int().min(0),
+      size: z.number().int().min(0),
+      sha256: z.string().max(64),
+    })
+    .nullable(),
 });
 export type StoredPackage = z.infer<typeof storedPackageSchema>;
 
@@ -587,7 +757,7 @@ export type StoredPackage = z.infer<typeof storedPackageSchema>;
  * (the compiler's `packages/stored.ts`). Change it whenever either
  * changes.
  */
-const storedLayout = 1;
+const storedLayout = 2;
 
 /**
  * The format of a stored version: its layout, and the `buildBytes` it was
@@ -643,3 +813,54 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;
+
+/**
+ * The head of a lock's package types: the size and SHA-256 of their one
+ * object (`[u32 length][the list, packageTypesSchema][each file]`), which
+ * the builder says before its first piece and storage checks it against.
+ * What core keeps beside the object, the one read that tells whether the
+ * types are kept, and what keys a check of them: the SHA-256 names all.
+ */
+export const packageTypesBlobSchema = z.strictObject({
+  size: z
+    .number()
+    .int()
+    .min(0)
+    .max(packageLimits.checkTypesBytes + packageLimits.indexBytes),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+});
+
+/**
+ * The list at the start of a lock's package types' object, for the type
+ * check of the App code that imports them (the compiler's
+ * `packages/types.ts`): how the packages link (`direct`, `edges`, as the
+ * lock has them), the entries typed loosely, because their package has
+ * no types among the App's approved packages (`loose`), or because its
+ * types with the others' are more than a check is handed (`tooLarge`),
+ * and each declaration file and package.json after it, in the order
+ * `files` lists them by `<name@version>/<path>` and size.
+ */
+export const packageTypesSchema = z.strictObject({
+  entries: z.array(packageEntrySchema).max(256),
+  direct: z.record(z.string(), z.string()),
+  edges: z.record(z.string(), z.record(z.string(), z.string())),
+  loose: z.array(packageEntrySchema).max(256),
+  tooLarge: z.array(packageEntrySchema).max(256),
+  files: z
+    .array(z.tuple([z.string().max(1024), z.number().int().min(0)]))
+    .max(65_536),
+});
+
+/**
+ * What the builder answers for the types of a lock's packages: their
+ * object's head (`packageTypesBlobSchema`), the object written piece by
+ * piece; or the stored packages it read back other than stored.
+ */
+export const packageTypesAnswerSchema = z.discriminatedUnion("ok", [
+  packageTypesBlobSchema.extend({ ok: z.literal(true) }),
+  z.strictObject({
+    ok: z.literal(false),
+    corrupt: z.array(z.string().max(512)).min(1),
+  }),
+]);
+export type PackageTypesAnswer = z.infer<typeof packageTypesAnswerSchema>;

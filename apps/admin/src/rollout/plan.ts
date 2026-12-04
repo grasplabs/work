@@ -5,8 +5,8 @@
  * anything, so the pass, its tests and the pages decide alike.
  *
  * - **Order.** A rollout takes its organizations by size, smallest first,
- *   then by id, the `late` ones last. Running rollouts take turns, one
- *   admission each, the one with fewest out first.
+ *   then by id. Running rollouts take turns, one admission each, the one
+ *   with fewest out first.
  * - **Windows.** An organization with a maintenance window starts a run
  *   only while it's open (`isAdmissible`, src/rollout/windows.ts), unless
  *   staff let its release deploy outside it. Until then it's passed over:
@@ -40,12 +40,17 @@
  *   toward a halt.
  */
 import "@tanstack/react-start/server-only";
-import { channelIds } from "./channel-ids.ts";
-import type { Channel } from "./channel-ids.ts";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type {
+  MaintenanceWindow,
+  Rollout,
+} from "@grasp-os/shared/deployer/rollout";
+
+import { failureKind, waitsForAdmin } from "../failure-kind.ts";
 import { stateOf, targetOf } from "./desired.ts";
 import type { ChannelReleases, ClientFacts } from "./desired.ts";
 import { isWindowOpen } from "./windows.ts";
-import type { MaintenanceWindow } from "./windows.ts";
 
 /** The fleet's limits, in one place. */
 export const rolloutLimits = {
@@ -93,16 +98,9 @@ export const rolloutLimits = {
   mostCallsPerRun: 62,
 } as const;
 
-/**
- * When a rollout reaches an organization (`clients.rollout_group`):
- * `late` ones last. `own`, stored before, reads as `normal`.
- */
-export type RolloutGroup = "own" | "normal" | "late";
-
 /** One active organization as the pass reads it. */
 export interface Organization extends ClientFacts {
-  group: RolloutGroup;
-  /** The people on its roster; 0 while unknown. */
+  /** How many members may use it, as its core last answered the probe; 0 while unknown. */
   size: number;
   /**
    * How many of its deploys of the same release, for the same rollout (or
@@ -121,14 +119,6 @@ export interface Organization extends ClientFacts {
  * the channel supersedes it. Only `running` admits anyone.
  */
 export const liveRolloutStatuses = ["running", "halted"] as const;
-
-/** A channel's current rollout: its live one, else its latest done one of the channel's release. */
-export interface Rollout {
-  id: string;
-  channel: Channel;
-  releaseId: string;
-  status: "running" | "halted" | "done";
-}
 
 /** The deployer token's budget, as the API's last answers left it. */
 export interface Budget {
@@ -184,24 +174,14 @@ export interface PassPlan {
   setAside: { clientId: string; releaseId: string; code: string }[];
 }
 
-/** The platform's failure codes (`isPlatformFault`), besides Cloudflare's rate limit. */
-export const platformFaultCodes = [
-  "run_not_created",
-  "runner_replaced",
-] as const;
-
-/** What a failure code by Cloudflare's rate limit starts with (src/deploy/errors.ts). */
-export const rateLimitedPrefix = "cloudflare_429";
-
 /**
- * Whether a deploy's failure code is the platform's, not the release's:
- * Cloudflare's rate limit, a run the engine couldn't create, or another
- * runner (a staff apply) taking the client over mid-deploy.
+ * Whether a deploy's failure code is the platform's, not the release's
+ * (`failureKind`, src/failure-kind.ts): Cloudflare's rate limit, a run
+ * the engine couldn't create, another runner (a staff apply) taking the
+ * client over mid-deploy, the admin's own database busy.
  */
 export const isPlatformFault = (code: string | null): boolean =>
-  code !== null &&
-  (platformFaultCodes.some((fault) => fault === code) ||
-    code.startsWith(rateLimitedPrefix));
+  code !== null && failureKind(code) === "platform";
 
 /**
  * Whether `organization` may start a run to `releaseId` at `now`: at any
@@ -242,6 +222,7 @@ const failedOn = (organization: Organization, rollout: Rollout): boolean =>
 export const isSetAside = (organization: Organization): boolean =>
   organization.deploy?.status === "failed" &&
   isPlatformFault(organization.deploy.error) &&
+  !waitsForAdmin(organization.deploy.error) &&
   organization.platformFaults + 1 >= rolloutLimits.platformFaultsToSetAside;
 
 /** `rollout`'s organizations, counted. */
@@ -299,10 +280,6 @@ const bySize = (a: Organization, b: Organization): number => {
   }
   return a.id < b.id ? -1 : 1;
 };
-
-/** Late ones last; each part smallest first, then by id. */
-const byOrder = (a: Organization, b: Organization): number =>
-  Number(a.group === "late") - Number(b.group === "late") || bySize(a, b);
 
 /**
  * Whether `organization` waits for a deploy, its window aside: one whose
@@ -370,7 +347,7 @@ export const queueOf = (
         inQueue(organization, rollout, skip) &&
         isAdmissible(organization, rollout.releaseId, now)
     )
-    .toSorted(byOrder);
+    .toSorted(bySize);
 
 /**
  * Whether `organization`, waiting, may deploy outside a rollout: pinned,

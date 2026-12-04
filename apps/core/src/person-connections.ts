@@ -1,7 +1,6 @@
+import type { ChatListUpdate } from "@grasp-os/shared/chat";
 import { z } from "zod";
 
-import { ChatListWatch } from "./chat-list-watch.ts";
-import type { ChatList } from "./chat-list-watch.ts";
 import {
   acceptWatcher,
   closeWatcher,
@@ -53,24 +52,17 @@ const recheckFrame = { recheck: true } as const;
 export const recheckFrameSchema = z.object({ recheck: z.literal(true) });
 
 /**
- * What each socket that follows the list was sent, while the object is in
- * memory: a socket it has none for (after a sleep or a reset) gets the
- * whole list with its next update.
- */
-const listSent = new WeakMap<WebSocket, ChatListWatch>();
-
-/**
  * Accepts a socket of `personId`'s (the object's own person), opened by
  * core's Worker (upstream.ts): a connection's (`/connection`), or one
- * that follows their list of chats (`/list`), which gets the whole list
- * (`listOf`) at once and what changes in it after (`pushList`). Answers
+ * that follows their list of chats (`/list`), which gets the list's first
+ * page (`firstOf`) at once and each change after (`pushList`). Answers
  * the upgrade.
  */
 export const acceptPersonSocket = (
   ctx: DurableObjectState,
   request: Request,
   personId: string,
-  listOf: (personId: string) => ChatList
+  firstOf: (personId: string) => ChatListUpdate
 ): Response => {
   const tag = { "/connection": connectionTag, "/list": listTag }[
     new URL(request.url).pathname
@@ -85,9 +77,7 @@ export const acceptPersonSocket = (
   makeRoom(watchersOf(ctx, personWatcherSchema, tag), personId, maxConnections);
   const { socket, response } = acceptWatcher(ctx, { personId }, [tag]);
   if (tag === listTag) {
-    const sent = new ChatListWatch();
-    listSent.set(socket, sent);
-    sendFrame(socket, sent.next(listOf(personId)));
+    sendFrame(socket, firstOf(personId));
   }
   return response;
 };
@@ -97,12 +87,13 @@ export const listFollowed = (ctx: DurableObjectState): boolean =>
   ctx.getWebSockets(listTag).length > 0;
 
 /**
- * Sends each socket that follows the list what of it changed since it was
- * last sent (`listOf`, read once for all of them).
+ * Sends each socket that follows the list what changed in it (`changesOf`,
+ * read once for all of them): the same to each, so the object keeps
+ * nothing of what any was sent, and a sleep or a reset loses nothing.
  */
 export const pushList = (
   ctx: DurableObjectState,
-  listOf: (personId: string) => ChatList
+  changesOf: (personId: string) => ChatListUpdate
 ): void => {
   const followers = watchersOf(ctx, personWatcherSchema, listTag);
   const [first] = followers;
@@ -110,14 +101,9 @@ export const pushList = (
     return;
   }
   // Read once: every follower is the object's own person's.
-  const list = listOf(first.state.personId);
+  const changes = changesOf(first.state.personId);
   for (const { socket } of followers) {
-    const sent = listSent.get(socket) ?? new ChatListWatch();
-    listSent.set(socket, sent);
-    const update = sent.next(list);
-    if (update !== undefined) {
-      sendFrame(socket, update);
-    }
+    sendFrame(socket, changes);
   }
 };
 

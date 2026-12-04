@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { callPageFunction } from "../src/app-functions.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { failureOf } from "../src/page-workflows.ts";
 import { createIdp } from "./fake-idp.ts";
 import {
@@ -193,7 +194,13 @@ export const callOn = async (
 ): Promise<unknown> =>
   settledOf(
     outcomeOf(
-      await callPageFunction(on, by.acting, app, text, Date.now() + 60_000)
+      await callPageFunction(
+        on,
+        by.acting,
+        await admitCall(on, by.acting, app),
+        text,
+        Date.now() + 60_000
+      )
     )
   );
 /**

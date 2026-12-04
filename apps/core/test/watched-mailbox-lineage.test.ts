@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import {
+  askedAnd,
   consentCode,
   graphControlUrl,
   graphSentUrl,
@@ -558,12 +559,15 @@ const connectSharedGmail = async (admin: Person, subject: string) => {
       authorization,
       signInConfig.google.hostedDomain,
       subject,
-      [
-        "openid",
-        "https://www.googleapis.com/auth/userinfo.email",
-        "https://www.googleapis.com/auth/userinfo.profile",
-        "https://www.googleapis.com/auth/gmail.send",
-      ].join(" ")
+      askedAnd(
+        authorization,
+        [
+          "openid",
+          "https://www.googleapis.com/auth/userinfo.email",
+          "https://www.googleapis.com/auth/userinfo.profile",
+          "https://www.googleapis.com/auth/gmail.send",
+        ].join(" ")
+      )
     ),
     state: authorization.searchParams.get("state") ?? "",
   });

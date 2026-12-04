@@ -2,12 +2,16 @@
 /**
  * A package version as it is stored, once, for every build of every App
  * that uses it: its tarball unpacked into one blob, each file of its
- * JavaScript and JSON deflated on its own, one after another, and an
- * index at the end (its package.json, each file's place in the blob, the
- * paths of its other files, the `sideEffects` of each nested
- * package.json), deflated too. The pattern of a zip's central directory:
- * a build reads the index, then only the files it loads, each by its
- * range. Nothing of a package a build doesn't read is ever held.
+ * JavaScript and JSON deflated on its own, one after another, then its
+ * declaration files the same way with their own index (for the type check
+ * of the App code that imports it, never read by a build), and an index
+ * at the end (its package.json, each file's place in the blob, the paths
+ * of its other files, its declaration files among them, the `sideEffects`
+ * of each nested package.json), deflated too. The pattern of a zip's
+ * central directory: a build reads the index, then only the files it
+ * loads, each by its range. Nothing of a package a build doesn't read is
+ * ever held, and the declaration files cost a build nothing: its index is
+ * what it would be without them.
  *
  * Made in the package builder's isolate from a tarball core checked
  * against the lock's integrity (`storeTarball`), and read back by builds
@@ -43,6 +47,10 @@ export const codeExtensions = [".js", ".mjs", ".cjs", ".json"];
 
 export const isCode = (path: string): boolean =>
   codeExtensions.some((extension) => path.endsWith(extension));
+
+/** Whether `path` is a declaration file, which only a type check reads. */
+export const isDeclaration = (path: string): boolean =>
+  /\.d\.[cm]?ts$/u.test(path);
 
 /** A path within a package, normalised, or undefined if it would leave it. */
 export const withinPackage = (path: string): string | undefined => {
@@ -102,7 +110,7 @@ export class CorruptError extends Error {
  * -1 for a file past what one build may load, which is never stored, so
  * no build can load it.
  */
-type StoredFile = [
+export type StoredFile = [
   path: string,
   size: number,
   at: number,
@@ -112,7 +120,8 @@ type StoredFile = [
 
 /**
  * A stored package's index: its package.json; each file of its code; the
- * paths of its other files, which a build never reads but names when an
+ * paths of its other files but its declaration files (which only its
+ * types section lists), which a build never reads but names when an
  * import reaches one; and the `sideEffects` of each nested package.json,
  * by its folder (`null` where it has none, or can't be read).
  */
@@ -294,6 +303,90 @@ const nameSearch = (
 };
 
 /**
+ * The declaration files a version stores, held as the tarball gives them
+ * until its code is in; once they pass `packageLimits.typesBytes`, none
+ * is held (`within` false). None is in the index of its code, which a
+ * build reads: a package's declaration files alone (@mui/icons-material
+ * 9.6.0's, 43,004 of them) would take it past `packageLimits.indexBytes`.
+ */
+const declarationsOf = () => {
+  const held: [path: string, bytes: Uint8Array][] = [];
+  let bytes = 0;
+  const within = (): boolean => bytes <= packageLimits.typesBytes;
+  return {
+    held,
+    within,
+    take: async (
+      path: string,
+      size: number,
+      body: ReadableStream<Uint8Array>
+    ): Promise<void> => {
+      if (within() && bytes + size <= packageLimits.typesBytes) {
+        bytes += size;
+        held.push([path, await bytesOf(body)]);
+        return;
+      }
+      bytes = Number.POSITIVE_INFINITY;
+      held.length = 0;
+      await drained(body);
+    },
+  };
+};
+
+/**
+ * The parts of a blob, from `from`, that hold `declarations` (each path
+ * and its bytes): each deflated, one after another, then their own index,
+ * the records of where each is (`StoredFile`), deflated; and where that
+ * index is (`StoredPackage.types`). None where there are none, or where
+ * they would take the version past what it stores (`room` is what is
+ * left) or their index past `packageLimits.indexBytes`: the package is
+ * then typed loosely, never refused for them.
+ */
+const typesSection = async (
+  declarations: ReturnType<typeof declarationsOf>,
+  from: number,
+  room: number
+): Promise<{ parts: Uint8Array[]; at: StoredPackage["types"] }> => {
+  const none = { parts: [], at: null };
+  if (!declarations.within() || declarations.held.length === 0) {
+    return none;
+  }
+  const files: StoredFile[] = [];
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (const [path, bytes] of declarations.held) {
+    const deflated = deflateSync(bytes, { level: 1 });
+    files.push([
+      path,
+      bytes.byteLength,
+      from + size,
+      deflated.byteLength,
+      // oxlint-disable-next-line no-await-in-loop -- one file's hash after another
+      await digestOf(deflated),
+    ]);
+    parts.push(deflated);
+    size += deflated.byteLength;
+  }
+  const text = utf8Encoder.encode(JSON.stringify(files));
+  const index = deflateSync(text, { level: 6 });
+  if (
+    text.byteLength > packageLimits.indexBytes ||
+    size + index.byteLength > room
+  ) {
+    return none;
+  }
+  return {
+    parts: [...parts, index],
+    at: {
+      at: from + size,
+      length: index.byteLength,
+      size: text.byteLength,
+      sha256: await digestOf(index),
+    },
+  };
+};
+
+/**
  * Stores tarball `key` (checked against the lock's integrity by core),
  * which depends in its lock on the packages `names`: makes its blob
  * whole, then says what it is (`begin`: its size, SHA-256 and index) and
@@ -316,6 +409,7 @@ export const storeTarball = async (
       others: [],
       nested: [],
     };
+    const declarations = declarationsOf();
     let manifest: Record<string, unknown> | undefined;
     let holdsCode = false;
     // The blob's parts so far, each file deflated, and their size.
@@ -336,6 +430,10 @@ export const storeTarball = async (
     })) {
       const { path } = file;
       const manifestFile = isManifest(path);
+      if (isDeclaration(path)) {
+        await declarations.take(path, file.size, file.body);
+        continue;
+      }
       if (!isCode(path)) {
         index.others.push(path);
         await drained(file.body);
@@ -390,6 +488,15 @@ export const storeTarball = async (
       );
     }
     const deflatedIndex = deflateSync(text, { level: 6 });
+    // The declaration files, where they fit beside the code and its index.
+    const types = await typesSection(
+      declarations,
+      size,
+      packageLimits.storedBytes - size - deflatedIndex.byteLength
+    );
+    for (const part of types.parts) {
+      put(part);
+    }
     const indexAt = size;
     put(deflatedIndex);
     // The blob whole, each part let go once it is in: its SHA-256 names
@@ -415,6 +522,7 @@ export const storeTarball = async (
         sha256: await digestOf(deflatedIndex),
         unnamed: names.filter((name) => !named.has(name)).toSorted(),
         holdsCode,
+        types: types.at,
       },
     };
     await begin(answer);
@@ -510,6 +618,35 @@ const isStoredFile = (value: unknown): value is StoredFile =>
     (number) => typeof number === "number" && Number.isSafeInteger(number)
   ) &&
   typeof value[4] === "string";
+
+/**
+ * Stored package `key`'s declaration files (`StoredPackage.types`), each
+ * where it is in its blob, read through `read`: none where it stores none.
+ * A section that reads back other than stored is a `CorruptError`.
+ */
+export const storedTypes = async (
+  read: StoredRead,
+  key: string,
+  stored: StoredPackage
+): Promise<StoredFile[]> => {
+  if (stored.types === null) {
+    return [];
+  }
+  const { at, length, size, sha256 } = stored.types;
+  const text = utf8.decode(
+    inflatedTo(key, await checkedRange(read, key, at, length, sha256), size)
+  );
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new CorruptError(key);
+  }
+  if (!Array.isArray(parsed) || !parsed.every((file) => isStoredFile(file))) {
+    throw new CorruptError(key);
+  }
+  return parsed.filter((file) => isStoredFile(file));
+};
 
 /** Stored package `key`'s index from its deflated bytes, `size` once inflated. */
 export const storedIndex = (

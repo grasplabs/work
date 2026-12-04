@@ -114,22 +114,6 @@ Where the App is shows in Grasp's address, so Back, Forward, a reload and a shar
 
 Anyone the App is shared with can open any of its routes from a link, with any parameters. So a Page changes nothing as it loads, in its component, an effect or a loader: it writes, sends or starts something only when the person acts on it. Who may do what is decided in your server functions, on every call.
 
-## Where Grasp shows a Page
-
-A Page without parameters can also show elsewhere in Grasp: as an entry in the sidebar, or as the App's own settings. Its file says so:
-
-```tsx src/routes/settings.tsx
-import { createFileRoute } from "@tanstack/react-router";
-
-export const surface = { kind: "settings", title: "Options" };
-
-const Settings = () => <main className="p-6">Options</main>;
-
-export const Route = createFileRoute("/settings")({ component: Settings });
-```
-
-`kind` is `sidebar` or `settings`, and both values are written out: Grasp reads them without running your code.
-
 ## Who is using it
 
 `useUser` returns who is using the Page: their name, email and roles in the App. Use it to show things, never to decide what someone may do: that belongs in a server function, with `ctx.auth.getUser()`, which a Page can't change.

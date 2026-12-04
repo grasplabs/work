@@ -31,7 +31,6 @@ import {
 } from "./apps.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { exportedWorkflowVersion, liveWorkflow } from "./workflow-resources.ts";
 
 // Exporting an App's definition (GRA-363): its current sealed release and
@@ -54,9 +53,9 @@ import { exportedWorkflowVersion, liveWorkflow } from "./workflow-resources.ts";
 //   workflow's events, listens and decisions) is no file, but is counted
 //   and scanned as files are.
 // - Someone exports what they can't read: only the App's builders (its
-//   admins among them), never Grasp staff; and only workflows they build,
-//   as for a workflow's source. A workflow they don't is listed as
-//   unresolved under the alias that names it, never by its name. Its
+//   admins among them); and only workflows they build, as for a
+//   workflow's source. A workflow they don't is listed as unresolved
+//   under the alias that names it, never by its name. Its
 //   events, listens and decisions travel with the App's declaration,
 //   which is the App's own source (`grasp.config.ts`) its builders read.
 //   The definition names the workflows the App's drafts bound
@@ -205,16 +204,15 @@ const generatedNames: ReadonlySet<string> = new Set(
 
 /**
  * The definition package of the App `input` names, for `by`, who must
- * build it and isn't Grasp staff: its current version's sealed release,
- * every artifact checked, and the live versions of the workflows its seal
- * binds, those `by` builds. Audited before it is answered.
+ * build it: its current version's sealed release, every artifact checked,
+ * and the live versions of the workflows its seal binds, those `by`
+ * builds. Audited before it is answered.
  */
 export const exportAppDefinition = async (
   env: Env,
   by: Acting,
   input: unknown
 ): Promise<DefinitionPackage> => {
-  requireNotStaff(by);
   const app = await appFor(env, by, input, "builder");
   const version = app.currentVersion;
   if (version === null) {

@@ -126,6 +126,7 @@ const view: OnboardingView = {
   waiting: 0,
   mailSends: true,
   mailDomain: "mail.grasp.test",
+  mailHeld: null,
 };
 
 const link = (
@@ -138,7 +139,8 @@ const link = (
   team: "Sales",
   email: `${person}@acme.test`,
   path: `/interview/${person}#secret`,
-  fresh: true,
+  // Emailed by Grasp, unless a test says it went out without mail.
+  fresh: false,
   mailFailed: false,
   ...more,
 });
@@ -348,7 +350,9 @@ const menuItems = (): string[] =>
 /** Forty people whose links are out, to send by hand. */
 const manyLinks = (count: number): LinkToSend[] =>
   Array.from({ length: count }, (_, index) =>
-    link(`p${index}`, `Person ${String(index).padStart(2, "0")}`)
+    link(`p${index}`, `Person ${String(index).padStart(2, "0")}`, {
+      fresh: true,
+    })
   );
 
 /** A company that sends its links by hand, with nothing failed. */
@@ -652,7 +656,7 @@ describe("Settings › Interviews", () => {
       links: [
         link("ada", "Ada Lund", { team: "Ops" }),
         link("cas", "Cas Visser"),
-        link("eli", "Eli Maas", { path: null, fresh: false }),
+        link("eli", "Eli Maas", { path: null }),
       ],
     });
     await shown(fake);
@@ -727,8 +731,8 @@ describe("Settings › Interviews", () => {
 
   it("offers each link only what can be done with it", async () => {
     const fake = byHand([
-      link("ada", "Ada Lund"),
-      link("dee", "Dee Koch", { fresh: false }),
+      link("ada", "Ada Lund", { fresh: true }),
+      link("dee", "Dee Koch"),
     ]);
     await shown(fake);
     await click(found("button", "All"));
@@ -745,10 +749,10 @@ describe("Settings › Interviews", () => {
 
   it("lists the links to send by hand where Grasp sends no mail, and takes one off once marked as sent", async () => {
     const fake = byHand([
-      link("ada", "Ada Lund"),
-      link("cas", "Cas Visser"),
-      link("dee", "Dee Koch", { fresh: false }),
-      link("eli", "Eli Maas", { path: null, fresh: false }),
+      link("ada", "Ada Lund", { fresh: true }),
+      link("cas", "Cas Visser", { fresh: true }),
+      link("dee", "Dee Koch"),
+      link("eli", "Eli Maas", { path: null }),
     ]);
     await shown(fake);
     const before = namesOf("Links", 1);
@@ -772,9 +776,9 @@ describe("Settings › Interviews", () => {
 
   it("marks the links ticked as sent in one press", async () => {
     const fake = byHand([
-      link("ada", "Ada Lund"),
-      link("cas", "Cas Visser"),
-      link("fay", "Fay Smit"),
+      link("ada", "Ada Lund", { fresh: true }),
+      link("cas", "Cas Visser", { fresh: true }),
+      link("fay", "Fay Smit", { fresh: true }),
     ]);
     await shown(fake);
     const before = hasButton("Mark selected as sent");
@@ -792,6 +796,81 @@ describe("Settings › Interviews", () => {
       asked: ["taken ada,fay"],
       after: ["Cas Visser"],
     });
+  });
+
+  it("offers no reminder where Grasp sends no email: no ticks to choose teams, and says the reminders are the admin's", async () => {
+    await shown(byHand(manyLinks(3)));
+
+    expect({
+      send: hasButton("Send reminder"),
+      ticks: tableOf("Teams").querySelectorAll('[role="checkbox"]').length,
+      said: groupText("Teams").includes(
+        "Grasp sends no email here, so you send any reminder yourself."
+      ),
+      reminder: groupText("Activity").includes("Grasp’s reminder"),
+    }).toStrictEqual({ send: false, ticks: 0, said: true, reminder: false });
+  });
+
+  it("keeps a link that went out without mail the admin's to send once Grasp sends email, and emails it at their word", async () => {
+    const fake = fakeOf({
+      campaign: { ...campaign, asks: [] },
+      links: [
+        link("ada", "Ada Lund", { fresh: true }),
+        link("dee", "Dee Koch"),
+      ],
+    });
+    await shown(fake);
+    await click(found("button", "All"));
+    const statuses = rowsOf("Links");
+    // Still to send, so it can be ticked and marked sent, as without mail.
+    const tick = tickOf("Choose Ada Lund") instanceof HTMLElement;
+    const csv = hasButton("Download CSV");
+
+    await chosen("Ada Lund", "Email their link");
+    const said = wordsOf(
+      found("form", "Email the link to Ada Lund").closest('[role="dialog"]') ??
+        document.body
+    );
+    await click(found("button", "Send"));
+
+    expect({
+      statuses,
+      tick,
+      csv,
+      said: said.includes(
+        "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
+      ),
+      asked: fake.asked,
+    }).toStrictEqual({
+      statuses: [
+        "Choose Ada LundAda LundSalesada@acme.testTo send",
+        "Choose Dee KochDee KochSalesdee@acme.testSent",
+      ],
+      tick: true,
+      csv: true,
+      said: true,
+      asked: ["correct ada ada@acme.test"],
+    });
+  });
+
+  it("says, where Grasp sends no email, that an address added is only saved and the link goes from the admin", async () => {
+    const fake = byHand([link("ada", "Ada Lund", { fresh: true, email: "" })]);
+    await shown(fake);
+
+    await chosen("Ada Lund", "Add an address");
+    const said = wordsOf(
+      found("form", "Add the address of Ada Lund").closest('[role="dialog"]') ??
+        document.body
+    );
+    const save = hasButton("Save");
+
+    expect({
+      said: said.includes(
+        "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
+      ),
+      save,
+      emails: said.includes("emails their link"),
+    }).toStrictEqual({ said: true, save: true, emails: false });
   });
 
   it("pages the links past 25 of them", async () => {
@@ -862,6 +941,35 @@ describe("Settings › Interviews", () => {
         "Grasp is still putting the agreements in place."
       ),
     }).toStrictEqual({ paused: true, agreements: true });
+  });
+
+  it("says when Grasp's email is paused, or today's limit is reached and the rest go tomorrow, and nothing of either otherwise", async () => {
+    const said = async (mailHeld: OnboardingView["mailHeld"]) => {
+      await shown(fakeOf({ view: { ...view, mailHeld } }));
+      const text = pageText();
+      act(() => {
+        root?.unmount();
+      });
+      return {
+        paused: text.includes(
+          "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself."
+        ),
+        limit: text.includes("Today’s email limit is reached."),
+        perDay: text.includes(
+          "Grasp sends up to 1,000 emails a day for your organization. The rest go out over the coming days."
+        ),
+      };
+    };
+
+    expect({
+      stopped: await said({ kind: "stopped" }),
+      limit: await said({ kind: "limit", limit: 1000 }),
+      neither: await said(null),
+    }).toStrictEqual({
+      stopped: { paused: true, limit: false, perDay: false },
+      limit: { paused: false, limit: true, perDay: true },
+      neither: { paused: false, limit: false, perDay: false },
+    });
   });
 
   it("says there are no interviews yet before the list and the plan are in, with the way to the onboarding", async () => {

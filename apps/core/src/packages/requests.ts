@@ -30,7 +30,7 @@ import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
-import { preparePreview } from "../drafts.ts";
+import { packagesApproved } from "../drafts.ts";
 import {
   callObject,
   channelConversation,
@@ -65,7 +65,7 @@ import {
 //   only on a person's own `/rpc` session, with the session's identity.
 // - Someone who doesn't build the App deciding: the decider
 //   must build the request's own subject (`builtSubject`), never one they
-//   name; Grasp staff never decide.
+//   name.
 // - An approval replayed for another graph: the decision names the graph
 //   hash its person reviewed, and the one update that takes it lands only
 //   while that request is pending with exactly that graph. A request
@@ -449,7 +449,7 @@ const requireDecider = async (env: Env, by: Acting, row: Row) => {
 /**
  * Approves or denies a pending request for `by`, once, as a builder of
  * its App, from their own session: never an agent acting for
- * them, nor Grasp staff. One conditional update is the decision: it lands
+ * them. One conditional update is the decision: it lands
  * only while the request is pending with the graph `by` reviewed. The
  * person who asked may decide (the chat's card asks them): the audit
  * event says so (`selfDecided`).
@@ -460,7 +460,7 @@ export const decideDependency = async (
   input: unknown,
   decision: unknown
 ): Promise<DependencyRequest> => {
-  if (by.staff || by.actor !== undefined || by.via !== undefined) {
+  if (by.actor !== undefined || by.via !== undefined) {
     throw dependencyErrors.create("dependency.forbidden");
   }
   const { approved, graphHash, reason } = dependencyErrors.parse(
@@ -519,7 +519,7 @@ export const decideDependency = async (
           eq(dependencyRequests.graphHash, graphHash),
           // Still a builder, read here: the malware check above can take a
           // while, and a role taken away meanwhile decides nothing.
-          buildsNowSql(subject, by)
+          buildsNowSql(env, subject, by)
         )
       )
       .returning(),
@@ -563,9 +563,10 @@ export const decideDependency = async (
     throw dependencyErrors.create("dependency.stale");
   }
   await tellChats(env, decided, status);
-  // What the App's draft builds with changed: its preview builds it anew.
+  // What the App's draft builds with changed: its preview builds it anew,
+  // and again once their types are ready.
   if (approved && subject.type === "app") {
-    waitUntil(preparePreview(env, subject.id, { packages: true }));
+    waitUntil(packagesApproved(env, subject.id, graphHash));
   }
   return await toRequest(env, decided);
 };

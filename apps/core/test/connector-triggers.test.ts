@@ -15,9 +15,12 @@ import { z } from "zod";
 
 import {
   drainAuditOutboxesNoticing,
-  noticeStoppedSources,
+  noticeSources,
 } from "../src/connector-source-notices.ts";
-import { listNotifications } from "../src/notifications.ts";
+import {
+  listNotifications,
+  markNotificationsRead,
+} from "../src/notifications.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -38,6 +41,7 @@ import {
   maxHeldMs,
   sweepConnectorTriggerHolds,
   sweptPerStatement,
+  triggerListeners,
 } from "../src/workflows/connector-triggers.ts";
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
 import {
@@ -65,9 +69,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 const person = async (role: Role): Promise<Identity> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -113,27 +114,34 @@ const filing = async (admin: Identity) => {
   return workflow;
 };
 
-/** A mail connection in connect's registry: shared, or `owner`'s own. */
+/**
+ * A mail connection in connect's registry (or one to the native connector
+ * `provider` names): shared, or `owner`'s own.
+ */
 const connection = async ({
   owner,
   status = "active",
   account = `watched-${unique()}@acme.test`,
+  provider = "microsoft",
 }: {
   owner?: string;
   status?: string;
   account?: string;
+  provider?: string;
 } = {}): Promise<string> => {
   const id = `connection-${unique()}`;
   const now = Date.now();
   await connectDb()
     .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', ?, ?, ?, 'native', 'microsoft-365', '[]', ?, ?, ?, ?)"
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'native', ?, '[]', ?, ?, ?, ?)"
     )
     .bind(
       id,
+      provider,
       owner === undefined ? "shared" : "personal",
       owner ?? null,
       status,
+      provider === "microsoft" ? "microsoft-365" : provider,
       account,
       account,
       now,
@@ -323,6 +331,28 @@ const stopsToldTo = async (who: Identity) => {
   );
 };
 
+/** The sources whose records connect began leaving out that `who` is told of, as listed. */
+const dropsToldTo = async (who: Identity) => {
+  const { notifications } = await listNotifications(env, who);
+  return notifications.flatMap((notification) =>
+    notification.type === "events_dropped"
+      ? [{ ...notification, id: "", at: "" }]
+      : []
+  );
+};
+
+/** In connect's outbox, as the clock drains it into the log. */
+const inConnectOutbox = async (
+  event: ReturnType<typeof createAuditEvent>
+): Promise<void> => {
+  await connectDb()
+    .prepare(
+      "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
+    )
+    .bind(event.id, JSON.stringify(event), Date.now())
+    .run();
+};
+
 describe("connector triggers", { timeout: 120_000 }, () => {
   it("start one run per event with the mapped input, however often it is delivered, and never again once cancelled", async () => {
     const admin = await person("admin");
@@ -444,18 +474,12 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       },
       "connect"
     );
-    // In connect's outbox, as the clock drains it into the log.
-    await connectDb()
-      .prepare(
-        "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
-      )
-      .bind(stopped.id, JSON.stringify(stopped), Date.now())
-      .run();
+    await inConnectOutbox(stopped);
     await drainAuditOutboxesNoticing(env);
     // A drain cut short hands the same event over again.
-    await noticeStoppedSources(env, [stopped]);
+    await noticeSources(env, [stopped]);
     // The same action recorded by anyone but connect tells nobody.
-    await noticeStoppedSources(env, [
+    await noticeSources(env, [
       createAuditEvent(
         {
           actor: { type: "system" },
@@ -490,21 +514,129 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     });
   });
 
+  it("tell their owners once each time connect begins leaving out records where they listen, however many polls go on leaving them out, even once they read it until a read notice is dropped a month on, and not again while that notice is unread", async () => {
+    const admin = await person("admin");
+    const other = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    await connectorTrigger(admin, workflow.id, shared, {
+      resource: "mailbox-ben",
+    });
+    const othersWorkflow = await filing(other);
+    await connectorTrigger(other, othersWorkflow.id, shared, {
+      resource: "mailbox-ann",
+    });
+    // A poll's one audit event, as connect records it (events.ts
+    // `keepRead`): since when the source has been leaving records out.
+    const poll = (droppingSince: number, kept = 0, source = "connect") =>
+      createAuditEvent(
+        {
+          actor: { type: "system" },
+          action:
+            kept > 0 ? "connection.events.read" : "connection.events.dropped",
+          target: { type: "connection", id: shared },
+          detail: {
+            type: "m365.mail.received",
+            resource: "mailbox-ben",
+            ...(kept > 0
+              ? { count: kept, dropped: 2 }
+              : { reason: "not_declared", count: 2 }),
+            droppingSince,
+          },
+        },
+        source === "connect" ? "connect" : "core"
+      );
+    const [first, second, third] = [
+      Date.parse("2026-12-02T09:00:00Z"),
+      Date.parse("2026-12-02T10:00:00Z"),
+      Date.parse("2026-12-02T11:00:00Z"),
+    ];
+    const began = poll(first, 1);
+    await inConnectOutbox(began);
+    await inConnectOutbox(poll(first));
+    await drainAuditOutboxesNoticing(env);
+    // A source whose records fit and don't by turns begins again while it
+    // is unread.
+    await noticeSources(env, [poll(second)]);
+    const unread = await dropsToldTo(admin);
+    /** The admin reads what their list shows. */
+    const readAll = async () => {
+      const { notifications: shown } = await listNotifications(env, admin);
+      await markNotificationsRead(
+        env,
+        admin,
+        shown.map(({ id }) => id),
+        new Date().toISOString()
+      );
+    };
+    await readAll();
+    // Once they read it, a drain cut short hands the same event over
+    // again, another poll goes on leaving records out since then, and a
+    // beginning is recorded by anyone but connect, none telling them
+    // again; the next beginning does.
+    await noticeSources(env, [began, poll(first), poll(third, 0, "core")]);
+    const afterRepeat = await dropsToldTo(admin);
+    await noticeSources(env, [poll(third)]);
+    const afterRead = await dropsToldTo(admin);
+    // They read it, and the third goes on past the 30 days a read notice
+    // is kept: it is dropped as they read again, and the same episode
+    // then tells them once more, the polls after it no more.
+    await readAll();
+    await env.DB.prepare(
+      "UPDATE notifications SET read_at = read_at - ? WHERE person_id = ?"
+    )
+      .bind(31 * 24 * 60 * 60 * 1000, admin.userId)
+      .run();
+    await readAll();
+    await noticeSources(env, [poll(third)]);
+    await noticeSources(env, [poll(third)]);
+    const told = {
+      id: "",
+      type: "events_dropped",
+      connection: shared,
+      event: "m365.mail.received",
+      description: "New mail arrives in a mailbox",
+      resource: "mailbox-ben",
+      at: "",
+    };
+
+    expect({
+      unread,
+      afterRepeat,
+      afterRead,
+      reminded: await dropsToldTo(admin),
+      other: await dropsToldTo(other),
+    }).toStrictEqual({
+      unread: [{ ...told, read: false }],
+      afterRepeat: [{ ...told, read: true }],
+      afterRead: [
+        { ...told, read: false },
+        { ...told, read: true },
+      ],
+      reminded: [{ ...told, read: false }],
+      other: [],
+    });
+  });
+
   it("hear a personal connection only for its owner, who alone may make one on it", async () => {
     const admin = await person("admin");
     const ann = await person("builder");
     const workflow = await filing(admin);
     const annsMail = await connection({ owner: ann.userId });
+    const annsDeals = await connection({
+      owner: ann.userId,
+      provider: "sample-deals",
+    });
     const gone = await connection({ status: "disconnected" });
 
-    const create = async (connectionId: string) =>
+    const create = async (connectionId: string, event = "m365.mail.received") =>
       await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",
           workflowId: workflow.id,
           config: {
             connection: { connectionId },
-            event: "m365.mail.received",
+            event,
             input: mapping,
           },
         })
@@ -512,10 +644,12 @@ describe("connector triggers", { timeout: 120_000 }, () => {
 
     expect({
       notTheirs: await create(annsMail),
+      notTheirDeals: await create(annsDeals, "sample-deals/deal.won"),
       disconnected: await create(gone),
       unknown: await create(`connection-${unique()}`),
     }).toStrictEqual({
       notTheirs: "workflow.resource_invalid",
+      notTheirDeals: "workflow.resource_invalid",
       disconnected: "workflow.resource_invalid",
       unknown: "workflow.resource_invalid",
     });
@@ -965,6 +1099,14 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     };
     const own = await ask(shared, ["users.messages.list"]);
     const after = await listenersOf(env);
+    // Three triggers listening at one place are one listener, and a cap at
+    // as many listeners as there are leaves none of them out.
+    for (const _ of [1, 2, 3]) {
+      // oxlint-disable-next-line no-await-in-loop -- one trigger after another
+      await connectorTrigger(admin, workflow.id, other);
+    }
+    const all = await triggerListeners(env, 100_000);
+    const capped = await triggerListeners(env, all.length);
     // A grant it can no longer use (another action than its event reads):
     // connect listens there no more.
     await env.DB.prepare(
@@ -979,6 +1121,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           listener.connection === shared &&
           listener.owner === admin.userId &&
           listener.type === "m365.mail.received" &&
+          listener.action === "users.messages.list" &&
           listener.resource === null
       );
 
@@ -987,6 +1130,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       own,
       before: listening(before),
       after: listening(after),
+      atOther: all.filter((listener) => listener.connection === other).length,
+      once: new Set(all.map((listener) => JSON.stringify(listener))).size,
+      capped,
       unusable: listening(unusable),
     }).toStrictEqual({
       refused: {
@@ -997,6 +1143,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       own: "ok",
       before: false,
       after: true,
+      atOther: 1,
+      once: all.length,
+      capped: all,
       unusable: false,
     });
   });
@@ -1042,6 +1191,43 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     expect({ before, whileSuspended, lifted: await listening() }).toStrictEqual(
       { before: true, whileSuspended: false, lifted: true }
     );
+  });
+
+  it("are listened for no more once their person is no member of the organization", async () => {
+    const admin = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    const trigger = await connectorTrigger(admin, workflow.id, shared, {
+      hears: false,
+    });
+    await granted(admin, {
+      subject: {
+        type: "trigger",
+        triggerId: triggerIdSchema.parse(trigger.id),
+      },
+      object: {
+        type: "connection",
+        connectionId: connectionIdSchema.parse(shared),
+      },
+      actions: ["users.messages.list"],
+    });
+    const listening = async () => {
+      const listeners = await listenersOf(env);
+      return listeners.some(
+        (listener) =>
+          listener.connection === shared && listener.owner === admin.userId
+      );
+    };
+    const before = await listening();
+    // No membership, and no removal either: whoever it is, nobody here.
+    await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+      .bind(admin.userId)
+      .run();
+
+    expect({ before, after: await listening() }).toStrictEqual({
+      before: true,
+      after: false,
+    });
   });
 
   it("sweep a backlog of places past their hour larger than one statement deletes, in one clock run", async () => {

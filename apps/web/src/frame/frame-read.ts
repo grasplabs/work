@@ -27,29 +27,20 @@ export const frameChanged = (): void => {
  * when a page's own read changed it ({@link frameChanged}); and on
  * the way to another page once what was read is older than
  * {@link frameReadMs}, for what others changed meanwhile. Not on every
- * click: a page of its own reads what it shows. Nothing is read while
- * `shown` is false; what was read stays, and it is read again once shown.
- * `readAgain` forgets what was read and reads it now, as after core was
+ * click: a page of its own reads what it shows. `readAgain` forgets what was read and reads it now, as after core was
  * out of reach. Only the latest read's answer is kept, and none once the
  * frame is gone. `read` must be the same function on every render (one
  * outside the component).
  */
 export const useFrameRead = <T>(
-  read: (core: CoreConnection, signal: AbortSignal) => Promise<T>,
-  shown = true
+  read: (core: CoreConnection, signal: AbortSignal) => Promise<T>
 ): { value: T | undefined; readAgain: () => void } => {
   const router = useRouter();
   const core = useCore();
   const [value, setValue] = useState<T>();
-  // The read the effect guards, for `readAgain`; none while nothing reads.
+  // The read the effect guards, for `readAgain`; none once the frame is gone.
   const again = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (!shown) {
-      // Nothing reads while hidden, so there is nothing to read again.
-      return () => {
-        again.current = null;
-      };
-    }
     const left = new AbortController();
     let latest = 0;
     let readAt = 0;
@@ -89,7 +80,7 @@ export const useFrameRead = <T>(
       readers.delete(told);
       again.current = null;
     };
-  }, [router, core, read, shown]);
+  }, [router, core, read]);
   return {
     value,
     readAgain: () => {

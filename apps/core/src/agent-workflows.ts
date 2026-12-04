@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import type { WorkflowRunStatus } from "@grasp-os/shared/workflow-resources";
@@ -8,7 +9,8 @@ import { admitEffect, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
 import { askableFor } from "./channels/askable-workflows.ts";
 import type { AskableWorkflow } from "./channels/askable-workflows.ts";
-import { holdStart } from "./held-starts.ts";
+import { chatSession } from "./durable-objects.ts";
+import { holdStart, withdrawHeldStarts } from "./held-starts.ts";
 import type { AgentStart } from "./held-starts.ts";
 import { listWorkflowResources } from "./workflow-resources.ts";
 import { listResourceRuns } from "./workflows/resource-runs.ts";
@@ -216,7 +218,36 @@ export class WorkflowsApi extends RunApi {
           throw workflowResourceErrors.create("workflow.start_offer_only");
         }
         await admitEffect(this.env, scope);
-        return await holdStart(this.env, scope, person, workflow, input, key);
+        // Never held with what an erasure took, as a held App write isn't:
+        // refused while the chat's model may still have it, and withdrawn
+        // when an erasure was found as it was held.
+        const chat = chatSession(this.env, scope);
+        const counted = await chat.holdChecked(scope.personId);
+        const asked = await holdStart(
+          this.env,
+          scope,
+          person,
+          workflow,
+          input,
+          key
+        );
+        if (asked.status !== "waiting") {
+          return asked;
+        }
+        const withdrawn = async () => {
+          await withdrawHeldStarts(this.env, scope, asked.held);
+        };
+        const now = await chat
+          .holdChecked(scope.personId)
+          .catch(async (error: unknown) => {
+            await withdrawn();
+            throw error;
+          });
+        if (now !== counted) {
+          await withdrawn();
+          throw agentErrors.create("agent.erasure_unchecked");
+        }
+        return asked;
       },
       detail: (standing) => ({
         workflow: standing.workflow,

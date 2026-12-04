@@ -33,7 +33,8 @@
     "./forms": "./src/app/forms.ts",
     "./vitest": "./src/app/vitest.ts",
     "./connector": "./src/connector/connector.ts",
-    "./connector/formats": "./src/connector/formats.ts"
+    "./connector/formats": "./src/connector/formats.ts",
+    "./connector/mail-addresses": "./src/connector/mail-addresses.ts"
   },
   "dependencies": {
     "@grasp-os/shared": "workspace:*",
@@ -45,7 +46,9 @@
     "@vitest/expect": "catalog:",
     "capnweb": "catalog:",
     "fflate": "catalog:",
+    "html-to-image": "catalog:",
     "parse5": "catalog:",
+    "postal-mime": "catalog:",
     "react-refresh": "catalog:",
     "saxes": "catalog:",
     "zod": "catalog:"

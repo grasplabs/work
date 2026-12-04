@@ -40,8 +40,6 @@ export interface DraftKind {
   /**
    * The subject `input` names, whose draft `by` may write now: its ID, or
    * refused (an archived App, a deleted workflow, no role to build it).
-   * Grasp staff never reach it: their sessions are refused before
-   * (session-check.ts, `fullAccess`).
    */
   editable: (env: Env, by: Acting, input: unknown) => Promise<string>;
   /** The version live now; null for none. */
@@ -168,6 +166,24 @@ export const filesOf = async (
     }
   }
   return files;
+};
+
+/**
+ * Tells App `id`'s object its packages were approved (graph
+ * `graphHash`): it builds its draft anew, makes their types ready and
+ * builds it again with them (app-preview.ts `packagesApproved`). Logged,
+ * never thrown: for `waitUntil`, off the approving person's way.
+ */
+export const packagesApproved = async (
+  env: Env,
+  id: string,
+  graphHash: string
+): Promise<void> => {
+  try {
+    await appPreview(env, appIdSchema.parse(id)).packagesApproved(graphHash);
+  } catch (error) {
+    log.warn("preview.unprepared", { appId: id, ...errorFields(error) });
+  }
 };
 
 /**

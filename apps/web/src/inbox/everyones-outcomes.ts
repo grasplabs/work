@@ -6,7 +6,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { loadEveryPage } from "./outcome-pages.ts";
 
-// Every person's open calls of unknown outcome, for the organization's own
+// Every person's open calls of unknown outcome, for the organization's
 // admins, as a part of their inbox, as the reference lists them: changes
 // Grasp sent for someone whose answer was lost, so an admin can follow up
 // with each person. Read only: only the person a call acted for says what

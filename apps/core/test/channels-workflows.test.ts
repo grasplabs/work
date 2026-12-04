@@ -46,7 +46,7 @@ const setUpTime = { timeout: 120_000 };
 /** A builder who owns workflows, as their session has them. */
 const owner = async (): Promise<Acting> => {
   const { userId } = await signedInApi(idp, "builder");
-  const found = await memberOf(env.DB, userId);
+  const found = await memberOf(env, userId);
   if (found === undefined) {
     throw new Error("Expected the builder to be a member");
   }
@@ -354,7 +354,7 @@ describe("a workflow its owner didn't open to asking", setUpTime, () => {
     const by = await owner();
     const ann = await member(idp);
     const workflow = await sharedWorkflow(by, ann.userId, false);
-    const annActing = await memberOf(env.DB, ann.userId);
+    const annActing = await memberOf(env, ann.userId);
     if (annActing === undefined) {
       throw new Error("Expected Ann to be a member");
     }

@@ -22,26 +22,24 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
 
 // Deleting an archived App (`apps.remove`), on its bar: for its owner or
-// an admin of the organization, never Grasp staff, and only once it is
-// archived, as core checks. Its stores and their records stay, and so do
+// an admin of the organization, and only once it is archived, as core
+// checks. Its stores and their records stay, and so do
 // the workflows it doesn't own; its grants, members and bindings end, and
 // it is gone from then on, so it asks first and then leaves for Apps.
 
 /** Whether `identity` may delete `app`: archived, and theirs or an admin's. */
 const removesApp = (
   app: Pick<App, "archived" | "owner">,
-  identity: Pick<Identity, "userId" | "role" | "staff">
+  identity: Pick<Identity, "userId" | "role">
 ): boolean =>
-  app.archived &&
-  !identity.staff &&
-  (app.owner === identity.userId || isAdmin(identity.role));
+  app.archived && (app.owner === identity.userId || isAdmin(identity.role));
 
 export const RemoveApp = ({
   app,
   identity,
 }: {
   app: App;
-  identity: Pick<Identity, "userId" | "role" | "staff">;
+  identity: Pick<Identity, "userId" | "role">;
 }) => {
   const { t } = useLingui();
   const core = useCore();

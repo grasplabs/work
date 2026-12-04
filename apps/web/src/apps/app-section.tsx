@@ -9,7 +9,6 @@ import {
   LaptopIcon,
   LinkIcon,
   SettingsIcon,
-  SlidersHorizontalIcon,
   SmartphoneIcon,
   TabletIcon,
   UsersIcon,
@@ -24,14 +23,8 @@ import { preloadAppCode } from "./app-code-load.ts";
 import { buildsApp } from "./app-role.ts";
 import type { WorkspaceView } from "./app-workspace.tsx";
 import { previewWidthOrder, usePreviewWidth } from "./preview-controls.tsx";
-import {
-  optionsOf,
-  readSurfaces,
-  sectionLabels,
-  shownSections,
-} from "./settings-sections.ts";
+import { sectionLabels, shownSections } from "./settings-sections.ts";
 import type { AppSettingsSection } from "./settings-sections.ts";
-import { useCoreRead } from "./use-core-read.ts";
 
 // An App's workspace as the sidebar's section, while one who builds it has
 // it open, as an agent's page and Settings are (frame/app-sidebar.tsx): Back to the Apps and the App's mark and name as one press (the name
@@ -50,7 +43,6 @@ const sectionIcons: Readonly<Record<AppSettingsSection, IconData>> = {
   history: ClockIcon,
   connections: CableIcon,
   webhooks: LinkIcon,
-  options: SlidersHorizontalIcon,
 };
 
 /** The App's workspace, as the sidebar's section; undefined anywhere else. */
@@ -63,14 +55,7 @@ export const useAppSection = (
   const navigate = useNavigate({ from: "/apps/$app" });
   const page = match?.loaderData;
   const app = page?.state === "ready" ? page.data.app : undefined;
-  const builds = app !== undefined && buildsApp(app, identity);
-  // Whether the App declares settings of its own (Options): read only for
-  // an App whose workspace is open.
-  const surfaces = useCoreRead(
-    `app-section/${builds ? (app?.id ?? "") : ""}`,
-    async (session) =>
-      builds && app !== undefined ? await readSurfaces(session, app.id) : []
-  );
+  const builds = app !== undefined && buildsApp(app);
   if (match === undefined || app === undefined || !builds) {
     return undefined;
   }
@@ -123,9 +108,7 @@ export const useAppSection = (
       });
     },
   };
-  const sections = shownSections(app, identity, {
-    options: optionsOf(surfaces) !== undefined,
-  });
+  const sections = shownSections(app, identity);
   return {
     id: `app/${app.id}`,
     title: name,

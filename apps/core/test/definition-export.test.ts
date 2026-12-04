@@ -350,7 +350,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
     });
   });
 
-  it("is for the App's builders and its admins, never its users or Grasp staff, and records no refusal", async () => {
+  it("is for the App's builders and its admins, never its users, and records no refusal", async () => {
     const fixture = await appWith(files(), "Requests");
     const { owner, app } = fixture;
     await seal(fixture);
@@ -363,18 +363,15 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
       .bind(app, user.userId, owner.userId, Date.now())
       .run();
     const admin = await person("admin");
-    const staff = { ...(await person("admin")), staff: true };
 
     const audited = await auditedDuring(async () => {
       expect({
         user: await outcome(exportAppDefinition(env, user, app)),
-        staff: await outcome(exportAppDefinition(env, staff, app)),
         stranger: await outcome(
           exportAppDefinition(env, await person("builder"), app)
         ),
       }).toStrictEqual({
         user: "role.forbidden",
-        staff: "role.forbidden",
         stranger: "app.not_found",
       });
       await exportAppDefinition(env, admin, app);

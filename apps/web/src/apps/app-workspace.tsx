@@ -59,12 +59,14 @@ import {
 import { memberNames, useMembersRead } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
+import type { DraftHeard } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameCover } from "../pages/frame-cover.tsx";
 import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameFix, FrameStatus } from "../pages/page-frame.tsx";
@@ -302,7 +304,6 @@ const WorkspaceBar = ({
   app,
   back,
   view,
-  identity,
   draft,
   members,
   running = false,
@@ -320,7 +321,6 @@ const WorkspaceBar = ({
   preview?: PreviewControlsProps | undefined;
   /** What the preview's frame is doing besides showing the App. */
   status?: FrameStatus | undefined;
-  identity: Pick<Identity, "staff">;
   /** The App's changes, as read last; none while they are read, or archived. */
   draft: Draft | undefined;
   /** Whom it is shared with; none while they are read. */
@@ -337,7 +337,7 @@ const WorkspaceBar = ({
   onShared?: () => void;
 }) => {
   const { archived } = app;
-  const shares = sharesApp(app, identity);
+  const shares = sharesApp(app);
   if (settingUp) {
     return <SettingUpBar back={back} name={app.name} />;
   }
@@ -687,7 +687,7 @@ const PreviewArea = ({
   at,
   width,
   draft,
-  revision,
+  told,
   shown,
   running,
   setUp,
@@ -701,8 +701,11 @@ const PreviewArea = ({
   width: PreviewWidth;
   /** The App's draft; none until it is read. */
   draft: Draft | undefined;
-  /** The draft's newest revision, as its watch told it ahead of a read (`useDraft`). */
-  revision: number;
+  /**
+   * The draft's newest revision, as its watch told it ahead of a read,
+   * and its preview's newest build pushed (`useDraft`).
+   */
+  told: DraftHeard | undefined;
   shown: ReadOnlyShown | undefined;
   running: boolean;
   /** Where a new App's first version stands: the preview shows once ready. */
@@ -714,6 +717,7 @@ const PreviewArea = ({
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
 }) => {
+  const revision = told?.revision ?? 0;
   const { t } = useLingui();
   const chat = useGlobalChat();
   // Each ended turn of the chat's agent may have refilled the test data.
@@ -771,7 +775,7 @@ const PreviewArea = ({
         <DraftPreview
           app={app.id}
           at={at}
-          revision={revision}
+          told={told}
           width={width}
           name={name}
           onEnded={(end) => {
@@ -1181,9 +1185,12 @@ const Building = ({
     app.name,
     app.currentVersion === null
   );
-  const { draft, revision, reread } = useDraft(
+  // Its preview's frame stays in the page whatever view shows: it takes
+  // each build.
+  const { draft, revision, told, reread } = useDraft(
     { kind: "app", id: app.id },
-    worked
+    worked,
+    { builds: true }
   );
   const changing = hasChanges(draft);
   // Each reset of the test data in Data starts the preview afresh on it,
@@ -1210,7 +1217,7 @@ const Building = ({
     app,
     draft,
     members: membersRead,
-    mine: !theirs && sharesApp(app, identity),
+    mine: !theirs && sharesApp(app),
   });
   const { controls, width, page, reloads } = usePreviewControls(
     app,
@@ -1228,7 +1235,6 @@ const Building = ({
           back={back}
           chatId={chatId}
           draft={draft}
-          identity={identity}
           members={members}
           onShared={() => {
             reread();
@@ -1281,7 +1287,7 @@ const Building = ({
               app={app}
               at={page}
               draft={previewed}
-              revision={revision ?? 0}
+              told={told}
               key={`${shownKey(shown)}/${resets}/${reloads}`}
               width={width}
               onChanged={reread}
@@ -1324,7 +1330,6 @@ const Archived = ({
           app={app}
           back={back}
           draft={undefined}
-          identity={identity}
           members={undefined}
           view={view}
         />
@@ -1389,6 +1394,14 @@ const Workspace = ({
 }) => {
   const { app } = at;
   const navigate = useNavigate();
+  const core = useCore();
+  // Its current version's card picture, taken in the background while it
+  // has none (card-picture.ts).
+  useEffect(() => {
+    if (app.currentVersion !== null) {
+      takeCardPicture(core, app.id, app.currentVersion);
+    }
+  }, [core, app.id, app.currentVersion]);
   useEffect(() => {
     if (handedOver === undefined) {
       return;

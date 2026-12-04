@@ -3,6 +3,7 @@ import { dependencyMaxPackages } from "@grasp-os/shared/dependencies";
 import {
   graspLockSchema,
   kitPeerPackages,
+  packageTypesLockSchema,
   packageErrors,
   packageMaturityMs,
   resolveMaxRangeTests,
@@ -20,7 +21,7 @@ import satisfies from "semver/functions/satisfies";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { resolveGraph } from "../src/packages/graph.ts";
+import { resolveGraph, resolveTypes } from "../src/packages/graph.ts";
 import { pareMeta } from "../src/packages/metadata.ts";
 import type { MetadataSource } from "../src/packages/metadata.ts";
 import {
@@ -90,6 +91,8 @@ const release = (
   os: [],
   cpu: [],
   deprecated: false,
+  // As npm resolves them, which adds no types: the graphs compared are npm's.
+  typed: true,
   ...extra,
 });
 
@@ -2075,6 +2078,98 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       nestedDDeps: { n: "1.0.0", p: "1.0.0" },
       nestedPDeps: { n: "1.0.0" },
       nestedInvariants: [],
+    });
+  });
+});
+
+describe("the types of a package that names none", () => {
+  it("are walked within bounds of their own: a code graph that spends nearly all of its reads and its quota still gets them", async () => {
+    // A hub of 497 packages: 498 code packages and reads, two short of
+    // the bounds. Its types bring six more: past the code's, within
+    // their own.
+    const leaves = Array.from(
+      { length: 497 },
+      (_, at) => `leaf${String(at).padStart(3, "0")}`
+    );
+    const typesLeaves = Array.from({ length: 5 }, (_, at) => `tleaf${at}`);
+    const catalog = new Map<string, NpmMetadata>([
+      [
+        "hub",
+        metaOf("hub", [
+          release("1.0.0", {
+            typed: false,
+            dependencies: Object.fromEntries(
+              leaves.map((leaf) => [leaf, "^1.0.0"])
+            ),
+          }),
+        ]),
+      ],
+      [
+        "@types/hub",
+        metaOf("@types/hub", [
+          release("1.0.0", {
+            dependencies: Object.fromEntries(
+              typesLeaves.map((leaf) => [leaf, "^1.0.0"])
+            ),
+          }),
+        ]),
+      ],
+      ...[...leaves, ...typesLeaves].map(
+        (leaf) => [leaf, metaOf(leaf, [release("1.0.0")])] as const
+      ),
+    ]);
+    const { connect } = registryOf(catalog);
+
+    const { lock } = await resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]);
+    const types = await resolveTypes(connect, lock);
+
+    expect({
+      code: Object.keys(lock.packages).length,
+      types: Object.keys(types.packages).length,
+      direct: types.direct,
+      valid: packageTypesLockSchema.safeParse(types).success,
+    }).toStrictEqual({
+      code: 498,
+      types: 6,
+      direct: { "@types/hub": "1.0.0" },
+      valid: true,
+    });
+  });
+
+  it("are never part of the code's lock, and are left out only for good: none published leaves them out; a registry that can't be reached throws, nothing pinned", async () => {
+    const catalog = new Map([
+      ["untyped", metaOf("untyped", [release("1.0.0", { typed: false })])],
+    ]);
+    const { connect } = registryOf(catalog);
+    const down: MetadataSource = {
+      npmMetadata: async (name: string): Promise<NpmMetadata> =>
+        name === "@types/untyped"
+          ? await Promise.reject(
+              packageErrors.create("package.registry_unavailable")
+            )
+          : await connect.npmMetadata(name),
+    };
+
+    // The code resolves as it would without types, the registry down for them or not.
+    const { lock } = await resolveGraph(down, { untyped: "^1.0.0" }, [
+      "untyped",
+    ]);
+
+    expect({
+      code: Object.keys(lock),
+      none: await resolveTypes(connect, lock),
+      down: await failure(resolveTypes(down, lock)),
+    }).toStrictEqual({
+      code: [
+        "lockfileVersion",
+        "registry",
+        "requested",
+        "direct",
+        "entries",
+        "packages",
+      ],
+      none: { direct: {}, packages: {} },
+      down: { code: "package.registry_unavailable", details: {} },
     });
   });
 });

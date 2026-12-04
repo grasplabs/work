@@ -8,6 +8,7 @@ import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { accountAddressesOf } from "../src/account-addresses.ts";
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
@@ -16,6 +17,7 @@ import { providerFor } from "../src/providers.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,
+  classesNow,
   clientOrigin,
   connectAccount,
   mailboxAccount,
@@ -68,7 +70,13 @@ const finish = async (
   error?: string
 ) =>
   await outcome(
-    exports.default.finishConnection({ person, state, code, error })
+    exports.default.finishConnection({
+      ...classesNow,
+      person,
+      state,
+      code,
+      error,
+    })
   );
 
 const base64Url43 = /^[\w-]{43}$/u;
@@ -198,6 +206,8 @@ describe("finishing a connection", () => {
       {
         id: connectionId,
         provider: "microsoft",
+        // A suite's, which its person signs in to again here.
+        suite: true,
         scope: "personal",
         status: "active",
         connectedBy: anna.userId,
@@ -424,6 +434,7 @@ describe("finishing a connection", () => {
     const url = await startAs(anna, { returnTo: "/chat/42?tab=files" });
     const code = providers.authorize(url.href, ownAccount(anna));
     const finished = await exports.default.finishConnection({
+      ...classesNow,
       person: anna,
       state: stateOf(url),
       code,
@@ -444,6 +455,7 @@ describe("tokens", () => {
     const url = await startAs(anna, { provider: "google" });
     const code = providers.authorize(url.href, ownAccount(anna, "google"));
     const finished = await exports.default.finishConnection({
+      ...classesNow,
       person: anna,
       state: stateOf(url),
       code,
@@ -648,6 +660,69 @@ describe("whose account", () => {
     });
   });
 
+  it("logs the reason Google refuses reading an account's addresses for, and nothing of one that isn't a code", async () => {
+    const google = providerFor("google");
+    if (google?.kind !== "oauth") {
+      throw new Error("Google Workspace signs in with OAuth");
+    }
+    const logLine = z.object({
+      event: z.string(),
+      reason: z.string().optional(),
+    });
+    const unread = async (body: unknown) => {
+      providers.state.profile = async () =>
+        await Promise.resolve(Response.json(body, { status: 403 }));
+      const warned: unknown[] = [];
+      const spy = vi.spyOn(console, "warn").mockImplementation((line) => {
+        warned.push(line);
+      });
+      try {
+        await accountAddressesOf(env, google, { accessToken: "access-read" });
+      } finally {
+        spy.mockRestore();
+      }
+      return warned.map((line) => ({
+        ...logLine.parse(line),
+        text: JSON.stringify(line),
+      }));
+    };
+    // What Google answers when the client's project hasn't turned on the API.
+    const [disabled] = await unread({
+      error: {
+        code: 403,
+        message:
+          "Gmail API has not been used in project 123 before or it is disabled.",
+        errors: [{ domain: "usageLimits", reason: "accessNotConfigured" }],
+        status: "PERMISSION_DENIED",
+      },
+    });
+    const words = "Ask ada@acme.test at https://collector.evil.test/x";
+    const [worded] = await unread({
+      error: { errors: [{ reason: words }], status: words },
+    });
+
+    expect({
+      disabled: { event: disabled?.event, reason: disabled?.reason },
+      worded: {
+        event: worded?.event,
+        reason: worded?.reason,
+        leaked: worded?.text.includes("acme.test"),
+      },
+      googleWords: disabled?.text.includes("has not been used"),
+    }).toStrictEqual({
+      disabled: {
+        event: "connection.addresses_unread",
+        reason: "accessNotConfigured",
+      },
+      worded: {
+        event: "connection.addresses_unread",
+        reason: undefined,
+        leaked: false,
+      },
+      googleWords: false,
+    });
+  });
+
   it("a personal connection must be to the person's own account", async () => {
     const anna = someone();
     const colleague = someone();
@@ -721,25 +796,14 @@ describe("whose account", () => {
     expect(providers.grantHolds(account)).toBeTruthy();
   });
 
-  it("is never Grasp staff's to connect", async () => {
+  it("is never Grasp staff's own: they connect what the organization shares, as an admin, and nothing of their own", async () => {
     const staff: ConnectionPerson = { ...someone("admin"), staff: true };
     const started = await Promise.all(
       (["personal", "shared"] as const).map(
         async (scope) => await outcome(startAs(staff, { scope }))
       )
     );
-    expect(started).toStrictEqual([
-      "connection.staff_not_allowed",
-      "connection.staff_not_allowed",
-    ]);
-    // Nor finish a flow a person started, in a session that became staff's.
-    const anna = someone();
-    const url = await startAs(anna);
-    const code = providers.authorize(url.href, ownAccount(anna));
-    await expect(
-      finish({ ...anna, staff: true }, stateOf(url), code)
-    ).resolves.toBe("connection.staff_not_allowed");
-    expect(providers.tokenRequests("authorization_code")).toStrictEqual([]);
+    expect(started).toStrictEqual(["role.forbidden", "ok"]);
   });
 });
 
@@ -794,6 +858,7 @@ const cameBack = async (
   const url = await startAs(person, { provider: account.provider, scope });
   return {
     person,
+    ...classesNow,
     state: stateOf(url),
     code: providers.authorize(url.href, account),
   };

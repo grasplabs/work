@@ -15,7 +15,6 @@ import { OrgFlow } from "../../../admin/flow.tsx";
 import { GettingStarted } from "../../../admin/getting-started.tsx";
 import { useOrganization } from "../../../admin/organization.tsx";
 import { OrgSteps } from "../../../admin/steps.tsx";
-import { fetchClientSetup } from "../../../clients/functions.ts";
 
 const styles = stylex.create({
   // Room under the tabs before what each holds; the parts a step further apart.
@@ -36,7 +35,6 @@ interface StepsSearch {
 
 const Steps = () => {
   const { admin, view } = useOrganization();
-  const { setup } = Route.useLoaderData();
   const { snapshot } = admin;
   const { stage, tab = "steps" } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -57,13 +55,6 @@ const Steps = () => {
             agreements={snapshot.agreements}
             clientId={admin.client.id}
             facts={{
-              window:
-                setup === null
-                  ? null
-                  : {
-                      open: setup.staffWindow.open,
-                      live: setup.staffWindow.live,
-                    },
               gate: snapshot.gate,
               admins: snapshot.company.admins,
               // A Grasp that says no flow goes through all of it.
@@ -108,16 +99,5 @@ export const Route = createFileRoute("/organizations/$clientId/steps")({
     stage: STAGES.find((each) => each === search.stage),
     ...(search.tab === "flow" ? { tab: "flow" as const } : {}),
   }),
-  // The staff window is the admin's own record, not the company's Grasp's:
-  // read beside the page, and left out of the list when it can't be.
-  loader: async ({ params }) => {
-    try {
-      return {
-        setup: await fetchClientSetup({ data: { clientId: params.clientId } }),
-      };
-    } catch {
-      return { setup: null };
-    }
-  },
   component: Steps,
 });

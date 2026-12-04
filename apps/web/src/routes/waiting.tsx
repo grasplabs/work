@@ -49,7 +49,7 @@ export const Route = createFileRoute("/waiting")({
       throw redirect({ to: "/", replace: true });
     }
     const held =
-      identity.staff || identity.guest === true
+      identity.guest === true
         ? null
         : heldWhileOnboarding({
             path: "/waiting",

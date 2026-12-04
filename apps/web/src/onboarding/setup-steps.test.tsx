@@ -72,6 +72,7 @@ const view = (
   waiting: 0,
   mailSends,
   mailDomain,
+  mailHeld: null,
 });
 
 interface Shown {
@@ -128,6 +129,7 @@ const aiOf = ({ ready }: { ready: boolean }): AiReadiness => {
         : [],
       offered: [anthropic],
       choice: null,
+      small: { chosen: null, usable: false, automatic: null },
       platform: [],
     },
   };
@@ -165,7 +167,6 @@ const drawn = (
       ready: false,
       over: false,
       openedAt: null,
-      staff: null,
     },
     review: { differences: [], mapped: 0 },
     directory: null,

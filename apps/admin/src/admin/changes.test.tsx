@@ -901,7 +901,6 @@ describe("an organization deleted while its page is open", () => {
           : {
               client: acme,
               state: "unreachable",
-              lastAnsweredAt: null,
               error: "timeout",
             },
       ...sectionReads,

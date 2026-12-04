@@ -4,7 +4,11 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { lazy } from "@grasp-os/shared/lazy";
 import { log } from "@grasp-os/shared/log";
-import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
+import {
+  requireAdmin,
+  requireBuilder,
+  roleErrors,
+} from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   catalogBindingKinds,
@@ -21,14 +25,14 @@ import {
   resolveContract,
 } from "@grasp-os/workflow-schema/catalog";
 import type { CatalogContract } from "@grasp-os/workflow-schema/catalog";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { workflowCatalogContracts } from "./db/core/schema.ts";
 import { inList, isUniqueViolation } from "./db/d1.ts";
-import { requireMemberAdmin, stillAdminSql } from "./permissions.ts";
+import { stillAdminSql } from "./permissions.ts";
 import { emailReplyContract, emailReplyData } from "./release-contracts.ts";
 import {
   envelopedSchema,
@@ -56,9 +60,9 @@ import { takesPageAnswers } from "./workflows/exact-values.ts";
 // - A contract the validator can't hold: published contracts are read by
 //   the catalog reader (`resolveContract`, workflow-schema), with its limits,
 //   before they are stored; one it refuses is never stored.
-// - Who publishes: only the organization's own admins, never Grasp staff,
-//   re-checked in the statement that stores it, and audited; and the
-//   release's install, the contracts a built-in blueprint's workflows bind
+// - Who publishes: only the organization's admins, re-checked in the
+//   statement that stores it, and audited; and the release's install, the
+//   contracts a built-in blueprint's workflows bind
 //   (`ensureReleaseContract`), only under a key nobody has taken.
 
 /**
@@ -344,7 +348,7 @@ export const publishCatalogContract = async (
   by: Identity,
   input: unknown
 ): Promise<CatalogContractEntry> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const { key, kind, text, fingerprint } = await checkedContract(
     env,
     "admin",
@@ -356,7 +360,7 @@ export const publishCatalogContract = async (
     await auditedBatch(env, db, [
       db.insert(workflowCatalogContracts).select(
         sql`SELECT ${key}, ${kind}, ${text}, ${fingerprint}, ${by.userId}, ${publishedAt.getTime()}
-          WHERE ${stillAdminSql(by)}`
+          WHERE ${stillAdminSql(env, by)}`
       ),
       outboxedIfChanged(db, {
         actor: actorOf(by),
@@ -439,16 +443,6 @@ export const ensureReleaseContract = async (
   }
 };
 
-/**
- * That a catalog contract is of a kind still served: an `operation`
- * contract (an App's store operation) left from before each App's store
- * was its own is read as not there, and a later release removes it with
- * its audit event.
- */
-const servedKind = inArray(workflowCatalogContracts.kind, [
-  ...catalogBindingKinds,
-]);
-
 /** The catalog's contracts, by key, for builders. */
 export const catalogContracts = async (
   env: Env,
@@ -458,7 +452,6 @@ export const catalogContracts = async (
   const rows = await drizzle(env.DB)
     .select()
     .from(workflowCatalogContracts)
-    .where(servedKind)
     .orderBy(asc(workflowCatalogContracts.key));
   return rows.map(entryOf);
 };
@@ -481,7 +474,7 @@ export const resolveCatalogKeys = async (
     .from(workflowCatalogContracts)
     // As one bound parameter: a version names at most 64, but an App's
     // bound workflows together may name more than D1's 100.
-    .where(and(inList(workflowCatalogContracts.key, keys), servedKind));
+    .where(inList(workflowCatalogContracts.key, keys));
   for (const row of rows) {
     // oxlint-disable-next-line no-await-in-loop -- one hash per named contract
     if ((await sha256Hex(row.contract)) === row.fingerprint) {

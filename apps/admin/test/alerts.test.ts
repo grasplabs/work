@@ -3,14 +3,14 @@ import { env } from "cloudflare:workers";
 import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  sendTestAlertFn,
+  switchAlertChannelFn,
+} from "../src/admin/deployer-acts.ts";
+import { fetchAlertChannelsFn } from "../src/admin/deployer-reads.ts";
 import { alert, deliverAlerts, MAX_ATTEMPTS } from "../src/alerts/alert.ts";
 import { sendTestAlert } from "../src/alerts/channels.ts";
 import type { DiscordEmbed } from "../src/alerts/discord.ts";
-import {
-  fetchAlertChannelsFn,
-  sendTestAlertFn,
-  switchAlertChannelFn,
-} from "../src/alerts/functions.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
   alertChannels,
@@ -118,7 +118,7 @@ const releaseRecord = async (id: string) => {
     .values({
       id,
       commitSha: "0".repeat(40),
-      manifest: "{}",
+      notes: "",
       manifestSha256: "0".repeat(64),
       builtAt: new Date(),
       importedAt: new Date(),
@@ -352,6 +352,36 @@ CREATE TABLE t (id TEXT);`,
     ]);
   });
 
+  it("tells that setting an organization up needs a person once an episode, again in a new one, and once that it's set up, to the channel told", async () => {
+    await withWebhook();
+    await switchChannel("discord", true);
+    const clientId = await client();
+    const needs = (since: number) => ({
+      kind: "setup_needs_person" as const,
+      clientId,
+      reason: "stuck" as const,
+      code: "probe_unanswered",
+      since,
+    });
+
+    await alert(db, needs(1));
+    await deliver();
+    await alert(db, needs(1));
+    await deliver();
+    await alert(db, needs(2));
+    await deliver();
+    await alert(db, { kind: "set_up", clientId });
+    await deliver();
+
+    expect(
+      titlesOf(discord.posts).map((titles) => titles?.map(shown))
+    ).toStrictEqual([
+      [`Setup needs a person: ${clientId}`],
+      [`Setup needs a person: ${clientId}`],
+      [`Set up: ${clientId}`],
+    ]);
+  });
+
   it("tells of a rollout's halt and of a 429 block once each, however often a pass sees them, and of a halt after a resume again", async () => {
     const mail = mailbox();
     await switchChannel("mail", true);
@@ -556,6 +586,54 @@ CREATE TABLE t (id TEXT);`,
     expect(mail.sent.map(({ subject }) => subject)).toStrictEqual([
       `Urgent: deploy failed, restore refused: ${clientId}`,
       `Urgent: deploy and restore failed: ${clientId}`,
+    ]);
+  });
+
+  it("tells of an organization whose restore was refused as still running the release before, not urgent, and of any other restore that failed as urgent: it may serve nothing", async () => {
+    const mail = mailbox();
+    await switchChannel("mail", true);
+    const at = new Date(Date.UTC(2026, 11, 2, 1, 12));
+    const refused = await client();
+    const broken = await client();
+    await alert(
+      db,
+      {
+        kind: "restore_failed",
+        clientId: refused,
+        releaseId: "26.12.61",
+        code: "startup_cpu_exceeded",
+        runs: "26.12.60",
+      },
+      at
+    );
+    await alert(
+      db,
+      {
+        kind: "restore_failed",
+        clientId: broken,
+        releaseId: "26.12.61",
+        code: "probe_identity_mismatch",
+      },
+      at
+    );
+    await deliver(mail.env);
+
+    expect(
+      mail.sent.map(({ subject, text }) => [
+        subject,
+        ...(text ?? "").split("\n\n").slice(0, 2),
+      ])
+    ).toStrictEqual([
+      [
+        `Deploy failed, previous release kept: ${refused}`,
+        `The deploy of 26.12.61 to ${refused} failed at 01:12 UTC, and putting the release before back was refused too. ${refused} still runs 26.12.60. Cloudflare refused the new version because it took too long to start. This usually passes on a retry.`,
+        "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+      ],
+      [
+        `Urgent: deploy and restore failed: ${broken}`,
+        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC, and putting the release before back failed too. A health check was answered by another organization, or by a version that doesn't identify itself.`,
+        "It may serve nothing. Someone needs to look at its Setup page now.",
+      ],
     ]);
   });
 
@@ -1083,7 +1161,7 @@ CREATE TABLE t (id TEXT);`,
   });
 
   it("sends a test as a real alert looks, marked as a test, and records no alert or failure", async () => {
-    const tester = { email: "sample-tester@grasp.test", sub: "sub-tester" };
+    const tester = { email: "sample-tester@grasp.test" };
     const mail = mailbox();
     await withWebhook();
     const hosted = { ...mail.env, ADMIN_HOST: "admin.grasp.test" };

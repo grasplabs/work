@@ -12,7 +12,14 @@ import {
 import { act, createContext, use } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { formatSince } from "../format.ts";
 import { AiKeyBanner, failingUpFront } from "./ai-key-banner.tsx";
@@ -20,9 +27,8 @@ import type { FailingProvider } from "./ai-key-banner.tsx";
 
 // The banner over every page while one of the organization's AI provider
 // providers fails its calls, from what core's listing says of each one:
-// the organization's own admins see it, with the way to replace the key;
-// members and Grasp staff never do, and nobody does once the key works or
-// was replaced.
+// the organization's admins see it, with the way to replace the key;
+// members never do, and nobody does once the key works or was replaced.
 
 const minute = 60_000;
 
@@ -71,6 +77,7 @@ const listingWith = (
   ],
   offered: [],
   choice: null,
+  small: { chosen: null, usable: false, automatic: null },
   platform: [],
 });
 
@@ -106,6 +113,23 @@ const since = formatSince(failingSince);
 
 let root: Root | undefined;
 
+/** Whether the tab is shown, as the page reads it. */
+const showTab = (
+  visible: boolean,
+  /** What says so: `pageshow` alone, as a page restored for Back may. */
+  saidBy: "visibilitychange" | "pageshow" = "visibilitychange"
+): void => {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => (visible ? "visible" : "hidden"),
+  });
+  if (saidBy === "pageshow") {
+    window.dispatchEvent(new Event("pageshow"));
+  } else {
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+};
+
 /** What the shell handed the banner, read as it was entered. */
 const Handed = createContext<FailingProvider[] | undefined>(undefined);
 
@@ -127,7 +151,7 @@ const unreachable = async (): Promise<AiProvidersListing> =>
 /** What the banner says for `identity`, core listing `listing`. */
 const bannerFor = async (
   listing: AiProvidersListing,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): Promise<{ said: string; links: string[] }> => {
   const host = document.createElement("div");
   document.body.append(host);
@@ -141,6 +165,7 @@ const bannerFor = async (
           email: "admin@example.com",
           name: "Admin",
           teams: [],
+          staff: false,
           expiresAt: new Date(Date.now() + minute).toISOString(),
           ...identity,
         }}
@@ -188,32 +213,21 @@ describe("the AI key banner", () => {
     document.body.replaceChildren();
   });
 
-  it("tells the organization's own admins that a provider refuses the key since when, with the way to check or replace it, and nobody else", async () => {
-    const admin = await bannerFor(listingWith(refused), {
-      role: "admin",
-      staff: false,
-    });
-    const member = await bannerFor(listingWith(refused), {
-      role: "user",
-      staff: false,
-    });
-    const staff = await bannerFor(listingWith(refused), {
-      role: "admin",
-      staff: true,
-    });
+  it("tells the organization's admins that a provider refuses the key since when, with the way to check or replace it, and nobody else", async () => {
+    const admin = await bannerFor(listingWith(refused), { role: "admin" });
+    const member = await bannerFor(listingWith(refused), { role: "user" });
 
-    expect({ admin, member, staff }).toStrictEqual({
+    expect({ admin, member }).toStrictEqual({
       admin: {
         said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
         links: ["/settings/ai-providers"],
       },
       member: { said: "", links: [] },
-      staff: { said: "", links: [] },
     });
   });
 
   it("says a provider isn't answering, with its own status page where it has one, and one that limits requests, by what was seen", async () => {
-    const asAdmin = { role: "admin", staff: false } as const;
+    const asAdmin = { role: "admin" } as const;
     const down = await bannerFor(listingWith(notAnswering), asAdmin);
     const ownEndpoint = await bannerFor(
       listingWith(notAnswering, "openai-compatible"),
@@ -240,7 +254,7 @@ describe("the AI key banner", () => {
   it("says nothing once a call works again or the key was replaced", async () => {
     const replaced = await bannerFor(
       listingWith({ ...refused, failingClass: null, failingSince: null }),
-      { role: "admin", staff: false }
+      { role: "admin" }
     );
 
     expect(replaced).toStrictEqual({ said: "", links: [] });
@@ -298,7 +312,72 @@ describe("the AI key banner", () => {
     });
   });
 
-  it("is read before the page only for the organization's own admins, and otherwise left to the banner, as when core doesn't answer", async () => {
+  it("asks again every minute while the tab is shown, nothing while it is hidden, and at once as it is shown again, by a page restored for Back too", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      showTab(true);
+      vi.useRealTimers();
+    });
+    let reads = 0;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <AiKeyBanner
+            identity={personWith("admin")}
+            providers={async () => {
+              reads += 1;
+              return await Promise.resolve(listingWith(refused));
+            }}
+          />
+        ),
+      }),
+      history: createMemoryHistory(),
+    });
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+    });
+    const counted: number[] = [];
+    /** `ms` pass, then how many reads there were. */
+    const after = async (ms: number): Promise<void> => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+      counted.push(reads);
+    };
+
+    await after(minute);
+    act(() => {
+      showTab(false);
+    });
+    await after(60 * minute);
+    act(() => {
+      showTab(true);
+    });
+    await after(0);
+    await after(minute);
+    // Hidden again, and restored with only `pageshow` to say so.
+    act(() => {
+      showTab(false);
+    });
+    await after(60 * minute);
+    act(() => {
+      showTab(true, "pageshow");
+    });
+    await after(0);
+    await after(minute);
+
+    expect(counted).toStrictEqual([2, 2, 3, 4, 4, 5, 6]);
+  });
+
+  it("is read before the page only for the organization's admins, and otherwise left to the banner, as when core doesn't answer", async () => {
     const listing = async () => await Promise.resolve(listingWith(refused));
 
     expect({
@@ -310,7 +389,7 @@ describe("the AI key banner", () => {
   it("says nothing of the organization's own key while its AI runs on Grasp's AI", async () => {
     const onGrasp = await bannerFor(
       { ...listingWith(refused), source: "grasp" },
-      { role: "admin", staff: false }
+      { role: "admin" }
     );
 
     expect(onGrasp).toStrictEqual({ said: "", links: [] });

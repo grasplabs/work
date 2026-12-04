@@ -143,8 +143,14 @@ const TriggerWhat = ({
   const found = connections.find(
     (each) => each.id === summary.connection?.connectionId
   );
+  // The builder's own connections list names it; where that list hasn't
+  // it (connect didn't answer), its ID, as this tab always has.
+  const account =
+    found?.accountName ?? found?.provider ?? summary.connection?.connectionId;
   return triggerDescription(summary, {
-    accountName: found?.accountName ?? found?.provider,
+    ...(account === undefined
+      ? {}
+      : { connection: { where: "named", account } }),
     address: trigger.address,
   });
 };
@@ -355,19 +361,19 @@ const requestsAgain = (trigger: WorkflowTrigger): PermissionRequest[] =>
     if (what === "start") {
       return [triggerStartRequest(trigger.id, trigger.workflowId)];
     }
-    const { connection, event } = summaryOf(trigger);
-    const request =
-      connection === null || event === null
-        ? undefined
-        : triggerEventsRequest(
+    const { connection, eventAction } = summaryOf(trigger);
+    return connection === null || eventAction === null
+      ? []
+      : [
+          triggerEventsRequest(
             trigger.id,
             {
               connectionId: connection.connectionId,
               resource: connection.resource ?? undefined,
             },
-            event
-          );
-    return request === undefined ? [] : [request];
+            eventAction
+          ),
+        ];
   });
 
 /** What a row's change asks of core's triggers. */

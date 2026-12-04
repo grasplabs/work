@@ -91,6 +91,7 @@ const statusFor: Record<
   "interview.withdrawn": 410,
   "interview.finished": 409,
   "interview.no_address": 409,
+  "interview.no_mail": 409,
 };
 
 /** Every answer here: never a referrer, never kept by a cache. */

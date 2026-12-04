@@ -12,7 +12,8 @@ import type { Person } from "./people.ts";
 // builders, its workspace there, where they build it with the chat docked
 // beside a preview, publish it, and restore it once archived. Its
 // settings are a page of their own, and a view of the workspace. Who may
-// change what is core's test (apps/core/test/app-settings.test.ts).
+// change what is core's test (apps/core/test/app-settings.test.ts). Once
+// it is no longer shared with someone, the page they have open stops.
 
 /** The page at `path` that says which it is, `title`, and links to `other`. */
 const pageSaying = (
@@ -216,4 +217,42 @@ test("a builder renames an App and says what it is for in its settings, archives
   await expect(
     other.getByRole("heading", { name: "App not found" })
   ).toBeVisible();
+});
+
+test("an App's page stops once the App is no longer shared with the person", async ({
+  pageOf,
+}) => {
+  const { builder, user } = peopleIn("appUnshared");
+  const app = await newApp(builder, `Boards ${crypto.randomUUID()}`, twoPages);
+  const owner = apiOf(builder);
+  try {
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+  } finally {
+    owner.core[Symbol.dispose]();
+  }
+  const page = await pageOf(user);
+  await page.clock.install();
+  await page.goto(`/apps/${app}`);
+  await pageShowing(page, "The board");
+
+  const again = apiOf(builder);
+  try {
+    await again.api.apps.members.remove(app, {
+      type: "person",
+      id: user.userId,
+    });
+  } finally {
+    again.core[Symbol.dispose]();
+  }
+  // Unshared: the App's version subscription refuses the person, and the
+  // page stops its pages, with no timer to wait for: its frame emptied, no
+  // code of it running on behind the message.
+  await expect(page.locator('main iframe[title="App"]')).not.toHaveAttribute(
+    "src",
+    { timeout: 20_000 }
+  );
 });

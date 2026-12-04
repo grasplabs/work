@@ -7,6 +7,7 @@
  * page, and, as a short list of the first few, in the confirmation before
  * a change to Stable (src/admin/change-dialog.tsx).
  */
+import type { ReleaseChanges } from "@grasp-os/shared/deployer/releases";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
@@ -22,8 +23,6 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-
-import type { ReleaseChanges } from "../releases/queries.ts";
 
 const styles = stylex.create({
   list: { display: "flex", flexDirection: "column", gap: space["2"] },

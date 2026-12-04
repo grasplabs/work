@@ -7,7 +7,7 @@
  * the page reads the snapshot again to show what changed.
  *
  * Only one delivery is built: straight to the company's core, through
- * the router's route with the router secret, as the kickoff and the
+ * the router (src/clients/admin-call.ts), as the kickoff and the
  * snapshot are asked (src/clients/kickoff.ts). An on-prem core, which
  * only connects out, will fetch its pending commands instead; that is a
  * second delivery behind `deliverCommand`, with the same envelope.
@@ -27,13 +27,16 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import {
+  olderStaffOutCode,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
-import { clientCore } from "./client-core.ts";
-import type { ClientCore } from "./client-core.ts";
+import type { Staff } from "../access-token.ts";
+import type { ClientCore } from "./admin-call.ts";
+import { adminCallOf } from "./admin-call.ts";
 
 /** How long the company's core may take to apply a command: drawing a piece of work again only queues it. */
 export const commandTimeoutMs = 30_000;
@@ -61,6 +64,8 @@ export const commandInputSchema = z.object({
  * Why a command wasn't applied, as the page words it:
  * - `not_deployed`: the company has no core to deliver it to yet;
  * - `shut_out`: the company keeps Grasp's staff out now;
+ * - `older_release`: its core, of a release before the switch, keeps
+ *   Grasp's staff out while no staff window is open;
  * - `refused`: its core turned the delivery away;
  * - `pending`: the same command is being applied right now;
  * - one of the onboarding's own codes, for a change it refused as it stands;
@@ -69,6 +74,7 @@ export const commandInputSchema = z.object({
 export type CommandRefusal =
   | "not_deployed"
   | "shut_out"
+  | "older_release"
   | "refused"
   | "pending"
   | "onboarding.no_link"
@@ -106,8 +112,11 @@ const isOnboardingCode = (code: string): code is CommandRefusal =>
 
 /** Why core refused, in the page's terms, from its status and code. */
 const refusalOf = (status: number, code: string | null): CommandRefusal => {
-  if (code === "onboarding.staff_only") {
+  if (code === staffAccessOffCode) {
     return "shut_out";
+  }
+  if (code === olderStaffOutCode) {
+    return "older_release";
   }
   if (code === "admin.command_pending") {
     return "pending";
@@ -137,7 +146,7 @@ const postDirectly = async (
   signal: AbortSignal
 ): Promise<CommandAnswer> => {
   const body = JSON.stringify(envelope);
-  const key = await hkdfHmacKey(core.authSecret, adminCommandPurpose, ["sign"]);
+  const key = await hkdfHmacKey(core.callSecret, adminCommandPurpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
@@ -147,13 +156,11 @@ const postDirectly = async (
       method: "POST",
       headers: {
         "content-type": "application/json",
-        [routerSecretHeader]: core.routerSecret,
         [platformUpdateSignatureHeader]: signature,
       },
       body,
-      // Never followed: a redirect would send the signed command and the
-      // router secret wherever it points. A 3xx isn't ok, so it reads as
-      // not answered.
+      // Never followed: a redirect would send the signed command wherever
+      // it points. A 3xx isn't ok, so it reads as not answered.
       redirect: "manual",
       signal,
     }
@@ -176,7 +183,7 @@ export const deliverCommand = async (
   clientId: string,
   envelope: AdminCommandEnvelopeInput
 ): Promise<CommandAnswer> => {
-  const core = await clientCore(env, clientId);
+  const core = await adminCallOf(env, clientId);
   if (core === null) {
     return { refused: "not_deployed" };
   }

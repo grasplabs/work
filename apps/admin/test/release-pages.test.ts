@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { fetchRelease, fetchReleases } from "../src/admin/deployer-reads.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { channels, releases } from "../src/db/schema.ts";
-import { fetchRelease, fetchReleases } from "../src/releases/functions.ts";
 import { importReleases } from "../src/releases/import.ts";
 import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
 import { Route as ReleaseRoute } from "../src/routes/platform/releases/$releaseId.tsx";
@@ -132,14 +132,12 @@ describe("the release pages", () => {
       runs: html.includes(`href="/organizations/${clientId}/setup"`),
       runner: text.includes("Runnerco"),
       commit: text.includes(record?.commitSha ?? "no commit"),
-      bundle: text.includes("Bundle Kept"),
     }).toStrictEqual({
       holds: true,
       channel: true,
       runs: true,
       runner: true,
       commit: true,
-      bundle: true,
     });
   });
 
@@ -185,26 +183,6 @@ describe("the release pages", () => {
     });
   });
 
-  it("mark a release whose bundle was deleted, before every release was kept, on the list and on its page", async () => {
-    const gone = await placedRelease("feat(core): bundle deleted");
-    const at = new Date(Date.UTC(2026, 10, 20, 9, 30));
-    await db
-      .update(releases)
-      .set({ bundleDeletedAt: at })
-      .where(eq(releases.id, gone));
-
-    const row = rowOf(await releasesPage(), gone);
-    const page = textOf((await releasePage(gone)) ?? "");
-
-    expect({
-      listed: row.includes("Bundle deleted"),
-      onItsPage: page.includes(
-        "Bundle Deleted 20 Nov 2026, 09:30 UTC, before every release was kept"
-      ),
-      kept: page.includes("Bundle Kept"),
-    }).toStrictEqual({ listed: true, onItsPage: true, kept: false });
-  });
-
   // A release id that isn't one never reaches the Worker: the route
   // shows such a page as not there (src/admin/platform.test.tsx).
   it("read no release that isn't imported", async () => {
@@ -220,7 +198,7 @@ describe("the release pages", () => {
       db.insert(releases).values({
         id,
         commitSha: "0".repeat(40),
-        manifest: first.manifestText,
+        notes: first.manifest.notes,
         manifestSha256: "0".repeat(64),
         // Older than every release the other tests show.
         builtAt: new Date(Date.UTC(2000, 0, 1, 0, index)),

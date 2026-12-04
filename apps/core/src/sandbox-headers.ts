@@ -35,3 +35,13 @@ export const sandboxSubOwnerHeader = "x-grasp-sandbox-sub-owner";
 
 /** Marks a call's answer as the supervisor's verdict on the App's code. */
 export const sandboxVerdictHeader = "x-grasp-sandbox-verdict";
+
+/**
+ * The platform program a session of a platform owner runs, by its key
+ * (the program and the hash of its code: `programKey`,
+ * platform-sandbox.ts): the supervisor runs it on a process that holds
+ * that program loaded, kept between calls, never on one that ran
+ * anything else, and the sandbox host refuses a call whose own key isn't
+ * this one. Only core sets it, and only for its own programs.
+ */
+export const sandboxProgramHeader = "x-grasp-sandbox-program";

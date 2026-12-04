@@ -1,12 +1,13 @@
-import { clientDomain, stages } from "@grasp-os/shared/names";
+import {
+  clientDomain,
+  platformMailSender,
+  stages,
+} from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { oauthRelayOf, signInApps } from "../src/deploy/context.ts";
-import {
-  derivedCoreConfig,
-  onboardingSender,
-} from "../src/deploy/core-config.ts";
+import { derivedCoreConfig } from "../src/deploy/core-config.ts";
 import { configuredCoreVars } from "../src/deploy/core-vars.ts";
 import { staff } from "./hosting.ts";
 
@@ -37,6 +38,7 @@ describe("a placed client's core vars", () => {
       clientId,
       derivedCoreConfig({
         clientId,
+        stage: "production",
         signIn: JSON.stringify(signIn),
         domain,
         apps: signInApps(env),
@@ -58,7 +60,8 @@ describe("a placed client's core vars", () => {
         "SIGN_IN",
       ],
       clientId,
-      mailFrom: onboardingSender(clientId, domain),
+      // The stage's one sender, whatever the organization.
+      mailFrom: platformMailSender("production"),
       change,
     });
   });
@@ -70,6 +73,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
     const relay = oauthRelayOf({ STAGE: stage, CLIENT_DOMAIN: servedUnder });
     return derivedCoreConfig({
       clientId: "acme",
+      stage: "production",
       signIn: JSON.stringify(signIn),
       domain: servedUnder,
       apps: signInApps(env),
@@ -106,6 +110,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
       try {
         derivedCoreConfig({
           clientId: "acme",
+          stage: "production",
           signIn: JSON.stringify(signIn),
           domain: clientDomain("staging"),
           apps: signInApps(env),
@@ -125,6 +130,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
   it("names the onboarding its company starts with, only where staff chose one", () => {
     const inputs = {
       clientId: "acme",
+      stage: "production" as const,
       signIn: JSON.stringify(signIn),
       domain,
       apps: signInApps(env),
@@ -142,6 +148,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
   it("says since when its deployment is closed, only for a company added with an onboarding", () => {
     const inputs = {
       clientId: "acme",
+      stage: "production" as const,
       signIn: JSON.stringify(signIn),
       domain,
       apps: signInApps(env),

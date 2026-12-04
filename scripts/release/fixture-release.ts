@@ -33,6 +33,7 @@ export const fixtureBuild = async (app: string): Promise<WorkerBuild> => {
     key: app,
     config,
     ...(await collectModules(path.join(TESTDATA, "bundles", app), {
+      mainModule: "index.js",
       sourceMaps: config.upload_source_maps,
     })),
     d1Migrations: Object.fromEntries(

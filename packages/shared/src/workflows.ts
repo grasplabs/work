@@ -236,8 +236,15 @@ const mailboxSchema = z.object({ name: z.string(), address: z.string() });
 
 /**
  * A message an email trigger received, as its run gets it as input. `id`
- * is the SHA-256 of its bytes. `from` is what the message's header says,
- * which its sender can write anything in: nothing vouches for it. Bounded
+ * is the SHA-256 of its bytes. `from` is the message's one From mailbox,
+ * which its sender can write anything in: nothing vouches for it. A
+ * message without one (no From, several, a group, or one RFC 5322's
+ * grammar doesn't read) gives its envelope sender with an empty name, only
+ * when the receiving server's SPF check passed that very address, and
+ * otherwise an empty name and address: no sender. An empty address is no
+ * email address, so a trigger that maps `/from/address` into an argument
+ * held to be one (`email`) refuses such a message's start, audited as
+ * `workflow.email.refused`, and the message is dropped. Bounded
  * to fit a run's input (128 KiB of JSON): at most 100 each of `to`, `cc` and
  * `attachments` (listed, their content never included), names, addresses and file names
  * cut at 256 characters and the subject at 1,000, and as much of its
@@ -294,10 +301,10 @@ const maxEventPayloadLength = 64 * 1024;
  * has the ID in full. `resource` narrows it to a part of
  * the connection (a mailbox, a drive), when the source says. `action` is
  * the connector's read action whose data the event carries (such as
- * `mail.list`): an App hears the event only through a permission that
- * allows it, as it could only read the data with one. `owner` is a
- * personal connection's owner (their user ID), whom only their own Apps
- * hear from; null for a shared connection.
+ * `mail.list`): a connector trigger hears the event only through a
+ * permission that allows it, as it could only read the data with one.
+ * `owner` is a personal connection's owner (their user ID), for whose
+ * triggers alone it is; null for a shared connection.
  */
 export const connectorEventSchema = z.object({
   id: z.string().min(1).max(200),

@@ -53,6 +53,8 @@ import m0050 from './0050_drop_restricted_column.sql';
 import m0051 from './0051_unused_dropped.sql';
 import m0052 from './0052_chat_app_chats_gone.sql';
 import m0053 from './0053_chat_messages_dropped.sql';
+import m0054 from './0054_chat_list_order.sql';
+import m0055 from './0055_search_index_catch_up.sql';
 
   export default {
     journal,
@@ -110,7 +112,9 @@ m0049,
 m0050,
 m0051,
 m0052,
-m0053
+m0053,
+m0054,
+m0055
     }
   }
   

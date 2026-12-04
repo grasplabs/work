@@ -14,6 +14,17 @@
  * said only when something is off.
  */
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  ClientHostingView,
+  ProvisioningProgress,
+} from "@grasp-os/shared/deployer/hosting";
+import type {
+  ClientSetup,
+  SealedSecretName,
+} from "@grasp-os/shared/deployer/organizations";
+import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
+import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -35,28 +46,24 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useReducer } from "react";
+import { useReducer } from "react";
 import type { ReactNode } from "react";
 
-import type { ClientSetup } from "../clients/setup.ts";
-import { slackAppManifest, slackRequestUrl } from "../clients/slack-app.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
-import { ClientHosting } from "../hosting/client-hosting.tsx";
-import type { ClientHostingView } from "../hosting/placement.ts";
-import type { ProvisioningProgress } from "../hosting/progress.ts";
-import type { ProvisioningView } from "../provision/queries.ts";
-import { channelWords } from "../rollout/channel-words.ts";
-import type { ClientProgress } from "../rollout/progress.ts";
+import { ClientHosting } from "./client-hosting.tsx";
+import { UnreadPart, UnreadSection } from "./failure.tsx";
+import { NotLive, useLive } from "./live.tsx";
 import { WhenItTakesReleases } from "./maintenance-window.tsx";
 import { clientWords } from "./rollout-words.ts";
+import { partValue } from "./settled.tsx";
+import type { Part } from "./settled.tsx";
 import {
   ApplySettings,
   ChannelChange,
+  MailChange,
   PinRelease,
   RotateSecrets,
   SealedSecretChange,
   SignInChange,
-  StaffWindowChange,
   TeamsBotChange,
   TeamsPackageDownload,
   useRefreshSetup,
@@ -74,6 +81,7 @@ import {
   secretsWaiting,
   Status,
 } from "./setup-status.tsx";
+import { slackAppManifest, slackRequestUrl } from "./slack-app.ts";
 import { formatDate } from "./words.ts";
 
 const styles = stylex.create({
@@ -113,6 +121,16 @@ const wherePlaces: ReadonlySet<ClientProgress["state"]> = new Set([
   "set_aside",
 ]);
 
+/**
+ * The release it should run, marked while it waits for the admin to be
+ * updated: "Where it is" says so.
+ */
+const shouldRunFact = ({ target, targetWaitsForAdmin }: ClientSetup): Fact => ({
+  label: "Should run",
+  value: target ?? "No release on its channel yet",
+  attention: target === null || targetWaitsForAdmin,
+});
+
 /** Where it gets its releases: its channel and pin, what it runs and should, and changing either. */
 const WhereReleases = ({
   clientId,
@@ -125,7 +143,7 @@ const WhereReleases = ({
   imported: readonly { id: string; notes: string }[];
   refresh: Refresh;
 }) => {
-  const { provisioning, deploy, target } = setup;
+  const { provisioning, deploy } = setup;
   const { client } = provisioning;
   const runs = releaseOf(setup);
   const pinned = client?.pinnedReleaseId ?? null;
@@ -157,11 +175,7 @@ const WhereReleases = ({
                 ? (setup.movingFrom ?? runs ?? "–")
                 : (runs ?? "–"),
           },
-          {
-            label: "Should run",
-            value: target ?? "No release on its channel yet",
-            attention: target === null,
-          },
+          shouldRunFact(setup),
           // Only while it says more than the facts around it: a failure is
           // the last deploy's, a pin the release's.
           ...(setup.standing === null || !wherePlaces.has(setup.standing.state)
@@ -437,24 +451,86 @@ const SlackApp = ({
   );
 };
 
+/**
+ * Where its Grasp is hosted: for a company being set up, or one placed
+ * already. When it couldn't be read, whether it is placed can't be told
+ * either, so the part shows for every company and says so.
+ */
+const HostingPart = ({
+  hosting,
+  settingUp,
+}: {
+  hosting: Part<ClientHostingView | null>;
+  settingUp: boolean;
+}) => {
+  if (hosting.status === "rejected") {
+    return <UnreadSection id="hosting" title="Hosting" />;
+  }
+  const view = hosting.value;
+  return view !== null && (placedOf(view) || settingUp) ? (
+    <Group id="hosting" title="Hosting">
+      <ClientHosting view={view} />
+    </Group>
+  ) : null;
+};
+
+const counted = new Intl.NumberFormat("en");
+
+/** Its mail, as the gateway keeps it: what it sent today against its limit, and whether it is stopped. */
+const MailPart = ({
+  clientId,
+  mail,
+  refresh,
+}: {
+  clientId: string;
+  mail: Part<MailLimits | null>;
+  refresh: Refresh;
+}) => {
+  if (mail.status === "rejected") {
+    return <UnreadSection id="mail" title="Its mail" />;
+  }
+  const limits = mail.value;
+  return limits === null ? null : (
+    <Group
+      description="Through Grasp's mail service."
+      id="mail"
+      title="Its mail"
+    >
+      <Facts
+        rows={[
+          {
+            label: "Sent today",
+            value: `${counted.format(limits.sentToday)} of ${counted.format(limits.cap)}`,
+            attention: limits.sentToday >= limits.cap,
+          },
+          {
+            label: "Status",
+            value: limits.stopped ? "Stopped" : "Sending",
+            attention: limits.stopped,
+          },
+        ]}
+      />
+      <MailChange clientId={clientId} mail={limits} refresh={refresh} />
+    </Group>
+  );
+};
+
 const Settings = ({
   clientId,
   setup,
+  mail,
   hosting,
   refresh,
 }: {
   clientId: string;
   setup: ClientSetup;
-  hosting: ClientHostingView | null;
+  mail: Part<MailLimits | null>;
+  hosting: Part<ClientHostingView | null>;
   refresh: Refresh;
 }) => {
   const { signIn, account } = setup;
   const { client } = setup.provisioning;
   const waiting = secretsWaiting(account);
-  // Where its Grasp is hosted: for a company being set up, or one placed already.
-  const hosted =
-    hosting !== null &&
-    (placedOf(hosting) || client?.status === "provisioning");
   return (
     <div {...stylex.props(styles.parts)}>
       <Group id="sign-in" title="How its people sign in">
@@ -478,19 +554,6 @@ const Settings = ({
         {client === null ? null : (
           <SignInChange clientId={clientId} refresh={refresh} signIn={signIn} />
         )}
-      </Group>
-      <Group
-        description="While it is open, Grasp's staff can bring in the kickoff and steer the onboarding from here. It reaches the organization once its settings are applied, and its own admin can end it."
-        id="staff-window"
-        title="Grasp's staff window"
-      >
-        <StaffWindowChange
-          canChange={client !== null && signIn !== null}
-          clientId={clientId}
-          configPending={setup.configPending}
-          refresh={refresh}
-          setup={setup.staffWindow}
-        />
       </Group>
       {client === null ? null : (
         <Group id="apply" title="Applying its settings">
@@ -534,6 +597,9 @@ const Settings = ({
         )}
       </Group>
       {client === null ? null : (
+        <MailPart clientId={clientId} mail={mail} refresh={refresh} />
+      )}
+      {client === null ? null : (
         <>
           <TeamsBot clientId={clientId} refresh={refresh} setup={setup} />
           <SlackApp
@@ -544,11 +610,10 @@ const Settings = ({
           />
         </>
       )}
-      {hosted ? (
-        <Group id="hosting" title="Hosting">
-          <ClientHosting view={hosting} />
-        </Group>
-      ) : null}
+      <HostingPart
+        hosting={hosting}
+        settingUp={client?.status === "provisioning"}
+      />
     </div>
   );
 };
@@ -557,81 +622,6 @@ const Settings = ({
 
 /** What a Setup holds stays as it was first given. */
 const keep = <T,>(held: T): T => held;
-
-/** How often the Setup is read again while something moves on by itself. */
-const followMs = 5000;
-
-/**
- * How often a live company's Setup is read again while nothing is known
- * to move: a release promoted to its channel, on Platform or by someone
- * else, shows without the page being loaded again.
- */
-const watchMs = 30_000;
-
-/** Phases that move on without the page: its operation works on its own. */
-const working: ReadonlySet<ProvisioningView["phase"]> = new Set([
-  "provisioning",
-]);
-
-/**
- * Whether the rollout pass is deploying it, or will once a slot lets it
- * (src/rollout/scheduler.ts), as its row says (`standingOf`): a deploy is
- * out, or it waits in line. One waiting for its window, failed or set
- * aside moves only later, or once staff act; one the pass doesn't read
- * (no row) only while a deploy of it is out.
- */
-const deployMoves = ({ provisioning, standing, deploy }: ClientSetup) =>
-  provisioning.client?.status === "active" &&
-  (standing === null
-    ? deploy?.status === "deploying"
-    : standing.state === "deploying" || standing.state === "waiting");
-
-/**
- * How often the Setup reads itself again, in milliseconds; null when
- * nothing on it changes by itself. Every few seconds while setting the
- * company up moves on (its run, or its operation in a hosting
- * destination) or a deploy is out or due; now and then for any other live
- * company, whose next deploy starts elsewhere.
- */
-export const followPaceOf = (
-  setup: ClientSetup,
-  hosting: ClientHostingView | null
-): number | null => {
-  const settingUp =
-    hosting !== null && placedOf(hosting)
-      ? hosting.going
-      : working.has(setup.provisioning.phase);
-  if (settingUp || deployMoves(setup)) {
-    return followMs;
-  }
-  return setup.provisioning.client?.status === "active" ? watchMs : null;
-};
-
-/**
- * Reads the Setup again at its pace (`followPaceOf`) while the page is
- * looked at, and at once when it is looked at again: a tab left open
- * through a rollout shows where it stands on coming back to it.
- */
-const useFollow = (
-  setup: ClientSetup,
-  hosting: ClientHostingView | null,
-  refresh: Refresh
-) => {
-  const pace = followPaceOf(setup, hosting);
-  useEffect(() => {
-    const read = () => {
-      if (pace !== null && document.visibilityState === "visible") {
-        void refresh();
-      }
-    };
-    const timer = pace === null ? undefined : setInterval(read, pace);
-    document.addEventListener("visibilitychange", read);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", read);
-    };
-  }, [pace, refresh]);
-};
 
 /** One tab: a link to the Setup with its search, as each tab has its own address. */
 const TabLink = ({
@@ -657,35 +647,43 @@ const TabLink = ({
 /**
  * The company's own Grasp, tab by tab: how it stands, its history, its
  * releases and its settings, from what the admin recorded, so it shows
- * whether or not its core answers.
+ * whether or not its core answers, and read again, its own route alone
+ * (`useRefreshSetup`), whenever the admin says something of it or of the
+ * platform changed (`useLive`). Each part its loader read on its own: one
+ * that couldn't be read says so in its place.
  */
 export const OrgSetup = ({
   clientId,
-  setup,
+  setup: setupPart,
   tab,
   aiStatus,
   progress,
-  releases,
+  mail,
   hosting,
 }: {
   clientId: string;
-  setup: ClientSetup;
+  setup: Part<ClientSetup>;
   tab: SetupTab;
+  /** Its mail as the gateway keeps it; null when there's no such client. */
+  mail: Part<MailLimits | null>;
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
-  /** Every imported release, newest first. */
-  releases: readonly { id: string; notes: string }[];
-  hosting: ClientHostingView | null;
+  hosting: Part<ClientHostingView | null>;
   /** Its setting up, line by line; null when there's no such client. */
-  progress: ProvisioningProgress | null;
+  progress: Part<ProvisioningProgress | null>;
 }) => {
   // Its AI as first read, never replaced: the Setup reads itself again
   // without asking its core again each time (the route's loader).
   const [ai] = useReducer(keep, aiStatus);
   const refresh = useRefreshSetup();
-  useFollow(setup, hosting, refresh);
+  const setup = partValue(setupPart);
+  const live = useLive(
+    (topic) => topic === `org:${clientId}` || topic === "platform",
+    refresh
+  );
   return (
     <div {...stylex.props(styles.page)}>
+      {live ? null : <NotLive read={refresh} />}
       <TabsNav aria-label="Its platform" variant="line">
         {setupTabs.map((each) => (
           <TabLink
@@ -696,7 +694,8 @@ export const OrgSetup = ({
           />
         ))}
       </TabsNav>
-      {tab === "status" ? (
+      {setup === undefined ? <UnreadPart /> : null}
+      {setup !== undefined && tab === "status" ? (
         <Status
           aiStatus={ai}
           clientId={clientId}
@@ -705,12 +704,14 @@ export const OrgSetup = ({
           setup={setup}
         />
       ) : null}
-      {tab === "history" ? <History setup={setup} /> : null}
-      {tab === "releases" ? (
+      {setup !== undefined && tab === "history" ? (
+        <History setup={setup} />
+      ) : null}
+      {setup !== undefined && tab === "releases" ? (
         <div {...stylex.props(styles.parts)}>
           <WhereReleases
             clientId={clientId}
-            imported={releases}
+            imported={setup.pinChoices}
             refresh={refresh}
             setup={setup}
           />
@@ -725,10 +726,11 @@ export const OrgSetup = ({
           <RecentReleases setup={setup} />
         </div>
       ) : null}
-      {tab === "settings" ? (
+      {setup !== undefined && tab === "settings" ? (
         <Settings
           clientId={clientId}
           hosting={hosting}
+          mail={mail}
           refresh={refresh}
           setup={setup}
         />

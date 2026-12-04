@@ -22,7 +22,7 @@ export const organizationNameSchema = z
   .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u);
 
 /**
- * What core names the organization when it is made, before anyone said
+ * The name migration 0318 seeds the organization with, before anyone said
  * what the company is called: never shown as its name (`companyNameOf`).
  */
 export const placeholderOrganizationName = "Organization";
@@ -128,7 +128,7 @@ export interface OrganizationChanges {
 
 /**
  * The organization's own settings, over `/rpc`. Everyone reads them;
- * only the organization's own admins (never Grasp staff) change them.
+ * only its admins change them, Grasp staff among them.
  */
 export interface OrganizationApi {
   get: () => Promise<Organization>;
@@ -138,14 +138,14 @@ export interface OrganizationApi {
    * Sets the organization's logo from an image's bytes: a PNG, JPEG or
    * WebP of at most {@link organizationLogoMaxBytes} and
    * {@link organizationLogoMaxPixels} pixels a side, and returns the
-   * result. Its own admins only.
+   * result. Its admins only.
    */
   setLogo: (image: Uint8Array) => Promise<Organization>;
-  /** Takes the logo away, so the initials stand in again. Its own admins only. */
+  /** Takes the logo away, so the initials stand in again. Its admins only. */
   removeLogo: () => Promise<Organization>;
   /**
    * The organization's teams, by name, for choosing one (a collection's,
-   * a person's); for admins and builders, never Grasp staff.
+   * a person's); for admins and builders.
    */
   teams: () => Promise<{ id: string; name: string }[]>;
 }
@@ -162,10 +162,3 @@ export const organizationErrors = defineErrorFamily({
   "organization.changes_invalid":
     "Say what to change: the name, the time zone or both.",
 });
-
-/**
- * The name core gives the organization as it makes it: the one its first
- * sign-in domain spells, or the placeholder when that gives none.
- */
-export const newOrganizationName = (domains: readonly string[]): string =>
-  companyNameOf("", domains) ?? placeholderOrganizationName;

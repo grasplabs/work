@@ -20,6 +20,7 @@ import {
   recordedControlUrl,
 } from "./connect-providers.ts";
 import { createIdp } from "./fake-idp.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { makeLive } from "./live-version.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
@@ -370,7 +371,8 @@ export const call = async (
       reference: { name: path, kind: fn?.kind ?? "action" },
       args: input,
       ...(key === undefined ? {} : { idempotencyKey: key }),
-    })
+    }),
+    "workflow"
   );
   return answered.result;
 };
@@ -407,10 +409,9 @@ export const failure = async (
 export const confirmAll = async ({
   builder,
 }: Pick<Mailer, "builder">): Promise<void> => {
-  const pending = builder.api.pendingActions;
-  for (const held of await pending.list()) {
+  for (const held of await inboxHeld({ api: builder.api })) {
     // oxlint-disable-next-line no-await-in-loop -- one at a time
-    await pending.confirm(held.id, held.inputHash);
+    await builder.api.pendingActions.confirm(held.id, held.inputHash);
   }
 };
 
@@ -481,7 +482,7 @@ export const someMessages = {
 
 /** The draft held for the Mailer's builder, as their list shows it. */
 export const heldDraft = async ({ builder }: Mailer) => {
-  const [held] = await builder.api.pendingActions.list();
+  const [held] = await inboxHeld(builder);
   if (held === undefined) {
     throw new Error("Expected a held action");
   }

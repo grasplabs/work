@@ -86,7 +86,12 @@ const answered = async (api: RpcStub<CoreApi>): Promise<Connected> => {
 /**
  * Listens for the page coming back (to the tab, or online), when a socket
  * may have died without saying so and a reconnect wait is worth cutting
- * short, and for the browser going offline, when no socket can work.
+ * short (a hidden tab's waits for it to be shown), and for the browser
+ * going offline, when no socket can work. `visibilitychange` covers the
+ * tab frozen and resumed, and the page kept for Back and restored: the
+ * browser hides a page before it freezes or keeps it, and shows it as it
+ * comes back. `pageshow` too, for a browser that restores a page kept for
+ * Back without saying it is shown.
  */
 const onPageBack = (back: () => void, offline: () => void): void => {
   document.addEventListener("visibilitychange", () => {
@@ -94,6 +99,7 @@ const onPageBack = (back: () => void, offline: () => void): void => {
       back();
     }
   });
+  window.addEventListener("pageshow", back);
   window.addEventListener("online", back);
   window.addEventListener("offline", offline);
 };
@@ -176,7 +182,8 @@ export interface CoreConnectionOptions {
   watchPage?: (back: () => void, offline: () => void) => void;
   /**
    * Whether the page's clock runs for the heartbeat now: its time, and
-   * whether the tab is in front. A stand-in in tests.
+   * whether the tab is in front, which a reconnect waits for too. A
+   * stand-in in tests.
    */
   clock?: PageClock;
   /** Asks core over a fresh request whether it answers: a stand-in in tests. */
@@ -236,6 +243,9 @@ const stallMs = 1000;
  * them (pages/tab-link.ts), each of which reaches its App through a
  * capability of its own on it (core's `pages.frame`). It opens when first
  * used and connects again whenever it drops, for as long as it takes,
+ * while the tab is shown or the person's work is under way: an idle
+ * hidden tab connects again once it is shown (`#untilShown`), a socket
+ * still open in it staying open meanwhile. Each attempt comes
  * after a pause of up to 1 to 30 s (`reconnectDelay`), cut short when the
  * page comes back to the tab or online, or a person asks for it (trying
  * again need not wait out the pause; an App frame never cuts it,
@@ -294,6 +304,8 @@ export class CoreConnection {
   #connected: Promise<Connected> | undefined;
   /** Cuts the current reconnect wait short, while there is one. */
   #wake: (() => void) | undefined;
+  /** Ends a reconnect's wait for the hidden tab to be shown (`#untilShown`). */
+  #shown: (() => void) | undefined;
   /** The App frames on the connection, each told once it ends. */
   readonly #frames = new Set<(why: SessionEnded) => void>();
   /** Told each time core refuses a call for the person's role. */
@@ -483,6 +495,8 @@ export class CoreConnection {
   keepAlive(): () => void {
     this.#keptAlive += 1;
     if (this.#keptAlive === 1) {
+      // A hidden tab's reconnect waits no more (`#untilShown`).
+      this.#shown?.();
       void this.#probe();
       // Only while the tab is in front: one in the back is checked as it
       // comes back (`#back`).
@@ -596,6 +610,7 @@ export class CoreConnection {
     this.#closed = true;
     this.#closing.abort(reason);
     this.#wake?.();
+    this.#shown?.();
     clearInterval(this.#heartbeat);
     if (this.#live !== undefined) {
       disposeQuietly(this.#live);
@@ -633,6 +648,11 @@ export class CoreConnection {
     // many ask, one attempt is made at a time. App frames never cut it.
     if (!patient) {
       this.#wake?.();
+      // Asked in front while a reconnect still waits for the tab to be
+      // shown: the browser showed it without saying so.
+      if (this.#shown !== undefined && this.#clock.visible()) {
+        this.#shown();
+      }
     }
     // One wait that either ends, so a call that gave up during an outage
     // leaves nothing waiting on the connection behind it.
@@ -682,6 +702,40 @@ export class CoreConnection {
   }
 
   /**
+   * Waits, while the tab is hidden and nothing depends on hearing from
+   * core, until the tab is shown or the connection closes. An idle hidden
+   * tab connects no more by itself, as TanStack Query's retries wait for
+   * focus: the browser closes a background tab's socket every minute or
+   * so, and each connection made again has every App frame and followed
+   * chat subscribe again, which is work core does and bills, all night for
+   * a tab left open. The page comes back to what is current through the
+   * reconnect it makes then, as after any drop. While the person's own
+   * work is under way (`keepAlive`: a question on its way, an answer
+   * coming in) it connects again as in front, so a question sent before
+   * they switched tab still goes, and an answer still comes in. Going
+   * online doesn't end the wait, nor does a call made while the tab is
+   * hidden: a followed chat asks again at once, and would reconnect the
+   * hidden tab; what is asked waits for the tab to be shown. A person's
+   * call while it is in front ends it (`#current`), as does the page
+   * shown (`#back`).
+   */
+  async #untilShown(): Promise<void> {
+    if (this.#closed || this.#keptAlive > 0 || this.#clock.visible()) {
+      return;
+    }
+    // Whether the page came back or the connection closed; nobody needs to know.
+    const shown = Promise.withResolvers<boolean>();
+    this.#shown = () => {
+      shown.resolve(true);
+    };
+    try {
+      await shown.promise;
+    } finally {
+      this.#shown = undefined;
+    }
+  }
+
+  /**
    * A connection that answered, tried until one does: at once the first
    * time, or after a pause for reconnect `attempt`. Only one that answered
    * is handed on: Cap'n Web keeps what is sent while a socket is still
@@ -693,6 +747,8 @@ export class CoreConnection {
       if (next !== undefined) {
         // oxlint-disable-next-line no-await-in-loop -- one attempt at a time
         await this.#nap(next);
+        // oxlint-disable-next-line no-await-in-loop -- one attempt at a time
+        await this.#untilShown();
       }
       next = (next ?? -1) + 1;
       if (this.#closed) {
@@ -771,6 +827,10 @@ export class CoreConnection {
    */
   #back(): void {
     this.#wake?.();
+    // Online in a hidden tab is no reason to connect (`#untilShown`).
+    if (this.#shown !== undefined && this.#clock.visible()) {
+      this.#shown();
+    }
     void this.#probeOrDrop();
   }
 
@@ -886,6 +946,8 @@ export class CoreConnection {
 export interface CoreStatus {
   connected: boolean;
   signInOptions: SignInOption[];
+  /** Whether a guest can sign in here with a code sent by email. */
+  guestSignIn: boolean;
   identity?: Identity;
 }
 
@@ -914,12 +976,13 @@ const askCoreStatus = async (
   signal: AbortSignal
 ): Promise<CoreStatus> => {
   const api = await core.api(signal);
-  const [pong, signInOptions, identity] = await Promise.all([
+  const [pong, signInOptions, guestSignIn, identity] = await Promise.all([
     api.ping(),
     api.signInOptions(),
+    api.guestSignIn(),
     signedInAs(core, signal),
   ]);
-  return { connected: pong === "pong", signInOptions, identity };
+  return { connected: pong === "pong", signInOptions, guestSignIn, identity };
 };
 
 /** How long to wait before asking core for its status again, each time. */
@@ -946,7 +1009,7 @@ export const loadCoreStatus = async (
         isTransient(failure) && !(failure instanceof CoreTimeoutError)
     );
   } catch {
-    return { connected: false, signInOptions: [] };
+    return { connected: false, signInOptions: [], guestSignIn: false };
   }
 };
 

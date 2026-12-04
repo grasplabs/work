@@ -1,9 +1,15 @@
+import type { Jurisdiction } from "@grasp-os/shared/deployer/hosting";
 import { clientsNamespace } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import {
+  placeAndProvisionFn,
+  startClient,
+} from "../src/admin/deployer-acts.ts";
+import { fetchClientHosting } from "../src/admin/deployer-reads.ts";
 import { cloudflareApi } from "../src/cloudflare/api.ts";
 import {
   clientPlacements,
@@ -14,19 +20,13 @@ import {
 import { signInApps } from "../src/deploy/context.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
 import {
-  fetchClientHosting,
-  placeAndProvisionFn,
-} from "../src/hosting/functions.ts";
-import {
   runClientProvision,
   startClientProvision,
 } from "../src/hosting/operation.ts";
-import type { Jurisdiction } from "../src/hosting/organization.ts";
-import { startClient } from "../src/provision/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db, destination, placedClient, staff } from "./hosting.ts";
+import { db, destination, placedClient, smoke, staff } from "./hosting.ts";
 import { namespaceRelease } from "./namespace-release.ts";
 import { callServerFn } from "./pages.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -46,6 +46,7 @@ const namespace = clientsNamespace("production");
 const secrets: DeploySecrets = {
   routerKey: "test-router-key",
   clientKey: "test-client-key",
+  adminKey: "test-admin-key",
   shared: { connect: { COMPOSIO_API_KEY: "composio" } },
 };
 
@@ -84,7 +85,7 @@ const provisioned = async (jurisdiction: Jurisdiction) => {
   );
   const held = { clientId, runId: runId ?? "" };
   const calls = cloudflare.calls.length;
-  await startClientProvision(db, staff, held, manifest.releaseId);
+  await startClientProvision(db, env.RELEASES, staff, held, manifest.releaseId);
   await runClientProvision(
     {
       api: cloudflareApi({ token, retryDelayMs: 0 }),
@@ -95,7 +96,7 @@ const provisioned = async (jurisdiction: Jurisdiction) => {
       router: {
         hosts: env.ROUTER_HOSTS,
         domain: "grasp.test",
-        smoke: { retryDelayMs: 0 },
+        smoke,
         namespace,
         dispatcher: cloudflare.dispatcher(account.id, namespace),
       },

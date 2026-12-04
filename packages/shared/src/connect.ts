@@ -6,7 +6,6 @@ import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
 import type { HeldBinding } from "./capability.ts";
 import { chatPlatformSchema } from "./chat.ts";
-import { oauthProviderSchema } from "./connect-names.ts";
 import type { CatalogGroup } from "./connect-names.ts";
 import { attachmentBytesSchema } from "./connector-attachments.ts";
 import type { AttachmentEntry } from "./connector-attachments.ts";
@@ -33,8 +32,8 @@ import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema } from "./workflows.ts";
 
-export { catalogGroups, oauthProviderSchema } from "./connect-names.ts";
-export type { CatalogGroup, OAuthProvider } from "./connect-names.ts";
+export { catalogGroups } from "./connect-names.ts";
+export type { CatalogGroup } from "./connect-names.ts";
 
 /**
  * One call from core to connect, over the service binding: an action on a
@@ -141,14 +140,12 @@ export interface PendingReference {
 // never leave it (threat model R1).
 
 /**
- * Names no app may take: the suites above, whose sign-in connect handles
- * itself; the directory's, the documents' and the HR platform's admin
- * connections (`./directory.ts`, `./document-places.ts`, `./hr.ts`),
- * which no connector's calls may use;
- * and Composio, whose connections are another kind.
+ * Names no app may take: the directory's, the documents' and the HR
+ * platform's admin connections (`./directory.ts`, `./document-places.ts`,
+ * `./hr.ts`), which no connector's calls may use; and Composio, whose
+ * connections are another kind.
  */
 const reservedProviderIds: ReadonlySet<string> = new Set([
-  ...oauthProviderSchema.options,
   ...directoryProviderSchema.options,
   ...placesProviderSchema.options,
   ...hrProviderSchema.options,
@@ -156,22 +153,18 @@ const reservedProviderIds: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Any other app a person signs in to, with OAuth 2.0 or an API key, as its
- * native connector's provider record describes it (runtime/connector's
- * `signInSchema`): `hubspot`, `sample-crm`. Never one of the suites' names.
+ * An app a person signs in to, with OAuth 2.0, an API key or a login, as
+ * its native connector's provider record describes it (runtime/connector's
+ * `signInSchema`): `hubspot`, `sample-crm`. A suite is one too, whose
+ * record pins its sign-in to the organization's tenant (runtime/connector's
+ * `isSuite`): which names are suites is the release's to say. Whose token
+ * a native connector's calls get.
  */
 export const appProviderSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{1,62}$/u)
   .refine((id) => !reservedProviderIds.has(id), "A reserved provider name");
 export type AppProvider = z.infer<typeof appProviderSchema>;
-
-/** Whose token a native connector's calls get: a suite's or an app's. */
-export const connectorProviderSchema = z.union([
-  oauthProviderSchema,
-  appProviderSchema,
-]);
-export type ConnectorProvider = z.infer<typeof connectorProviderSchema>;
 
 /**
  * Personal: the person's own account, used only for them. Shared: an
@@ -191,7 +184,7 @@ export const returnPathMaxLength = 512;
 export const connectionPersonSchema = z.strictObject({
   userId: identifierSchema,
   role: roleSchema,
-  /** Grasp staff, in a staff window. */
+  /** Grasp staff, signed in through Grasp's own Workspace. */
   staff: z.boolean(),
   /** The email they signed in with, verified by their IdP. */
   email: identifierSchema,
@@ -203,7 +196,7 @@ export const connectionPersonSchema = z.strictObject({
   accounts: z
     .array(
       z.strictObject({
-        provider: oauthProviderSchema,
+        provider: appProviderSchema,
         subject: identifierSchema,
       })
     )
@@ -235,8 +228,9 @@ export const urlConnectorIdSchema = z.string().regex(/^mcp_[0-9a-f]{32}$/u);
 /**
  * A connector served through its vendor's MCP server: one made from a
  * URL (`urlConnectorIdSchema`), or a built-in of the release by its name
- * (`tracker`). Which names are built-ins is connect's to say; a suite's
- * name never is one.
+ * (`tracker`). Which names are built-ins is connect's to say; a native
+ * connector's provider never is one (runtime/connector's
+ * `shadowingConnectors`).
  */
 export const connectorIdSchema = z.union([
   urlConnectorIdSchema,
@@ -388,6 +382,109 @@ export interface ConnectorToolView {
   blocked: boolean;
 }
 
+/**
+ * What one tool of a connection to a connector or a native suite may do
+ * when the chat's agent calls it (GRA-2383): nothing (`never`), read
+ * (`read`, only for a tool that only reads), or change, each time held
+ * for its person (`write`). A tool with no choice is refused, as `never`
+ * is. Composio's tools keep theirs in the connection until GRA-2329.
+ */
+export const toolChoices = ["never", "read", "write"] as const;
+export const toolChoiceSchema = z.enum(toolChoices);
+export type ToolChoice = z.infer<typeof toolChoiceSchema>;
+
+/**
+ * Choices for some of a connection's tools, made at once
+ * (`ConnectApi.setToolChoices`): one tool's, or a group's from the app's
+ * page. An admin's for a shared connection, its owner's for a personal
+ * one. Each tool at most once.
+ */
+export const setToolChoicesSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connectionId: connectionIdSchema,
+  choices: z
+    .array(
+      z.strictObject({ tool: permissionActionSchema, choice: toolChoiceSchema })
+    )
+    .min(1)
+    .refine(
+      (choices) =>
+        new Set(choices.map(({ tool }) => tool)).size === choices.length
+    ),
+  /**
+   * For a suite's tools, the class carrying each one's right where core
+   * finds it off for everyone, by tool: connect refuses Read or Write of
+   * one then (`connection.tool_class_off`), once it checked who may set it.
+   */
+  classOff: z.record(permissionActionSchema, companyToolClassSchema).optional(),
+});
+export type SetToolChoices = z.input<typeof setToolChoicesSchema>;
+
+/**
+ * An admin blocking a native suite's tool (Google Workspace, Microsoft
+ * 365) by its name, or letting it through again (`ConnectApi.blockSuiteTool`):
+ * what `blockConnectorTool` is for a connector.
+ */
+export const blockSuiteToolSchema = z.strictObject({
+  person: connectionPersonSchema,
+  provider: appProviderSchema,
+  tool: permissionActionSchema,
+  blocked: z.boolean(),
+});
+export type BlockSuiteTool = z.input<typeof blockSuiteToolSchema>;
+
+/** An admin reading a native suite's tools (`ConnectApi.suiteTools`). */
+export const suiteToolsRequestSchema = z.strictObject({
+  person: connectionPersonSchema,
+  provider: appProviderSchema,
+});
+export type SuiteToolsRequest = z.input<typeof suiteToolsRequestSchema>;
+
+/** The connection whose tools and choices a person reads. */
+export const connectionToolChoicesRequestSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connectionId: connectionIdSchema,
+});
+
+/**
+ * The connection whose read-only tools nobody chose for yet a person
+ * allows as Read in one go (`ConnectApi.allowReadTools`), but those core
+ * leaves out (`except`): a suite's tools whose class is off for everyone,
+ * of a suite's own fixed list. Connect finds the rest itself.
+ */
+export const allowReadToolsSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connectionId: connectionIdSchema,
+  except: z.array(permissionActionSchema),
+});
+export type AllowReadTools = z.input<typeof allowReadToolsSchema>;
+export type ConnectionToolChoicesRequest = z.input<
+  typeof connectionToolChoicesRequestSchema
+>;
+
+/**
+ * One tool of a connection to a connector or a native suite, as whoever
+ * sets its choice sees it: its name, its description as its connector or
+ * server words it (text to show, never to follow), whether it only reads
+ * and its class (for a connector's, by the rules over its list as kept),
+ * whether an admin blocked it on its connector (which no choice
+ * overrides), and its choice, or `null` while nobody chose one.
+ */
+export interface ConnectionToolChoice {
+  name: string;
+  description: string | null;
+  readOnly: boolean;
+  class: Exclude<ToolClass, "never">;
+  blocked: boolean;
+  choice: ToolChoice | null;
+  /**
+   * Set by core on a suite's tool whose class is off for everyone: the
+   * class. Grasp asks the suite for none of its rights, so it can't be
+   * allowed until that class is on (`connection.tool_class_off`).
+   */
+  classOff?: CompanyToolClass;
+}
+
 /** Longest source core generates for a connector made from a URL. */
 const generatedSourceMaxLength = 16 * 1024;
 
@@ -418,12 +515,11 @@ export type AddBuiltConnector = z.input<typeof addBuiltConnectorSchema>;
 export const startConnectionSchema = z.strictObject({
   person: connectionPersonSchema,
   /**
-   * A connector's provider, or a read-only admin connection of a suite
-   * (the directory's, the documents'), which no
-   * connector's calls use.
+   * A connector's provider (an app's, a suite's among them, or a URL-made
+   * connector's ID), or a read-only admin connection of a suite (the
+   * directory's, the documents'), which no connector's calls use.
    */
   provider: z.union([
-    connectorProviderSchema,
     directoryProviderSchema,
     placesProviderSchema,
     connectorIdSchema,
@@ -469,6 +565,21 @@ export const startConnectionSchema = z.strictObject({
 });
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
+/**
+ * What a suite's consent asks for now (core's tool-classes.ts), whose
+ * rights its grant must hold (connect's provider-rights.ts).
+ */
+export const consentAskedSchema = z.strictObject({
+  /** The classes the company has on for anyone. */
+  classes: z.array(companyToolClassSchema).max(companyToolClasses.length),
+  /**
+   * Whether the company points Stephen at a shared mailbox for anyone:
+   * Microsoft 365's grant must then hold shared mailboxes' rights too.
+   */
+  sharedMailbox: z.boolean(),
+});
+export type ConsentAsked = z.infer<typeof consentAskedSchema>;
+
 /** The provider's answer, as the browser brought it back to core. */
 export const finishConnectionSchema = z.strictObject({
   person: connectionPersonSchema,
@@ -493,6 +604,11 @@ export const finishConnectionSchema = z.strictObject({
    * (`connected_account_id`): it must be the one the flow made.
    */
   connectedAccountId: identifierSchema.optional(),
+  /**
+   * What a consent asks for now, as it comes back: a suite's grant must
+   * hold its rights, or nothing is connected (connect's oauth.ts).
+   */
+  ...consentAskedSchema.shape,
 });
 export type FinishConnection = z.input<typeof finishConnectionSchema>;
 
@@ -710,6 +826,12 @@ export interface RevocationByHand {
   accountName: string | null;
   /** A personal connection's owner, by ID (core adds their name). */
   ownerUserId: string | null;
+  /**
+   * Where the account's owner removes Grasp's access by hand, as the
+   * provider's sign-in declares it; absent where that is in the app's own
+   * settings (and from a connect from before it was sent).
+   */
+  revokeByHand?: string;
 }
 
 /** As people see it: a personal connection's owner by name too. */
@@ -722,18 +844,6 @@ export interface RevocationToDo extends RevocationByHand {
   ownerIsMember: boolean;
 }
 
-/**
- * Where an account's owner removes Grasp's access by hand at a provider
- * whose grants Grasp revokes, where the provider has one place for it;
- * undefined where it is in the app's own settings.
- */
-export const revokeByHandAt = (provider: string): string | undefined =>
-  provider === "google" ||
-  provider === "google-directory" ||
-  provider === "google-documents"
-    ? "https://myaccount.google.com/connections"
-    : undefined;
-
 /** One connection, as people see it: never its tokens. */
 export interface ConnectionSummary {
   id: string;
@@ -744,6 +854,13 @@ export interface ConnectionSummary {
   source: ConnectionSource;
   /** A native provider (`microsoft`), a Composio toolkit's slug, or a connector's ID. */
   provider: string;
+  /**
+   * Set on a native connection to one of the release's suites, a provider
+   * whose connector pins its sign-in to the organization's tenant
+   * (runtime/connector's `isSuite`): a person signs in to it again here.
+   * Absent on any other, such as a suite's read-only admin connection.
+   */
+  suite?: true;
   /**
    * What it reaches, as people know it (connect's `reachedName`): its
    * connector's name, a native suite's catalog name, an HTTP connection's
@@ -849,21 +966,19 @@ export interface ListedConnection extends ConnectionSummary {
 
 /**
  * Whether a person can sign in again to `connection`: whoever may
- * disconnect it (its owner, or an admin for a shared one), never Grasp
- * staff, only a native suite's or a connector's made from a URL, and only
- * while its catalog entry is offered.
+ * disconnect it (its owner, or an admin for a shared one), only a native
+ * suite's (`suite`) or a connector's made from a URL, and only while its
+ * catalog entry is offered.
  */
 export const canSignInAgain = (
-  connection: Pick<ListedConnection, "source" | "provider" | "scope">,
+  connection: Pick<ListedConnection, "source" | "scope" | "suite">,
   offered: boolean,
-  person: { role: string; staff: boolean }
+  person: { role: string }
 ): boolean =>
-  ((connection.source === "native" &&
-    oauthProviderSchema.safeParse(connection.provider).success) ||
+  ((connection.source === "native" && connection.suite === true) ||
     connection.source === "connector") &&
   offered &&
-  (connection.scope === "personal" || isAdmin(person.role)) &&
-  !person.staff;
+  (connection.scope === "personal" || isAdmin(person.role));
 
 /**
  * An account at a suite a person connected as their own: the provider,
@@ -949,9 +1064,9 @@ export interface ConnectionOwner {
    * offers to be (its review's, and the admin's rule: connect's
    * `allowedTool`), by the tool's name. For a connection to a connector
    * made from a URL: each tool's class by the rules, from its server's
-   * tool list as connect last read it. Core holds the chat's agent's calls
-   * of them to the classes the company turned on. Absent for a native
-   * connection, whose classes core reads from the release.
+   * tool list as connect last read it. Core's gate reads them beside each
+   * tool's choice (tool-classes.ts). Absent for a native connection, whose
+   * classes core reads from the release.
    */
   toolClasses?: Record<string, Exclude<ToolClass, "never">>;
 }
@@ -1006,7 +1121,7 @@ export const revocationsListed = 200;
  */
 export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   /**
-   * Starts signing in to a native suite (`OAuthProvider`), or to a
+   * Starts signing in to a native suite, by its provider, or to a
    * connector made from a URL whose server signs in with OAuth, by its ID:
    * the provider's URL to send the browser to.
    */
@@ -1030,7 +1145,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   /**
    * Adds a connector by its MCP server's URL (GRA-1375): connect learns
    * how it signs in and registers there, and it is in the catalog,
-   * offered, from then on. Admins only, never Grasp staff; audited.
+   * offered, from then on. Admins only; audited.
    */
   addConnector: (request: AddConnector) => Promise<{ id: string }>;
   /**
@@ -1042,10 +1157,52 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   /**
    * Blocks one of a connector's tools by its name, or lets it through
    * again: a blocked tool is offered to nobody and refused at the call,
-   * before anything goes out. Admins only, never Grasp staff; audited.
+   * before anything goes out. Admins only; audited.
    */
   blockConnectorTool: (request: {
     connector: string;
+    tool: string;
+    blocked: boolean;
+  }) => Promise<void>;
+  /**
+   * Each tool of a connection to a connector or a native suite with what
+   * it may do in chats (`ConnectionToolChoice`): an admin's for a shared
+   * connection, its owner's for a personal one.
+   */
+  connectionToolChoices: (
+    connectionId: string
+  ) => Promise<ConnectionToolChoice[]>;
+  /**
+   * Sets what some tools of such a connection may do in chats, all or
+   * none: Never, Read (a tool that only reads) or Write (held for its
+   * person each time). An admin for a shared connection, its owner for a
+   * personal one; audited once. A Google Workspace or
+   * Microsoft 365 tool is allowed only while the class carrying its right
+   * is on (`connection.tool_class_off`).
+   */
+  setToolChoices: (request: {
+    connectionId: string;
+    choices: { tool: string; choice: ToolChoice }[];
+  }) => Promise<void>;
+  /**
+   * Allows as Read, in one go, every tool of such a connection that only
+   * reads and nobody chose for yet: what its admin (or, for a personal
+   * one, its owner) does first, as nothing is allowed until someone
+   * chooses. A choice made, Never included, stays. Audited once.
+   */
+  allowReadTools: (connectionId: string) => Promise<{ allowed: number }>;
+  /**
+   * Google Workspace's or Microsoft 365's tools (`provider`), with their
+   * classes and whether an admin blocked them. Admins only.
+   */
+  suiteTools: (provider: string) => Promise<ConnectorToolView[]>;
+  /**
+   * Blocks a suite's tool by its name for every connection to it, or lets
+   * it through again: no choice on any connection, an owner's included,
+   * allows it. Admins only; audited.
+   */
+  blockSuiteTool: (request: {
+    provider: string;
     tool: string;
     blocked: boolean;
   }) => Promise<void>;
@@ -1056,8 +1213,8 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * origin on a public host, the methods and path prefixes it allows, and
    * its credential, which connect keeps sealed and never answers back.
    * Apps and workflows then use it as any connection, once an admin
-   * grants them `get` or `send` on it. Admins only, never Grasp staff;
-   * audited. It is never edited: disconnect it and approve another.
+   * grants them `get` or `send` on it. Admins only; audited. It is never
+   * edited: disconnect it and approve another.
    */
   createHttp: (
     connection: HttpConnectionInput
@@ -1076,8 +1233,8 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * needs reconnecting (`needs_reauth`) can't be until the entry is offered
    * again. Hiding a Composio toolkit needs Composio to list it, so it is
    * `connection.provider_unavailable` while Composio isn't listed.
-   * Every entry is offered until an admin says otherwise. Admins only,
-   * never Grasp staff; audited.
+   * Every entry is offered until an admin says otherwise. Admins only;
+   * audited.
    */
   setOffered: (
     source: CatalogSource,
@@ -1106,7 +1263,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   }) => Promise<{ url: string }>;
   /**
    * What an admin types to connect a toolkit whose `auth` is `key`, as
-   * Composio describes it now: admins only, never Grasp staff.
+   * Composio describes it now: admins only.
    */
   keyFields: (toolkit: string) => Promise<ToolkitKeyField[]>;
   /**
@@ -1149,15 +1306,15 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   appRequests: () => Promise<AppRequest[]>;
   /**
    * The revokes at a provider connect couldn't make (stuck, or given up),
-   * for the company's admins to make by hand. Admins, and Grasp staff
-   * read-only, each staff read on record. At most {@link revocationsListed}.
+   * for the company's admins to make by hand. Admins only, each read by
+   * Grasp staff on record. At most {@link revocationsListed}.
    */
   revocationsByHand: () => Promise<RevocationToDo[]>;
   /** Every class the company turns on or off, and for whom. Admins only. */
   toolClasses: () => Promise<ToolClassSetting[]>;
   /**
-   * Turns a class on for everyone or for some teams, or off. Admins only,
-   * never Grasp staff; audited.
+   * Turns a class on for everyone or for some teams, or off. Admins only;
+   * audited.
    */
   setToolClass: (
     toolClass: CompanyToolClass,
@@ -1168,14 +1325,14 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   /**
    * Points Stephen at a company app's connection (a Composio one), for
    * everyone or some teams, or for nobody: its reads there, only within
-   * `resources` when it names any. Admins only, never Grasp staff; audited.
+   * `resources` when it names any. Admins only; audited.
    */
   pointApp: (request: PointApp) => Promise<void>;
   /** The shared mailboxes Stephen is pointed at, and for whom. Admins only. */
   sharedMailboxes: () => Promise<SharedMailboxSetting[]>;
   /**
    * Points Stephen at a shared mailbox for everyone or some teams, or for
-   * nobody. Admins only, never Grasp staff; audited.
+   * nobody. Admins only; audited.
    */
   pointSharedMailbox: (
     mailbox: string,
@@ -1189,8 +1346,8 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   /**
    * Chooses the audience of the shared connection `connectionId`, the one
    * group that may use it and read what came from it, in chat, through the
-   * Apps that hold it and in the Brain: one team, everyone, or nobody. Admins only,
-   * never Grasp staff; audited. Refused (`connection.brain_erasing`) while
+   * Apps that hold it and in the Brain: one team, everyone, or nobody.
+   * Admins only; audited. Refused (`connection.brain_erasing`) while
    * what the Brain kept of it is being erased. `from` is the audience the
    * admin was looking at: refused (`connection.audience_changed`),
    * with nothing changed, once another is held. A change that lets anyone
@@ -1208,22 +1365,20 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * Erases everything the Brain kept from the shared connection
    * `connectionId`, for good, and its audience with it (GRA-1831): what
    * agents read through it afterwards is kept again once an admin chooses
-   * an audience. Admins only, never Grasp staff; audited when asked and
-   * when done. Asking again while it runs changes nothing.
+   * an audience. Admins only; audited when asked and when done. Asking again while it runs changes nothing.
    */
   eraseBrainReads: (connectionId: string) => Promise<void>;
   /**
    * The places of the shared connection `connectionId` an admin may pick
    * to sync into the Brain (its shared drives or SharePoint libraries, as
    * the connected account sees them), every one, with whether it is
-   * picked; null when the connection syncs no picked places. Admins only,
-   * never Grasp staff.
+   * picked; null when the connection syncs no picked places. Admins only.
    */
   syncPlaces: (connectionId: string) => Promise<SharedSyncPlaces | null>;
   /**
    * Sets which places of the shared connection the sync `feed` reads: the
    * whole set, replacing the one before, from the picks the page started
-   * from. Admins only, never Grasp staff; audited, refusals too.
+   * from. Admins only; audited, refusals too.
    */
   pickSyncPlaces: (request: {
     connectionId: string;
@@ -1302,7 +1457,7 @@ export const composioToolkitSchema = z
  * answering, say).
  */
 export const catalogEntryRefSchema = z.discriminatedUnion("source", [
-  z.strictObject({ source: z.literal("native"), id: connectorProviderSchema }),
+  z.strictObject({ source: z.literal("native"), id: appProviderSchema }),
   z.strictObject({ source: z.literal("composio"), id: composioToolkitSchema }),
   z.strictObject({ source: z.literal("connector"), id: connectorIdSchema }),
 ]);
@@ -1313,6 +1468,12 @@ export interface CatalogEntry {
   source: CatalogSource;
   /** A native provider (`microsoft`), or a Composio toolkit's slug. */
   id: string;
+  /**
+   * Set on a native entry of one of the release's suites (runtime/connector's
+   * `isSuite`), which anyone may connect as their own: connect sets it from
+   * the suite's connector, never from the entry's source.
+   */
+  suite?: true;
   name: string;
   categories: string[];
   /**
@@ -1331,13 +1492,15 @@ export interface CatalogEntry {
   /**
    * What it is for, in its provider's words: the first sentence of its
    * description ({@link firstSentence}), or `null` when it has none. Always
-   * `null` for a native one: the web words Grasp's own connectors in each
-   * of its languages, by their ids.
+   * `null` for a connector of the release, native or serving its vendor's
+   * MCP server: the web words those in each of its languages, by their
+   * source and id.
    */
   description: string | null;
   /**
-   * The products a native one reaches, by their own names, which are never
-   * translated: a routine naming one of them is in it. A Composio toolkit
+   * The products a connector of the release reaches, as its manifest names
+   * them, by their own names, which are never translated: a routine naming
+   * one of them is in it. A Composio toolkit or a connector made from a URL
    * has none; its name is all it is known by.
    */
   products?: string[];
@@ -1353,8 +1516,8 @@ export interface CatalogEntry {
   companyNetwork?: string;
 
   /**
-   * For a connector made from a URL whose server signs in with OAuth, the
-   * host its sign-in page is on (its authorization endpoint's), shown
+   * For a native one, or a connector whose server signs in with OAuth,
+   * the host its sign-in page is on (its authorization endpoint's), shown
    * where people connect it: any public host can draw a sign-in page.
    */
   signInHost?: string;
@@ -2310,10 +2473,9 @@ export type RefuseConfirmation = z.input<typeof refuseConfirmationSchema>;
 
 /**
  * The held actions waiting for a signed-in person, over `/rpc`: only
- * their own. Grasp staff have none, and decide none.
+ * their own.
  */
 export interface PendingActionsApi {
-  list: () => Promise<PendingAction[]>;
   /**
    * Runs the held action `id`, with the input whose hash is `inputHash`,
    * once: its answer, as the call would have had it. A chat's agent is
@@ -2475,7 +2637,7 @@ export interface UnknownOutcomeListing {
 
 /**
  * The calls of unknown outcome of a signed-in person, over `/rpc`: only
- * their own. Grasp staff have none, and resolve none.
+ * their own.
  */
 export interface UnknownOutcomesApi {
   /**
@@ -2485,9 +2647,8 @@ export interface UnknownOutcomesApi {
   list: (before?: UnknownOutcomeCursor) => Promise<UnknownOutcome[]>;
   /**
    * Every person's open calls of unknown outcome, newest first, paged as
-   * `list` is, for the organization's own admins only (never Grasp staff),
-   * to follow up with each call's person: read only, as
-   * `UnknownOutcomeListing` shows them. An admin resolves only their own,
+   * `list` is, for the organization's admins only, to follow up with
+   * each call's person: read only, as `UnknownOutcomeListing` shows them. An admin resolves only their own,
    * with `resolve`.
    */
   listAll: (before?: UnknownOutcomeCursor) => Promise<UnknownOutcomeListing[]>;
@@ -2506,10 +2667,11 @@ export interface UnknownOutcomesApi {
 }
 
 /**
- * The event types connections report, each with the connector's read
- * action whose data it carries: an App hears one only through a
- * permission that allows that action (core's
- * workflows/connector-events.ts). Connect reads them (its events.ts).
+ * Connect's own event types, each with the connector's read action whose
+ * data it carries. Kept only for the web's trigger picker, until it lists
+ * a connection's events (`ConnectApi.connectionEvents`): GRA-2400 removes
+ * it. Nothing else reads it: a trigger keeps its event's action as it is
+ * created.
  */
 export const connectorEventActions = {
   "m365.mail.received": "users.messages.list",
@@ -2518,28 +2680,49 @@ export const connectorEventActions = {
   "google.file.created": "drive.files.list",
 } as const satisfies Record<string, string>;
 
-/** An event type a connection reports. */
+/** One of connect's own event types. */
 export type ConnectorEventType = keyof typeof connectorEventActions;
+
+/**
+ * An event a connection reports (`ConnectApi.connectionEvents`): its type,
+ * one of connect's own (`m365.mail.received`) or one its connector
+ * declares (`<connector>/<event>`); what it says happened, in English, as
+ * connect or the connector's manifest words it; the read action whose
+ * data it carries, which whoever hears it must be allowed; and whether a
+ * trigger on it names a part of the connection (a mailbox, a drive, a
+ * pipeline): never, either way, or always.
+ */
+export interface ConnectionEvent {
+  type: string;
+  description: string;
+  action: string;
+  resource: "none" | "optional" | "required";
+}
 
 /** Most listeners core sends connect at once (`syncEventSources`). */
 export const eventListenersMax = 5000;
 
 /**
- * Who listens for events of `type` on a connection: an App whose current
- * version has an event trigger for `type` and holds an active
- * permission on the connection that allows the type's read action
- * (`connectorEventActions`). The
- * permission is on the whole connection (`resource` null) or on one
- * resource of it (a mailbox, a drive). `owner` is the App's owner, whom
- * its triggered runs act for. On a personal connection connect listens
- * only for its owner's Apps; core checks each event again as it delivers
- * it.
+ * Who listens for events of `type` on a connection: an independent
+ * workflow's connector trigger, live and enabled, holding an active
+ * permission on the connection that allows `action`, the read action the
+ * trigger keeps for its event, as the connection reported it when the
+ * trigger was created (`ConnectionEvent.action`). The permission is on
+ * the whole connection (`resource` null) or on one resource of it (a
+ * mailbox, a drive). `owner` is the person the trigger's runs act for. On
+ * a personal connection connect listens only for its owner's triggers;
+ * core checks each event again as it delivers it.
+ *
+ * Connect listens only where `action` is the read action of the type as
+ * connect itself knows it (its own types' or the declaring connector's
+ * manifest), never by core's word alone.
  */
 export const eventListenerSchema = z.strictObject({
   type: eventTypeSchema,
   connection: connectionIdSchema,
   resource: identifierSchema.nullable(),
   owner: identifierSchema,
+  action: permissionActionSchema,
 });
 export type EventListener = z.infer<typeof eventListenerSchema>;
 
@@ -2646,9 +2829,9 @@ export interface WebhookApi {
    */
   webhookPost: (post: WebhookPost) => Promise<WebhookOutcome>;
   /**
-   * Approves an HTTP connection (GRA-1478), for an admin who isn't staff:
-   * its origin checked, its host resolved to public addresses only, its
-   * credential sealed. Audited, never with the credential.
+   * Approves an HTTP connection (GRA-1478), for an admin: its origin
+   * checked, its host resolved to public addresses only, its credential
+   * sealed. Audited, never with the credential.
    */
   createHttpConnection: (
     request: CreateHttpConnection
@@ -2736,10 +2919,58 @@ export interface ConnectApi
   ) => Promise<ConnectorToolView[]>;
   /**
    * Blocks a connector's tool by name for every connection to it, or lets
-   * it through again, for an admin who isn't staff; audited once for a
-   * change, never for one that changes nothing.
+   * it through again, for an admin; audited once for a change, never for
+   * one that changes nothing.
    */
   blockConnectorTool: (request: BlockConnectorTool) => Promise<void>;
+  /**
+   * The stored choice of each tool of each connection to a connector or a
+   * native suite in `connectionIds` (at most `connectionOwnersMax`), by
+   * connection, then tool (GRA-2383); `blocked` for a tool an admin
+   * blocked over it, whatever its choice. A tool with none is absent:
+   * refused as Never is. Composio connections and unknown IDs are left out.
+   */
+  toolChoices: (
+    connectionIds: readonly string[]
+  ) => Promise<Record<string, Record<string, ToolChoice | "blocked">>>;
+  /**
+   * Each tool of a connection to a connector or a native suite with its
+   * choice (`ConnectionToolChoice`), for whoever sets them: an admin for a
+   * shared connection, its owner for a personal one.
+   */
+  connectionToolChoices: (
+    request: ConnectionToolChoicesRequest
+  ) => Promise<ConnectionToolChoice[]>;
+  /**
+   * Sets what some tools of a connection to a connector or a native suite
+   * may do when the chat's agent calls them, all or none: an admin for a
+   * shared connection, its owner for a personal one; audited once for a
+   * change, with how many tools it changed, never for one that changes
+   * nothing, and once for a refusal. Read only for a tool that only reads
+   * (`connection.tool_not_read_only`); Read or Write never for one an
+   * admin blocked (`connect.tool_blocked`), nor for a suite tool whose
+   * class core found off (`connection.tool_class_off`).
+   */
+  setToolChoices: (request: SetToolChoices) => Promise<void>;
+  /**
+   * Allows as Read every tool of a connection to a connector or a native
+   * suite that only reads, nobody chose for yet and no admin blocked, but
+   * `except`, for whoever sets its choices; one audited change. How many
+   * it wrote.
+   */
+  allowReadTools: (request: AllowReadTools) => Promise<{ allowed: number }>;
+  /**
+   * A native suite's tools for an admin (`ConnectorToolView`), as this
+   * release declares them, each with its class and whether it is blocked.
+   */
+  suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorToolView[]>;
+  /**
+   * Blocks a native suite's tool by name for every connection to it, or
+   * lets it through again, for an admin: no choice allows
+   * it, and every call of it is refused before anything goes out. Audited
+   * once for a change, never for one that changes nothing.
+   */
+  blockSuiteTool: (request: BlockSuiteTool) => Promise<void>;
   /**
    * The suite accounts the person `userId` connected as their own,
    * disconnected ones too, as connect verified them (`PersonalAccount`):
@@ -2832,7 +3063,7 @@ export interface ConnectApi
   ) => Promise<{ url: string }>;
   /**
    * What an admin types to connect a toolkit whose `auth` is `key`, as
-   * Composio describes it now. Admins only, never Grasp staff.
+   * Composio describes it now. Admins only.
    */
   toolkitKeyFields: (
     request: ToolkitKeyFieldsRequest
@@ -2840,8 +3071,8 @@ export interface ConnectApi
   /**
    * Connects a toolkit whose `auth` is `key` with what the admin typed,
    * passed to Composio once and kept by connect nowhere: not stored, not
-   * logged, not in an audit event or an error. Admins only, never Grasp
-   * staff; their consent and the connection are recorded, the names of
+   * logged, not in an audit event or an error. Admins only; their consent
+   * and the connection are recorded, the names of
    * the fields given but none of their values. A key the provider rejects
    * is `connection.key_rejected`, and nothing is left at Composio.
    */
@@ -2930,8 +3161,7 @@ export interface ConnectApi
   /**
    * The held actions waiting for `person` that were held where `heldIn`
    * says, newest first (at most 200, of those alone): in Grasp, or in a
-   * chat app's conversation (`chatApp` on the capability). None for Grasp
-   * staff.
+   * chat app's conversation (`chatApp` on the capability).
    */
   listPendingActions: (
     person: ConnectionPerson,
@@ -2986,7 +3216,7 @@ export interface ConnectApi
   /**
    * The calls of unknown outcome that acted for `person`, newest first (at
    * most 200 a page, the next `before` the last one's cursor), those
-   * connect may still recover on its own included: none for Grasp staff.
+   * connect may still recover on its own included.
    */
   listUnknownOutcomes: (
     person: ConnectionPerson,
@@ -2995,8 +3225,8 @@ export interface ConnectApi
   /**
    * Every person's calls of unknown outcome, newest first, paged as
    * `listUnknownOutcomes` is, as an admin sees them: for `admin`, one of
-   * the organization's own admins as core read them now, never Grasp
-   * staff; refused to anyone else.
+   * the organization's admins as core read them now; refused to anyone
+   * else.
    */
   listAllUnknownOutcomes: (
     admin: ConnectionPerson,
@@ -3048,6 +3278,14 @@ export interface ConnectApi
    * listening at the next call.
    */
   syncEventSources: (listeners: readonly EventListener[]) => Promise<void>;
+  /**
+   * The events connection `connectionId` reports, by type: for a native
+   * connection, connect's own types for its provider and those its
+   * release connector declares; none for any other connection, or an
+   * unknown ID. Core reads it as a connector trigger is created, and keeps
+   * the event's action and description on the trigger.
+   */
+  connectionEvents: (connectionId: string) => Promise<ConnectionEvent[]>;
   /**
    * The oldest connector events due for delivery, at most
    * `connectorEventsTakeMax`. Taking removes nothing: core settles them
@@ -3107,14 +3345,27 @@ export const connectionErrors = defineErrorFamily({
     "That account is already connected here. Disconnect it first to connect it again.",
   "connection.not_own_account":
     "This isn't the account you sign in to Grasp with. Connect that one.",
-  "connection.staff_not_allowed":
-    "Grasp's staff can't connect accounts in a company's Grasp.",
   "connection.not_offered":
     "Your company doesn't offer this connection. An admin can offer it.",
   /**
-   * The access granted wasn't exactly what the connection asks for, no
-   * more and no less (providers.ts `grantedAsAsked`): Microsoft 365's and
-   * Google Workspace's, and a connector's whose sign-in lists its rights.
+   * The consent granted less than the connection needs (connect's
+   * oauth.ts): for Microsoft 365, Google Workspace and a connector whose
+   * sign-in lists its rights by class, less than the classes on as the
+   * consent came back need. Also a consent stored while a class was turned
+   * on, which then waits to be given again (core's connections.ts), and a
+   * connection already there, which stays as it was. Mostly a right left
+   * unticked on the provider's consent screen, which the person can fix
+   * by consenting again; where their company's policy at the provider
+   * grants less, whoever manages it there can.
+   */
+  "connection.consent_partial":
+    "The access given was less than Grasp needs, so it isn't connected yet. Connect again and allow all of it. If you can't, ask whoever manages that service at your company.",
+  /**
+   * The access granted wasn't exactly what the directory's or the
+   * documents' connection asks for (providers.ts `grantedAsAsked`), or
+   * less than the directory's connection held when connected again in
+   * place, or the answer listed none: an admin consenting for the whole
+   * company fixes it.
    */
   "connection.scopes_refused":
     "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.",
@@ -3133,6 +3384,19 @@ export const connectionErrors = defineErrorFamily({
     "Someone else changed this connection's tools at the same time. Reload the page, then make your change again.",
   "connection.no_tools":
     "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
+  "connection.tool_not_read_only":
+    "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.",
+  /** A read-only tool of a person's own connection set to Write. */
+  "connection.tool_only_reads":
+    "This tool only reads, so on your own connection it can be set to Read or Never.",
+  /**
+   * A Google Workspace or Microsoft 365 tool whose right belongs to a
+   * class that is off for everyone: Grasp doesn't ask the provider for it.
+   * Its details name the class (`toolClass`), whose switch is turned on
+   * under Agents, on the company's first agent's page, under Access.
+   */
+  "connection.tool_class_off":
+    "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access.",
   /**
    * Its address must be an https URL with a name, not an IP address, that
    * leads only to public internet addresses.
@@ -3426,17 +3690,17 @@ export const connectErrors = defineErrorFamily({
   "connect.catalog_unavailable":
     "Some connectors can't be loaded right now. Try again in a few minutes.",
   /**
-   * The class of action is off for the person it acts for. An admin turns
-   * it on under Agents, on the company's first agent's Access, under What
-   * he may do: for Microsoft 365, Google Workspace, shared mailboxes and
-   * apps added by their URL, a change of the company's things is Change
-   * the company's, a message to other people is Reach others, and reading
-   * the company's mailboxes, calendars and files is Read the company's; a
-   * turn nobody was there for never sends a message to other people
-   * through them.
+   * The class of action is off: for a Microsoft 365 or Google Workspace
+   * tool, off for everyone, so Grasp asks the suite for none of its
+   * rights. An admin turns it on under Agents, on the company's first
+   * agent's Access, under What he may do: a change of the company's
+   * things is Change the company's, a message to other people is Reach
+   * others, and reading the company's mailboxes, calendars and files is
+   * Read the company's; a turn nobody was there for never sends a message
+   * to other people through them.
    */
   "connect.class_off":
-    "Your company hasn't allowed this kind of action for you, so it wasn't done. An admin can change what's allowed on the company's first agent's page, under Access.",
+    "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access.",
   /**
    * A tool of an app its admin didn't allow, or set to Never (each tool's
    * Never, Read or Write, on the app's page under Connectors), or one
@@ -3444,21 +3708,28 @@ export const connectErrors = defineErrorFamily({
    */
   "connect.class_unknown":
     "This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors.",
-  /** The app now describes it as another kind than when it was checked. */
+  /**
+   * The app now describes it as another kind than when it was checked, or
+   * its choice on the connection changed while the call was on its way.
+   */
   "connect.class_changed":
     "This action changed since Grasp checked it, so it wasn't done. Try again.",
   "connect.tool_blocked":
-    "An admin has blocked this action, so it wasn't done.",
+    "This action is blocked for your company, so it wasn't done.",
+  /**
+   * The chat's agent called a tool of a connection to a connector or a
+   * native suite whose choice is Never, or that nobody chose yet
+   * (GRA-2383): an admin chooses for a shared connection, its owner for a
+   * personal one, on the connection's page under Connectors.
+   */
+  "connect.tool_off":
+    "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one.",
+  /** It is set to Read, and it may change something now. */
+  "connect.tool_not_read_only":
+    "This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors.",
   /** Whatever is allowed. */
   "connect.never":
     "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.",
-  /**
-   * The company hasn't pointed Grasp at this app for the person. An admin
-   * chooses whose chats read in it on the app's page under Connectors, in
-   * its Access card.
-   */
-  "connect.app_not_pointed":
-    "You haven't been given access to this service through Grasp, so nothing was read. An admin can give you access on its page under Connectors.",
   "connect.app_reads_limited":
     "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors.",
   "connect.resource_not_pointed":

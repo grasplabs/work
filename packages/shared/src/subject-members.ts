@@ -8,8 +8,7 @@ import { identifierSchema } from "./ids.ts";
 // organization's members (@grasp-os/shared/members). Each is private: open to its owner
 // (always a builder, and not listed), to the organization's admins, who
 // manage every one, and to the people, teams and projects it is shared
-// with. Anyone with a role in it lists them; its builders change them,
-// never Grasp staff.
+// with. Anyone with a role in it lists them; its builders change them.
 
 /**
  * A role in one App or workflow: a `user` uses it; a `builder` also

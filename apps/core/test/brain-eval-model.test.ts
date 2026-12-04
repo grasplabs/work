@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import { recallAs } from "../src/brain-next.ts";
 import { parseModelRef } from "../src/model-catalog.ts";
-import { usageRecorded } from "../src/model-usage.ts";
 import { answerAndJudge, bothArms } from "./brain-eval-arms.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
 import { realProvider } from "./brain-real-provider.ts";
@@ -28,8 +27,8 @@ import {
   setProblems,
 } from "./fixtures/brain-eval/set.ts";
 import { mockIdp } from "./idp.ts";
-import { answeringProvider } from "./model-provider.ts";
-import { spentMicros } from "./model-usage.ts";
+import { answeringProvider, latestProvider } from "./model-provider.ts";
+import { answersRecorded, spentMicros } from "./model-usage.ts";
 import { realProviderTakes, unreachableModel } from "./real-providers.ts";
 import { testBinding } from "./test-env.ts";
 import { withoutEmbedder } from "./without-embedder.ts";
@@ -78,9 +77,15 @@ const idp = mockIdp();
 /** The months a run's spend is in: the one it started in, and now. */
 const monthOf = (at: Date): string => at.toISOString().slice(0, 7);
 
-/** What core recorded as spent in `months`, in micros, once its records are written. */
+/**
+ * What core recorded as spent in `months`, in micros, once the gateway
+ * recorded every answer of the provider answering now.
+ */
 const spentIn = async (months: ReadonlySet<string>): Promise<number> => {
-  await usageRecorded();
+  const provider = latestProvider();
+  if (provider !== undefined) {
+    await answersRecorded(provider);
+  }
   let total = 0;
   for (const month of months) {
     // oxlint-disable-next-line no-await-in-loop -- a month or two

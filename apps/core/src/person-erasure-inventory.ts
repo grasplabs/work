@@ -229,7 +229,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.stephen_reach": { company: "settings an admin changed" },
   "core.stephen_places": { company: "settings an admin changed" },
-  "core.app_tool_classes": { company: "settings an admin changed" },
   // Their own agents (`owner_id`), with those agents' documents. The
   // company's agents, and what an admin gave them, stay the company's.
   "core.agents": { erased: "workspace" },
@@ -401,6 +400,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.sdk_resource_bindings": noPerson,
   // Public npm package versions, stored once for every App: no person.
   "core.stored_packages": noPerson,
+  // An approved graph's pinned types-only part: public packages, no person.
+  "core.package_types": noPerson,
   "core.workflow_resource_run_control_keys": noPerson,
   "core.workflow_resource_run_terminations": noPerson,
   "core.workflow_run_wakes": noPerson,
@@ -493,7 +494,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // what it was taken over loses one (the store's `#forgetOpinionsOf`).
   "onboarding.opinion_inputs": { erased: "interview" },
   "onboarding.opinion_people": { erased: "interview" },
-  "onboarding.interview_settings": { erased: "interview" },
   // An interview's (`link:<person>`) go with it; an admin's
   // (`admin:<user>`), hashes of what the voice said for them, go with
   // the interview area too (person-erasure.ts).
@@ -779,7 +779,6 @@ export const reviewedPersonColumns: Readonly<
   "core.app_resource_bindings": ["approved_by", "revoked_by"],
   "core.app_test_decisions": ["decided_by", "recipients"],
   "core.app_test_runs": ["deciders", "principal"],
-  "core.app_tool_classes": ["changed_by"],
   "core.app_versions": ["author_id"],
   "core.app_webhook_deliveries": ["person_id"],
   "core.app_webhooks": ["approved_by", "created_by"],
@@ -895,7 +894,6 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.opinion_backers": ["person"],
   "onboarding.opinion_people": ["person"],
   "onboarding.counted": ["person"],
-  "onboarding.interview_settings": ["person"],
   "onboarding.interview_states": ["person"],
   "onboarding.interviews": ["person"],
   "onboarding.link_codes": ["person"],

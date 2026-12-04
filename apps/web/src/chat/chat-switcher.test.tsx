@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
+import { chatListPage } from "@grasp-os/shared/chat";
 import type {
+  ChatListOptions,
   ChatListUpdate,
   ChatSearchHit,
   ChatSummary,
@@ -30,15 +32,44 @@ import { ChatSwitcherProvider, useChatsSearch } from "./chat-switcher.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+/** Every mark the list watches is in view as soon as it is watched: the person scrolled to it. */
+class InView {
+  readonly #heard: (entries: { isIntersecting: boolean }[]) => void;
+  #watching = false;
+
+  constructor(heard: (entries: { isIntersecting: boolean }[]) => void) {
+    this.#heard = heard;
+  }
+
+  observe(): void {
+    this.#watching = true;
+    queueMicrotask(() => {
+      if (this.#watching) {
+        this.#heard([{ isIntersecting: true }]);
+      }
+    });
+  }
+
+  unobserve(): void {
+    this.#watching = false;
+  }
+
+  disconnect(): void {
+    this.#watching = false;
+  }
+}
+Reflect.set(globalThis, "IntersectionObserver", InView);
+
 let root: Root | undefined;
 
 const today = new Date().toISOString();
 
-const chat = (id: string, title: string): ChatSummary => ({
+/** A chat of today's, last active `minutesAgo` before the test began. */
+const chat = (id: string, title: string, minutesAgo = 0): ChatSummary => ({
   id,
   title,
   createdAt: today,
-  lastAt: today,
+  lastAt: new Date(Date.parse(today) - minutesAgo * 60_000).toISOString(),
   running: false,
   unread: false,
   make: null,
@@ -55,29 +86,44 @@ const Sidebar = () => (
 );
 
 const board = chat("board", "Board report");
-const lease = chat("lease", "Lease of the office");
-const travel = chat("travel", "Trip to Lyon");
+const lease = chat("lease", "Lease of the office", 1);
+const travel = chat("travel", "Trip to Lyon", 2);
 
 /**
  * A page in the frame, with nothing of the chats on it, whose core pushes
- * `listed` and counts `archivedCount` archived chats, lists the archived
- * ones as `archived` answers, and finds `found` for any search.
+ * `listed`, its first page, and counts `archivedCount` archived chats,
+ * lists the archived ones as `archived` answers and each page of the rest
+ * after the first as `older` does, and finds `found` for any search.
  */
-const shown = async (
-  found: (query: string) => Promise<ChatSearchHit[]>,
-  listed: ChatSummary[] = [board, lease, travel],
-  archived: () => Promise<ChatSummary[]> = async () =>
-    await Promise.resolve([]),
-  archivedCount = 0
-) => {
+const shown = async ({
+  found = async () => await Promise.resolve([]),
+  listed = [board, lease, travel],
+  archived = async () => await Promise.resolve([]),
+  archivedCount = 0,
+  older = () => [],
+  archive = () => {
+    // Nothing kept of it.
+  },
+  searchComplete = true,
+}: {
+  found?: (query: string) => Promise<ChatSearchHit[]>;
+  listed?: ChatSummary[];
+  archived?: () => Promise<ChatSummary[]>;
+  archivedCount?: number;
+  older?: (before: ChatListOptions["before"]) => ChatSummary[];
+  archive?: (chatId: string) => void;
+  searchComplete?: boolean;
+} = {}) => {
   const asked: string[] = [];
+  const pushed: { to?: (update: ChatListUpdate) => void } = {};
   const chats = {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+      pushed.to = onUpdate;
       onUpdate({
+        kind: "first",
         chats: listed,
-        removed: [],
-        full: true,
         archived: archivedCount,
+        searchComplete,
       });
       return await Promise.resolve({
         release: async () => {
@@ -88,7 +134,14 @@ const shown = async (
         },
       });
     },
-    list: async () => await archived(),
+    archive: async (chatId: string) => {
+      archive(chatId);
+      await Promise.resolve();
+    },
+    list: async (options: ChatListOptions = {}) =>
+      options.archived === true
+        ? await archived()
+        : await Promise.resolve(older(options.before)),
     search: async (query: string) => {
       asked.push(query);
       return await found(query);
@@ -122,7 +175,35 @@ const shown = async (
     );
     await router.load();
   });
-  return { asked };
+  return {
+    asked,
+    /** Core pushes that these chats left the list, deleted or archived elsewhere. */
+    removed: async (...removed: string[]) => {
+      await act(async () => {
+        pushed.to?.({
+          kind: "changed",
+          chats: [],
+          removed,
+          archived: 0,
+          searchComplete: true,
+        });
+        await Promise.resolve();
+      });
+    },
+    /** Core pushes that search covers all the person said again. */
+    complete: async () => {
+      await act(async () => {
+        pushed.to?.({
+          kind: "changed",
+          chats: [],
+          removed: [],
+          archived: 0,
+          searchComplete: true,
+        });
+        await Promise.resolve();
+      });
+    },
+  };
 };
 
 const dialog = (): HTMLElement | null =>
@@ -134,7 +215,14 @@ const dialog = (): HTMLElement | null =>
  * window's own rows ("New chat", "Archived") too.
  */
 /** The rows the window's own places take: not chats. */
-const placeRows = new Set(["new", "archived", "back", "retry-search"]);
+const placeRows = new Set([
+  "new",
+  "archived",
+  "back",
+  "retry-search",
+  "more-chats",
+  "more-chats-retry",
+]);
 
 const rows = (): string[] =>
   [...(dialog()?.querySelectorAll('[role="option"]') ?? [])]
@@ -247,7 +335,9 @@ describe("the chats window", () => {
 
   it("opens with ⌘K on the person's chats, and narrows them by title, then by what core found was said", async () => {
     const answer = Promise.withResolvers<ChatSearchHit[]>();
-    const { asked } = await shown(async () => await answer.promise);
+    const { asked } = await shown({
+      found: async () => await answer.promise,
+    });
     expect(dialog()).toBeNull();
 
     await openWindow({ key: "k", ctrlKey: true });
@@ -283,10 +373,10 @@ describe("the chats window", () => {
 
   it("shows a chat found as core lists it now, renamed since", async () => {
     const renamed = { ...lease, title: "Office lease 2027" };
-    await shown(
-      async () => await Promise.resolve([{ chat: lease, said: null }]),
-      [board, renamed, travel]
-    );
+    await shown({
+      found: async () => await Promise.resolve([{ chat: lease, said: null }]),
+      listed: [board, renamed, travel],
+    });
     await openWindow({ key: "k", ctrlKey: true });
     await type("office");
     await vi.waitFor(() => {
@@ -294,15 +384,218 @@ describe("the chats window", () => {
     });
   });
 
+  it("lists older chats a page at a time as the person scrolls to the end, each once, and nothing more once they all came", async () => {
+    const all = Array.from({ length: chatListPage + 10 }, (_, at) =>
+      chat(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`, at)
+    );
+    const asked: string[] = [];
+    await shown({
+      listed: all.slice(0, chatListPage),
+      older: (before) => {
+        asked.push(before?.id ?? "start");
+        const from = all.findIndex(({ id }) => id === before?.id) + 1;
+        return all.slice(from, from + chatListPage);
+      },
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+
+    await vi.waitFor(() => {
+      expect(rows()).toHaveLength(all.length);
+    });
+    await settled();
+    expect({
+      rows: rows(),
+      asked,
+      more: dialog()?.querySelector('[data-command-value="more-chats"]'),
+    }).toStrictEqual({
+      rows: all.map(({ title }) => title),
+      asked: [`chat-${chatListPage - 1}`],
+      more: null,
+    });
+  });
+
+  it("asks once for a page that couldn't be read, then again only as the person tries again, which lists it", async () => {
+    const all = Array.from({ length: chatListPage + 10 }, (_, at) =>
+      chat(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`, at)
+    );
+    const asked: string[] = [];
+    await shown({
+      listed: all.slice(0, chatListPage),
+      older: (before) => {
+        asked.push(before?.id ?? "start");
+        if (asked.length === 1) {
+          throw new Error("Network connection lost.");
+        }
+        return all.slice(chatListPage);
+      },
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    const retry = () =>
+      dialog()?.querySelector('[data-command-value="more-chats-retry"]');
+    await vi.waitFor(() => {
+      expect(retry()?.textContent).toContain("Couldn't load more. Try again");
+    });
+    // However long it stands there, drawn again or not.
+    for (let turn = 0; turn < 5; turn += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await settled();
+    }
+    const failed = [...asked];
+
+    await choose("more-chats-retry");
+    await vi.waitFor(() => {
+      expect(rows()).toHaveLength(all.length);
+    });
+    expect({ failed, asked, retry: retry() }).toStrictEqual({
+      failed: [`chat-${chatListPage - 1}`],
+      asked: [`chat-${chatListPage - 1}`, `chat-${chatListPage - 1}`],
+      retry: null,
+    });
+  });
+
+  it("takes a chat out of a search's results once it was deleted or archived elsewhere, whether its page was read or not", async () => {
+    const old = chat("old", "Old lease", 3);
+    const { removed } = await shown({
+      found: async () =>
+        await Promise.resolve([
+          { chat: lease, said: null },
+          { chat: old, said: null },
+        ]),
+      listed: [board, lease],
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Lease of the office", "Old lease"]);
+    });
+
+    await removed(lease.id, old.id);
+
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual([]);
+    });
+  });
+
+  it("says, while searching, that search doesn't cover the newest messages while core says so, and once it covers them, says no more and searches again", async () => {
+    // What core finds: the lease, and the trip by what was said in it;
+    // then also the board report, once what was said in it is indexed.
+    const indexed = { board: false };
+    const { complete } = await shown({
+      found: async () =>
+        await Promise.resolve([
+          { chat: lease, said: null },
+          {
+            chat: travel,
+            said: { before: "a ", found: "lease", after: " car" },
+          },
+          ...(indexed.board
+            ? [
+                {
+                  chat: board,
+                  said: { before: "the ", found: "lease", after: " ends" },
+                },
+              ]
+            : []),
+        ]),
+      searchComplete: false,
+    });
+    const line = () =>
+      dialog()?.textContent?.includes(
+        "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
+      );
+    await openWindow({ key: "k", ctrlKey: true });
+    const atRest = line();
+    await type("lease");
+    // Core's answer, not the titles alone.
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual([
+        "Lease of the office",
+        "Trip to Lyona lease car",
+      ]);
+    });
+    const searching = line();
+
+    indexed.board = true;
+    await complete();
+
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual([
+        "Lease of the office",
+        "Trip to Lyona lease car",
+        "Board reportthe lease ends",
+      ]);
+    });
+    expect({ atRest, searching, covered: line() }).toStrictEqual({
+      atRest: false,
+      searching: true,
+      covered: false,
+    });
+  });
+
+  it("takes a chat archived from a search's results out of them", async () => {
+    const archivedIds = new Set<string>();
+    await shown({
+      found: async () =>
+        await Promise.resolve([
+          {
+            chat: { ...lease, archived: archivedIds.has(lease.id) },
+            said: null,
+          },
+        ]),
+      listed: [board],
+      archive: (chatId) => {
+        archivedIds.add(chatId);
+      },
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Lease of the office"]);
+    });
+
+    // Its actions, from the field, as the arrow toward the line's end opens them.
+    await press({ key: "ArrowRight" });
+    const archive = await vi.waitFor(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+        (each) => each.textContent?.trim() === "Archive"
+      );
+      if (!(item instanceof HTMLElement)) {
+        throw new Error("No Archive in the row's actions");
+      }
+      return item;
+    });
+    await act(async () => {
+      archive.click();
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual([]);
+    });
+    expect([...archivedIds]).toStrictEqual([lease.id]);
+  });
+
+  it("shows a chat core found further down than the pages read, and no archived one among the rest", async () => {
+    const old = { ...chat("old", "Old lease"), archived: true };
+    await shown({
+      found: async () =>
+        await Promise.resolve([
+          { chat: lease, said: null },
+          { chat: old, said: null },
+        ]),
+      listed: [board],
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Lease of the office"]);
+    });
+  });
+
   it("lists the archived chats alone, never the rest's rows meanwhile, and drops a list that comes late", async () => {
     const late = Promise.withResolvers<ChatSummary[]>();
     const old = { ...chat("old", "Old budget"), archived: true };
-    await shown(
-      async () => await Promise.resolve([]),
-      [board, lease, travel],
-      async () => await late.promise,
-      1
-    );
+    await shown({ archived: async () => await late.promise, archivedCount: 1 });
     await openWindow({ key: "k", ctrlKey: true });
 
     await choose("archived");
@@ -326,12 +619,10 @@ describe("the chats window", () => {
   it("counts the archived chats in the search's name only once their list has come", async () => {
     const later = Promise.withResolvers<ChatSummary[]>();
     const old = { ...chat("old", "Old budget"), archived: true };
-    await shown(
-      async () => await Promise.resolve([]),
-      [board, lease, travel],
-      async () => await later.promise,
-      1
-    );
+    await shown({
+      archived: async () => await later.promise,
+      archivedCount: 1,
+    });
     await openWindow({ key: "k", ctrlKey: true });
     const search = () =>
       dialog()?.querySelector('[role="combobox"]')?.getAttribute("aria-label");
@@ -351,7 +642,7 @@ describe("the chats window", () => {
   });
 
   it("opens with ⌘K from rich text such as the chat's box, which binds no ⌘K of its own, and closes again with the same keys", async () => {
-    await shown(async () => await Promise.resolve([]));
+    await shown();
     const editor = document.createElement("div");
     editor.contentEditable = "true";
     document.body.append(editor);
@@ -366,7 +657,7 @@ describe("the chats window", () => {
   });
 
   it("closes again with the same keys", async () => {
-    await shown(async () => await Promise.resolve([]));
+    await shown();
     await openWindow({ key: "k", ctrlKey: true });
 
     await press({ key: "k", ctrlKey: true });

@@ -3,13 +3,15 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import { keepAuditEvent } from "../audit-outbox.ts";
 import { users, verifications } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
-import { sendMail } from "../mail.ts";
+import { mailFlowOf, sendMail } from "../mail.ts";
+import { onboardingStore } from "../onboarding/store.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { guestNow } from "./membership-sql.ts";
 
@@ -26,7 +28,8 @@ import { guestNow } from "./membership-sql.ts";
 //   every refusal alike (routes.ts), a wrong, used-up or run-out code as
 //   an address that is no guest's.
 // - Mail bombing, or guessing by asking again and again: at most
-//   `guestCodesPerHour` codes go to one address in an hour, counted and
+//   `guestCodesPerWindow` codes go to one address in `guestCodeWindowMs`,
+//   counted and
 //   recorded in one statement in Better Auth's own `verifications` table,
 //   so the count holds across isolates and on plain workerd. Better
 //   Auth's own limiter is off (auth.ts): it counts per isolate and per
@@ -54,10 +57,14 @@ export const guestCodeDigits = 8;
 export const guestCodeLifetimeS = 5 * 60;
 /** Tries a code takes before it is used up. */
 export const guestCodeTries = 3;
-/** Codes one address is sent in an hour, at most. */
-export const guestCodesPerHour = 5;
-
-const hourMs = 60 * 60 * 1000;
+/**
+ * Codes one address is sent in `guestCodeWindowMs`, at most: the gateway
+ * sends sign-in codes past the organization's daily limit, uncounted (its
+ * src/mail-quota.ts), so this is what holds codes in.
+ */
+export const guestCodesPerWindow = 5;
+/** How long a code sent counts towards `guestCodesPerWindow`: six hours. */
+export const guestCodeWindowMs = 6 * 60 * 60 * 1000;
 
 /** The most bytes a request for a code may carry: an address, and its type. */
 const askMaxBytes = 1024;
@@ -124,7 +131,13 @@ const codeMail = (to: string, code: string) => {
   const minutes = guestCodeLifetimeS / 60;
   const text = `Your code to sign in to Grasp is ${spaced}.\n\nIt works for ${minutes} minutes. If you didn't ask for it, ignore this mail: nobody can sign in without it.`;
   const html = `<p>Your code to sign in to Grasp is <strong>${spaced}</strong>.</p><p>It works for ${minutes} minutes. If you didn't ask for it, ignore this mail: nobody can sign in without it.</p>`;
-  return { to, subject: "Your sign-in code for Grasp", text, html };
+  return {
+    to,
+    subject: "Your sign-in code for Grasp",
+    text,
+    html,
+    signInCode: true as const,
+  };
 };
 
 /**
@@ -140,6 +153,16 @@ export const mailGuestCode = async (
     throw new Error("Not a guest's sign-in code");
   }
   const sent = await sendMail(env, codeMail(email, otp));
+  // For the company's admin, whether its mail goes out: the store's own
+  // sends note it too.
+  const flowing = mailFlowOf(sent);
+  if (flowing !== undefined) {
+    try {
+      await onboardingStore(env).noteMailFlow(flowing);
+    } catch (error) {
+      log.error("guest.mail_flow_unnoted", errorFields(error));
+    }
+  }
   if (sent.outcome !== "sent") {
     throw new Error(`The code wasn't sent: ${sent.reason}`);
   }
@@ -161,17 +184,18 @@ const sendGuestCode = async (
   const now = Date.now();
   const db = drizzle(env.DB);
   // Counted and recorded in one statement, only for a guest now and under
-  // the limit, so asks at the same time can't go past it. Better Auth
-  // deletes these rows once they expire, as all of its own.
+  // the limit, so asks at the same time can't go past it. Each send's row
+  // lasts the window. Better Auth deletes these rows once they expire, as all
+  // of its own.
   const counted = await db
     .insert(verifications)
     .select(
-      sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + hourMs}, ${now}, ${now}
+      sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + guestCodeWindowMs}, ${now}, ${now}
         FROM ${users}
         WHERE ${users.email} = ${address} AND ${guestNow(users.id)}
           AND (SELECT count(*) FROM ${verifications}
             WHERE ${verifications.identifier} = ${sendsOf(users.id)}
-              AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerHour}`
+              AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerWindow}`
     )
     .returning({ userId: verifications.value });
   const guest = counted[0]?.userId;
@@ -221,13 +245,18 @@ export const guestCodeAsked = async (
   return Response.json({ success: true });
 };
 
+/**
+ * Whether `userId` is a guest (`guestNow`), as a statement to batch with
+ * others: its row's `guest` is 1 when they are.
+ */
+export const guestRead = (db: DrizzleD1Database, userId: string) =>
+  db.select({ guest: sql<number>`${guestNow(userId)}` }).from(sql`(SELECT 1)`);
+
 /** Whether `userId` is a guest now (`guestNow`). */
 export const isGuestNow = async (
   env: Pick<Env, "DB">,
   userId: string
 ): Promise<boolean> => {
-  const row = await drizzle(env.DB).get<{ guest: number }>(
-    sql`SELECT ${guestNow(userId)} AS guest`
-  );
-  return row.guest === 1;
+  const [row] = await guestRead(drizzle(env.DB), userId);
+  return row?.guest === 1;
 };

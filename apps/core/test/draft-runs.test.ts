@@ -17,12 +17,14 @@ import type { AppSpec, TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
 import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
+  failedWith,
   outcome,
   previewCall,
   previewLease,
   previewOf,
   previewStores,
   previewWatch,
+  pushedBuild,
   requestFor,
   storeEmptied,
 } from "./previews.ts";
@@ -123,7 +125,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("keeps the last build that passed while its server code doesn't build, the write's update refused, its calls on that build's server code", async () => {
+  it("keeps the last build that passed while its server code doesn't build, its pages told why, its calls on that build's server code", async () => {
     const { builder, app, revision, write } = await setUp();
     // Opened once its server code built: its references are kept.
     await previewLease(builder, app);
@@ -141,9 +143,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
       },
       revision
     );
-    const update = await refusalOf(
-      builder.api.apps.preview.update(app, broken, {})
-    );
+    const update = failedWith(await pushedBuild(builder, app, broken));
     const titles = outcome(
       await previewCall(
         builder,
@@ -1030,7 +1030,7 @@ describe("a draft preview of an App with no page", { timeout: 180_000 }, () => {
         reference: { name: "notes.titles", kind: "query" },
         args: {},
       }),
-      { deadline: Date.now() + 60_000 }
+      { deadline: Date.now() + 60_000, origin: "page" }
     );
 
     expect(outcome(answer)).toStrictEqual([]);
@@ -1049,7 +1049,7 @@ describe("a draft preview of an App with no page", { timeout: 180_000 }, () => {
             reference: { name: "notes.titles", kind: "query" },
             args: {},
           }),
-          { deadline: Date.now() + 60_000 }
+          { deadline: Date.now() + 60_000, origin: "page" }
         )
       );
     // Swept from R2, as the build cache's sweep takes what nobody holds.

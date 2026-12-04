@@ -3,20 +3,29 @@
  * (src/server.ts) looks at each client still being provisioned and, when
  * it isn't getting anywhere, resumes it as the system, backing off, so
  * staff never have to click to get a client through something passing.
+ * It owns every state a client being provisioned can be in: none is left
+ * for nobody to move on or end.
  *
  * A client isn't getting anywhere when nothing keeps it from starting
  * and it has no operation, when its operation's attempt ended or is gone
- * before it was done, or when its operation stopped. Why it stopped
- * (`failureCause`, src/hosting/words.ts) decides what happens:
+ * before it was done, when its attempt still runs but nothing of its
+ * operation changed for `staleAfterMs` (the attempt is ended, and it's
+ * resumed), or when its operation stopped. Why it stopped
+ * (`failureKind`, src/failure-kind.ts) decides what happens:
  *
- * - something passing (`retry`): resumed, after 0, 5, 15 and 60 minutes,
- *   then every 4 hours; once it has been resumed `attentionAfterAttempts`
- *   times without getting through, it needs a person's look too;
+ * - something passing (`passes`: the platform's, or transient): resumed, after 0, 5, 15 and 60 minutes,
+ *   then every 4 hours; once it hasn't been set up `attentionAfterMs`
+ *   since staff last acted on it, it needs a person's look too, and is
+ *   still resumed;
  * - the release (`release`): resumed once another release is promoted
  *   to its channel, as resuming takes its target; until then it needs a
  *   person;
- * - anything a person must look at first (`staff`): nothing is resumed,
+ * - anything a person must look at first (`person`): nothing is resumed,
  *   and it needs a person.
+ *
+ * One that hasn't started for what keeps it (`notStartedOf`: no
+ * destination, no release, or a release that can't start it closed) is
+ * listed on Platform as a need, and starts by itself once that's fixed.
  *
  * Needing a person is recorded once an episode, as the audit event
  * `provision.needs_attention` (src/hosting/attention.ts), in one
@@ -32,27 +41,34 @@
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
+import { alertStatements } from "../alerts/alert.ts";
+import { switchedOn } from "../alerts/channels.ts";
 import { adminDatabase, audit } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
+import { clientProvisions, clients } from "../db/schema.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { failureKind, passes } from "../failure-kind.ts";
 import { ProvisionError } from "../provision/errors.ts";
 import { getProvisioning } from "../provision/queries.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
+import { currentRun, hasEnded, stillHolds } from "../runners.ts";
 import {
   autoResumeAction,
   episodeOf,
   markNeedsAttention,
+  stillProvisioning,
 } from "./attention.ts";
 import type { Episode } from "./attention.ts";
 import { InventoryError } from "./inventory.ts";
-import { ProvisionOperationError, provisionOf } from "./operation.ts";
+import {
+  ProvisionOperationError,
+  provisionOf,
+  stepReached,
+} from "./operation.ts";
 import { clientHostingOf } from "./organization.ts";
 import { PlacementError, placeAndProvision } from "./placement.ts";
-import { failureCause } from "./words.ts";
-import type { FailureCause } from "./words.ts";
 
 const minute = 60 * 1000;
 
@@ -69,8 +85,25 @@ export const resumeDelaysMs = [
   240 * minute,
 ];
 
-/** How many automatic resumes that didn't get through before a person is asked to look. */
-export const attentionAfterAttempts = 3;
+/**
+ * How long a client may go without being set up, since staff last acted
+ * on it, before a person is asked to look, once: setting it up takes a
+ * few minutes, and in half an hour it's resumed three times. An attempt
+ * found stuck (`staleAfterMs`) is past it already: a person hears at once.
+ */
+export const attentionAfterMs = 30 * minute;
+
+/**
+ * How long an operation may go unchanged while its attempt still runs,
+ * waits or is paused before it counts as stuck: past the longest a run
+ * that's going goes without recording anything, a try's 14-minute step
+ * and the wait before the next try, five minutes at most
+ * (src/workflow-steps.ts, `deployStepConfig`).
+ */
+export const staleAfterMs = 30 * minute;
+
+/** What a resume after ending a stuck attempt is audited after. */
+const staleCode = "run_stale";
 
 /** Whether `episode`'s next automatic resume is due at `now`. */
 const isDue = ({ attempts, lastAttemptAt }: Episode, now: Date): boolean => {
@@ -147,52 +180,106 @@ const causeOf = async (
   db: AdminDatabase,
   clientId: string,
   code: string | null
-): Promise<FailureCause> => {
-  const cause = code === null ? "retry" : failureCause(code);
-  if (cause !== "release") {
-    return cause;
+): Promise<"passes" | "release" | "person"> => {
+  if (code === null || passes(code)) {
+    return "passes";
   }
-  return (await targetMoved(db, clientId)) ? "retry" : "release";
+  if (failureKind(code) === "person") {
+    return "person";
+  }
+  return (await targetMoved(db, clientId)) ? "passes" : "release";
 };
 
-/** Looks at client `clientId` once at `now`, and resumes it or tells staff as it needs. */
-export const reconcileClient = async (
+/**
+ * Ends client `clientId`'s provisioning attempt when it still runs, waits
+ * or is paused at `now` but its operation, running or failed and being
+ * retried, hasn't changed for `staleAfterMs`: stuck where nothing moves
+ * it. Each try of the attempt's step records its first step as it starts,
+ * so one that's going changes its operation at least every 20 minutes.
+ * Whether it ended one.
+ */
+const endedIfStale = async (
   env: Env,
+  db: AdminDatabase,
   clientId: string,
-  now = new Date()
-): Promise<Reconciled> => {
-  const db = adminDatabase(env.DB);
-  const view = await getProvisioning(env, clientId);
+  now: Date
+): Promise<boolean> => {
+  const operation = await provisionOf(db, clientId);
   if (
-    view === null ||
-    view.phase === "active" ||
-    view.phase === "provisioning"
+    operation === undefined ||
+    operation.status === "done" ||
+    now.getTime() - operation.updatedAt.getTime() < staleAfterMs
   ) {
-    return "progressing";
+    return false;
   }
-  // On its own premises: Grasp's cloud never provisions it, so nothing is
-  // resumed and nobody is told.
-  const { hosting } = await clientHostingOf(db, clientId);
-  if (hosting !== "grasp_cloud") {
-    return "waiting";
+  const run = await currentRun(env, clientId);
+  // Its own run only: one staff started since has another id.
+  if (
+    run?.kind !== "provision_placed" ||
+    run.runId !== operation.runId ||
+    run.instance === null ||
+    hasEnded(run.status)
+  ) {
+    return false;
   }
-  if (view.phase === "placing" && view.notStarted !== null) {
-    return "waiting";
-  }
-  const code = view.stopped?.error ?? null;
-  const episode = await episodeOf(db, clientId);
-  const cause = await causeOf(db, clientId, code);
-  if (cause !== "retry") {
-    await markNeedsAttention(db, clientId, episode, {
-      reason: "needs_person",
-      code,
+  try {
+    await run.instance.terminate();
+  } catch (error) {
+    // Ended by itself in between: the next tick reads how.
+    log.info("provision.attempt_ended", {
+      clientId,
+      error: errorCode(error),
     });
-    return "needs_staff";
+    return false;
   }
-  if (episode.attempts >= attentionAfterAttempts) {
-    await markNeedsAttention(db, clientId, episode, { reason: "stuck", code });
-  }
+  // Recorded as what it was, for Setup and the next tick to read while
+  // its resume waits: never over a run that took the client since.
+  await db
+    .update(clientProvisions)
+    .set({ status: "failed", error: staleCode, updatedAt: now })
+    .where(
+      and(
+        eq(clientProvisions.id, operation.id),
+        eq(clientProvisions.runId, run.runId),
+        stillHolds({ clientId, runId: run.runId })
+      )
+    );
+  log.warn("provision.attempt_stale", {
+    clientId,
+    run: run.runId,
+    step: stepReached(operation.step),
+  });
+  return true;
+};
+
+/**
+ * Resumes client `clientId`, stopped with `code` for something passing,
+ * once its next resume is due at `now` in `episode`: refused for another
+ * run, it waits; for something lasting, a person looks. Past its half
+ * hour (`attentionAfterMs`), a person looks too, once, while it's still
+ * resumed.
+ */
+const resumeIfDue = async (
+  env: Env,
+  db: AdminDatabase,
+  clientId: string,
+  { episode, code, now }: { episode: Episode; code: string | null; now: Date }
+): Promise<Reconciled> => {
+  // After a refusal that says more, which asks first. Never for a start
+  // from nothing (no stop), which starts an episode of its own.
+  const overdue = async (): Promise<void> => {
+    if (
+      code !== null &&
+      now.getTime() - episode.startedAt.getTime() >= attentionAfterMs
+    ) {
+      await markNeedsAttention(db, clientId, episode, {
+        reason: "stuck",
+        code,
+      });
+    }
+  };
   if (!isDue(episode, now)) {
+    await overdue();
     return "backing_off";
   }
   let runId: string;
@@ -208,6 +295,7 @@ export const reconcileClient = async (
       log.info("provision.auto_resume_refused", { clientId, code: error.code });
       // Another run got there first, or something passing: wait for it.
       if (competingCodes.has(error.code)) {
+        await overdue();
         return "refused";
       }
       // Something that won't pass by waiting: a person looks.
@@ -219,6 +307,7 @@ export const reconcileClient = async (
     }
     throw error;
   }
+  await overdue();
   await audit(db, "system", {
     action: autoResumeAction,
     clientId,
@@ -231,20 +320,93 @@ export const reconcileClient = async (
   return "resumed";
 };
 
+/** Looks at client `clientId` once at `now`, and resumes it or tells staff as it needs. */
+export const reconcileClient = async (
+  env: Env,
+  clientId: string,
+  now = new Date()
+): Promise<Reconciled> => {
+  const db = adminDatabase(env.DB);
+  const view = await getProvisioning(env, clientId);
+  if (view === null || view.phase === "active") {
+    return "progressing";
+  }
+  // On its own premises: Grasp's cloud never provisions it, so nothing is
+  // resumed and nobody is told.
+  const { hosting } = await clientHostingOf(db, clientId);
+  if (hosting !== "grasp_cloud") {
+    return "waiting";
+  }
+  const stale =
+    (view.phase === "provisioning" || view.phase === "failed") &&
+    (await endedIfStale(env, db, clientId, now));
+  if (view.phase === "provisioning" && !stale) {
+    return "progressing";
+  }
+  const episode = await episodeOf(db, clientId);
+  // Nothing to resume until what keeps it is fixed, which Platform lists
+  // as a need: started by itself once it is. Past its half hour, Discord
+  // is told once (`alert`, src/alerts/alert.ts).
+  if (view.phase === "placing" && view.notStarted !== null) {
+    if (now.getTime() - episode.startedAt.getTime() >= attentionAfterMs) {
+      // Only while it's still not started: never once it started since.
+      await db.batch(
+        alertStatements(
+          db,
+          {
+            kind: "setup_needs_person",
+            clientId,
+            reason: "not_started",
+            code: view.notStarted,
+            since: episode.startedAt.getTime(),
+          },
+          {
+            channels: await switchedOn(db),
+            now,
+            when: sql`${stillProvisioning(clientId)} AND NOT EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${clientProvisions.clientId} = ${clientId})`,
+          }
+        )
+      );
+    }
+    return "waiting";
+  }
+  const code = stale ? staleCode : (view.stopped?.error ?? null);
+  const cause = await causeOf(db, clientId, code);
+  if (cause !== "passes") {
+    await markNeedsAttention(
+      db,
+      clientId,
+      episode,
+      { reason: "needs_person", code },
+      cause === "release" ? "release" : "needs_person"
+    );
+    return "needs_staff";
+  }
+  return await resumeIfDue(env, db, clientId, { episode, code, now });
+};
+
 /**
  * Looks at every client still being provisioned, at `now`
  * (`reconcileClient`), one at a time: what one of them throws is logged,
- * by its code, and the rest go on.
+ * by its code, and the rest go on. Never throws: a list that can't be
+ * read is logged, and the cron's next tick looks again, its alerts still
+ * told (src/server.ts).
  */
 export const reconcileProvisioning = async (
   env: Env,
   now = new Date()
 ): Promise<Record<string, Reconciled>> => {
   const db = adminDatabase(env.DB);
-  const provisioning = await db
-    .select({ id: clients.id })
-    .from(clients)
-    .where(eq(clients.status, "provisioning"));
+  let provisioning: { id: string }[];
+  try {
+    provisioning = await db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(eq(clients.status, "provisioning"));
+  } catch (error) {
+    log.error("provision.reconcile_failed", { error: errorCode(error) });
+    return {};
+  }
   const done: Record<string, Reconciled> = {};
   for (const { id } of provisioning) {
     try {

@@ -1,4 +1,5 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import type { ConnectorToolView } from "@grasp-os/shared/connect";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
@@ -10,9 +11,12 @@ import {
   ConnectedDialog,
   returnedOf,
 } from "../connections/connected-dialog.tsx";
-import { ConnectionsAccess } from "../connections/connection-list.tsx";
+import { useConnectionAudiences } from "../connections/connection-audience.tsx";
+import {
+  choosesAudience,
+  ConnectionsAccess,
+} from "../connections/connection-list.tsx";
 import type { HeldPermissions } from "../connections/connection-list.tsx";
-import { ConnectorTools } from "../connections/connector-tools.tsx";
 import { useWhyNoConnect } from "../connections/integration-facts.ts";
 import { loadIntegrations } from "../connections/integrations-data.ts";
 import { IntegrationSkeleton } from "../connections/integrations-skeleton.tsx";
@@ -120,6 +124,11 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   const read = useSettled(integration.listed ? tools : undefined);
   const used = useSettled(uses);
   const blockable = useSettled(connectorTools);
+  // Read once for the page: the access cards choose them, and the tools
+  // card says when a shared connection is open to nobody.
+  const audiences = useConnectionAudiences(
+    integration.connections.some((each) => choosesAudience(each, identity))
+  );
   // Only a connection the page lists, that works: anyone can put an ID in
   // a link. "Again" where it signed in again (`again`), or took the place
   // of one that stopped working (`returnedOf`).
@@ -149,6 +158,8 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           }}
         />
         <IntegrationAppPage
+          audiences={audiences}
+          blockable={blockable}
           identity={identity}
           integration={integration}
           tools={read}
@@ -157,15 +168,14 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
           <Notices catalog={catalog} integration={integration} tools={read} />
           <HeldNotLoaded held={held} />
           <ConnectionsAccess
+            audiences={audiences}
             held={held}
             identity={identity}
             integration={integration}
           />
-          <ConnectorTools
-            connector={integration.id}
-            signInHost={integration.signInHost}
-            tools={blockable}
-          />
+          {blockable === undefined ? null : (
+            <PartNotLoaded page={blockable} what={t`Which tools are blocked`} />
+          )}
         </IntegrationAppPage>
       </AppShellPage>
     </>
@@ -246,17 +256,34 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
             async (session) =>
               await session.connections.catalogTools(parsed.source, parsed.id)
           );
-    // A connector's tools as its admin blocks them (connector-tools.tsx),
-    // not awaited either.
-    const connectorTools =
-      parsed?.source === "connector" && isMemberAdmin(identity)
-        ? loadFromCore(
-            core,
-            async (session) =>
-              await session.connections.connectorTools(parsed.id)
-          )
-        : undefined;
     const read = await loadIntegrations(core, identity, { held: true });
+    // A suite is what the catalog marks as one (`CatalogEntry.suite`).
+    const suite =
+      parsed?.source === "native" &&
+      read.catalog.state === "ready" &&
+      read.catalog.data.entries.some(
+        (entry) =>
+          entry.source === "native" &&
+          entry.id === parsed.id &&
+          entry.suite === true
+      );
+    // A connector's tools as its admin blocks them (connection-tools.tsx),
+    // not awaited either.
+    let connectorTools: Promise<Loaded<ConnectorToolView[]>> | undefined;
+    if (parsed?.source === "connector" && isAdmin(identity.role)) {
+      connectorTools = loadFromCore(
+        core,
+        async (session) => await session.connections.connectorTools(parsed.id)
+      );
+    }
+    // A suite's tools as its admin blocks them over every connection to it,
+    // a person's own too (GRA-2383).
+    if (parsed !== undefined && suite && isAdmin(identity.role)) {
+      connectorTools = loadFromCore(
+        core,
+        async (session) => await session.connections.suiteTools(parsed.id)
+      );
+    }
     return { ...read, tools, connectorTools };
   },
   // No `shouldReload`: a tab, or a notice dropped (the search), keeps what

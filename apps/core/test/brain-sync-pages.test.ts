@@ -8,6 +8,7 @@ import {
   it,
   vi,
 } from "vite-plus/test";
+import { z } from "zod";
 
 import { eraseSource } from "../src/brain-next.ts";
 import { runSync } from "../src/brain-sync.ts";
@@ -653,6 +654,89 @@ describe("native sync", () => {
         throttledRun: { waiting: false, going: true },
         beforeItsTime: false,
         afterItsTime: true,
+      });
+    }
+  );
+
+  it(
+    "logs the reason Google refuses a read for, and nothing of one that isn't a code",
+    setUpTime,
+    async () => {
+      const [named, worded] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const disabled = await connectDrive(named);
+      const hostile = await connectDrive(worded);
+      // What Google answers when the client's project hasn't turned on
+      // the API.
+      await driveHolds(disabled.subject, {
+        ...drive(disabled.email, markerOf()),
+        refused: {
+          error: {
+            code: 403,
+            message:
+              "Google Drive API has not been used in project 123 before or it is disabled.",
+            errors: [{ domain: "usageLimits", reason: "accessNotConfigured" }],
+            status: "PERMISSION_DENIED",
+          },
+        },
+      });
+      const words = `Ask ${hostile.email} at https://collector.evil.test/x`;
+      await driveHolds(hostile.subject, {
+        ...drive(hostile.email, markerOf()),
+        refused: { error: { errors: [{ reason: words }], status: words } },
+      });
+      const logLine = z.object({
+        event: z.string(),
+        connectionId: z.string().optional(),
+        code: z.string().optional(),
+        reason: z.string().optional(),
+      });
+      const warned: unknown[] = [];
+      const spy = vi.spyOn(console, "warn").mockImplementation((line) => {
+        warned.push(line);
+      });
+      later(pollMs);
+      try {
+        await sync();
+      } finally {
+        spy.mockRestore();
+      }
+      // The Drive's refusals: the connection's other syncs read nothing
+      // the fake answers.
+      const refusals = (connectionId: string) =>
+        warned.flatMap((line) => {
+          const read = logLine.safeParse(line).data;
+          return read?.connectionId === connectionId &&
+            read.code === "sync.inactive"
+            ? [{ event: read.event, code: read.code, reason: read.reason }]
+            : [];
+        });
+      const text = JSON.stringify(warned);
+
+      expect({
+        named: refusals(disabled.connectionId),
+        worded: refusals(hostile.connectionId),
+        leaked: text.includes(hostile.email) || text.includes("evil.test"),
+        googleWords: text.includes("has not been used"),
+      }).toStrictEqual({
+        named: [
+          {
+            event: "brain.sync.read_failed",
+            code: "sync.inactive",
+            reason: "accessNotConfigured",
+          },
+        ],
+        worded: [
+          {
+            event: "brain.sync.read_failed",
+            code: "sync.inactive",
+            reason: undefined,
+          },
+        ],
+        leaked: false,
+        googleWords: false,
       });
     }
   );

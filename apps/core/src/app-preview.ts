@@ -15,13 +15,14 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
 import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
 import { dataErrors, migrationErrors } from "@grasp-os/shared/stores";
-import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { currentApproval, gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
+import { generatedSamples } from "./app-picture-samples.ts";
+import type { SamplesAsked } from "./app-picture-samples.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -34,6 +35,7 @@ import {
 } from "./data-stores.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { DraftFollowers } from "./draft-followers.ts";
+import type { PreviewTold } from "./draft-followers.ts";
 import { draftBuildRun, releaseOfRun, testSchemaOf } from "./draft-runs.ts";
 import type { BuildRun } from "./draft-runs.ts";
 import {
@@ -56,16 +58,18 @@ import type {
   Writer,
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { CoreObject, inJurisdiction } from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
+import { packageTypesKept, preparePackageTypes } from "./packages/build.ts";
 import {
   deletePreviewBuilds,
   deletePreviewModules,
   frameStaged,
 } from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
+import type { AppAnswer } from "./plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
 import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
@@ -91,7 +95,8 @@ import { watcherHandlers } from "./socket-watchers.ts";
 //   does;
 // - what its pages and calls ran into, for the next check of the draft by
 //   any builder's agent (preview-reports.ts), and what its server code
-//   logged (server-logs.ts);
+//   logged, each call's lines as its isolate handed them back
+//   (release-runner.ts);
 // - the gate every change of the draft passes, built here when the draft
 //   changes (app-gate.ts): what it kept of the draft's modules and lint,
 //   and its verdict, which the write that made the change, the turn's
@@ -104,12 +109,38 @@ import { watcherHandlers } from "./socket-watchers.ts";
 //
 // - the App's draft itself (draft-store.ts), which core calls having
 //   checked the caller (app-drafted.ts), and the pages that follow it
-//   (draft-followers.ts), told of each change it lands.
+//   (draft-followers.ts), told of each change it lands and of each build
+//   of it that settled, which an open preview takes without asking
+//   (`#tellBuilt`).
 //
 // A restart loses its reports, which a page's next call makes again.
 
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;
+
+/**
+ * The pauses before a pass builds again the draft whose build stopped at
+ * a bound (`page.build_slow`) while a page follows it, one per try
+ * (`#buildsAgain`): each build is a whole compile, so a few, each longer.
+ * Past them, its pages are told it didn't build.
+ */
+const slowRetryMs = [1000, 2000, 4000] as const;
+
+/** Where the newest version's card picture tries are kept (`pictureTry`). */
+const triesKey = "pictureTries";
+
+/** How many captures a version's card picture gets. */
+const pictureTries = 3;
+
+/** How many model calls one capture's samples take: its page's first reads, and those they lead to. */
+const callsPerTry = 2;
+
+/** The newest version's card picture captures, and the model calls their samples took. */
+interface PictureTries {
+  readonly version: number;
+  readonly tries: number;
+  readonly calls: number;
+}
 
 /** Where the test stores the preview named are kept, by ID. */
 const storesKey = "stores";
@@ -261,7 +292,7 @@ export interface WrittenStages {
   startedAt: number;
 }
 
-export class AppPreview extends DurableObject<Env> {
+export class AppPreview extends CoreObject {
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -275,6 +306,7 @@ export class AppPreview extends DurableObject<Env> {
     | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
+
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults<Prepared>(
     this.ctx.storage.kv,
@@ -286,6 +318,8 @@ export class AppPreview extends DurableObject<Env> {
   #draft: DraftStore | undefined;
   /** The pages that follow the draft (draft-followers.ts). */
   readonly #followers = new DraftFollowers(this.ctx);
+  /** Ends a pass's pause before building again (`#buildsAgain`): a write landed. */
+  #landed: (() => void) | undefined;
   /**
    * Each write's stages in core, by the revision it landed at, for its
    * line (`#revised`): never another write's, a failed one's never kept.
@@ -353,6 +387,7 @@ export class AppPreview extends DurableObject<Env> {
   async #revised(revision: number): Promise<void> {
     const landed = Date.now();
     this.#followers.tell(revision);
+    this.#landed?.();
     const prepared = await this.prepare();
     const built = prepared?.line;
     // Its write's, kept as the write answered, by now; those of revisions
@@ -465,8 +500,18 @@ export class AppPreview extends DurableObject<Env> {
     return await this.#store().chats(live, workspaceId);
   }
 
+  /**
+   * What is live changed (a publish that just landed): the draft follows
+   * it (draft-store.ts), and, while a page follows it, is built for it,
+   * so a preview showing the App's version it is over takes the new one
+   * (`#tellBuilt`), a draft never written too, which moves on no revision.
+   * With nobody following, the next page to follow or open builds it.
+   */
   async activated(live: Live): Promise<void> {
     await this.#store().activated(live);
+    if (this.#followers.followed()) {
+      this.ctx.waitUntil(this.prepare());
+    }
   }
 
   async claim(
@@ -485,10 +530,54 @@ export class AppPreview extends DurableObject<Env> {
   /**
    * A page of the person the request names follows the App's draft
    * (draft-followers.ts): core's Worker's socket, once core checked they
-   * build the App (drafts-rpc.ts).
+   * build the App (drafts-rpc.ts). What it hears is brought up to the
+   * draft (`#resume`), unless a pass pauses to build it again
+   * (`#buildsAgain`), which tells every page how it ended.
    */
   override fetch(request: Request): Response {
-    return this.#followers.follow(request);
+    const followed = this.#followers.follow(request);
+    if (this.#landed === undefined) {
+      this.ctx.waitUntil(this.#resume());
+    }
+    return followed;
+  }
+
+  /**
+   * Brings what the draft's pages hear up to the draft as it is now, as a
+   * page follows it: what was built while none followed (a version gone
+   * live under a draft that changes nothing, whose build ran only while a
+   * page followed, `activated`), and what an object restarted (a deploy,
+   * an eviction, which closes the pages' sockets, so they follow again)
+   * lost of a build under way, or of its pauses before it is built again
+   * (`#buildsAgain`). The build kept, when it is the draft as it is now
+   * and this release didn't refuse it, is told, which is nothing when it
+   * is what the pages heard last; built again by nobody, a release's
+   * build too (`opened`). Anything else is built.
+   */
+  async #resume(): Promise<void> {
+    if (this.#results.discarded || draftErased(this.ctx.storage)) {
+      return;
+    }
+    try {
+      await this.#refusalRestored();
+      const { revision } = this.#stored();
+      const kept = await this.#kept();
+      if (
+        this.#results.failure(revision)?.own !== true &&
+        kept !== undefined &&
+        (await this.#builtFor(kept, revision))
+      ) {
+        await this.#tellBuilt();
+        return;
+      }
+    } catch (error) {
+      log.warn("preview.unresumed", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
+      return;
+    }
+    await this.prepare();
   }
 
   // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
@@ -945,6 +1034,43 @@ export class AppPreview extends DurableObject<Env> {
     }
   }
 
+  /** Counts a capture of `version`'s card picture: false when none is left. */
+  pictureTry(version: number): boolean {
+    const kept = this.#pictureTries(version);
+    if (kept.tries >= pictureTries) {
+      return false;
+    }
+    this.ctx.storage.kv.put<PictureTries>(triesKey, {
+      ...kept,
+      tries: kept.tries + 1,
+    });
+    return true;
+  }
+
+  /**
+   * The made-up records of the queries `asked.version`'s picture read
+   * (app-picture-samples.ts): undefined when they couldn't be written, or
+   * its captures have spent their {@link callsPerTry} calls each.
+   */
+  async pictureSamples(
+    asked: SamplesAsked
+  ): Promise<Record<string, AppAnswer> | undefined> {
+    const kept = this.#pictureTries(asked.version);
+    if (kept.calls >= kept.tries * callsPerTry) {
+      return undefined;
+    }
+    this.ctx.storage.kv.put<PictureTries>(triesKey, {
+      ...kept,
+      calls: kept.calls + 1,
+    });
+    return await generatedSamples(this.env, asked);
+  }
+
+  #pictureTries(version: number): PictureTries {
+    const kept = this.ctx.storage.kv.get<PictureTries>(triesKey);
+    return kept?.version === version ? kept : { version, tries: 0, calls: 0 };
+  }
+
   /**
    * Forgets `personId` in every test store the preview named, as an App's
    * own store forgets them (`StoreHost.forgetPerson`): an admin erased
@@ -1041,6 +1167,35 @@ export class AppPreview extends DurableObject<Env> {
    * App's approved packages, which its builds bundle: built anew at the
    * draft's revision, every verdict before forgotten.
    */
+  /**
+   * Builds the draft anew once its App's packages were approved (graph
+   * `graphHash`), as their change asks, and, where their types weren't
+   * kept as it began, makes them ready (packages/build.ts
+   * `preparePackageTypes`) and builds it again with them: the draft's
+   * check converges to the typed verdict within moments of the approval,
+   * with no edit. Run in the background, never on the approving person's
+   * way; a preparation that fails is logged, and the next check starts it
+   * again.
+   */
+  async packagesApproved(graphHash: string): Promise<void> {
+    const kept = await packageTypesKept(this.env, graphHash);
+    await this.prepare({ packages: true });
+    if (kept) {
+      return;
+    }
+    try {
+      await preparePackageTypes(this.env, this.#app, graphHash);
+    } catch (error) {
+      log.warn("packages.types_not_ready", {
+        appId: this.#app,
+        graphHash,
+        ...errorFields(error),
+      });
+      return;
+    }
+    await this.prepare({ packages: true });
+  }
+
   async prepare({ packages }: { packages?: true } = {}): Promise<
     Prepared | undefined
   > {
@@ -1048,25 +1203,108 @@ export class AppPreview extends DurableObject<Env> {
       this.#dropBuilt();
     }
     return await this.#results.prepare(async () => {
-      try {
-        return await this.#prepareNow();
-      } catch (error) {
-        // The draft or its staging couldn't be read: the next to ask builds.
-        log.warn("preview.unprepared", {
-          appId: this.#app,
-          ...errorFields(error),
-        });
-        const { revision } = this.#stored();
-        return {
-          line: { appId: this.#app, revision, outcome: "unread" },
-          answer: {
-            revision,
-            outcome: "unchecked",
-            builds: unchecked("The draft couldn't be read now: check again."),
-          },
+      let prepared = await this.#buildNow();
+      for (const pause of slowRetryMs) {
+        // oxlint-disable-next-line no-await-in-loop -- one pause, then one build, at a time
+        if (!(await this.#buildsAgain(pause))) {
+          break;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        prepared = await this.#buildNow();
+      }
+      await this.#tellBuilt();
+      return prepared;
+    });
+  }
+
+  /** A pass's build (`#prepareNow`), never throwing: one whose draft or staging couldn't be read says so. */
+  async #buildNow(): Promise<Prepared | undefined> {
+    try {
+      return await this.#prepareNow();
+    } catch (error) {
+      // The draft or its staging couldn't be read: the next to ask builds.
+      log.warn("preview.unprepared", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
+      const { revision } = this.#stored();
+      return {
+        line: { appId: this.#app, revision, outcome: "unread" },
+        answer: {
+          revision,
+          outcome: "unchecked",
+          builds: unchecked("The draft couldn't be read now: check again."),
+        },
+      };
+    }
+  }
+
+  /**
+   * Whether the pass builds the draft again, after `pause`: its build
+   * stopped at a bound (`page.build_slow`, not its code's own failure)
+   * while a page follows, and no write landed in the pause, which ends it
+   * at once and is built by the pass after.
+   */
+  async #buildsAgain(pause: number): Promise<boolean> {
+    const { revision } = this.#stored();
+    const failed = this.#results.failure(revision);
+    if (failed === undefined || failed.own || !this.#followers.followed()) {
+      return false;
+    }
+    const landed = Promise.withResolvers<null>();
+    this.#landed = () => {
+      landed.resolve(null);
+    };
+    try {
+      await Promise.race([scheduler.wait(pause), landed.promise]);
+    } finally {
+      this.#landed = undefined;
+    }
+    return this.#stored().revision === revision;
+  }
+
+  /**
+   * Tells the pages that follow the draft what its preview settled of the
+   * draft's revision now, once a pass ended (draft-followers.ts), so an
+   * open frame takes it without asking: the build kept, once it is the
+   * draft as it is now (`#builtFor`); or why the draft's own code doesn't
+   * build, its frames keeping the last build that did; nothing while it
+   * builds. A build that stopped at a bound (`page.build_slow`) is told
+   * once the pass built it again a few times (`#buildsAgain`). The same as
+   * the latest telling is told nobody (draft-followers.ts), so a pass that
+   * settled nothing new tells nothing, after a restart too. What a write
+   * landed while it looked is that write's pass's to tell. Never throws: a
+   * telling lost is told by the next pass, or read as the page follows
+   * again.
+   */
+  async #tellBuilt(): Promise<void> {
+    if (this.#results.discarded || draftErased(this.ctx.storage)) {
+      return;
+    }
+    try {
+      const { revision } = this.#stored();
+      const failed = this.#results.failure(revision);
+      const kept = await this.#kept();
+      let told: PreviewTold | undefined;
+      if (
+        failed?.own !== true &&
+        kept !== undefined &&
+        (await this.#builtFor(kept, revision))
+      ) {
+        told = { refresh: kept.refresh };
+      } else if (failed !== undefined) {
+        told = {
+          failed: isExpectedError(failed.error) ? failed.error.code : "error",
         };
       }
-    });
+      // A newer write landed as it looked: never told over that one's.
+      if (told === undefined || this.#stored().revision !== revision) {
+        return;
+      }
+      this.#followers.tell(revision, told);
+    } catch (error) {
+      log.warn("preview.untold", { appId: this.#app, ...errorFields(error) });
+    }
   }
 
   /**
@@ -1411,7 +1649,8 @@ export class AppPreview extends DurableObject<Env> {
    * What the gate of the draft at `revision` under way answers, unless
    * what decides it changed as it ran (the App's approved packages,
    * `prepare`), which makes its answer one of what no longer holds; or
-   * else the next build's, which that change asked for.
+   * else the next build's, which that change asked for; unchecked at once
+   * while its pass pauses to build it again.
    */
   async #buildOf(revision: number): Promise<GateAnswer | undefined> {
     const building = this.#building;
@@ -1420,6 +1659,18 @@ export class AppPreview extends DurableObject<Env> {
       if (this.#results.holds(building.generation)) {
         return answer;
       }
+    }
+    // Its build stopped at a bound, and its pass pauses to build it again
+    // (`#buildsAgain`): answered at once, never held through the pauses.
+    if (
+      this.#landed !== undefined &&
+      this.#results.failure(revision)?.own === false
+    ) {
+      return {
+        revision,
+        outcome: "unchecked",
+        builds: unchecked("The draft couldn't be built now: check again."),
+      };
     }
     const prepared = await this.prepare();
     return prepared?.answer;
@@ -1507,10 +1758,14 @@ export class AppPreview extends DurableObject<Env> {
    * The build kept for the frames, while it may be handed out: its frame
    * still staged (`frameStaged`, at any age), and every package graph it
    * bundles still approved, as its frame's document checks
-   * (`bundlesRevoked`). Every way a kept build leaves this object reads it
+   * (`bundlesRevoked`). Every way a kept build reaches a frame reads it
    * here. One that bundles a graph no longer approved (revoked, or
    * replaced by a newer approval) is let go of, so the draft is built
-   * again, and nothing of it is handed out meanwhile.
+   * again, and none of it reaches a frame meanwhile. What a call runs on
+   * (`run`, `testStore`) is the kept build as it is: a graph its server
+   * code bundles that was revoked since refuses the call in draft-runs.ts
+   * (`requireApprovedPackages`, at every call), and its pages' packages
+   * don't run in a call.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();
@@ -1532,7 +1787,7 @@ export class AppPreview extends DurableObject<Env> {
    * What a frame of the preview opens on now (`PreviewOpened`): the build
    * of the draft as it is now, kept since it changed; while a newer change
    * still builds, or doesn't build, the last build that did, at once, the
-   * newer one reaching the frame as an update once built (`prepared`). A
+   * newer one pushed to the frame once built (`#tellBuilt`). A
    * release builds nothing again: what was built opens as it is, and the
    * draft's next change builds with this release. Only with no build kept
    * at all (none made yet, or one whose frame went) does the open wait,
@@ -1571,45 +1826,6 @@ export class AppPreview extends DurableObject<Env> {
         throw failed?.error ?? unbuilt();
       }
       // oxlint-disable-next-line no-await-in-loop -- once: the build of the draft now
-      await this.prepare();
-    }
-  }
-
-  /**
-   * The build of the draft at `revision`, for an open frame to take in
-   * place: once built, waiting for the build under way (`prepare`); why it
-   * didn't build, as its build failed; `app.preview_outdated` once the
-   * draft moved past `revision`, as the frame then hears of a newer one.
-   */
-  async prepared(revision: number): Promise<PreviewResult> {
-    // A frame asking for its update: someone has the preview open.
-    this.#reports.opened();
-    if (this.#stored().revision !== revision) {
-      throw appErrors.create("app.preview_outdated");
-    }
-    await this.#refusalRestored();
-    for (let waited = false; ; waited = true) {
-      const draft = this.#stored();
-      if (draft.revision !== revision) {
-        throw appErrors.create("app.preview_outdated");
-      }
-      const failed = this.#results.failure(revision);
-      if (failed !== undefined && (failed.own || waited)) {
-        throw failed.error;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      const kept = await this.#kept();
-      if (
-        kept?.revision === revision &&
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        (await this.#builtFor(kept, revision))
-      ) {
-        return kept;
-      }
-      if (waited) {
-        throw unbuilt();
-      }
-      // oxlint-disable-next-line no-await-in-loop -- once: the build of that revision
       await this.prepare();
     }
   }
@@ -1673,7 +1889,8 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * Keeps what the draft's server code at `revision` wrote with `console`
-   * in the preview: for the preview's tail alone (server-logs.ts).
+   * in the preview: for the draft's runs alone (draft-runs.ts), each
+   * call's lines as its isolate handed them back (release-runner.ts).
    */
   logs(revision: number, logs: ServerLog[]): void {
     this.#reports.log(revision, logs);

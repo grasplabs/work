@@ -1,4 +1,4 @@
-import type { ConnectorProvider } from "@grasp-os/shared/connect";
+import type { AppProvider } from "@grasp-os/shared/connect";
 import { isPlainObject, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
@@ -6,6 +6,7 @@ import { checkedManifest } from "#connector-manifest";
 
 import type {
   ActionManifest,
+  ConnectorCatalogInput,
   ConnectorManifest,
   EventManifest,
   McpManifestInput,
@@ -28,6 +29,7 @@ import {
   mcpProtocolVersion,
   notPerformedMetaKey,
   outcomeUnknownMetaKey,
+  providerReasonIn,
   stampMetaKey,
   stampPattern,
   syncMethod,
@@ -115,11 +117,17 @@ export const invalidCode: ToolErrorCode = "invalid";
  * sets it for each of those answers to a write. Connect then never sends
  * the call again under its key, and never passes the error off as the
  * action's failure. An error can't say both.
+ *
+ * `reason` is the provider's own code for refusing (`accessNotConfigured`),
+ * as `providerFetch` read it: for connect's and core's logs of a failed
+ * sync or address read, never a caller's details. Only one that matches
+ * `providerReason` leaves the isolate.
  */
 export class ToolError extends Error {
   readonly details: ToolErrorDetails | undefined;
   readonly notPerformed: boolean;
   readonly outcomeUnknown: boolean;
+  readonly reason: string | undefined;
 
   constructor(
     message: string,
@@ -128,9 +136,11 @@ export class ToolError extends Error {
       outcomeUnknown = false,
       code,
       retryAfterSeconds,
+      reason,
     }: Partial<ToolErrorDetails> & {
       notPerformed?: boolean;
       outcomeUnknown?: boolean;
+      reason?: string | undefined;
     } = {}
   ) {
     super(message);
@@ -142,6 +152,7 @@ export class ToolError extends Error {
     this.name = "ToolError";
     this.notPerformed = notPerformed;
     this.outcomeUnknown = outcomeUnknown;
+    this.reason = reason;
     this.details =
       code === undefined
         ? undefined
@@ -423,8 +434,10 @@ export interface ConnectorBase {
   name: string;
   /** Its vendor's name, as people read it. */
   title?: string;
-  provider: ConnectorProvider;
-  /** An app's provider record (sign-in.ts); never a suite's. */
+  /** How the catalog shows it (manifest.ts `connectorCatalogSchema`). */
+  catalog?: ConnectorCatalogInput;
+  provider: AppProvider;
+  /** An app's provider record (sign-in.ts), a suite's among them. */
   signIn?: SignInInput;
   /** The vendor's MCP server it serves (manifest.ts `mcpManifestSchema`). */
   mcp?: McpManifestInput;
@@ -603,9 +616,17 @@ export const serveConnector = (
     }
     try {
       return answer(id, await addresses.read());
-    } catch {
-      // Never what the vendor said: its answer may name addresses.
-      return refusal(id, internalError, "The addresses couldn't be read");
+    } catch (error) {
+      // Never what the vendor said: its answer may name addresses. Only
+      // its reason, a code, for connect's log of the failure.
+      const reason =
+        error instanceof ToolError ? providerReasonIn(error) : undefined;
+      return refusal(
+        id,
+        internalError,
+        "The addresses couldn't be read",
+        reason === undefined ? undefined : { reason }
+      );
     }
   };
 

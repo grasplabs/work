@@ -1,80 +1,30 @@
 /** Reading imported releases from the admin's database. */
 import "@tanstack/react-start/server-only";
-import { commitsSince, releaseManifestSchema } from "@grasp-os/shared/release";
-import type { ReleaseCommit, ReleaseManifest } from "@grasp-os/shared/release";
+import type {
+  ImportFailure,
+  ReleaseSummary,
+  ReleaseView,
+} from "@grasp-os/shared/deployer/releases";
+import { commitsSince } from "@grasp-os/shared/release";
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { alerts, releaseImportFailures, releases } from "../db/schema.ts";
+import { storedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import { importRefusals, importRefusalWords } from "./import-refusals.ts";
 
 /** How many releases the list shows: the newest. */
 export const RELEASE_LIST_LIMIT = 100;
 
-/** A release as the list shows it. */
-export interface ReleaseSummary {
-  id: string;
-  commitSha: string;
-  /** Its release note: the merged pull request's title. */
-  notes: string;
-  builtAt: Date;
-  importedAt: Date;
-  /**
-   * When its bundle files were deleted, before the admin kept every
-   * release's; null for every other release. Its record stays for good.
-   */
-  bundleDeletedAt: Date | null;
-}
-
-/** A release with its whole manifest. */
-interface StoredRelease extends ReleaseSummary {
-  manifestSha256: string;
-  manifest: ReleaseManifest;
-}
-
-/** One Worker of a release, as its page shows it: what deploying it changes. */
-export interface WorkerView {
-  app: string;
-  modules: number;
-  /** Its D1 databases' migrations, counted. */
-  d1Migrations: number;
-  /** Its Durable Object migrations' tags, in order. */
-  durableObjectMigrations: string[];
-}
-
-/**
- * What a release holds beyond another, newest first: the commits on main
- * after `since`'s (`commitsSince`), and whether that's all of them;
- * `since` null for one with none before it. For a move of a channel,
- * `direction` says which way: the commits it `adds` beyond the channel's
- * release `since`; those the channel's release holds beyond `since`, the
- * release it moves to, which it `removes`; or `unknown`, with none.
- */
-export interface ReleaseChanges {
-  direction: "adds" | "removes" | "unknown";
-  since: string | null;
-  commits: ReleaseCommit[];
-  complete: boolean;
-}
-
-/** A release as its page shows it. */
-export interface ReleaseView extends ReleaseSummary {
-  manifestSha256: string;
-  compatibilityDate: string;
-  workers: WorkerView[];
-  /** What it holds beyond the release built before it. */
-  changes: ReleaseChanges;
-}
-
 const summaryColumns = {
   id: releases.id,
   commitSha: releases.commitSha,
-  notes: sql<string>`coalesce(json_extract(${releases.manifest}, '$.notes'), '')`,
+  notes: releases.notes,
   builtAt: releases.builtAt,
   importedAt: releases.importedAt,
-  bundleDeletedAt: releases.bundleDeletedAt,
 };
 
 /**
@@ -97,41 +47,16 @@ export const listReleases = async (
 };
 
 /**
- * Every release with its bundle, newest first: all a channel may be set
- * to, however many newer releases the list shows instead
- * (`RELEASE_LIST_LIMIT`). No channel's release lost its bundle, so each
- * channel's is here.
+ * Every release, newest first: all a channel may be set to, however many
+ * newer releases the list shows instead (`RELEASE_LIST_LIMIT`).
  */
-export const listDeployableReleases = async (
+export const listEveryRelease = async (
   db: AdminDatabase
 ): Promise<{ id: string; notes: string }[]> =>
   await db
     .select({ id: summaryColumns.id, notes: summaryColumns.notes })
     .from(releases)
-    .where(isNull(releases.bundleDeletedAt))
     .orderBy(desc(releases.builtAt), desc(releases.id));
-
-/** Release `id` with its manifest, or null when it isn't imported. */
-const getStoredRelease = async (
-  db: AdminDatabase,
-  id: string
-): Promise<StoredRelease | null> => {
-  const [row] = await db
-    .select({
-      ...summaryColumns,
-      manifestSha256: releases.manifestSha256,
-      manifest: releases.manifest,
-    })
-    .from(releases)
-    .where(eq(releases.id, id));
-  if (row === undefined) {
-    return null;
-  }
-  return {
-    ...row,
-    manifest: releaseManifestSchema.parse(JSON.parse(row.manifest)),
-  };
-};
 
 /** The release imported that was built right before `release`, in the list's order; null for none. */
 const releaseBefore = async (
@@ -155,13 +80,17 @@ const releaseBefore = async (
 /** Release `id` as its page shows it, or null when it isn't imported. */
 export const getRelease = async (
   db: AdminDatabase,
+  store: ManifestStore,
   id: string
 ): Promise<ReleaseView | null> => {
-  const stored = await getStoredRelease(db, id);
-  if (stored === null) {
+  const [release] = await db
+    .select({ ...summaryColumns, manifestSha256: releases.manifestSha256 })
+    .from(releases)
+    .where(eq(releases.id, id));
+  if (release === undefined) {
     return null;
   }
-  const { manifest, ...release } = stored;
+  const manifest = await storedManifest(store, release);
   const before = await releaseBefore(db, release);
   return {
     ...release,
@@ -192,17 +121,6 @@ export const getRelease = async (
     })),
   };
 };
-
-/** A release that didn't import, as the pages show it. */
-export interface ImportFailure {
-  releaseId: string;
-  /** When its last try failed. */
-  failedAt: Date;
-  /** When it's tried again. */
-  nextAttemptAt: Date;
-  /** Why, in plain words, as its alert said it (src/alerts/message.ts); its last try's failure when unknown. */
-  why: string;
-}
 
 /** What a release's import alert recorded of why it failed. */
 const importAlertSchema = z.object({

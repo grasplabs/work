@@ -3,6 +3,7 @@ import { declaredPermission, generateModules } from "@grasp-os/runtime/host";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
+import { actorOf } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
@@ -14,7 +15,6 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WriterRoles } from "@grasp-os/shared/stores";
-import { exports } from "cloudflare:workers";
 
 import { memberFunctionRoles } from "./app-access.ts";
 import { testDataOf } from "./app-data.ts";
@@ -49,7 +49,7 @@ import type { DraftSeal, DraftSource } from "./draft-seals.ts";
 import type { DraftState } from "./draft-store.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
 import { hostFunctionCall } from "./function-host.ts";
-import type { Invocation, ProgressSink } from "./function-host.ts";
+import type { Invocation, ProgressSink, RunOrigin } from "./function-host.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
 import { functionProblem } from "./preview-reports.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
@@ -338,7 +338,7 @@ export const releaseOfRun = async (
  */
 export const draftRunOf = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId
 ): Promise<DraftRun> => {
   await editableApp(env, by, app);
@@ -510,7 +510,7 @@ const unlessMovedOn = async <T>(read: () => Promise<T>): Promise<T> => {
  */
 export const draftTestDataEmptied = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId
 ): Promise<TestDataEmptied | null> => {
   const run = await draftRunOf(env, by, app);
@@ -522,22 +522,14 @@ export const draftTestDataEmptied = async (
 };
 
 /**
- * `run`'s release as the function host runs it: each isolate tailed for
- * the App's preview alone, so what the draft's code writes with
- * `console` reaches the next check of this revision (server-logs.ts), as
- * data.
+ * `run`'s release as the function host runs it: what each call of the
+ * draft's code writes with `console` goes to the App's preview alone, for
+ * the next check of this revision (app-preview.ts), as data.
  */
 const hosted = (env: Env, run: DraftRun): ReturnType<typeof hostedRelease> =>
-  hostedRelease(env, run.release, (method) =>
-    exports.AppTail({
-      props: {
-        app: run.app,
-        version: null,
-        preview: { revision: run.revision },
-        method,
-      },
-    })
-  );
+  hostedRelease(env, run.release, async (_path, lines) => {
+    await appPreview(env, run.app).logs(run.revision, lines);
+  });
 
 /** What an invocation of a preview is made of. */
 interface DraftCall {
@@ -545,6 +537,8 @@ interface DraftCall {
   readonly deadline: number;
   /** Told what the draft's code threw, for the agent's check alone. */
   readonly draftFailure?: (message: string) => void;
+  /** Where it comes from: the person's preview page, or the agent's check. */
+  readonly origin: RunOrigin;
 }
 
 /**
@@ -553,16 +547,17 @@ interface DraftCall {
  */
 const invocationOf = (
   env: Env,
-  by: Pick<Identity, "userId">,
+  by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   store: OpenStore,
-  { requestId, deadline, draftFailure }: DraftCall
+  { requestId, deadline, draftFailure, origin }: DraftCall
 ): Invocation => {
   const authorize = builderGate(env, by.userId, run.app);
   return {
     ...(draftFailure === undefined ? {} : { draftFailure }),
     principal: by.userId,
-    actor: { type: "person", userId: by.userId },
+    origin,
+    actor: actorOf(by),
     // The throwaway store holds no one's data: nothing to record.
     sensitiveReads: null,
     consumer: {
@@ -623,6 +618,8 @@ export interface DraftCallOptions {
    * hears how the call went itself.
    */
   readonly thrown?: (message: string) => void;
+  /** Where the call comes from: the person's preview page, or the agent. */
+  readonly origin: "page" | "agent";
 }
 
 /** The answer to `request` once it ran, or why it was refused. */
@@ -675,7 +672,7 @@ const draftWorkflowQuery = (
 /** `call` of one of the draft's own functions, on `store`. */
 const draftFunctionCall = async (
   env: Env,
-  by: Pick<Identity, "userId">,
+  by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   store: OpenStore,
   call: FunctionRequest,
@@ -711,7 +708,7 @@ const draftFunctionCall = async (
  */
 export const callDraft = async (
   env: Env,
-  by: Pick<Identity, "userId">,
+  by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   request: unknown,
   options: DraftCallOptions
@@ -782,7 +779,7 @@ export const callDraft = async (
  */
 export const callDraftOn = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId,
   request: unknown,
   options: DraftCallOptions
@@ -810,7 +807,7 @@ export const callDraftOn = async (
  */
 export const invokeDraftAction = async (
   env: Env,
-  by: Pick<Identity, "userId">,
+  by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   call: FunctionRequest,
   {
@@ -832,9 +829,11 @@ export const invokeDraftAction = async (
     const path = publicFunctionOf(run.release, call.reference);
     await builderGate(env, by.userId, run.app)();
     const store = await draftStore(env, run);
+    // Only a person's page invokes an action (action-invocation.ts).
     const invocation = invocationOf(env, by, run, store, {
       requestId,
       deadline,
+      origin: "page",
       draftFailure: (message) => {
         thrown = message;
       },
@@ -873,7 +872,7 @@ export const invokeDraftAction = async (
  */
 export const draftTestData = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams">,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId,
   read?: { table: string; cursor: string | null }
 ): Promise<AppDataTable[] | AppDataPage> => {
