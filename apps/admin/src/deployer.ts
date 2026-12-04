@@ -31,6 +31,7 @@ import { staffOfToken } from "./access-token.ts";
 import { actors } from "./actors.ts";
 import { alertChannelStates } from "./alerts/channels.ts";
 import { clientGrid, deployedLive } from "./clients/grid.ts";
+import { readMailLimits } from "./clients/settings.ts";
 import { getClientSetup } from "./clients/setup.ts";
 import { clientTeamsPackage } from "./clients/teams-package.ts";
 import { organizationTrail } from "./clients/trail.ts";
@@ -73,6 +74,7 @@ const readers: {
     await deployedLive(env, clientIds, { concurrency, rowDeadlineMs }),
   setup: async (env, { clientId }) =>
     await getClientSetup(env, clientId, new Date()),
+  mail: async (env, { clientId }) => await readMailLimits(env, clientId),
   hosting: async (env, { clientId }) => await getClientHosting(env, clientId),
   provisioning: async (env, { clientId }) =>
     await provisioningProgress(env, clientId),

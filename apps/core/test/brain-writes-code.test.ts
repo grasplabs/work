@@ -28,6 +28,7 @@ import {
   memoriesAs,
   recallAs,
 } from "../src/brain-next.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { deleteStore, liveStoreOf } from "../src/data-stores.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { StoreHost } from "../src/store-host.ts";
@@ -365,7 +366,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       const { result } = await callPageFunction(
         env,
         ada,
-        app.app,
+        await admitCall(env, ada, app.app),
         requestOf("remember", {
           about,
           attribute,
@@ -473,7 +474,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
       const { result } = await callPageFunction(
         env,
         ada,
-        app.app,
+        await admitCall(env, ada, app.app),
         requestOf("remember", {
           about: {
             kind: "customer",

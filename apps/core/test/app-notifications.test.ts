@@ -44,6 +44,7 @@ import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Invocation } from "../src/function-host.ts";
 import { listNotifications } from "../src/notifications.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -265,9 +266,10 @@ const call = async (
   options: { key?: string; runEnv?: Env } = {}
 ): Promise<FunctionResult> =>
   await callWith(
-    await invocationFor(options.runEnv ?? env, fx.release, {
+    invocationFor(options.runEnv ?? env, fx.release, {
       by,
       origin: "page",
+      admitted: await admittedCallOf(options.runEnv ?? env, by, fx.release),
       requestId: crypto.randomUUID(),
       deadline: Date.now() + 30_000,
     }),

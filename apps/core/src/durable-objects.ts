@@ -318,8 +318,10 @@ const blockOverrun =
  * else the platform marks `retryable` (a lost connection). Never an
  * `overloaded` object, as Cloudflare advises for Durable Object calls, but
  * for one reset for a `blockConcurrencyWhile` that ran too long, which
- * every call waiting behind it fails with. Never an error the object
- * threw itself.
+ * every call waiting behind it fails with. Never an expected error (one
+ * with a code of ours); but a platform error the object's own code ran
+ * into, such as a storage call that broke, counts when the platform marks
+ * it `retryable`.
  */
 const brokeOnTheWay = (error: unknown): boolean => {
   if (!(error instanceof Error) || isExpectedError(error)) {

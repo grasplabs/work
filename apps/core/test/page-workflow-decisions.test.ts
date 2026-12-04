@@ -14,6 +14,7 @@ import { versionManifest } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor, versionFiles } from "../src/apps.ts";
 import type { SourceRef } from "../src/brain-next.ts";
+import { admitCall } from "../src/call-admission.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -1631,7 +1632,7 @@ describe(
         const { result } = await callPageFunction(
           on,
           who,
-          app,
+          await admitCall(on, who, app),
           queryCall(workflow, "run", { runId }),
           Date.now() + 30_000
         );
@@ -1661,7 +1662,7 @@ describe(
       const cancelled = await callPageFunction(
         env,
         reviewer,
-        app,
+        await admitCall(env, reviewer, app),
         controlCommand(workflow, "cancel", asked.runId, "0".repeat(32)),
         Date.now() + 30_000
       );
@@ -1776,7 +1777,7 @@ describe(
       const { result } = await callPageFunction(
         env,
         owner,
-        app,
+        await admitCall(env, owner, app),
         startCommand(
           { name: "workflows.review" },
           { amount: 5 },

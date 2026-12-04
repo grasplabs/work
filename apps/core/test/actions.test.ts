@@ -53,6 +53,7 @@ import type {
   UseRefusal,
 } from "../src/function-host.ts";
 import { hostedRelease } from "../src/release-runner.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
@@ -2540,9 +2541,10 @@ export const stamp = mutation({
       const requestId = crypto.randomUUID();
       const result = await hostFunctionCall(
         { manifest: release.app, run: hostedRelease(env, release).run },
-        await invocationFor(env, release, {
+        invocationFor(env, release, {
           by: fixture.owner,
           origin: "page",
+          admitted: await admittedCallOf(env, fixture.owner, release),
           requestId,
           deadline: Date.now() + 30_000,
         }),
@@ -2737,9 +2739,10 @@ export const both = action({
       const requestId = crypto.randomUUID();
       const result = await hostFunctionCall(
         { manifest: release.app, run: hostedRelease(env, release).run },
-        await invocationFor(env, release, {
+        invocationFor(env, release, {
           by,
           origin: "page",
+          admitted: await admittedCallOf(env, by, release),
           requestId,
           deadline: Date.now() + 30_000,
         }),
@@ -2869,9 +2872,10 @@ export const probe = action({ args: {}, returns: v.null(), handler: async () => 
     const personRequest = crypto.randomUUID();
     const byPerson = await hostFunctionCall(
       { manifest: release.app, run },
-      await invocationFor(env, release, {
+      invocationFor(env, release, {
         by: fixture.owner,
         origin: "page",
+        admitted: await admittedCallOf(env, fixture.owner, release),
         requestId: personRequest,
         deadline: Date.now() + 30_000,
       }),

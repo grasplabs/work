@@ -16,8 +16,10 @@ import type { PageDelivery } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { apps, pagePolicies, sdkReleaseManifests } from "./db/core/schema.ts";
+import { currentVersionSql } from "./apps.ts";
+import { pagePolicies, sdkReleaseManifests } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { appHost } from "./durable-objects.ts";
 
@@ -273,6 +275,43 @@ export interface Standing {
   releaseRevoked: boolean;
 }
 
+/** What `standingRead` reads, in one row. */
+interface StandingRow {
+  output: OutputClass | null;
+  releaseRevoked: number;
+}
+
+/**
+ * What core holds for `build` of `app`, as a statement to batch with
+ * others, read back with `standingFrom`; with no build (code core didn't
+ * serve), only the current version's release counts.
+ */
+export const standingRead = (
+  db: DrizzleD1Database,
+  app: string,
+  build?: LeasedBuild
+) =>
+  db
+    .select({
+      output: sql<OutputClass | null>`(SELECT ${pagePolicies.output} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app})`,
+      releaseRevoked: sql<number>`EXISTS (SELECT 1 FROM ${sdkReleaseManifests}
+        WHERE ${sdkReleaseManifests.appId} = ${app}
+          AND (${sdkReleaseManifests.version} = ${currentVersionSql(app)}
+            OR ${sdkReleaseManifests.version} = ${build?.version ?? null})
+          AND ${sdkReleaseManifests.revokedAt} IS NOT NULL)`,
+    })
+    .from(sql`(SELECT 1)`);
+
+/** The standing of `build` (none: code core didn't serve), from what `standingRead` read. */
+export const standingFrom = (
+  [row]: readonly StandingRow[],
+  build: LeasedBuild | undefined
+): Standing => ({
+  output: row?.output ?? "sensitive",
+  served: build !== undefined,
+  releaseRevoked: row?.releaseRevoked === 1,
+});
+
 /**
  * What core holds now for `build` of `app`; with no build (code core
  * didn't serve), only the current version's release counts.
@@ -281,26 +320,8 @@ export const standingOf = async (
   env: Env,
   app: AppId,
   build?: LeasedBuild
-): Promise<Standing> => {
-  const row = await drizzle(env.DB).get<{
-    output: OutputClass | null;
-    releaseRevoked: number;
-  }>(
-    sql`SELECT
-      (SELECT ${pagePolicies.output} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app}) AS output,
-      EXISTS (SELECT 1 FROM ${sdkReleaseManifests}
-        WHERE ${sdkReleaseManifests.appId} = ${app}
-          AND (${sdkReleaseManifests.version} =
-            (SELECT ${apps.currentVersion} FROM ${apps} WHERE ${apps.id} = ${app})
-            OR ${sdkReleaseManifests.version} = ${build?.version ?? null})
-          AND ${sdkReleaseManifests.revokedAt} IS NOT NULL) AS releaseRevoked`
-  );
-  return {
-    output: row.output ?? "sensitive",
-    served: build !== undefined,
-    releaseRevoked: row.releaseRevoked === 1,
-  };
-};
+): Promise<Standing> =>
+  standingFrom(await standingRead(drizzle(env.DB), app, build), build);
 
 /**
  * Whether code with that standing gets its App's data: never once the
@@ -394,20 +415,23 @@ export const deliveryAt = async (
 /**
  * Refuses, with `page.revoked` or `page.unreviewed`, unless `build`
  * of `app` gets the App's data now. The refusal is recorded first.
+ * `standing` is what core holds now, when the call's admission read it
+ * in the same request (call-admission.ts): not read again.
  */
 export const requireDelivery = async (
   env: Env,
   by: Pick<Identity, "userId" | "staff">,
   app: AppId,
   build: LeasedBuild | undefined,
-  at: Refused
+  at: Refused,
+  standing?: Standing
 ): Promise<void> => {
-  const standing = await standingOf(env, app, build);
-  const delivery = deliveryOf(standing);
+  const held = standing ?? (await standingOf(env, app, build));
+  const delivery = deliveryOf(held);
   if (delivery === "open") {
     return;
   }
-  await recordRefusal(env, by, app, build, standing, at);
+  await recordRefusal(env, by, app, build, held, at);
   throw pageErrors.create(
     delivery === "revoked" ? "page.revoked" : "page.unreviewed"
   );
@@ -420,7 +444,10 @@ export const requireDelivery = async (
  * release revoked, or data made `sensitive` again, while it ran keeps
  * both here. An error counts: the
  * App's own message travels in it (`app.failed`), and can hold what it
- * read. What `run` already changed stays changed.
+ * read. What `run` already changed stays changed. `admitted` is the
+ * standing the call was admitted on, when its admission read it in the
+ * same request (call-admission.ts): the check before `run` is decided on
+ * it; the one after always reads again.
  */
 export const delivering = async <Answer>(
   env: Env,
@@ -428,11 +455,12 @@ export const delivering = async <Answer>(
   app: AppId,
   build: LeasedBuild | undefined,
   operation: string,
-  run: () => Promise<Answer>
+  run: () => Promise<Answer>,
+  admitted?: Standing
 ): Promise<Answer> => {
   const before: Refused = { operation, stage: "admission" };
   const after: Refused = { operation, stage: "delivery" };
-  await requireDelivery(env, by, app, build, before);
+  await requireDelivery(env, by, app, build, before, admitted);
   let answer: Answer;
   try {
     answer = await run();

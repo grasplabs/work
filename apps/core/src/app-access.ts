@@ -174,7 +174,7 @@ export const decidedAppRole = (
 export const appSharesRead = (
   db: DrizzleD1Database,
   userId: string,
-  app: AppId
+  app: string
 ) =>
   db
     .select({
@@ -235,7 +235,7 @@ export interface AppRoleRead {
 export const appRoleReads = (
   db: DrizzleD1Database,
   userId: string,
-  app: AppId
+  app: string
 ) => [appSharesRead(db, userId, app), teamGrantRead(db)] as const;
 
 /** What `appRoleReads` read, as `requireAppRole` takes it. */
@@ -605,15 +605,18 @@ const functionRoleReads = (
   ] as const;
 
 /** What `functionRoleReads` read, in its order. */
-type FunctionRoleRows = readonly [
+export type FunctionRoleRows = readonly [
   Awaited<ReturnType<typeof functionAppRead>>,
   Identity["teams"],
   readonly ShareRow[],
   readonly unknown[],
 ];
 
-/** `functionRoles`, from what `functionRoleReads` read. */
-const decidedFunctionRoles = async (
+/**
+ * `functionRoles`, from what `functionRoleReads` read, or what a batch of
+ * the caller's own read the same way (call-admission.ts).
+ */
+export const decidedFunctionRoles = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "guest">,
   app: AppId,
