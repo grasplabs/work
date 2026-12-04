@@ -104,10 +104,12 @@ const certificateDirVariable = "E2E_CERTIFICATE_DIR";
  * as a run starts (playwright.config.ts) by the first process to load it,
  * Playwright's own, and read by every process that one starts
  * (`originCertificate`), which finds it set. A folder of its own for each
- * run, which only its owner can read, removed as that process ends: a
- * second load of the config elsewhere (a listing of the tests, another
- * run) makes its own and leaves this run's certificate as the stack holds
- * it. Browsers take it as Playwright tells them to (`ignoreHTTPSErrors`);
+ * run, which only its owner can read, removed as that process exits or
+ * is stopped with Ctrl+C (Playwright handles only SIGINT): a run killed
+ * otherwise (SIGTERM, SIGHUP, SIGKILL) leaves it in the user's temporary
+ * folder. A second load of the config elsewhere (a listing of the tests,
+ * another run) makes its own and leaves this run's certificate as the
+ * stack holds it. Browsers take it as Playwright tells them to (`ignoreHTTPSErrors`);
  * Node, which the tests and their setup reach the stack with too, trusts
  * it (playwright.config.ts). By OpenSSL's command, which CI's runners and
  * macOS have: Node makes keys but no certificates. A key of RSA, which
@@ -118,6 +120,7 @@ export const makeOriginCertificate = (): void => {
     return;
   }
   const dir = mkdtempSync(path.join(tmpdir(), "grasp-e2e-certificate-"));
+  // On exit, Ctrl+C's included; not when the process is killed (above).
   process.on("exit", () => {
     rmSync(dir, { recursive: true, force: true });
   });

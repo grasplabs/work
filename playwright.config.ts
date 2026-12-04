@@ -264,13 +264,15 @@ const serialProjects = (before: string[]): Project[] => [
  * serial tail depends on everything before it. CI runs the parallel part
  * in parts (`parallel`, with a test list of each, scripts/e2e-parts.ts:
  * Chromium's tests in seven, Firefox's and WebKit's a part each), and
- * each serial project on a stack of its own (`onboarding-flow`,
- * `onboarding`, `interview`, `journeys`, the journeys a file a stack with
- * `--shard`): they run one after another only so that what one does
- * can't change what the next sees, and a stack of its own sees nothing
- * before it. One stack held all three, 18 tests one at a time, about 7
- * minutes (October 2026, GRA-1094). `serial` runs them in turn on one
- * stack. Locally all of it runs on one stack, the serial projects last.
+ * each serial project on a stack of its own (`package-builds`,
+ * `brain-meaning`, `onboarding-flow`, `onboarding`, `interview`,
+ * `journeys`, the journeys a file a stack with `--shard`): they run one
+ * after another locally only so that what one does can't change what the
+ * next sees, or so that nothing runs beside them, and a stack of its own
+ * sees nothing before it. One stack held Grasp's go, the interviews and
+ * the journeys, 18 tests one at a time, about 7 minutes (October 2026,
+ * GRA-1094). `serial` runs them in turn on one stack. Locally all of it
+ * runs on one stack, the serial projects last.
  */
 const e2eProjects = (): Project[] => {
   const part = process.env.GRASP_E2E_PART;
