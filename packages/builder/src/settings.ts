@@ -4,17 +4,17 @@
  *
  * None is a size of a package: a build has the machine, as a build on a
  * person's own computer does, and what doesn't fit its disk or memory is
- * refused (`tooLargeToBuild`). What is held is time, so no build runs (or
- * bills) for ever; the shape of the answer, which core takes whole; and
- * Rolldown's threads and heap, so a build behaves the same on every
- * machine.
+ * refused (`tooLargeToBuild`): on Cloudflare a fresh machine of one size,
+ * so the same every time; on-prem, the host's. What is held is time, so no
+ * build runs (or bills) for ever; the size of the answer, which core takes
+ * whole; and Rolldown's threads and heap.
  */
 
 /** The builder's limits: `builderLimits` in use, smaller ones in its tests. */
 export interface BuilderLimits {
   /**
    * One request's wall time, fetch and build together, its process
-   * killed past it and the request refused (`tooLargeToBuild`). Five
+   * killed past it (`tookTooLong`). Five
    * minutes: the largest Apps measured cold took 28 s (250 versions) and
    * 43 s (the MUI icons, 73,247 files); the heaviest lock tried (160,000
    * files) about 4 minutes on a contended machine. A build past it costs
@@ -29,8 +29,8 @@ export interface BuilderLimits {
   /**
    * The JavaScript heap of a build's process, in MiB: half the
    * container's 2 GiB, the rest for Rolldown's own memory (the largest
-   * build measured held about 0.8 GB in all) and the server's; the same
-   * on a host of any memory, where V8 would size it by the machine.
+   * build measured held about 0.8 GB in all) and the server's. Pinned, as
+   * V8 would otherwise size it by the machine.
    */
   buildHeapMb: number;
   /**
@@ -44,11 +44,11 @@ export interface BuilderLimits {
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
   /**
-   * All of one answer's modules together: core takes the answer whole, in
-   * a Worker of 128 MB (250 versions came to about 3.5 MB).
+   * All of one answer's modules together, as JSON: core takes the answer
+   * whole, in a Worker of 128 MB (250 versions came to about 3.5 MB).
    */
   outputBytes: number;
-  /** One module of an answer: what core keeps of one (core's packages/build.ts `maxModuleBytes`). */
+  /** One module of an answer, as JSON: what core keeps of one (core's packages/build.ts `maxModuleBytes`). */
   moduleBytes: number;
   /**
    * One lock's types object, a backstop behind what core's check is handed
@@ -72,12 +72,16 @@ export const builderLimits: BuilderLimits = {
   requestBytes: 4 * 1024 * 1024,
 };
 
-/**
- * The one refusal of a build that didn't fit the machine (its disk, its
- * memory) or its time: the same sentence, as a person can't act on which.
- */
+/** The refusal of a build that didn't fit the machine: its disk or its memory. */
 export const tooLargeToBuild =
   "The App's packages are too large to build. Choose fewer or smaller packages.";
+
+/**
+ * The refusal of a build past `buildMs`, which a busier moment may cause:
+ * answered with `final: false`, never kept as the packages' answer.
+ */
+export const tookTooLong =
+  "The App's packages took too long to build. Try again, and if it keeps happening, choose fewer or smaller packages.";
 
 /** What a build is for: a page, or an App's server (and its tests). */
 export type BuildTarget = "browser" | "worker";

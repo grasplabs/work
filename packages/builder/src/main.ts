@@ -4,14 +4,15 @@
  * server.ts, each build's own folder in `WORK_DIR`, its packages fetched
  * from `PACKAGES_URL` (in the container, the gateway's package store
  * behind the one outbound route it has; on-prem, the registry or a
- * mirror). It runs as any user but root needs. Refuses to start where a
- * `node_modules` above `WORK_DIR` could reach into a build; deletes what
- * builds of a run before left behind (on-prem, where it runs for good).
+ * mirror). It needs no root. Refuses to start where a `node_modules` above
+ * `WORK_DIR` could reach into a build; deletes what builds of a run before
+ * left behind (on-prem, where it runs for good). `WORK_DIR` is the
+ * builder's alone, on a volume of its own: a build too large for it is
+ * refused as too large.
  */
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import os from "node:os";
 import path from "node:path";
 
 import { builderServer } from "./server.ts";
@@ -25,7 +26,7 @@ const required = (name: string): string => {
   return value;
 };
 
-const workDir = path.resolve(process.env.WORK_DIR ?? os.tmpdir());
+const workDir = path.resolve(required("WORK_DIR"));
 for (let dir = path.dirname(workDir); ; dir = path.dirname(dir)) {
   if (existsSync(path.join(dir, "node_modules"))) {
     throw new Error(

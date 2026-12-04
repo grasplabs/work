@@ -6,16 +6,15 @@
  * that folder for the server to read.
  *
  * Its answer is one line of JSON (`buildAnswerSchema`): the build's
- * answer, or why it can't be made: a refusal, the same every time
- * (a package's, or the machine's disk being too small: `tooLargeToBuild`),
- * or unavailable, which may pass (the registry, a broken disk).
+ * answer, or why it can't be made: a refusal (a package's, or the
+ * machine's disk or memory too small: `tooLargeToBuild`), or unavailable,
+ * which may pass (the registry, a broken disk).
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
   graspLockSchema,
-  packageBuildAnswerSchema,
   packageEntrySchema,
   packageTypesLockSchema,
 } from "@grasp-os/shared/packages";
@@ -60,29 +59,19 @@ const downloadsSchema = z.strictObject({
   wrongLength: z.number(),
 });
 
-/** The one line a build's process prints. */
-export const buildAnswerSchema = z.union([
-  z.strictObject({
-    ok: z.literal(true),
-    answer: packageBuildAnswerSchema,
-    downloads: downloadsSchema,
-  }),
-  z.strictObject({
-    ok: z.literal(true),
-    typesBytes: z.number(),
-    downloads: downloadsSchema,
-  }),
-  z.strictObject({
-    ok: z.literal(false),
-    refusal: z.string(),
-    downloads: downloadsSchema,
-  }),
-  z.strictObject({
-    ok: z.literal(false),
-    unavailable: z.string(),
-    downloads: downloadsSchema,
-  }),
-]);
+/**
+ * The one line a build's process prints: the answer's status and JSON
+ * body (none for a types request's object, which is in `typesFile`), and
+ * for the log, what came of it, why it is unavailable (a code naming no
+ * package) and its downloads that came wrong.
+ */
+export const buildAnswerSchema = z.strictObject({
+  status: z.union([z.literal(200), z.literal(422), z.literal(503)]),
+  body: z.unknown().optional(),
+  outcome: z.enum(["built", "refused", "too large", "unavailable"]),
+  why: z.string().optional(),
+  downloads: downloadsSchema,
+});
 export type BuildAnswer = z.infer<typeof buildAnswerSchema>;
 
 /** Where a types request's object is written, in the build's folder. */
@@ -102,8 +91,8 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
       const entries = Object.entries(request.imports)
         .filter(([entry]) => request.lock.entries.includes(entry))
         .toSorted(([a], [b]) => (a < b ? -1 : 1));
-      const answer = await bundled(appDir, request.target, entries, limits);
-      return { ok: true, answer, downloads };
+      const body = await bundled(appDir, request.target, entries, limits);
+      return { status: 200, body, outcome: "built", downloads };
     }
     const { lock, types } = request;
     // The lock and its types lock as one, a types-only version that is
@@ -120,33 +109,34 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
         )
       )
     );
-    const object = await packageTypes(store, lock, types, limits.typesBytes);
-    if (object.byteLength > limits.typesBytes) {
+    await writeFile(
+      typesFile(dir),
+      await packageTypes(store, lock, types, limits.typesBytes)
+    );
+    return { status: 200, body: undefined, outcome: "built", downloads };
+  } catch (error) {
+    if (error instanceof StoreError && error.kind === "refused") {
       return {
-        ok: false,
-        unavailable: "The types object is too large.",
+        status: 422,
+        body: { refusal: error.message },
+        outcome: "refused",
         downloads,
       };
     }
-    await writeFile(typesFile(dir), object);
-    return { ok: true, typesBytes: object.byteLength, downloads };
-  } catch (error) {
-    if (error instanceof StoreError) {
-      return error.kind === "refused"
-        ? { ok: false, refusal: error.message, downloads }
-        : { ok: false, unavailable: error.message, downloads };
-    }
     const code = isSystemError(error) ? String(codeOf(error)) : undefined;
     if (code !== undefined && tooLargeCodes.has(code)) {
-      return { ok: false, refusal: tooLargeToBuild, downloads };
+      return {
+        status: 422,
+        body: { refusal: tooLargeToBuild },
+        outcome: "too large",
+        downloads,
+      };
     }
     return {
-      ok: false,
-      unavailable:
-        code ??
-        (error instanceof Error
-          ? error.message.slice(0, 500)
-          : "The build stopped."),
+      status: 503,
+      body: { unavailable: true },
+      outcome: "unavailable",
+      why: error instanceof StoreError ? error.message : (code ?? "error"),
       downloads,
     };
   }

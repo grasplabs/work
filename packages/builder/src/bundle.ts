@@ -212,7 +212,8 @@ const bundleOnce = async (
     let total = 0;
     for (const chunk of output) {
       if (chunk.type === "chunk") {
-        const size = Buffer.byteLength(chunk.code);
+        // As the answer carries it, in JSON.
+        const size = Buffer.byteLength(JSON.stringify(chunk.code));
         total += size;
         if (size > limits.moduleBytes || total > limits.outputBytes) {
           return { ok: false, output: true };

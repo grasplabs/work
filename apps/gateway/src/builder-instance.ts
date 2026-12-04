@@ -1,27 +1,20 @@
 import { log } from "@grasp-os/shared/log";
-import type { LogFields } from "@grasp-os/shared/log";
 import { DurableObject } from "cloudflare:workers";
+import { z } from "zod";
 
 import { packagesHost } from "./package-store.ts";
 
-// One build of the package builder (builder.ts): a container started for
-// one request on the image the deploy built (`images.builder`, pinned by
-// digest), 1 vCPU and 2 GiB, with no internet, its one way out
-// `packagesHost`, routed to the package store; destroyed once its answer
-// is read, or on any failure, so no build sees another's files and a
-// build that filled the disk or the memory leaves nothing behind.
+// One build of the package builder (builder.ts): an object of its own,
+// which starts a fresh container for its one request (the deploy's image,
+// no internet, its one way out the package store) and passes the
+// builder's answer on as it streams, its log record (a header) logged with
+// the organization. A container that doesn't start, or is lost before it
+// answers, is the builder unavailable (503).
 //
-// The builder holds each build to its time (packages/builder's
-// `buildMs`, five minutes) and answers past it itself; `requestMs` here,
-// a minute longer for the container to start and answer, is the backstop
-// for a builder that doesn't. A container lost before it answers (it
-// didn't start, it stopped, its port closed, or it ran past `requestMs`)
-// is the builder unavailable, as the builder itself would say (503):
-// asked again later, never a failure of the gateway's.
-//
-// The builder's log record comes back with its answer (`logHeader`) and
-// is logged here, beside the gateway's own: a container's own output
-// doesn't reach Workers Logs (staging, with its logs switched on).
+// The platform owns the container's life: with no inactivity timeout set,
+// Cloudflare stops a container shortly after its object becomes inactive
+// (the answer streamed, the request cancelled or the object reset;
+// measured: 16 to 24 s), so nothing here stops it or keeps a timer.
 
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
@@ -29,117 +22,32 @@ const builderPort = 8080;
 /** One container: what every graph measured builds in, with room (findings: package-builds-container-test). */
 const instance = { vcpu: 1, memoryMib: 2048, diskMb: 4000 };
 
-/** The longest a request holds its container: the builder's own five minutes and one more. */
-const requestMs = 6 * 60 * 1000;
+/** The builder's log record, as its answer's `x-builder-log` header carries it (packages/builder's `logHeader`). */
+const recordSchema = z
+  .object({ level: z.enum(["info", "warn", "error"]), event: z.string() })
+  .catchall(z.union([z.string(), z.number()]));
 
-/** The header the builder's answer carries its log record in (packages/builder's `logHeader`). */
-const logHeader = "x-builder-log";
-
-/** The builder's record `header` holds, its plain fields only; none from anything else. */
-const recordOf = (
-  header: string | null
-):
-  | { level: "info" | "warn" | "error"; event: string; fields: LogFields }
-  | undefined => {
-  let parsed: unknown;
+/** Whether the builder behind `port` answers its health check. */
+const serving = async (port: Fetcher): Promise<boolean> => {
   try {
-    parsed = JSON.parse(header ?? "null");
+    const health = await port.fetch("http://container/health");
+    return health.ok;
   } catch {
-    return undefined;
+    return false;
   }
-  if (typeof parsed !== "object" || parsed === null) {
-    return undefined;
-  }
-  const fields: Record<string, string | number> = {};
-  for (const [key, value] of Object.entries(parsed)) {
-    if (typeof value === "string" || typeof value === "number") {
-      fields[key] = value;
-    }
-  }
-  const { level, event, ...rest } = fields;
-  return (level === "info" || level === "warn" || level === "error") &&
-    typeof event === "string" &&
-    event.startsWith("builder.")
-    ? { level, event, fields: rest }
-    : undefined;
 };
 
-/** Where a build stopped before the builder answered. */
-type Lost = "start" | "request" | "time";
-
-/** The container lost at `step`, as an error to answer for. */
-const lost = (step: Lost): Error =>
-  new Error(`The builder's container was lost at ${step}.`, { cause: step });
-
-/** The step `error` says the container was lost at; a request's where it says none. */
-const stepOf = (error: unknown): Lost =>
-  error instanceof Error && (error.cause === "start" || error.cause === "time")
-    ? error.cause
-    : "request";
-
 export class BuilderInstance extends DurableObject {
-  /** One build: a fresh container, its answer, the container destroyed. */
+  /** One build: a fresh container, the builder's answer passed on as it streams. */
   override async fetch(request: Request): Promise<Response> {
     const { container } = this.ctx;
-    if (container === undefined) {
-      return Response.json(
-        { error: "The builder has no container." },
-        { status: 500 }
-      );
-    }
+    const organization = request.headers.get("x-grasp-organization") ?? "";
     const asked = Date.now();
-    const { promise: late, reject } = Promise.withResolvers<never>();
-    const timer = setTimeout(() => {
-      reject(lost("time"));
-    }, requestMs);
+    let step = "start";
     try {
-      return await Promise.race([this.#answered(container, request), late]);
-    } catch (error) {
-      log.error("gateway.builder_lost", {
-        step: stepOf(error),
-        ms: Date.now() - asked,
-      });
-      return Response.json({ unavailable: true }, { status: 503 });
-    } finally {
-      clearTimeout(timer);
-      try {
-        await container.destroy();
-      } catch {
-        // Never started, or gone already.
+      if (container === undefined) {
+        throw new Error("The builder has no container.");
       }
-    }
-  }
-
-  /** `request` answered by a container started for it, read whole, its log record logged. */
-  async #answered(container: Container, request: Request): Promise<Response> {
-    const asked = Date.now();
-    await this.#started(container);
-    const startMs = Date.now() - asked;
-    const { pathname } = new URL(request.url);
-    let status: number;
-    let headers: Headers;
-    let body: ArrayBuffer;
-    try {
-      const answer = await container
-        .getTcpPort(builderPort)
-        .fetch(new Request(`http://container${pathname}`, request));
-      ({ status, headers } = answer);
-      body = await answer.arrayBuffer();
-    } catch {
-      throw lost("request");
-    }
-    const record = recordOf(headers.get(logHeader));
-    if (record !== undefined) {
-      log[record.level](record.event, { ...record.fields, startMs });
-    }
-    const passed = new Headers(headers);
-    passed.delete(logHeader);
-    return new Response(body, { status, headers: passed });
-  }
-
-  /** The container started on the deploy's image, and serving. */
-  async #started(container: Container): Promise<void> {
-    try {
       await container.interceptOutboundHttp(
         packagesHost,
         this.ctx.exports.PackageStore
@@ -150,26 +58,49 @@ export class BuilderInstance extends DurableObject {
         enableInternet: false,
         env: { PACKAGES_URL: `http://${packagesHost}` },
       });
-    } catch {
-      throw lost("start");
-    }
-    for (let attempt = 0; attempt < 300; attempt += 1) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- until it serves
-        const health = await container
-          .getTcpPort(builderPort)
-          .fetch("http://container/health", {
-            signal: AbortSignal.timeout(1000),
-          });
-        if (health.ok) {
-          return;
+      // `start` returns before the builder listens: ready once it answers.
+      const port = container.getTcpPort(builderPort);
+      // oxlint-disable-next-line no-await-in-loop -- until it serves
+      for (let tries = 0; !(await serving(port)); tries += 1) {
+        if (tries >= 300) {
+          throw new Error("The builder's container didn't start serving.");
         }
-      } catch {
-        // Not serving yet.
+        // oxlint-disable-next-line no-await-in-loop -- until it serves
+        await scheduler.wait(100);
       }
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await scheduler.wait(100);
+      step = "request";
+      const answer = await port.fetch(
+        new Request(`http://container${new URL(request.url).pathname}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: request.body,
+        })
+      );
+      let header: unknown = null;
+      try {
+        header = JSON.parse(answer.headers.get("x-builder-log") ?? "null");
+      } catch {
+        // No record: nothing to log.
+      }
+      const record = recordSchema.safeParse(header);
+      if (record.success) {
+        const { level, event, ...fields } = record.data;
+        log[level](event, {
+          ...fields,
+          organization,
+          startMs: Date.now() - asked - Number(fields.ms ?? 0),
+        });
+      }
+      const passed = new Response(answer.body, answer);
+      passed.headers.delete("x-builder-log");
+      return passed;
+    } catch {
+      log.error("gateway.builder_lost", {
+        step,
+        ms: Date.now() - asked,
+        organization,
+      });
+      return Response.json({ unavailable: true }, { status: 503 });
     }
-    throw lost("start");
   }
 }

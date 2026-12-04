@@ -16,10 +16,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // 4. A failure of the bucket, which may pass, becomes a refusal kept for
 //    good; or a cold tarball reaches the builder only once it is saved,
 //    so the builder's progress rule cuts a large one.
-// 5. A build's container outlives its answer, or a container lost before
-//    it answers is a failure of the gateway's rather than the builder
-//    unavailable. (The backstop past `requestMs` can't be driven here: the
-//    tests' clock can't settle a promise of the object's.)
+// 5. A container lost before it answers is a failure of the gateway's
+//    rather than the builder unavailable, or its log names no organization.
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -71,10 +69,6 @@ const standIn = (build: () => Promise<Response>) => {
     start: () => {
       calls.push("start");
     },
-    destroy: async () => {
-      calls.push("destroy");
-      await Promise.resolve();
-    },
     getTcpPort: () => ({
       fetch: async (url: string | Request) => {
         const { pathname } = new URL(url instanceof Request ? url.url : url);
@@ -95,7 +89,11 @@ const askedWith = async (name: string, container: object) => {
   return await runInDurableObject(stub, async (instance, state) => {
     Object.defineProperty(state, "container", { value: container });
     const answer = await instance.fetch(
-      new Request("http://builder/build", { method: "POST", body: "{}" })
+      new Request("http://builder/build", {
+        method: "POST",
+        headers: { "x-grasp-organization": "acme" },
+        body: "{}",
+      })
     );
     return {
       status: answer.status,
@@ -135,10 +133,15 @@ describe("the gateway's package builder", () => {
         body: "{}",
       });
 
+      // Bound, it reaches a builder: none starts in the tests, so it is
+      // unavailable, never a failure of the gateway's.
+      const bound = await builder.fetch("http://builder/build", build);
+
       expect({
         unbound: await statusOf(unbound.fetch("http://builder/build", build)),
         large: large.status,
-      }).toStrictEqual({ unbound: 403, large: 413 });
+        bound: bound.status,
+      }).toStrictEqual({ unbound: 403, large: 413, bound: 503 });
     });
   });
 
@@ -459,7 +462,7 @@ describe("the gateway's package builder", () => {
   });
 
   describe("its container", () => {
-    it("starts a container for one build, passes its answer on with its log logged, and destroys it", async () => {
+    it("starts a container for one build and passes its answer on, its log logged with the organization", async () => {
       const info = vi.spyOn(console, "info");
       const container = standIn(
         async () =>
@@ -486,24 +489,20 @@ describe("the gateway's package builder", () => {
         body: JSON.stringify({ ok: true }),
         header: null,
       });
-      expect(container.calls).toStrictEqual([
-        "start",
-        "health",
-        "build",
-        "destroy",
-      ]);
+      expect(container.calls).toStrictEqual(["start", "health", "build"]);
       expect(info.mock.calls).toStrictEqual([
         [
           expect.objectContaining({
             event: "builder.built",
             ms: 12,
             outcome: "built",
+            organization: "acme",
           }),
         ],
       ]);
     });
 
-    it("answers a container lost before it answers as the builder unavailable, logged once, and destroys it", async () => {
+    it("answers a container lost before it answers as the builder unavailable, logged once", async () => {
       const logged = vi.spyOn(console, "error");
       // Its port closed mid-request, as a container that stopped.
       const container = standIn(async () => {
@@ -517,12 +516,12 @@ describe("the gateway's package builder", () => {
         body: JSON.stringify({ unavailable: true }),
         header: null,
       });
-      expect(container.calls.at(-1)).toBe("destroy");
       expect(logged.mock.calls).toStrictEqual([
         [
           expect.objectContaining({
             event: "gateway.builder_lost",
             step: "request",
+            organization: "acme",
           }),
         ],
       ]);

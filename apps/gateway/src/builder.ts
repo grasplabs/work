@@ -30,10 +30,20 @@ import type { BuilderInstance } from "./builder-instance.ts";
 /** What the package builder binds. */
 interface BuilderEnv {
   BUILDERS: DurableObjectNamespace<BuilderInstance>;
+  /** "none" where workerd has no jurisdictions (the tests, as for mail-quota.ts). */
+  DURABLE_OBJECT_JURISDICTION?: string;
 }
 
-/** A request's body, at most: a lock and what an App imports of it. */
+/** A request's body, at most, by its stated length (the builder holds a streamed one to it too). */
 const requestBytes = 4 * 1024 * 1024;
+
+/**
+ * The longest a build is waited for: the builder's own five minutes and
+ * one more for its container to start. Past it the request is cancelled,
+ * its object goes inactive and the platform stops its container
+ * (builder-instance.ts), whatever the builder does.
+ */
+const requestMs = 6 * 60 * 1000;
 
 /** The organization a binding's props name, or undefined for none. */
 const organizationOf = (props: unknown): string | undefined => {
@@ -49,32 +59,6 @@ const organizationOf = (props: unknown): string | undefined => {
 const refused = (status: number, error: string): Response =>
   Response.json({ error }, { status });
 
-/** `request`'s body, or undefined past `requestBytes`, read only as far as that. */
-const bodyOf = async (request: Request): Promise<Uint8Array | undefined> => {
-  if (Number(request.headers.get("content-length") ?? 0) > requestBytes) {
-    await request.body?.cancel();
-    return undefined;
-  }
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for await (const part of request.body ?? []) {
-    if (part instanceof Uint8Array) {
-      size += part.byteLength;
-      if (size > requestBytes) {
-        return undefined;
-      }
-      parts.push(part);
-    }
-  }
-  const body = new Uint8Array(size);
-  let at = 0;
-  for (const part of parts) {
-    body.set(part, at);
-    at += part.byteLength;
-  }
-  return body;
-};
-
 export class Builder extends WorkerEntrypoint<BuilderEnv> {
   /** A build (`POST /build`) or types request (`POST /types`), handed to a builder of its own. */
   override async fetch(request: Request): Promise<Response> {
@@ -85,20 +69,33 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     ) {
       return refused(404, "Not found.");
     }
-    if (organizationOf(Reflect.get(this.ctx, "props")) === undefined) {
+    const organization = organizationOf(Reflect.get(this.ctx, "props"));
+    if (organization === undefined) {
       return refused(403, "Not a builder here.");
     }
-    const body = await bodyOf(request);
-    if (body === undefined) {
+    if (Number(request.headers.get("content-length") ?? 0) > requestBytes) {
+      await request.body?.cancel();
       return refused(413, "The request is too large.");
     }
-    const builders = this.env.BUILDERS.jurisdiction("eu");
-    return await builders.get(builders.newUniqueId()).fetch(
-      new Request(`http://builder${pathname}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body,
-      })
-    );
+    const builders =
+      this.env.DURABLE_OBJECT_JURISDICTION === "none"
+        ? this.env.BUILDERS
+        : this.env.BUILDERS.jurisdiction("eu");
+    try {
+      return await builders.get(builders.newUniqueId()).fetch(
+        new Request(`http://builder${pathname}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-grasp-organization": organization,
+          },
+          body: request.body,
+          signal: AbortSignal.timeout(requestMs),
+        })
+      );
+    } catch {
+      // Its object reset or the build cancelled at `requestMs`: may pass.
+      return Response.json({ unavailable: true }, { status: 503 });
+    }
   }
 }

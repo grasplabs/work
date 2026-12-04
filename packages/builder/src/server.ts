@@ -39,7 +39,7 @@ import {
   typesRequestSchema,
 } from "./build.ts";
 import type { BuildAnswer, BuildTask } from "./build.ts";
-import { tooLargeToBuild } from "./settings.ts";
+import { tookTooLong, tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits } from "./settings.ts";
 
 /** Where a builder runs its builds and fetches their packages from. */
@@ -81,19 +81,19 @@ const logged = (record: LogRecord): [string, string] => {
 const json = (status: number, body: unknown, record: LogRecord): Response =>
   Response.json(body, { status, headers: [logged(record)] });
 
-/** What a build's process came to. */
-type Ran =
-  | { kind: "answer"; answer: BuildAnswer }
-  | { kind: "tooLarge"; why: "time" | "memory" }
-  | { kind: "stopped" };
+/** What a build's process came to: its answer, or why it has none. */
+interface Ran {
+  answer?: BuildAnswer;
+  why?: "time" | "memory" | "stopped";
+  stderrBytes: number;
+}
 
 /** `task` built by a process of its own, within `limits`. */
 const run = async (task: BuildTask, limits: BuilderLimits): Promise<Ran> => {
   const child = spawn(
     process.execPath,
     [
-      // Its heap as on the container, whatever the machine's memory, which
-      // V8 otherwise sizes it by.
+      // Its heap pinned, as V8 otherwise sizes it by the machine's memory.
       `--max-old-space-size=${limits.buildHeapMb}`,
       "--max-semi-space-size=8",
       processFile,
@@ -112,22 +112,17 @@ const run = async (task: BuildTask, limits: BuilderLimits): Promise<Ran> => {
     }
   );
   let out = "";
-  let overflow = false;
+  let stderrBytes = 0;
   let heapFull = false;
-  // An answer holds at most `outputBytes` of modules, with room for its
-  // JSON and its refusals.
-  const answerBytes = 2 * limits.outputBytes + 1024 * 1024;
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (text: string) => {
-    if (out.length + text.length > answerBytes) {
-      overflow = true;
-      child.kill("SIGKILL");
-      return;
-    }
     out += text;
   });
+  // Its own words stay out of the answer and the log (they may name
+  // packages): only how much it said.
   child.stderr.setEncoding("utf-8");
   child.stderr.on("data", (text: string) => {
+    stderrBytes += text.length;
     heapFull ||= /heap out of memory|Allocation failed/u.test(text);
   });
   let timedOut = false;
@@ -135,43 +130,60 @@ const run = async (task: BuildTask, limits: BuilderLimits): Promise<Ran> => {
     timedOut = true;
     child.kill("SIGKILL");
   }, limits.buildMs);
+  // A process that dies before it reads its task: answered below.
+  child.stdin.on("error", () => {
+    // Its exit says what came of it.
+  });
   child.stdin.end(JSON.stringify(task));
   const closed: unknown[] = await once(child, "close");
   const [code, signal] = closed;
   clearTimeout(timer);
   if (timedOut) {
-    return { kind: "tooLarge", why: "time" };
+    return { why: "time", stderrBytes };
   }
   // Its heap full, or killed by the kernel as the machine ran out of
   // memory (no one else kills it): the memory the build needs.
-  if (heapFull || (signal === "SIGKILL" && !overflow)) {
-    return { kind: "tooLarge", why: "memory" };
+  if (heapFull || signal === "SIGKILL") {
+    return { why: "memory", stderrBytes };
   }
   let printed: unknown = null;
   try {
-    printed = code === 0 && !overflow ? JSON.parse(out) : null;
+    printed = code === 0 ? JSON.parse(out) : null;
   } catch {
     // Not an answer: stopped, below.
   }
   const answer = buildAnswerSchema.safeParse(printed);
   return answer.success
-    ? { kind: "answer", answer: answer.data }
-    : { kind: "stopped" };
+    ? { answer: answer.data, stderrBytes }
+    : { why: "stopped", stderrBytes };
 };
 
-/** `dir` deleted; what can't be now goes as the builder next starts (main.ts). */
-const removed = async (dir: string): Promise<void> => {
-  try {
-    await rm(dir, { recursive: true, force: true });
-  } catch {
-    // Left for the next start.
-  }
+/** What a build without an answer is answered: its status, body and outcome. */
+const noAnswer: Record<
+  "time" | "memory" | "stopped",
+  [number, Record<string, string | boolean>, string]
+> = {
+  // A busier moment may have caused it: never the packages' answer for good.
+  time: [422, { refusal: tookTooLong, final: false }, "too long"],
+  memory: [422, { refusal: tooLargeToBuild }, "too large"],
+  stopped: [503, { unavailable: true }, "unavailable"],
 };
 
-/** The handler of the builder that runs its builds at `place`. */
+/**
+ * The handler of the builder that runs its builds at `place`, one at a
+ * time: on-prem, where it runs for good, no build's disk or memory is
+ * another's, so a build too large for the machine is too large alone
+ * (`WORK_DIR` on a volume of its own). Each build's folder is deleted
+ * after its answer, before the next build starts.
+ */
 export const builderServer = (place: BuilderPlace) => {
-  /** `request` built in a folder of its own, deleted after the answer. */
+  let turn: Promise<unknown> = Promise.resolve();
+  /** `request` built in a folder of its own, in its turn. */
   const answered = async (request: BuildTask["request"]): Promise<Response> => {
+    const before = turn;
+    const { promise: done, resolve: next } = Promise.withResolvers<boolean>();
+    turn = done;
+    await before;
     const started = Date.now();
     const log: LogRecord = {
       level: "info",
@@ -184,76 +196,60 @@ export const builderServer = (place: BuilderPlace) => {
     try {
       dir = await mkdtemp(path.join(place.workDir, "build-"));
     } catch {
+      next(true);
       // A disk it can't write now: may pass.
       return json(
         503,
         { unavailable: true },
-        { ...log, level: "error", outcome: "no folder" }
+        { ...log, level: "error", outcome: "unavailable", why: "no folder" }
       );
     }
     try {
-      const ran = await run(
+      const { answer, why, stderrBytes } = await run(
         { dir, packagesUrl: place.packagesUrl, limits: place.limits, request },
         place.limits
       );
       log.ms = Date.now() - started;
-      if (ran.kind === "tooLarge") {
-        return json(
-          422,
-          { refusal: tooLargeToBuild },
-          { ...log, level: "warn", outcome: `too large (${ran.why})` }
-        );
+      log.stderrBytes = stderrBytes;
+      if (answer === undefined) {
+        const [status, body, outcome] = noAnswer[why ?? "stopped"];
+        return json(status, body, {
+          ...log,
+          level: status === 503 ? "error" : "warn",
+          outcome,
+          why: why ?? "",
+        });
       }
-      if (ran.kind === "stopped") {
-        return json(
-          503,
-          { unavailable: true },
-          { ...log, level: "error", outcome: "stopped" }
-        );
-      }
-      const { answer } = ran;
-      const counted: LogRecord = {
+      const { refetched, wrongLength } = answer.downloads;
+      const record: LogRecord = {
         ...log,
-        refetched: answer.downloads.refetched,
-        wrongLength: answer.downloads.wrongLength,
+        outcome: answer.outcome,
+        refetched,
+        wrongLength,
+        ...(answer.why === undefined ? {} : { why: answer.why }),
         // A fault on the way in that a second download or a later
         // request hid: a warning, to be counted.
-        level:
-          answer.downloads.refetched + answer.downloads.wrongLength > 0
-            ? "warn"
-            : "info",
+        level: refetched + wrongLength > 0 ? "warn" : "info",
+        ...(answer.status === 503 ? { level: "error" } : {}),
       };
-      if ("refusal" in answer) {
-        return json(
-          422,
-          { refusal: answer.refusal },
-          { ...counted, outcome: "refused" }
-        );
+      if (answer.status === 200 && request.kind === "types") {
+        return new Response(await readFile(typesFile(dir)), {
+          headers: [
+            ["content-type", "application/octet-stream"],
+            logged(record),
+          ],
+        });
       }
-      // Why, in the builder's own words, stays here: it may name packages.
-      if ("unavailable" in answer) {
-        return json(
-          503,
-          { unavailable: true },
-          { ...counted, level: "error", outcome: "unavailable" }
-        );
-      }
-      if ("answer" in answer) {
-        return json(200, answer.answer, { ...counted, outcome: "built" });
-      }
-      const object = await readFile(typesFile(dir));
-      return new Response(object, {
-        headers: [
-          ["content-type", "application/octet-stream"],
-          logged({ ...counted, outcome: "built" }),
-        ],
-      });
+      return json(answer.status, answer.body, record);
     } finally {
-      // After the answer: a build that filled its disk takes a while to
-      // delete, and the container it ran in goes anyway on Cloudflare.
-      setImmediate(() => {
-        void removed(dir);
-      });
+      void (async () => {
+        try {
+          await rm(dir, { recursive: true, force: true });
+        } catch {
+          // Left for the next start (main.ts).
+        }
+        next(true);
+      })();
     }
   };
 

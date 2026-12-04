@@ -15,10 +15,10 @@
  * the build's folder.
  *
  * No package is held to a size, a file count or a depth: a build has the
- * machine. A disk that fills is the build's packages too large to build
- * (`tooLargeToBuild`), the same every time on the same machine. A
- * registry that stalls or drips (`progressBytes` every `progressMs`), or
- * a download short of or past its stated length, may pass: unavailable.
+ * machine: a disk that fills is the machine's error, which the build's
+ * process answers for (build.ts). A registry that stalls or drips
+ * (`progressBytes` every `progressMs`), or a download short of or past its
+ * stated length, may pass: unavailable.
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -30,8 +30,6 @@ import { createGunzip } from "node:zlib";
 import { npmTarballPath } from "@grasp-os/shared/packages";
 import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
 import { createTarDecoder } from "modern-tar";
-
-import { tooLargeToBuild } from "./settings.ts";
 
 /**
  * Why a package can't be used: `refused`, the same every time, or
@@ -121,54 +119,30 @@ const archiveCodes = new Set([
   "EINVAL",
 ]);
 
-/** System errors of a disk that is full: the build too large for the machine. */
-const fullCodes = new Set(["ENOSPC", "EDQUOT"]);
-
 /** Whether `error` is the system's (a full disk, too many open files, a missing folder): never the package's fault. */
 export const isSystemError = (error: unknown): boolean => {
   const code = codeOf(error);
   return typeof code === "string" && /^E[A-Z]+$/u.test(code);
 };
 
-/** `error` as the store answers it: a full disk is the build too large, the same every time. */
-const asStoreError = (error: unknown): unknown =>
-  fullCodes.has(String(codeOf(error)))
-    ? new StoreError(tooLargeToBuild, "refused")
-    : error;
-
 /**
- * `work` on each of `items`, at most `atOnce` at a time; on the first
- * failure the others stop (`signal`) and are waited for, so nothing goes
- * on once the answer is given, and it is thrown.
+ * `work` on each of `items`, at most `atOnce` at a time; the first failure
+ * thrown (the build's process answers with it and exits, the rest with it).
  */
 const eachAtMost = async <T>(
   items: readonly T[],
   atOnce: number,
-  work: (item: T, signal: AbortSignal) => Promise<void>
+  work: (item: T) => Promise<void>
 ): Promise<void> => {
-  const left = [...items].toReversed();
-  const stop = new AbortController();
-  const failures: unknown[] = [];
-  const lane = async (): Promise<void> => {
-    for (
-      let item = left.pop();
-      item !== undefined && !stop.signal.aborted;
-      item = left.pop()
-    ) {
-      try {
+  const left = [...items];
+  await Promise.all(
+    Array.from({ length: atOnce }, async () => {
+      for (let item = left.shift(); item !== undefined; item = left.shift()) {
         // oxlint-disable-next-line no-await-in-loop -- each lane one at a time
-        await work(item, stop.signal);
-      } catch (error) {
-        failures.push(error);
-        stop.abort();
+        await work(item);
       }
-    }
-  };
-  await Promise.all(Array.from({ length: atOnce }, lane));
-  const [first] = failures;
-  if (failures.length > 0) {
-    throw first;
-  }
+    })
+  );
 };
 
 /**
@@ -302,12 +276,12 @@ export const storeAt = (
         }
       }
     } catch (error) {
-      if (error instanceof StoreError || fullCodes.has(String(codeOf(error)))) {
+      if (error instanceof StoreError) {
         throw error;
       }
       // What the archive's own paths cause, the same every time: a path
       // too long, a file where a folder must be or the other way round, a
-      // file twice. The disk's own failures (broken) may pass.
+      // file twice. The disk's own (full, broken) go as they are (build.ts).
       if (!isSystemError(error) || archiveCodes.has(String(codeOf(error)))) {
         throw cannot();
       }
@@ -318,10 +292,7 @@ export const storeAt = (
     }
   };
   /** Version `locked` fetched, checked and unpacked into its folder. */
-  const fetched = async (
-    locked: LockedPackage,
-    signal: AbortSignal
-  ): Promise<void> => {
+  const fetched = async (locked: LockedPackage): Promise<void> => {
     const who = `${locked.name}@${locked.version}`;
     const notApproved = (): StoreError =>
       refusal(`${who} doesn't match its approved version.`);
@@ -345,13 +316,9 @@ export const storeAt = (
       }
       moved = 0;
     }, limits.progressMs);
-    const unavailable = (): StoreError =>
-      new StoreError(
-        stop.signal.aborted
-          ? `The package registry stopped sending ${who}.`
-          : `${who} can't be fetched now.`,
-        "unavailable"
-      );
+    /** May pass: the registry stalled or failed, or a body came short or long (a log's code, naming no package). */
+    const unavailable = (why = "registry"): StoreError =>
+      new StoreError(stop.signal.aborted ? "stalled" : why, "unavailable");
     /** The version downloaded once to `tarball`: its SHA-512 (base64). */
     const downloadedOnce = async (): Promise<string> => {
       let response: Response;
@@ -361,7 +328,7 @@ export const storeAt = (
           {
             headers: { "x-integrity": `sha512-${sha512}` },
             redirect: "error",
-            signal: AbortSignal.any([signal, stop.signal]),
+            signal: stop.signal,
           }
         );
       } catch {
@@ -384,16 +351,16 @@ export const storeAt = (
           moved += bytes;
         });
       } catch (error) {
-        if (fullCodes.has(String(codeOf(error)))) {
-          throw error;
-        }
-        throw unavailable();
+        // The disk's own (full: build.ts), else the registry's.
+        throw isSystemError(error) && !stop.signal.aborted
+          ? error
+          : unavailable();
       }
       // Short of or past what it said: may pass, never a mismatch kept
       // for good.
       if (sha === undefined) {
         downloads.wrongLength += 1;
-        throw unavailable();
+        throw unavailable("wrong length");
       }
       return sha;
     };
@@ -409,8 +376,6 @@ export const storeAt = (
       }
       await unpack(tarball, into, who);
       await rm(tarball);
-    } catch (error) {
-      throw asStoreError(error);
     } finally {
       clearInterval(meter);
     }
@@ -426,9 +391,9 @@ export const storeAt = (
     await eachAtMost(
       Object.values(lock.packages),
       limits.fetchesAtOnce,
-      async (locked, signal) => {
+      async (locked) => {
         try {
-          await fetched(locked, signal);
+          await fetched(locked);
         } catch (error) {
           const key = `${locked.name}@${locked.version}`;
           if (
@@ -471,34 +436,30 @@ export const storeAt = (
      */
     laidOut: async (lock: GraspLock): Promise<string> => {
       await fetchedAll(lock);
-      try {
-        for (const locked of Object.values(lock.packages)) {
-          for (const [name, version] of Object.entries(locked.dependencies)) {
-            // A package depending on its own name reaches itself.
-            if (name !== locked.name) {
-              // oxlint-disable-next-line no-await-in-loop -- one link after another
-              await edge(
-                path.join(
-                  tree,
-                  versionFolder(locked.name, locked.version),
-                  "node_modules"
-                ),
-                name,
-                version
-              );
-            }
+      for (const locked of Object.values(lock.packages)) {
+        for (const [name, version] of Object.entries(locked.dependencies)) {
+          // A package depending on its own name reaches itself.
+          if (name !== locked.name) {
+            // oxlint-disable-next-line no-await-in-loop -- one link after another
+            await edge(
+              path.join(
+                tree,
+                versionFolder(locked.name, locked.version),
+                "node_modules"
+              ),
+              name,
+              version
+            );
           }
         }
-        const app = path.join(tree, "app");
-        await mkdir(path.join(app, "node_modules"), { recursive: true });
-        for (const [name, version] of Object.entries(lock.direct)) {
-          // oxlint-disable-next-line no-await-in-loop -- as above
-          await edge(path.join(app, "node_modules"), name, version);
-        }
-        return app;
-      } catch (error) {
-        throw asStoreError(error);
       }
+      const app = path.join(tree, "app");
+      await mkdir(path.join(app, "node_modules"), { recursive: true });
+      for (const [name, version] of Object.entries(lock.direct)) {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await edge(path.join(app, "node_modules"), name, version);
+      }
+      return app;
     },
   };
 };

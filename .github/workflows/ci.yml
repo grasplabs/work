@@ -971,8 +971,9 @@ jobs:
   # Dockerfile built and the container run, then a small App's real npm
   # packages built by the container and by the builder's code here, the
   # same bytes or red (scripts/builder-smoke.ts --url). So the Dockerfile,
-  # the Linux binding, the users and the output are proven before any
-  # deploy builds the image. Part of the required `check` (above).
+  # the Linux binding, its unprivileged user and the output are proven
+  # before any deploy builds the image. Part of the required `check`
+  # (above).
   builder-image:
     name: builder-image
     if: github.event_name != 'push'
