@@ -2865,9 +2865,13 @@ msgstr "Un flujo de trabajo hace tareas rutinarias por sí solo, como leer las f
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
-#: src/workflows/workflow-settings.tsx
 msgid "About"
 msgstr "Acerca de"
+
+#: src/workflows/workflow-settings.tsx
+msgctxt "a workflow's settings card"
+msgid "About"
+msgstr "Sobre este flujo de trabajo"
 
 #: src/brain/brain.ts
 msgctxt "note property: what a note is about"

@@ -2865,9 +2865,13 @@ msgstr "Ein Workflow erledigt Routinearbeit selbstständig, etwa das Lesen von R
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
-#: src/workflows/workflow-settings.tsx
 msgid "About"
 msgstr "Über die App"
+
+#: src/workflows/workflow-settings.tsx
+msgctxt "a workflow's settings card"
+msgid "About"
+msgstr "Über diesen Workflow"
 
 #: src/brain/brain.ts
 msgctxt "note property: what a note is about"

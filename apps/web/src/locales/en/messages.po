@@ -2865,7 +2865,11 @@ msgstr "A workflow does routine work on its own, such as reading the invoices th
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
+msgid "About"
+msgstr "About"
+
 #: src/workflows/workflow-settings.tsx
+msgctxt "a workflow's settings card"
 msgid "About"
 msgstr "About"
 

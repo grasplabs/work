@@ -363,7 +363,10 @@ const General = ({
   const { name } = resource;
   return (
     <>
-      <SectionCard flush title={t`About`}>
+      <SectionCard
+        flush
+        title={t({ message: "About", context: "a workflow's settings card" })}
+      >
         <FieldGroup>
           {builder ? <TitleRow name={name} resource={resource} /> : null}
           <ProcessRow builder={builder} resource={resource} />
