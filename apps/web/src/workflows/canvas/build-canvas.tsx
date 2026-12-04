@@ -1361,6 +1361,14 @@ const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
 };
 
 /** The build canvas: a trigger, the steps a person adds, and the lines between them. */
+/**
+ * The flaws a card shows: none on a saved workflow, whose board is drawn
+ * from a document core checked, so a join the board can't read as a tree
+ * (an inner If's lane meeting its outer one) is no fault of the person's.
+ */
+const flawsShown = <T,>(saved: boolean, flaws: Map<string, T>) =>
+  saved ? new Map<string, T>() : flaws;
+
 /** A saved workflow's canvas fills its page card; the playground's stays framed. */
 const bleedOf = (saved: boolean) =>
   saved
@@ -1423,7 +1431,8 @@ export const BuildCanvas = ({
   // A loose card or a step from the panel carried over the slot, which will take it.
   const [catching, setCatching] = useState(false);
   const [chat, setChat] = useState(false);
-  const { drawing, flaws } = treeOf(board);
+  const { drawing, flaws: treeFlaws } = treeOf(board);
+  const flaws = flawsShown(saved, treeFlaws);
   const { script, clock, run, eye, following } = useRunView(board, zoom, pan);
   const world = useRef<HTMLDivElement | null>(null);
   const press = useRef<Press | null>(null);
