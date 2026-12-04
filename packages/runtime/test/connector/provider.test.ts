@@ -15,6 +15,7 @@ const provider = providerFetch({
   errorCodeOf: (body) =>
     z.object({ code: z.string() }).safeParse(body).data?.code,
   isThrottled: (status, code) => status === 403 && code === "slowDown",
+  isServiceOff: (status, code) => status === 403 && code === "apiOff",
   invalidStatuses: [400, 409],
 });
 
@@ -114,6 +115,23 @@ describe("a provider's failed answer", () => {
     await expect(failureOf()).resolves.toMatchObject({
       code: "access_denied",
       notPerformed: false,
+    });
+  });
+
+  it("takes what the provider says refuses the whole service for that, never the connection's access", async () => {
+    answers(errorBody("apiOff", 403));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "service_off",
+    });
+    // The same code with another status, or another 403, is a refusal of
+    // the connection's access.
+    answers(errorBody("apiOff", 401));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "access_denied",
+    });
+    answers(errorBody("forbidden", 403));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "access_denied",
     });
   });
 

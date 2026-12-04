@@ -46,10 +46,13 @@ import { ToolError } from "./server.ts";
 
 /**
  * Why a page couldn't be read, as the connector says it, with the
- * provider's own reason where it named one, for core's log of it.
+ * provider's own reason where it named one, for core's log of it:
+ * `inactive` when the provider refused the connection's access, which
+ * connecting again may fix; `service_off` when it refused the whole
+ * service to the app Grasp connects with, which it can't.
  */
 export const syncFailureSchema = z.strictObject({
-  code: z.enum(["restart", "throttled", "inactive", "failed"]),
+  code: z.enum(["restart", "throttled", "inactive", "service_off", "failed"]),
   retryAfterSeconds: z.number().int().nonnegative().optional(),
   reason: z.string().regex(providerReason).optional(),
 });
@@ -191,6 +194,9 @@ const failureOf = (error: unknown): SyncFailure => {
     return retryAfterSeconds === undefined
       ? { code: "throttled", ...reason }
       : { code: "throttled", retryAfterSeconds, ...reason };
+  }
+  if (code === "service_off") {
+    return { code, ...reason };
   }
   return {
     code: code === "access_denied" ? "inactive" : "failed",
