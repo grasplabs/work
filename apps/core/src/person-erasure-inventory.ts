@@ -323,19 +323,32 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "counts of deliveries by source, outcome and hour",
   },
   "core.event_waits": { none: "runs' waits, by run and hash" },
-  // An outside system's events may name people anywhere in their data,
-  // under no key of ours: erasing a person can't find them, so each is
-  // deleted within a day (workflows/event-waits.ts), and with its source.
+  // An outside system's events, an event source's or a connection's, may
+  // name people anywhere in their data, under no key of ours: each is
+  // deleted within a day (workflows/event-waits.ts), with its source, and
+  // once its connection is disconnected (audit-drains.ts). A personal
+  // connection's events are its owner's (their mail, their files): their
+  // data isn't here but in the owner's own Workspace object
+  // (`workspace.kept_event_payloads`); here only each one's ID, type,
+  // read action, the run that sent it if any, its owner (`owner_id`), and
+  // its data's hash and its values' hashes (`kept_event_keys`) keyed by
+  // the owner's own key, which only their object holds. These also go
+  // once none of the owner's runs that may take them is live, and their
+  // erasure deletes them by `owner_id` before its `connect` area is
+  // complete. True of both kinds: each is gone within a day.
   "core.kept_events": {
     expires:
-      "an outside system's events, which may name people; deleted within 24 hours",
+      "outside events for waits, deleted within 24 hours; a personal connection's, which name their owner, also with their erasure",
   },
   "core.kept_event_keys": {
     expires:
-      "hashes of a kept event's values; deleted with it, within 24 hours",
+      "hashes of a kept event's values (a personal connection's keyed by its owner's key); deleted with it, within 24 hours",
   },
   "core.kept_event_takes": {
-    none: "which run took a kept event; deleted with it",
+    none: "which run took an outside event; deleted with it, or within 24 hours when it wasn't kept",
+  },
+  "core.stopped_connections": {
+    none: "the IDs of disconnected connections, so nothing of theirs is kept again",
   },
   "core.trigger_schedules": noPerson,
   "core.trigger_hour_slots": noPerson,
@@ -475,6 +488,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // their erasure removes neither, and the IDs stay in this person's chat,
   // as the company's records keep an erased person's ID (D3).
   "workspace.memory_uses": { erased: "workspace" },
+  // What their personal connections reported that their runs may wait
+  // for: the payloads alone, by the IDs core's `kept_events` keeps them
+  // under, each within a day; erased with their workspace.
+  "workspace.kept_event_payloads": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },
@@ -814,6 +831,7 @@ export const reviewedPersonColumns: Readonly<
   "core.hidden_connectors": ["hidden_by"],
   "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
+  "core.kept_events": ["owner_id"],
   "core.member_removals": ["user_id"],
   // `suspended_by` names what suspended the member (the directory's read),
   // never a person; the row goes with the removal erasure needs first.

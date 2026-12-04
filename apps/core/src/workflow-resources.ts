@@ -943,32 +943,36 @@ const eventTypeProblems = (
         },
       ];
     }
-    // A match is decided over an event source's events alone (event-
-    // waits.ts): a type nothing sends from a source would never match;
-    // and one a source sends reaches a run only by a match, never
-    // whichever run waits first.
+    // A match is decided over outside events alone, an event source's or
+    // a connection's (event-waits.ts): a type nothing sends from outside
+    // would never match; and one that comes from outside reaches a run
+    // only by a match, never whichever run waits first.
+    const outside = (each: string) => {
+      const ingress = admitted[each]?.ingress;
+      return ingress === "webhook" || ingress === "connector";
+    };
     const unmatched = (each: string, where: string) =>
-      !matched && admitted[each]?.ingress === "webhook"
+      !matched && outside(each)
         ? [
             {
               code: "event.match_required",
               message:
-                "A webhook source's events reach a run only by a `match` on what the run is waiting for.",
+                "A webhook source's or a connection's events reach a run only by a `match` on what the run is waiting for.",
               pointer: where,
               remedy:
                 "Give the wait `match`: the field of the event's data, and the value it must have.",
             },
           ]
         : [];
-    return matched && admitted[type]?.ingress !== "webhook"
+    return matched && !outside(type)
       ? [
           {
             code: "event.match_unsourced",
             message:
-              "A wait with `match` takes only events a webhook source sends, and its contract takes this type from elsewhere.",
+              "A wait with `match` takes only events a webhook source sends or a connection reports, and its contract takes this type from elsewhere.",
             pointer: at,
             remedy:
-              'Wait for a type the contract takes from a webhook source (`ingress: "webhook"`), or leave `match` out.',
+              'Wait for a type the contract takes from a webhook source or a connection (`ingress: "webhook"` or `"connector"`), or leave `match` out.',
           },
         ]
       : unmatched(type, at);

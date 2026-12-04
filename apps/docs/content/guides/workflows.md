@@ -169,6 +169,26 @@ A workflow can also wait for an event about its own run, such as the payment for
 
 Grasp works the value out as the wait is reached, and hands the run only the event whose data has it. A source's events are kept for a day, so a run that starts waiting after its event came still gets it; each run whose wait matches an event gets it once. A wait on a source's type always names its `match`, so no run takes another's event. Approving the permission lets the workflow receive any event the source sends of the types its contract takes.
 
+### Waiting for a connection's event
+
+A run can wait the same way for an event a connection reports, such as the reply to the mail it sent. Its `events` permission's contract takes the connection's own event type, as the connection names it (`m365.mail.received`), from a connection (`ingress: "connector"`), and the event's data is the event's payload. The workflow needs its own permission to read the connection, on the part of it whose events it waits for (a mailbox, or the whole account), allowing the read the event comes from; an admin names that permission as they approve the `events` permission. The wait names its `match` as for a webhook event:
+
+```json
+{
+  "id": "reply",
+  "type": "waitForEvent",
+  "events": "mail",
+  "eventType": "m365.mail.received",
+  "match": {
+    "field": "/conversationId",
+    "equals": { "$expr": "sent.conversationId" }
+  },
+  "timeout": "5 days"
+}
+```
+
+A connection's events are kept for a day too, and each run whose wait matches one gets it once, while the workflow's permission to read the connection holds: once it is revoked, no run takes the connection's events, kept ones included. A personal connection's events reach only the runs of its owner. Grasp listens to a personal connection, and keeps its events, only while a run of the workflow acting for its owner is going: from the run's start to its end, so a reply that comes between the run's send and its wait still reaches it. An admin's approval alone reads nothing of a person's connection, and once the owner's last such run ends, what was kept for it is deleted within a quarter of an hour. A run never gets the mail it sent itself as the event it waits for. A contract takes outside events from a webhook source or from a connection, not both.
+
 ## What a workflow is made of
 
 A workflow is saved as JSON in the `grasp-workflow/2` format, which the canvas draws and the chat edits. It uses the same words as an App: the run's `args` and what it `returns` (with its `result`), its `params`, and the `permissions` it needs, by kind (`ai`, `apps`, `connections`, `decisions`, `events`, `files`, `brain`), each of which an admin approves. Its steps are `call` (a connection's action, an App's function, the run's own files, or the Brain's recall, skills and entities), `generate` (an answer from the workflow's model), `decide` (a person's decision), `waitForEvent`, `wait`, `forEach`, `if`, `try` and `raise`.

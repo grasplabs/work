@@ -258,9 +258,12 @@ const catalogContractMaxBytes = 512 * 1024;
  * run-inboxes.ts), the workflow's `inbox.<alias>`; or an event source an
  * admin made (`webhook`, core's event-sources.ts), the one the binding's
  * approval names, matched to a waiting run by a field of its data (core's
- * workflows/event-waits.ts).
+ * workflows/event-waits.ts); or a connection's own event (`connector`,
+ * the type as connect reports it, its data the event's payload), from
+ * the connection and part the binding's approval's grant names, matched
+ * the same way.
  */
-export const eventIngressKinds = ["email", "webhook"] as const;
+export const eventIngressKinds = ["email", "webhook", "connector"] as const;
 export type EventIngressKind = (typeof eventIngressKinds)[number];
 
 /**
@@ -371,6 +374,20 @@ export const catalogContractSchema = z
     { message: "An event contract admits at most one type of email replies." }
   )
   .refine(
+    // An approval names one webhook source or one connection's grant,
+    // never both: a contract takes outside events from one of them.
+    (contract) => {
+      const ingresses = new Set(
+        Object.values(contract.events ?? {}).map(({ ingress }) => ingress)
+      );
+      return !(ingresses.has("webhook") && ingresses.has("connector"));
+    },
+    {
+      message:
+        "An event contract takes events from a webhook source or from a connection, not both.",
+    }
+  )
+  .refine(
     // One row of the catalog: well under what a database row may hold.
     (contract) =>
       new TextEncoder().encode(JSON.stringify(contract)).byteLength <=
@@ -428,11 +445,21 @@ export const workflowBindingTargetSchema = z.discriminatedUnion("kind", [
   }),
   // An event binding, and for one whose contract takes types from a
   // webhook source, the event source whose events reach it (core's
-  // event-sources.ts): only that one's, only as those types.
-  z.strictObject({
-    kind: z.literal("event"),
-    source: identifierSchema.optional(),
-  }),
+  // event-sources.ts): only that one's, only as those types. For one
+  // whose contract takes a connection's own events, the workflow's own
+  // grant to read the connection, on the part of it whose events reach
+  // it (core's workflows/event-waits.ts). At most one of the two.
+  z
+    .strictObject({
+      kind: z.literal("event"),
+      source: identifierSchema.optional(),
+      permissionId: identifierSchema.optional(),
+    })
+    .refine(
+      ({ source, permissionId }) =>
+        source === undefined || permissionId === undefined,
+      { message: "Name a webhook source or a connection's grant, not both." }
+    ),
   // The Brain, through the workflow's own `{ type: "platform" }`
   // permission to read it (`brain`): its runs recall what the person a
   // run acts for may read, never more.

@@ -81,8 +81,10 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // Where connect listens is only ever what a listener's permission
 // covers: the mailbox or drive the permission names, or the account's own
 // for a permission on the whole connection; and on a personal connection
-// only for its owner's triggers. Each listener names the read action its
-// permission allows (`EventListener.action`), and connect listens only
+// only for its owner's (a listener of no owner, a workflow's binding on a
+// shared connection, listens on a shared one alone). Each listener names
+// the read action its permission allows (`EventListener.action`), and
+// connect listens only
 // where that is the type's own read action, as connect knows it
 // (`mayListen`); core checks every event again as it delivers it, by the
 // rule calls are authorized by.

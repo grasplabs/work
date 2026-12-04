@@ -432,6 +432,8 @@ describe("connector events", () => {
     await sync([
       // Someone else's trigger, on a personal connection.
       listener(outlook, { owner: someone().userId }),
+      // No one's, on a personal connection: a wait's listener is no one's.
+      listener(outlook, { owner: null }),
       // A permission allowing another action than the type's own read.
       listener(outlook, { action: "users.sendMail" }),
       listener(outlook, {

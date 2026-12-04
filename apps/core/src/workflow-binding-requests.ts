@@ -26,7 +26,7 @@ import {
 } from "./workflow-bindings.ts";
 import { bindingsOf, requireWorkflowRole } from "./workflow-resources.ts";
 import type { PinnedBinding } from "./workflow-resources.ts";
-import { sourcedTypesOf } from "./workflows/event-waits.ts";
+import { outsideTypesOf } from "./workflows/event-waits.ts";
 import { ingressOf } from "./workflows/run-inboxes.ts";
 
 // The bindings that wait on an admin (`workflowResources.pendingBindings`,
@@ -115,6 +115,7 @@ const labelOf = (target: WorkflowBindingTarget, grant?: string): string => {
 const ingressLabels = {
   email: "Replies to the run's mail, from anyone it reaches",
   webhook: "Events from a webhook source",
+  connector: "Events a connection reports",
 } as const satisfies Record<EventIngressKind, string>;
 
 /** Each live event source, as an event binding's target, by its name. */
@@ -129,6 +130,24 @@ const sourceTargets = async (env: Env): Promise<Offered[]> => {
     // What approving it lets the workflow see: anything the source sends
     // of the types its contract takes, each run handed what matches it.
     label: `Any event ${name} sends of the types its contract takes, each run handed those matching what it waits for`,
+  }));
+};
+
+/**
+ * Each of workflow `id`'s own active grants on a connection, as an event
+ * binding's target whose events reach it, by its binding name.
+ */
+const connectionEventTargets = async (
+  env: Env,
+  id: string
+): Promise<Offered[]> => {
+  const rows = await heldOf(env, id, "connection");
+  return rows.map(({ id: permissionId, binding }) => ({
+    target: { kind: "event", permissionId },
+    // What approving it lets the workflow see: what the connection
+    // reports of the types its contract takes, each run handed those
+    // matching what it waits for.
+    label: `Any event ${binding} reports of the types its contract takes, each run handed those matching what it waits for`,
   }));
 };
 
@@ -184,8 +203,8 @@ const connectorTargets = async (env: Env, id: string): Promise<Offered[]> => {
 
 /**
  * The targets core can pick for `binding` of workflow `id`, before they
- * are checked; a connector's only when `everyKind` (one workflow's own
- * read).
+ * are checked; a connector's, and an event binding's on a connection,
+ * only when `everyKind` (one workflow's own read).
  */
 const candidatesOf = async (
   env: Env,
@@ -207,11 +226,17 @@ const candidatesOf = async (
     // Who sends its events from outside, when its contract takes any
     // (run-inboxes.ts, event-waits.ts): what approving it lets outsiders
     // do. One taking a webhook source's types is offered each live
-    // source, as the one whose events reach it.
+    // source, as the one whose events reach it; one taking a connection's
+    // events the workflow's own grants on connections, each checked
+    // against connect, so only on one workflow's own read, as a
+    // connector's.
     case "event": {
-      const sourced = await sourcedTypesOf(env, binding);
-      if (sourced.length > 0) {
+      const outside = await outsideTypesOf(env, binding);
+      if (outside?.ingress === "webhook") {
         return await sourceTargets(env);
+      }
+      if (outside?.ingress === "connector") {
+        return everyKind ? await connectionEventTargets(env, id) : [];
       }
       const ingress = await ingressOf(env, binding);
       return [
@@ -442,7 +467,9 @@ export const listWorkflowBindings = async (
     const approval = approvalOf(row);
     const { target } = approval;
     const grant =
-      "permissionId" in target ? grants.get(target.permissionId) : undefined;
+      "permissionId" in target && target.permissionId !== undefined
+        ? grants.get(target.permissionId)
+        : undefined;
     return { ...approval, label: labelOf(target, grant) };
   });
 };

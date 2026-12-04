@@ -149,6 +149,11 @@ export const targetWords = (
       return i18n._(msg`The Brain, as each run's person may read it`);
     }
     case "event": {
+      if (target.permissionId !== undefined) {
+        return i18n._(
+          msg`Any event its connection reports of the types its contract admits`
+        );
+      }
       return target.source === undefined
         ? i18n._(msg`The events its contract admits`)
         : i18n._(

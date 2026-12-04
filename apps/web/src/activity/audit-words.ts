@@ -355,6 +355,18 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     action: "workflow.webhook.kept_full",
     text: msg`Didn't keep a webhook event: its source keeps as many as it may`,
   },
+  {
+    action: "workflow.event.wait_refused",
+    text: msg`Didn't hand a connection's event to the run waiting for it`,
+  },
+  {
+    action: "workflow.event.kept_expired",
+    text: msg`Let a connection's events no run waited for expire`,
+  },
+  {
+    action: "workflow.event.kept_full",
+    text: msg`Didn't keep a connection's event: it keeps as many as it may`,
+  },
   { action: "workflow.email.read", text: msg`Read an email attachment` },
   {
     action: "workflow.email.attachment.sent",
