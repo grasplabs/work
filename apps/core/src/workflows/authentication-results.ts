@@ -445,8 +445,8 @@ const trustedResults = (headers: readonly Header[]): ResultInfo[] => {
 // one DMARC judged, the envelope sender's with the one SPF checked, a
 // DKIM signature's with the From's, a sender's with the deployment's own)
 // is read by one rule, `domainOf`, and compared as the string it gives.
-// The deployment's own is read as the router reads it (inbound-email.ts,
-// `hostOf`): an ASCII host name, maybe of one label.
+// The deployment's own is read by it too, or, of one label, as the router
+// reads it (inbound-email.ts, `loopOf`).
 //
 // Who controls which string: the sender writes the From header and the
 // envelope sender; Email Routing copies them into its results
@@ -460,8 +460,11 @@ const trustedResults = (headers: readonly Header[]): ResultInfo[] => {
 // IDNA's mapping (UTS 46, as WHATWG's domain to ASCII runs it) makes
 // exactly that of lookalike forms: full-width letters, a Kelvin sign, a
 // long s, a soft hyphen or a percent-encoding all become a plain ASCII
-// domain. So a domain counts only as mail may write it (RFC 6532 3.2, RFC
-// 5890 2.3.2.1), and nothing on the way rewrites it:
+// domain. So nothing on the way rewrites a domain: the string the rule
+// gives is one name in DNS, in lower-case A-labels, and two names never
+// give the same string. It is no check that a domain is valid IDNA2008:
+// WHATWG's processing takes some labels IDNA2008 refuses (`aü-.test`,
+// `ab--ü.test`, an emoji), each still a name of its own in DNS.
 //
 // - In ASCII: read as written, in any case, by the host name grammar
 //   alone, never mapped or decoded, its `xn--` labels included. Two are

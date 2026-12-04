@@ -322,7 +322,7 @@ describe("a reply's authentication", () => {
     });
   });
 
-  it("reports an international domain as its A-labels, only when written as mail writes one", () => {
+  it("reports an international domain as its A-labels, only when nothing would rewrite it", () => {
     const of = (domain: string) =>
       routing(`dmarc=pass header.from=${domain}`).dmarc?.domain;
 

@@ -484,7 +484,7 @@ const textOfHtml = (full: string): string => {
  * and DMARC itself names no one domain for it (RFC 7489 6.6.1): several
  * From headers or mailboxes, a group, none the grammar reads (the run then
  * gets the envelope sender, or no one), an address cut to fit, a domain
- * not written as mail may write one, another domain. One `@`, though a
+ * the rule reads as none, another domain. One `@`, though a
  * quoted local part may hold one (`"boss@bank.test"@evil.test`): a run
  * reading `from` up to its first `@` would take the wrong domain.
  */
