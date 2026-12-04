@@ -11,10 +11,17 @@ import type { TestApp } from "./app-definitions.ts";
 // `globalThis` (`rememberGlobally`). Others try to carry one call's
 // authority into another (`hold` keeps its channel in a global, `useKept`
 // writes through it, while `hold` runs and after), break the isolate for
-// the next call (`crash`, `strew`), or leave something in globals for
-// the next caller (`poison`, `probe`), or replace `JSON.stringify` as a
-// package might (`redact`). `build` names the build. Shared by every path that calls an App's functions
-// (app-invocation-isolation.test.ts, on-prem/module-state.test.ts).
+// the next call (`crash`, `strew`), leave something in globals and
+// built-ins for the next caller (`poison`, `probe`), deep-merge outside
+// data into an object, an array or a Web API's (`merge`, read back by
+// `builtIns`), or replace `JSON.stringify` (`redact`) or a built-in's
+// method (`patchLazily`) as a package might in a call. One patches a
+// built-in as a package's polyfill does, as its module loads
+// (`polyfilled`), one reads its stack's frames as packages do
+// (`callSites`), and one assigns fields that built-ins have too, as
+// ordinary data does (`tally`). `build` names the build. Shared by every
+// path that calls an App's functions (app-invocation-isolation.test.ts,
+// on-prem/module-state.test.ts).
 
 /** The App's files, labelled `label`, which its `build` answers. */
 export const isolationFiles = (label = "one"): TestApp =>
@@ -33,7 +40,7 @@ export const isolationFiles = (label = "one"): TestApp =>
       },
     },
     {
-      "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, no-extend-native, func-names, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined, unicorn/error-message, promise/no-promise-in-callback -- what the isolation tests run, as they wrote it */
+      "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, no-extend-native, func-names, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined, unicorn/error-message, promise/no-promise-in-callback, guard-for-in, unicorn/consistent-function-scoping, prefer-object-spread, class-methods-use-this -- what the isolation tests run, as they wrote it */
 import { AppError, v } from "@grasp-os/sdk";
 import { action, mutation, query } from "@server/_generated/server";
 
@@ -49,6 +56,13 @@ const shared = globalThis as unknown as {
   clockStarted?: boolean;
 };
 const loose = (value: object) => value as Record<string, unknown>;
+
+// A package's polyfill, put in place as its module loads: kept, and frozen
+// with the built-ins once every module has loaded.
+const arrayMethods = Array.prototype as unknown as { lastItem?: unknown; sum?: unknown };
+arrayMethods.lastItem ??= function lastItem(this: unknown[]) {
+  return this.at(-1);
+};
 
 /** Calls so far, as module state counts them. */
 let calls = 0;
@@ -209,7 +223,7 @@ export const say = query({
 
 /**
  * Writes a line whose time no date can hold, forged through the array its
- * lines are kept in, and answers.
+ * lines are kept in, and answers: refused, as \`Array.prototype\` is frozen.
  */
 export const sayWhenNever = query({
   args: {},
@@ -334,8 +348,8 @@ export const crash = query({
 
 /**
  * Puts a logging library's redaction in place of \`JSON.stringify\`, as
- * such a package does by accident the first time it's used: every later
- * call of its isolate that stringifies masks who called.
+ * such a package does by accident the first time it's used: refused, as
+ * \`JSON\` is frozen.
  */
 export const redact = query({
   args: {},
@@ -361,21 +375,37 @@ export const strew = query({
   },
 });
 
-/** Leaves what it can for the next caller: globals, a built-in, a changed SDK class. */
+/** What \`work\` threw, or "kept" when it didn't. */
+const attempt = (work: () => void): string => {
+  try {
+    work();
+    return "kept";
+  } catch (error) {
+    return String(error);
+  }
+};
+
+/**
+ * Leaves what it can for the next caller: a global, a built-in, a changed
+ * SDK class. Answers what became of each.
+ */
 export const poison = query({
   args: {},
-  returns: v.null(),
-  handler: () => {
-    shared.poisoned = "by the first caller";
-    // Not enumerable: one that is breaks the App's own next calls, as the
-    // SDK enumerates objects' keys.
-    Object.defineProperty(Object.getPrototypeOf({}), "polluted", {
-      configurable: true,
-      value: "by the first caller",
-    });
-    loose(AppError.prototype).leaked = "by the first caller";
-    return null;
-  },
+  returns: v.array(v.string()),
+  handler: () => [
+    attempt(() => {
+      shared.poisoned = "by the first caller";
+    }),
+    attempt(() => {
+      Object.defineProperty(Object.getPrototypeOf({}), "polluted", {
+        configurable: true,
+        value: "by the first caller",
+      });
+    }),
+    attempt(() => {
+      loose(AppError.prototype).leaked = "by the first caller";
+    }),
+  ],
 });
 
 /** What the previous callers left, as this call finds it. */
@@ -387,6 +417,155 @@ export const probe = query({
     String(loose({}).polluted ?? "clean"),
     String(loose(AppError.prototype).leaked ?? "clean"),
   ],
+});
+
+/** Copies every field of \`source\` into \`target\`, objects field by field, as a naive deep merge does. */
+const deepMerge = (target: Record<string, unknown>, source: Record<string, unknown>) => {
+  for (const key in source) {
+    const value = source[key];
+    if (typeof value === "object" && value !== null) {
+      if (!(key in target)) {
+        target[key] = {};
+      }
+      deepMerge(target[key] as Record<string, unknown>, value as Record<string, unknown>);
+    } else {
+      target[key] = value;
+    }
+  }
+};
+
+/**
+ * Deep-merges \`payload\`, outside data as text (a webhook's body, say),
+ * into a new object, array or Web API object, as \`into\` names.
+ */
+export const merge = query({
+  args: { into: v.string(), payload: v.string() },
+  returns: v.null(),
+  handler: (_ctx, args) => {
+    const targets: Record<string, () => object> = {
+      object: () => ({}),
+      array: () => [],
+      headers: () => new Headers(),
+    };
+    deepMerge(loose(targets[args.into]?.() ?? {}), JSON.parse(args.payload) as Record<string, unknown>);
+    return null;
+  },
+});
+
+/** The built-ins as this call finds them: what a deep merge or a patch would change. */
+export const builtIns = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: () => {
+    const plain = loose({});
+    return [
+      String(plain.isAdmin),
+      String(loose([]).isAdmin),
+      String(loose(() => null).isAdmin),
+      String(loose(new Headers()).isAdmin),
+      typeof Object.hasOwn,
+      typeof Object.is,
+      typeof plain.__lookupSetter__,
+      typeof plain.get,
+      typeof Array.isArray,
+      typeof Function.prototype.call,
+      String(loose(Function).isAdmin),
+      typeof Headers.prototype.get,
+      String(arrayMethods.sum),
+      [3, 1, 2].map((n) => n * 2).join(" "),
+      // What the last regular expression matched, as V8 keeps it on
+      // \`RegExp\`: gone, never the last call's.
+      String(Reflect.get(RegExp, "$1")),
+      // Newer than the library that freezes the built-ins, kept.
+      typeof Reflect.get(RegExp, "escape"),
+      typeof Reflect.get(Error, "isError"),
+    ];
+  },
+});
+
+/** Finds a secret in \`text\` with a regular expression, and answers whether it did. */
+export const findSecret = query({
+  args: { text: v.string() },
+  returns: v.boolean(),
+  handler: (_ctx, args) => /(?<secret>secret-\\w+)/u.test(args.text),
+});
+
+/**
+ * Reads its own stack's frames as packages that name their caller do
+ * (\`callsites\`, \`bluebird\`): through V8's stack-trace settings, each put
+ * back after.
+ */
+export const callSites = query({
+  args: {},
+  returns: v.boolean(),
+  handler: () => {
+    const errors = Error as unknown as { prepareStackTrace?: unknown; stackTraceLimit?: number };
+    const { prepareStackTrace, stackTraceLimit } = errors;
+    errors.prepareStackTrace = (_error: Error, frames: unknown[]) => frames;
+    errors.stackTraceLimit = 5;
+    try {
+      const frames: unknown = new Error("where").stack;
+      return Array.isArray(frames) && frames.length > 0;
+    } finally {
+      errors.prepareStackTrace = prepareStackTrace;
+      errors.stackTraceLimit = stackTraceLimit;
+    }
+  },
+});
+
+/** What the polyfill its module put in place answers. */
+export const polyfilled = query({
+  args: {},
+  returns: v.number(),
+  handler: () => ([1, 2, 3] as unknown as { lastItem: () => number }).lastItem(),
+});
+
+/** Puts a method on \`Array.prototype\` the first time it is needed, as a package might in a call. */
+export const patchLazily = query({
+  args: {},
+  returns: v.number(),
+  handler: () => {
+    arrayMethods.sum ??= function sum(this: number[]) {
+      return this.reduce((total, n) => total + n, 0);
+    };
+    return ([1, 2] as unknown as { sum: () => number }).sum();
+  },
+});
+
+/**
+ * Counts \`words\` in a plain object, copies it field by field, and gives
+ * an instance, an array and an error a method or field of their own:
+ * names that built-ins have too, as ordinary data has.
+ */
+export const tally = query({
+  args: { words: v.array(v.string()) },
+  returns: v.string(),
+  handler: (_ctx, args) => {
+    const counts: Record<string, number> = {};
+    for (const word of args.words) {
+      counts[word] = (Object.hasOwn(counts, word) ? (counts[word] ?? 0) : 0) + 1;
+    }
+    const copied = Object.assign({}, counts);
+    class Item {
+      toString() {
+        return "item";
+      }
+    }
+    const item = new Item();
+    item.toString = () => "its own";
+    const list = [1, 2] as unknown as { toString: () => string };
+    list.toString = () => "its own";
+    const failure = new Error("first");
+    failure.name = "Renamed";
+    failure.message = "changed";
+    return JSON.stringify({
+      counts,
+      copied,
+      item: String(item),
+      list: String(list),
+      failure: \`\${failure.name}: \${failure.message}\`,
+    });
+  },
 });
 `,
     }

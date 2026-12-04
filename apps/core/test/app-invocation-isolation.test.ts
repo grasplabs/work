@@ -38,12 +38,15 @@ import { signedInApi } from "./sign-in.ts";
 // GRA-387). Who calls, the rows they may read, their errors, their 100
 // host calls, their writes, a mutation's time: each call's own, at once
 // as one after another, and how its answer and failure are handed back,
-// whatever an earlier call replaced of the built-ins. A channel kept from
+// whatever an earlier call tried on the built-ins. A channel kept from
 // one call acts for no one in another, or after its call. A call that
 // throws, fails or leaves errors behind leaves a working isolate for the
-// next. What the App's code keeps in module state, on globals or in
-// built-ins crosses between calls of one kind, as documented, never to
-// another kind or another App. New server code is a new isolate on its
+// next. JavaScript's built-ins are frozen once the App's modules have
+// loaded: a call that changes one, a deep merge of a person's input
+// included, fails alone, and the next finds them as they were; a polyfill
+// put in place as a module loads keeps working. What the App's code keeps
+// in module state or on `globalThis` crosses between calls of one kind,
+// as documented, never to another kind or another App. New server code is a new isolate on its
 // very next call; a draft's change of its pages alone none. On the App's
 // preview of its draft too (draft-runs.ts), across two people who build
 // it. A call cut short at its deadline is app-functions.test.ts's ("a
@@ -346,16 +349,18 @@ describe(
       ]).toStrictEqual(["", "A's secret", "B's secret", "", "A's secret"]);
     });
 
-    it("read each call's answer as the host does, whatever a package made of JSON.stringify", async () => {
+    it("read each call's answer as the host does, a package's replacing JSON.stringify failing its own call alone", async () => {
       const sealed = await sealedApp();
       const { owner, other } = sealed;
       await call(sealed, other, "notes.addMine", { title: "B" });
-      // A logging library's redaction, put in place of JSON.stringify for
-      // every later call of the isolate.
-      await call(sealed, owner, "notes.redact");
-      expect(answerOf(await call(sealed, other, "notes.tell"))).toStrictEqual({
-        who: other.userId,
-        mine: ["B"],
+      // A logging library's redaction, put in place of JSON.stringify the
+      // first time it's used: refused, as JSON is frozen.
+      expect({
+        redacted: valueOf(await call(sealed, owner, "notes.redact")),
+        next: answerOf(await call(sealed, other, "notes.tell")),
+      }).toStrictEqual({
+        redacted: "internal.unexpected",
+        next: { who: other.userId, mine: ["B"] },
       });
     });
 
@@ -499,24 +504,155 @@ describe(
       });
     });
 
-    it("keep what App code deliberately leaves in globals and built-ins to its own App", async () => {
+    it("keep what App code deliberately leaves on globalThis or in its own classes to its own App, and none of a built-in", async () => {
       const first = await sealedApp();
       const another = await sealedApp();
-      await call(first, first.owner, "notes.poison");
+      const poisoned = valueOf(await call(first, first.owner, "notes.poison"));
       expect({
-        // Its own App's next caller finds what it wrote to a global, to a
-        // built-in object and to a class of the App's code (accepted:
-        // release-runner.ts).
+        poisoned,
+        // Its own App's next caller finds what it wrote to a global and to
+        // a class of the SDK it was sealed with (accepted:
+        // release-runner.ts), never to a built-in object.
         sameApp: valueOf(await call(first, first.other, "notes.probe")),
         // Another App, the same code: nothing of it.
         anotherApp: valueOf(await call(another, another.owner, "notes.probe")),
       }).toStrictEqual({
-        sameApp: [
-          "by the first caller",
-          "by the first caller",
-          "by the first caller",
+        poisoned: [
+          "kept",
+          "TypeError: Cannot define property polluted, object is not extensible",
+          "kept",
         ],
+        sameApp: ["by the first caller", "clean", "by the first caller"],
         anotherApp: ["clean", "clean", "clean"],
+      });
+    });
+
+    it("fail only the call that deep-merges outside data into a built-in, the next caller finding every built-in as it was", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      const before = valueOf(await call(sealed, other, "notes.builtIns"));
+      // Each as a person's input would reach a naive deep merge, into a
+      // new object, array or Web API object.
+      const payloads = [
+        ["object", '{"__proto__":{"isAdmin":true}}'],
+        ["object", '{"constructor":{"prototype":{"isAdmin":true}}}'],
+        ["object", '{"constructor":{"hasOwn":1}}'],
+        ["object", '{"__proto__":{"__lookupSetter__":1,"get":1}}'],
+        ["object", '{"constructor":{"is":1,"keys":1}}'],
+        ["array", '{"__proto__":{"isAdmin":true}}'],
+        ["array", '{"constructor":{"prototype":{"map":1}}}'],
+        ["array", '{"constructor":{"isArray":1}}'],
+        [
+          "object",
+          '{"constructor":{"constructor":{"prototype":{"call":1,"isAdmin":true}}}}',
+        ],
+        ["object", '{"constructor":{"constructor":{"isAdmin":true}}}'],
+        ["headers", '{"__proto__":{"isAdmin":true}}'],
+        ["headers", '{"constructor":{"prototype":{"get":1}}}'],
+      ] as const;
+      const merged = [];
+      for (const [into, payload] of payloads) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        const attack = await call(sealed, owner, "notes.merge", {
+          into,
+          payload,
+        });
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        const next = await call(sealed, other, "notes.builtIns");
+        merged.push({ attack: valueOf(attack), next: valueOf(next) });
+      }
+      expect(before).toStrictEqual([
+        "undefined",
+        "undefined",
+        "undefined",
+        "undefined",
+        "function",
+        "function",
+        "function",
+        "undefined",
+        "function",
+        "function",
+        "undefined",
+        "function",
+        "undefined",
+        "6 2 4",
+        "undefined",
+        "function",
+        "function",
+      ]);
+      expect(merged).toStrictEqual(
+        payloads.map(() => ({ attack: "internal.unexpected", next: before }))
+      );
+    });
+
+    it("leave nothing of what one call's regular expression matched for the next", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      const found = valueOf(
+        await call(sealed, owner, "notes.findSecret", { text: "secret-of-A" })
+      );
+      const next = valueOf(await call(sealed, other, "notes.builtIns"));
+      expect({
+        found,
+        lastMatch: z.array(z.string()).parse(next).at(-3),
+      }).toStrictEqual({ found: true, lastMatch: "undefined" });
+    });
+
+    it("keep a built-in a package patched as its module loaded, and the stack-trace settings packages use, and fail each call that patches one later, alone", async () => {
+      const sealed = await sealedApp();
+      const { owner, other } = sealed;
+      expect({
+        polyfilled: [
+          valueOf(await call(sealed, owner, "notes.polyfilled")),
+          valueOf(await call(sealed, other, "notes.polyfilled")),
+        ],
+        // Refused each time: the first call's attempt left nothing.
+        patched: [
+          valueOf(await call(sealed, owner, "notes.patchLazily")),
+          valueOf(await call(sealed, other, "notes.patchLazily")),
+        ],
+        // What V8 keeps assignable for packages that read stack frames.
+        callSites: [
+          valueOf(await call(sealed, owner, "notes.callSites")),
+          valueOf(await call(sealed, other, "notes.callSites")),
+        ],
+        next: valueOf(await call(sealed, other, "notes.tell")),
+      }).toStrictEqual({
+        polyfilled: [3, 3],
+        patched: ["internal.unexpected", "internal.unexpected"],
+        callSites: [true, true],
+        next: { who: other.userId, mine: [] },
+      });
+    });
+
+    it("assign fields named as a built-in's methods are in ordinary data, instances and errors", async () => {
+      const sealed = await sealedApp();
+      const words = [
+        "valueOf",
+        "constructor",
+        "hasOwnProperty",
+        "toString",
+        "isPrototypeOf",
+        "valueOf",
+      ];
+      const tallied = valueOf(
+        await call(sealed, sealed.owner, "notes.tally", { words })
+      );
+      const counts = {
+        valueOf: 2,
+        constructor: 1,
+        hasOwnProperty: 1,
+        toString: 1,
+        isPrototypeOf: 1,
+      };
+      expect(
+        typeof tallied === "string" ? JSON.parse(tallied) : tallied
+      ).toStrictEqual({
+        counts,
+        copied: counts,
+        item: "its own",
+        list: "its own",
+        failure: "Renamed: changed",
       });
     });
   }
@@ -630,7 +766,7 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
         await previewed(other, "notes.count"),
       ];
       // What each call wrote with `console`, by the function it called.
-      const { logs } = await previewOf(app).reports(revision, 0);
+      const { logs, problems } = await previewOf(app).reports(revision, 0);
       const linesOf = (method: string) =>
         logs.filter((line) => line.method === method);
       const sayLines = linesOf("notes.say");
@@ -641,6 +777,9 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
         said,
         forged,
         forgedLines: linesOf("notes.sayWhenNever").length,
+        forgedProblems: problems
+          .filter((problem) => problem.at === "notes.sayWhenNever")
+          .map(({ message }) => message),
         released: unheld,
         usedAfter,
         after,
@@ -674,9 +813,12 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
           last: "B said 16",
         },
         said: null,
-        // Its answer, whatever it forged; its lines dropped.
-        forged: "answered",
+        // Refused, as the built-ins are frozen: its preview says why.
+        forged: "internal.unexpected",
         forgedLines: 0,
+        forgedProblems: [
+          "TypeError: Cannot assign to read only property 'push' of 'root.%ArrayPrototype%.push'",
+        ],
       });
     });
 

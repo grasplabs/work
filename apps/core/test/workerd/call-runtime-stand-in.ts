@@ -8,6 +8,7 @@
 /** The stand-in call runtime's source. */
 const source = `export const installCallRuntime = () => async (start, work) => ({ answer: await work(), lines: [] });
 export const jsonAnswer = (value) => JSON.stringify(value);
+export const hardenBuiltIns = () => {};
 `;
 
 /** Serves the stand-in call runtime at whatever path it is read from. */
