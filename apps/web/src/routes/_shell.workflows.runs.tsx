@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -58,6 +58,14 @@ const styles = stylex.create({
   filterLabel: { whiteSpace: "nowrap", flexShrink: 0 },
   filters: { display: "flex", flexWrap: "wrap", gap: space["2"] },
   log: { display: "grid", gap: space["4"] },
+  // An option in the filter's list: its status's dot, then its words.
+  option: { display: "inline-flex", alignItems: "center", gap: space["2"] },
+  // The dot's place, kept empty for All so every option's words line up.
+  optionMark: {
+    display: "inline-flex",
+    flexShrink: 0,
+    width: size.severityDot,
+  },
 });
 
 /** What the filter says each status is, in words. */
@@ -75,6 +83,26 @@ const filterTones: Readonly<Record<RunFilterStatus, BadgeVariant>> = {
   failed: runToneOf("failed"),
   done: runToneOf("completed"),
 };
+
+/**
+ * An option in the status filter's list: the dot a run of that status
+ * has everywhere (none for All, its place kept), then its words. The words
+ * say it, so the dot is not read out.
+ */
+const FilterOption = ({
+  tone,
+  words,
+}: {
+  tone?: BadgeVariant;
+  words: string;
+}) => (
+  <span {...stylex.props(styles.option)}>
+    <span aria-hidden="true" {...stylex.props(styles.optionMark)}>
+      {tone === undefined ? null : <Badge dot variant={tone} />}
+    </span>
+    {words}
+  </span>
+);
 
 /** The value of a filter that filters nothing. */
 const all = "all";
@@ -116,13 +144,12 @@ const StatusFilter = () => {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={all}>{t`All`}</SelectItem>
+            <SelectItem label={t`All`} value={all}>
+              <FilterOption words={t`All`} />
+            </SelectItem>
             {statuses.map(({ value, label: words }) => (
-              // Each status with its dot, as a run of it shows elsewhere.
               <SelectItem key={value} label={words} value={value}>
-                <Badge dot variant={filterTones[value]}>
-                  {words}
-                </Badge>
+                <FilterOption tone={filterTones[value]} words={words} />
               </SelectItem>
             ))}
           </SelectContent>
