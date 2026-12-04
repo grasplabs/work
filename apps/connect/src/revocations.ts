@@ -15,7 +15,7 @@ import {
 import { revokeToken } from "./oauth-client.ts";
 import { endOwedRevoke, firstRevokeRetryMs } from "./owed-revokes.ts";
 import type { GivenUpReason, OwedEnd } from "./owed-revokes.ts";
-import { providerFor } from "./providers.ts";
+import { grantGroupOf, providerFor } from "./providers.ts";
 import {
   owedRefreshToken,
   resealOwedTokens,
@@ -194,9 +194,7 @@ const liveOnSameGrant = async (
   env: Env,
   connection: ConnectionRow
 ): Promise<ConnectionRow[]> => {
-  const provider = providerFor(connection.provider);
-  const group =
-    provider?.kind === "oauth" ? provider.accountWideGrant : undefined;
+  const group = grantGroupOf(env, providerFor(connection.provider));
   if (group === undefined) {
     return [];
   }
@@ -221,10 +219,9 @@ const liveOnSameGrant = async (
     .select()
     .from(connections)
     .where(and(sameAccount, eq(connections.status, "active")));
-  return live.filter((each) => {
-    const theirs = providerFor(each.provider);
-    return theirs?.kind === "oauth" && theirs.accountWideGrant === group;
-  });
+  return live.filter(
+    (each) => grantGroupOf(env, providerFor(each.provider)) === group
+  );
 };
 
 /**

@@ -8,6 +8,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { connections, connectionTokens } from "../src/db/schema.ts";
+import { startConnection } from "../src/oauth.ts";
+import { grantGroupOf, providerFor } from "../src/providers.ts";
 import {
   addConnection,
   agentFor,
@@ -311,6 +313,35 @@ const providerCases: DirectoryProvider[] = [
   "microsoft-directory",
   "google-directory",
 ];
+
+describe("Google's directory without an app of its own", () => {
+  const withoutOwnApp = {
+    ...env,
+    GOOGLE_DIRECTORY_CLIENT_ID: undefined,
+    GOOGLE_DIRECTORY_CLIENT_SECRET: undefined,
+  };
+
+  it("signs in with Grasp's Google Workspace app, and shares its grant", async () => {
+    const { url } = await startConnection(withoutOwnApp, {
+      person: someone("admin"),
+      provider: "google-directory",
+      scope: "shared",
+      origin: clientOrigin,
+      tenant: acmeDomain,
+      returnTo: "/setup",
+    });
+    const provider = providerFor("google-directory");
+    expect({
+      client: new URL(url).searchParams.get("client_id"),
+      without: grantGroupOf(withoutOwnApp, provider),
+      own: grantGroupOf(env, provider),
+    }).toStrictEqual({
+      client: clients.google.id,
+      without: "google",
+      own: "google-directory",
+    });
+  });
+});
 
 describe("the directory's connection", () => {
   it.each(providerCases)(

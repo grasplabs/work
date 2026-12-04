@@ -139,6 +139,12 @@ export interface OAuthProviderConfig {
    * rest of (src/revocations.ts).
    */
   accountWideGrant?: string;
+  /**
+   * The grant's group where it follows the client in use: an admin
+   * connection that signs in with the suite's own client while it has
+   * none of its own shares the suite's grant (`grantGroupOf`).
+   */
+  grantGroup?: (env: Env) => string;
   scopes: readonly string[];
   /** How the scope parameter joins `scopes`. */
   scopeSeparator: string;
@@ -787,6 +793,13 @@ const suiteSignIn = (provider: string): OAuthProviderConfig | undefined => {
 const microsoft365 = suiteSignIn("microsoft");
 const googleWorkspace = suiteSignIn("google");
 
+/** The directory's own Google client, where the deployment has one. */
+const googleDirectoryClient = (env: Env): OAuthClientCredentials | undefined =>
+  credentials(
+    env.GOOGLE_DIRECTORY_CLIENT_ID,
+    env.GOOGLE_DIRECTORY_CLIENT_SECRET
+  );
+
 /** Google's directory, read-only: its users, and nothing of Gmail or Drive. */
 const googleDirectoryScope =
   "https://www.googleapis.com/auth/admin.directory.user.readonly";
@@ -794,10 +807,12 @@ const googleDirectoryScope =
 /**
  * The directory's read-only admin connection to Google's directory
  * (GRA-369), through the Admin SDK, which only a Workspace admin's account
- * reads. It has an OAuth client of its own (`GOOGLE_DIRECTORY_CLIENT_*`):
- * Google revokes the whole grant of an account and client whichever of
- * its tokens is revoked, so disconnecting it can never disconnect the
- * same admin's Gmail. Google names the sign-in scopes by their full URIs
+ * reads. It has an OAuth client of its own (`GOOGLE_DIRECTORY_CLIENT_*`)
+ * where the deployment was given one: Google revokes the whole grant of an
+ * account and client whichever of its tokens is revoked, so disconnecting
+ * it can then never disconnect the same admin's Gmail. Where it wasn't, it
+ * signs in with Grasp's Google Workspace app, so the onboarding can still
+ * read the directory, and shares that app's grant. Google names the sign-in scopes by their full URIs
  * in its answer.
  */
 const googleDirectory: OAuthProviderConfig | undefined = googleWorkspace && {
@@ -830,11 +845,12 @@ const googleDirectory: OAuthProviderConfig | undefined = googleWorkspace && {
     at: "",
     of: ({ idToken }) => tenantClaim(idToken, "hd", "domain"),
   },
-  client: (env) =>
-    credentials(
-      env.GOOGLE_DIRECTORY_CLIENT_ID,
-      env.GOOGLE_DIRECTORY_CLIENT_SECRET
-    ),
+  // Its own client where the deployment has one; else Grasp's Google
+  // Workspace app, whose grant it then shares with the same admin's Gmail,
+  // Drive and calendar: revoking either revokes both (`grantGroup`).
+  client: (env) => googleDirectoryClient(env) ?? googleWorkspace.client(env),
+  grantGroup: (env) =>
+    googleDirectoryClient(env) === undefined ? "google" : "google-directory",
 };
 
 /** What the directory's Microsoft connection reads Graph with, and only that. */
@@ -1147,3 +1163,16 @@ export const scopesLacking = (
     return !(signIn.has(asked) || granted.has(asked));
   });
 };
+
+/**
+ * The group of providers whose tokens of one account share a grant with
+ * `provider`'s (`accountWideGrant`), as the client in use on this
+ * deployment decides; none where each token is a grant of its own.
+ */
+export const grantGroupOf = (
+  env: Env,
+  provider: ProviderConfig | undefined
+): string | undefined =>
+  provider?.kind === "oauth"
+    ? (provider.grantGroup?.(env) ?? provider.accountWideGrant)
+    : undefined;
