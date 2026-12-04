@@ -1,6 +1,8 @@
 import { connectorCheckRequest } from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import {
+  answerListMax,
+  answerTextMaxLength,
   buildDiagnostics,
   connectorFileProblems,
   specMaxBytes,
@@ -71,16 +73,27 @@ const buildAnswerSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), refusals: z.array(z.string()) }),
 ]);
 
+/** The text of an answer of the spec reader's, as it bounds it. */
+const answerText = z.string().max(answerTextMaxLength);
+
+/** What the spec reader answers of a spec or a connector that fails. */
+const answerDiagnosticsSchema = z
+  .array(diagnosticSchema.extend({ message: answerText }))
+  .max(answerListMax + 1);
+
 /** What the spec reader's `connectorTools` answers. */
 const toolsAnswerSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
     source: z.string().max(connectorCodeMaxLength),
-    sha256: z.string(),
+    sha256: z.string().max(64),
     tools: z.number(),
-    skipped: z.array(z.object({ operation: z.string(), reason: z.string() })),
+    skipped: z
+      .array(z.object({ operation: answerText, reason: answerText }))
+      .max(answerListMax),
+    moreSkipped: z.number().int().min(0),
   }),
-  z.object({ ok: z.literal(false), diagnostics: z.array(diagnosticSchema) }),
+  z.object({ ok: z.literal(false), diagnostics: answerDiagnosticsSchema }),
 ]);
 
 const megabyte = 1024 * 1024;
@@ -290,7 +303,10 @@ export const generateConnectorTools = async (
   log.info("connectors.generate", {
     specBytes: spec.byteLength,
     ...(answer.ok
-      ? { tools: answer.tools, skipped: answer.skipped.length }
+      ? {
+          tools: answer.tools,
+          skipped: answer.skipped.length + answer.moreSkipped,
+        }
       : { errors: answer.diagnostics.length }),
     ms: Date.now() - started,
   });
@@ -325,16 +341,14 @@ export const checkConnectorMirror = async (
     return refused;
   }
   try {
-    return z
-      .array(diagnosticSchema)
-      .parse(
-        await platformRunner(env, whose).run("spec-reader", "connectorMirror", [
-          declared,
-          manifest,
-          spec?.byteLength ?? null,
-          inOrderReader(spec === undefined ? [] : [[specPart, spec]]),
-        ])
-      );
+    return answerDiagnosticsSchema.parse(
+      await platformRunner(env, whose).run("spec-reader", "connectorMirror", [
+        declared,
+        manifest,
+        spec?.byteLength ?? null,
+        inOrderReader(spec === undefined ? [] : [[specPart, spec]]),
+      ])
+    );
   } catch (error) {
     return limitsOf(error, specStop);
   }

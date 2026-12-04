@@ -52,6 +52,20 @@ export const specMaxBytes = 16 * 1024 * 1024;
 /** What a spec larger than `specMaxBytes` is told. */
 export const specTooLarge = `The spec is larger than ${specMaxBytes / 1024 / 1024} MiB. Use a smaller spec, or one with only the operations the connector needs.`;
 
+/**
+ * The most entries of a list the spec reader answers (the operations a spec
+ * left out, a connector's problems): what a page shows. The rest are
+ * counted, not listed.
+ */
+export const answerListMax = 50;
+
+/**
+ * The longest label, reason or message the spec reader answers. Each
+ * piece of a spec's or a connector's text in one is cut shorter still
+ * (shortened.ts); this bounds the whole.
+ */
+export const answerTextMaxLength = 2000;
+
 /** The name the spec goes by as core hands it over a chunk at a time (`inOrderReader`). */
 export const specPart = "spec";
 
@@ -65,7 +79,13 @@ export type ConnectorToolsAnswer =
       readonly sha256: string;
       /** How many tools it made. */
       readonly tools: number;
-      /** The operations it left out, and why. */
+      /** The first of the operations it left out (`answerListMax`), and why. */
       readonly skipped: readonly SkippedOperation[];
+      /** How many more it left out than `skipped` lists. */
+      readonly moreSkipped: number;
     }
-  | { readonly ok: false; readonly diagnostics: readonly Diagnostic[] };
+  | {
+      readonly ok: false;
+      /** At most `answerListMax`, and one that counts the rest. */
+      readonly diagnostics: readonly Diagnostic[];
+    };

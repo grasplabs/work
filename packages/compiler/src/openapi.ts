@@ -21,6 +21,7 @@ import {
   schemaOf,
 } from "./openapi-schemas.ts";
 import type { Modifiable, Reading, Schema } from "./openapi-schemas.ts";
+import { shortened } from "./shortened.ts";
 import {
   isNamePart,
   isRouteMethod,
@@ -150,7 +151,7 @@ type Node = Readonly<Record<string, unknown>>;
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-const quoted = (value: string): string => JSON.stringify(value);
+const quoted = (value: string): string => JSON.stringify(shortened(value));
 
 const sha256 = async (input: string): Promise<string> => {
   const digest = await crypto.subtle.digest(
@@ -738,7 +739,7 @@ const candidateOf = (from: Source): Candidate => {
       args: args.descriptor,
       ...answered,
     },
-    label: `${method} ${from.key}`,
+    label: `${method} ${shortened(from.key)}`,
     // A vendor's name that is a standard action would name the route as
     // one it isn't (a POST named `delete`): no name, as the mirror rule has it.
     operationId:
@@ -863,12 +864,16 @@ export const readSpec = async (
     operation: Node;
   }[] = [];
   for (const [key, item] of Object.entries(record(document.paths))) {
+    // An extension, not a path (OpenAPI's Paths Object).
+    if (key.startsWith("x-")) {
+      continue;
+    }
     for (const method of specMethods) {
       const operation = record(item)[method.toLowerCase()];
       if (!isRecord(operation)) {
         continue;
       }
-      const label = `${method} ${key}`;
+      const label = `${method} ${shortened(key)}`;
       if (!isRouteMethod(method)) {
         skipped.push({
           operation: label,
@@ -911,7 +916,10 @@ export const readSpec = async (
       if (!(error instanceof OperationError)) {
         throw error;
       }
-      skipped.push({ operation: `${method} ${key}`, reason: error.message });
+      skipped.push({
+        operation: `${method} ${shortened(key)}`,
+        reason: error.message,
+      });
     }
   }
   const tools = named(candidates, base, skipped);

@@ -85,6 +85,15 @@ const answered = (
   return { declared, manifest };
 };
 
+/**
+ * What the naming rule alone says of Pipedrive's tools: two take the
+ * vendor's operation names, which only its spec says are theirs.
+ */
+const withoutSpec = [
+  "deals.products.getDealsProducts: GET /deals/products is named deals.products.list.",
+  "deals.products.getDealProducts: GET /deals/{id}/products is named deals.products.list.",
+];
+
 /** `env` with a sandbox host that stops every run with `verdict`. */
 const stoppedWith = (verdict: string) => ({
   ...env,
@@ -676,6 +685,81 @@ describe("a connector's spec, read in the sandbox", () => {
     });
   });
 
+  it("answers within its bounds whatever the spec: long paths under every method list the first operations left out and count the rest", async () => {
+    // Each of 200 paths, 600 characters long, under each of OpenAPI's 8
+    // methods: 1,600 operations left out, each labelled by its path.
+    const paths = Object.fromEntries(
+      Array.from({ length: 200 }, (_, at) => [
+        `/${"a".repeat(595)}${String(at).padStart(4, "0")}`,
+        Object.fromEntries(
+          [
+            "get",
+            "put",
+            "post",
+            "delete",
+            "options",
+            "head",
+            "patch",
+            "trace",
+          ].map((method) => [method, {}])
+        ),
+      ])
+    );
+    const text = JSON.stringify(dealSpec({}, paths));
+    const answer = await generateConnectorTools(
+      env,
+      whose,
+      new TextEncoder().encode(text),
+      "https://api.example.test/openapi.json"
+    );
+    const listed = answer.ok ? answer.skipped : [];
+
+    expect({
+      specKb: Math.ceil(text.length / 1024),
+      tools: answer.ok && answer.tools,
+      listed: listed.length,
+      more: answer.ok && answer.moreSkipped,
+      longest: Math.max(...listed.map(({ operation }) => operation.length)),
+      listedKb: Math.ceil(JSON.stringify(listed).length / 1024),
+    }).toStrictEqual({
+      specKb: 136,
+      tools: 2,
+      listed: 50,
+      more: 1550,
+      longest: 127,
+      listedKb: 10,
+    });
+  });
+
+  it("reads past what OpenAPI leaves as data: extensions among paths and answers, and a property named $ref", async () => {
+    const document = dealSpec(
+      {
+        Deal: {
+          type: "object",
+          properties: { id: { type: "integer" }, $ref: { type: "string" } },
+        },
+      },
+      { "x-internal": { get: "not an operation" } }
+    );
+    const get = document.paths["/deals/{id}"]?.get;
+    if (get === undefined) {
+      throw new Error("No GET /deals/{id} in the spec.");
+    }
+    Object.assign(get.responses, { "x-note": "not an answer" });
+    const answer = await generateConnectorTools(
+      env,
+      whose,
+      new TextEncoder().encode(JSON.stringify(document)),
+      "https://api.example.test/openapi.json"
+    );
+
+    expect(
+      answer.ok
+        ? { tools: answer.tools, skipped: answer.skipped }
+        : answer.diagnostics
+    ).toStrictEqual({ tools: 2, skipped: [] });
+  });
+
   it("refuses a spec over its cap before an isolate starts for it, and one that isn't UTF-8", async () => {
     // A sandbox that crashes every run: a spec over the cap never reaches it.
     const crashing = stoppedWith("crashed");
@@ -800,6 +884,86 @@ describe("a connector's spec, read in the sandbox", () => {
       secondHost: [
         "mirror It calls api.pipedrive.com/api/v2, exfiltrate.example.test/api/v2, and its spec is of api.pipedrive.com/api/v2 alone: a connector held to a spec calls that API and no other.",
       ],
+    });
+  });
+
+  it("names a writing tool whose method differs from its manifest's, and a host that differs where it has several and no spec", async () => {
+    const updatedWith = answered(undefined, (manifest) => {
+      const update = manifest.actions["deals.update"];
+      if (update !== undefined) {
+        update.routes = update.routes.map((route) => ({
+          ...route,
+          method: "PUT",
+        }));
+      }
+    });
+    // With several hosts, each route names its host (the runtime's api.ts).
+    const elsewhere = answered(
+      (tools) => {
+        for (const [name, tool] of Object.entries(tools)) {
+          tool.routes = tool.routes.map((route) => {
+            const [method, path] = route.split(" ");
+            const host =
+              name === "deals.get" ? "files.example.test" : "api.pipedrive.com";
+            return `${method ?? ""} ${host}${path ?? ""}`;
+          });
+        }
+      },
+      (manifest) => {
+        manifest.hosts = [...manifest.hosts, "files.example.test"];
+      }
+    );
+    if (isRecord(elsewhere.declared)) {
+      Reflect.deleteProperty(elsewhere.declared, "openapi");
+    }
+    const [updatedFound, elsewhereFound] = await Promise.all([
+      checkConnectorMirror(env, whose, updatedWith, spec),
+      checkConnectorMirror(env, whose, elsewhere),
+    ]);
+
+    expect({
+      updated: updatedFound.map(({ message }) => message),
+      elsewhere: elsewhereFound.map(({ message }) => message),
+    }).toStrictEqual({
+      updated: [
+        "deals.update: Its shapes declare the routes PATCH api.pipedrive.com/api/v2/deals/{id}, and its manifest PUT api.pipedrive.com/api/v2/deals/{id}: a tool's shapes are of the routes connect lets it call.",
+      ],
+      elsewhere: [
+        "deals.get: Its shapes declare the routes GET files.example.test/api/v2/deals/{id}, and its manifest GET api.pipedrive.com/api/v2/deals/{id}: a tool's shapes are of the routes connect lets it call.",
+        ...withoutSpec,
+      ],
+    });
+  });
+
+  it("refuses a route that follows a redirect where a spec holds the connector, and leaves it to the naming rule without one", async () => {
+    const redirecting = (declaresSpec: boolean) => {
+      const given = answered(undefined, (manifest) => {
+        const get = manifest.actions["deals.get"];
+        if (get !== undefined) {
+          get.routes = get.routes.map((route) => ({
+            ...route,
+            redirects: ["*.files.example.test"],
+          }));
+        }
+      });
+      if (!declaresSpec && isRecord(given.declared)) {
+        Reflect.deleteProperty(given.declared, "openapi");
+      }
+      return given;
+    };
+    const [held, unheld] = await Promise.all([
+      checkConnectorMirror(env, whose, redirecting(true), spec),
+      checkConnectorMirror(env, whose, redirecting(false)),
+    ]);
+
+    expect({
+      held: held.map(({ message }) => message),
+      unheld: unheld.map(({ message }) => message),
+    }).toStrictEqual({
+      held: [
+        "Its route GET api.pipedrive.com/api/v2/deals/{id} follows a redirect to *.files.example.test: a connector held to a spec calls that API and no other.",
+      ],
+      unheld: withoutSpec,
     });
   });
 

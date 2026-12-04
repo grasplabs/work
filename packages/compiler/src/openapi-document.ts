@@ -2,6 +2,7 @@ import { isRecord } from "@grasp-os/shared/json";
 import { dereference, normalize, upgrade } from "@scalar/openapi-parser";
 
 import { specMaxBytes, specTooLarge } from "./connector-check.ts";
+import { shortened } from "./shortened.ts";
 
 // A spec's text as the document the generator reads (openapi.ts): parsed,
 // upgraded to OpenAPI 3.1 and dereferenced by Scalar's parser, which runs
@@ -138,19 +139,21 @@ const inChain = (chain: Chain, node: object): boolean => {
  * document was upgraded to OpenAPI 3.1 from 2.0, whose parts it moved: a
  * place is then named as it is in the upgraded document.
  *
- * Scalar's dereference resolves a `$ref` wherever it is, and copies its
- * target's keys only where the object that refers lacks them: what stands
- * beside a reference wins over what it refers to. So a reference is taken
- * only where OpenAPI has one, with only what OpenAPI allows beside it (a
- * schema's keywords beside a schema's, which are checked as the schema's
- * own), and a `$ref` anywhere else the generator reads is refused.
+ * Scalar's dereference resolves a `$ref` in any object but a map of names
+ * (its reference-context.ts), and copies its target's keys only where the
+ * object that refers lacks them: what stands beside a reference wins over
+ * what it refers to. So a reference is taken only where OpenAPI has one,
+ * with only what OpenAPI allows beside it (a schema's keywords beside a
+ * schema's, which are checked as the schema's own), and a `$ref` in any
+ * other object the generator reads is refused; a map's `$ref` key is a
+ * name like any other.
  */
 const checker = (document: Node, upgraded: boolean) => {
   const checked = new Map<Role, WeakSet<object>>();
   const where = (path: Path): string =>
     upgraded
-      ? `${pointer(path)} (of the spec as upgraded to OpenAPI 3.1)`
-      : pointer(path);
+      ? `${shortened(pointer(path))} (of the spec as upgraded to OpenAPI 3.1)`
+      : shortened(pointer(path));
 
   /** Refuses the spec where `path` holds something other than `expected`. */
   const wrong = (path: Path, expected: string): never => {
@@ -172,13 +175,13 @@ const checker = (document: Node, upgraded: boolean) => {
     }
     if (!ref.startsWith("#")) {
       throw new SpecError(
-        `The spec's reference at ${where(path)} points outside the spec (${ref}): a spec is read on its own, so everything it refers to must be in it.`
+        `The spec's reference at ${where(path)} points outside the spec (${shortened(ref)}): a spec is read on its own, so everything it refers to must be in it.`
       );
     }
     const found = target(document, ref);
     if (found === undefined) {
       throw new SpecError(
-        `The spec's reference at ${where(path)} points at ${ref}, which isn't in the spec.`
+        `The spec's reference at ${where(path)} points at ${shortened(ref)}, which isn't in the spec.`
       );
     }
     return found;
@@ -187,7 +190,7 @@ const checker = (document: Node, upgraded: boolean) => {
   /** Refuses the reference at `path` as one that leads back to itself. */
   const loop = (path: Path, ref: unknown): never => {
     throw new SpecError(
-      `The spec's reference at ${where(path)} refers back to itself (${String(ref)}).`
+      `The spec's reference at ${where(path)} refers back to itself (${shortened(String(ref))}).`
     );
   };
 
@@ -207,7 +210,7 @@ const checker = (document: Node, upgraded: boolean) => {
       for (const key of Object.keys(reference)) {
         if (!besideReference.has(key)) {
           throw new SpecError(
-            `The spec's reference at ${where(current.path)} has ${JSON.stringify(key)} beside it: only a summary and a description may stand beside a reference.`
+            `The spec's reference at ${where(current.path)} has ${JSON.stringify(shortened(key))} beside it: only a summary and a description may stand beside a reference.`
           );
         }
       }
@@ -261,13 +264,23 @@ const checker = (document: Node, upgraded: boolean) => {
     }
   };
 
+  /**
+   * A map's values, each checked with `check`. Its keys are names, data
+   * even where one is `$ref`: Scalar resolves no reference of a map's own.
+   * Where `extended`, a key that starts with `x-` is an extension, not an
+   * entry (OpenAPI's Paths and Responses Objects), and isn't looked at.
+   */
   const entries = (
     value: unknown,
     path: Path,
-    check: (each: unknown, at: Path) => void
+    check: (each: unknown, at: Path) => void,
+    extended = false
   ): void => {
-    for (const [key, each] of Object.entries(object(value, path))) {
-      check(each, child(path, key));
+    const map = isRecord(value) ? value : wrong(path, "an object");
+    for (const [key, each] of Object.entries(map)) {
+      if (!(extended && key.startsWith("x-"))) {
+        check(each, child(path, key));
+      }
     }
   };
 
@@ -410,7 +423,7 @@ const checker = (document: Node, upgraded: boolean) => {
     optional(node, "parameters", path, parameters);
     optional(node, "requestBody", path, body);
     optional(node, "responses", path, (responses, at) => {
-      entries(responses, at, response);
+      entries(responses, at, response, true);
     });
     optional(node, "security", path, security);
   };
@@ -475,9 +488,14 @@ const checker = (document: Node, upgraded: boolean) => {
       );
     });
     optional(top, "paths", root, (paths, at) => {
-      entries(paths, at, (each, eachAt) => {
-        item(each, eachAt, methods);
-      });
+      entries(
+        paths,
+        at,
+        (each, eachAt) => {
+          item(each, eachAt, methods);
+        },
+        true
+      );
     });
   };
 };
@@ -504,8 +522,9 @@ const unreadable = (error: unknown, failed: string): SpecError => {
     .split("\n")[0]
     ?.trim()
     .replace(/:$/u, "");
+  const told = said === undefined ? undefined : shortened(said);
   return new SpecError(
-    `${failed}${said === undefined || said === "" ? "" : `: ${said}`}.`
+    `${failed}${told === undefined || told === "" ? "" : `: ${told}`}.`
   );
 };
 
