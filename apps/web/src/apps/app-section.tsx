@@ -15,7 +15,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useMatch } from "@tanstack/react-router";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
-import { ProcessTile } from "../workflows/business-process.tsx";
+import { ProcessGlyph } from "../workflows/business-process.tsx";
 import { preloadAppCode } from "./app-code-load.ts";
 import { buildsApp } from "./app-role.ts";
 import type { WorkspaceView } from "./app-workspace.tsx";
@@ -89,7 +89,7 @@ export const useAppSection = (
     title: name,
     ...(app.process === null
       ? { icon: AppWindowIcon }
-      : { mark: <ProcessTile process={app.process} /> }),
+      : { mark: <ProcessGlyph process={app.process} /> }),
     navLabel: t`${name}'s workspace`,
     back: {
       label: t`Apps`,
