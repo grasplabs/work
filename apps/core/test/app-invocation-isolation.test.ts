@@ -12,6 +12,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appMembers } from "../src/db/core/schema.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
+import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, release as released } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -29,20 +30,24 @@ import type { Fixture } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // Every call of an App's server code runs in the one isolate core keeps
-// for that code (release-runner.ts), whoever makes it, one after another
-// and at once, each on a fresh copy of the code, through the real Loader:
-// what each call has of its own there, and what nobody's call can carry
-// into another's (GRA-383, GRA-387). Who calls, the rows they may read,
-// their errors, their 100 host calls, their writes, a mutation's time and
-// randomness, what the App's code keeps in module state: each call's own,
-// at once as one after another. A channel kept from one call acts for no
-// one in another, or after its call. A call that throws, fails or leaves
-// errors behind leaves a working isolate for the next. New server code is
-// a new isolate on its very next call; a draft's change of its pages
-// alone none. On the App's preview of its draft too (draft-runs.ts),
-// across two people who build it. What App code deliberately writes to
-// globals still crosses, accepted (release-runner.ts). A call cut short at
-// its deadline is app-functions.test.ts's ("a call past its deadline").
+// for that code and what it runs for (release-runner.ts): the live
+// release, a draft's preview or the App's tests. Whoever makes them, one
+// after another and at once, calls of one kind share it, and the code it
+// imported once, through the real Loader: what each call has of its own
+// there, and what nobody's call can carry into another's (GRA-383,
+// GRA-387). Who calls, the rows they may read, their errors, their 100
+// host calls, their writes, a mutation's time: each call's own, at once
+// as one after another, and how its answer and failure are handed back,
+// whatever an earlier call replaced of the built-ins. A channel kept from
+// one call acts for no one in another, or after its call. A call that
+// throws, fails or leaves errors behind leaves a working isolate for the
+// next. What the App's code keeps in module state, on globals or in
+// built-ins crosses between calls of one kind, as documented, never to
+// another kind or another App. New server code is a new isolate on its
+// very next call; a draft's change of its pages alone none. On the App's
+// preview of its draft too (draft-runs.ts), across two people who build
+// it. A call cut short at its deadline is app-functions.test.ts's ("a
+// call past its deadline").
 
 type Caller = Fixture["owner"];
 
@@ -192,8 +197,9 @@ describe(
         firstBuild,
         secondBuild,
       }).toStrictEqual({
-        // One isolate, each call on its own copy of the code.
-        counted: [1, 1, 1, 1],
+        // One isolate, its code imported once: what one call counted in
+        // module state the next finds, whoever makes it.
+        counted: [1, 2, 3, 4],
         atOnce: [
           { who: owner.userId, mine: ["A"] },
           { who: other.userId, mine: ["B"] },
@@ -322,60 +328,34 @@ describe(
       }).toStrictEqual({ after: clocked.before, theirsElse: true });
     });
 
-    it("keep nothing the App's code holds in module state for the next call, another person's or the same person's", async () => {
+    it("leave what code keeps in module state or on globalThis to the App's next call, whoever makes it, as documented", async () => {
+      // A cache outside a function, and a library's singleton on a global,
+      // as packages and the SDK keep some: said in the guide
+      // (server-functions.md). Who calls and what they may read stay each
+      // call's own regardless (above).
       const sealed = await sealedApp();
       const { owner, other } = sealed;
-      const remember = async (by: Caller, secret: string) =>
-        valueOf(await call(sealed, by, "notes.remember", { secret }));
+      const remember = async (by: Caller, path: string, secret: string) =>
+        valueOf(await call(sealed, by, path, { secret }));
       expect([
-        await remember(owner, "A's secret"),
-        await remember(other, "B's secret"),
-        await remember(owner, "A's again"),
-      ]).toStrictEqual(["", "", ""]);
+        await remember(owner, "notes.remember", "A's secret"),
+        await remember(other, "notes.remember", "B's secret"),
+        await remember(owner, "notes.remember", "A's again"),
+        await remember(owner, "notes.rememberGlobally", "A's secret"),
+        await remember(other, "notes.rememberGlobally", "B's secret"),
+      ]).toStrictEqual(["", "A's secret", "B's secret", "", "A's secret"]);
     });
 
-    it("leave what any code keeps on globalThis to the App's next call, whoever makes it, as documented", async () => {
-      // A library's singleton on a global, as packages and the SDK keep
-      // some: accepted, and said in the guide (server-functions.md).
-      const sealed = await sealedApp();
-      const remember = async (by: Caller, secret: string) =>
-        valueOf(await call(sealed, by, "notes.rememberGlobally", { secret }));
-      expect([
-        await remember(sealed.owner, "A's secret"),
-        await remember(sealed.other, "B's secret"),
-      ]).toStrictEqual(["", "A's secret"]);
-    });
-
-    it("give a mutation run again the same randomness from a library that pools it", async () => {
+    it("read each call's answer as the host does, whatever a package made of JSON.stringify", async () => {
       const sealed = await sealedApp();
       const { owner, other } = sealed;
-      // A query fills the pool first, as a page's read of it would.
-      await call(sealed, owner, "notes.drawPooled");
-      // The mutation draws, holds, and runs again once "go" makes its
-      // reads stale: what it drew each time, in the row it commits.
-      const held = call(sealed, owner, "notes.drawPooledHeld");
-      await vi.waitFor(
-        async () => {
-          expect(
-            valueOf(await call(sealed, other, "notes.drawHeld"))
-          ).toBeTruthy();
-        },
-        { timeout: 10_000, interval: 50 }
-      );
-      await call(sealed, other, "notes.create", { title: "go" });
-      expect(valueOf(await held)).toBeNull();
-      const [row] = z
-        .array(z.string())
-        .parse(valueOf(await call(sealed, owner, "notes.mineTitles")));
-      const { drawn, before } = z
-        .object({
-          drawn: z.array(z.number()),
-          before: z.array(z.number()).nullable(),
-        })
-        .parse(JSON.parse(row ?? "{}"));
-      expect({ ranAgain: before !== null, same: drawn }).toStrictEqual({
-        ranAgain: true,
-        same: before,
+      await call(sealed, other, "notes.addMine", { title: "B" });
+      // A logging library's redaction, put in place of JSON.stringify for
+      // every later call of the isolate.
+      await call(sealed, owner, "notes.redact");
+      expect(answerOf(await call(sealed, other, "notes.tell"))).toStrictEqual({
+        who: other.userId,
+        mine: ["B"],
       });
     });
 
@@ -470,7 +450,9 @@ describe(
         midway: "string",
         rows: ["Midway", "Once"],
         action: "internal.unexpected",
-        next: 1,
+        // The query ran once, on its second attempt; the stand-in ended no
+        // isolate, so its count is still there for the next call.
+        next: 2,
       });
     });
 
@@ -517,19 +499,23 @@ describe(
       });
     });
 
-    it("keep what App code deliberately leaves in globals to its own App: a class of its own code it finds fresh", async () => {
+    it("keep what App code deliberately leaves in globals and built-ins to its own App", async () => {
       const first = await sealedApp();
       const another = await sealedApp();
       await call(first, first.owner, "notes.poison");
       expect({
-        // Its own App's next caller finds what it wrote to a global and to
-        // a built-in object (accepted: release-runner.ts), never what it
-        // wrote to a class of the App's code, which each call has afresh.
+        // Its own App's next caller finds what it wrote to a global, to a
+        // built-in object and to a class of the App's code (accepted:
+        // release-runner.ts).
         sameApp: valueOf(await call(first, first.other, "notes.probe")),
         // Another App, the same code: nothing of it.
         anotherApp: valueOf(await call(another, another.owner, "notes.probe")),
       }).toStrictEqual({
-        sameApp: ["by the first caller", "by the first caller", "clean"],
+        sameApp: [
+          "by the first caller",
+          "by the first caller",
+          "by the first caller",
+        ],
         anotherApp: ["clean", "clean", "clean"],
       });
     });
@@ -537,6 +523,38 @@ describe(
 );
 
 const idp = mockIdp();
+
+/**
+ * App tests that leave a secret in module state, and find it there for
+ * their next call: calls of the App's tests share an isolate too.
+ */
+const rememberingSuite = `import { appTest } from "@grasp-os/sdk/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "finds what its earlier call left in module state": async (t) => {
+    const ada = t.withIdentity({ name: "Ada" });
+    await ada.query(api.notes.remember, { secret: "the tests' secret" });
+    expect(await ada.query(api.notes.remember, { secret: "again" })).toBe("the tests' secret");
+  },
+});
+`;
+
+/** App tests that count on starting with the App's module state as loaded. */
+const countingSuite = `import { appTest } from "@grasp-os/sdk/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
+import schema from "../server/schema.ts";
+
+export default appTest(schema, {
+  "counts from one": async (t) => {
+    const ada = t.withIdentity({ name: "Ada" });
+    expect(await ada.query(api.notes.count, {})).toBe(1);
+  },
+});
+`;
 
 /** A draft's page, as change `change` of it writes it. */
 const pageOf = (change: number) => ({
@@ -644,8 +662,8 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
         usedAfter: "internal.unexpected",
         // Nothing written through A's channel.
         after: ["A holding", "release"],
-        // One isolate for the build, whoever calls.
-        counted: [1, 1],
+        // One isolate for the build, whoever calls: its module state one.
+        counted: [1, 2],
         // Each call's own lines, though B's ran while A's call was open.
         holdLines: ["A before", "A after"],
         sayLines: {
@@ -660,6 +678,79 @@ export const Route = createFileRoute("/")({ component: () => <p>Notes</p> });
         forged: "answered",
         forgedLines: 0,
       });
+    });
+
+    it("share module state among calls of one kind alone: the live App's, its tests' and its preview's apart, though the code is the same", async () => {
+      const owner = await signedInApi(idp, "builder");
+      const { id } = await owner.api.apps.create({ name: "Isolation" });
+      const app = appIdSchema.parse(id);
+      // Its tests run as it is made live, and pass: they find what their
+      // own earlier call left.
+      await released(
+        owner,
+        app,
+        withFiles(isolationFiles(), {
+          "tests/notes.test.ts": rememberingSuite,
+        })
+      );
+      const other = await signedInApi(idp, "builder");
+      await owner.api.apps.members.add(app, {
+        type: "person",
+        id: other.userId,
+        role: "builder",
+      });
+      type Builder = typeof owner;
+      const live = async (by: Builder, secret: string): Promise<unknown> => {
+        const { result } = await callAppFunction(
+          env,
+          { userId: by.userId, role: "builder", teams: [], staff: false },
+          app,
+          JSON.stringify({
+            reference: { name: "notes.remember", kind: "query" },
+            args: { secret },
+          }),
+          "workflow"
+        );
+        return valueOf(result);
+      };
+      // A draft of its pages alone: the same server code as the release.
+      const { revision } = await chatWithDraft(owner, app, pageOf(0));
+      const previewed = async (by: Builder, secret: string): Promise<unknown> =>
+        outcome(
+          await previewCall(
+            by,
+            app,
+            await requestFor({ app, revision }, "notes.remember", { secret })
+          )
+        );
+      expect([
+        await live(owner, "A's secret"),
+        await live(other, "B's secret"),
+        await previewed(owner, "the preview's secret"),
+        await previewed(other, "the preview's again"),
+        await live(owner, "A's again"),
+      ]).toStrictEqual([
+        "",
+        "A's secret",
+        "",
+        "the preview's secret",
+        "B's secret",
+      ]);
+    });
+
+    it("run each publish's App tests in an isolate of their own, finding nothing an earlier run left", async () => {
+      const owner = await signedInApi(idp, "builder");
+      const { id } = await owner.api.apps.create({ name: "Isolation" });
+      const app = appIdSchema.parse(id);
+      const files = withFiles(isolationFiles(), {
+        "tests/count.test.ts": countingSuite,
+      });
+      await released(owner, app, files);
+      // Its pages alone changed: the same server code, its tests run again
+      // as it is made live, and pass again.
+      await expect(
+        released(owner, app, withFiles(files, pageOf(1)))
+      ).resolves.toBe(2);
     });
 
     it("load one isolate for any number of changes to a draft's pages alone, and another once its server code changes", async () => {

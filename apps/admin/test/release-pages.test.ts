@@ -2,25 +2,25 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { channels, releases } from "../../deployer/src/db/schema.ts";
+import { importReleases } from "../../deployer/src/releases/import.ts";
+import { RELEASE_LIST_LIMIT } from "../../deployer/src/releases/queries.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
+import { staff } from "../../deployer/test/hosting.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { publishRelease } from "../../deployer/test/releases.ts";
+import type { TestRelease } from "../../deployer/test/releases.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { fetchRelease, fetchReleases } from "../src/admin/deployer-reads.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { channels, releases } from "../src/db/schema.ts";
-import { importReleases } from "../src/releases/import.ts";
-import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
 import { Route as ReleaseRoute } from "../src/routes/platform/releases/$releaseId.tsx";
 import { Route as ReleasesRoute } from "../src/routes/platform/releases/index.tsx";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { promote, releaseToEdge } from "./edge.ts";
-import { staff } from "./hosting.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn, renderedPage } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { publishRelease } from "./releases.ts";
-import type { TestRelease } from "./releases.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 
 const token = "test-deployer-token-release-pages-91c3e0";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 

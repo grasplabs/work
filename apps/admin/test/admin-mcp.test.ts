@@ -4,18 +4,20 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { appKey, askedApps } from "../src/admin/integrations-asked.ts";
 import { adminMcp, servedTools } from "../src/admin/mcp.ts";
 import { organizationsOf } from "../src/admin/views.ts";
 import { fetchClientAdmins } from "../src/clients/org-functions.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clients } from "../src/db/schema.ts";
-import { accessJwt, mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
+import { auditEvents } from "../src/db/schema.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 import { longStream } from "./streamed-body.ts";
 
 // The admin's MCP (GRA-656), from its threat model: only a staff member
@@ -25,11 +27,12 @@ import { longStream } from "./streamed-body.ts";
 // tool only reads, and its numbers are the pages'.
 
 const token = "test-deployer-token-admin-mcp-4e19a7";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
 const db = adminDatabase(env.DB);
+const adminDb = adminOwnDatabase(env.ADMIN_DB);
 const origin = "https://ops.grasp.test";
 const staff = { email: "ops@grasp.test" };
 
@@ -127,7 +130,7 @@ const byText = (a: string, b: string) => a.localeCompare(b);
 
 /** The audit log's `admin.mcp.call` events. */
 const mcpCalls = async () => {
-  const rows = await db
+  const rows = await adminDb
     .select({
       actor: auditEvents.actor,
       target: auditEvents.target,
@@ -163,7 +166,7 @@ describe("the admin's MCP", () => {
       .update(clients)
       .set({ status: "offboarded" })
       .where(ne(clients.status, "offboarded"));
-    await db
+    await adminDb
       .delete(auditEvents)
       .where(and(eq(auditEvents.action, "admin.mcp.call")));
   });

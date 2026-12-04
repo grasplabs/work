@@ -1,1 +1,0 @@
-ALTER TABLE `client_workers` ADD `startup_time_ms` integer;

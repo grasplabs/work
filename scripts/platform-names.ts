@@ -6,10 +6,10 @@
  *   node scripts/platform-names.ts <staging|production> <name>
  */
 import {
-  adminDatabaseName,
   clientsNamespace,
   platformAccountId,
   platformR2Endpoint,
+  platformDatabaseName,
   platformSecretsStoreId,
   packagesBucketName,
   platformWorkerName,
@@ -25,8 +25,10 @@ if (stage === undefined) {
 }
 const names: Record<string, string> = {
   admin: platformWorkerName("admin", stage),
+  deployer: platformWorkerName("deployer", stage),
   router: platformWorkerName("router", stage),
-  adminDatabase: adminDatabaseName(stage),
+  adminDatabase: platformDatabaseName("admin", stage),
+  deployerDatabase: platformDatabaseName("deployer", stage),
   releasesBucket: releasesBucketName(stage),
   packagesBucket: packagesBucketName(stage),
   routerHosts: routerHostsName(stage),

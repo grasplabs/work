@@ -2,10 +2,17 @@ import { env } from "cloudflare:workers";
 import { ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { clientDeploys, clients } from "../../deployer/src/db/schema.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { pin } from "../../deployer/test/edge.ts";
+import { placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
+  emptyAdminSnapshot,
+  readySnapshot,
+} from "../../deployer/test/snapshots.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import { fetchClientAdmins } from "../src/clients/org-functions.ts";
-import { clientDeploys, clients } from "../src/db/schema.ts";
-import { mockAccess } from "./access.ts";
 import {
   cloudflare,
   token,
@@ -14,12 +21,8 @@ import {
   recordClient,
   liveClient,
 } from "./admin-frame.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { pin } from "./edge.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { placedRelease } from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot, readySnapshot } from "./snapshots.ts";
 
 // What the admin's frame and overview read: the grid, and every client's
 // core as the staff member. What they show of it is in the component
@@ -27,7 +30,7 @@ import { emptyAdminSnapshot, readySnapshot } from "./snapshots.ts";
 // admin-pages-organization.test.ts and its sections in
 // admin-pages-sections.test.ts.
 
-mockCloudflareApi(token, cloudflare);
+mockCloudflare(token, cloudflare);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 

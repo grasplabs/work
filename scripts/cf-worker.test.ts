@@ -4,24 +4,27 @@ import path from "node:path";
 import { parseSync } from "oxc-parser";
 import { describe, expect, it } from "vite-plus/test";
 
-import { cfWorker } from "../apps/admin/cf-worker.ts";
+import { cfWorker } from "./cf-worker.ts";
 
-// The admin's Worker as cf deploys it (apps/admin/cf-worker.ts), from the
-// real apps/admin/wrangler.jsonc: each stage's names, what a deploy
-// looked up filled in, optional secrets the store lacks left out, a
-// required one stopping it, a queue the account lacks not consumed, and
-// the settings keep_vars used to keep.
+// The admin's and the deployer's Workers as cf deploys them
+// (scripts/cf-worker.ts), from their real wrangler.jsonc: each stage's
+// names, what a deploy looked up filled in, optional secrets the store
+// lacks left out, a required one stopping it, a queue the account lacks
+// not consumed, and the settings keep_vars used to keep.
 
-/** The admin's real wrangler.jsonc. */
-const wranglerText = readFileSync(
-  path.join(import.meta.dirname, "../apps/admin/wrangler.jsonc"),
-  "utf-8"
-);
-/** The same without either stage's Access application tag. */
-const withoutAudience = wranglerText.replaceAll(
-  /^\s*"CF_ACCESS_AUD": "[0-9a-f]+",\n/gmu,
-  ""
-);
+/** App `app`'s real wrangler.jsonc. */
+const configOf = (app: string): string =>
+  readFileSync(
+    path.join(import.meta.dirname, `../apps/${app}/wrangler.jsonc`),
+    "utf-8"
+  );
+
+const adminText = configOf("admin");
+const deployerText = configOf("deployer");
+
+/** `text` without either stage's Access application tag. */
+const withoutAudience = (text: string): string =>
+  text.replaceAll(/^\s*"CF_ACCESS_AUD": "[0-9a-f]+",\n/gmu, "");
 
 /** A field of a binding, as cf's builders shape it. */
 const bindingOf = (
@@ -34,8 +37,8 @@ const bindingOf = (
     : undefined;
 };
 
-/** Every secret the admin binds, by its binding name. */
-const adminSecrets = [
+/** Every secret the deployer binds, by its binding name. */
+const deployerSecrets = [
   "DEPLOYER_API_TOKEN",
   "ROUTER_KEY",
   "CLIENT_KEY",
@@ -45,12 +48,14 @@ const adminSecrets = [
   "GOOGLE_CLIENT_SECRET",
   "COMPOSIO_API_KEY",
   "APP_OAUTH_CLIENTS",
-  "STRIPE_RESTRICTED_KEY",
-  "ATTIO_READ_KEY",
+  "OPENAI_API_KEY",
+  "DISCORD_ALERTS_WEBHOOK",
 ];
+/** And the admin's own. */
+const adminSecrets = ["STRIPE_RESTRICTED_KEY", "ATTIO_READ_KEY"];
 /** Each stage's names for them in the store. */
-const productionSecrets = adminSecrets;
-const stagingSecrets = adminSecrets.map((name) => `${name}_STAGING`);
+const productionSecrets = [...deployerSecrets, ...adminSecrets];
+const stagingSecrets = productionSecrets.map((name) => `${name}_STAGING`);
 /** Every secret both stages bind, as STORED_SECRETS lists them. */
 const everySecret = [...productionSecrets, ...stagingSecrets].join(",");
 
@@ -64,7 +69,7 @@ const deployed = {
 const consumers = (worker: ReturnType<typeof cfWorker>) =>
   worker.triggers?.filter((each) => each.type === "queue");
 
-/** The admin's consumer of queue `name`, as cf takes it. */
+/** The deployer's consumer of queue `name`, as cf takes it. */
 const consumer = (name: string) => [
   {
     type: "queue",
@@ -76,19 +81,110 @@ const consumer = (name: string) => [
 ];
 
 describe("the admin's Worker for cf", () => {
-  it("names every resource for its stage, and traces its stage's share of requests, from the stage's view of wrangler.jsonc", () => {
-    const production = cfWorker(wranglerText, "production", deployed);
-    const staging = cfWorker(wranglerText, "staging", deployed);
+  it("names every resource for its stage, binds the deployer's entrypoint, and answers on its own hostname alone", () => {
+    const production = cfWorker(adminText, "production", deployed);
+    const staging = cfWorker(adminText, "staging", deployed);
+    expect({
+      names: [production.name, staging.name],
+      databases: [
+        bindingOf(production, "ADMIN_DB"),
+        bindingOf(staging, "ADMIN_DB"),
+      ],
+      deployers: [production, staging].map((worker) => {
+        const binding = bindingOf(worker, "DEPLOYER");
+        return [binding?.worker, binding?.exportName];
+      }),
+      routers: [
+        bindingOf(production, "ROUTER")?.worker,
+        bindingOf(staging, "ROUTER")?.worker,
+      ],
+      adminKeys: [
+        bindingOf(production, "ADMIN_KEY")?.secretName,
+        bindingOf(staging, "ADMIN_KEY")?.secretName,
+      ],
+      // Its own pages have no objects, runs, crons or queues: the
+      // deployer's.
+      exports: [production.exports, staging.exports],
+      background: staging.triggers?.filter((each) => each.type !== "fetch"),
+      domains: [production.domains, staging.domains],
+      routes: [production, staging].map((worker) =>
+        worker.triggers?.filter((each) => each.type === "fetch")
+      ),
+      traced: [production, staging].map(
+        (worker) => worker.observability?.traces?.headSamplingRate
+      ),
+    }).toStrictEqual({
+      names: ["grasp-admin", "grasp-admin-staging"],
+      databases: [
+        { type: "d1", name: "grasp-admin-db" },
+        { type: "d1", name: "grasp-admin-db-staging" },
+      ],
+      deployers: [
+        ["grasp-deployer", "Deployer"],
+        ["grasp-deployer-staging", "Deployer"],
+      ],
+      routers: ["grasp-router", "grasp-router-staging"],
+      adminKeys: ["ADMIN_KEY", "ADMIN_KEY_STAGING"],
+      exports: [{}, {}],
+      background: [],
+      domains: [[], []],
+      routes: [
+        [
+          {
+            type: "fetch",
+            pattern: "admin.joingrasp.app/*",
+            zone: "joingrasp.app",
+          },
+        ],
+        [
+          {
+            type: "fetch",
+            pattern: "admin.staging.joingrasp.app/*",
+            zone: "joingrasp.app",
+          },
+        ],
+      ],
+      traced: [0.1, 1],
+    });
+  });
+
+  it("leaves out an optional secret of its own the store lacks", () => {
+    expect(
+      bindingOf(
+        cfWorker(adminText, "staging", {
+          ...deployed,
+          STORED_SECRETS: everySecret
+            .split(",")
+            .filter((name) => name !== "STRIPE_RESTRICTED_KEY_STAGING")
+            .join(","),
+        }),
+        "STRIPE_RESTRICTED_KEY"
+      )
+    ).toBeUndefined();
+  });
+
+  it("stops a deploy of a stage without its Access application, but still builds it", () => {
+    expect(() =>
+      cfWorker(withoutAudience(adminText), "staging", deployed)
+    ).toThrow(
+      "Set CF_ACCESS_AUD in grasp-admin-staging's wrangler.jsonc for staging"
+    );
+    expect(cfWorker(withoutAudience(adminText), "staging", {}).name).toBe(
+      "grasp-admin-staging"
+    );
+  });
+});
+
+describe("the deployer's Worker for cf", () => {
+  it("names every resource for its stage, answers on no route, and traces its stage's share of requests, from the stage's view of wrangler.jsonc", () => {
+    const production = cfWorker(deployerText, "production", deployed);
+    const staging = cfWorker(deployerText, "staging", deployed);
     expect({
       names: [production.name, staging.name],
       databases: [bindingOf(production, "DB"), bindingOf(staging, "DB")],
       namespaces: [
         bindingOf(production, "DISPATCHER")?.namespace,
         bindingOf(staging, "DISPATCHER")?.namespace,
-      ],
-      routers: [
-        bindingOf(production, "ROUTER")?.worker,
-        bindingOf(staging, "ROUTER")?.worker,
       ],
       // The gateway's named entrypoint, not its default (connect's door).
       mailControls: [production, staging].map((worker) => {
@@ -99,7 +195,7 @@ describe("the admin's Worker for cf", () => {
         bindingOf(production, "ROUTER_KEY")?.secretName,
         bindingOf(staging, "ROUTER_KEY")?.secretName,
       ],
-      deployers: [
+      tokens: [
         bindingOf(production, "DEPLOYER_API_TOKEN")?.secretName,
         bindingOf(staging, "DEPLOYER_API_TOKEN")?.secretName,
       ],
@@ -107,15 +203,20 @@ describe("the admin's Worker for cf", () => {
         bindingOf(production, "ADMIN_RUNS")?.worker,
         bindingOf(staging, "ADMIN_RUNS")?.worker,
       ],
+      live: [
+        bindingOf(production, "ADMIN_LIVE")?.worker,
+        bindingOf(staging, "ADMIN_LIVE")?.worker,
+      ],
       stages: [
         bindingOf(production, "STAGE")?.value,
         bindingOf(staging, "STAGE")?.value,
       ],
-      // A route for its own hostname in each stage, and no Custom Domain.
+      // Reached by the admin's binding alone: no route, no domain.
       domains: [production.domains, staging.domains],
       routes: [production, staging].map((worker) =>
         worker.triggers?.filter((each) => each.type === "fetch")
       ),
+      workersDev: [production.workersDev, staging.workersDev],
       // Inherited by staging from the top level, as Wrangler does.
       crons: staging.triggers?.filter((each) => each.type === "scheduled")
         .length,
@@ -124,52 +225,36 @@ describe("the admin's Worker for cf", () => {
         (worker) => worker.observability?.traces?.headSamplingRate
       ),
     }).toStrictEqual({
-      names: ["grasp-admin", "grasp-admin-staging"],
+      names: ["grasp-deployer", "grasp-deployer-staging"],
       databases: [
-        { type: "d1", name: "grasp-admin" },
-        { type: "d1", name: "grasp-admin-staging" },
+        { type: "d1", name: "grasp-deployer-db" },
+        { type: "d1", name: "grasp-deployer-db-staging" },
       ],
       namespaces: ["grasp-clients", "grasp-clients-staging"],
-      routers: ["grasp-router", "grasp-router-staging"],
       mailControls: [
         ["grasp-connect-gateway", "MailControl"],
         ["grasp-connect-gateway-staging", "MailControl"],
       ],
       routerKeys: ["ROUTER_KEY", "ROUTER_KEY_STAGING"],
-      deployers: ["DEPLOYER_API_TOKEN", "DEPLOYER_API_TOKEN_STAGING"],
-      runs: ["grasp-admin", "grasp-admin-staging"],
+      tokens: ["DEPLOYER_API_TOKEN", "DEPLOYER_API_TOKEN_STAGING"],
+      runs: ["grasp-deployer", "grasp-deployer-staging"],
+      live: ["grasp-deployer", "grasp-deployer-staging"],
       stages: ["production", "staging"],
       domains: [[], []],
-      routes: [
-        [
-          {
-            type: "fetch",
-            pattern: "admin.ongrasp.app/*",
-            zone: "ongrasp.app",
-          },
-        ],
-        [
-          {
-            type: "fetch",
-            pattern: "admin.staging.ongrasp.app/*",
-            zone: "ongrasp.app",
-          },
-        ],
-      ],
+      routes: [[], []],
+      workersDev: [false, false],
       crons: 1,
       redacted: true,
       traced: [0.1, 1],
     });
   });
 
-  it("fills in the store and the hostname map a deploy looked up, and declares its classes as exports, a deleted one as a tombstone", () => {
-    const worker = cfWorker(wranglerText, "production", deployed);
+  it("fills in the store and the hostname map a deploy looked up, and declares its classes as exports", () => {
+    const worker = cfWorker(deployerText, "production", deployed);
     expect({
       store: bindingOf(worker, "CLIENT_KEY"),
       hosts: bindingOf(worker, "ROUTER_HOSTS"),
-      chat: bindingOf(worker, "CHAT_STATE"),
-      deleted: worker.exports?.ChatState,
-      runs: worker.exports?.AdminRuns,
+      exports: worker.exports,
     }).toStrictEqual({
       store: {
         type: "secrets-store-secret",
@@ -177,16 +262,17 @@ describe("the admin's Worker for cf", () => {
         secretName: "CLIENT_KEY",
       },
       hosts: { type: "kv", id: "hosts-1" },
-      chat: undefined,
-      deleted: { type: "durable-object", state: "deleted" },
-      runs: { type: "durable-object", storage: "sqlite" },
+      exports: {
+        AdminRuns: { type: "durable-object", storage: "sqlite" },
+        AdminLive: { type: "durable-object", storage: "sqlite" },
+      },
     });
   });
 
   it("leaves out optional secrets the store lacks, and stops on a required one", () => {
     const withoutOptional = everySecret
       .split(",")
-      .filter((name) => name !== "STRIPE_RESTRICTED_KEY")
+      .filter((name) => name !== "DISCORD_ALERTS_WEBHOOK")
       .join(",");
     const withoutRequired = everySecret
       .split(",")
@@ -194,27 +280,27 @@ describe("the admin's Worker for cf", () => {
       .join(",");
     expect({
       optional: bindingOf(
-        cfWorker(wranglerText, "production", {
+        cfWorker(deployerText, "production", {
           ...deployed,
           STORED_SECRETS: withoutOptional,
         }),
-        "STRIPE_RESTRICTED_KEY"
+        "DISCORD_ALERTS_WEBHOOK"
       ),
       // Staging's, under its staging name, is optional just the same.
       stagingOptional: bindingOf(
-        cfWorker(wranglerText, "staging", {
+        cfWorker(deployerText, "staging", {
           ...deployed,
           STORED_SECRETS: everySecret
             .split(",")
-            .filter((name) => name !== "STRIPE_RESTRICTED_KEY_STAGING")
+            .filter((name) => name !== "DISCORD_ALERTS_WEBHOOK_STAGING")
             .join(","),
         }),
-        "STRIPE_RESTRICTED_KEY"
+        "DISCORD_ALERTS_WEBHOOK"
       ),
       // A build passes no STORED_SECRETS: every binding stays.
       build: bindingOf(
-        cfWorker(wranglerText, "production", {}),
-        "STRIPE_RESTRICTED_KEY"
+        cfWorker(deployerText, "production", {}),
+        "DISCORD_ALERTS_WEBHOOK"
       )?.storeId,
     }).toStrictEqual({
       optional: undefined,
@@ -222,7 +308,7 @@ describe("the admin's Worker for cf", () => {
       build: "account-secrets-store",
     });
     expect(() =>
-      cfWorker(wranglerText, "production", {
+      cfWorker(deployerText, "production", {
         ...deployed,
         STORED_SECRETS: withoutRequired,
       })
@@ -236,17 +322,17 @@ describe("the admin's Worker for cf", () => {
         .filter((name) => !names.includes(name))
         .join(",");
     expect({
-      production: cfWorker(wranglerText, "production", {
+      production: cfWorker(deployerText, "production", {
         ...deployed,
         STORED_SECRETS: without(stagingSecrets),
       }).name,
-      staging: cfWorker(wranglerText, "staging", {
+      staging: cfWorker(deployerText, "staging", {
         ...deployed,
         STORED_SECRETS: without(productionSecrets),
       }).name,
     }).toStrictEqual({
-      production: "grasp-admin",
-      staging: "grasp-admin-staging",
+      production: "grasp-deployer",
+      staging: "grasp-deployer-staging",
     });
   });
 
@@ -255,7 +341,7 @@ describe("the admin's Worker for cf", () => {
       ALERTS_MAIL_FROM: "alerts@mail.grasp.test",
       ALERTS_MAIL_TO: "ops@grasp.test",
     };
-    const configured = cfWorker(wranglerText, "staging", {
+    const configured = cfWorker(deployerText, "staging", {
       ...deployed,
       ...mail,
     });
@@ -264,14 +350,14 @@ describe("the admin's Worker for cf", () => {
       from: bindingOf(configured, "ALERTS_MAIL_FROM")?.value,
       to: bindingOf(configured, "ALERTS_MAIL_TO")?.value,
       onlyFrom: bindingOf(
-        cfWorker(wranglerText, "staging", {
+        cfWorker(deployerText, "staging", {
           ...deployed,
           ALERTS_MAIL_FROM: mail.ALERTS_MAIL_FROM,
         }),
         "ALERTS_MAIL"
       ),
       unset: bindingOf(
-        cfWorker(wranglerText, "production", deployed),
+        cfWorker(deployerText, "production", deployed),
         "ALERTS_MAIL"
       ),
     }).toStrictEqual({
@@ -291,18 +377,18 @@ describe("the admin's Worker for cf", () => {
     const queues = "grasp-release-manifests,grasp-release-manifests-staging";
     expect({
       production: consumers(
-        cfWorker(wranglerText, "production", { ...deployed, QUEUES: queues })
+        cfWorker(deployerText, "production", { ...deployed, QUEUES: queues })
       ),
       staging: consumers(
-        cfWorker(wranglerText, "staging", { ...deployed, QUEUES: queues })
+        cfWorker(deployerText, "staging", { ...deployed, QUEUES: queues })
       ),
       // Not made yet: left out, as a deploy naming it stops.
       missing: consumers(
-        cfWorker(wranglerText, "staging", { ...deployed, QUEUES: "" })
+        cfWorker(deployerText, "staging", { ...deployed, QUEUES: "" })
       ),
       // A build passes no QUEUES: the consumer stays.
-      build: consumers(cfWorker(wranglerText, "staging", {})),
-      limits: cfWorker(wranglerText, "staging", deployed).limits,
+      build: consumers(cfWorker(deployerText, "staging", {})),
+      limits: cfWorker(deployerText, "staging", deployed).limits,
     }).toStrictEqual({
       production: consumer("grasp-release-manifests"),
       staging: consumer("grasp-release-manifests-staging"),
@@ -317,17 +403,18 @@ describe("the admin's Worker for cf", () => {
       metadata: { code_update_strategy: { mode: "deferred", max_delay: 900 } },
     };
     expect({
-      production: cfWorker(wranglerText, "production", deployed).unsafe,
-      staging: cfWorker(wranglerText, "staging", deployed).unsafe,
+      production: cfWorker(deployerText, "production", deployed).unsafe,
+      staging: cfWorker(deployerText, "staging", deployed).unsafe,
     }).toStrictEqual({ production: deferred, staging: deferred });
   });
 
   it("takes every setting from the stage's vars in wrangler.jsonc", () => {
     const settings = (stage: "production" | "staging") => {
-      const worker = cfWorker(wranglerText, stage, deployed);
+      const worker = cfWorker(deployerText, stage, deployed);
       return Object.fromEntries(
         [
           "STAGE",
+          "CF_ACCESS_AUD",
           "CF_ACCESS_ISS",
           "ENTRA_CLIENT_ID",
           "GOOGLE_CLIENT_ID",
@@ -342,37 +429,44 @@ describe("the admin's Worker for cf", () => {
     }).toStrictEqual({
       production: {
         STAGE: "production",
+        // The admin's Access application's, whose tokens it verifies.
+        CF_ACCESS_AUD:
+          "f705b1fe8dc1f56f61dac257540c7f07cf0ae16dce5e7cd16ddc661f64cbaa0b",
         CF_ACCESS_ISS: "https://grasp-work.cloudflareaccess.com",
         ENTRA_CLIENT_ID: "01228906-bd5b-488e-b7c1-720f4dc12dc2",
         GOOGLE_CLIENT_ID:
           "740037143590-b2d0cpupcj0t800rth3ekr6g310unatv.apps.googleusercontent.com",
-        CLIENT_DOMAIN: "ongrasp.app",
-        ADMIN_HOST: "admin.ongrasp.app",
+        CLIENT_DOMAIN: "joingrasp.app",
+        ADMIN_HOST: "admin.joingrasp.app",
       },
       staging: {
         STAGE: "staging",
+        CF_ACCESS_AUD:
+          "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",
         CF_ACCESS_ISS: "https://grasp-work.cloudflareaccess.com",
         ENTRA_CLIENT_ID: "01228906-bd5b-488e-b7c1-720f4dc12dc2",
         GOOGLE_CLIENT_ID:
           "740037143590-9sb4tsn4di5lqvq5vc1ldtr2kgmm16p2.apps.googleusercontent.com",
-        CLIENT_DOMAIN: "staging.ongrasp.app",
-        ADMIN_HOST: "admin.staging.ongrasp.app",
+        CLIENT_DOMAIN: "staging.joingrasp.app",
+        ADMIN_HOST: "admin.staging.joingrasp.app",
       },
     });
   });
 
-  it("stops a deploy of a stage without its Access application, but still builds it", () => {
-    expect(() => cfWorker(withoutAudience, "staging", deployed)).toThrow(
-      "Set CF_ACCESS_AUD in apps/admin/wrangler.jsonc for staging"
+  it("stops a deploy of a stage without the admin's Access application, which it verifies tokens with, but still builds it", () => {
+    expect(() =>
+      cfWorker(withoutAudience(deployerText), "production", deployed)
+    ).toThrow(
+      "Set CF_ACCESS_AUD in grasp-deployer's wrangler.jsonc for production"
     );
-    expect(cfWorker(withoutAudience, "staging", {}).name).toBe(
-      "grasp-admin-staging"
+    expect(cfWorker(withoutAudience(deployerText), "production", {}).name).toBe(
+      "grasp-deployer"
     );
   });
 
   it("stops a staging deploy whose store lacks a required secret, naming its staging name", () => {
     expect(() =>
-      cfWorker(wranglerText, "staging", {
+      cfWorker(deployerText, "staging", {
         ...deployed,
         STORED_SECRETS: everySecret
           .split(",")
@@ -437,13 +531,15 @@ const workspaceImports = (entry: string): string[] => {
 
 // Vite's Cloudflare plugin loads cloudflare.config.ts on its own, before
 // the Worker's modules are built: a workspace package the config reached
-// would bring in modules only the Worker's build can load, and the admin's
-// dev server and build would fail to start.
-describe("the admin's cf config as Vite's Cloudflare plugin loads it", () => {
-  it("loads from the admin's own files alone, reaching no workspace package", () => {
+// would bring in modules only the Worker's build can load, and the dev
+// server and build would fail to start.
+describe("the cf configs as Vite's Cloudflare plugin loads them", () => {
+  it("load from their own files and the repo's scripts alone, reaching no workspace package", () => {
     expect(
-      workspaceImports(
-        path.join(import.meta.dirname, "../apps/admin/cloudflare.config.ts")
+      ["admin", "deployer"].flatMap((app) =>
+        workspaceImports(
+          path.join(import.meta.dirname, `../apps/${app}/cloudflare.config.ts`)
+        )
       )
     ).toStrictEqual([]);
   });

@@ -3,7 +3,7 @@
 // Deployed with deploy-platform (staging's on every push to main, production's
 // only by hand) to Grasp's account, next to the router, in the account the
 // clients' dispatch namespace is in. It has no address of its own: only the
-// placed cores the admin binds to it reach it, each with props naming its own
+// placed cores the deployer binds to it reach it, each with props naming its own
 // connect, or its organization for mail.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",

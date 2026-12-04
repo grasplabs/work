@@ -45,7 +45,7 @@ export const deployErrorCodes = [
   "missing_secret",
   /**
    * A secret staff set for the client
-   * (apps/admin/src/deploy/sealed-secrets.ts) doesn't open under
+   * (apps/deployer/src/deploy/sealed-secrets.ts) doesn't open under
    * `CLIENT_KEY`: it is set again before the Worker deploys without it.
    */
   "sealed_secret_unreadable",
@@ -61,7 +61,7 @@ export const deployErrorCodes = [
   "generation_behind",
   /** The router's map has an entry for the hostname the router can't read. */
   "router_entry_invalid",
-  /** A Worker's static files didn't finish uploading in time (apps/admin/src/hosting/operation.ts). */
+  /** A Worker's static files didn't finish uploading in time (apps/deployer/src/hosting/operation.ts). */
   "assets_upload_timed_out",
   /**
    * Cloudflare refused a Worker's upload as its startup went over the CPU
@@ -131,7 +131,7 @@ export const provisionOperationErrorCodes = [
   /** A Workers for Platforms destination in another stage's namespace than the admin's own. */
   "destination_other_stage",
   /**
-   * The admin's STAGE is neither staging nor production: it names no
+   * The deployer's STAGE is neither staging nor production: it names no
    * clients' namespace of its own, so it runs no operation, never taking
    * itself for production.
    */
@@ -207,9 +207,9 @@ export const provisionOperationErrorCodes = [
    */
   "release_older_than_config",
   /**
-   * A release whose core reads a newer shape of the config than this admin
+   * A release whose core reads a newer shape of the config than this deployer
    * writes (deployment-config.ts `coreConfigShape`): it couldn't parse
-   * what this admin would send. It goes out once the admin is updated to
+   * what this deployer would send. It goes out once the admin is updated to
    * that shape, by itself.
    */
   "admin_older_than_release",
@@ -217,13 +217,13 @@ export const provisionOperationErrorCodes = [
    * A release that failed once it started installing, and whose restore
    * to the release before was refused (`canMove`): past a Durable Object
    * migration, or chats the release before can't read. The client stays
-   * on the release that failed (apps/admin/src/rollout/org-rollout.ts).
+   * on the release that failed (apps/deployer/src/rollout/org-rollout.ts).
    */
   "restore_refused",
   /**
    * A release that failed once it started installing, and whose restore
    * to the release before failed too, its probe or before: the client may
-   * serve nothing (apps/admin/src/rollout/org-rollout.ts).
+   * serve nothing (apps/deployer/src/rollout/org-rollout.ts).
    */
   "restore_failed",
   /**

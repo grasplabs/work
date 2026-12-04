@@ -23,26 +23,3 @@ export const functionRuns = async (
     info.mockRestore();
   }
 };
-
-/** How many lines of `event` core writes, at any level, while `work` runs. */
-export const timesLogged = async (
-  event: string,
-  work: () => Promise<unknown>
-): Promise<number> => {
-  const spies = [
-    vi.spyOn(console, "info"),
-    vi.spyOn(console, "warn"),
-    vi.spyOn(console, "error"),
-  ];
-  try {
-    await work();
-    return spies
-      .flatMap((spy) => spy.mock.calls)
-      .filter(([line]: unknown[]) => isRecord(line) && line.event === event)
-      .length;
-  } finally {
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-  }
-};
