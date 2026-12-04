@@ -8,9 +8,9 @@
  * only when it changes something.
  */
 import "@tanstack/react-start/server-only";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { setOrgLink } from "../admin/org-links.ts";
 import { directoryEntryOf } from "../clients/directory.ts";
 import { adminDatabase } from "../db/act.ts";
@@ -62,7 +62,7 @@ export const setStripeCustomer = async (
     throw new StripeLinkError("unknown_client", `No client ${clientId}`);
   }
   return await setOrgLink(
-    adminDatabase(env.DB),
+    adminDatabase(env.ADMIN_DB),
     staff,
     clientId,
     "stripeCustomerId",

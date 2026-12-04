@@ -15,8 +15,8 @@ import { prerender } from "react-dom/static";
 import { fromCrossJSON, toJSONAsync } from "seroval";
 import { z } from "zod";
 
+import { accessJwt } from "../../deployer/test/access.ts";
 import type { Part } from "../src/admin/settled.tsx";
-import { accessJwt } from "./access.ts";
 
 const origin = "https://ops.grasp.test";
 

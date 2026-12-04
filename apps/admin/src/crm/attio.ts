@@ -29,9 +29,8 @@
  * shows it as not known.
  */
 import "@tanstack/react-start/server-only";
+import { eachLimited } from "@grasp-os/shared/deployer/live-reads";
 import { z } from "zod";
-
-import { eachLimited } from "../live-reads.ts";
 
 /** Attio's API, which only ever gets this key. */
 export const attioApi = "https://api.attio.com/v2";

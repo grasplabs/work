@@ -6,12 +6,12 @@ import {
   clientRoleNames,
   deploymentIdAlphabet,
   deploymentIdLength,
-  adminDatabaseName,
   adminHost,
   authRelayHost,
   clientDomain,
   clientsNamespace,
   isResourceName,
+  platformDatabaseName,
   platformRoutes,
   platformWorkerName,
   platformWorkers,
@@ -21,6 +21,8 @@ import {
   stageOfHost,
   stages,
 } from "../src/names.ts";
+import * as namesModule from "../src/names.ts";
+import { reservedClientIds } from "../src/router.ts";
 
 // The platform's Cloudflare names, as the scheme's table gives them, and
 // every one a name Cloudflare takes for each kind of resource.
@@ -43,7 +45,10 @@ describe("the platform's names", () => {
             workers: platformWorkers.map((worker) =>
               platformWorkerName(worker, stage)
             ),
-            database: adminDatabaseName(stage),
+            databases: [
+              platformDatabaseName("admin", stage),
+              platformDatabaseName("deployer", stage),
+            ],
             releases: releasesBucketName(stage),
             hosts: routerHostsName(stage),
             namespace: clientsNamespace(stage),
@@ -52,8 +57,13 @@ describe("the platform's names", () => {
       )
     ).toStrictEqual({
       production: {
-        workers: ["grasp-admin", "grasp-router", "grasp-connect-gateway"],
-        database: "grasp-admin",
+        workers: [
+          "grasp-admin",
+          "grasp-deployer",
+          "grasp-router",
+          "grasp-connect-gateway",
+        ],
+        databases: ["grasp-admin-db", "grasp-deployer-db"],
         releases: "grasp-releases",
         hosts: "grasp-router-hosts",
         namespace: "grasp-clients",
@@ -61,10 +71,11 @@ describe("the platform's names", () => {
       staging: {
         workers: [
           "grasp-admin-staging",
+          "grasp-deployer-staging",
           "grasp-router-staging",
           "grasp-connect-gateway-staging",
         ],
-        database: "grasp-admin-staging",
+        databases: ["grasp-admin-db-staging", "grasp-deployer-db-staging"],
         releases: "grasp-releases-staging",
         hosts: "grasp-router-hosts-staging",
         namespace: "grasp-clients-staging",
@@ -75,7 +86,8 @@ describe("the platform's names", () => {
   it("are each a name Cloudflare takes for a Worker, a D1 database, an R2 bucket and a namespace", () => {
     const names = stages.flatMap((stage) => [
       ...platformWorkers.map((worker) => platformWorkerName(worker, stage)),
-      adminDatabaseName(stage),
+      platformDatabaseName("admin", stage),
+      platformDatabaseName("deployer", stage),
       releasesBucketName(stage),
       routerHostsName(stage),
       clientsNamespace(stage),
@@ -124,11 +136,11 @@ describe("the platform's names", () => {
       production: hostsOf("production").map((host) => stageOfHost(host)),
       staging: hostsOf("staging").map((host) => stageOfHost(host)),
       stagingDomainItself: stageOfHost(clientDomain("staging")),
-      lookalike: stageOfHost("acme.notstaging.ongrasp.app"),
+      lookalike: stageOfHost("acme.notstaging.joingrasp.app"),
     }).toStrictEqual({
-      domains: ["ongrasp.app", "staging.ongrasp.app"],
+      domains: ["joingrasp.app", "staging.joingrasp.app"],
       // What Grasp's Google and Entra apps name as their redirect URIs' host.
-      relays: ["auth.ongrasp.app", "auth.staging.ongrasp.app"],
+      relays: ["auth.joingrasp.app", "auth.staging.joingrasp.app"],
       production: ["production", "production", "production", "production"],
       staging: ["staging", "staging", "staging", "staging"],
       stagingDomainItself: "staging",
@@ -136,7 +148,7 @@ describe("the platform's names", () => {
     });
   });
 
-  it("put the admin on a route for its own host, the router on every host below the stage's domain, and the gateway nowhere", () => {
+  it("put the admin on a route for its own host, the router on every host below the stage's domain, and the deployer and the gateway nowhere", () => {
     expect(
       Object.fromEntries(
         stages.map((stage) => [
@@ -146,18 +158,20 @@ describe("the platform's names", () => {
       )
     ).toStrictEqual({
       production: [
-        [{ pattern: "admin.ongrasp.app/*", zone_name: "ongrasp.app" }],
-        [{ pattern: "*.ongrasp.app/*", zone_name: "ongrasp.app" }],
+        [{ pattern: "admin.joingrasp.app/*", zone_name: "joingrasp.app" }],
+        [],
+        [{ pattern: "*.joingrasp.app/*", zone_name: "joingrasp.app" }],
         [],
       ],
       staging: [
         [
           {
-            pattern: "admin.staging.ongrasp.app/*",
-            zone_name: "ongrasp.app",
+            pattern: "admin.staging.joingrasp.app/*",
+            zone_name: "joingrasp.app",
           },
         ],
-        [{ pattern: "*.staging.ongrasp.app/*", zone_name: "ongrasp.app" }],
+        [],
+        [{ pattern: "*.staging.joingrasp.app/*", zone_name: "joingrasp.app" }],
         [],
       ],
     });
@@ -216,5 +230,73 @@ describe("a placed client's names", () => {
       shortId: false,
       oldScheme: false,
     });
+  });
+});
+
+/**
+ * Every hostname the names module gives the platform in either stage,
+ * found in what each of its functions answers for that stage (a host,
+ * a route's pattern, a sender's address), so one added later is found
+ * too.
+ */
+const platformHosts = (): string[] => {
+  const found = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (typeof value === "string") {
+      const host = value
+        .slice(value.lastIndexOf("@") + 1)
+        .replace(/\/\*$/u, "")
+        .replace(/^\*\./u, "");
+      if (
+        stages.some(
+          (stage) =>
+            host === clientDomain(stage) ||
+            host.endsWith(`.${clientDomain(stage)}`)
+        )
+      ) {
+        found.add(host);
+      }
+    } else if (Array.isArray(value)) {
+      for (const each of value) {
+        visit(each);
+      }
+    } else if (typeof value === "object" && value !== null) {
+      for (const each of Object.values(value)) {
+        visit(each);
+      }
+    }
+  };
+  for (const exported of Object.values(namesModule)) {
+    for (const stage of stages) {
+      // Each function asked for a stage: one that takes more (a client's
+      // resource names) answers a name, never a platform host.
+      visit(
+        typeof exported === "function"
+          ? Reflect.apply(exported, undefined, [stage])
+          : exported
+      );
+    }
+  }
+  return [...found];
+};
+
+describe("the platform's own hostnames", () => {
+  it("are each below a label no client may take, in either stage's domain", () => {
+    // The label a client with that id would have to take the host, or
+    // a host below it: each stage's `<id>.<domain>`.
+    const taken = platformHosts().flatMap((host) =>
+      stages.flatMap((stage) => {
+        const domain = clientDomain(stage);
+        if (!host.endsWith(`.${domain}`)) {
+          return [];
+        }
+        const below = host.slice(0, -domain.length - 1).split(".");
+        return [below.at(-1) ?? ""];
+      })
+    );
+    expect({
+      found: taken.length > 0,
+      unreserved: taken.filter((label) => !reservedClientIds.has(label)),
+    }).toStrictEqual({ found: true, unreserved: [] });
   });
 });

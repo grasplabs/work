@@ -18,7 +18,6 @@ import {
   serverLogMaxLines,
   serverLogMaxMessage,
 } from "@grasp-os/shared/function-limits";
-import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
@@ -29,8 +28,6 @@ import {
 } from "@grasp-os/shared/stores";
 import { waitUntil } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { callTimeoutMs } from "./app-call-timeout.ts";
@@ -39,7 +36,6 @@ import { inOrder } from "./build-cache.ts";
 import { callMain, callModule, callModules } from "./call-modules.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
-import { sdkReleaseManifests } from "./db/core/schema.ts";
 import { IsolateLostError } from "./function-host.ts";
 import type { HostedApp, Runner } from "./function-host.ts";
 import {
@@ -859,27 +855,3 @@ export const noStore = (): OpenStore => ({
     await Promise.reject(fileErrors.create("file.unavailable"));
   },
 });
-
-/** Refuses with `version.revoked` once release `version` of `app` is revoked. */
-export const requireNotRevoked = async (
-  env: Env,
-  app: AppId,
-  version: number
-): Promise<void> => {
-  const row = await drizzle(env.DB)
-    .select({ revokedAt: sdkReleaseManifests.revokedAt })
-    .from(sdkReleaseManifests)
-    .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
-      )
-    )
-    .get();
-  if (row === undefined) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  if (row.revokedAt !== null) {
-    throw versionErrors.create("version.revoked");
-  }
-};

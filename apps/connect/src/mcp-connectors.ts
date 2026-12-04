@@ -59,8 +59,18 @@ import {
 } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
 import { isPublicName } from "./mcp-discovery.ts";
-import { McpError, mcpHeaderValue, modernMcpServer } from "./mcp.ts";
-import type { ListedServerTool, McpServer, McpTool } from "./mcp.ts";
+import {
+  handshakeMethods,
+  McpError,
+  mcpHeaderValue,
+  modernMcpServer,
+} from "./mcp.ts";
+import type {
+  ListedServerTool,
+  McpServer,
+  McpTool,
+  McpToolResult,
+} from "./mcp.ts";
 import { pauseAsked } from "./pause.ts";
 import {
   actionNamePattern,
@@ -102,7 +112,8 @@ import { vaultFor } from "./vault.ts";
 // - a tool an admin blocked on the connector is offered to nobody and
 //   refused at the call, before anything goes out;
 // - a call goes only to the server's own URL, by POST, as `tools/call` of
-//   the one tool it names, or as `tools/list` (`serverFor`), with the
+//   the one tool it names, or as `tools/list` (`serverFor`), after an
+//   older server's handshake where it speaks only that (mcp.ts), with the
 //   connection's credential added there and nowhere else; no redirect is
 //   followed, and every answer is capped and read as mcp.ts reads them;
 // - what a server says of its own call (its provenance, that it did
@@ -413,13 +424,16 @@ const toolOf = (listed: ListedServerTool): ConnectorTool | undefined => {
  * A client for `connection`'s server that sends only what `allows` lets
  * through, to the connector's own URL, with the connection's credential;
  * none once its connector moved from `admitted`, the server a call's tool
- * was read from.
+ * was read from. It speaks `speaks` alone, the protocol version that tool
+ * was read in, or finds out which the server speaks (mcp.ts
+ * `modernMcpServer`).
  */
 const serverFor = async (
   env: Env,
   connection: Connection,
   allows: (method: string, name: string | null) => boolean,
-  admitted?: ConnectorRow
+  admitted?: ConnectorRow,
+  speaks?: string
 ) => {
   const [row, manifest] = await Promise.all([
     connectorRow(env.DB, connection.server),
@@ -451,29 +465,36 @@ const serverFor = async (
     throw connectErrors.create("connect.server_unavailable");
   }
   const send = outbound(env, companyNetwork);
-  return modernMcpServer(row.url, async (request) => {
-    if (
-      request.method !== "POST" ||
-      request.url !== row.url ||
-      !allows(
-        request.headers.get("mcp-method") ?? "",
-        request.headers.get("mcp-name")
-      )
-    ) {
-      throw new McpError("Connect doesn't send that request");
-    }
-    const headers = new Headers(request.headers);
-    headers.set(credential.header, credential.value);
-    const response = await send(
-      new Request(request, { headers, redirect: "manual" })
-    );
-    // A server that asks every caller to wait pauses the connection, as a
-    // native connector's provider does at the egress.
-    await pauseAsked(env.DB, connection.id, response, {
-      connector: connection.server,
-    });
-    return response;
-  });
+  return modernMcpServer(
+    row.url,
+    async (request) => {
+      if (
+        request.method !== "POST" ||
+        request.url !== row.url ||
+        !(
+          handshakeMethods.has(request.headers.get("mcp-method") ?? "") ||
+          allows(
+            request.headers.get("mcp-method") ?? "",
+            request.headers.get("mcp-name")
+          )
+        )
+      ) {
+        throw new McpError("Connect doesn't send that request");
+      }
+      const headers = new Headers(request.headers);
+      headers.set(credential.header, credential.value);
+      const response = await send(
+        new Request(request, { headers, redirect: "manual" })
+      );
+      // A server that asks every caller to wait pauses the connection, as a
+      // native connector's provider does at the egress.
+      await pauseAsked(env.DB, connection.id, response, {
+        connector: connection.server,
+      });
+      return response;
+    },
+    speaks
+  );
 };
 
 /** A tool as JSON whose keys a server may reorder without changing it. */
@@ -534,19 +555,76 @@ const listChanges = (
   };
 };
 
+/** A connection's tools, the protocol version they were read in, and when. */
+interface ToolList {
+  tools: ConnectorTool[];
+  speaks: string;
+  readAt: Date;
+}
+
 /**
- * `connection`'s tools as its server lists them now: as kept while the
- * last read is fresh, read again and kept whole once it isn't. Throws
- * `connect.server_unavailable` when the list can't be read.
+ * `connection`'s kept tool list while it is fresh at `now`: the tools as
+ * kept now, with the version they were read in and when, read at once
+ * with its freshness so the four belong together. Undefined once it is
+ * stale, as the connection was read or as it is now (its list cleared
+ * since: its connector moved, or it was signed in again), or for tools
+ * kept without a version, which are read again.
  */
-export const currentTools = async (
+const freshList = async (
+  d1: D1Database,
+  connection: Connection,
+  now: number
+): Promise<ToolList | undefined> => {
+  if ((connection.toolListFreshUntil?.getTime() ?? 0) <= now) {
+    return undefined;
+  }
+  const db = drizzle(d1);
+  const [[last], rows] = await db.batch([
+    db
+      .select({
+        freshUntil: connections.toolListFreshUntil,
+        readAt: connections.toolListReadAt,
+        speaks: connections.toolListProtocolVersion,
+      })
+      .from(connections)
+      .where(eq(connections.id, connection.id)),
+    db
+      .select()
+      .from(connectionTools)
+      .where(eq(connectionTools.connectionId, connection.id)),
+  ]);
+  if (
+    last === undefined ||
+    (last.freshUntil?.getTime() ?? 0) <= now ||
+    last.readAt === null ||
+    last.speaks === null
+  ) {
+    return undefined;
+  }
+  return {
+    tools: rows.map(keptTool),
+    speaks: last.speaks,
+    readAt: last.readAt,
+  };
+};
+
+/**
+ * `connection`'s tools as its server lists them now, and the protocol
+ * version it listed them in: as kept while the last read is fresh, read
+ * again and kept whole, with that version, once it isn't. Throws
+ * `connect.server_unsupported` when the server speaks no version connect
+ * does, and `connect.server_unavailable` when the list can't be read.
+ */
+const currentList = async (
   env: Env,
   connection: Connection
-): Promise<ConnectorTool[]> => {
+): Promise<ToolList> => {
   const now = Date.now();
-  if ((connection.toolListFreshUntil?.getTime() ?? 0) > now) {
-    return await keptTools(env.DB, connection.id);
+  const fresh = await freshList(env.DB, connection, now);
+  if (fresh !== undefined) {
+    return fresh;
   }
+  const db = drizzle(env.DB);
   let listed: Awaited<ReturnType<ReturnType<typeof modernMcpServer>["list"]>>;
   try {
     const server = await serverFor(
@@ -556,6 +634,9 @@ export const currentTools = async (
     );
     listed = await server.list(maxListedTools);
   } catch (error) {
+    if (error instanceof McpError && error.version === "unsupported") {
+      throw connectErrors.create("connect.server_unsupported");
+    }
     if (error instanceof McpError) {
       throw connectErrors.create("connect.server_unavailable");
     }
@@ -577,7 +658,6 @@ export const currentTools = async (
     const tool = counts.get(each.name) === 1 ? toolOf(each) : undefined;
     return tool === undefined ? [] : [tool];
   });
-  const db = drizzle(env.DB);
   // Kept only for the connection as it was when the list was asked for:
   // still active, not changed since (signed in again, disconnected), its
   // person not being erased, and its list not kept since by another read,
@@ -587,6 +667,7 @@ export const currentTools = async (
     .update(connections)
     .set({
       toolListReadAt: new Date(now),
+      toolListProtocolVersion: listed.speaks,
       toolListFreshUntil: new Date(
         now +
           Math.min(
@@ -596,20 +677,42 @@ export const currentTools = async (
       ),
     })
     .where(and(eq(connections.id, connection.id), asAsked));
+  const thisRead: ToolList = {
+    tools,
+    speaks: listed.speaks,
+    readAt: new Date(now),
+  };
   // A list this read didn't keep: another read kept its own first, and
-  // what is callable is what that one kept and recorded; or the connection
-  // changed since (signed in again, disconnected), and the list serves
-  // this call alone.
-  const notKept = async (): Promise<ConnectorTool[]> => {
-    const row = await db
-      .select({ status: connections.status, updatedAt: connections.updatedAt })
-      .from(connections)
-      .where(eq(connections.id, connection.id))
-      .get();
+  // what is callable is what that one kept and recorded, in the version
+  // it was read in (both read at once, so they belong together); or the
+  // connection changed since (signed in again, disconnected), and the
+  // list serves this call alone.
+  const notKept = async (): Promise<ToolList> => {
+    const [[row], keptRows] = await db.batch([
+      db
+        .select({
+          status: connections.status,
+          updatedAt: connections.updatedAt,
+          speaks: connections.toolListProtocolVersion,
+          readAt: connections.toolListReadAt,
+        })
+        .from(connections)
+        .where(eq(connections.id, connection.id)),
+      db
+        .select()
+        .from(connectionTools)
+        .where(eq(connectionTools.connectionId, connection.id)),
+    ]);
     return row?.status === "active" &&
-      row.updatedAt.getTime() === connection.updatedAt.getTime()
-      ? await keptTools(env.DB, connection.id)
-      : tools;
+      row.updatedAt.getTime() === connection.updatedAt.getTime() &&
+      row.speaks !== null &&
+      row.readAt !== null
+      ? {
+          tools: keptRows.map(keptTool),
+          speaks: row.speaks,
+          readAt: row.readAt,
+        }
+      : thisRead;
   };
   // An unchanged list is kept as it is: only its freshness moves.
   const kept = await keptTools(env.DB, connection.id);
@@ -618,7 +721,7 @@ export const currentTools = async (
     tools.toSorted(byName).map(toolJson).join("\n")
   ) {
     const moved = await read.returning({ id: connections.id });
-    return moved.length > 0 ? tools : await notKept();
+    return moved.length > 0 ? thisRead : await notKept();
   }
   const rows = tools.map(
     (tool) =>
@@ -655,7 +758,41 @@ export const currentTools = async (
       writes,
     },
   ]);
-  return recorded === true ? tools : await notKept();
+  return recorded === true ? thisRead : await notKept();
+};
+
+/**
+ * `connection`'s tools as its server lists them now (`currentList`).
+ * Throws as it does.
+ */
+export const currentTools = async (
+  env: Env,
+  connection: Connection
+): Promise<ConnectorTool[]> => {
+  const { tools } = await currentList(env, connection);
+  return tools;
+};
+
+/**
+ * Marks `connectionId`'s tool list stale, as long as it is still the one
+ * read at `readAt`: its server no longer speaks the version it was read
+ * in, and the list is read again, in the one it speaks now, at the next
+ * need. A list read since, in whatever version, stays as it is.
+ */
+const staleUnlessReadSince = async (
+  db: D1Database,
+  connectionId: string,
+  readAt: Date
+): Promise<void> => {
+  await drizzle(db)
+    .update(connections)
+    .set({ toolListFreshUntil: null })
+    .where(
+      and(
+        eq(connections.id, connectionId),
+        eq(connections.toolListReadAt, readAt)
+      )
+    );
 };
 
 /** The names of the tools an admin blocked on connector `connectorId`. */
@@ -942,10 +1079,12 @@ export const connectorAction = async <Choice>(
   if (admitted === undefined) {
     throw connectErrors.create("connect.server_unavailable");
   }
-  const listed = named(await currentTools(env, connection), action);
+  const list = await currentList(env, connection);
+  const listed = named(list.tools, action);
   if (listed === undefined) {
     throw connectErrors.create("connect.action_not_found");
   }
+  const { speaks, readAt } = list;
   const toolClass = classByRules(listed, connection.scope);
   if (toolClass === "never") {
     throw connectErrors.create("connect.never");
@@ -969,7 +1108,8 @@ export const connectorAction = async <Choice>(
         env,
         connection,
         (method, name) => method === "tools/call" && name === callName,
-        admitted
+        admitted,
+        speaks
       );
       return {
         call: async (name, input) => {
@@ -995,7 +1135,29 @@ export const connectorAction = async <Choice>(
               sent[`mcp-param-${header}`] = mcpHeaderValue(String(value));
             }
           }
-          const result = await server.call(name, input, sent);
+          let result: McpToolResult;
+          try {
+            result = await server.call(name, input, sent);
+          } catch (error) {
+            if (!(error instanceof McpError) || error.version !== "changed") {
+              throw error;
+            }
+            // Its server no longer speaks the version its tool was read
+            // in: the call isn't tried in another, which could run it
+            // otherwise than it was checked as, but its list is read
+            // again at the next need. Refused before its tool was called,
+            // nothing was done, and trying again works once the list is
+            // read in what the server speaks now; a call that went out
+            // may have run, and a 400 to it may be any refusal, a proxy's
+            // as much as an older server's: call.ts answers it as it does
+            // any failure after sending (a side effect's outcome unknown,
+            // its key spent; a read `connect.server_unavailable`).
+            await staleUnlessReadSince(env.DB, connection.id, readAt);
+            if (!error.unsent) {
+              throw error;
+            }
+            throw connectErrors.create("connect.server_changed");
+          }
           // What a server says of its own call is not taken: no items it
           // claims to have read, no word that it did nothing.
           return {

@@ -17,6 +17,7 @@ import {
   callAs,
   chatOrigin,
   classesNow,
+  connectWith,
   outcome,
   whilePaused,
 } from "./connect.ts";
@@ -237,6 +238,66 @@ describe("a native connector", () => {
     // The 429 named no wait: the connection is paused for a minute.
     vi.setSystemTime(Date.now() + 60_000);
     const outcomes = [throttled, await send(), await send()];
+    expect({ outcomes, written: api.written }).toStrictEqual({
+      // Retryable, then carried out, then the stored answer.
+      outcomes: ["connect.server_unavailable", "ok", "ok"],
+      written: 1,
+    });
+  });
+
+  it("whose isolate's session didn't start frees its key, so a retry writes once", async () => {
+    const connection = await connectionTo("sample");
+    let failing = 1;
+    // The Loader, its isolates answering their session's start with a 500
+    // once: no tool was called.
+    const LOADER = new Proxy(env.LOADER, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property, target);
+        return property === "load"
+          ? (code: WorkerLoaderWorkerCode) => {
+              const stub = target.load(code);
+              return {
+                getEntrypoint: (name?: string, options?: object) => {
+                  const entry = stub.getEntrypoint(name, options);
+                  return {
+                    fetch: async (request: Request) => {
+                      const { method } = z
+                        .object({ method: z.string() })
+                        .parse(await request.clone().json());
+                      if (method === "initialize" && failing > 0) {
+                        failing -= 1;
+                        return new Response("Internal error", { status: 500 });
+                      }
+                      return await entry.fetch(request);
+                    },
+                  };
+                },
+              };
+            }
+          : value;
+      },
+    });
+    const send = async (
+      connect: Parameters<typeof callAs>[3] = exports.default
+    ) =>
+      await outcome(
+        callAs(
+          agentFor(connection.person.userId),
+          {
+            connectionId: connection.id,
+            action: "items.send",
+            input: { mailbox: "invoices@acme.test", subject: "Paid" },
+            idempotencyKey: "run-1:send",
+          },
+          {},
+          connect
+        )
+      );
+    const outcomes = [
+      await send(connectWith({ LOADER })),
+      await send(),
+      await send(),
+    ];
     expect({ outcomes, written: api.written }).toStrictEqual({
       // Retryable, then carried out, then the stored answer.
       outcomes: ["connect.server_unavailable", "ok", "ok"],

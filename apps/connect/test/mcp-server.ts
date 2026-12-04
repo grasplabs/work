@@ -347,7 +347,9 @@ export const mcpServerWith = (
       await response.text();
       return rpcError(body, -32_602);
     }
-    if (isToolList(body) && !stream) {
+    // A list the server refused (an older server's 400 to a request in a
+    // revision it doesn't speak) goes back as it is.
+    if (isToolList(body) && !stream && response.ok) {
       return await listedAs(response, tools);
     }
     return padded(response, stream ? padding : 0);

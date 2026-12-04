@@ -5,9 +5,9 @@
  * apart from the deploy pipeline's records.
  */
 import "@tanstack/react-start/server-only";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 
-import type { Staff } from "../access-token.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { AdminDatabase, AdminEvent } from "../db/act.ts";
 import { orgLinks } from "../db/schema.ts";

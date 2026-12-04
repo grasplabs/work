@@ -3,33 +3,42 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { detectSignInFn } from "../src/admin/create-functions.ts";
-import { startClient } from "../src/admin/deployer-acts.ts";
-import { checkClientIdFn } from "../src/admin/deployer-reads.ts";
-import { cloudflareApi } from "../src/cloudflare/api.ts";
+import { cloudflareApi } from "../../deployer/src/cloudflare/api.ts";
 import {
   clientPlacements,
   clientProvisions,
   clients,
-} from "../src/db/schema.ts";
-import { signInApps } from "../src/deploy/context.ts";
-import type { DeploySecrets } from "../src/deploy/secrets.ts";
-import { episodeOf, markNeedsAttention } from "../src/hosting/attention.ts";
+} from "../../deployer/src/db/schema.ts";
+import { signInApps } from "../../deployer/src/deploy/context.ts";
+import type { DeploySecrets } from "../../deployer/src/deploy/secrets.ts";
+import {
+  episodeOf,
+  markNeedsAttention,
+} from "../../deployer/src/hosting/attention.ts";
 import {
   runClientProvision,
   provisionSteps,
-} from "../src/hosting/operation.ts";
-import { cloudLines, provisioningProgress } from "../src/hosting/progress.ts";
-import { claimRun } from "../src/runners.ts";
-import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db, onChannel, smoke, staff } from "./hosting.ts";
+} from "../../deployer/src/hosting/operation.ts";
+import {
+  cloudLines,
+  provisioningProgress,
+} from "../../deployer/src/hosting/progress.ts";
+import { claimRun } from "../../deployer/src/runners.ts";
+import {
+  adminWorkflow,
+  adminWorkflows,
+} from "../../deployer/src/workflow-runs.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { db, onChannel, smoke, staff } from "../../deployer/test/hosting.ts";
+import { ended, startsOf } from "../../deployer/test/runs.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { detectSignInFn } from "../src/admin/create-functions.ts";
+import { startClient } from "../src/admin/deployer-acts.ts";
+import { checkClientIdFn } from "../src/admin/deployer-reads.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { namespaceRelease } from "./namespace-release.ts";
 import { graspAccount, ownId } from "./own-destination.ts";
 import { callServerFn } from "./pages.ts";
-import { ended, startsOf } from "./runs.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 
 // Creating an organization from its three fields (src/routes/new-organization.tsx):
 // its web address checked as it is typed, how its people sign in found
@@ -43,7 +52,7 @@ import { useStoreSecrets } from "./secrets-store.ts";
 // - Its progress drifting from the steps that actually run.
 
 const token = "test-deployer-token-create-org-91d2";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 mockAccess();
 
 const tenant = "4a1b2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";

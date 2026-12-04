@@ -1,7 +1,7 @@
 /**
  * The alerts on Platform's Maintenance page: each channel switched on or
  * off, whether it's set up, and a test alert to see it works
- * (src/alerts/channels.ts). A channel switched on that isn't set up says
+ * (apps/deployer/src/alerts/channels.ts). A channel switched on that isn't set up says
  * so: nothing is sent there until it is.
  */
 import type {

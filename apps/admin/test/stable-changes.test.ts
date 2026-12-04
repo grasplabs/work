@@ -3,8 +3,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { switchAlertChannelFn } from "../src/admin/deployer-acts.ts";
-import { deliverAlerts } from "../src/alerts/alert.ts";
+import { deliverAlerts } from "../../deployer/src/alerts/alert.ts";
 import {
   alertChannels,
   alerts,
@@ -14,29 +13,35 @@ import {
   clientWorkers,
   releases,
   rollouts,
-} from "../src/db/schema.ts";
-import { previewChange } from "../src/rollout/change-preview.ts";
+} from "../../deployer/src/db/schema.ts";
+import { previewChange } from "../../deployer/src/rollout/change-preview.ts";
 import {
   deployOutsideWindow,
   pinClient,
   promoteRelease,
   setClientChannel,
   setMaintenanceWindow,
-} from "../src/rollout/channels.ts";
-import { RolloutError } from "../src/rollout/errors.ts";
-import { channelReleases } from "../src/rollout/targets.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { moveTo, pin, promote, releaseToEdge } from "./edge.ts";
-import { client, db, staff } from "./hosting.ts";
+} from "../../deployer/src/rollout/channels.ts";
+import { RolloutError } from "../../deployer/src/rollout/errors.ts";
+import { channelReleases } from "../../deployer/src/rollout/targets.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import {
+  moveTo,
+  pin,
+  promote,
+  releaseToEdge,
+} from "../../deployer/test/edge.ts";
+import { client, db, staff } from "../../deployer/test/hosting.ts";
+import { placedRelease } from "../../deployer/test/placed.ts";
+import { racingDb } from "../../deployer/test/racing-db.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { switchAlertChannelFn } from "../src/admin/deployer-acts.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { placedRelease } from "./placed.ts";
-import { racingDb } from "./racing-db.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 
 // A change to what Stable's organizations run, made by one staff member
-// after the confirmation dialog (src/rollout/change-preview.ts,
-// src/rollout/channels.ts). How it can go wrong, each tried below:
+// after the confirmation dialog (apps/deployer/src/rollout/change-preview.ts,
+// apps/deployer/src/rollout/channels.ts). How it can go wrong, each tried below:
 // - the dialog saying something other than what happens: the wrong
 //   release, a pin it ignores, changes in the wrong direction, a warning
 //   missing (a release that never reached Beta, reached it lately, or
@@ -50,7 +55,7 @@ import { useStoreSecrets } from "./secrets-store.ts";
 //   after it moved onto Stable, unalerted.
 
 const token = "test-deployer-token-stable-changes-8d2f";
-mockCloudflareApi(token);
+mockCloudflare(token);
 mockAccess();
 
 /**

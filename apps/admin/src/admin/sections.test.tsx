@@ -4,13 +4,16 @@ import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
+  daysAgo,
+  emptyAdminSnapshot,
+} from "../../../deployer/test/snapshots.ts";
+import {
   answeredAdmin,
   gridRow,
   loadPages,
   openAdmin,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
-import { daysAgo, emptyAdminSnapshot } from "../../test/snapshots.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
 import { orgSections, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";

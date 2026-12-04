@@ -30,13 +30,10 @@ import type {
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
 
-import { StoreError } from "./store.ts";
+import { isDeclaration, StoreError } from "./store.ts";
 import type { Store } from "./store.ts";
 
 const encoder = new TextEncoder();
-
-/** Whether `file` is a declaration file, which only a type check reads. */
-const isDeclaration = (file: string): boolean => /\.d\.[cm]?ts$/u.test(file);
 
 /** By code unit, never a locale's collation: the same order everywhere. */
 const byCode = (a: string, b: string): number => Number(a > b) - Number(a < b);

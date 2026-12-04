@@ -40,7 +40,6 @@ import { isStub } from "./page-callbacks.ts";
 import type { PageCallback } from "./page-callbacks.ts";
 import {
   deliveryOf,
-  deliveryAt,
   delivering,
   readLease,
   leaseFor,
@@ -49,7 +48,11 @@ import {
 } from "./page-delivery.ts";
 import type { LeasedBuild, PageLease } from "./page-delivery.ts";
 import { frameAccess, stageSealedFrame } from "./page-frame.ts";
-import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
+import {
+  QuerySubscriptions,
+  hasRoleNow,
+  pageReads,
+} from "./query-subscriptions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -320,31 +323,6 @@ const followVersion = (
     release();
     await Promise.resolve();
   });
-};
-
-/**
- * Whether `by` has a role in `app` now, for a live query's gate before
- * each push (query-subscriptions.ts): false when refused, while a failure
- * nobody expected (the database away for a moment) is thrown, so the gate
- * refuses as one to try again, never as a lost role, which would sign
- * the page out of the App. `by` is the gate's own reading of the
- * session, and the gate keeps the answer for a second.
- */
-const hasRoleNow = async (
-  env: Env,
-  by: Identity,
-  app: AppId,
-  role: "user" | "builder"
-): Promise<boolean> => {
-  try {
-    await usableApp(env, by, app, role);
-    return true;
-  } catch (error) {
-    if (isExpectedError(error)) {
-      return false;
-    }
-    throw error;
-  }
 };
 
 /**
@@ -715,20 +693,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     // A frame's live queries, pushed as the frame's person.
     this.#queries = new QuerySubscriptions(
       env,
-      pageReads(env, open("pages.frame"), async (by, app, lease) => {
-        // A draft's preview is its builder's alone, and reaches none of
-        // the App's data, so nothing else is read for it.
-        if (lease?.kind === "draft") {
-          return (await hasRoleNow(env, by, app, "builder")) ? "open" : "role";
-        }
-        if (!(await hasRoleNow(env, by, app, "user"))) {
-          return "role";
-        }
-        return await deliveryAt(env, by, app, lease?.build, {
-          operation: "watchQuery",
-          stage: "push",
-        });
-      })
+      pageReads(env, open("pages.frame"))
     );
   }
 

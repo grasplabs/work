@@ -2,6 +2,7 @@ import { canonicalJson, isPlainObject } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
 import { clientError } from "./client-error.ts";
+import type { OptimisticUpdate } from "./client-optimistic.ts";
 import type { ReferenceKind } from "./function-references.ts";
 
 /**
@@ -80,6 +81,11 @@ export const submitOptionKeys: ReadonlySet<string> = new Set([
   "signal",
   "idempotencyKey",
 ]);
+/** A mutation's call alone may carry an optimistic update. */
+export const mutationOptionKeys: ReadonlySet<string> = new Set([
+  ...submitOptionKeys,
+  "optimisticUpdate",
+]);
 export const streamOptionKeys: ReadonlySet<string> = new Set([
   ...submitOptionKeys,
   "onProgress",
@@ -98,6 +104,7 @@ export const readOptions = (
   signal?: AbortSignal;
   idempotencyKey?: string;
   onProgress?: (progress: unknown) => void;
+  optimisticUpdate?: OptimisticUpdate<unknown>;
 } => {
   if (options === undefined) {
     return {};
@@ -110,12 +117,18 @@ export const readOptions = (
       throw new TypeError(`"${key}" isn't an option of this call.`);
     }
   }
-  const { signal, idempotencyKey, onProgress } = options;
+  const { signal, idempotencyKey, onProgress, optimisticUpdate } = options;
   if (signal !== undefined && !(signal instanceof AbortSignal)) {
     throw new TypeError("signal is an AbortSignal.");
   }
   if (onProgress !== undefined && typeof onProgress !== "function") {
     throw new TypeError("onProgress is a function.");
+  }
+  if (
+    optimisticUpdate !== undefined &&
+    typeof optimisticUpdate !== "function"
+  ) {
+    throw new TypeError("optimisticUpdate is a function.");
   }
   if (
     idempotencyKey !== undefined &&
@@ -131,6 +144,14 @@ export const readOptions = (
           // SAFETY: a function App code passed; it gets what it asked for.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
           onProgress: onProgress as (progress: unknown) => void,
+        }
+      : {}),
+    ...(typeof optimisticUpdate === "function"
+      ? {
+          // SAFETY: a function App code passed (`OptimisticUpdate`); the
+          // client calls it with what it declares.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+          optimisticUpdate: optimisticUpdate as OptimisticUpdate<unknown>,
         }
       : {}),
   };
