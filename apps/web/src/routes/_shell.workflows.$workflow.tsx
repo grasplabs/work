@@ -124,7 +124,7 @@ const styles = stylex.create({
     animationTimingFunction: duration.ease,
   },
   // Its builders' canvas fills the card under the bar, edge to edge.
-  bleed: { padding: 0 },
+  bleed: { paddingBlockStart: 0, paddingBlockEnd: 0, paddingInline: 0 },
   // The room below the reference's shell gives a page stands outside what
   // scrolls, so the runs stop short of the card's foot.
   runs: {
