@@ -926,7 +926,7 @@ export const ShareWithTeam = ({
             onClick={() => {
               setSharing(true);
             }}
-            size="sm"
+            size="xs"
             variant="outline"
           >
             <Icon icon={UsersIcon} />
@@ -938,7 +938,7 @@ export const ShareWithTeam = ({
           onClick={openPublish}
           onFocus={headFor}
           onPointerEnter={headFor}
-          size="sm"
+          size="xs"
           variant={publishLook}
         >
           {t`Publish`}
@@ -951,7 +951,7 @@ export const ShareWithTeam = ({
           onClick={openPublish}
           onFocus={headFor}
           onPointerEnter={headFor}
-          size="icon-sm"
+          size="icon-xs"
           variant={publishLook}
         >
           <Icon icon={UploadIcon} />
