@@ -14,7 +14,10 @@ import type {
   WorkflowResourceVersion,
   WorkflowState,
 } from "@grasp-os/shared/workflow-resources";
-import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
+import type {
+  TriggerKind,
+  WorkflowTrigger,
+} from "@grasp-os/shared/workflow-triggers";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { duration, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -56,6 +59,7 @@ import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "../workflows/activity-words.ts";
+import { SavedCanvas } from "../workflows/canvas/saved-canvas.tsx";
 import { workflowBlock } from "../workflows/overview.ts";
 import type { TriggerBlock } from "../workflows/overview.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
@@ -67,7 +71,7 @@ import { StartIndependentRun } from "../workflows/start-run.tsx";
 import { Traces } from "../workflows/traces.tsx";
 import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
-import { PublishedFlow, WorkflowFlow } from "../workflows/workflow-flow.tsx";
+import { PublishedFlow } from "../workflows/workflow-flow.tsx";
 import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
 import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 
@@ -449,6 +453,12 @@ const UsedCanvas = ({
   );
 };
 
+/** The kind of its first trigger, once its triggers are read. */
+const firstTrigger = (
+  triggers: Loaded<WorkflowTrigger[]> | undefined
+): TriggerKind | undefined =>
+  triggers?.state === "ready" ? triggers.data[0]?.kind : undefined;
+
 /**
  * Its builders' views: the Flow and Runs and tests, each kept while
  * another view shows, so the Flow's zoom and layout stay and a test going
@@ -458,23 +468,22 @@ const BuilderViews = ({
   view,
   draft,
   latest,
-  onDraft,
-  open,
   workflow,
   runs,
   activity,
   names,
+  trigger,
 }: {
   view: WorkflowView | undefined;
   draft: Loaded<WorkflowDraft> | undefined;
   /** Its draft as written last, on this page. */
   latest: WorkflowDraft | undefined;
-  onDraft: (draft: WorkflowDraft) => void;
-  open: (to: WorkflowPlace) => void;
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
+  /** What starts it, its first trigger's kind, for the canvas's trigger card. */
+  trigger: TriggerKind | undefined;
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
   return (
@@ -483,16 +492,10 @@ const BuilderViews = ({
       {draft === undefined ? null : (
         <div {...stylex.props(view === undefined ? styles.flow : styles.away)}>
           {draft.state === "ready" ? (
-            <WorkflowFlow
-              draft={latest ?? draft.data}
-              onDefinition={() => {
-                open({ view: "settings", section: "definition" });
-              }}
-              onDraft={onDraft}
-              onTriggers={() => {
-                open({ view: "settings", section: "triggers" });
-              }}
-              workflow={workflow}
+            <SavedCanvas
+              revision={(latest ?? draft.data).revision}
+              source={(latest ?? draft.data).source}
+              trigger={trigger}
             />
           ) : (
             <NotLoadedState page={draft} />
@@ -659,11 +662,10 @@ const WorkflowResourceView = ({
       {builder ? (
         <BuilderViews
           activity={activity}
+          trigger={firstTrigger(read.triggers)}
           draft={draft}
           latest={latest}
           names={names}
-          onDraft={onDraft}
-          open={open}
           runs={runs}
           view={view}
           workflow={resource.id}

@@ -89,6 +89,8 @@ import type {
 import { flowVars } from "./canvas.stylex.ts";
 import { Ends, flowOf } from "./connectors.tsx";
 import type { End, Side } from "./connectors.tsx";
+import { titleOf } from "./document-board.ts";
+import type { DocumentStep } from "./document-board.ts";
 import { NodesPanel, useStepGroups } from "./nodes-panel.tsx";
 import {
   RunLayer,
@@ -100,6 +102,7 @@ import {
 } from "./run-motion.tsx";
 import { cardAt, focusAt, scriptOf } from "./run-script.ts";
 import type { CardState } from "./run-script.ts";
+import { SavedStepPanel } from "./saved-step-panel.tsx";
 import { panelOf } from "./step-health.ts";
 
 // The build canvas (concept/workflow-canvas only): one free canvas a person
@@ -454,14 +457,17 @@ const keep = (board: Board) => {
 };
 
 /** The board with its history: every change can be undone, and redone. */
-const useHistory = () => {
+const useHistory = (initial?: Board) => {
   const [history, setHistory] = useState(() => {
     const none: Board[] = [];
-    return { past: none, now: kept(), future: none };
+    return { past: none, now: initial ?? kept(), future: none };
   });
   useEffect(() => {
-    keep(history.now);
-  }, [history.now]);
+    // A saved workflow's board is drawn from its draft, never kept here.
+    if (initial === undefined) {
+      keep(history.now);
+    }
+  }, [history.now, initial]);
   return {
     board: history.now,
     canUndo: history.past.length > 0,
@@ -985,6 +991,23 @@ const useCardWords = (
   return { viewOf, noteOf };
 };
 
+const stepOf = (
+  steps: Map<string, DocumentStep> | undefined,
+  card: BoardCard
+): DocumentStep | undefined => steps?.get(card.id);
+
+/** A card of a saved workflow says its step's own title. */
+const titledBy =
+  (
+    viewOf: (card: BoardCard) => StageStep,
+    steps: Map<string, DocumentStep> | undefined
+  ) =>
+  (card: BoardCard): StageStep => {
+    const shown = viewOf(card);
+    const step = steps?.get(card.id);
+    return step === undefined ? shown : { ...shown, title: titleOf(step) };
+  };
+
 /** Where the settings panel's start stands: right of the card, or left when another card is there. */
 const sideOf = (cards: BoardCard[], card: BoardCard): number => {
   const right = card.x + CARD_W / 2 + SETTINGS_GAP;
@@ -1074,11 +1097,26 @@ const Settings = ({
 /** A chosen step's panel, docked at the canvas's end edge, for a step the studio draws one for. */
 const StepPanel = ({
   card,
+  step,
   onClose,
 }: {
   card: BoardCard;
+  step: DocumentStep | undefined;
   onClose: () => void;
 }) => {
+  if (step !== undefined) {
+    return (
+      <div
+        data-build-panel=""
+        onPointerDown={(event) => {
+          event.stopPropagation();
+        }}
+        {...stylex.props(styles.stepPanel)}
+      >
+        <SavedStepPanel card={card} onClose={onClose} step={step} />
+      </div>
+    );
+  }
   const panel = panelOf(card.offer, card.wait);
   if (panel === undefined) {
     return null;
@@ -1303,10 +1341,18 @@ const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
 };
 
 /** The build canvas: a trigger, the steps a person adds, and the lines between them. */
-export const BuildCanvas = () => {
+export const BuildCanvas = ({
+  initial,
+  steps,
+}: {
+  /** A saved workflow's board, drawn from its draft; unset, the board this browser kept. */
+  initial?: Board;
+  /** The step behind each card of a saved workflow. */
+  steps?: Map<string, DocumentStep>;
+}) => {
   const { t } = useLingui();
   const offers = useOffers();
-  const history = useHistory();
+  const history = useHistory(initial);
   const { board, commit } = history;
   const [choice, setChoice] = useState<Choice>(null);
   const [mode, setMode] = useState("select");
@@ -1334,7 +1380,9 @@ export const BuildCanvas = () => {
 
   const view = (offer: string): StageStep =>
     offers.get(offer) ?? { id: offer, title: offer, subtitle: "" };
-  const { viewOf, noteOf } = useCardWords(drawing, board, view);
+  const words = useCardWords(drawing, board, view);
+  const { noteOf } = words;
+  const viewOf = titledBy(words.viewOf, steps);
   // What is drawn: the board with a carried card where the pointer holds it.
   const shown = shownOf(board, hold);
   const drawn = drawnOf(shown);
@@ -1809,6 +1857,7 @@ export const BuildCanvas = () => {
         {settingsFor === undefined ? null : (
           <StepPanel
             card={settingsFor}
+            step={stepOf(steps, settingsFor)}
             onClose={() => {
               setChoice(null);
             }}
