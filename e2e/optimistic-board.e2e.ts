@@ -101,7 +101,12 @@ test("a record moved to another stage shows there, with the counts, before core 
     .selectOption("paid");
   await expect.poll(() => held).toBe(1);
 
-  // Core hasn't had the change yet: the page shows it all the same.
+  // Core hasn't had the change yet: the page shows it all the same, as
+  // done, with nothing loading and the cell usable.
+  await expect(
+    appPage.getByRole("button", { name: "Edit Stage for Pension review" })
+  ).toHaveText("Paid");
+  await expect(appPage.locator('[data-slot="spinner"]')).toHaveCount(0);
   await expect(countOf(appPage, "Proposal")).toContainText("1");
   await expect(countOf(appPage, "Paid")).toContainText("3");
   await test.info().attach("before core answers", {

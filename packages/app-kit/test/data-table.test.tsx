@@ -226,6 +226,46 @@ const PeopleTable = ({
 /** The data table, its actions recording into nothing a test reads. */
 const peopleTable = <PeopleTable opened={[]} selected={[]} />;
 
+/**
+ * The data table with names edited through a rename that shows itself at
+ * once in the list's pages (an optimistic update).
+ */
+const OptimisticPeople = () => {
+  const rename = useMutation(renamePerson);
+  return (
+    <DataTable
+      args={argsOf}
+      columns={[
+        {
+          field: "name",
+          edit: async (row, name) =>
+            await rename(
+              { id: row._id, name },
+              {
+                optimisticUpdate: (localStore) => {
+                  for (const page of localStore.getAllQueries(listPeople)) {
+                    if (page.value !== undefined) {
+                      localStore.setQuery(listPeople, page.args, {
+                        ...page.value,
+                        items: page.value.items.map((item) =>
+                          item._id === row._id ? { ...item, name } : item
+                        ),
+                      });
+                    }
+                  }
+                },
+              }
+            ),
+        },
+      ]}
+      label="People"
+      pageSize={2}
+      query={listPeople}
+      search="Search people"
+    />
+  );
+};
+
 /** The names in the data table's rows, in order. */
 const names = (): string[] =>
   [...document.querySelectorAll("tbody tr")].map(
@@ -370,6 +410,46 @@ describe("a data table", () => {
     ).toBeNull();
   });
 
+  it("shows an edit its App shows at once as done and usable, and sends a second edit only after the first", async () => {
+    // Saves the host never answers while the test looks.
+    const { client, calls } = hostOf(() => "pending");
+    await rendered(client, <OptimisticPeople />);
+    await click(named("Edit Name for Ada"));
+    await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
+    await press(named("Edit Name for Ada"), "Enter");
+    // The row shows its new name at once, so the cell is named by it.
+    const renamed = named("Edit Name for Ada Lovelace");
+    const first = {
+      shown: renamed.textContent,
+      tag: renamed.tagName,
+      disabled: renamed.hasAttribute("disabled"),
+      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
+    };
+    // A second edit while the first is still being saved.
+    await click(renamed);
+    await typeInto(named("Edit Name for Ada Lovelace"), "Ada King");
+    await press(named("Edit Name for Ada Lovelace"), "Enter");
+
+    expect({
+      first,
+      second: {
+        shown: named("Edit Name for Ada Lovelace").textContent,
+        spinners: document.querySelectorAll('[data-slot="spinner"]').length,
+      },
+      sent: calls.map(({ input }) => input.name),
+    }).toStrictEqual({
+      first: {
+        shown: "Ada Lovelace",
+        tag: "BUTTON",
+        disabled: false,
+        spinners: 0,
+      },
+      second: { shown: "Ada King", spinners: 0 },
+      // The second waits for the first: the last edit is the one kept.
+      sent: ["Ada Lovelace"],
+    });
+  });
+
   it("saves on Enter and drops the edit on Escape, back on the cell either way", async () => {
     const { client, calls } = hostOf();
     await rendered(client, peopleTable);
@@ -462,7 +542,7 @@ describe("a data table", () => {
     ).not.toBe("true");
   });
 
-  it("keeps a choice's failed save open, its reason shown, after the person leaves it", async () => {
+  it("shows a choice's value again when its save fails, its reason shown, after the person leaves it", async () => {
     const { client } = hostOf(() => ({
       failed: "people.full",
       message: "Support is full.",
@@ -471,8 +551,15 @@ describe("a data table", () => {
     await click(named("Edit Team for Ada"));
     await typeInto(named("Edit Team for Ada"), "support");
     await leave(named("Edit Team for Ada"));
-    expect(find('[role="alert"]').textContent).toBe("Support is full.");
-    expect(valueOf(named("Edit Team for Ada")).value).toBe("support");
+    expect({
+      alert: find('[role="alert"]').textContent,
+      cell: named("Edit Team for Ada").tagName,
+      shown: named("Edit Team for Ada").textContent,
+    }).toStrictEqual({
+      alert: "Support is full.",
+      cell: "BUTTON",
+      shown: "sales",
+    });
   });
 
   it("acts on the rows selected, and on one row from its menu", async () => {

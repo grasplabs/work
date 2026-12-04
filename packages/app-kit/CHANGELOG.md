@@ -17,6 +17,7 @@ Surface: d399e97d6c031117
 
 - Nothing to change: a mutation's options take `optimisticUpdate` beside `signal` and `idempotencyKey`, typed by `MutationOptions`, `OptimisticUpdate` and `OptimisticLocalStore` from `@grasp-os/sdk/react`. `await add({ title })` → `await add({ title }, { optimisticUpdate: (localStore) => localStore.setQuery(api.tasks.list, { done: false }, [task, ...open]) })`.
 - Behaviour: what `useQuery` and `usePaginatedQuery` show includes the updates of mutations still in flight, until Grasp's results include each commit or the mutation fails; `client.query()` still answers Grasp's own result. An action's call refuses `optimisticUpdate`.
+- Behaviour: a `DataTable` cell whose edit the row shows at once (an optimistic update) closes its editor and stays usable while it saves, with no spinner; an edit made while another of the cell is still saving waits for it and is shown as done meanwhile. A cell whose row doesn't show the edit yet waits with a spinner as before. A choice whose save fails shows its value again with the reason, rather than staying open on what was chosen; text still opens again with what was typed.
 
 ## An App no longer reaches an outside API by its URL
 
