@@ -702,9 +702,11 @@ const builtInstance = async (
  * (`serverInstanceVersion`) by the package builder, from the modules the
  * release sealed (never its source), kept in the build cache and in
  * memory, so a release sealed before needs nothing of its own, and a
- * platform release that changes neither builds nothing again. A release
- * or a draft is built so as it is sealed (`prepareServerCode`); a call
- * that comes first builds it, or waits for the build running. A build refused (the
+ * platform release that changes neither builds nothing again. Built when
+ * its first call asks for it, which waits for it, once per server code:
+ * not as it is sealed, as making a version current never waits on a build
+ * (saved-builds.test.ts), and a build left running behind a seal outlives
+ * the request that sealed it. A build refused (the
  * release's modules don't bundle, which sealing rules out) is kept as
  * refused: every call fails at once with it, until new server code.
  */
@@ -738,18 +740,6 @@ export const serverCodeOf = async (
     throw new Error("The App's server code didn't build");
   }
   return { hash: serverHash, instance: built.instance };
-};
-
-/**
- * Builds `release`'s server instance as it is sealed (`serverCodeOf`), so
- * its first call finds it built: part of the seal's own work, never left
- * running behind it. Throws as the build does.
- */
-export const prepareServerCode = async (
-  env: Env,
-  release: Release
-): Promise<void> => {
-  await serverCodeOf(env, release, release.manifest.resourceId);
 };
 
 /**

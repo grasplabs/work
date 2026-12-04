@@ -1,7 +1,6 @@
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
@@ -345,29 +344,6 @@ describe(
         await remember(sealed.owner, "A's secret"),
         await remember(sealed.other, "B's secret"),
       ]).toStrictEqual(["", "A's secret"]);
-    });
-
-    it("build their server code's copy as the release is sealed, so its first call builds nothing", async () => {
-      const info = vi.spyOn(console, "info");
-      const builds = () =>
-        info.mock.calls.filter(
-          ([line]: unknown[]) =>
-            isRecord(line) && line.event === "app.server_instance_built"
-        ).length;
-      try {
-        // Server code of its own, built nowhere before: built as the
-        // version is published (`sealedApp` makes it live).
-        const sealed = await sealedApp(isolationFiles("prepared"));
-        const sealedBuilds = builds();
-        const answer = valueOf(await call(sealed, sealed.owner, "notes.build"));
-        expect({ sealedBuilds, answer, builds: builds() }).toStrictEqual({
-          sealedBuilds: 1,
-          answer: "prepared",
-          builds: 1,
-        });
-      } finally {
-        info.mockRestore();
-      }
     });
 
     it("give a mutation run again the same randomness from a library that pools it", async () => {

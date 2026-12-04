@@ -11,7 +11,6 @@ import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
-import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -53,7 +52,7 @@ import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, RunOrigin } from "./function-host.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
 import { functionProblem } from "./preview-reports.ts";
-import { hostedRelease, noStore, prepareServerCode } from "./release-runner.ts";
+import { hostedRelease, noStore } from "./release-runner.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import {
   isWorkflowQueryPath,
@@ -235,18 +234,7 @@ const sealed = async (
       (await releaseFromPreview(env, seal, fromPreview));
     keepSealed(key, release);
   } else {
-    // Sealed as the preview builds the draft: its server code's instance
-    // built with it, so the draft's first call finds it. One that doesn't
-    // build is its calls' to say, each as it is made.
     release = await releaseFromPreview(env, seal, sealer);
-    try {
-      await prepareServerCode(env, release);
-    } catch (error) {
-      log.warn("preview.server_instance_unbuilt", {
-        appId: app,
-        ...errorFields(error),
-      });
-    }
   }
   await requireApprovedPackages(env, release);
   return release;

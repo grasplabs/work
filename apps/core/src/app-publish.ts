@@ -29,7 +29,6 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { appVersions } from "./db/core/schema.ts";
 import { requireMigrationEvidence } from "./migration-run.ts";
 import type { PublishSteps } from "./publish.ts";
-import { prepareServerCode } from "./release-runner.ts";
 
 // Publishing an App (spec 8, 16, 22, GRA-1665): its steps of publish.ts's
 // publish (`appSteps`). Building a version seals its
@@ -83,9 +82,7 @@ import { prepareServerCode } from "./release-runner.ts";
 /**
  * Seals `version` of `app` on the App's one store (data-stores.ts,
  * `appStoreFor`, created the first time a version needs it): the sealed
- * manifest's hash. Its server code's instance is built with it, so its
- * first call finds it, and a version whose server code doesn't build is
- * never made live (release-runner.ts).
+ * manifest's hash.
  */
 const sealed = async (
   env: Env,
@@ -94,7 +91,6 @@ const sealed = async (
   version: number
 ): Promise<string> => {
   const release = await sealRelease(env, { app, version, by });
-  await prepareServerCode(env, release);
   return release.manifestHash;
 };
 
