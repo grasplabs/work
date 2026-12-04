@@ -30,7 +30,7 @@ import { directoryProviderId, signInConfig } from "./config.ts";
 // - Someone an admin removed comes back from the directory: a removal is
 //   a ban, kept after the membership goes; it keeps their accounts, so no
 //   member is made again for them, and the database refuses a banned
-//   person's membership besides (migration 0319).
+//   person's membership besides (migration 0320).
 // - Someone an admin removed and then erased comes back from the
 //   directory: their accounts went, so the directory would make them a
 //   new member; the keyed hash of their object id kept by the erasure

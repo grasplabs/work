@@ -1305,10 +1305,6 @@ msgstr "{open, plural, one {# open question} other {# open questions}}"
 msgid "{open} still open"
 msgstr "{open} still open"
 
-#: src/connections/http-connections.tsx
-msgid "{origin} · {methods} under {paths} · sent in {header} · added {added}"
-msgstr "{origin} · {methods} under {paths} · sent in {header} · added {added}"
-
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
 msgstr "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
@@ -1956,10 +1952,6 @@ msgstr "2 Inventory"
 msgid "5 minutes left"
 msgstr "5 minutes left"
 
-#: src/connections/http-connections.tsx
-msgid "A bearer token"
-msgstr "A bearer token"
-
 #: src/connections/connection-tools.tsx
 msgid "A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it."
 msgstr "A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it."
@@ -2189,10 +2181,6 @@ msgstr "A schedule"
 #: src/error-words.ts
 msgid "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff."
 msgstr "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff."
-
-#: src/connections/http-connections.tsx
-msgid "A secret in a header"
-msgstr "A secret in a header"
 
 #: src/agents/agent-templates.ts
 msgid "A short answer, then its sources."
@@ -2444,7 +2432,6 @@ msgstr "Actually, let’s start now"
 #: src/agents/setup/apps-step.tsx
 #: src/apps/indexes-view.tsx
 #: src/chat/composer.tsx
-#: src/connections/http-connections.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/share-with-team.tsx
 #: src/onboarding/leads-step.tsx
@@ -2556,10 +2543,6 @@ msgctxt "apps that can still be connected"
 msgid "Add an app"
 msgstr "Add an app"
 
-#: src/connections/http-connections.tsx
-msgid "Add an HTTP connection"
-msgstr "Add an HTTP connection"
-
 #: src/apps/indexes-view.tsx
 msgid "Add an index"
 msgstr "Add an index"
@@ -2592,10 +2575,6 @@ msgstr "Add files"
 #: src/chat/composer.tsx
 msgid "Add files or photos"
 msgstr "Add files or photos"
-
-#: src/connections/http-connections.tsx
-msgid "Add HTTP connection"
-msgstr "Add HTTP connection"
 
 #: src/apps/indexes-view.tsx
 msgid "Add index"
@@ -2641,10 +2620,6 @@ msgstr "Add the address of {name}"
 #: src/agents/setup/apps-step.tsx
 msgid "Add the apps it works in."
 msgstr "Add the apps it works in."
-
-#: src/connections/http-connections.tsx
-msgid "Add the connection"
-msgstr "Add the connection"
 
 #: src/connections/add-connector.tsx
 msgid "Add the connector"
@@ -2735,10 +2710,6 @@ msgstr "Added by hand"
 #: src/agents/agent-apps-card.tsx
 msgid "Added from its instructions"
 msgstr "Added from its instructions"
-
-#: src/connections/http-connections.tsx
-msgid "Added on"
-msgstr "Added on"
 
 #: src/activity/audit-words.ts
 msgid "Added records to the Brain"
@@ -2965,10 +2936,6 @@ msgstr "Allow and connect"
 #: src/connections/connect-dialog.tsx
 msgid "Allow and sign in"
 msgstr "Allow and sign in"
-
-#: src/connections/http-connections.tsx
-msgid "Allow at least one method."
-msgstr "Allow at least one method."
 
 #: src/apps/field-editor.tsx
 msgid "Allow decimals"
@@ -3605,18 +3572,6 @@ msgstr "Apps it works in"
 msgid "Apps shared with you"
 msgstr "Apps shared with you"
 
-#: src/connections/connection-audience.tsx
-msgid "Apps that use {label}, with its credential, can then be shared with everyone in {team}."
-msgstr "Apps that use {label}, with its credential, can then be shared with everyone in {team}."
-
-#: src/connections/connection-audience.tsx
-msgid "Apps that use {label}, with its credential, can then be shared with everyone in the company. Choose a team if not everyone should have this."
-msgstr "Apps that use {label}, with its credential, can then be shared with everyone in the company. Choose a team if not everyone should have this."
-
-#: src/connections/connection-audience.tsx
-msgid "Apps that use {label}, with its credential, can then be shared with everyone in this team."
-msgstr "Apps that use {label}, with its credential, can then be shared with everyone in this team."
-
 #: src/apps/apps-overview.tsx
 msgid "Apps you build or answer for stand here."
 msgstr "Apps you build or answer for stand here."
@@ -3948,10 +3903,6 @@ msgstr "Assistant"
 msgid "At"
 msgstr "At"
 
-#: src/connections/http-connections.tsx
-msgid "At least {shortest} characters. Grasp keeps it sealed and never shows it again, not even to you. To change it, add another connection and revoke this one."
-msgstr "At least {shortest} characters. Grasp keeps it sealed and never shows it again, not even to you. To change it, add another connection and revoke this one."
-
 #: src/apps/resource-bindings.tsx
 msgid "At most {tokens} tokens an answer"
 msgstr "At most {tokens} tokens an answer"
@@ -4084,10 +4035,6 @@ msgstr "Berlin"
 #: src/settings/sections.ts
 msgid "Billing"
 msgstr "Billing"
-
-#: src/connections/http-connections.tsx
-msgid "Billing API"
-msgstr "Billing API"
 
 #: src/settings/billing-card.tsx
 msgid "Billing email"
@@ -4354,7 +4301,6 @@ msgstr "Can't be shown right now."
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
 #: src/connections/add-connector.tsx
-#: src/connections/http-connections.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
@@ -5823,10 +5769,6 @@ msgstr "Couldn't refresh. This may be out of date."
 msgid "Couldn't remove"
 msgstr "Couldn't remove"
 
-#: src/connections/http-connections.tsx
-msgid "Couldn't revoke"
-msgstr "Couldn't revoke"
-
 #: src/frame/ui-words.tsx
 msgid "Couldn't save. Try again."
 msgstr "Couldn't save. Try again."
@@ -5890,10 +5832,6 @@ msgstr "Created the App {name}"
 #: src/chat/thread.tsx
 msgid "Creating the App {name}"
 msgstr "Creating the App {name}"
-
-#: src/connections/http-connections.tsx
-msgid "Credential"
-msgstr "Credential"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -6686,10 +6624,6 @@ msgstr "Does things for people here"
 msgid "Does things for people in {name}"
 msgstr "Does things for people in {name}"
 
-#: src/connections/http-connections.tsx
-msgid "Doesn't work now"
-msgstr "Doesn't work now"
-
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
 msgid "Domain"
@@ -6946,10 +6880,6 @@ msgstr "Duration"
 msgid "Dusk"
 msgstr "Dusk"
 
-#: src/connections/http-connections.tsx
-msgid "Each allows everything under it; / allows all paths."
-msgstr "Each allows everything under it; / allows all paths."
-
 #: src/settings/erasures.tsx
 msgid "Each area is erased on its own. One that fails is tried again until it is done, even after you close this."
 msgstr "Each area is erased on its own. One that fails is tried again until it is done, even after you close this."
@@ -6961,10 +6891,6 @@ msgstr "Each as the company has it, or for fewer people. Never more."
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
 msgstr "Each invoice to your billing email"
-
-#: src/connections/http-connections.tsx
-msgid "Each path prefix starts with /, on its own line, with no query or dot segments."
-msgstr "Each path prefix starts with /, on its own line, with no query or dot segments."
 
 #: src/connections/add-connector.tsx
 msgid "Each person who connects it types their own key, which goes in this header."
@@ -8445,10 +8371,6 @@ msgstr "Give a value"
 msgid "Give back"
 msgstr "Give back"
 
-#: src/connections/http-connections.tsx
-msgid "Give it a name of at most {longest} characters."
-msgstr "Give it a name of at most {longest} characters."
-
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
 msgstr "Give it a name of at most 80 characters."
@@ -9123,7 +9045,6 @@ msgid "He stops answering everywhere outside Grasp, and says so once to whoever 
 msgstr "He stops answering everywhere outside Grasp, and says so once to whoever writes. Grasp’s chat keeps working."
 
 #: src/connections/add-connector.tsx
-#: src/connections/http-connections.tsx
 msgid "Header name"
 msgstr "Header name"
 
@@ -9392,14 +9313,6 @@ msgstr "How your people sign in"
 msgctxt "kind of app"
 msgid "HR"
 msgstr "HR"
-
-#: src/connections/http-connections.tsx
-msgid "HTTP connections"
-msgstr "HTTP connections"
-
-#: src/connections/http-connections.tsx
-msgid "https:// and a public host name, with nothing after it."
-msgstr "https:// and a public host name, with nothing after it."
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -9883,10 +9796,6 @@ msgstr "It didn't run on {when}"
 msgid "It doesn't pass yet: what to fix is below."
 msgstr "It doesn't pass yet: what to fix is below."
 
-#: src/connections/http-connections.tsx
-msgid "It doesn't work now. An admin can revoke it and add it again with a new credential."
-msgstr "It doesn't work now. An admin can revoke it and add it again with a new credential."
-
 #: src/inbox/item-detail.tsx
 msgid "It happened"
 msgstr "It happened"
@@ -10146,10 +10055,6 @@ msgstr "Its code can't be read"
 msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Its code uses it"
-
-#: src/connections/http-connections.tsx
-msgid "Its credential is deleted, and every App and workflow loses it. Add it again to use it again."
-msgstr "Its credential is deleted, and every App and workflow loses it. Add it again to use it again."
 
 #: src/workflows/resource-params.tsx
 msgid "Its current version has no parameters."
@@ -11387,14 +11292,6 @@ msgctxt "a conversation's messages"
 msgid "Messages"
 msgstr "Messages"
 
-#: src/connections/http-connections.tsx
-msgid "Methods"
-msgstr "Methods"
-
-#: src/connections/http-connections.tsx
-msgid "Methods it allows"
-msgstr "Methods it allows"
-
 #: src/settings/backdrop-settings.tsx
 #: src/settings/composer-settings.tsx
 msgid "Mint"
@@ -11485,10 +11382,6 @@ msgstr "More about {header}"
 #: src/apps/app-settings.tsx
 msgid "More about copies"
 msgstr "More about copies"
-
-#: src/connections/http-connections.tsx
-msgid "More about HTTP connections"
-msgstr "More about HTTP connections"
 
 #: src/apps/app-settings.tsx
 msgid "More about its data"
@@ -11673,7 +11566,6 @@ msgstr "My version of the App didn't start. Find out why and fix it:"
 #: src/apps/app-settings.tsx
 #: src/apps/field-editor.tsx
 #: src/connections/add-connector.tsx
-#: src/connections/http-connections.tsx
 #: src/projects/project-dialog.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.profile.tsx
@@ -13861,10 +13753,6 @@ msgstr "Organization"
 msgid "Organization name"
 msgstr "Organization name"
 
-#: src/connections/http-connections.tsx
-msgid "Origin"
-msgstr "Origin"
-
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Oslo"
@@ -13938,10 +13826,6 @@ msgstr "Output"
 #: src/frame/ui-words.tsx
 msgid "Output cleared"
 msgstr "Output cleared"
-
-#: src/connections/http-connections.tsx
-msgid "Outside APIs an admin approved, by origin, methods and paths. Apps and workflows call them only with a permission."
-msgstr "Outside APIs an admin approved, by origin, methods and paths. Apps and workflows call them only with a permission."
 
 #: src/settings/stephen-card.tsx
 msgid "Outside Grasp"
@@ -14144,14 +14028,6 @@ msgstr "Paste their work email addresses, as many as you like."
 #: src/frame/ui-words.tsx
 msgid "Pasted"
 msgstr "Pasted"
-
-#: src/connections/http-connections.tsx
-msgid "Path prefixes it allows, one per line"
-msgstr "Path prefixes it allows, one per line"
-
-#: src/connections/http-connections.tsx
-msgid "Paths"
-msgstr "Paths"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Pattern"
@@ -15359,6 +15235,10 @@ msgid "Removed people can't be invited again. If they were erased and their addr
 msgstr "Removed people can't be invited again. If they were erased and their address is now someone else's, an admin can release it in Settings › Members and roles."
 
 #: src/activity/audit-words.ts
+msgid "Removed the HTTP connections, which Grasp no longer has, with a release"
+msgstr "Removed the HTTP connections, which Grasp no longer has, with a release"
+
+#: src/activity/audit-words.ts
 msgid "Removed the organization's logo"
 msgstr "Removed the organization's logo"
 
@@ -15649,11 +15529,6 @@ msgstr "Revision {draftRevision} on it"
 msgid "Revoke"
 msgstr "Revoke"
 
-#: src/connections/http-connections.tsx
-msgctxt "revoke an HTTP connection"
-msgid "Revoke"
-msgstr "Revoke"
-
 #: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}"
 msgstr "Revoke {alias}"
@@ -15666,14 +15541,6 @@ msgstr "Revoke {alias}?"
 msgid "Revoke {holder}'s permission"
 msgstr "Revoke {holder}'s permission"
 
-#: src/connections/http-connections.tsx
-msgid "Revoke {name}, added {added}"
-msgstr "Revoke {name}, added {added}"
-
-#: src/connections/http-connections.tsx
-msgid "Revoke {name}, added {added}?"
-msgstr "Revoke {name}, added {added}?"
-
 #: src/apps/resource-bindings.tsx
 msgid "Revoke the binding of {alias}"
 msgstr "Revoke the binding of {alias}"
@@ -15681,10 +15548,6 @@ msgstr "Revoke the binding of {alias}"
 #: src/apps/resource-bindings.tsx
 msgid "Revoke the binding of {alias}?"
 msgstr "Revoke the binding of {alias}?"
-
-#: src/connections/http-connections.tsx
-msgid "Revoke the connection"
-msgstr "Revoke the connection"
 
 #: src/settings/event-sources.tsx
 msgid "Revoke the secret"
@@ -16432,10 +16295,6 @@ msgstr "Searching the docs for {query}"
 msgid "Searching your chats isn't available right now. Your chats are all still here."
 msgstr "Searching your chats isn't available right now. Your chats are all still here."
 
-#: src/connections/http-connections.tsx
-msgid "Secret"
-msgstr "Secret"
-
 #: src/settings/event-sources.tsx
 msgid "Secret revoked"
 msgstr "Secret revoked"
@@ -16621,10 +16480,6 @@ msgstr "Sent by the app"
 #: src/settings/interviews.tsx
 msgid "Sent by you"
 msgstr "Sent by you"
-
-#: src/connections/http-connections.tsx
-msgid "Sent in <0>{header}</0>, never shown"
-msgstr "Sent in <0>{header}</0>, never shown"
 
 #: src/brain/activity-page.tsx
 msgid "Sent to the {owner} on {day}"
@@ -18842,10 +18697,6 @@ msgstr "The contents of this delivery are no longer kept."
 msgid "The conversation with Stephen was cut off. What you said is kept, and it goes on by itself in a moment."
 msgstr "The conversation with Stephen was cut off. What you said is kept, and it goes on by itself in a moment."
 
-#: src/connections/http-connections.tsx
-msgid "The credential needs a header name (letters, digits and dashes) and a secret of at least {shortest} plain ASCII characters, on one line."
-msgstr "The credential needs a header name (letters, digits and dashes) and a secret of at least {shortest} plain ASCII characters, on one line."
-
 #: src/settings/event-sources.tsx
 msgid "The current secret stops working at once: the sender must sign with the new one, which you see only once."
 msgstr "The current secret stops working at once: the sender must sign with the new one, which you see only once."
@@ -19096,10 +18947,6 @@ msgstr "The one the person asking picks"
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."
 msgstr "The organization's own admins connect its AI provider here."
-
-#: src/connections/http-connections.tsx
-msgid "The origin is https:// and a public host name, with nothing after it: https://api.example.com."
-msgstr "The origin is https:// and a public host name, with nothing after it: https://api.example.com."
 
 #: src/projects/project-view.tsx
 msgid "the owner"
@@ -19890,10 +19737,6 @@ msgstr "This connection attempt can't be finished. Try connecting again."
 msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
 msgstr "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
 
-#: src/error-words.ts
-msgid "This connection isn't allowed to do this, so nothing changed. An admin decides what it may do."
-msgstr "This connection isn't allowed to do this, so nothing changed. An admin decides what it may do."
-
 #: src/onboarding/place-picker.tsx
 msgid "This connection needs to be connected again."
 msgstr "This connection needs to be connected again."
@@ -20646,10 +20489,6 @@ msgid "This was removed from the Brain, so it can't be added again."
 msgstr "This was removed from the Brain, so it can't be added again."
 
 #: src/error-words.ts
-msgid "This web address can't be used. Use a public address that starts with https://."
-msgstr "This web address can't be used. Use a public address that starts with https://."
-
-#: src/error-words.ts
 msgid "This webhook no longer exists."
 msgstr "This webhook no longer exists."
 
@@ -20861,10 +20700,6 @@ msgstr "Today’s email limit is reached. The rest go out over the coming days."
 #: src/agents/agent-templates.ts
 msgid "Today's meetings in the calendar."
 msgstr "Today's meetings in the calendar."
-
-#: src/connections/http-connections.tsx
-msgid "Token"
-msgstr "Token"
 
 #: src/brain/work-knowledge.tsx
 msgid "Told by the team that does it"
@@ -22688,10 +22523,6 @@ msgstr "Who answers for the App: who is asked about it and decides what changes.
 #: src/brain/brain.ts
 msgid "Who approves a new tool"
 msgstr "Who approves a new tool"
-
-#: src/connections/connection-audience.tsx
-msgid "Who Apps that use {label}, with its credential, may be shared with is decided inside Grasp: choose a team if not everyone should have it. An App's owner and admins can still open Apps that use it, whatever you choose."
-msgstr "Who Apps that use {label}, with its credential, may be shared with is decided inside Grasp: choose a team if not everyone should have it. An App's owner and admins can still open Apps that use it, whatever you choose."
 
 #: src/brain/brain.ts
 msgid "Who can answer"

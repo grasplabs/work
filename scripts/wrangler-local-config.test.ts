@@ -24,7 +24,7 @@ describe(localConfig, () => {
       "COMPOSIO_API_KEY=local-composio-value",
       "OPENAI_API_KEY=",
     ].join("\n");
-    const local = localConfig(connect, { added, devMain: undefined, devVars });
+    const local = localConfig(connect, { added, devVars });
     expect(local).toStrictEqual({
       ...connect,
       vars: {
@@ -46,7 +46,6 @@ describe(localConfig, () => {
   it("keeps the config's required secrets when .dev.vars sets only some, or is missing", () => {
     const partial = localConfig(connect, {
       added,
-      devMain: undefined,
       devVars: "COMPOSIO_API_KEY=local-composio-value\n",
     });
     expect(Reflect.get(partial, "secrets")).toStrictEqual({
@@ -58,7 +57,6 @@ describe(localConfig, () => {
     });
     const missing = localConfig(connect, {
       added,
-      devMain: undefined,
       devVars: undefined,
     });
     expect(Reflect.get(missing, "secrets")).toStrictEqual(connect.secrets);
@@ -67,7 +65,6 @@ describe(localConfig, () => {
   it("reads the first key of a .dev.vars saved with a BOM", () => {
     const local = localConfig(connect, {
       added,
-      devMain: undefined,
       devVars: "\uFEFFCOMPOSIO_API_KEY=local-composio-value\n",
     });
     expect(Reflect.get(local, "secrets")).toStrictEqual({
@@ -82,7 +79,6 @@ describe(localConfig, () => {
   it("leaves a key that is a var to the vars, as wrangler refuses one name as both", () => {
     const local = localConfig(connect, {
       added,
-      devMain: undefined,
       devVars: "DURABLE_OBJECT_JURISDICTION=eu\nRUNTIME_PROFILE=workerd\n",
     });
     expect(Reflect.get(local, "secrets")).toStrictEqual(connect.secrets);
@@ -90,16 +86,5 @@ describe(localConfig, () => {
       RUNTIME_PROFILE: "cloudflare",
       DURABLE_OBJECT_JURISDICTION: "none",
     });
-  });
-
-  it("runs the dev entry instead of the Worker's own when one is named", () => {
-    const local = localConfig(connect, {
-      added,
-      devMain: "/repo/apps/connect/test/dev-entry.ts",
-      devVars: undefined,
-    });
-    expect(Reflect.get(local, "main")).toBe(
-      "/repo/apps/connect/test/dev-entry.ts"
-    );
   });
 });

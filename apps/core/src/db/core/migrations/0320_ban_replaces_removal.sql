@@ -5,8 +5,9 @@
 -- (auth/bans.ts). `role` is the admin plugin's own, which Grasp
 -- reads nowhere.
 --
--- Wrangler applies this file and its `d1_migrations` row as one query,
--- rolled back whole on an error: it lands entirely, or not at all.
+-- Sent with its `d1_migrations` row as one query, by Wrangler and the
+-- admin alike. Applied again after a partial run, it stops at its first
+-- `ADD` of a column already there, before it changes anything.
 ALTER TABLE `sessions` ADD `impersonated_by` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `role` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `banned` integer DEFAULT false NOT NULL;--> statement-breakpoint

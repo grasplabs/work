@@ -1,3 +1,4 @@
+import { isPrivateHost } from "@grasp-os/shared/app-link-limits";
 import {
   connectionCallbackPath,
   connectionErrors,
@@ -6,7 +7,6 @@ import {
 import { isRecord } from "@grasp-os/shared/json";
 import { z } from "zod";
 
-import { resolvedPublic } from "./http-connections.ts";
 import { modernRequest } from "./mcp.ts";
 import { readCapped } from "./oauth-client.ts";
 
@@ -190,6 +190,141 @@ const challengeOf = async (
   return bearerChallenge(response.headers.get("www-authenticate") ?? "") ?? {};
 };
 
+// Where a host an admin names, or a server's metadata names, leads. The
+// threats, and how each is met:
+// - Reaching inside a network (SSRF) by an address: a host that is an IP
+//   address, in any spelling the URL parser reads, is refused outright
+//   (`isPublicName`).
+// - Reaching inside by a name: the name is looked up, and refused if any
+//   address it has is outside the public internet (`isPrivateAddress`, by
+//   the rules links and outbound webhooks go by), or if it has none. An
+//   IPv6 address counts as much as an IPv4 one; a failed IPv6 lookup beside
+//   a good IPv4 one counts as no IPv6 addresses.
+// - A resolver that can't answer (it fails, times out, or answers
+//   SERVFAIL or something unreadable): the name isn't known to be public,
+//   so it is refused.
+// - A name rebound between the lookup and the request, or split-horizon
+//   DNS answering one resolver a public address and another a private one:
+//   a lookup of ours can't stop either. What keeps every request on the
+//   public internet is the network it goes out through, never this check:
+//   on Cloudflare the platform's egress, which doesn't route a Worker's
+//   subrequests to private, loopback or metadata addresses; on-prem,
+//   connect's own outbound network (its `globalOutbound`), which allows
+//   only `public` (scripts/workerd-connect-networks.ts). This lookup is
+//   feedback when a server is added, so a name that leads inside is
+//   refused then rather than failing on every call.
+
+/** Where connect asks DNS: Cloudflare's resolver, over HTTPS. */
+const dnsResolver = "https://cloudflare-dns.com/dns-query";
+
+/** How long one DNS lookup may take. */
+const dnsTimeoutMs = 5000;
+
+/** DNS record types: an IPv4 and an IPv6 address. */
+const addressTypes = { A: 1, AAAA: 28 } as const;
+
+/**
+ * Whether resolved address `address` (an IPv4 or IPv6 address, as DNS
+ * answers it) is outside the public internet, by the rules links and
+ * webhooks go by (`isPrivateHost`). One that can't be read counts as
+ * private.
+ */
+const isPrivateAddress = (address: string): boolean => {
+  const host = address.includes(":") ? `[${address}]` : address;
+  let hostname: string;
+  try {
+    ({ hostname } = new URL(`https://${host}/`));
+  } catch {
+    return true;
+  }
+  const literal =
+    hostname.startsWith("[") || /^\d{1,3}(?:\.\d{1,3}){3}$/u.test(hostname);
+  return !literal || isPrivateHost(hostname);
+};
+
+/**
+ * The addresses DNS answers for `host` of `type` (none for a name that
+ * doesn't exist), or undefined when the resolver couldn't answer: it
+ * failed, timed out, or answered something else (SERVFAIL, bad JSON).
+ */
+const addressesOf = async (
+  host: string,
+  type: keyof typeof addressTypes
+): Promise<string[] | undefined> => {
+  let response: Response;
+  try {
+    response = await fetch(
+      `${dnsResolver}?name=${encodeURIComponent(host)}&type=${type}`,
+      {
+        headers: { accept: "application/dns-json" },
+        redirect: "manual",
+        signal: AbortSignal.timeout(dnsTimeoutMs),
+      }
+    );
+  } catch {
+    return undefined;
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  let answer: unknown;
+  try {
+    answer = await response.json();
+  } catch {
+    return undefined;
+  }
+  if (typeof answer !== "object" || answer === null) {
+    return undefined;
+  }
+  const status: unknown = Reflect.get(answer, "Status");
+  const records: unknown = Reflect.get(answer, "Answer");
+  // 0 is an answer (NOERROR), 3 a name that doesn't exist (NXDOMAIN).
+  if (status === 3) {
+    return [];
+  }
+  if (status !== 0) {
+    return undefined;
+  }
+  if (records === undefined) {
+    return [];
+  }
+  if (!Array.isArray(records)) {
+    return undefined;
+  }
+  return records.flatMap((record: unknown) => {
+    if (typeof record !== "object" || record === null) {
+      return [];
+    }
+    const recordType: unknown = Reflect.get(record, "type");
+    const data: unknown = Reflect.get(record, "data");
+    return recordType === addressTypes[type] && typeof data === "string"
+      ? [data]
+      : [];
+  });
+};
+
+/**
+ * Whether `host` leads only to public internet addresses, as DNS answers
+ * now: not if any of its addresses is outside it, if it has none, or if
+ * the resolver couldn't answer for its IPv4 addresses. A failed IPv6
+ * lookup beside a good IPv4 one counts as none.
+ */
+const resolvesPublic = async (host: string): Promise<boolean> => {
+  const [v4, v6] = await Promise.all([
+    addressesOf(host, "A"),
+    addressesOf(host, "AAAA"),
+  ]);
+  if (v4 === undefined) {
+    return false;
+  }
+  const addresses = [...v4, ...(v6 ?? [])];
+  return (
+    addresses.length > 0 &&
+    !addresses.some((address) => isPrivateAddress(address))
+  );
+};
+
 /**
  * Whether `url`'s host is a name, not an address, that resolves to public
  * addresses only: what connect asks of every host a server's metadata
@@ -200,7 +335,7 @@ const challengeOf = async (
 export const isPublicName = async (url: URL): Promise<boolean> =>
   !/^[\d.]+$/u.test(url.hostname) &&
   !url.hostname.startsWith("[") &&
-  (await resolvedPublic(url.hostname)) === "public";
+  (await resolvesPublic(url.hostname));
 
 /** Where the protected-resource metadata of `server` may be (RFC 9728 §3). */
 const resourceMetadataUrls = (server: URL): string[] => {

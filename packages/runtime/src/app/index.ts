@@ -33,17 +33,13 @@ export type {
   MigrationContext,
   MigrationDefinition,
 } from "./migration.ts";
-export { httpContract } from "@grasp-os/shared/http-contract";
 export { permission } from "./permission.ts";
 export type {
   ComposioCall,
   ComposioContract,
   ConnectorAction,
   ConnectorContract,
-  HttpAnswer,
-  HttpRequestInit,
 } from "./connector-contracts.ts";
-export type { HttpContract } from "@grasp-os/shared/http-contract";
 export type { GraspFunctions } from "./grasp-functions.ts";
 export type {
   BrainFound,
@@ -62,7 +58,6 @@ export type {
   AiClient,
   BrainClient,
   ConnectionClient,
-  HttpClient,
 } from "./permission-clients.ts";
 export type {
   AiPermission,

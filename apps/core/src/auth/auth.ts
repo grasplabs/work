@@ -208,7 +208,7 @@ const record = async (env: Env, entry: AuditEntry): Promise<void> => {
  * Makes a configured admin (deployment config, from Grasp's admin) an admin
  * when the organization has none, so a deployment can always be recovered
  * by signing in. Once it has one it always keeps one (the database's rule,
- * migration 0319), so this is for an organization whose people joined
+ * migration 0320), so this is for an organization whose people joined
  * before any admin did, and whose config then named one of them: the
  * configured admin is a member already, whom joining no longer makes an
  * admin. Never someone removed. The change and its audit event are one
@@ -639,7 +639,7 @@ const membershipIdOf = async (
  * their session before this runs, and a ban that lands after its check,
  * or the member the directory made that a first Microsoft sign-in takes
  * over (`adoptDirectoryMember`) banned already, is refused by the
- * database as the membership is written (migration 0319), whoever writes
+ * database as the membership is written (migration 0320), whoever writes
  * it.
  */
 const ensureMember = async (

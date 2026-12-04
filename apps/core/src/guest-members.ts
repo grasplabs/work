@@ -47,7 +47,7 @@ import { mailSends } from "./mail.ts";
 //   invitation names, a configured admin's, and any at the company's own
 //   sign-in domains or Grasp staff's. The address is unique to one user,
 //   so two invitations at once make one; anyone banned is never made a
-//   member again (migration 0319).
+//   member again (migration 0320).
 // - Someone who may not build inviting: admins and builders who may act
 //   alone, checked as the invitation is asked for, as the library's own
 //   permission checks are.
