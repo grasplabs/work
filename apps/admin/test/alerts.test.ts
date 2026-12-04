@@ -176,7 +176,7 @@ const runImport = async (now: Date) => {
     // Failed imports are logged; the tests read the alerts instead.
   });
   try {
-    return await importReleases(env.RELEASES, db, { now });
+    return await importReleases(env.RELEASES, db, { now, listing: true });
   } finally {
     errors.mockRestore();
   }
@@ -903,7 +903,7 @@ CREATE TABLE t (id TEXT);`,
       // Logged; the test reads the alert.
     });
     try {
-      await importReleases(store, db);
+      await importReleases(store, db, { listing: true });
     } finally {
       errors.mockRestore();
     }

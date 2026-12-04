@@ -51,7 +51,7 @@ const recordClient = async (
 /** A release, published and imported. */
 const importedRelease = async (notes: string): Promise<string> => {
   const release = await publishRelease({ notes });
-  await importReleases(env.RELEASES, db);
+  await importReleases(env.RELEASES, db, { listing: true });
   return release.id;
 };
 

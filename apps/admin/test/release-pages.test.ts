@@ -73,7 +73,7 @@ describe("the release pages", () => {
     first = await publishRelease({ notes: `feat(core): first ${tag}` });
     second = await publishRelease({ notes: `feat(core): second ${tag}` });
     third = await publishRelease({ notes: `fix(connect): third ${tag}` });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, { listing: true });
     await db.delete(channels);
     // The first went to Edge, then Beta; the third reached Edge after it.
     await releaseToEdge(env, [first.id]);
@@ -158,7 +158,7 @@ describe("the release pages", () => {
     });
     // Built after it, naming nothing as far back as the one before.
     const reaching = await publishRelease({ notes: "fix(core): reaches less" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, { listing: true });
 
     const holds = textOf((await releasePage(release.id)) ?? "");
     const short = textOf((await releasePage(reaching.id)) ?? "");

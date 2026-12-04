@@ -176,7 +176,7 @@ describe("a company whose setting up can't be read now, on the grid", () => {
     const now = new Date();
     const published = await publishRelease({ notes: "feat(core): grid" });
     const releaseId = published.id;
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, { listing: true });
     const unreadable = `unread-${crypto.randomUUID().slice(0, 8)}`;
     const fine = `fine-${crypto.randomUUID().slice(0, 8)}`;
     for (const id of [unreadable, fine]) {
@@ -232,7 +232,7 @@ describe("the Platform page's data", () => {
   it("reads each channel's release, Edge first, and every change of one, the latest first", async () => {
     const older = await publishRelease({ notes: "feat(core): the older one" });
     const newer = await publishRelease({ notes: "feat(core): the newer one" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, { listing: true });
     await db.delete(channels);
     await releaseToEdge(env, [older.id]);
     await promote(env, staff, { channel: "beta", releaseId: older.id });

@@ -12,7 +12,8 @@
  * Newly published releases are imported (src/releases/import.ts), each
  * taken to Edge as it's saved (src/rollout/channels.ts), as soon as R2
  * says a manifest was written, through the admin's queue, and by the cron
- * every minute besides, one import at a time. Every minute after the
+ * every hour besides, one import at a time; the cron's other minutes go on
+ * only with releases tried before and due again. Every minute after the
  * import, the rollout pass deploys each client whose Workers run
  * something other than its target, as its channel's rollout orders it
  * (src/rollout/scheduler.ts). Every fifth minute the cron also resumes
@@ -71,29 +72,38 @@ const withStaff = withAccess(async (request, staff, accessToken) => {
 /** Every this many minutes, the admin's cron resumes provisioning. */
 const TICK_MINUTES = 5;
 
-/** What an import that didn't run did. */
-const nothingImported: ImportResult = {
-  imported: [],
-  failed: [],
-};
+/**
+ * The minute of each hour at which the cron's import lists the bucket,
+ * for a release whose word the queue didn't bring (src/releases/import.ts).
+ */
+const LISTING_MINUTE = 0;
 
 /**
- * The import, one run at a time (the `releases` lease, src/db/lease.ts):
- * nothing, at once, while another runs. A failure is logged by its code.
+ * Seconds before the queue brings R2's word again when the import didn't
+ * run on it: the next minute's.
  */
-const importNow = async (env: Env): Promise<ImportResult> => {
+const QUEUE_RETRY_SECONDS = 60;
+
+/**
+ * The import, one run at a time (the `releases` lease, src/db/lease.ts),
+ * listing the bucket or not (`importReleases`): undefined, at once, while
+ * another runs, or when it failed, which is logged by its code.
+ */
+const importNow = async (
+  env: Env,
+  listing: boolean
+): Promise<ImportResult | undefined> => {
   const db = adminDatabase(env.DB);
   try {
-    const result = await withLease(
+    return await withLease(
       db,
       "releases",
       invocationLeaseMs,
-      async () => await importReleases(env.RELEASES, db)
+      async () => await importReleases(env.RELEASES, db, { listing })
     );
-    return result ?? nothingImported;
   } catch (error) {
     log.error("releases.import_failed", { error: errorCode(error) });
-    return nothingImported;
+    return undefined;
   }
 };
 
@@ -104,12 +114,12 @@ export default {
     await withStaff(request, env, () => adminHostRedirect(request, env)),
   scheduled: async (controller, env) => {
     const at = new Date(controller.scheduledTime);
-    // Every minute, the import, then the rollout pass, Edge's new release
-    // among what it deploys; every fifth, provisioning's resumes. An
-    // import that fails, or that another run holds, never keeps the rest
-    // from running.
+    // Every minute, the import, listing the bucket once an hour, then the
+    // rollout pass, Edge's new release among what it deploys; every fifth,
+    // provisioning's resumes. An import that fails, or that another run
+    // holds, never keeps the rest from running.
     const tick = at.getUTCMinutes() % TICK_MINUTES === 0;
-    await importNow(env);
+    await importNow(env, at.getUTCMinutes() === LISTING_MINUTE);
     await runRolloutPass(env);
     if (tick) {
       // After the import: a client waiting for a newer release takes it.
@@ -121,12 +131,18 @@ export default {
   },
   // R2's event notifications of a manifest written under releases/
   // (apps/admin/wrangler.jsonc): each batch, whatever it holds, runs the
-  // import once, which reads the bucket, never the message, and is
-  // acknowledged, as the import logs its own failures and the cron tries
-  // again; nothing while the cron's import runs, which the next minute's
-  // follows.
-  queue: async (_batch, env) => {
-    const { imported } = await importNow(env);
+  // import once, listing the bucket, never reading the message, and is
+  // acknowledged once it ran, as the import records its own failures and
+  // the cron tries them again. While another import runs, or when this one
+  // failed, the queue brings the batch again a minute later, as the cron's
+  // next minute doesn't list.
+  queue: async (batch, env) => {
+    const result = await importNow(env, true);
+    if (result === undefined) {
+      batch.retryAll({ delaySeconds: QUEUE_RETRY_SECONDS });
+      return;
+    }
+    const { imported } = result;
     if (imported.length > 0) {
       // Edge took the newest at once: its rollout starts now.
       await runRolloutPass(env);
