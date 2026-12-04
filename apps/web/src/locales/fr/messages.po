@@ -19079,6 +19079,10 @@ msgid "The sender must sign with the new secret, which you see only once."
 msgstr "L’expéditeur doit signer avec le nouveau secret, que vous ne voyez qu’une fois."
 
 #: src/error-words.ts
+msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
+msgstr "Le service a changé sa façon de communiquer avec Grasp, rien n’a donc été fait. Réessayez."
+
+#: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "Le service n’a pas pu accepter cela, rien n’a donc été fait. Réessayez plus tard, et contactez le support Grasp si cela continue."
 
@@ -20338,6 +20342,10 @@ msgstr "Ce service ne peut pas encore être connecté : Grasp doit d’abord le 
 #: src/error-words.ts
 msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
 msgstr "Ce service n’est pas encore activé pour Grasp, il n’a donc pas pu être lu. Le reconnecter n’y changera rien. Contactez le support Grasp."
+
+#: src/error-words.ts
+msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+msgstr "Ce service fonctionne d’une manière que Grasp ne prend pas encore en charge, rien n’a donc été fait. Le reconnecter n’y changera rien : contactez le support Grasp."
 
 #: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."

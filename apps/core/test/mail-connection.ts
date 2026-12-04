@@ -138,8 +138,9 @@ export const nativeMailConnection = async (): Promise<{ id: string }> => {
 /**
  * A connection to a connector made from an MCP server's URL, in connect's
  * registry, shared unless `owner` is given, whose server listed `tools`
- * (each with its description and input) a moment ago, so connect reads
- * its kept list, which the chat's agent may use (`agentMayUse`).
+ * (each with its description and input) a moment ago, in MCP 2026-07-28,
+ * so connect reads its kept list, which the chat's agent may use
+ * (`agentMayUse`).
  */
 export const connectorConnection = async (
   tools: readonly { name: string; description: string; inputSchema: Json }[],
@@ -151,7 +152,7 @@ export const connectorConnection = async (
   await connectDb().batch([
     connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tool_list_read_at, tool_list_fresh_until, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', 'connector', 'https://mcp.tracker.test/mcp', ?, ?, ?, ?)"
+        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tool_list_read_at, tool_list_fresh_until, tool_list_protocol_version, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', 'connector', 'https://mcp.tracker.test/mcp', ?, ?, '2026-07-28', ?, ?)"
       )
       .bind(
         id,
