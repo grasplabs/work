@@ -8,7 +8,9 @@ import type { NativeConnector } from "./bundled-connectors.ts";
 
 /**
  * A native connector, whose code runs in an isolate of its own: not a
- * connection whose `serverKind` is "connector".
+ * connection whose `serverKind` is "connector". One caller looks up such a
+ * connection's server too: `reachedName` (pending.ts), for a built-in
+ * served through its vendor's MCP server, whose title it shows.
  */
 export type Connector = NativeConnector;
 

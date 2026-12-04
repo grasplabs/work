@@ -70,16 +70,22 @@ const nativeContract = async (
   contract: string
 ): Promise<ConnectorContract | undefined> => {
   const name = contract.slice(0, contract.indexOf("."));
-  const connector =
-    name === composioContractPrefix ? undefined : await connectorFor(env, name);
+  // Only the connection's own connector is looked up, never one the
+  // contract's name alone chose.
+  if (
+    connection.serverKind !== "native" ||
+    connection.server !== name ||
+    name === composioContractPrefix
+  ) {
+    return undefined;
+  }
+  const connector = await connectorFor(env, connection.server);
   const served =
     connector === undefined
       ? undefined
       : generatedContracts(connector.manifest).get(contract);
   if (
     served === undefined ||
-    connection.serverKind !== "native" ||
-    connection.server !== name ||
     connector?.manifest.provider !== connection.provider
   ) {
     return undefined;

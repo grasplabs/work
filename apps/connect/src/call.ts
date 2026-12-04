@@ -338,7 +338,7 @@ const actionFor = async (
   // The chat's agent's call of a connector's or a suite's tool goes by the
   // choice stored for it now (tool-choices.ts): refused before anything
   // is sent when nobody chose one, or it is Never; a suite's once its
-  // release is found to declare it, a connector's after its admin's block.
+  // connector declares it, a connector's after its admin's block.
   const chosenNow = async () =>
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {

@@ -154,7 +154,8 @@ export const shownConnection = {
   serverKind: connections.serverKind,
   server: connections.server,
   // A URL-made connector's title, as its version's manifest says it, for
-  // a connection to it; a built-in's is the release's (`reachedName`).
+  // a connection to it; a built-in's is its manifest's, as `connectorFor`
+  // finds it (`reachedName`).
   // Every column names its table: `connectors` has a `server` and an `id`
   // too, which the subquery would otherwise read.
   connectorName: sql<
@@ -219,9 +220,10 @@ export const heldFilesOf = async (
 
 /**
  * The held call as its tool describes it: only a native connector's tool
- * does, in this release's manifest, which is ours and reviewed. The values
- * are the stored input's own, so the person reads what will run; whatever
- * a Composio server says of its tools is never shown as a description.
+ * does, in the manifest `connectorFor` finds, the release's for now, which
+ * is ours and reviewed. The values are the stored input's own, so the
+ * person reads what will run; whatever a Composio server says of its
+ * tools is never shown as a description.
  */
 export const descriptionOf = async (
   env: Env,

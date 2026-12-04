@@ -79,10 +79,10 @@ export const accountAddressesOf = async (
   provider: OAuthProviderConfig,
   { accessToken, hosts = {} }: Pick<TokenSet, "accessToken" | "hosts">
 ): Promise<AccountAddresses | undefined> => {
-  // The release's own connector for the provider, never one added from a
-  // URL (`provider.connector`), and only one whose connections are this
-  // provider's: a config that signs in as another's, with its server, has
-  // a token of its own that the other's reader never gets.
+  // The connector `connectorFor` finds for the provider, never one added
+  // from a URL (`provider.connector`), and only one whose connections are
+  // this provider's: a config that signs in as another's, with its server,
+  // has a token of its own that the other's reader never gets.
   const connector =
     provider.connector === undefined
       ? await connectorFor(env, provider.server)
