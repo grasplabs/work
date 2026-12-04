@@ -1,5 +1,5 @@
 /**
- * Platform's Readiness (src/deploy/readiness.ts), through the admin's
+ * Platform's Readiness (apps/deployer/src/deploy/readiness.ts), through the admin's
  * entry, written from how onboarding fails when nobody looked first: a
  * stage or domain misset, no shared destination, no release, a
  * secret missing from Secrets Store, a deployer token that can't reach the
@@ -10,19 +10,22 @@ import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { releases } from "../../deployer/src/db/schema.ts";
+import { deployerCheckFailure } from "../../deployer/src/deploy/readiness.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { graspAccount } from "../../deployer/test/grasp-account.ts";
+import { db } from "../../deployer/test/hosting.ts";
+import { placedRelease } from "../../deployer/test/placed.ts";
+import {
+  emptyStoreSecret,
+  useStoreSecrets,
+} from "../../deployer/test/secrets-store.ts";
 import { fetchReadiness } from "../src/admin/deployer-reads.ts";
-import { releases } from "../src/db/schema.ts";
-import { deployerCheckFailure } from "../src/deploy/readiness.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { graspAccount } from "./grasp-account.ts";
-import { db } from "./hosting.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { placedRelease } from "./placed.ts";
-import { emptyStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 
 const token = "test-deployer-token-readiness-5b8e21";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -42,7 +45,7 @@ const withVars = async <T>(
 };
 
 /** Production's own client domain, as its admin is deployed with it. */
-const production = { STAGE: "production", CLIENT_DOMAIN: "ongrasp.app" };
+const production = { STAGE: "production", CLIENT_DOMAIN: "joingrasp.app" };
 
 /** The readiness, as Platform reads it for staff. */
 const readiness = async (): Promise<Readiness> =>
@@ -84,7 +87,7 @@ describe("Platform's Readiness", () => {
       },
       blocking: 2,
       release:
-        "No release is imported yet. CI publishes a release for most merges to main, a few minutes after the merge, and the admin imports it at once; a merge main moves past before it's published goes out in the next release.",
+        "No release is imported yet. CI publishes a release for most merges to main, a few minutes after the merge, and it is imported at once; a merge main moves past before it's published goes out in the next release.",
     });
   });
 
@@ -96,7 +99,7 @@ describe("Platform's Readiness", () => {
       readiness
     );
     const staging = await withVars(
-      { STAGE: "staging", CLIENT_DOMAIN: "ongrasp.app" },
+      { STAGE: "staging", CLIENT_DOMAIN: "joingrasp.app" },
       readiness
     );
 
@@ -108,9 +111,9 @@ describe("Platform's Readiness", () => {
     }).toStrictEqual({
       stage: "blocked",
       stageWords:
-        "STAGE is unset or names no stage, so no operation runs anywhere. Set STAGE to staging or production in apps/admin/wrangler.jsonc for this stage, then run Deploy platform.",
+        "STAGE is unset or names no stage, so no operation runs anywhere. Set STAGE to staging or production in apps/deployer/wrangler.jsonc for this stage, then run Deploy platform.",
       domain:
-        "CLIENT_DOMAIN is ongrasp.app, but staging serves organizations under staging.ongrasp.app. Set CLIENT_DOMAIN to staging.ongrasp.app in apps/admin/wrangler.jsonc for this stage, then run Deploy platform.",
+        "CLIENT_DOMAIN is joingrasp.app, but staging serves organizations under staging.joingrasp.app. Set CLIENT_DOMAIN to staging.joingrasp.app in apps/deployer/wrangler.jsonc for this stage, then run Deploy platform.",
       secrets:
         "Secrets Store has no ROUTER_KEY, so provisioning stops at its first step. Add ROUTER_KEY to the stage's 1Password Environment, then run Deploy platform.",
     });

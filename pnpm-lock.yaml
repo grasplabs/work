@@ -530,6 +530,9 @@ importers:
       capnweb:
         specifier: 'catalog:'
         version: 0.12.0
+      cf:
+        specifier: catalog:cf
+        version: 1.0.0-rc.6(@types/node@26.6.2)
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
@@ -590,9 +593,6 @@ importers:
       '@grasp-os/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@grasp-os/workerflow':
-        specifier: workspace:*
-        version: link:../../packages/workerflow
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
@@ -614,12 +614,6 @@ importers:
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
-      jose:
-        specifier: 'catalog:'
-        version: 6.2.12
-      mime:
-        specifier: 'catalog:'
-        version: 4.1.2
       react:
         specifier: 'catalog:'
         version: 19.3.0
@@ -669,6 +663,9 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.12
       lightningcss:
         specifier: 'catalog:'
         version: 1.33.0
@@ -893,6 +890,52 @@ importers:
       unenv:
         specifier: 'catalog:'
         version: 2.0.0-rc.24
+      vite-plus:
+        specifier: 'catalog:'
+        version: 0.3.3(@opentelemetry/api@1.9.1)(@types/node@26.6.2)(@vitest/browser-playwright@4.1.11)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.162.0(@cloudflare/workers-types@5.20261113.1)(@types/node@26.6.2)
+
+  apps/deployer:
+    dependencies:
+      '@grasp-os/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@grasp-os/workerflow':
+        specifier: workspace:*
+        version: link:../../packages/workerflow
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.45.3(@cloudflare/workers-types@5.20261113.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6)
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
+      mime:
+        specifier: 'catalog:'
+        version: 4.1.2
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@cloudflare/vite-plugin':
+        specifier: catalog:cf
+        version: 2.0.0-rc.5(@types/node@26.6.2)(@voidzero-dev/vite-plus-core@0.3.3(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(workerd@1.20261113.1)
+      '@cloudflare/vitest-plugin':
+        specifier: 'catalog:'
+        version: 1.8.2(@cloudflare/workers-types@5.20261113.1)(@types/node@26.6.2)(vitest@4.1.11)
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261113.1
+      cf:
+        specifier: catalog:cf
+        version: 1.0.0-rc.6(@types/node@26.6.2)
+      drizzle-kit:
+        specifier: 'catalog:'
+        version: 0.31.11
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.12
       vite-plus:
         specifier: 'catalog:'
         version: 0.3.3(@opentelemetry/api@1.9.1)(@types/node@26.6.2)(@vitest/browser-playwright@4.1.11)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
@@ -1608,6 +1651,9 @@ importers:
       entities:
         specifier: 'catalog:'
         version: 9.0.0
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.12
       zod:
         specifier: 'catalog:'
         version: 4.6.7

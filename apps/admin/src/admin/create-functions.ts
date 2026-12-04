@@ -3,11 +3,11 @@
  * every organization's address ends in, and how a company's people sign
  * in, found from its email domain. Nothing of the deploy pipeline.
  */
+import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { clientDomain } from "../client-domain.ts";
 import { detectSignIn } from "./sign-in-detect.ts";
 import type { DetectedSignIn } from "./sign-in-detect.ts";
 

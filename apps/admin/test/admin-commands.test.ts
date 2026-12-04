@@ -3,15 +3,15 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { commandFn } from "../src/clients/command-functions.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { clients } from "../src/db/schema.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 
 // Steering a client's onboarding from its pages (src/clients/commands.ts).
 // The ways it can fail, tried first: a caller Access doesn't vouch for, a
@@ -24,7 +24,7 @@ import { emptyAdminSnapshot } from "./snapshots.ts";
 
 const token = "test-deployer-token-admin-commands-7c2d9a";
 
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 mockAccess();
 
 const db = adminDatabase(env.DB);

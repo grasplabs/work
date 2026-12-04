@@ -11,19 +11,19 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { clientGrid } from "../../deployer/src/clients/grid.ts";
+import { act, adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { companiesOf } from "../src/admin/platform.ts";
-import { clientGrid } from "../src/clients/grid.ts";
 import { defaultLiveOptions, gridLive } from "../src/clients/org-live.ts";
 import type { LiveOptions } from "../src/clients/org-live.ts";
-import { act, adminDatabase } from "../src/db/act.ts";
-import { clients } from "../src/db/schema.ts";
-import { accessJwt, mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 
 const token = "test-deployer-token-grid-4b7d21";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 mockAccess();
 const db = adminDatabase(env.DB);
 const staff = { email: "staff@grasp.test" };

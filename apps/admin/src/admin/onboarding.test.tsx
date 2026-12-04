@@ -3,8 +3,8 @@ import { adminSnapshotSchema } from "@grasp-os/shared/admin-snapshot";
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { emptyAdminSnapshot } from "../../../deployer/test/snapshots.ts";
 import { companies } from "../../test/app.tsx";
-import { emptyAdminSnapshot } from "../../test/snapshots.ts";
 
 // An organization's onboarding (its steps, and its teams under
 // Interviews), as the browser shows it from the snapshot its core answers,

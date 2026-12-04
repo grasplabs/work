@@ -20,7 +20,7 @@
  * three, so a machine that slows down slows all, and the median of `runs`
  * stands. A local figure, not Cloudflare's: the admin logs Cloudflare's
  * own for every upload (`deploy.startup_time`,
- * apps/admin/src/hosting/operation.ts).
+ * apps/deployer/src/hosting/operation.ts).
  *
  * Usage: vp run release:startup <release dir> (the `--out` of release:build)
  */

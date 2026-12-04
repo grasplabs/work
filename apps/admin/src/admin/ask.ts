@@ -28,12 +28,12 @@ import type {
 import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { platformRouteOf } from "@grasp-os/shared/ai-providers";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { adminDatabase, audit } from "../db/act.ts";
-import { ifStored, storeSecret } from "../secrets-store.ts";
 
 /** How long the model may take to answer. */
 export const askTimeoutMs = 90_000;
@@ -216,7 +216,7 @@ export const askGrasp = async (
     return refusal("no_key");
   }
   // On record before the model is asked; a log that can't take it fails the question.
-  await audit(adminDatabase(env.DB), staff, {
+  await audit(adminDatabase(env.ADMIN_DB), staff, {
     action: "admin.ask",
     detail: { turns: turns.length },
   });

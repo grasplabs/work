@@ -10,40 +10,47 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { retryProvisioningFn } from "../src/admin/deployer-acts.ts";
-import { clientGrid } from "../src/clients/grid.ts";
+import { clientGrid } from "../../deployer/src/clients/grid.ts";
 import {
   alerts,
   auditEvents,
   clientProvisions,
   clients,
-} from "../src/db/schema.ts";
-import { failureKind } from "../src/failure-kind.ts";
+} from "../../deployer/src/db/schema.ts";
+import { failureKind } from "../../deployer/src/failure-kind.ts";
 import {
   autoResumeAction,
   episodeOf,
   markNeedsAttention,
   needsAttentionAction,
-} from "../src/hosting/attention.ts";
+} from "../../deployer/src/hosting/attention.ts";
 import {
   reconcileClient,
   reconcileProvisioning,
-} from "../src/hosting/reconcile.ts";
-import { createClient } from "../src/provision/control.ts";
-import { getProvisioning } from "../src/provision/queries.ts";
-import worker from "../src/server.ts";
-import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db, onChannel, release, staff } from "./hosting.ts";
+} from "../../deployer/src/hosting/reconcile.ts";
+import deployerWorker from "../../deployer/src/index.ts";
+import { createClient } from "../../deployer/src/provision/control.ts";
+import { getProvisioning } from "../../deployer/src/provision/queries.ts";
+import {
+  adminWorkflow,
+  adminWorkflows,
+} from "../../deployer/src/workflow-runs.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { db, onChannel, release, staff } from "../../deployer/test/hosting.ts";
+import { recordImported } from "../../deployer/test/releases.ts";
+import {
+  ended,
+  holdSecretReadsOf,
+  startsOf,
+} from "../../deployer/test/runs.ts";
+import type { HeldReads } from "../../deployer/test/runs.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { retryProvisioningFn } from "../src/admin/deployer-acts.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { recordImported } from "./releases.ts";
-import { ended, holdSecretReadsOf, startsOf } from "./runs.ts";
-import type { HeldReads } from "./runs.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 import { setupPage } from "./setup-page.ts";
 
-// Provisioning that heals itself (src/hosting/reconcile.ts): the admin's
+// Provisioning that heals itself (apps/deployer/src/hosting/reconcile.ts): the admin's
 // cron resumes a client that isn't getting anywhere, and tells staff only
 // when it can't. How it can fail, each tried below:
 // - A stuck client left for a person: an attempt gone, a step that failed
@@ -58,7 +65,7 @@ import { setupPage } from "./setup-page.ts";
 //   again.
 
 const token = "test-deployer-token-reconcile-4c7d20";
-mockCloudflareApi(token);
+mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -824,7 +831,7 @@ describe("provisioning that heals itself", () => {
 
     // The cron's tick, every fifth minute: the next one from now.
     const tick = 5 * 60 * 1000;
-    await worker.scheduled?.(
+    await deployerWorker.scheduled(
       {
         cron: "* * * * *",
         scheduledTime: Math.ceil(Date.now() / tick) * tick,

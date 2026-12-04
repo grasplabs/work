@@ -1,6 +1,6 @@
 /**
  * The confirmation before a change to what Stable's organizations run
- * (src/rollout/change.ts): it reads what the change does when it opens
+ * (apps/deployer/src/rollout/change.ts): it reads what the change does when it opens
  * (`previewChangeFn`) and says, in order, what should make staff stop
  * (first, the one thing not to miss), what it does to whom, and what is in
  * the release compared with what runs now, its first few changes. Cancel,

@@ -1,0 +1,45 @@
+/**
+ * Where an organization's Grasp runs, as staff choose it when they
+ * create it: in Grasp Cloud, its data kept in the EU or anywhere in
+ * Cloudflare's network, or on its own premises. Both are fixed once it
+ * is provisioned: every database, bucket and Durable Object is created in
+ * its jurisdiction and can't move, and an on-prem install is its own.
+ */
+import type {
+  hostingKinds,
+  Jurisdiction,
+  OrganizationHosting,
+} from "@grasp-os/shared/deployer/hosting";
+import { eq } from "drizzle-orm";
+
+import type { AdminDatabase } from "../db/act.ts";
+import { clients } from "../db/schema.ts";
+
+export type HostingKind = (typeof hostingKinds)[number];
+
+/**
+ * The jurisdiction a client's databases and buckets are created in, as
+ * Cloudflare names it: R2's `default` for none (a D1 database is then
+ * created with none named).
+ */
+export type ResourceJurisdiction = "eu" | "default";
+
+export const resourceJurisdictionOf = (
+  jurisdiction: Jurisdiction
+): ResourceJurisdiction => (jurisdiction === "eu" ? "eu" : "default");
+
+/** Client `clientId`'s hosting and jurisdiction. Throws for a client the admin has no record of. */
+export const clientHostingOf = async (
+  db: AdminDatabase,
+  clientId: string
+): Promise<OrganizationHosting> => {
+  const row = await db
+    .select({ hosting: clients.hosting, jurisdiction: clients.jurisdiction })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
+  if (row === undefined) {
+    throw new Error(`No client ${clientId}`);
+  }
+  return row;
+};

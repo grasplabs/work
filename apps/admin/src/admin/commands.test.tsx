@@ -3,6 +3,10 @@ import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  interviewingSnapshot,
+  readySnapshot,
+} from "../../../deployer/test/snapshots.ts";
+import {
   act,
   answeredAdmin,
   gridRow,
@@ -11,7 +15,6 @@ import {
   settle,
   until,
 } from "../../test/app.tsx";
-import { interviewingSnapshot, readySnapshot } from "../../test/snapshots.ts";
 
 // A command that can't be undone is given only once staff confirm it: the
 // gate's close button and a person's New start in their row's menu each

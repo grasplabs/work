@@ -12,6 +12,7 @@ Built on Cloudflare Workers with TypeScript, React and Vite+.
 | `apps/connect` | Connector Worker: access to outside systems |
 | `apps/web` | The frontend |
 | `apps/admin` | Grasp's admin: clients, deployments and releases |
+| `apps/deployer` | The deployer: the deploy pipeline the admin drives |
 | `apps/router` | Routes each deployment's hostname |
 | `packages/sdk` | `@grasp-os/sdk`: the API for workflows and pages |
 | `packages/runtime` | `@grasp-os/runtime`: the platform's runtime under the SDK |

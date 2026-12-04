@@ -103,7 +103,7 @@
   // And the runtime profile, `RUNTIME_PROFILE` (src/code-mode.ts): only
   // `cloudflare` makes Code Mode's run record claim the CPU limit as
   // enforced. Not a var here, which local dev and tests read too: the admin
-  // sets it on every client deploy (apps/admin/src/deploy/core-config.ts). Plain workerd
+  // sets it on every client deploy (apps/deployer/src/deploy/core-config.ts). Plain workerd
   // and on-prem say `workerd` (scripts/workerd-smoke-config.ts).
   //
   // Local dev reads none of these from .dev.vars (Wrangler loads only the
@@ -219,7 +219,7 @@
     },
     // The embedding model's files (@grasp-os/embed), each under its hash:
     // the admin's deploy copies in the files the release names
-    // (apps/admin/src/deploy/model-files.ts), and the embedder reads and
+    // (apps/deployer/src/deploy/model-files.ts), and the embedder reads and
     // checks them. Model files only, never client data.
     {
       "binding": "MODEL_FILES",
