@@ -13,7 +13,7 @@
  * - binds, in every env, each rate limit the top level binds, with the
  *   same limit: an env inherits none, so one left out is no limit there;
  * - for a platform Worker (the admin, the deployer, the router, the
- *   connect gateway), names every Cloudflare resource and every Worker it
+ *   gateway), names every Cloudflare resource and every Worker it
  *   binds, and declares the routes it answers on, as the shared names
  *   module (@grasp-os/shared/names) does, has no workers.dev address, and
  *   traces the share of requests its stage gets (`traceSampleRate` of
@@ -39,6 +39,7 @@ import {
   storeSecretName,
   adminHost,
   clientDomain,
+  packageBuilderContainerName,
   packagesBucketName,
   platformMailSender,
   platformRoutes,
@@ -161,7 +162,7 @@ const platformConfigs: Readonly<Record<string, PlatformWorker>> = {
   [adminConfig]: "admin",
   [deployerConfig]: "deployer",
   "apps/router/wrangler.jsonc": "router",
-  "apps/gateway/wrangler.jsonc": "connect-gateway",
+  "apps/gateway/wrangler.jsonc": "gateway",
 };
 
 /**
@@ -252,7 +253,7 @@ const stageNameErrors = (
   }
   // The package builder's tarballs in the stage's own bucket, in the EU.
   for (const bucket of list(field(config, "r2_buckets"))) {
-    if (worker === "connect-gateway") {
+    if (worker === "gateway") {
       expect(
         `the bucket of ${String(field(bucket, "binding"))}`,
         field(bucket, "bucket_name"),
@@ -262,6 +263,17 @@ const stageNameErrors = (
         `the jurisdiction of ${String(field(bucket, "binding"))}`,
         field(bucket, "jurisdiction"),
         "eu"
+      );
+    }
+  }
+  // The package builder's containers in the stage's own application,
+  // named after the builder rather than the Worker.
+  for (const container of list(field(config, "containers"))) {
+    if (worker === "gateway") {
+      expect(
+        `the container application of ${String(field(container, "class_name"))}`,
+        field(container, "name"),
+        packageBuilderContainerName(stage)
       );
     }
   }

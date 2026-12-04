@@ -9,7 +9,9 @@
  * | Deployer Worker              | `grasp-deployer`        | `grasp-deployer-staging`         |
  * | Deployer's D1                | `grasp-deployer-db`     | `grasp-deployer-db-staging`      |
  * | Router Worker                | `grasp-router`          | `grasp-router-staging`           |
- * | Connect gateway Worker       | `grasp-connect-gateway` | `grasp-connect-gateway-staging`  |
+ * | Gateway Worker               | `grasp-gateway`         | `grasp-gateway-staging`          |
+ * | Its packages bucket (R2)     | `grasp-packages`        | `grasp-packages-staging`         |
+ * | Its builder's containers     | `grasp-package-builder` | `grasp-package-builder-staging`  |
  * | Releases bucket (R2)         | `grasp-releases`        | `grasp-releases-staging`         |
  * | Its manifests' queue         | `grasp-release-manifests` | `grasp-release-manifests-staging` |
  * | Router's hostname map (KV)   | `grasp-router-hosts`    | `grasp-router-hosts-staging`     |
@@ -52,13 +54,14 @@ const staged = (base: string, stage: Stage): string =>
 /**
  * The platform's own Workers: the admin (Grasp's staff's pages), the
  * deployer (the deploy pipeline, which the admin alone reaches, by service
- * binding), the router and the connect gateway.
+ * binding), the router and the gateway (connect's calls, mail and the
+ * package builder: apps/gateway).
  */
 export const platformWorkers = [
   "admin",
   "deployer",
   "router",
-  "connect-gateway",
+  "gateway",
 ] as const;
 export type PlatformWorker = (typeof platformWorkers)[number];
 
@@ -87,6 +90,14 @@ export const platformDatabaseName = (
  */
 export const packagesBucketName = (stage: Stage): string =>
   staged(`${namePrefix}packages`, stage);
+
+/**
+ * The container application of the gateway's package builder (its
+ * `BuilderInstance` objects' containers) in `stage`: named after the
+ * builder, not the Worker, as its wrangler.jsonc declares it.
+ */
+export const packageBuilderContainerName = (stage: Stage): string =>
+  staged(`${namePrefix}package-builder`, stage);
 
 /** The R2 bucket the deployer imports releases from, in `stage`. */
 export const releasesBucketName = (stage: Stage): string =>
@@ -158,7 +169,7 @@ export const platformMailSender = (
  * - the admin, on a route for its own hostname, `adminHost`;
  * - the router, on a route for every host below `clientDomain` (each
  *   client's, and the auth relay's);
- * - the deployer and the connect gateway, nowhere: each is reached by
+ * - the deployer and the gateway, nowhere: each is reached by
  *   service binding alone.
  *
  * All in `platformZone`, whose proxied wildcard DNS records cover them.
@@ -296,7 +307,7 @@ export const clientResourceName = (
 
 const deploymentIdSource = `[${deploymentIdAlphabet}]{${deploymentIdLength}}`;
 
-/** A placed client's connect script: what the connect gateway may reach. */
+/** A placed client's connect script: what the gateway may reach. */
 export const clientConnectScriptPattern = new RegExp(
   `^${namePrefix}${deploymentIdSource}-connect$`,
   "u"

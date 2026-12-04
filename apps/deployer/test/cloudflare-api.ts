@@ -49,9 +49,9 @@ import {
   brainReportRequestSchema,
 } from "@grasp-os/shared/brain-report";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { gatewayScriptOf } from "@grasp-os/shared/connect-gateway";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
+import { gatewayScriptOf } from "@grasp-os/shared/gateway";
 import { requestIdHeader } from "@grasp-os/shared/http";
 import {
   clientsNamespace,
@@ -165,9 +165,9 @@ const clockTaskNames = {
 
 /**
  * The connect script core's `CONNECT` binding reaches: the script it names
- * in the account's own Workers, or, bound to the connect gateway, the
+ * in the account's own Workers, or, bound to the gateway, the
  * script its props name in the clients' dispatch namespace, as the gateway
- * forwards to it (@grasp-os/shared/connect-gateway). A core with no
+ * forwards to it (@grasp-os/shared/gateway). A core with no
  * `CONNECT` binding reaches no connect.
  */
 const connectOf = (
@@ -176,7 +176,7 @@ const connectOf = (
 ): ScriptState | undefined => {
   // A stage's gateway forwards into its stage's clients' namespace.
   const stage = stages.find(
-    (each) => binding?.service === platformWorkerName("connect-gateway", each)
+    (each) => binding?.service === platformWorkerName("gateway", each)
   );
   if (stage === undefined) {
     return binding?.service === undefined

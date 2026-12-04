@@ -1,14 +1,14 @@
-// The connect gateway (GRA-1217, its threat model): how a placed client's
-// core reaches its own connect on Workers for Platforms, where Cloudflare
-// refuses a service binding from one user Worker to another (10143,
-// GRA-430). One ordinary platform Worker, holding the binding to the
+// The gateway (apps/gateway; GRA-1217, its threat model): how a placed
+// client's core reaches its own connect on Workers for Platforms, where
+// Cloudflare refuses a service binding from one user Worker to another
+// (10143, GRA-430). One ordinary platform Worker, holding the binding to the
 // clients' dispatch namespace, is what each placed core's `CONNECT`
 // binds, with `props: { script }` the deployer sets from the client's
 // inventory as it uploads core. The gateway forwards every method core
 // calls to that script alone. Account-per-client deployments and on-prem
 // keep their direct `CONNECT` service binding. Each stage has its own
-// gateway (`grasp-connect-gateway`, `-staging`, ./names.ts), which reaches
-// its stage's clients' dispatch namespace alone, the one its router binds.
+// gateway (`grasp-gateway`, `-staging`, ./names.ts), which reaches its
+// stage's clients' dispatch namespace alone, the one its router binds.
 import { clientConnectScriptPattern } from "./names.ts";
 
 /**
@@ -20,8 +20,8 @@ import { clientConnectScriptPattern } from "./names.ts";
  */
 export const packageBuilderService = "grasp-package-builder";
 
-/** What the deployer sets on a placed core's binding to the gateway. */
-export interface ConnectGatewayProps {
+/** What the deployer sets on a placed core's `CONNECT` binding to the gateway. */
+export interface GatewayConnectProps {
   /** The client's connect script in the namespace: `grasp-<deployment id>-connect`. */
   readonly script: string;
 }

@@ -77,7 +77,7 @@ const boundSecrets = (
  * `lookups`, and the Secrets Store bindings of what `target` deploys checked
  * against that store. Only what a config names is looked up: one with no
  * placeholder (a Worker that binds neither the store nor the router's map,
- * such as the connect gateway) comes back as it is.
+ * such as the gateway) comes back as it is.
  *
  * Cloudflare refuses a deploy that binds a secret the store doesn't have
  * (code 10182), and Secrets Store keeps no empty values. So a binding to

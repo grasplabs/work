@@ -151,7 +151,7 @@
     // set (src/clients/settings.ts). Only the deployer binds `MailControl`.
     {
       "binding": "MAIL_CONTROL",
-      "service": "grasp-connect-gateway",
+      "service": "grasp-gateway",
       "entrypoint": "MailControl",
     },
   ],
@@ -369,7 +369,7 @@
       "services": [
         {
           "binding": "MAIL_CONTROL",
-          "service": "grasp-connect-gateway-staging",
+          "service": "grasp-gateway-staging",
           "entrypoint": "MailControl",
         },
       ],
