@@ -130,20 +130,62 @@ const sum = (widths: number[]): number => {
   return all;
 };
 
-/** How wide a step stands: its card, or its lanes side by side, each as wide as its widest step. */
-const nodeWidth = (node: BuildNode): number => {
-  if (node.lanes === undefined) {
-    return CARD_W;
-  }
-  const lanes = node.lanes.map((lane) =>
-    Math.max(CARD_W, ...lane.map(nodeWidth))
-  );
-  return Math.max(CARD_W, sum(lanes) + LANE_GAP * (lanes.length - 1));
+/** Whether a lane stops the run at its end: its last step is an End. */
+const stops = (lane: BuildNode[]): boolean => lane.at(-1)?.offer === "end";
+
+// The widths and each lane's axis lean on each other: a step is as wide as
+// its lanes stand, and a lane stands by the widths of its steps.
+const measure = {
+  /** How wide a list stands: its widest step; of its first `rows` steps alone, when given. */
+  list: (steps: BuildNode[], rows = steps.length): number =>
+    Math.max(CARD_W, ...steps.slice(0, rows).map(measure.node)),
+  /**
+   * Each lane's axis, from the step's own at 0. Lanes stand side by side,
+   * centred under the step; but a guard, one short lane that stops beside
+   * one that goes on, keeps the lane that goes on under the step, straight,
+   * and stands the short one just clear of it: only as far out as the rows
+   * beside it are wide, as nothing lies under a lane that stops.
+   */
+  axes: (lanes: BuildNode[][]): number[] => {
+    const widths = lanes.map((lane) => measure.list(lane));
+    const [first = [], second = []] = lanes;
+    const guard = (short: BuildNode[], long: BuildNode[]) =>
+      lanes.length === 2 &&
+      stops(short) &&
+      !stops(long) &&
+      short.length <= long.length;
+    const beside = (short: BuildNode[], long: BuildNode[]): number =>
+      measure.list(long, short.length) / 2 + LANE_GAP + measure.list(short) / 2;
+    if (guard(first, second)) {
+      return [-beside(first, second), 0];
+    }
+    if (guard(second, first)) {
+      return [0, beside(second, first)];
+    }
+    const total = sum(widths) + LANE_GAP * (widths.length - 1);
+    let left = -total / 2;
+    return widths.map((width) => {
+      const axis = left + width / 2;
+      left += width + LANE_GAP;
+      return axis;
+    });
+  },
+  /** How wide a step stands, about its own axis: its card, or as far as its lanes reach either way, twice. */
+  node: (node: BuildNode): number => {
+    if (node.lanes === undefined) {
+      return CARD_W;
+    }
+    const axes = measure.axes(node.lanes);
+    let reach = CARD_W / 2;
+    for (const [lane, inner] of node.lanes.entries()) {
+      const half = measure.list(inner) / 2;
+      reach = Math.max(reach, Math.abs(axes[lane] ?? 0) + half);
+    }
+    return reach * 2;
+  },
 };
 
-/** How wide a list stands: its widest step. */
-const listWidth = (steps: BuildNode[]): number =>
-  Math.max(CARD_W, ...steps.map(nodeWidth));
+const nodeWidth = measure.node;
 
 /** Where a branching step's lane ports stand on its foot. */
 const portX = (x: number, lane: number, count: number) =>
@@ -283,15 +325,14 @@ export const layoutOf = (drawing: Drawing): Layout => {
         top = Math.max(foot, failBottom) + GAP;
         continue;
       }
-      const widths = node.lanes.map(listWidth);
-      const total = sum(widths) + LANE_GAP * (widths.length - 1);
-      let left = x - total / 2;
+      const axes = measure.axes(node.lanes);
       const laneTop = foot + DROP;
-      const ends: [number, number][] = [];
+      // Where each lane leaves for the join, by lane; a lane that stops
+      // has no way on, so no line down past what stands under it.
+      const ends: [number, [number, number]][] = [];
       let bottom = laneTop;
       for (const [lane, inner] of node.lanes.entries()) {
-        const laneX = left + (widths[lane] ?? CARD_W) / 2;
-        left += (widths[lane] ?? CARD_W) + LANE_GAP;
+        const laneX = x + (axes[lane] ?? 0);
         const laneKey = `${node.id}/${String(lane)}`;
         const port: [number, number] = [
           portX(x, lane, node.lanes.length),
@@ -326,12 +367,14 @@ export const layoutOf = (drawing: Drawing): Layout => {
             d: s(port, [laneX, laneTop]),
             mid: [laneX, laneTop - DROP / 2],
           });
-          ends.push([laneX, laneTop + CARD_H]);
+          ends.push([lane, [laneX, laneTop + CARD_H]]);
           bottom = Math.max(bottom, laneTop + CARD_H);
           continue;
         }
         const laid = list(inner, laneKey, laneX, laneTop, port);
-        ends.push(laid.exit);
+        if (!stops(inner)) {
+          ends.push([lane, laid.exit]);
+        }
         bottom = Math.max(bottom, laid.bottom);
         out.lines.push({
           id: `${laneKey}:end`,
@@ -342,7 +385,7 @@ export const layoutOf = (drawing: Drawing): Layout => {
       }
       const join: [number, number] = [x, bottom + GAP];
       out.joins.push(join);
-      for (const [lane, end] of ends.entries()) {
+      for (const [lane, end] of ends) {
         const line = out.lines.find(
           (each) => each.id === `${node.id}/${String(lane)}:end`
         );
