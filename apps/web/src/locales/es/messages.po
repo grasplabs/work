@@ -879,10 +879,6 @@ msgstr "{leadsWaiting, plural, =0 {Todos los responsables han hablado} one {Falt
 msgid "{line}; {failed}"
 msgstr "{line}; {failed}"
 
-#: src/apps/app-code.tsx
-msgid "{lines, plural, one {# line, read only} other {# lines, read only}}"
-msgstr "{lines, plural, one {# línea, solo lectura} other {# líneas, solo lectura}}"
-
 #: src/settings/interview-teams.tsx
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Tu recordatorio llegó a # persona} other {Tu recordatorio llegó a # personas}} {teams, plural, one {en # equipo.} other {en # equipos.}}"
@@ -6769,10 +6765,6 @@ msgstr "Descargar el diagrama"
 #: src/frame/ui-words.tsx
 msgid "Download table"
 msgstr "Descargar la tabla"
-
-#: src/apps/app-code.tsx
-msgid "Download the file"
-msgstr "Descargar el archivo"
 
 #: src/activity/audit-words.ts
 msgid "Downloaded a file"
