@@ -19,6 +19,10 @@ interface __BaseEnv_Env {
 	MISTRAL_API_KEY: SecretsStoreSecret;
 	OPENROUTER_API_KEY: SecretsStoreSecret;
 	KUGELAUDIO_API_KEY: SecretsStoreSecret;
+	GOOGLE_DIRECTORY_CLIENT_ID: SecretsStoreSecret;
+	GOOGLE_DIRECTORY_CLIENT_SECRET: SecretsStoreSecret;
+	MICROSOFT_DIRECTORY_CLIENT_ID: SecretsStoreSecret;
+	MICROSOFT_DIRECTORY_CLIENT_SECRET: SecretsStoreSecret;
 	ELEVENLABS_API_KEY: SecretsStoreSecret;
 	STRIPE_RESTRICTED_KEY: SecretsStoreSecret;
 	ATTIO_READ_KEY: SecretsStoreSecret;
@@ -61,6 +65,10 @@ declare namespace Cloudflare {
 		MISTRAL_API_KEY: SecretsStoreSecret;
 		OPENROUTER_API_KEY: SecretsStoreSecret;
 		KUGELAUDIO_API_KEY: SecretsStoreSecret;
+		GOOGLE_DIRECTORY_CLIENT_ID: SecretsStoreSecret;
+		GOOGLE_DIRECTORY_CLIENT_SECRET: SecretsStoreSecret;
+		MICROSOFT_DIRECTORY_CLIENT_ID: SecretsStoreSecret;
+		MICROSOFT_DIRECTORY_CLIENT_SECRET: SecretsStoreSecret;
 		ELEVENLABS_API_KEY: SecretsStoreSecret;
 		STRIPE_RESTRICTED_KEY: SecretsStoreSecret;
 		ATTIO_READ_KEY: SecretsStoreSecret;
