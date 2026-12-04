@@ -13481,7 +13481,6 @@ msgstr "La laisser vide"
 msgid "Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean."
 msgstr "Laissez vide pour la boîte aux lettres ou l’espace de stockage du compte lui-même. Sinon, saisissez l’ID de celui que vous voulez."
 
-
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
 msgstr "Laisse les newsletters et les courriels automatiques hors de la liste."
@@ -15072,14 +15071,6 @@ msgstr "Nouveau champ"
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Nouvelle clé"
-
-#: src/workflows/trigger-description.ts
-msgid "New mail in Google"
-msgstr "Nouveau courriel dans Google"
-
-#: src/workflows/trigger-description.ts
-msgid "New mail in Microsoft 365"
-msgstr "Nouveau courriel dans Microsoft 365"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "New mail or a new file"
@@ -26563,6 +26554,7 @@ msgstr "Essai 2 sur 3"
 #: src/workflows/nodes/action-node.tsx
 #: src/workflows/nodes/agent-node.tsx
 #: src/workflows/nodes/try-node.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Réessayer"
 
@@ -26570,9 +26562,6 @@ msgstr "Réessayer"
 #: src/inbox/day/rich.tsx
 #: src/inbox/draft/words.ts
 msgctxt "a draft's main action failed"
-
-#: src/workflows/workflow-triggers.tsx
-
 msgid "Try again"
 msgstr "Réessayer"
 
