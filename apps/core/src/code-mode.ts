@@ -4,6 +4,7 @@ import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { redact } from "@grasp-os/shared/redact";
+import { rpcCopyNodeBounds } from "@grasp-os/shared/rpc-accounting";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
@@ -595,6 +596,9 @@ export type RunApis = Readonly<
 const BridgeTarget = boundedRpcTarget({
   depth: isolateArgumentDepth,
   size: browserMessageSize,
+  // As many values as one message of a session may hold: a call over
+  // workerd's RPC has no accountant counting them as it is read.
+  nodes: rpcCopyNodeBounds.maxMessageNodes,
 });
 
 /**

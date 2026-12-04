@@ -21,7 +21,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { memberRoleSchema } from "@grasp-os/shared/subject-members";
 import { z } from "zod";
 
-import { defineCapability } from "./agent-capabilities.ts";
+import { defineCapability, jsonTextWithin } from "./agent-capabilities.ts";
 import { asPerson, readDenied } from "./agent-person.ts";
 import {
   admitEffect,
@@ -102,11 +102,12 @@ const markIfReadsPrivate = async (
 
 /**
  * A call's request as the JSON text an App's function reads: refused past
- * what a page's call may send (`functionRequestMaxBytes`).
+ * what a page's call may send (`functionRequestMaxBytes`), as it is
+ * measured, before any of its text is made.
  */
 const requestTextOf = (request: unknown): string => {
-  const text = JSON.stringify(request ?? null);
-  if (new TextEncoder().encode(text).byteLength > functionRequestMaxBytes) {
+  const text = jsonTextWithin(request ?? null, functionRequestMaxBytes);
+  if (text === undefined) {
     throw functionErrors.create("contract.input_too_large", {
       maxBytes: functionRequestMaxBytes,
     });

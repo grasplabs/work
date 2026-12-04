@@ -45,6 +45,7 @@ import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError, issuesOf, messageOf } from "@grasp-os/shared/errors";
+import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -55,7 +56,7 @@ import type { Permission } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { z } from "zod";
 
-import { defineCapability } from "./agent-capabilities.ts";
+import { defineCapability, jsonTextWithin } from "./agent-capabilities.ts";
 import type {
   Capability,
   CapabilityCall,
@@ -1723,6 +1724,13 @@ export class BuildApi extends RunApi {
         // (chats-rpc.ts), before anything of the draft is read: a loop of
         // the agent's spends their budget too, a refused call included.
         await admitPreviewCall(this.env, by, id);
+        // Within what a page's call may send, as its text is measured,
+        // before any of it is made.
+        if (jsonTextWithin(args ?? {}, functionRequestMaxBytes) === undefined) {
+          throw functionErrors.create("contract.input_too_large", {
+            maxBytes: functionRequestMaxBytes,
+          });
+        }
         if (!isPlainData(args ?? {})) {
           throw appErrors.create("app.invalid", {
             issues: ["A function's path and its input, as plain data."],
@@ -2784,6 +2792,8 @@ systems only through its connections.`,
       description: `Makes up to ${maxCalls} \`env.buildCall\`s in one go, each as \`env.buildCall\` makes it: queries side by side, at most ${callsAtOnce} under way, and each mutation or action only after every call listed before it, and before any listed after it, so the store changes in the order listed and a query reads what came before it. Each call's answer, in the order listed; rejected as the first call in that order that threw: its \`code\`, a \`message\` that names the call, and \`details\` with \`call\` (its place in the list, from 0), \`method\` and \`answers\` (those of the calls before it, whose changes stay). Use it to try several functions, or to add example records, at once.`,
       parameters: obj({
         app: appParameter,
+        // No `maxItems`: a longer list is refused by the method, recorded
+        // against the App under `build.calls`, as the audit log reads it.
         calls: arr(obj(previewCall)),
       }),
       returns: arr(previewAnswer),
@@ -2853,8 +2863,13 @@ systems only through its connections.`,
         }),
       }),
       returns: obj({ id: str(), status: str() }),
-      run: async ({ env, scope }, { app, request }) =>
-        await new BuildApi(env, scope).requestPermission(app, request),
+      run: async ({ env, scope }, { app, request }) => {
+        const { id, status } = await new BuildApi(env, scope).requestPermission(
+          app,
+          request
+        );
+        return { id, status };
+      },
     }),
     defineCapability({
       name: "buildResolveDependencies",
@@ -2921,8 +2936,19 @@ systems only through its connections.`,
           )
         ),
       }),
-      run: async ({ env, scope }, { app, ...intent }) =>
-        await new BuildApi(env, scope).resolveDependencies(app, intent),
+      run: async ({ env, scope }, { app, ...intent }) => {
+        const { id, status, graphHash, lock, peerNotes } = await new BuildApi(
+          env,
+          scope
+        ).resolveDependencies(app, intent);
+        return {
+          id,
+          status,
+          graphHash,
+          lock: { direct: lock.direct },
+          ...(peerNotes === undefined ? {} : { peerNotes }),
+        };
+      },
     }),
   ],
 };

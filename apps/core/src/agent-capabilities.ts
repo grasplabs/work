@@ -4,6 +4,7 @@ import { compile } from "@earendil-works/pi-schema";
 import type { Schema, Static, Validator } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
 import { log } from "@grasp-os/shared/log";
+import { rpcCopyNodeBounds } from "@grasp-os/shared/rpc-accounting";
 
 import { auditToolCall, requireOpenRun } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
@@ -109,43 +110,199 @@ const validatorOf = (schema: Schema): Validator => {
   return made;
 };
 
+/** The most values one call's input may hold: as many as one message of a session (rpc-accounting.ts). */
+const maxInputNodes = rpcCopyNodeBounds.maxMessageNodes;
+
+/** A list or an object the walk is in, and how far. */
+interface Within {
+  /** Its key in what holds it; none for the input itself. */
+  readonly key: string | undefined;
+  readonly list: readonly unknown[] | undefined;
+  readonly object: object | undefined;
+  readonly keys: readonly string[];
+  next: number;
+}
+
+/** Why input isn't plain JSON data, and where. */
+interface NotPlain {
+  at: string;
+  why: string;
+}
+
+const notJson =
+  "not JSON data (text, numbers, true or false, null, lists and objects only)";
+
 /**
- * Where `value` holds something that isn't plain JSON data (a typed array,
- * a stream, a date, a map, a function), as a JSON Pointer; undefined for
- * none. Checked before anything reads it: such a value would make the
- * text of the JSON it stands for many times its own size.
+ * Where `value` holds something that isn't plain JSON data, and why: a
+ * typed array, a stream, a date, a map, a function; a list with holes; or
+ * more than {@link maxInputNodes} values in all. Undefined for none. Walked
+ * one value at a time, a list's length checked before it is entered, and
+ * where it is told only for a refusal, so input built to be expensive (a
+ * list of millions of holes, a message of a few bytes) costs no more than
+ * its bound.
  */
-const notPlainAt = (value: unknown): string | undefined => {
-  const open: { at: string; value: unknown }[] = [{ at: "", value }];
-  for (let next = open.pop(); next !== undefined; next = open.pop()) {
-    const { at, value: held } = next;
-    if (held === null || typeof held !== "object") {
-      if (typeof held === "function" || typeof held === "symbol") {
-        return at;
-      }
-      if (typeof held === "bigint") {
-        return at;
-      }
-      continue;
+const notPlainAt = (value: unknown): NotPlain | undefined => {
+  const within: Within[] = [];
+  let nodes = 0;
+  const refusal = (key: string | undefined, why: string): NotPlain => ({
+    at: [...within.map((each) => each.key), key]
+      .filter((each): each is string => each !== undefined)
+      .map((each) => `/${each}`)
+      .join(""),
+    why,
+  });
+  /** Counts `held` at `key`, and enters it when it holds more. */
+  const visit = (held: unknown, key?: string): NotPlain | undefined => {
+    nodes += 1;
+    if (nodes > maxInputNodes) {
+      return refusal(key, `more than ${maxInputNodes} values in all`);
+    }
+    // Undefined too, as JSON leaves out a property set to it.
+    if (
+      held === null ||
+      held === undefined ||
+      typeof held === "string" ||
+      typeof held === "number" ||
+      typeof held === "boolean"
+    ) {
+      return undefined;
+    }
+    if (typeof held !== "object") {
+      return refusal(key, notJson);
     }
     const prototype: unknown = Object.getPrototypeOf(held);
     if (Array.isArray(held)) {
       if (prototype !== Array.prototype) {
-        return at;
+        return refusal(key, notJson);
       }
-      for (const [index, item] of held.entries()) {
-        open.push({ at: `${at}/${index}`, value: item });
+      if (held.length > maxInputNodes - nodes) {
+        return refusal(key, `more than ${maxInputNodes} values in all`);
       }
-      continue;
+      within.push({ key, list: held, object: undefined, keys: [], next: 0 });
+      return undefined;
     }
     if (prototype !== Object.prototype && prototype !== null) {
-      return at;
+      return refusal(key, notJson);
     }
-    for (const [key, item] of Object.entries(held)) {
-      open.push({ at: `${at}/${key}`, value: item });
+    const keys = Object.keys(held);
+    if (keys.length > maxInputNodes - nodes) {
+      return refusal(key, `more than ${maxInputNodes} values in all`);
+    }
+    within.push({ key, list: undefined, object: held, keys, next: 0 });
+    return undefined;
+  };
+  let refused = visit(value);
+  while (refused === undefined && within.length > 0) {
+    const at = within.at(-1);
+    if (at === undefined) {
+      break;
+    }
+    const { list, object, keys } = at;
+    if (list !== undefined) {
+      if (at.next >= list.length) {
+        within.pop();
+        continue;
+      }
+      const index = at.next;
+      at.next += 1;
+      refused = Object.hasOwn(list, index)
+        ? visit(list[index], String(index))
+        : refusal(String(index), "a hole in a list, which JSON has none of");
+      continue;
+    }
+    if (object === undefined || at.next >= keys.length) {
+      within.pop();
+      continue;
+    }
+    const key = keys[at.next] ?? "";
+    at.next += 1;
+    refused = visit(Reflect.get(object, key), key);
+  }
+  return refused;
+};
+
+/**
+ * The UTF-8 bytes the character at `at` of `text` takes in its JSON
+ * text, and how many code units it is.
+ */
+const escapedAt = (
+  text: string,
+  at: number
+): [bytes: number, units: number] => {
+  const point = text.codePointAt(at) ?? 0;
+  if (point === 0x22 || point === 0x5c) {
+    return [2, 1];
+  }
+  if (point < 0x20) {
+    // A backspace, tab, line feed, form feed or carriage return as two
+    // characters; any other as six.
+    return [point >= 0x08 && point <= 0x0d && point !== 0x0b ? 2 : 6, 1];
+  }
+  if (point < 0x80) {
+    return [1, 1];
+  }
+  if (point < 0x8_00) {
+    return [2, 1];
+  }
+  if (point > 0xff_ff) {
+    return [4, 2];
+  }
+  // Half of a pair alone is written as an escape of six characters.
+  return point >= 0xd8_00 && point <= 0xdf_ff ? [6, 1] : [3, 1];
+};
+
+/**
+ * `value`'s JSON text, as `JSON.stringify` writes it, or undefined where it
+ * would pass `maxBytes` UTF-8 bytes: measured first, one value and one
+ * character at a time, stopping as soon as it passes, so the text of a
+ * value that would be many times its own size is never made. For input a
+ * capability checked as plain JSON data (`notPlainAt`).
+ */
+export const jsonTextWithin = (
+  value: unknown,
+  maxBytes: number
+): string | undefined => {
+  let bytes = 0;
+  const pending: unknown[] = [value];
+  while (pending.length > 0 && bytes <= maxBytes) {
+    const held = pending.pop();
+    if (typeof held === "string") {
+      bytes += 2;
+      for (let at = 0; at < held.length && bytes <= maxBytes;) {
+        const [more, units] = escapedAt(held, at);
+        bytes += more;
+        at += units;
+      }
+    } else if (Array.isArray(held)) {
+      bytes += 1 + Math.max(held.length, 1);
+      for (const each of held) {
+        pending.push(each);
+      }
+    } else if (typeof held === "object" && held !== null) {
+      const entries = Object.entries(held).filter(
+        ([, each]) => each !== undefined
+      );
+      bytes += 1 + Math.max(entries.length, 1);
+      for (const [key, each] of entries) {
+        pending.push(key, each);
+        bytes += 1;
+      }
+    } else {
+      bytes +=
+        typeof held === "number" || typeof held === "boolean"
+          ? String(held).length
+          : 4;
     }
   }
-  return undefined;
+  if (bytes > maxBytes) {
+    return undefined;
+  }
+  // Within its bound now, so cheap to write and to measure exactly.
+  const text: unknown = JSON.stringify(value);
+  return typeof text === "string" &&
+    new TextEncoder().encode(text).byteLength <= maxBytes
+    ? text
+    : undefined;
 };
 
 /**
@@ -159,7 +316,7 @@ const refusalOf = (of: Capability, args: unknown): string | undefined => {
   const input = args ?? {};
   const unplain = notPlainAt(input);
   if (unplain !== undefined) {
-    return `${of.name} refused its input:\n- ${unplain === "" ? "the input" : unplain}: not JSON data (text, numbers, true or false, null, lists and objects only)`;
+    return `${of.name} refused its input:\n- ${unplain.at === "" ? "the input" : unplain.at}: ${unplain.why}`;
   }
   const validator = validatorOf(of.parameters);
   if (validator.check(input)) {
@@ -188,25 +345,27 @@ export const checkedInput = (of: Capability, args: unknown): unknown => {
 };
 
 /**
- * What `of` answered, once it is what its `returns` declares: an answer
- * that isn't is the platform's fault, never the caller's, and reaches the
- * caller as a failure, as pi refuses a tool's structured output that
- * doesn't match its schema.
+ * What `of` answered, handed on as it is. One that isn't what its
+ * `returns` declares is the platform's drift, logged by the capability and
+ * the kinds of mismatch alone, never a path or a value of the answer (a
+ * path holds the answer's keys, a file's path say), and never a failure: by
+ * then the call may have written, and a caller told otherwise would ask
+ * again. The tests make every answer match (capability-answers.test.ts),
+ * as pi's code mode will hold each to its schema.
  */
 const answered = (of: Capability, answer: unknown): unknown => {
   const validator = validatorOf(of.returns);
-  if (validator.check(answer)) {
-    return answer;
+  if (!validator.check(answer)) {
+    log.error("agent.capability_answer_invalid", {
+      capability: of.name,
+      mismatches: [
+        ...new Set(validator.errors(answer).map(({ message }) => message)),
+      ]
+        .slice(0, maxProblemsNamed)
+        .join("; "),
+    });
   }
-  log.error("agent.capability_answer_invalid", {
-    capability: of.name,
-    problems: validator
-      .errors(answer)
-      .slice(0, maxProblemsNamed)
-      .map(({ path, message }) => `${path}: ${message}`)
-      .join("; "),
-  });
-  throw new Error(`${of.name} failed: its answer wasn't what it declares.`);
+  return answer;
 };
 
 /**

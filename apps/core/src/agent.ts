@@ -33,7 +33,13 @@ import { docsSection } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
-import { describeRun, resultLimits, runCode, sourceHash } from "./code-mode.ts";
+import {
+  describeRun,
+  resultLimits,
+  runCode,
+  sourceHash,
+  utf8Bytes,
+} from "./code-mode.ts";
 import type { CodeRun, OutsideRead, RunEnd } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { HeldDecision, heldStepIn, heldViewOf, jsonOf } from "./held-steps.ts";
@@ -119,6 +125,46 @@ const readApiInputSchema = z.strictObject({
   names: z.array(z.string().max(64)).min(1).max(32),
 });
 
+/** Room a read keeps for its note of the APIs it leaves for another. */
+const readNoteRoom = 1024;
+
+/**
+ * The declarations of the APIs `names` names, in the order named, as many
+ * as fit in one result whole (`resultLimits`), and a note of the rest to
+ * read in another call: never one cut short.
+ */
+const declarationsRead = (
+  apis: readonly AgentApi[],
+  names: readonly string[]
+): string => {
+  const read: string[] = [];
+  const left: string[] = [];
+  let bytes = 0;
+  for (const name of names) {
+    const api = apis.find((each) => each.name === name);
+    if (api === undefined) {
+      continue;
+    }
+    const text = declarationsOf(
+      api.instructions ?? api.summary,
+      api.capabilities
+    );
+    const more = utf8Bytes(text) + 2;
+    if (
+      left.length > 0 ||
+      (read.length > 0 && bytes + more > resultLimits.maxBytes - readNoteRoom)
+    ) {
+      left.push(name);
+      continue;
+    }
+    read.push(text);
+    bytes += more;
+  }
+  return left.length === 0
+    ? read.join("\n\n")
+    : `${read.join("\n\n")}\n\n// More than one result holds: read ${left.join(", ")} with readApi next.`;
+};
+
 /**
  * The tool that reads APIs' declarations (GRA-1065): each capability as
  * TypeScript, rendered from its schemas, with its description. Declarations
@@ -154,15 +200,7 @@ export const readApi = (apis: readonly AgentApi[]) =>
       }
       return await Promise.resolve({
         output: [
-          {
-            type: "text" as const,
-            text: apis
-              .filter(({ name }) => names.includes(name))
-              .map(({ instructions, summary, capabilities }) =>
-                declarationsOf(instructions ?? summary, capabilities)
-              )
-              .join("\n\n"),
-          },
+          { type: "text" as const, text: declarationsRead(apis, names) },
         ],
       });
     },

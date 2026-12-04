@@ -141,6 +141,43 @@ describe("chat agent", () => {
     );
   });
 
+  it("reads as many APIs as one result holds whole when asked for every one at once, and names the rest to read next", async () => {
+    const { userId } = await signedInWithRole(idp, "builder");
+    const names = agentApis.map(({ name }) => name);
+    const { stub, chat, ask } = await chatOf(
+      userId,
+      readApiStep(...names),
+      says("Read.")
+    );
+
+    await ask("Read every API at once.");
+
+    const results = await toolResults(stub, chat.id);
+    const read = results.find(({ tool }) => tool === "readApi");
+    const text = read?.text ?? "";
+    const note =
+      /\n\n\/\/ More than one result holds: read (?<left>.+) with readApi next\.$/u.exec(
+        text
+      );
+    const left = note?.groups?.left?.split(", ") ?? [];
+    const declared = names.filter((name) => !left.includes(name));
+    expect({
+      isError: read?.isError,
+      some: declared.length > 0 && left.length > 0,
+      inOrder: [...declared, ...left],
+      whole: declared.every((name) =>
+        (agentApis.find((api) => api.name === name)?.capabilities ?? [])
+          .filter((each) => callableBy(each, "code"))
+          .every((each) => text.includes(`  ${each.name}(args: `))
+      ),
+    }).toStrictEqual({
+      isError: false,
+      some: true,
+      inOrder: names,
+      whole: true,
+    });
+  });
+
   it("refuses input that isn't JSON data, as any refused call: counted, recorded under the capability's name, and saying where", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
