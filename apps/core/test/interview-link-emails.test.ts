@@ -104,9 +104,8 @@ const sentTo = (mail: { sent: EmailMessageBuilder[] }) =>
   mail.sent.map(({ to, subject }) => ({ to, subject }));
 
 // The company is named after its sign-in domain: acme.test gives Acme.
-const linkSubject = "Acme x Grasp: Your personal link to talk with Stephen";
-const reminderSubject =
-  "Reminder — Acme x Grasp: Your personal link to talk with Stephen";
+const linkSubject = "Talk with Stephen about your work at Acme";
+const reminderSubject = "Reminder: talk with Stephen about your work at Acme";
 
 /**
  * Whom a mail went to, and whether it was a reminder or the link: by its
@@ -114,7 +113,7 @@ const reminderSubject =
  */
 const whichTo = ({ to, subject }: EmailMessageBuilder) => [
   to,
-  subject.startsWith("Reminder — ") ? "reminder" : "link",
+  subject.startsWith("Reminder: ") ? "reminder" : "link",
 ];
 
 describe("the interview link emails", () => {
@@ -210,15 +209,14 @@ describe("the interview link emails", () => {
       replyTo: sent?.replyTo,
       subject: sent?.subject,
       hello: sent?.text?.startsWith("Hallo Lea,"),
-      lead: sent?.text?.includes("über die Arbeit deines Teams"),
+      lead: sent?.text?.includes("um die Arbeit deines Teams"),
       link: link !== undefined && (sent?.html?.includes(link) ?? false),
       surname: sent?.text?.includes(sentinel),
       headers: sent?.headers,
     }).toStrictEqual({
       from: { name: "Stephen at Grasp", email: "onboarding@mail.grasp.test" },
       replyTo: "ada@acme.test",
-      subject:
-        "Acme Werke x Grasp: Dein persönlicher Link für das Gespräch mit Stephen",
+      subject: "Sprich mit Stephen über deine Arbeit bei Acme Werke",
       hello: true,
       lead: true,
       link: true,
@@ -1121,6 +1119,7 @@ describe("the onboarding's mail texts", () => {
       company: "Acme",
       closes: "2026-10-30",
       replyTo: "ada@acme.test",
+      origin: "https://acme.grasp.test",
     };
     const place = /\{[^}]*\}/u;
     const mails = interviewLocales.flatMap((locale) => [
@@ -1135,6 +1134,7 @@ describe("the onboarding's mail texts", () => {
         locale,
         mail: updateMail({
           locale,
+          origin: "https://acme.grasp.test",
           company: "Acme",
           closes: "2026-10-30",
           numbers: { asked: 17, talked: 11, leadsTalked: 2, leads: 3 },

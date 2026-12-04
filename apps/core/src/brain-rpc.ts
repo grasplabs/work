@@ -31,7 +31,6 @@ import type { KickoffView } from "@grasp-os/shared/kickoff";
 import { minTeamShown, teamNameKey } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
-import { companyNameOf } from "@grasp-os/shared/organization";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { hoursPerWeek } from "@grasp-os/shared/thinking";
@@ -40,7 +39,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { organizationId } from "./auth/auth.ts";
-import { signInConfig } from "./auth/config.ts";
 import { forget, forgetPreview } from "./brain-forget.ts";
 import {
   answerGap,
@@ -59,6 +57,7 @@ import {
 import type { HeldRecords, OnboardingHeld } from "./brain-records.ts";
 import { teamGroupsOf } from "./brain-team-groups.ts";
 import { askMorePeople, workKnowledge } from "./brain-work.ts";
+import { companyNameIn } from "./company-name.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { catalogEntries, personOf } from "./connections.ts";
 import { organizations } from "./db/core/schema.ts";
@@ -674,7 +673,7 @@ const kickoffTeamsOf = async (
 
 /**
  * The company's name: its row's, never the placeholder core made it with
- * (`companyNameOf`); empty when nothing names it.
+ * (`companyNameIn`); empty when nothing names it.
  */
 export const organizationName = async (env: Env): Promise<string> => {
   const row = await drizzle(env.DB)
@@ -682,7 +681,7 @@ export const organizationName = async (env: Env): Promise<string> => {
     .from(organizations)
     .where(eq(organizations.id, organizationId))
     .get();
-  return companyNameOf(row?.name ?? "", signInConfig(env)?.domains ?? []) ?? "";
+  return companyNameIn(env, row?.name ?? "") ?? "";
 };
 
 /** A catalog entry's key: its source and id. */

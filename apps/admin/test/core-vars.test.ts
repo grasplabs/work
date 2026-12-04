@@ -38,6 +38,7 @@ describe("a placed client's core vars", () => {
       clientId,
       derivedCoreConfig({
         clientId,
+        name: "Acme",
         stage: "production",
         signIn: JSON.stringify(signIn),
         domain,
@@ -49,17 +50,20 @@ describe("a placed client's core vars", () => {
     expect({
       names: Object.keys(vars).toSorted(),
       clientId: vars.CLIENT_ID,
+      name: vars.CLIENT_NAME,
       mailFrom: vars.MAIL_FROM,
       change: vars.PLATFORM_CHANGE,
     }).toStrictEqual({
       names: [
         "CLIENT_ID",
+        "CLIENT_NAME",
         "MAIL_FROM",
         "PLATFORM_CHANGE",
         "RUNTIME_PROFILE",
         "SIGN_IN",
       ],
       clientId,
+      name: "Acme",
       // The stage's one sender, whatever the organization.
       mailFrom: platformMailSender("production"),
       change,
@@ -73,6 +77,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
     const relay = oauthRelayOf({ STAGE: stage, CLIENT_DOMAIN: servedUnder });
     return derivedCoreConfig({
       clientId: "acme",
+      name: "Acme",
       stage: "production",
       signIn: JSON.stringify(signIn),
       domain: servedUnder,
@@ -110,6 +115,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
       try {
         derivedCoreConfig({
           clientId: "acme",
+          name: "Acme",
           stage: "production",
           signIn: JSON.stringify(signIn),
           domain: clientDomain("staging"),
@@ -130,6 +136,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
   it("names the onboarding its company starts with, only where staff chose one", () => {
     const inputs = {
       clientId: "acme",
+      name: "Acme",
       stage: "production" as const,
       signIn: JSON.stringify(signIn),
       domain,
@@ -148,6 +155,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
   it("says since when its deployment is closed, only for a company added with an onboarding", () => {
     const inputs = {
       clientId: "acme",
+      name: "Acme",
       stage: "production" as const,
       signIn: JSON.stringify(signIn),
       domain,

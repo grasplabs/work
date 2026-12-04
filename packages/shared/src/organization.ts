@@ -54,16 +54,21 @@ export const nameOfDomain = (domain: string): string | null => {
 
 /**
  * What the company is called, for what people read: the organization's
- * own name, or, while it has only the one core gave it, the name its
- * first sign-in domain spells. Null when neither gives one.
+ * own name; while it has only the one core gave it, the name staff gave
+ * the client in Grasp's admin (`given`, core's `CLIENT_NAME`); failing
+ * that, the name its first sign-in domain spells. Null when none gives one.
  */
 export const companyNameOf = (
   name: string,
-  domains: readonly string[]
+  domains: readonly string[],
+  given = ""
 ): string | null => {
   const own = name.trim();
   if (own !== "" && own !== placeholderOrganizationName) {
     return own;
+  }
+  if (given.trim() !== "") {
+    return given.trim();
   }
   const [domain] = domains;
   return domain === undefined ? null : nameOfDomain(domain);

@@ -44,6 +44,12 @@ interface __BaseEnv_Env {
    */
   ONBOARDING_START?: unknown;
   /**
+   * The name staff gave the client in Grasp's admin: what the company is
+   * called while its organization has no name of its own
+   * (src/company-name.ts). Unset where staff gave none.
+   */
+  CLIENT_NAME?: unknown;
+  /**
    * When the deployment was made, where it starts closed
    * (src/onboarding/gate.ts): an ISO date and time, set by Grasp's admin
    * for a company staff added with an onboarding, so its gate is closed

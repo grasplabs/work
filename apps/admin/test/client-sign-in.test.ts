@@ -153,6 +153,7 @@ describe("a client's sign-in", () => {
       signInConfigSchema.parse(
         derivedCoreConfig({
           clientId: "acme",
+          name: "Acme",
           stage: "production",
           signIn: record,
           domain: "grasp.test",
