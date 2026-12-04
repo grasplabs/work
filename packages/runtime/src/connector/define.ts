@@ -1193,8 +1193,24 @@ export const tool = <
 
 /** A connector written on the SDK: its server, and what it declares. */
 export interface DefinedConnector extends Connector {
-  /** Read by connect's build, which holds its tools to the mirror rule. */
+  /** What it declares, which `withNativeSyncs` serves again. */
   readonly declaration: ConnectorDeclaration;
+}
+
+/**
+ * What a declared connector's server answers `declarationMethod` with:
+ * what the mirror rule reads of it besides its manifest. The path its
+ * routes are under, the vendor's spec its tools were generated from, and
+ * each tool's routes as declared and the descriptors of its arguments and
+ * its answer. Connect's build reads it from the connector's isolate and
+ * checks it there, never trusting the code that answered it.
+ */
+interface DeclaredShapes {
+  readonly base?: string;
+  readonly openapi?: ApiConnectorDeclaration["openapi"];
+  readonly tools: Readonly<
+    Record<string, Pick<ConnectorTool, "routes" | "args" | "returns">>
+  >;
 }
 
 /**
@@ -1313,6 +1329,20 @@ const serveDeclared = (
   }
   const reader =
     declaration.mcp === undefined ? declaration.auth.addresses : undefined;
+  // Read only when asked: a generated connector's tools are getters, and
+  // a call's isolate reads only the tool it calls (above).
+  const shapes = (): DeclaredShapes => ({
+    ...(base === undefined ? {} : { base }),
+    ...(declaration.openapi === undefined
+      ? {}
+      : { openapi: declaration.openapi }),
+    tools: Object.fromEntries(
+      Object.entries(tools).map(([toolName, { routes, args, returns }]) => [
+        toolName,
+        { routes, args, returns },
+      ])
+    ),
+  });
   // Assigned, not spread: spreading would read the manifest, which an
   // isolate builds only when it is read.
   return Object.assign(
@@ -1339,7 +1369,8 @@ const serveDeclared = (
       served,
       nativeSyncs,
       servedEvents,
-      reader === undefined ? undefined : addressesReaderOf(reader, connector)
+      reader === undefined ? undefined : addressesReaderOf(reader, connector),
+      shapes
     ),
     { declaration }
   );

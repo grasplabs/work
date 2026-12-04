@@ -155,6 +155,7 @@ export {
   findMetaKey,
   httpMethods,
   isEventTimestamp,
+  declarationMethod,
   manifestMethod,
   maxChangeBytes,
   maxEventCursorBytes,

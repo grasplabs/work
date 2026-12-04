@@ -1,5 +1,9 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import { isPathSegment, validateValue } from "@grasp-os/runtime/host";
+import {
+  descriptorFromText,
+  isPathSegment,
+  validateValue,
+} from "@grasp-os/runtime/host";
 import { z } from "zod";
 
 import { servedElsewhere } from "./openapi.ts";
@@ -54,6 +58,14 @@ export interface MirrorTool {
   /** What the tool rules read of it besides its name (tool-names.ts). */
   readonly ruled: RuledShape;
 }
+
+/**
+ * A descriptor of a tool's arguments or answer as its connector's isolate
+ * answered it (connect's build), read as one of unknown origin is: throws
+ * unless it is one.
+ */
+export const mirrorDescriptor = (value: unknown): ValueDescriptor =>
+  descriptorFromText(JSON.stringify(value));
 
 /** What breaks the rule: of a tool, or of a route the vendor's names name. */
 export type MirrorProblem =
