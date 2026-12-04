@@ -39,7 +39,7 @@ import {
   usableConnection,
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
-import { nativeAction, nativeServer } from "./connectors.ts";
+import { nativeAction, nativeRelease, nativeServer } from "./connectors.ts";
 import {
   effectKeyOf,
   hashCall,
@@ -323,7 +323,7 @@ const actionFor = async (
 ): Promise<{
   tool: McpTool;
   recovery: RecoveryMode;
-  /** The native connector build that serves it (`Connector`'s `release`). */
+  /** The native connector build that serves it (`nativeRelease`). */
   release: string | null;
   /** It attaches files (GRA-887): only a native connector's write does. */
   takesFiles: boolean;
@@ -353,7 +353,7 @@ const actionFor = async (
       ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
-      release: native.connector.release,
+      release: await nativeRelease(native.connector),
       open: async () => await nativeServer(env, connection, native, claims),
       openLookup: async () =>
         await nativeServer(

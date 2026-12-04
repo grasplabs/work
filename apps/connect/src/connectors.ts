@@ -6,13 +6,13 @@ import type {
 } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { exports } from "cloudflare:workers";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { loadConnector } from "./connector-isolate.ts";
 import { connectorFor } from "./connector-lookup.ts";
-import type { Connector } from "./connector-lookup.ts";
 import type { EgressProps } from "./egress.ts";
 import { callTimeoutMs, mcpServer } from "./mcp.ts";
 import type { McpServer, McpTool, NativeMcpServer } from "./mcp.ts";
@@ -34,6 +34,41 @@ import { connectorCredentialFor } from "./tokens.ts";
 //
 // Whatever a connector logs stays in its isolate: connector-isolate.ts
 // loads it silenced (GRA-940).
+
+/** The build a connector's code makes (`nativeRelease`). */
+export const releaseOf = async ({
+  manifest,
+  code,
+}: NativeConnector): Promise<string> => {
+  const hash = await sha256Hex(code);
+  return `${manifest.name}+${hash.slice(0, 16)}`;
+};
+
+/**
+ * Each connector's release, as `nativeRelease` derived it: the release
+ * itself, never a promise of it, which would be the request's that made
+ * it (no-shared-io).
+ */
+const releases = new Map<NativeConnector, string>();
+
+/**
+ * Which build of a connector this is: `name+<hash>`, the hash the first
+ * 16 hex characters of its bundled code's SHA-256. A call of unknown
+ * outcome is recovered only by the build that claimed it, so any change
+ * of its code (how it tags, finds or repeats) stops recovery of calls the
+ * old build claimed.
+ */
+export const nativeRelease = async (
+  connector: NativeConnector
+): Promise<string> => {
+  const kept = releases.get(connector);
+  if (kept !== undefined) {
+    return kept;
+  }
+  const release = await releaseOf(connector);
+  releases.set(connector, release);
+  return release;
+};
 
 /**
  * Largest answer connect reads from a native connector, in bytes: a read
@@ -70,7 +105,7 @@ export const manifestIn = async (
 
 /** An action of a native connector, as its manifest declares it. */
 export interface NativeAction {
-  connector: Connector;
+  connector: NativeConnector;
   declared: ActionManifest;
   /** The action as connect's policy reads a tool (policy.ts). */
   tool: McpTool;
