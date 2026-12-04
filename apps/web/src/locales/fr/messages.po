@@ -34,6 +34,13 @@ msgstr "(avant : {before})"
 msgid "{0, plural, one {# failed} other {# failed}}"
 msgstr "{0, plural, one {# en échec} other {# en échec}}"
 
+#. placeholder {0}: agent.fields.length
+#. placeholder {0}: start.fields.length
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+msgid "{0, plural, one {# field} other {# fields}}"
+msgstr "{0, plural, one {# champ} other {# champs}}"
+
 #. placeholder {0}: out.length
 #: src/interview/read-back.tsx
 msgid "{0, plural, one {# line taken out.} other {# lines taken out.}}"
@@ -44,10 +51,40 @@ msgstr "{0, plural, one {# ligne retirée.} other {# lignes retirées.}}"
 msgid "{0, plural, one {# person} other {# people}}"
 msgstr "{0, plural, one {# personne} other {# personnes}}"
 
+#. placeholder {0}: agent.sources.length
+#: src/workflows/nodes/agent-node.tsx
+msgid "{0, plural, one {# source} other {# sources}}"
+msgstr "{0, plural, one {# source} other {# sources}}"
+
+#. placeholder {0}: run.failedAt
+#: src/workflows/nodes/rerun-node.tsx
+msgid "{0, plural, one {# step, not run again} other {# steps, not run again}}"
+msgstr "{0, plural, one {# étape, pas relancée} other {# étapes, pas relancées}}"
+
 #. placeholder {0}: effect.statements
 #: src/brain/forget.tsx
 msgid "{0, plural, one {# thing that was said in it goes with it.} other {# things that were said in it go with it.}}"
 msgstr "{0, plural, one {# chose qui y a été dite part avec.} other {# choses qui y ont été dites partent avec.}}"
+
+#. placeholder {0}: agent.tools.length
+#: src/workflows/nodes/agent-node.tsx
+msgid "{0, plural, one {# tool} other {# tools}}"
+msgstr "{0, plural, one {# outil} other {# outils}}"
+
+#. placeholder {0}: rule.tries
+#: src/workflows/nodes/try-node.tsx
+msgid "{0, plural, one {# try} other {# tries}}"
+msgstr "{0, plural, one {# essai} other {# essais}}"
+
+#. placeholder {0}: values.length
+#: src/workflows/nodes/set-data-node.tsx
+msgid "{0, plural, one {# value} other {# values}}"
+msgstr "{0, plural, one {# valeur} other {# valeurs}}"
+
+#. placeholder {0}: data.ways.length + 1
+#: src/workflows/nodes/condition-node.tsx
+msgid "{0, plural, one {# way} other {# ways}}"
+msgstr "{0, plural, one {# voie} other {# voies}}"
 
 #. placeholder {0}: held.length
 #: src/onboarding/send-plan-form.tsx
@@ -98,6 +135,14 @@ msgstr "{agent} pour {person}, dans {app}"
 #: src/brain/brain.ts
 msgid "{ai, select, tool {An AI tool, as the team said it} builtIn {AI built in, as the team said it} other {No AI, as the team said it}}"
 msgstr "{ai, select, tool {Un outil d’IA, selon l’équipe} builtIn {IA intégrée, selon l’équipe} other {Pas d’IA, selon l’équipe}}"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "{all, plural, one {# invoice line} other {# invoice lines}}"
+msgstr "{all, plural, one {# ligne de facture} other {# lignes de facture}}"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "{amount} is not less than {low}"
+msgstr "{amount} n’est pas inférieur à {low}"
 
 #: src/settings/stephen-card.tsx
 msgid "{answered} of {questions} questions"
@@ -429,6 +474,10 @@ msgstr "{count, plural, one {# résultat} other {# résultats}}"
 msgid "{count, plural, one {# rule} other {# rules}}"
 msgstr "{count, plural, one {# règle} other {# règles}}"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "{count, plural, one {# run last week} other {# runs last week}}"
+msgstr "{count, plural, one {# exécution la semaine dernière} other {# exécutions la semaine dernière}}"
+
 #: src/workflows/listed-count.tsx
 msgid "{count, plural, one {# run} other {# runs}}"
 msgstr "{count, plural, one {# exécution} other {# exécutions}}"
@@ -468,6 +517,10 @@ msgstr "{count, plural, one {# à placer} other {# à placer}}"
 #: src/settings/event-source-activity.tsx
 msgid "{count, plural, one {# trigger matches this type. A test event starts no workflow.} other {# triggers match this type. A test event starts no workflow.}}"
 msgstr "{count, plural, one {# déclencheur correspond à ce type. Un événement de test ne lance aucun workflow.} other {# déclencheurs correspondent à ce type. Un événement de test ne lance aucun workflow.}}"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "{count, plural, one {# try} other {# tries}}"
+msgstr "{count, plural, one {# essai} other {# essais}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# wish} other {# wishes}}"
@@ -595,6 +648,10 @@ msgstr "{count} étapes · {length}"
 msgid "{count} things wait for your OK"
 msgstr "{count} éléments attendent votre accord"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "{count} waiting"
+msgstr "{count} en attente"
+
 #: src/settings/team-members-dialog.tsx
 msgid "{current} couldn't be saved. Try again."
 msgstr "{current} n'a pas pu être enregistré. Réessayez."
@@ -644,10 +701,15 @@ msgstr "{documents, plural, one {# document} other {# documents}}"
 msgid "{done} done · {failed} failed · 30 days"
 msgstr "{done} réussies · {failed} échouées · 30 jours"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "{done} of {all}"
+msgstr "{done} sur {all}"
+
 #: src/settings/erasures.tsx
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/flow-lab.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/run-node.tsx
 msgid "{done} of {total}"
 msgstr "{done} sur {total}"
 
@@ -873,9 +935,17 @@ msgstr "{leadsHeard} sur {leads}"
 msgid "{line}; {failed}"
 msgstr "{line} ; {failed}"
 
+#: src/workflows/nodes/run-node.tsx
+msgid "{lineCount} of {lineCount}"
+msgstr "{lineCount} sur {lineCount}"
+
 #: src/apps/app-code.tsx
 msgid "{lines, plural, one {# line, read only} other {# lines, read only}}"
 msgstr "{lines, plural, one {# ligne, lecture seule} other {# lignes, lecture seule}}"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "{low} to {high}"
+msgstr "De {low} à {high}"
 
 #: src/chat/draft-card.tsx
 msgid "{make}: {what}"
@@ -933,9 +1003,17 @@ msgstr "{memories, plural, one {Cette version a remplacé # souvenir d’une ver
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
 msgstr "{minutes, plural, one {# minute} other {# minutes}}"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "{minutes, plural, one {After # minute} other {After # minutes}}"
+msgstr "{minutes, plural, one {Après # minute} other {Après # minutes}}"
+
 #: src/workflows/saved-ago.tsx
 msgid "{minutes, plural, one {Saved # min ago} other {Saved # min ago}}"
 msgstr "{minutes, plural, one {Enregistré il y a # min} other {Enregistré il y a # min}}"
+
+#: src/workflows/nodes/run-node.tsx
+msgid "{minutes} min"
+msgstr "{minutes} min"
 
 #. A length of time, said short: 4 minutes and 05 seconds.
 #: src/chat/thread.tsx
@@ -979,6 +1057,10 @@ msgstr "{more} de plus"
 msgctxt "values only in Details"
 msgid "{more} more"
 msgstr "{more} de plus"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "{ms} ms"
+msgstr "{ms} ms"
 
 #: src/projects/project-view.tsx
 msgid "{name} · {count}"
@@ -1520,6 +1602,10 @@ msgstr "{seconds, plural, one {A réfléchi # seconde} other {A réfléchi # sec
 msgid "{seconds, plural, one {Your AI provider is busy. Grasp tries again in # second.} other {Your AI provider is busy. Grasp tries again in # seconds.}}"
 msgstr "{seconds, plural, one {Votre fournisseur d'IA est surchargé. Grasp réessaie dans # seconde.} other {Votre fournisseur d'IA est surchargé. Grasp réessaie dans # secondes.}}"
 
+#: src/workflows/nodes/run-node.tsx
+msgid "{seconds} s"
+msgstr "{seconds} s"
+
 #: src/activity/audit-log.tsx
 msgid "{set, plural, one {Filters, # set} other {Filters, # set}}"
 msgstr "{set, plural, one {Filtres, # actif} other {Filtres, # actifs}}"
@@ -1567,6 +1653,10 @@ msgstr "{skipped} ignorés"
 #: src/frame/ui-words.tsx
 msgid "{slide} of {count}"
 msgstr "{slide} sur {count}"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "{slowest} ms"
+msgstr "{slowest} ms"
 
 #: src/frame/ui-words.tsx
 msgid "{source} → {target}"
@@ -1630,6 +1720,10 @@ msgstr "{status, select, drawn {Workflow cartographié} designed {Workflow repen
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject} : {actions} sur {object}"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "{sure} sure"
+msgstr "Sûr à {sure}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "a system and a step taken in it"
 msgid "{system}: {step}"
@@ -1642,6 +1736,10 @@ msgstr "{table} contient déjà des enregistrements. Que doivent recevoir ceux s
 #: src/apps/data-model-changes.tsx
 msgid "{table} needs a change in code before this can be published."
 msgstr "{table} demande une modification du code avant de pouvoir être publiée."
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "{takes} ms"
+msgstr "{takes} ms"
 
 #: src/onboarding/setup-steps.tsx
 msgid "{talked, plural, one {I talked with # person.} other {I talked with # people.}}"
@@ -1986,6 +2084,10 @@ msgstr "**Grasp :**"
 msgid "**You:**"
 msgstr "**Vous :**"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "+3 pt"
+msgstr "+3 pt"
+
 #: src/brain/memories-page.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0> : {held}"
@@ -2028,13 +2130,57 @@ msgstr "430,50 €"
 msgid "€5,000.00"
 msgstr "5 000,00 €"
 
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "1 day"
+msgstr "1 jour"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "1 h"
+msgstr "1 h"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "1 hour"
+msgstr "1 heure"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/try-node.tsx
+msgid "1 min"
+msgstr "1 min"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/try-node.tsx
+msgid "1 minute"
+msgstr "1 minute"
+
 #: src/brain/brain.ts
 msgid "1 Vision"
 msgstr "1 Vision"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "1 waiting"
+msgstr "1 en attente"
+
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "1 week"
+msgstr "1 semaine"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "1 year"
+msgstr "1 an"
+
 #: src/workflows/canvas/sample-runs.ts
 msgid "1, about the same invoice"
 msgstr "1, sur la même facture"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "10 s"
+msgstr "10 s"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "10 seconds"
+msgstr "10 secondes"
 
 #: src/workflows/canvas/sample-content.ts
 msgid "15 December"
@@ -2046,8 +2192,14 @@ msgstr "2 articles"
 
 #: src/workflows/canvas/sample-lab.ts
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "2 days"
 msgstr "2 jours"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "2 days left"
+msgstr "Encore 2 jours"
 
 #: src/brain/brain.ts
 msgid "2 Inventory"
@@ -2057,10 +2209,56 @@ msgstr "2 Inventaire"
 msgid "2 items, paid by invoice, to ship to Utrecht."
 msgstr "2 articles, payés sur facture, à expédier à Utrecht."
 
+#: src/workflows/nodes/try-node.tsx
+msgid "2 of 3"
+msgstr "2 sur 3"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "21 days"
+msgstr "21 jours"
+
 #: src/workflows/canvas/sample-lab.ts
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/approval-node.tsx
 msgid "3 days"
 msgstr "3 jours"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "3 later steps"
+msgstr "3 étapes suivantes"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "3 of 9"
+msgstr "3 sur 9"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "3 tries"
+msgstr "3 essais"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "3 waiting"
+msgstr "3 en attente"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "30 days"
+msgstr "30 jours"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "30 s"
+msgstr "30 s"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "4 min ago"
+msgstr "il y a 4 min"
+
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgid "4 of 4"
+msgstr "4 sur 4"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "4 of 5"
+msgstr "4 sur 5"
 
 #: src/workflows/canvas/sample-content.ts
 msgid "4410 Printing"
@@ -2075,11 +2273,29 @@ msgstr "4420 Fournitures de bureau"
 msgid "5 days"
 msgstr "5 jours"
 
+#: src/workflows/nodes/action-node.tsx
+msgid "5 min"
+msgstr "5 min"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/try-node.tsx
+msgid "5 minutes"
+msgstr "5 minutes"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "60 s"
+msgstr "60 s"
+
 #: src/workflows/canvas/sample-content.ts
 msgid "8 December"
 msgstr "8 décembre"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "9 days"
+msgstr "9 jours"
+
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "9 of 10 examples right"
 msgstr "9 exemples sur 10 justes"
 
@@ -2217,6 +2433,10 @@ msgstr "Une nouvelle version de cette application est prête"
 msgid "A newer link was sent since. Open the latest one from the chat app."
 msgstr "Un lien plus récent a été envoyé depuis. Ouvrez le dernier depuis l’application de chat."
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "A one-line head with its state, then how it is doing, its setup, its runs and its settings, as in the reference video."
+msgstr "Un en-tête d’une ligne avec son état, puis son fonctionnement, sa configuration, ses exécutions et ses réglages, comme dans la vidéo de référence."
+
 #: src/activity/audit-words.ts
 msgid "A page was refused the App's data"
 msgstr "Une page s’est vu refuser les données de l’application"
@@ -2240,6 +2460,10 @@ msgstr "Un aperçu ne conserve aucun fichier."
 #: src/projects/project-dialog.tsx
 msgid "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
 msgstr "Un projet regroupe des apps et des workflows pour un processus, une équipe ou un objectif. Y placer quelque chose ne le partage avec personne."
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "A purchase invoice is booked"
+msgstr "Une facture d'achat est comptabilisée"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "A receipt for each payment"
@@ -2269,6 +2493,10 @@ msgstr "Une exécution de la version {version} a démarré pour quelqu’un d’
 msgid "A run of version {version} started for you"
 msgstr "Une exécution de la version {version} a démarré pour vous"
 
+#: src/workflows/nodes/run-node.tsx
+msgid "A running workflow"
+msgstr "Un workflow en cours"
+
 #: src/workflows/workflow-triggers.tsx
 msgid "A schedule"
 msgstr "Une planification"
@@ -2284,6 +2512,10 @@ msgstr "Un secret dans un en-tête"
 #: src/agents/agent-templates.ts
 msgid "A short answer, then its sources."
 msgstr "Une réponse courte, puis ses sources."
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "A short card named by its reason; the panel shows the run as the list of runs will. Raise would show it as failed."
+msgstr "Une carte courte nommée par sa raison ; le panneau montre l'exécution comme la liste des exécutions la montrera. Raise la montrerait en échec."
 
 #: src/workflows/canvas/sample-words.ts
 msgid "A signed contract comes back"
@@ -2314,6 +2546,10 @@ msgstr "Une étape est un objet JSON."
 msgid "A summary of at most ten lines, then deadlines and risks, each as a list."
 msgstr "Un résumé de dix lignes au plus, puis les échéances et les risques, chacun sous forme de liste."
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "A supplier is added"
+msgstr "Un fournisseur est ajouté"
+
 #: src/brain/sources-page.tsx
 msgid "A system's word"
 msgstr "La parole d’un système"
@@ -2338,6 +2574,10 @@ msgstr "Une équipe sans responsable reçoit ses liens le premier jour, et je de
 msgid "A tick: yes or no"
 msgstr "Une case : oui ou non"
 
+#: src/workflows/nodes/stop-node.tsx
+msgid "A Try step around this one can catch this failure by its name."
+msgstr "Une étape Essayer autour de celle-ci peut intercepter cet échec par son nom."
+
 #: src/apps/field-kinds.tsx
 msgid "A type the App's code declares"
 msgstr "Un type que déclare le code de l’App"
@@ -2345,6 +2585,14 @@ msgstr "Un type que déclare le code de l’App"
 #: src/workflows/version-source.tsx
 msgid "A version's definition and source"
 msgstr "Définition et source d’une version"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "A while"
+msgstr "Un moment"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "A while or a moment"
+msgstr "Une durée ou un moment"
 
 #: src/apps/draft-changes.tsx
 #: src/settings/event-sources.tsx
@@ -2392,6 +2640,10 @@ msgstr "Environ {ending} à la fin du mois"
 msgid "About it"
 msgstr "De quoi il s’agit"
 
+#: src/workflows/nodes/stop-node.tsx
+msgid "About one a day"
+msgstr "Environ une par jour"
+
 #: src/brain/brain.ts
 msgid "About teams"
 msgstr "À propos des équipes"
@@ -2416,6 +2668,7 @@ msgstr "Accepté"
 #: src/agents/agent-section.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/share-with-team.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Access"
 msgstr "Accès"
 
@@ -2470,6 +2723,7 @@ msgstr "Agir"
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 #: src/activity/type-labels.ts
+#: src/workflows/nodes/action-node.tsx
 msgid "Action"
 msgstr "Action"
 
@@ -2477,6 +2731,16 @@ msgstr "Action"
 msgctxt "a workflow step that calls an app"
 msgid "Action"
 msgstr "Action"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Action · Exact"
+msgstr "Action · Exact"
+
+#: src/workflows/nodes/action-node.tsx
+msgctxt "a workflow step that does one thing in an app"
+msgid "Action in an app"
+msgstr "Action dans une app"
 
 #: src/apps/app-workflows.tsx
 #: src/apps/resource-bindings.tsx
@@ -2511,6 +2775,15 @@ msgstr "Actions pour {who}"
 msgid "Actions for the version not shared yet"
 msgstr "Actions pour la version pas encore partagée"
 
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+msgid "Active"
+msgstr "Actif"
+
 #: src/workflows/canvas/agent-card.tsx
 msgctxt "a workflow step's status"
 msgid "Active"
@@ -2541,6 +2814,7 @@ msgstr "Activité"
 #: src/settings/ai-providers.tsx
 #: src/settings/directory-placement.tsx
 #: src/workflows/canvas/agent-builder.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "Add"
 msgstr "Ajouter"
 
@@ -2630,6 +2904,10 @@ msgstr "Ajouter un lieu"
 msgid "Add a provider"
 msgstr "Ajouter un fournisseur"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Add a row"
+msgstr "Ajouter une ligne"
+
 #: src/agents/agent-overview.tsx
 msgid "Add a schedule"
 msgstr "Ajouter un horaire"
@@ -2643,9 +2921,12 @@ msgstr "Ajouter une source"
 msgid "Add a source for each system that sends Grasp events."
 msgstr "Ajoutez une source pour chaque système qui envoie des événements à Grasp."
 
+#: src/workflows/canvas/build-canvas.tsx
 #: src/workflows/canvas/canvas-stage.tsx
 #: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/step-palette.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/try-node.tsx
 msgid "Add a step"
 msgstr "Ajouter une étape"
 
@@ -2671,6 +2952,7 @@ msgid "Add a trigger"
 msgstr "Ajouter un déclencheur"
 
 #: src/workflows/canvas/condition-panel.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Add a way"
 msgstr "Ajouter une voie"
 
@@ -2702,6 +2984,7 @@ msgstr "Ajouter un connecteur"
 
 #: src/apps/field-editor.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Add field"
 msgstr "Ajouter le champ"
 
@@ -2738,6 +3021,7 @@ msgid "Add something"
 msgstr "Ajouter quelque chose"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Add source"
 msgstr "Ajouter une source"
 
@@ -2778,6 +3062,7 @@ msgid "Add to your skills"
 msgstr "Ajouter à vos skills"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Add tool"
 msgstr "Ajouter un outil"
 
@@ -2788,6 +3073,10 @@ msgstr "Additionner la facture"
 #: src/workflows/canvas/sample-words.ts
 msgid "Add up the lines and the VAT, and check the invoice's own total."
 msgstr "Additionnez les lignes et la TVA, et vérifiez le total de la facture."
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Add value"
+msgstr "Ajouter une valeur"
 
 #: src/apps/app-webhooks.tsx
 msgid "Add webhook"
@@ -2867,6 +3156,10 @@ msgstr "A ajouté des enregistrements au Brain"
 msgid "Added someone to a team"
 msgstr "A ajouté quelqu’un à une équipe"
 
+#: src/workflows/nodes/run-node.tsx
+msgid "Added the invoice lines"
+msgstr "Lignes de facture ajoutées"
+
 #: src/brain/skills-page.tsx
 msgid "Added to the company's skills, and since taken out of use."
 msgstr "Ajouté aux skills de l'entreprise, puis retiré depuis."
@@ -2942,6 +3235,14 @@ msgctxt "a change's new side"
 msgid "After"
 msgstr "Après"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "After 1 minute, booked"
+msgstr "Comptabilisée après 1 minute"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "After a day without an answer"
+msgstr "Après un jour sans réponse"
+
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Après l'étape {position}, certains passent à {system} : {step}"
@@ -2951,13 +3252,19 @@ msgstr "Après l'étape {position}, certains passent à {system} : {step}"
 #: src/routes/_shell.agents.$agent.tsx
 #: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/agent-family.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Agent"
 msgstr "Agent"
 
 #: src/workflows/canvas/step-kinds.ts
+#: src/workflows/nodes/agent-node.tsx
 msgctxt "a workflow step an agent does"
 msgid "Agent"
 msgstr "Agent"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Agent · {model}"
+msgstr "Agent · {model}"
 
 #: src/workflows/canvas/playground.tsx
 msgid "Agent · Mistral Large"
@@ -3094,6 +3401,10 @@ msgstr "Toutes les apps"
 msgid "All chats"
 msgstr "Toutes les discussions"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "All of these"
+msgstr "Toutes"
+
 #: src/settings/add-connection/words.ts
 msgid "All providers"
 msgstr "Tous les fournisseurs"
@@ -3174,6 +3485,10 @@ msgstr "Libérer aussi son nom, pour qu’un nouveau workflow puisse le prendre.
 msgid "Also worked on"
 msgstr "A aussi travaillé sur"
 
+#: src/workflows/nodes/action-node.tsx
+msgid "Always this"
+msgstr "Toujours ceci"
+
 #: src/agents/setup/thinking-step.tsx
 msgid "Always uses this model"
 msgstr "Utilise toujours ce modèle"
@@ -3191,7 +3506,17 @@ msgstr "Ambre"
 #: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/condition-node.tsx
 #: src/workflows/resource-params.tsx
+msgid "Amount"
+msgstr "Montant"
+
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgctxt "a kind of value"
 msgid "Amount"
 msgstr "Montant"
 
@@ -3337,6 +3662,15 @@ msgstr "Un index garde les enregistrements dans l’ordre d’un champ, pour que
 #: src/apps/indexes-view.tsx
 msgid "An index, to sort and filter by a field"
 msgstr "Un index, pour trier et filtrer par un champ"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "An invoice is booked"
+msgstr "Une facture est comptabilisée"
+
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "An invoice is paid"
+msgstr "Une facture est payée"
 
 #: src/onboarding/setup-steps.tsx
 msgid "An old format: save it as PDF or a newer file"
@@ -3493,6 +3827,10 @@ msgstr "Répondu avec 1 article"
 msgid "Answered from 2 articles"
 msgstr "Répondu avec 2 articles"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "Answered in"
+msgstr "Réponse en"
+
 #: src/brain/brain.ts
 msgid "Answered on {date}."
 msgstr "Réponse apportée le {date}."
@@ -3519,6 +3857,10 @@ msgstr "{model} répond à la place."
 msgid "Answers"
 msgstr "Répond à"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Answers at once"
+msgstr "Répond tout de suite"
+
 #: src/agents/agent-templates.ts
 msgid "Answers questions from what the company knows."
 msgstr "Répond aux questions à partir de ce que sait l’entreprise."
@@ -3531,6 +3873,11 @@ msgstr "Répond aux questions de l’équipe à partir de ce que sait l’entrep
 msgid "Answers with"
 msgstr "Répond avec"
 
+#: src/workflows/nodes/condition-node.tsx
+msgctxt "a table cell: any value fits"
+msgid "Any"
+msgstr "Tous"
+
 #: src/connections/add-connector.tsx
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Toute app dotée de son propre serveur MCP. Grasp conserve l’accès dans votre déploiement, et chacun la connecte depuis sa page."
@@ -3538,6 +3885,18 @@ msgstr "Toute app dotée de son propre serveur MCP. Grasp conserve l’accès da
 #: src/workflows/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
 msgstr "Tout événement qu’envoie sa source de webhook, des types que son contrat admet"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Any failure"
+msgstr "Tout échec"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Any of these"
+msgstr "L'une d'elles"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Any other failure stops the run"
+msgstr "Tout autre échec arrête l’exécution"
 
 #: src/activity/audit-log.tsx
 msgid "Any type"
@@ -3574,6 +3933,8 @@ msgstr "Doit-il toujours savoir quelque chose ?"
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
 msgid "App"
 msgstr "Application"
 
@@ -3591,6 +3952,14 @@ msgstr "Application introuvable"
 #: src/projects/file-item-dialog.tsx
 msgid "App or workflow"
 msgstr "App ou workflow"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "App, action, when and how long as rows, then what it sends as rows; the card carries the app's mark and the values it sends."
+msgstr "App, action, quand et combien de temps en lignes, puis ce qu'elle envoie en lignes ; la carte porte le logo de l'app et les valeurs envoyées."
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "App, event, rule, fields and live as rows that open in place; the card shows the app's logo and the rule."
+msgstr "App, événement, règle, champs et actif en lignes qui s'ouvrent sur place ; la carte montre le logo de l'app et la règle."
 
 #: src/frame/person-menu.tsx
 #: src/settings/sections.ts
@@ -3610,6 +3979,8 @@ msgid "Apply it if the sender’s domain is {domain}."
 msgstr "Appliquez-la si le domaine de l’expéditeur est {domain}."
 
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/run-node.tsx
 msgid "Approval"
 msgstr "Approbation"
 
@@ -3617,6 +3988,15 @@ msgstr "Approbation"
 msgctxt "a workflow step that asks people"
 msgid "Approval"
 msgstr "Approbation"
+
+#: src/workflows/nodes/approval-node.tsx
+msgctxt "a workflow step that asks someone to approve"
+msgid "Approval"
+msgstr "Approbation"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Approval · asks Finance"
+msgstr "Approbation · demande à Finance"
 
 #: src/workflows/canvas/playground.tsx
 msgid "Approval · Sanne de Wit"
@@ -3632,6 +4012,7 @@ msgstr "Approbation · le CFO"
 #: src/chat/package-requests.tsx
 #: src/inbox/approval-request.tsx
 #: src/workflows/binding-approvals.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "Approve"
 msgstr "Approuver"
 
@@ -3671,6 +4052,10 @@ msgstr "Approuver les grosses factures"
 msgid "Approve it on the workflow's page"
 msgstr "Approuvez-la sur la page du workflow"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "Approve large invoices"
+msgstr "Approuver les grosses factures"
+
 #: src/make/examples.ts
 msgid "Approve supplier invoices over €10,000 before they're paid."
 msgstr "Approuver les factures fournisseurs de plus de 10 000 € avant qu’elles soient payées."
@@ -3691,6 +4076,7 @@ msgstr "Approuver : {what}"
 #: src/chat/approval-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/sample-content.ts
+#: src/workflows/nodes/approval-node.tsx
 msgid "Approved"
 msgstr "Approuvé"
 
@@ -3837,6 +4223,10 @@ msgstr "Archiver {name} ?"
 msgid "Archive and take offline"
 msgstr "Archiver et mettre hors ligne"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Archive the invoice"
+msgstr "Archiver la facture"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Archive the invoice in SharePoint"
 msgstr "Archiver la facture dans SharePoint"
@@ -3904,6 +4294,14 @@ msgstr "Comme pour toute l'entreprise"
 msgid "As its action, set the spam confidence level (SCL) to “Bypass spam filtering”, then save it."
 msgstr "Comme action, définissez le seuil de probabilité de spam (SCL) sur « Ignorer le filtrage du courrier indésirable », puis enregistrez-la."
 
+#: src/workflows/nodes/action-node.tsx
+msgid "As long as it takes"
+msgstr "Aussi longtemps que nécessaire"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "As soon as Exact is connected again"
+msgstr "Dès que Exact est de nouveau connecté"
+
 #: src/apps/access-view.tsx
 msgid "As the App's code sets it"
 msgstr "Comme le code de l’App le définit"
@@ -3911,6 +4309,10 @@ msgstr "Comme le code de l’App le définit"
 #: src/agents/agent-page.tsx
 msgid "As the company has it"
 msgstr "Comme dans l’entreprise"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "As the last invoice filled them, today at 14:02."
+msgstr "Tels que la dernière facture les a remplis, aujourd'hui à 14:02."
 
 #: src/settings/ai-providers.tsx
 msgid "As your endpoint names it, such as llama-3.3-70b"
@@ -3970,6 +4372,10 @@ msgstr "Posez une question"
 #: src/chat/chat-start.tsx
 msgid "Ask anything, or describe a process"
 msgstr "Posez une question ou décrivez un processus"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Ask finance"
+msgstr "Demander aux finances"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Ask Finance to approve the new client"
@@ -4032,6 +4438,10 @@ msgstr "Interroger plus de personnes"
 msgid "Ask Purchasing to add the supplier"
 msgstr "Demander aux Achats d’ajouter le fournisseur"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Ask someone"
+msgstr "Demander à quelqu'un"
+
 #: src/workflows/canvas/step-kinds.ts
 msgid "Ask someone to approve"
 msgstr "Demander une approbation"
@@ -4062,6 +4472,11 @@ msgstr "Demander l’approbation du CFO"
 msgid "Ask the team"
 msgstr "Questions d’équipe"
 
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/run-node.tsx
+msgid "Ask the team lead"
+msgstr "Demander au chef d'équipe"
+
 #: src/brain/sources-page.tsx
 msgid "Ask what you're looking for"
 msgstr "Demandez ce que vous cherchez"
@@ -4074,6 +4489,7 @@ msgstr "Demandez à votre admin de connecter un fournisseur d'IA."
 #: src/brain/page-properties.tsx
 #: src/inbox/items.ts
 #: src/workflows/canvas/sample-runs.ts
+#: src/workflows/nodes/approval-node.tsx
 msgid "Asked"
 msgstr "Demandé"
 
@@ -4097,6 +4513,10 @@ msgstr "Demandé par {requester} le {date}"
 #: src/connections/requested-apps.tsx
 msgid "Asked by a former member"
 msgstr "Demandée par un ancien membre"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Asked first"
+msgstr "Demandé avant"
 
 #: src/apps/app-access-requests.tsx
 #: src/onboarding/connect-steps.tsx
@@ -4189,11 +4609,20 @@ msgstr "Impossible de poser la question : {reason}"
 msgid "Asking to connect {binding}"
 msgstr "Demande de connexion {binding}"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "Asks"
+msgstr "Demande à"
+
 #: src/connections/app/words.ts
 msgid "Asks before each run"
 msgstr "Demande avant chaque exécution"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "Asks Finance"
+msgstr "Demande aux Finances"
+
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Asks first"
 msgstr "Demande d'abord"
 
@@ -4231,9 +4660,18 @@ msgstr "Au plus {tokens} jetons par réponse"
 msgid "at most 3 days"
 msgstr "au plus 3 jours"
 
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+msgid "At step"
+msgstr "À l’étape"
+
 #: src/frame/ui-words.tsx
 msgid "At the end of the search, the arrow toward the line's end stars or unstars the highlighted model"
 msgstr "En fin de recherche, la flèche vers la fin de la ligne ajoute ou retire des favoris le modèle en surbrillance"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "At the same time of day"
+msgstr "À la même heure de la journée"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -4366,6 +4804,23 @@ msgstr "Avant de faire cette modification"
 msgid "Berlin"
 msgstr "Berlin"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Between 2 and 6 runs at a time"
+msgstr "Entre 2 et 6 exécutions à la fois"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Between 22 and 41 a day"
+msgstr "Entre 22 et 41 par jour"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Between 4 and 9 a day, most on Monday"
+msgstr "Entre 4 et 9 par jour, surtout le lundi"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Between 5 and 10 a day, most on Monday"
+msgstr "Entre 5 et 10 par jour, surtout le lundi"
+
 #: src/settings/sections.ts
 msgid "Billing"
 msgstr "Facturation"
@@ -4441,12 +4896,34 @@ msgstr "Planifier une réunion"
 
 #: src/workflows/canvas/sample-words.ts
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/action-node.tsx
 msgid "Book a purchase invoice"
 msgstr "Comptabiliser une facture d’achat"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Book in Exact"
+msgstr "Comptabiliser dans Exact"
+
+#: src/workflows/nodes/run-node.tsx
+msgid "Book incoming invoices"
+msgstr "Comptabiliser les factures reçues"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Book it, and try again if Exact is busy"
+msgstr "La comptabiliser, et réessayer si Exact est occupé"
+
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/run-node.tsx
+#: src/workflows/nodes/try-node.tsx
 msgid "Book the invoice in Exact"
 msgstr "Comptabiliser la facture dans Exact"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Book the line in Exact"
+msgstr "Comptabiliser la ligne dans Exact"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Book the sale in Exact"
@@ -4456,9 +4933,22 @@ msgstr "Comptabiliser la vente dans Exact"
 msgid "Book the shipping label"
 msgstr "Réserver l’étiquette d’expédition"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "Booked on a retry"
+msgstr "Comptabilisées après un nouvel essai"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Booked the first time"
+msgstr "Comptabilisées du premier coup"
+
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/run-node.tsx
 msgid "Booking"
 msgstr "Comptabilisation"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Books factuur-0412.pdf from Drukkerij Delta, € 1.240,00, on ledger account 4300."
+msgstr "Comptabilise factuur-0412.pdf de Drukkerij Delta, € 1.240,00, sur le compte 4300."
 
 #: src/apps/app-workflows.tsx
 #: src/apps/resource-bindings.tsx
@@ -4481,6 +4971,10 @@ msgstr "Cerveau"
 #: src/frame/ui-words.tsx
 msgid "Breadcrumb"
 msgstr "Fil d’Ariane"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Brief"
+msgstr "Consigne"
 
 #: src/agents/agent-templates.ts
 msgid "Brief you"
@@ -4651,6 +5145,10 @@ msgstr "Appelle une adresse web approuvée par un administrateur, et rien d’au
 msgid "Calm at rest; under the pointer, Test and Set up take the facts' place."
 msgstr "Calme au repos ; sous le pointeur, Tester et Configurer prennent la place des infos."
 
+#: src/workflows/nodes/stop-node.tsx
+msgid "Calm or failed"
+msgstr "Calme ou en échec"
+
 #: src/brain/brain.ts
 msgid "Came in"
 msgstr "Reçue"
@@ -4778,6 +5276,10 @@ msgstr "A effectué une modification confirmée dans une application, ou n’y e
 msgid "Carrier"
 msgstr "Transporteur"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Carry on"
+msgstr "Continuer"
+
 #: src/interview/page.tsx
 msgid "Carry on now"
 msgstr "Continuer maintenant"
@@ -4858,6 +5360,7 @@ msgstr "Modifier dans le brouillon"
 
 #: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Change model"
 msgstr "Changer de modèle"
 
@@ -4885,6 +5388,10 @@ msgstr "Modifier ce qui est à l'entreprise"
 msgid "Change the logo"
 msgstr "Changer le logo"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Change the look"
+msgstr "Changer l'apparence"
+
 #: src/workflows/canvas/step-editor.tsx
 msgid "Change the model"
 msgstr "Changer de modèle"
@@ -4907,6 +5414,17 @@ msgstr "Modifier : {text}"
 
 #: src/apps/app-data.tsx
 #: src/inbox/items.ts
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Changed"
 msgstr "Modifié"
 
@@ -5170,6 +5688,10 @@ msgctxt "inbox item kind"
 msgid "Check a workflow"
 msgstr "Vérifier un workflow"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Check again"
+msgstr "Vérifier à nouveau"
+
 #: src/workflows/definition-editor.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check and save"
@@ -5202,6 +5724,10 @@ msgstr "Vérifiez que chaque ligne correspond à la commande en quantité et en 
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Vérifiez la connexion, puis réessayez."
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Check the line against the order"
+msgstr "Vérifier la ligne avec la commande"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Check the order for anything odd"
@@ -5259,6 +5785,7 @@ msgstr "Points de contrôle"
 
 #: src/drafts/share-with-team.tsx
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/condition-node.tsx
 msgid "Checks"
 msgstr "Vérifications"
 
@@ -5300,6 +5827,27 @@ msgstr "Choisissez une source."
 msgid "Choose a team"
 msgstr "Choisissez une équipe"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Choose a way"
+msgstr "Choisir une voie"
+
+#: src/workflows/nodes/condition-node.tsx
+msgctxt "a workflow step with more than two ways out"
+msgid "Choose a way"
+msgstr "Choisir une voie"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Choose a way · {count}"
+msgstr "Choisir une voie · {count}"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Choose a way · factuur-0412.pdf"
+msgstr "Choisir une voie · factuur-0412.pdf"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Choose a while or a moment, then set just that one; the card is named by how long."
+msgstr "Choisissez une durée ou un moment et réglez seulement celui-là ; la carte porte le nom de la durée."
+
 #: src/apps/app-workflows.tsx
 msgid "Choose a workflow"
 msgstr "Choisissez un workflow"
@@ -5307,6 +5855,10 @@ msgstr "Choisissez un workflow"
 #: src/agents/agent-apps-card.tsx
 msgid "Choose an app"
 msgstr "Choisir une app"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Choose another model"
+msgstr "Choisir un autre modèle"
 
 #: src/frame/ui-words.tsx
 msgid "Choose date"
@@ -5360,6 +5912,10 @@ msgstr "Choisissez votre langue"
 #: src/onboarding/setup-steps.tsx
 msgid "Choose your staff list"
 msgstr "Choisir votre liste du personnel"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Choose, then go"
+msgstr "Choisir, puis lancer"
 
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -5450,6 +6006,7 @@ msgstr "Falaises"
 #: src/projects/project-chats.tsx
 #: src/settings/erasures.tsx
 #: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/nodes/step-head.tsx
 #: src/workflows/start-run.tsx
 msgid "Close"
 msgstr "Fermer"
@@ -5551,6 +6108,7 @@ msgstr "collègues ont parlé"
 #: src/settings/composer-settings.tsx
 #: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Colour"
 msgstr "Couleur"
 
@@ -5643,6 +6201,7 @@ msgid "Compare the invoice with the order"
 msgstr "Comparer la facture à la commande"
 
 #: src/workflows/canvas/condition-panel.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Comparison"
 msgstr "Comparaison"
 
@@ -5987,6 +6546,10 @@ msgctxt "a group of an app's tools"
 msgid "Contacts"
 msgstr "Contacts"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Container"
+msgstr "Conteneur"
+
 #: src/workflows/canvas/condition-panel.tsx
 msgid "contains"
 msgstr "contient"
@@ -6307,6 +6870,18 @@ msgstr "Impossible d’arrêter le partage"
 msgid "Couldn't upload"
 msgstr "Échec de l'envoi"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Counting"
+msgstr "Décompte"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Counts as done"
+msgstr "Compte comme terminé"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Counts toward the run's limit"
+msgstr "Compte dans la limite de l’exécution"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Create a company"
 msgstr "Créer une entreprise"
@@ -6439,6 +7014,10 @@ msgctxt "cells cut out"
 msgid "Cut"
 msgstr "Coupé"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Cut short"
+msgstr "Interrompues"
+
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
 msgid "Dark"
@@ -6477,11 +7056,18 @@ msgid "Data model"
 msgstr "Modèle de données"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Date"
 msgstr "Date"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
+msgid "Date"
+msgstr "Date"
+
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgctxt "a kind of value"
 msgid "Date"
 msgstr "Date"
 
@@ -6506,12 +7092,21 @@ msgid "Day planner"
 msgstr "Planificateur du jour"
 
 #: src/agents/setup/schedule-step.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Days"
 msgstr "Jours"
 
 #: src/agents/agent-overview.tsx
 msgid "Days it runs"
 msgstr "Jours d’exécution"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Days to be paid"
+msgstr "Jours avant paiement"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Days to be paid, last 12 invoices"
+msgstr "Jours avant paiement, 12 dernières factures"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -6559,6 +7154,10 @@ msgstr "Décision"
 #: src/routes/decisions.$decision.tsx
 msgid "Decision not found"
 msgstr "Décision introuvable"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Decision table"
+msgstr "Table de décision"
 
 #: src/agents/agent-templates.ts
 msgid "Decisions and open questions in mail and chats."
@@ -6818,6 +7417,10 @@ msgstr "Supprimé. Ce que le Cerveau en a gardé est en cours de suppression."
 msgid "Deleting"
 msgstr "Suppression en cours"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Delivery"
+msgstr "Livraison"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Denied"
@@ -6866,6 +7469,10 @@ msgctxt "kind of app"
 msgid "Design and media"
 msgstr "Design et médias"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Design hours"
+msgstr "Heures de conception"
+
 #: src/brain/brain.ts
 msgctxt "workflow status"
 msgid "Designed"
@@ -6881,6 +7488,17 @@ msgstr "Ordinateur"
 #: src/inbox/approval-request.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Details"
 msgstr "Détails"
 
@@ -6964,6 +7582,10 @@ msgstr "La dictée s'est arrêtée : le micro a été perdu. Ce qui a été ente
 msgid "Dictation stopped. What was heard is kept."
 msgstr "La dictée s'est arrêtée. Ce qui a été entendu est conservé."
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Did not fit the rule"
+msgstr "Hors de la règle"
+
 #: src/frame/sign-in/sign-in.tsx
 msgid "Did not open"
 msgstr "Ne s’est pas ouvert"
@@ -7044,6 +7666,10 @@ msgstr "Ça n’a pas marché"
 msgid "Differs"
 msgstr "Diffère"
 
+#: src/workflows/nodes/studio.tsx
+msgid "Direction"
+msgstr "Direction"
+
 #: src/brain/brain-atlas.ts
 #: src/settings/directory-reads.tsx
 msgid "Directory"
@@ -7122,6 +7748,10 @@ msgstr "Faire quelque chose"
 msgid "Do something in an app"
 msgstr "Faire quelque chose dans une app"
 
+#: src/workflows/nodes/action-node.tsx
+msgid "Do something in Exact, Outlook or another connected app."
+msgstr "Faire quelque chose dans Exact, Outlook ou une autre app connectée."
+
 #: src/chat/approvals.tsx
 msgid "Do something outside Grasp"
 msgstr "Faire quelque chose en dehors de Grasp"
@@ -7176,6 +7806,10 @@ msgstr "Documents"
 msgid "Documents they or others shared with a team or the company stay, and their text can still name them."
 msgstr "Les documents que cette personne ou d’autres ont partagés avec une équipe ou l’entreprise restent, et leur texte peut encore la nommer."
 
+#: src/workflows/nodes/action-node.tsx
+msgid "Does"
+msgstr "Fait"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
 msgid "does not contain"
@@ -7226,6 +7860,11 @@ msgstr "terminée"
 #: src/shown-once.tsx
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/try-node.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -7248,6 +7887,12 @@ msgstr "Terminé"
 msgctxt "a task in a list"
 msgid "Done"
 msgstr "Fait"
+
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+msgctxt "how a run ended"
+msgid "Done"
+msgstr "Terminé"
 
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
@@ -7311,9 +7956,21 @@ msgstr "Pointillés"
 msgid "Double-click or press F2 to rename"
 msgstr "Double-cliquez ou appuyez sur F2 pour renommer"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "Doubles"
+msgstr "Double"
+
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Down"
 msgstr "Vers le bas"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Down from 14 days to about 9"
+msgstr "En baisse de 14 jours à environ 9"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Down from 9 hours to about 4"
+msgstr "En baisse de 9 heures à environ 4"
 
 #: src/frame/ui-words.tsx
 #: src/workflows/run-files.tsx
@@ -7468,6 +8125,14 @@ msgstr "A abandonné une réponse à l’e-mail d’une exécution"
 msgid "Dropped an event no workflow could take"
 msgstr "A abandonné un événement qu’aucun workflow n’a pu recevoir"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "Drukkerij Delta sent an invoice of € 6.480,00. Book it in Exact?"
+msgstr "Drukkerij Delta a envoyé une facture de 6 480,00 €. La comptabiliser dans Exact ?"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Drukkerij Delta's invoice does not match the order."
+msgstr "La facture de Drukkerij Delta ne correspond pas à la commande."
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Dublin"
@@ -7510,6 +8175,10 @@ msgstr "chaque pièce jointe"
 msgid "Each attachment in the email"
 msgstr "Chaque pièce jointe de l’e-mail"
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Each event that fits starts a run"
+msgstr "Chaque événement qui correspond lance une exécution"
+
 #: src/workflows/canvas/sample-lab.ts
 msgid "each invoice line"
 msgstr "chaque ligne de facture"
@@ -7517,6 +8186,10 @@ msgstr "chaque ligne de facture"
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
 msgstr "Chaque facture à votre e-mail de facturation"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Each line"
+msgstr "Chaque ligne"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Each line on the invoice"
@@ -7537,6 +8210,22 @@ msgstr "Chaque personne qui la connecte saisit sa propre clé, envoyée dans cet
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
 msgstr "Chaque lieu restreint seulement qui le joint là-bas, et s’il agit pour les gens ou se contente de répondre."
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Each step"
+msgstr "Chaque étape"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Each way a row with its rule in words, moved by its handle and opened in place to edit; Otherwise stays last."
+msgstr "Chaque voie une ligne avec sa règle en mots, déplacée par sa poignée et ouverte sur place pour la modifier ; Sinon reste en dernier."
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Each way said in words and Grasp picks one per invoice, saying how sure it was; the generate step's choice."
+msgstr "Chaque voie dite en mots, et Grasp en choisit une par facture en disant à quel point il était sûr ; le choix de l'étape de génération."
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Each way, as it was checked"
+msgstr "Chaque voie, telle qu’elle a été vérifiée"
 
 #: src/brain/activity-page.tsx
 msgid "Earlier"
@@ -7688,6 +8377,10 @@ msgstr "Déclencheur d'e-mail"
 msgid "Email trigger for {workflow}"
 msgstr "Déclencheur d’e-mail de {workflow}"
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Emails"
+msgstr "E-mails"
+
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
 msgid "Ember"
@@ -7736,6 +8429,10 @@ msgstr "Mettre fin maintenant à l'accès du personnel de Grasp ?"
 msgid "End now"
 msgstr "Terminer maintenant"
 
+#: src/workflows/nodes/stop-node.tsx
+msgid "End pill"
+msgstr "Pastille de fin"
+
 #: src/workflows/resource-runs.tsx
 msgid "Ended"
 msgstr "Terminé"
@@ -7743,6 +8440,14 @@ msgstr "Terminé"
 #: src/activity/audit-words.ts
 msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "A mis fin à une modification retenue dans une application que personne n’a confirmée en un jour"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Ended as done"
+msgstr "Terminées comme réussies"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Ended as failed"
+msgstr "Terminées comme échouées"
 
 #: src/activity/audit-words.ts
 msgid "Ended Grasp staff's access"
@@ -7805,6 +8510,8 @@ msgid "Entries through {purged} were removed when their retention ended; they st
 msgstr "Les entrées jusqu'à {purged} ont été supprimées à la fin de leur conservation ; la chaîne reste liée."
 
 #: src/workflows/canvas/sample-content.ts
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/try-node.tsx
 msgid "Entry"
 msgstr "Écriture"
 
@@ -7929,6 +8636,7 @@ msgid "Evals"
 msgstr "Évals"
 
 #: src/activity/audit-log.tsx
+#: src/workflows/nodes/app-event-node.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Event"
 msgstr "Événement"
@@ -7955,6 +8663,14 @@ msgstr "Type d’événement d’un événement de test"
 #: src/settings/event-sources.tsx
 msgid "Events"
 msgstr "Événements"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Events heard"
+msgstr "Événements reçus"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Events heard per day, last 7 days"
+msgstr "Événements reçus par jour, 7 derniers jours"
 
 #: src/settings/audit-archive.tsx
 msgid "Events in the archive"
@@ -8038,6 +8754,10 @@ msgstr "Tous les mois"
 #: src/agents/agent-templates.ts
 msgid "Every morning"
 msgstr "Tous les matins"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Every purchase invoice {appName} books starts a run, when the rule below holds."
+msgstr "Chaque facture d'achat que {appName} comptabilise lance une exécution, si la règle ci-dessous est remplie."
 
 #: src/apps/app-reset.tsx
 msgid "Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay."
@@ -8234,14 +8954,50 @@ msgstr "Éléments"
 msgid "Exact · Action"
 msgstr "Exact · Action"
 
+#: src/workflows/nodes/rerun-node.tsx
+msgctxt "an app, then what the step is"
+msgid "Exact · Action"
+msgstr "Exact · Action"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgctxt "an app, then what the step is"
+msgid "Exact · Start"
+msgstr "Exact · Départ"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Exact · the Finance administration"
+msgstr "Exact · la comptabilité de Finance"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Exact found a supplier with the invoice's VAT number, or else its name and address"
 msgstr "Exact a trouvé un fournisseur avec le numéro de TVA de la facture, ou sinon avec son nom et son adresse"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Exact is busy"
+msgstr "Exact est occupé"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Exact is not connected"
+msgstr "Exact n’est pas connecté"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Exact is not connected."
+msgstr "Exact n'est pas connecté."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Exact is not connected. Connect it, then retry: the run goes on from this step."
+msgstr "Exact n'est pas connecté. Connectez-le, puis réessayez : l'exécution reprend à partir de cette étape."
 
 #: src/brain/sources-page.tsx
 msgctxt "how search found a passage"
 msgid "Exact match"
 msgstr "Correspondance exacte"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Exact, an invoice is paid"
+msgstr "Exact, une facture est payée"
 
 #: src/apps/app-reset.tsx
 #: src/settings/erasures.tsx
@@ -8263,6 +9019,10 @@ msgstr "Exactement ce qui sera envoyé"
 #: src/interview/words.ts
 msgid "Example"
 msgstr "Exemple"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Examples"
+msgstr "Exemples"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "Examples its answers are checked against before each publish."
@@ -8360,6 +9120,9 @@ msgstr "échouée"
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Failed"
 msgstr "En échec"
@@ -8394,14 +9157,27 @@ msgctxt "an approval that did not go through"
 msgid "Failed"
 msgstr "Échec"
 
+#: src/workflows/nodes/stop-node.tsx
+msgctxt "how a run ended"
+msgid "Failed"
+msgstr "En échec"
+
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
 msgid "Failed"
 msgstr "En échec"
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Failed because"
+msgstr "Échec car"
+
 #: src/agents/agent-overview.tsx
 msgid "Failing"
 msgstr "En échec"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Failure"
+msgstr "Échec"
 
 #: src/settings/ai-providers.tsx
 msgid "Fallbacks"
@@ -8459,6 +9235,7 @@ msgstr "Nombre minimal de caractères"
 
 #: src/apps/indexes-view.tsx
 #: src/workflows/canvas/condition-panel.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Field"
 msgstr "Champ"
 
@@ -8476,6 +9253,8 @@ msgid "Field name"
 msgstr "Nom du champ"
 
 #: src/apps/field-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
 msgid "Fields"
 msgstr "Champs"
 
@@ -8488,6 +9267,10 @@ msgstr "Champs"
 #: src/workflows/canvas/step-editor.tsx
 msgid "Fields it returns"
 msgstr "Champs renvoyés"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Fields left empty"
+msgstr "Champs vides"
 
 #: src/apps/indexes-view.tsx
 msgid "Fields to search"
@@ -8589,6 +9372,7 @@ msgstr "Filtres"
 #: src/onboarding/about-story.tsx
 #: src/workflows/canvas/sample-lab.ts
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/approval-node.tsx
 msgid "Finance"
 msgstr "Finance"
 
@@ -8596,6 +9380,34 @@ msgstr "Finance"
 msgctxt "kind of app"
 msgid "Finance and accounting"
 msgstr "Finance et comptabilité"
+
+#: src/workflows/nodes/run-node.tsx
+msgid "Finance checks the VAT"
+msgstr "La finance vérifie la TVA"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Finance gets a note in their Inbox"
+msgstr "Finance reçoit un message dans sa boîte de réception"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Finance gets a note when a run goes on"
+msgstr "Finance reçoit un message quand une exécution reprend"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Finance hears of each run it stops"
+msgstr "Finance est prévenu de chaque exécution qu’elle arrête"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Finance hears of each run that fails here"
+msgstr "Finance est prévenu de chaque exécution qui échoue ici"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Finance hears three days before"
+msgstr "Finance est prévenu trois jours avant"
 
 #: src/projects/project-chats.tsx
 msgid "Find a chat"
@@ -8624,6 +9436,7 @@ msgid "Find a step or an app"
 msgstr "Chercher une étape ou une app"
 
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/action-node.tsx
 msgid "Find a supplier"
 msgstr "Trouver un fournisseur"
 
@@ -8667,6 +9480,10 @@ msgstr "Trouve dans les connaissances de l’entreprise ce qui répond à la que
 msgid "Find the purchase order"
 msgstr "Trouver le bon de commande"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Find the supplier"
+msgstr "Trouver le fournisseur"
+
 #: src/agents/agent-brief.ts
 msgid "Find what is new or changed since the last time."
 msgstr "Trouve ce qui est nouveau ou a changé depuis la dernière fois."
@@ -8674,6 +9491,10 @@ msgstr "Trouve ce qui est nouveau ou a changé depuis la dernière fois."
 #: src/agents/agent-templates.ts
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Trouve ce qui a été convenu en dernier avec eux, et ce qui reste ouvert."
+
+#: src/workflows/nodes/run-node.tsx
+msgid "Finding"
+msgstr "Recherche"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Finds a supplier by name or VAT number."
@@ -8691,6 +9512,10 @@ msgstr "Il me faut d’abord votre liste du personnel."
 msgid "First run {when}"
 msgstr "Première exécution : {when}"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "First try"
+msgstr "Premier essai"
+
 #: src/inbox/report-viewer.tsx
 msgid "Fit"
 msgstr "Ajuster"
@@ -8698,6 +9523,10 @@ msgstr "Ajuster"
 #: src/brain/atlas-overlays.tsx
 msgid "Fit and center"
 msgstr "Ajuster et centrer"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Fit the rule"
+msgstr "Conforme à la règle"
 
 #: src/workflows/canvas/canvas-stage.tsx
 msgid "Fit to the screen"
@@ -8711,6 +9540,10 @@ msgstr "Ajuster à l'écran · Maj+1"
 #: src/workflows/workflow-flow.tsx
 msgid "Fit to view"
 msgstr "Ajuster à la vue"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Fits"
+msgstr "Correspond"
 
 #: src/settings/stephen-card.tsx
 msgid "Five or more people asked Stephen “{wording}” and he didn't know. Ask the {role} for the answer, so he knows it from now on."
@@ -8728,6 +9561,10 @@ msgstr "Corrigez ces problèmes trouvés par la vérification pour pouvoir le pu
 #: src/pages/frame-failure.tsx
 msgid "Fix with Grasp"
 msgstr "Corriger avec Grasp"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Fixed by a retry"
+msgstr "Résolues en réessayant"
 
 #: src/pages/page-frame.tsx
 msgid "Fixing a problem…"
@@ -8748,6 +9585,10 @@ msgstr "Faire flotter sur la page"
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Floating"
 msgstr "Flottant"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Flyers A5, 2.000"
+msgstr "Flyers A5, 2.000"
 
 #: src/projects/project-dialog.tsx
 #: src/workflows/canvas/sample-content.ts
@@ -8836,13 +9677,26 @@ msgctxt "a workflow branch"
 msgid "For each"
 msgstr "Pour chaque"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "For each invoice line"
+msgstr "Pour chaque ligne de facture"
+
+#: src/workflows/canvas/build-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "For each item"
 msgstr "Pour chaque élément"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "For each line"
+msgstr "Pour chaque ligne"
+
 #: src/agents/agent-templates.ts
 msgid "For each meeting today, list who is coming and their role."
 msgstr "Pour chaque réunion du jour, liste qui vient et son rôle."
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "For each of"
+msgstr "Pour chacun de"
 
 #: src/agents/agent-templates.ts
 msgid "For each one left, draft a short, friendly reminder in the client's own language, with the invoice number, the amount and the due date."
@@ -8871,6 +9725,10 @@ msgstr "Par exemple Vendre et encaisser"
 #: src/connections/request-app-dialog.tsx
 msgid "For example: read new hires and prepare their first day"
 msgstr "Par exemple : lire les nouvelles recrues et préparer leur premier jour"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "For factuur-0412.pdf"
+msgstr "Pour factuur-0412.pdf"
 
 #: src/settings/time-zone-field.tsx
 msgid "For schedules and the times Grasp shows"
@@ -8949,6 +9807,10 @@ msgstr "Trouvé"
 msgid "Found a new advisory against approved packages"
 msgstr "A trouvé un nouvel avis de sécurité sur des paquets approuvés"
 
+#: src/workflows/nodes/run-node.tsx
+msgid "Found Drukkerij Delta"
+msgstr "Drukkerij Delta trouvé"
+
 #: src/brain/brain.ts
 msgid "Found in {source}"
 msgstr "Trouvé dans {source}"
@@ -8961,6 +9823,7 @@ msgstr "Fréquence"
 #: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
+#: src/workflows/nodes/wait-node.tsx
 msgid "From"
 msgstr "De"
 
@@ -9010,6 +9873,10 @@ msgstr "Depuis Google Drive. Je ne lis que les fichiers que vous ajoutez."
 msgid "From how a team works, version {version}"
 msgstr "D’après la façon dont une équipe travaille, version {version}"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "From Read the invoice"
+msgstr "De Lire la facture"
+
 #: src/onboarding/place-picker.tsx
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "Depuis SharePoint ou OneDrive. Je ne lis que les fichiers que vous ajoutez."
@@ -9021,6 +9888,14 @@ msgstr "D’après les équipes de l’entreprise, version {version}"
 #: src/brain/memories-page.tsx
 msgid "From the company's vision, version {version}"
 msgstr "D’après la vision de l’entreprise, version {version}"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "From the email"
+msgstr "De l'e-mail"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "From the invoice"
+msgstr "De la facture"
 
 #: src/brain/memories-page.tsx
 msgid "From what people across the company say, version {version}"
@@ -9049,6 +9924,10 @@ msgstr "Depuis votre outil RH ou de paie. Microsoft 365 ou Google pourront être
 #: src/brain/memories-page.tsx
 msgid "From your interview, version {version}"
 msgstr "De votre entretien, version {version}"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "From, what, which one and how long as rows, then the two ways out; the card carries the app's mark and the longest wait."
+msgstr "De, quoi, lequel et combien de temps en lignes, puis les deux voies de sortie ; la carte porte le logo de l'app et l'attente la plus longue."
 
 #: src/settings/backdrop-settings.tsx
 msgid "Fuji"
@@ -9086,6 +9965,10 @@ msgstr "Rassemble ce qu'il faut savoir avant chaque réunion."
 #: src/activity/audit-words.ts
 msgid "Gave consent for a connection"
 msgstr "A donné son consentement pour une connexion"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Gave up"
+msgstr "Abandonnées"
 
 #: src/activity/audit-words.ts
 msgid "Gave up revoking a disconnected account's access at its provider"
@@ -9162,8 +10045,23 @@ msgid "Given up {date}"
 msgstr "Abandonné le {date}"
 
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Gives up after"
 msgstr "Abandonne après"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Gives up in"
+msgstr "Abandonne dans"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Giving up"
+msgstr "Abandon"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Giving up is no failure: the run goes on the second way."
+msgstr "Abandonner n'est pas un échec : l'exécution continue par la seconde voie."
 
 #: src/routes/_shell.workflows.concept.tsx
 msgctxt "a style of the canvas's lines"
@@ -9185,6 +10083,10 @@ msgstr "Gmail · Déclencheur"
 #: src/connections/native-descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar et fichiers dans Google Drive."
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Go live"
+msgstr "Activer"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "Go on when"
@@ -9240,6 +10142,10 @@ msgstr "Objectif"
 msgid "Goals"
 msgstr "Objectifs"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Goes on"
+msgstr "Reprend"
+
 #: src/workflows/canvas/step-panel.tsx
 msgid "Goes on to"
 msgstr "Continue vers"
@@ -9247,6 +10153,14 @@ msgstr "Continue vers"
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Goes one way or the other on a rule."
 msgstr "Prend un chemin ou l'autre selon une règle."
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Goes through them"
+msgstr "Les parcourt"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Goes to"
+msgstr "Va vers"
 
 #: src/workflows/canvas/sample-content.ts
 msgid "Going out"
@@ -9332,6 +10246,10 @@ msgstr "Grasp ne peut pas dire où il en est pour l’instant. Cela continue qua
 msgctxt "“Requested” is the name of a section on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested."
 msgstr "Grasp vérifie ce qu’il faut pour la connecter. Vous la trouvez sous Demandées."
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Grasp chose"
+msgstr "Grasp a choisi"
 
 #: src/chat/failure.ts
 msgid "Grasp could not be reached. Try again."
@@ -9552,6 +10470,10 @@ msgstr "L'équipe de Grasp peut aider ici jusque-là"
 msgid "Grid"
 msgstr "Grille"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "Grows a little"
+msgstr "S'allonge un peu"
+
 #: src/drafts/sharing.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/erasures.tsx
@@ -9608,9 +10530,28 @@ msgstr "Il cesse de répondre partout en dehors de Grasp et le dit une fois à q
 msgid "Header name"
 msgstr "Nom de l'en-tête"
 
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Health"
+msgstr "État"
+
 #: src/interview/before.tsx
 msgid "Hear both again"
 msgstr "Réécouter les deux"
+
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Heard"
+msgstr "Reçu"
 
 #: src/interview/words.ts
 msgid "Hello"
@@ -9760,6 +10701,10 @@ msgstr "Maintenez pour supprimer la clé"
 msgid "Home"
 msgstr "Accueil"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Hours"
+msgstr "Heures"
+
 #: src/brain/opportunities-page.tsx
 msgid "Hours a week"
 msgstr "Heures par semaine"
@@ -9771,6 +10716,10 @@ msgstr "Heures par semaine à la main : {hours}."
 #: src/brain/thinking/work-hours.tsx
 msgid "Hours not known yet"
 msgstr "Heures pas encore connues"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Hours to an answer, last 12 requests"
+msgstr "Heures avant réponse, 12 dernières demandes"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -9803,9 +10752,17 @@ msgstr "Niveau de réflexion"
 msgid "How hard should {name} think?"
 msgstr "Quel niveau de réflexion pour {name} ?"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgid "How it is worked out"
+msgstr "Comment c'est calculé"
+
 #: src/connections/add-connector.tsx
 msgid "How it signs in"
 msgstr "Comment se fait la connexion"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "How it went"
+msgstr "Déroulement"
 
 #: src/workflows/item-test.tsx
 msgid "How it went then"
@@ -9814,6 +10771,10 @@ msgstr "Comment cela s’est passé alors"
 #: src/onboarding/setup-frame.tsx
 msgid "How it works"
 msgstr "Comment ça marche"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "How long"
+msgstr "Combien de temps"
 
 #: src/onboarding/about-story.tsx
 msgid "How long does one of those take you, {name}?"
@@ -9874,6 +10835,10 @@ msgstr "Comment on fait les choses ici : des guides qui ne donnent jamais d'acc�
 #: src/apps/app-settings.tsx
 msgid "How this App is built and what to keep in mind when changing it."
 msgstr "Comment cette App est construite et ce qu’il faut garder en tête pour la modifier."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "How to go on"
+msgstr "Comment continuer"
 
 #: src/interview/closed.tsx
 msgid "How was talking to {who}?"
@@ -10129,6 +11094,18 @@ msgstr "Si cela dure, consultez <0>{page}</0> ou changez de fournisseur."
 msgid "If it lasts, switch provider."
 msgstr "Si cela dure, changez de fournisseur."
 
+#: src/workflows/nodes/try-node.tsx
+msgid "If it still fails"
+msgstr "Si cela échoue encore"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "If it still fails: tell Finance in Outlook"
+msgstr "Si cela échoue encore : prévenir les Finances dans Outlook"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "If no way above fits: {rest}"
+msgstr "Si aucune voie ci-dessus ne correspond : {rest}"
+
 #: src/agents/agent-templates.ts
 msgid "If nothing is overdue, say that in one line and stop."
 msgstr "Si rien n’est en retard, dis-le en une ligne et arrête-toi."
@@ -10216,9 +11193,21 @@ msgstr "Dans les documents de {teams}"
 msgid "In a chat"
 msgstr "Dans un chat"
 
+#: src/workflows/nodes/action-node.tsx
+msgid "In an app"
+msgstr "Dans une app"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "In an App"
+msgstr "Dans une App"
+
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
 msgstr "Dans une seule conversation, pour {requester}"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "In order, the first that fits"
+msgstr "Dans l’ordre, la première qui correspond"
 
 #: src/chat/saved-memory.tsx
 msgid "In place of: {replaced}"
@@ -10238,6 +11227,10 @@ msgstr "En stock"
 msgid "In the brain"
 msgstr "Dans Brain"
 
+#: src/workflows/nodes/action-node.tsx
+msgid "In the Brain"
+msgstr "Dans le Cerveau"
+
 #: src/connections/recommended-apps.tsx
 msgid "In the company's documents"
 msgstr "Dans les documents de l’entreprise"
@@ -10254,6 +11247,14 @@ msgstr "Dans le fuseau horaire de l’entreprise"
 msgid "In the Exchange admin center, go to Mail flow, then Rules, and add a rule."
 msgstr "Dans le Centre d’administration Exchange, allez dans Flux de messagerie, puis Règles, et ajoutez une règle."
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "In the failure"
+msgstr "Dans l'échec"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "In the files"
+msgstr "Dans les fichiers"
+
 #: src/workflows/canvas/step-panel.tsx
 msgid "In the flow"
 msgstr "Dans le flux"
@@ -10262,9 +11263,25 @@ msgstr "Dans le flux"
 msgid "In the Google Admin console, go to Apps, then Google Workspace, then Gmail, then Spam, phishing and malware."
 msgstr "Dans la console d’administration Google, allez dans Applications, puis Google Workspace, puis Gmail, puis Spam, hameçonnage et logiciels malveillants."
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "In the last run"
+msgstr "Lors de la dernière exécution"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "In the list of runs"
+msgstr "Dans la liste des exécutions"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "In their Inbox"
+msgstr "Dans leur boîte de réception"
+
 #: src/chat/connection-requests.tsx
 msgid "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
 msgstr "Dans ce chat seulement, jusqu'à ce que vous le supprimiez. Tout ce qu'il envoie ou modifie attend toujours votre confirmation."
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "In words"
+msgstr "En mots"
 
 #: src/brain/brain.ts
 msgctxt "note property: the drawn version of this workflow on the Workflows page"
@@ -10353,6 +11370,10 @@ msgstr "Entrée, en JSON"
 msgid "Installed Grasp's skills with a release"
 msgstr "A installé les skills de Grasp avec une version"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Instead of stopping the run"
+msgstr "Au lieu d’arrêter l’exécution"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Instruction"
@@ -10366,6 +11387,7 @@ msgstr "Consigne"
 #: src/settings/sections.ts
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Instructions"
 msgstr "Instructions"
 
@@ -10446,6 +11468,8 @@ msgid "Invited someone"
 msgstr "A invité quelqu’un"
 
 #: src/workflows/canvas/sample-content.ts
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Invoice"
 msgstr "Facture"
 
@@ -10453,6 +11477,10 @@ msgstr "Facture"
 #: src/workflows/canvas/sample-content.ts
 msgid "Invoice 2026-0412"
 msgstr "Facture 2026-0412"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Invoice booked"
+msgstr "Facture comptabilisée"
 
 #: src/workflows/canvas/sample-runs.ts
 msgid "Invoice charged twice"
@@ -10464,7 +11492,15 @@ msgstr "Facture prélevée deux fois"
 msgid "Invoice chaser"
 msgstr "Relanceur de factures"
 
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/run-node.tsx
+msgid "Invoice comes in"
+msgstr "La facture arrive"
+
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Invoice date"
 msgstr "Date de facture"
 
@@ -10472,17 +11508,55 @@ msgstr "Date de facture"
 msgid "Invoice from Drukkerij Delta booked: €2,480.50, paid on 15 December."
 msgstr "Facture de Drukkerij Delta comptabilisée : 2 480,50 €, payée le 15 décembre."
 
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Invoice number"
+msgstr "Numéro de facture"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Invoice number is taken from Read the invoice."
+msgstr "Le numéro de facture vient de Lire la facture."
+
 #: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/agent-family.tsx
 #: src/workflows/canvas/canvas-stage.tsx
 msgid "Invoice reader"
 msgstr "Lecteur de factures"
 
+#: src/workflows/nodes/stop-node.tsx
+msgid "Invoice rejected"
+msgstr "Facture refusée"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Invoice total, VAT included"
 msgstr "Total de la facture, TVA comprise"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Invoices"
+msgstr "Factures"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Invoices booked"
+msgstr "Factures comptabilisées"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Invoices booked per day, last 7 days"
+msgstr "Factures comptabilisées par jour, 7 derniers jours"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Invoices per day, last 7 days"
+msgstr "Factures par jour, 7 derniers jours"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Invoices read"
+msgstr "Factures lues"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Invoices routed"
+msgstr "Factures orientées"
+
 #: src/workflows/canvas/condition-panel.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "is"
 msgstr "est"
 
@@ -10490,11 +11564,19 @@ msgstr "est"
 msgctxt "a table filter"
 msgid "is"
 msgstr "est"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "is at least"
+msgstr "est au moins"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
 msgid "is at least"
 msgstr "est au moins"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "is at most"
+msgstr "est au plus"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -10506,12 +11588,18 @@ msgid "is found"
 msgstr "est trouvé"
 
 #: src/workflows/canvas/condition-panel.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "is less than"
 msgstr "est inférieur à"
 
 #: src/workflows/canvas/condition-panel.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "is more than"
 msgstr "est supérieur à"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "is new"
+msgstr "est nouveau"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -11134,7 +12222,12 @@ msgstr "Garde les enregistrements de {table}, même si plus rien ne les lit."
 msgid "Keeps the values of {field} in {table}, though nothing reads them any more."
 msgstr "Garde les valeurs de {field} dans {table}, même si plus rien ne les lit."
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Keeps what the steps before it found. This step and the ones after it run."
+msgstr "Garde ce que les étapes précédentes ont trouvé. Cette étape et les suivantes s'exécutent."
+
 #: src/settings/erasures.tsx
+#: src/workflows/nodes/rerun-node.tsx
 msgid "Kept"
 msgstr "Conservée"
 
@@ -11195,6 +12288,10 @@ msgstr "Type"
 msgid "Kind of email"
 msgstr "Type d’e-mail"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Kind of value"
+msgstr "Type de valeur"
+
 #: src/connections/integrations-sidebar.tsx
 msgid "Kinds of app"
 msgstr "Types d’app"
@@ -11209,6 +12306,7 @@ msgid "Knowledge"
 msgstr "Connaissances"
 
 #: src/brain/atlas-overlays.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Known"
 msgstr "Connu"
 
@@ -11233,11 +12331,39 @@ msgstr "Langue"
 msgid "Language: {name}"
 msgstr "Langue : {name}"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Large amounts, and any supplier we have not paid before."
+msgstr "Les gros montants, et tout fournisseur que nous n'avons jamais payé."
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Last 24 hours"
+msgstr "Dernières 24 heures"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Last 24 hours, against yesterday"
+msgstr "Dernières 24 heures, par rapport à hier"
+
 #: src/frame/ui-words.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Last 30 days"
 msgstr "30 derniers jours"
 
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Last 30 days, against the month before"
+msgstr "30 derniers jours, par rapport au mois précédent"
+
 #: src/frame/ui-words.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Last 7 days"
 msgstr "7 derniers jours"
@@ -11247,13 +12373,33 @@ msgctxt "chats from the past week"
 msgid "Last 7 days"
 msgstr "7 derniers jours"
 
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Last 7 days, against the week before"
+msgstr "7 derniers jours, par rapport à la semaine précédente"
+
 #: src/settings/audit-chain.tsx
 msgid "Last check"
 msgstr "Dernière vérification"
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Last event"
+msgstr "Dernier événement"
+
 #: src/settings/event-source-activity.tsx
 msgid "Last event {last}."
 msgstr "Dernier événement {last}."
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Last events"
+msgstr "Derniers événements"
 
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Last heard"
@@ -11272,6 +12418,7 @@ msgid "Last read {lastRead}"
 msgstr "Lu pour la dernière fois {lastRead}"
 
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Last run"
 msgstr "Dernière exécution"
 
@@ -11288,12 +12435,18 @@ msgstr "Dernière exécution {since}"
 msgid "Last run failed"
 msgstr "Dernière exécution échouée"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Last run today at 14:02, done in 1,2 s."
+msgstr "Dernière exécution aujourd'hui à 14:02, terminée en 1,2 s."
+
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Last runs"
 msgstr "Dernières exécutions"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Last test, yesterday"
 msgstr "Dernier test, hier"
 
@@ -11314,8 +12467,14 @@ msgid "Last used"
 msgstr "Dernier utilisé"
 
 #: src/brain/activity-page.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Last week"
 msgstr "La semaine dernière"
+
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Last week, by Joris"
+msgstr "La semaine dernière, par Joris"
 
 #: src/interview/words.ts
 msgid "Last: what you told me about AI."
@@ -11324,6 +12483,10 @@ msgstr "Enfin : ce que vous m’avez dit sur l’IA."
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Lasting facts"
 msgstr "Faits durables"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Later steps see it empty"
+msgstr "Les étapes suivantes la voient vide"
 
 #: src/settings/composer-settings.tsx
 msgid "Lavender"
@@ -11383,6 +12546,10 @@ msgstr "Quitter"
 msgid "Leave full screen"
 msgstr "Quitter le plein écran"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Leave it empty"
+msgstr "La laisser vide"
+
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
 msgstr "Laisse les newsletters et les courriels automatiques hors de la liste."
@@ -11407,9 +12574,25 @@ msgstr "Quitter cette page ?"
 msgid "Leaves this list"
 msgstr "Quitte cette liste"
 
+#: src/workflows/nodes/action-node.tsx
+msgid "Ledger account"
+msgstr "Compte comptable"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Left"
+msgstr "Restant"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Left empty"
+msgstr "Laissées vides"
+
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
 msgstr "Conservation légale : {hold}"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Less than {low}"
+msgstr "Moins de {low}"
 
 #: src/settings/erasures.tsx
 msgid "Let {name}’s old address in again?"
@@ -11450,6 +12633,10 @@ msgstr "A réadmis l'ancienne adresse d'un membre effacé"
 #: src/onboarding/document-drop.tsx
 msgid "Let go to add them"
 msgstr "Relâchez pour les ajouter"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Let Grasp choose"
+msgstr "Laisser Grasp choisir"
 
 #: src/connections/connector-tools.tsx
 msgid "Let Grasp use {name}"
@@ -11581,6 +12768,7 @@ msgstr "Ligne avant"
 
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/sample-content.ts
+#: src/workflows/nodes/repeat-node.tsx
 msgid "Lines"
 msgstr "Lignes"
 
@@ -11588,6 +12776,22 @@ msgstr "Lignes"
 msgctxt "a change's lines"
 msgid "lines {start} to {end}"
 msgstr "lignes {start} à {end}"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Lines done"
+msgstr "Lignes traitées"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Lines done per day, last 7 days"
+msgstr "Lignes traitées par jour, 7 derniers jours"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Lines per invoice"
+msgstr "Lignes par facture"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Lines skipped"
+msgstr "Lignes ignorées"
 
 #: src/apps/app-own-link.tsx
 #: src/apps/app-settings.tsx
@@ -11679,8 +12883,14 @@ msgstr "Liste ce qui a été terminé, et par qui."
 
 #: src/frame/ui-words.tsx
 #: src/interview/voice-bar.tsx
+#: src/workflows/nodes/app-event-node.tsx
 msgid "Listening"
 msgstr "À l’écoute"
+
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Listens to"
+msgstr "Écoute"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -11697,6 +12907,7 @@ msgstr "Liste ce qui compte aujourd’hui dans le courrier, les tâches et l’a
 
 #: src/routes/_shell.workflows.concept.tsx
 #: src/workflows/canvas/playground.tsx
+#: src/workflows/nodes/app-event-node.tsx
 msgid "Live"
 msgstr "En ligne"
 
@@ -11704,6 +12915,10 @@ msgstr "En ligne"
 msgctxt "how a workflow stands"
 msgid "Live"
 msgstr "En service"
+
+#: src/workflows/nodes/run-node.tsx
+msgid "Live card"
+msgstr "Carte en direct"
 
 #: src/workflows/canvas/flow-overview.tsx
 msgid "Live version"
@@ -11848,12 +13063,25 @@ msgid "London"
 msgstr "Londres"
 
 #: src/agents/agent-look.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Look"
 msgstr "Apparence"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Look and model"
+msgstr "Apparence et modèle"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Look at the amount and whether we have paid this supplier before."
+msgstr "Regardez le montant et si nous avons déjà payé ce fournisseur."
 
 #: src/agents/agent-wakes.tsx
 msgid "Look for overdue invoices and say which."
 msgstr "Cherche les factures en retard et dis lesquelles."
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Look something up in what the company knows."
+msgstr "Chercher quelque chose dans ce que l'entreprise sait."
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Look the client up in the KvK register"
@@ -11872,8 +13100,13 @@ msgid "Look up a company"
 msgstr "Rechercher une entreprise"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Look up a supplier"
 msgstr "Rechercher un fournisseur"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Look up the supplier"
+msgstr "Chercher le fournisseur"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Look up their credit limit"
@@ -12149,6 +13382,10 @@ msgstr "Responsable hiérarchique"
 msgid "Manages people, teams and permissions, and can do everything a Builder can."
 msgstr "Gère les personnes, les équipes et les autorisations, et peut tout faire comme un Concepteur."
 
+#: src/workflows/nodes/action-node.tsx
+msgid "Mark an invoice as paid"
+msgstr "Marquer une facture comme payée"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Mark it approved"
 msgstr "Le marquer comme approuvé"
@@ -12170,9 +13407,17 @@ msgstr "Marketing"
 msgid "Matched a directory group to a team"
 msgstr "A associé un groupe de l’annuaire à une équipe"
 
+#: src/workflows/nodes/run-node.tsx
+msgid "Matched order PO-2291"
+msgstr "Commande PO-2291 rapprochée"
+
 #: src/workflows/canvas/sample-content.ts
 msgid "Matches the order"
 msgstr "Correspond à la commande"
+
+#: src/workflows/nodes/run-node.tsx
+msgid "Matching"
+msgstr "Rapprochement"
 
 #: src/agents/setup/words.ts
 msgid "Max"
@@ -12182,6 +13427,10 @@ msgstr "Maximal"
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximal"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "May use"
+msgstr "Peut utiliser"
 
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
@@ -12296,6 +13545,14 @@ msgctxt "an orb's colour"
 msgid "Mint"
 msgstr "Menthe"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Minutes"
+msgstr "Minutes"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Missing a field"
+msgstr "Champ manquant"
+
 #: src/connections/app/words.ts
 msgctxt "what a tool may do"
 msgid "Mixed"
@@ -12312,6 +13569,7 @@ msgstr "Mode"
 #: src/apps/resource-bindings.tsx
 #: src/onboarding/ai-step.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Model"
 msgstr "Modèle"
 
@@ -12358,6 +13616,22 @@ msgstr "Modéré"
 msgctxt "a file"
 msgid "Modified"
 msgstr "Modifié"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Monday"
+msgstr "Lundi"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Monday, by Sanne"
+msgstr "Lundi, par Sanne"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
@@ -12514,6 +13788,10 @@ msgstr "Davantage de personnes seront interrogées à ce sujet lors des prochain
 msgid "More sources say other things: open it to see them all."
 msgstr "D’autres sources disent autre chose : ouvrez-le pour toutes les voir."
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "More than {high}"
+msgstr "Plus de {high}"
+
 #: src/workflows/canvas/canvas-stage.tsx
 msgid "More tools"
 msgstr "Plus d'outils"
@@ -12546,9 +13824,17 @@ msgstr "Point du matin"
 msgid "Most characters"
 msgstr "Nombre maximal de caractères"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Most lines"
+msgstr "Lignes au maximum"
+
 #: src/onboarding/setup-steps.tsx
 msgid "Most people can’t name every tool they use, so a small app on the work laptops tells me. We set it up with you or your IT, or you skip it for now."
 msgstr "La plupart des gens ne peuvent pas citer chaque outil qu’ils utilisent, alors une petite application sur les ordinateurs de travail me le dit. Nous l’installons avec vous ou votre service informatique, ou vous passez cette étape pour l’instant."
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Move {name}"
+msgstr "Déplacer {name}"
 
 #: src/apps/field-editor.tsx
 #: src/settings/ai-providers.tsx
@@ -12596,6 +13882,10 @@ msgstr "Mutations et actions de {app}"
 msgctxt "turn your microphone off for a moment"
 msgid "Mute"
 msgstr "Couper le micro"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Mute for a day"
+msgstr "Silence pour un jour"
 
 #: src/agents/tabs.tsx
 msgid "My agents"
@@ -12767,7 +14057,12 @@ msgstr "N’envoie et ne modifie jamais rien toi-même : laisse une personne don
 msgid "Never started: {refusal}"
 msgstr "Jamais démarré : {refusal}"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Never, it does them all"
+msgstr "Jamais, il les fait toutes"
+
 #: src/agents/setup/schedule-step.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "New"
 msgstr "Nouveau"
 
@@ -12862,6 +14157,7 @@ msgstr "Plus récents"
 
 #: src/agents/manual-agent.tsx
 #: src/settings/event-sources.tsx
+#: src/workflows/nodes/repeat-node.tsx
 msgid "Next"
 msgstr "Suivante"
 
@@ -12892,6 +14188,10 @@ msgstr "Lumière suivante"
 #: src/inbox/report-viewer.tsx
 msgid "Next match"
 msgstr "Résultat suivant"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Next Monday, 9:00"
+msgstr "Lundi prochain, 9:00"
 
 #: src/frame/ui-words.tsx
 msgid "Next month"
@@ -12942,6 +14242,7 @@ msgstr "La semaine prochaine"
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/json-fields.tsx
+#: src/workflows/canvas/build-canvas.tsx
 msgid "No"
 msgstr "Non"
 
@@ -13077,6 +14378,10 @@ msgstr "Pas de date"
 msgid "No event accepted in the last seven days."
 msgstr "Aucun événement accepté au cours des sept derniers jours."
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "No event for a whole working day"
+msgstr "Aucun événement pendant toute une journée de travail"
+
 #: src/settings/event-sources.tsx
 msgid "No event from this source starts anything until you make it a new secret."
 msgstr "Aucun événement de cette source ne lance quoi que ce soit tant que vous ne lui générez pas un nouveau secret."
@@ -13124,6 +14429,10 @@ msgstr "Pas encore d’éléments"
 #: src/agents/agents-overview.tsx
 msgid "No job written yet"
 msgstr "Aucune tâche décrite pour l'instant"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "No limit"
+msgstr "Sans limite"
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's lines"
@@ -13450,6 +14759,10 @@ msgstr "Aucune"
 msgid "None live"
 msgstr "Aucune en ligne"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "None most days, 3 on Thursday when Exact was slow"
+msgstr "Aucun la plupart des jours, 3 jeudi quand Exact était lent"
+
 #: src/apps/resource-bindings.tsx
 msgid "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
 msgstr "Aucune des autorisations de l’application sur une connexion ne sert {contract} avec toutes les actions qu’elle déclare. Accordez-en une d’abord."
@@ -13461,6 +14774,14 @@ msgstr "Rien de tout cela n’est exact"
 #: src/projects/project-view.tsx
 msgid "None of your chats are in this project yet."
 msgstr "Aucun de vos chats n’est encore dans ce projet."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "None sent twice"
+msgstr "Aucun envoyé deux fois"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "None until Exact was disconnected on Tuesday"
+msgstr "Aucune jusqu’à la déconnexion d’Exact mardi"
 
 #: src/agents/setup/review-step.tsx
 #: src/apps/app-settings.tsx
@@ -13531,6 +14852,7 @@ msgid "Not changed"
 msgstr "Non modifié"
 
 #: src/apps/resource-bindings.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Not checked"
 msgstr "Non vérifié"
 
@@ -13552,6 +14874,7 @@ msgstr "Pas encore confirmée par la direction"
 #: src/workflows/canvas/flow-lab.tsx
 #: src/workflows/canvas/step-palette.tsx
 #: src/workflows/files-and-apps.tsx
+#: src/workflows/nodes/rerun-node.tsx
 msgid "Not connected"
 msgstr "Non connectée"
 
@@ -13625,6 +14948,10 @@ msgstr "Dans aucune équipe"
 msgid "Not in the directory."
 msgstr "Absent de l’annuaire."
 
+#: src/workflows/nodes/studio.tsx
+msgid "Not in the SDK yet"
+msgstr "Pas encore dans le SDK"
+
 #: src/brain/brain.ts
 msgid "Not interviewed yet."
 msgstr "Pas encore interviewée."
@@ -13640,6 +14967,10 @@ msgstr "Non invités : {notInvited}."
 #: src/settings/invitations.tsx
 msgid "Not invited: {notInvited}. {sent, plural, one {The other invitation went.} other {The other # invitations went.}}"
 msgstr "Non invités : {notInvited}. {sent, plural, one {L’autre invitation est partie.} other {Les # autres invitations sont parties.}}"
+
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Not joined"
+msgstr "Non relié"
 
 #: src/brain/brain-source-contents.tsx
 msgid "Not listed"
@@ -13681,6 +15012,14 @@ msgstr "Pas maintenant"
 #: src/connections/integration-item.tsx
 msgid "Not offered"
 msgstr "Non proposée"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Not paid in 30 days"
+msgstr "Non payée en 30 jours"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Not paid in time"
+msgstr "Non payées à temps"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "Not planned yet"
@@ -13816,6 +15155,10 @@ msgstr "Non vérifié"
 #: src/settings/ai-providers.tsx
 msgid "Not working"
 msgstr "Ne fonctionne pas"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Not yet"
+msgstr "Pas encore"
 
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
@@ -13972,6 +15315,10 @@ msgstr "Rien de ce qui est partagé avec une équipe ne leur parvient encore. Aj
 msgid "Nothing shared yet: the first time you share it shows here."
 msgstr "Rien n’est encore partagé : la première fois que vous le partagez, cela s’affiche ici."
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Nothing starts a run by itself yet. Try it with the last invoice, then go live."
+msgstr "Rien ne lance encore d'exécution tout seul. Essayez avec la dernière facture, puis activez-le."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Nothing starts it on its own yet."
 msgstr "Rien ne le démarre encore de lui-même."
@@ -13995,6 +15342,10 @@ msgstr "Rien à vérifier pour l'instant"
 #: src/connections/sync-places.tsx
 msgid "Nothing to copy into the Brain yet"
 msgstr "Rien à copier dans le Brain pour l’instant"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Nothing to do: the supplier is already known."
+msgstr "Rien à faire : le fournisseur est déjà connu."
 
 #: src/pages/frame-failure.tsx
 msgid "Nothing to run yet"
@@ -14078,10 +15429,19 @@ msgctxt "a kind of field"
 msgid "Number"
 msgstr "Nombre"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgctxt "a kind of value"
+msgid "Number"
+msgstr "Nombre"
+
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
 msgid "Ocean"
 msgstr "Océan"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Of all runs"
+msgstr "De toutes les exécutions"
 
 #: src/workflows/figures.tsx
 msgid "of them wait for a decision"
@@ -14285,13 +15645,29 @@ msgstr "Dès que j’ai environ {threshold} % du tableau, votre équipe peut c
 msgid "Once it has a version, it can be copied."
 msgstr "Dès qu'elle a une version, elle peut être copiée."
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "One at a time, in order"
+msgstr "Une à la fois, dans l’ordre"
+
 #: src/agents/agent-templates.ts
 msgid "One briefing per meeting, starting with its time and title."
 msgstr "Un briefing par réunion, qui commence par son heure et son titre."
 
+#: src/workflows/nodes/run-node.tsx
+msgid "One card for a run as it goes: each step on a rail with its app's logo and time, the step it is on saying what it does, and a person's turn marked."
+msgstr "Une carte pour une exécution en cours : chaque étape sur un fil avec le logo de son app et sa durée, l’étape en cours qui dit ce qu’elle fait, et le tour d’une personne signalé."
+
 #: src/workflows/canvas/playground.tsx
 msgid "One card for every agent, told apart by the colour of its orb."
 msgstr "Une carte pour chaque agent, reconnaissable à la couleur de son orbe."
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "One line at a time, in order."
+msgstr "Une ligne à la fois, dans l'ordre."
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "One list of facts that open in place, the instructions under it."
+msgstr "Une liste de faits qui s'ouvrent sur place, les instructions en dessous."
 
 #: src/agents/agent-templates.ts
 msgid "One message that starts with \"Leads to follow up:\", then a line per draft: name, company, days quiet."
@@ -14325,9 +15701,21 @@ msgstr "l’une de ses options"
 msgid "One real case"
 msgstr "Un cas réel"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgid "One row per value with its result for the last invoice; a press opens how it is worked out."
+msgstr "Une ligne par valeur avec son résultat pour la dernière facture ; un clic ouvre comment elle est calculée."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "One run stopped here. Connect Exact, then retry: the run goes on from this step."
+msgstr "Une exécution s’est arrêtée ici. Connectez Exact, puis réessayez : l’exécution reprend à cette étape."
+
 #: src/agents/agent-brief.ts
 msgid "One short message: what you found first, then what you suggest."
 msgstr "Un message court : d’abord ce que tu as trouvé, puis ce que tu proposes."
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "One step for both ways to stop: calmly (new), or failed with a named failure, which Raise does today and a Try step can catch."
+msgstr "Une étape pour les deux façons de s'arrêter : calmement (nouveau), ou en échec avec un échec nommé, ce que fait Raise aujourd'hui et qu'une étape Essayer peut intercepter."
 
 #: src/chat/connection-requests.tsx
 msgid "Only"
@@ -14357,6 +15745,10 @@ msgstr "Seuls les administrateurs peuvent modifier les équipes."
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Seul un administrateur réinitialise les données d'une App : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Only at the end"
+msgstr "Seulement à la fin"
+
 #: src/interview/destination.tsx
 msgid "Only counted anonymously"
 msgstr "Compté seulement de façon anonyme"
@@ -14364,6 +15756,10 @@ msgstr "Compté seulement de façon anonyme"
 #: src/connections/add-connector.tsx
 msgid "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
 msgstr "Seulement pour un serveur qui n’enregistre pas Grasp lui-même : le client que son éditeur a émis pour Grasp."
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Only for invoice"
+msgstr "Seulement pour la facture"
 
 #: src/workflows/canvas/step-kinds.ts
 msgid "Only go on if…"
@@ -14446,6 +15842,11 @@ msgstr "Utilisé seulement pour savoir à qui demander"
 #: src/agents/setup/words.ts
 msgid "Only what your company allows."
 msgstr "Seulement ce que votre entreprise autorise."
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Only when"
+msgstr "Seulement si"
 
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
@@ -14641,9 +16042,30 @@ msgstr "Ouvrir la conversation dans Chat"
 msgid "Open the connection"
 msgstr "Ouvrir la connexion"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "Open the request that waits"
+msgstr "Ouvrir la demande en attente"
+
 #: src/workflows/start-run.tsx
 msgid "Open the run"
 msgstr "Ouvrir l'exécution"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Open the run log"
+msgstr "Ouvrir le journal des exécutions"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Open the runs that stopped here"
+msgstr "Ouvrir les exécutions arrêtées ici"
 
 #: src/interview/page.tsx
 msgid "Open this link again whenever you like, and carry on where you stopped."
@@ -14768,6 +16190,7 @@ msgstr "Ou décrivez-la vous-même"
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Orb"
 msgstr "Sphère"
 
@@ -14784,6 +16207,10 @@ msgstr "Commande n° 10482"
 msgid "Order it from the supplier"
 msgstr "Le commander au fournisseur"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Ordered ways"
+msgstr "Voies ordonnées"
+
 #: src/workflows/canvas/sample-content.ts
 msgid "Orders"
 msgstr "Commandes"
@@ -14791,6 +16218,10 @@ msgstr "Commandes"
 #: src/workflows/canvas/agent-family.tsx
 msgid "Orders what runs low and asks before it spends over €1,000."
 msgstr "Commande ce qui manque et demande avant de dépenser plus de 1 000 €."
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Ordinary purchases a team lead can approve."
+msgstr "Les achats courants qu'un chef d'équipe peut approuver."
 
 #: src/agents/tabs.tsx
 #: src/routes/_shell.settings.workspace.tsx
@@ -14856,6 +16287,11 @@ msgctxt "a workflow branch"
 msgid "Otherwise"
 msgstr "Sinon"
 
+#: src/workflows/nodes/condition-node.tsx
+msgctxt "the way a condition takes when no other fits"
+msgid "Otherwise"
+msgstr "Sinon"
+
 #: src/workflows/canvas/sample-runs.ts
 msgid "Otherwise: not certain"
 msgstr "Sinon : pas certain"
@@ -14918,12 +16354,19 @@ msgstr "En dehors de Grasp"
 msgid "Outstanding"
 msgstr "Restant dû"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Over {high} or a new supplier"
+msgstr "Plus de {high} ou un nouveau fournisseur"
+
 #: src/onboarding/setup-steps.tsx
 msgid "Over the next two weeks you’ll get a short personal link to talk with Stephen, Grasp’s AI interviewer: leads for about 20 minutes, everyone else for 10 to 15. By voice or by typing."
 msgstr "Dans les deux prochaines semaines, vous recevrez un court lien personnel pour parler avec Stephen, l’intervieweur IA de Grasp : les responsables pendant environ 20 minutes, les autres 10 à 15. À la voix ou par écrit."
 
 #: src/projects/project-view.tsx
 #: src/routes/_shell.workflows.concept.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/health-panel.tsx
 msgid "Overview"
 msgstr "Vue d’ensemble"
 
@@ -15036,6 +16479,14 @@ msgstr "Pages d'événements"
 msgid "Pagination"
 msgstr "Pagination"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Paid"
+msgstr "Payée"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Paid in time"
+msgstr "Payées à temps"
+
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
 msgid "Pair in orbit"
@@ -15087,6 +16538,10 @@ msgstr "Une partie de ce qui sera envoyé est tronquée. Ouvrez Détails et affi
 msgid "Passages"
 msgstr "Passages"
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Passes on"
+msgstr "Transmet"
+
 #: src/interview/words.ts
 msgid "Passing it on"
 msgstr "Passation"
@@ -15129,6 +16584,7 @@ msgstr "Motif"
 #: src/frame/ui-words.tsx
 #: src/settings/stephen-card.tsx
 #: src/voice/sound-controls.tsx
+#: src/workflows/nodes/app-event-node.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Pause"
 msgstr "Mettre en pause"
@@ -15150,6 +16606,16 @@ msgstr "Mettre Stephen en pause en dehors de Grasp ?"
 #: src/agents/agents-overview.tsx
 #: src/projects/project-view.tsx
 #: src/settings/stephen-card.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Paused"
 msgstr "En pause"
 
@@ -15174,6 +16640,14 @@ msgstr "En pause : aucun lien ne s’ouvre ni ne part. Les liens prévus partent
 #: src/workflows/workflow-status.tsx
 msgid "Pauses in {left} s"
 msgstr "Pause dans {left} s"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Pay by"
+msgstr "Payer avant le"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Pay by is the invoice date plus 30 days."
+msgstr "Payer avant le est la date de facture plus 30 jours."
 
 #: src/settings/event-source-activity.tsx
 msgid "Payload"
@@ -15255,6 +16729,10 @@ msgstr "Les gens peuvent les lancer en le lui demandant. Le propriétaire d’un
 msgid "People do “{name}” in two ways"
 msgstr "« {name} » se fait de deux façons"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "People first"
+msgstr "Les personnes d'abord"
+
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "Personnes dans {name}"
@@ -15310,6 +16788,7 @@ msgid "person"
 msgstr "personne"
 
 #: src/activity/audit-event.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "Person"
 msgstr "Personne"
 
@@ -15361,6 +16840,10 @@ msgstr "Relève les points principaux, les décisions et les échéances."
 #: src/workflows/canvas/canvas-comments.tsx
 msgid "Pick the comment tool and press anywhere on the canvas to start one."
 msgstr "Choisissez l'outil de commentaire et appuyez sur le canevas pour en commencer un."
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Pick the place first (an app, the files, the Brain or an App), then fill what it sends; the card says the step in one sentence."
+msgstr "Choisissez d'abord l'endroit (une app, les fichiers, le Cerveau ou une App), puis remplissez ce qu'elle envoie ; la carte dit l'étape en une phrase."
 
 #: src/agents/agent-templates.ts
 msgid "Pick the three things that matter most, and say why."
@@ -15492,6 +16975,10 @@ msgstr "Publier un résumé dans Teams"
 #: src/workflows/canvas/sample-words.ts
 msgid "Post the summary in Teams"
 msgstr "Publier le résumé dans Teams"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Posters A2, 50"
+msgstr "Affiches A2, 50"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -15657,6 +17144,10 @@ msgid "Promise"
 msgstr "Engagement"
 
 #: src/brain/page-properties.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Properties"
 msgstr "Propriétés"
 
@@ -15736,6 +17227,7 @@ msgid "Pulse on company devices. Adds which applications, MCP servers and skills
 msgstr "Pulse sur les appareils de l’entreprise. Ajoute les applications, serveurs MCP et skills réellement utilisés, outils d’IA et shadow IT compris."
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Purchase invoices 2026"
 msgstr "Factures d'achat 2026"
 
@@ -15816,6 +17308,20 @@ msgstr "Question, pas urgente"
 #: src/chat/thread.tsx
 msgid "Queued"
 msgstr "En file d'attente"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Quick actions"
+msgstr "Actions rapides"
 
 #: src/agents/setup/thinking-step.tsx
 msgid "Quick and careful. Good for most jobs."
@@ -15960,6 +17466,10 @@ msgstr "Lu depuis une connexion partagée le {readOn}"
 msgid "Read from a shared connection, version {version}"
 msgstr "Lu depuis une connexion partagée, version {version}"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Read from the top: the first row that fits decides. The last row takes the rest."
+msgstr "Lu de haut en bas : la première ligne qui convient décide. La dernière ligne prend le reste."
+
 #: src/activity/audit-words.ts
 msgid "Read how knowledge is used"
 msgstr "A lu comment les connaissances sont utilisées"
@@ -16036,6 +17546,13 @@ msgstr "Lisez l’e-mail et l’historique du client. Dites s’il s’agit d’
 msgid "Read the HR system for the onboarding"
 msgstr "A lu le système RH pour l’onboarding"
 
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/run-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Read the invoice"
+msgstr "Lire la facture"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Read the invoice and pull out the supplier's name and VAT number, the invoice number, the amounts per line and the VAT."
 msgstr "Lisez la facture et extrayez le nom et le numéro de TVA du fournisseur, le numéro de facture, les montants par ligne et la TVA."
@@ -16045,6 +17562,7 @@ msgid "Read the invoice in the email"
 msgstr "Lire la facture dans l’e-mail"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Read the invoice that came in. Take the supplier as it is written on the invoice, the total including VAT and the VAT itself. If a number is unclear, leave the field empty and say why."
 msgstr "Lisez la facture reçue. Reprenez le fournisseur tel qu'il figure sur la facture, le total TTC et la TVA elle-même. Si un chiffre n'est pas clair, laissez le champ vide et dites pourquoi."
 
@@ -16102,6 +17620,10 @@ msgstr "A lu ce qui pourrait être amélioré"
 msgid "Read what the attachment says"
 msgstr "Lire ce que dit la pièce jointe"
 
+#: src/workflows/nodes/action-node.tsx
+msgid "Read, save, list or delete a file in the company's files."
+msgstr "Lire, enregistrer, lister ou supprimer un fichier dans les fichiers de l'entreprise."
+
 #: src/onboarding/document-drop.tsx
 msgid "Reading"
 msgstr "Lecture"
@@ -16122,6 +17644,10 @@ msgstr "Lecture de {path}"
 #: src/chat/thread.tsx
 msgid "Reading {path} in the docs"
 msgstr "Lecture de {path} dans la documentation"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Reading an invoice takes three times as long as yesterday, and 4% of invoices came back with a field left empty."
+msgstr "Lire une facture prend trois fois plus de temps qu’hier, et 4 % des factures sont revenues avec un champ vide."
 
 #: src/interview/words.ts
 msgid "Reading it back"
@@ -16158,6 +17684,7 @@ msgstr "Lecture de votre liste du personnel"
 #: src/connections/app/words.ts
 #: src/connections/connector-tools.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Reads"
 msgstr "Lit"
 
@@ -16298,6 +17825,14 @@ msgstr "Caviarder la réponse"
 msgid "Redact this answer?"
 msgstr "Caviarder cette réponse ?"
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Redo"
+msgstr "Rétablir"
+
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Redo · ⇧⌘Z"
+msgstr "Rétablir · ⇧⌘Z"
+
 #: src/frame/ui-words.tsx
 msgid "Redone"
 msgstr "Rétabli"
@@ -16316,7 +17851,12 @@ msgstr "Référence"
 msgid "Reference for support"
 msgstr "Référence pour le support"
 
+#: src/workflows/nodes/action-node.tsx
+msgid "Refused by Exact"
+msgstr "Refusées par Exact"
+
 #: src/frame/ui-words.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "Reject"
 msgstr "Rejeter"
 
@@ -16331,12 +17871,17 @@ msgid "Reject"
 msgstr "Rejeter"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "Rejected"
 msgstr "Rejeté"
 
 #: src/workflows/today-lanes.tsx
 msgid "Rejected in {left} s"
 msgstr "Refusé dans {left} s"
+
+#: src/workflows/nodes/run-node.tsx
+msgid "Relation 20114"
+msgstr "Relation 20114"
 
 #: src/settings/erasures.tsx
 msgid "Release address…"
@@ -16346,6 +17891,14 @@ msgstr "Libérer l’adresse…"
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Recharger"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Remind Finance"
+msgstr "Relancer Finance"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Remind them"
+msgstr "Les relancer"
 
 #: src/agents/agent-documents.tsx
 #: src/agents/setup/apps-step.tsx
@@ -16597,6 +18150,7 @@ msgid "Reopen"
 msgstr "Rouvrir"
 
 #: src/workflows/canvas/flow-graph.tsx
+#: src/workflows/nodes/repeat-node.tsx
 msgid "Repeat"
 msgstr "Répéter"
 
@@ -16605,9 +18159,18 @@ msgctxt "a workflow step that loops"
 msgid "Repeat"
 msgstr "Répéter"
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Repeat · {all} lines"
+msgstr "Répéter · {all} lignes"
+
 #: src/workflows/canvas/step-panel.tsx
 msgid "Repeat for"
 msgstr "Répéter pour"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgctxt "a workflow step that repeats steps for each item of a list"
+msgid "Repeat for each"
+msgstr "Répéter pour chaque"
 
 #: src/workflows/canvas/step-kinds.ts
 msgid "Repeat for each item"
@@ -16646,8 +18209,13 @@ msgstr "Réponse"
 
 #: src/workflows/canvas/sample-words.ts
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Reply to an email"
 msgstr "Répondre à un e-mail"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Reply to Drukkerij Delta"
+msgstr "Répondre à Drukkerij Delta"
 
 #: src/inbox/report-row.tsx
 msgid "Report · {day}"
@@ -16673,6 +18241,10 @@ msgstr "Demander une app"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request app"
 msgstr "Demander une app"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Request first"
+msgstr "La demande d'abord"
 
 #: src/connections/requested-apps.tsx
 msgctxt "apps someone asked for"
@@ -16880,13 +18452,51 @@ msgstr "Retirer {name} ?"
 msgid "Retried"
 msgstr "Réessayé"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "Retries per day, last 7 days"
+msgstr "Nouveaux essais par jour, 7 derniers jours"
+
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/rerun-node.tsx
 msgid "Retry"
 msgstr "Réessayer"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgctxt "actions on a workflow run"
+msgid "Retry and run again"
+msgstr "Réessayer et relancer"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Retry from {failed}"
+msgstr "Réessayer à partir de {failed}"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Retry from here"
+msgstr "Réessayer à partir d'ici"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Retry from this step"
+msgstr "Réessayer à partir de cette étape"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "Retry it: the run goes on from this step."
 msgstr "Réessayez : l’exécution reprend à cette étape."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Retry on its own"
+msgstr "Réessayer automatiquement"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Retry sits in what went wrong, on the card and in the alert; Run again is the run's own action, and the panel says what a retry keeps."
+msgstr "Réessayer se trouve dans ce qui a échoué, sur la carte et dans l'alerte ; Relancer est l'action propre de l'exécution, et le panneau dit ce qu'un nouvel essai garde."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Retry the run that waits"
+msgstr "Réessayer l’exécution en attente"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Returns"
+msgstr "Renvoie"
 
 #: src/agents/new-agent.tsx
 #: src/inbox/item-detail.tsx
@@ -17023,6 +18633,7 @@ msgstr "Fusée"
 
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/invitations.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "Role"
 msgstr "Rôle"
 
@@ -17064,6 +18675,10 @@ msgstr "Renouveler le secret"
 msgid "Rotate the secret of {name}?"
 msgstr "Renouveler le secret de {name} ?"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Route the invoice"
+msgstr "Orienter la facture"
+
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
 msgid "Routines"
@@ -17088,6 +18703,14 @@ msgctxt "a table's rows, many"
 msgid "rows"
 msgstr "lignes"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "Rows"
+msgstr "Lignes"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Rows are ways and columns the fields they test, read from the top; the card shows a run, the way taken marked."
+msgstr "Les lignes sont les voies et les colonnes les champs qu'elles testent, lues de haut en bas ; la carte montre une exécution, la voie prise marquée."
+
 #: src/brain/brain.ts
 #: src/interview/words.ts
 #: src/workflows/canvas/condition-panel.tsx
@@ -17107,6 +18730,8 @@ msgstr "exécution"
 #: src/activity/audit-event.tsx
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.concept.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/run-node.tsx
 msgid "Run"
 msgstr "Exécution"
 
@@ -17125,6 +18750,62 @@ msgctxt "the run of a workflow a decision is for"
 msgid "Run"
 msgstr "Exécution"
 
+#. placeholder {0}: run.id
+#: src/workflows/nodes/wait-node.tsx
+msgid "Run {0}"
+msgstr "Exécution {0}"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Run 316"
+msgstr "Exécution 316"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Run 317"
+msgstr "Exécution 317"
+
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Run 318"
+msgstr "Exécution 318"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Run 318, today at 14:02"
+msgstr "Exécution 318, aujourd’hui à 14:02"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Run 319, just now"
+msgstr "Exécution 319, à l’instant"
+
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Run 320"
+msgstr "Exécution 320"
+
+#: src/workflows/nodes/run-node.tsx
+msgid "Run 320 · factuur-0412.pdf"
+msgstr "Exécution 320 · factuur-0412.pdf"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Run 320, today at 14:02"
+msgstr "Exécution 320, aujourd’hui à 14:02"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Run a function one of the company's Apps offers."
+msgstr "Exécuter une fonction qu'offre l'une des Apps de l'entreprise."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Run again"
+msgstr "Relancer"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Run again with the same invoice"
+msgstr "Relancer avec la même facture"
+
 #: src/chat/approvals.tsx
 msgid "Run an action in this App"
 msgstr "Exécuter une action dans cette App"
@@ -17132,6 +18813,10 @@ msgstr "Exécuter une action dans cette App"
 #: src/agents/agent-overview.tsx
 msgid "Run history"
 msgstr "Historique"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Run it again with the same invoice"
+msgstr "La relancer avec la même facture"
 
 #: src/workflows/canvas/canvas-stage.tsx
 msgid "Run it once with a test invoice · ⌘↵"
@@ -17155,6 +18840,10 @@ msgctxt "a workflow run's title: when it started"
 msgid "Run of {date}"
 msgstr "Exécution du {date}"
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Run of today, 14:02"
+msgstr "Exécution d'aujourd'hui, 14:02"
+
 #: src/workflows/today-lanes.tsx
 msgctxt "a run going on now"
 msgid "running"
@@ -17163,6 +18852,8 @@ msgstr "en cours"
 #: src/routes/_shell.workflows.runs.tsx
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/run-node.tsx
 msgid "Running"
 msgstr "En production"
 
@@ -17210,6 +18901,9 @@ msgstr "exécutions"
 #: src/routes/_shell.workflows.runs.tsx
 #: src/workflows/canvas/flow-overview.tsx
 #: src/workflows/canvas/run-drawer.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/health-panel.tsx
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs.tsx
 msgid "Runs"
@@ -17225,6 +18919,10 @@ msgstr "Exécutions"
 msgctxt "activity of a workflow: what ran"
 msgid "Runs"
 msgstr "Exécutions"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Runs again"
+msgstr "S'exécute à nouveau"
 
 #: src/routes/_shell.workflows.$workflow.tsx
 msgctxt "a workflow's builder view"
@@ -17243,6 +18941,14 @@ msgstr "S’exécute chez : {whereItRuns}. Une limite mensuelle s’applique : u
 msgid "Runs by workflow"
 msgstr "Exécutions par workflow"
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Runs failed here"
+msgstr "Exécutions échouées ici"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Runs failed here, each day"
+msgstr "Exécutions échouées ici, par jour"
+
 #: src/chat/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Tourne tout seul"
@@ -17255,13 +18961,33 @@ msgstr "S'exécute seulement quand quelqu'un le lui demande."
 msgid "Runs only when you ask it to."
 msgstr "S'exécute seulement quand vous le lui demandez."
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Runs pass this step without doing it"
+msgstr "Les exécutions passent cette étape sans la faire"
+
 #: src/inbox/report-view.tsx
 msgid "Runs per day"
 msgstr "Exécutions par jour"
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Runs started"
+msgstr "Exécutions lancées"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Runs stopped here"
+msgstr "Exécutions arrêtées ici"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Runs stopped here, each day"
+msgstr "Exécutions arrêtées ici, par jour"
+
 #: src/workflows/kept-state.tsx
 msgid "Runs that start after this read nothing kept. Runs already going keep what they read. This can't be undone."
 msgstr "Les exécutions qui démarrent ensuite ne lisent rien de conservé. Celles déjà en cours gardent ce qu'elles ont lu. Cette action est irréversible."
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Runs that wait now"
+msgstr "Exécutions en attente maintenant"
 
 #: src/workflows/item-test.tsx
 msgid "Runs the draft on the input of your {most} most recent runs. Nothing is sent or changed: each call it makes is answered from what you give here, by the name of its binding."
@@ -17270,6 +18996,22 @@ msgstr "Exécute le brouillon sur l’entrée de vos {most} exécutions les plus
 #: src/settings/erasures.tsx
 msgid "Runs they started, and their place in the roster"
 msgstr "Les exécutions lancées et leur place dans l’effectif"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Runs wait here until it is on again"
+msgstr "Les exécutions attendent ici jusqu’à sa réactivation"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Runs waiting, last 7 days"
+msgstr "Exécutions en attente, 7 derniers jours"
 
 #: src/agents/agent-overview.tsx
 msgid "Runs when asked"
@@ -17370,6 +19112,20 @@ msgstr "Sam, comme tous ceux qui utilisent l’App, peut modifier tout enregistr
 #: src/apps/access-view.tsx
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam, comme tous ceux qui utilisent l’App, voit tous les enregistrements de {table}."
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Same"
+msgstr "Pareil"
 
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Sample"
@@ -17546,6 +19302,10 @@ msgstr "Dites ce qui doit changer ici"
 #: src/routes/_shell.workflows.concept.tsx
 msgid "Say what should start it and what it should do in the box below, and Grasp builds it. Or pick a step on the left."
 msgstr "Dites ci-dessous ce qui doit le lancer et ce qu’il doit faire, et Grasp le construit. Ou choisissez une étape à gauche."
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Say what to set in sentences; under them, what that makes for the last invoice."
+msgstr "Dites en phrases ce qu'il faut définir ; en dessous, ce que cela donne pour la dernière facture."
 
 #: src/apps/apps-overview.tsx
 msgid "Say what you want to build, and Grasp builds it."
@@ -17742,6 +19502,10 @@ msgstr "Recherche de {query} dans le cerveau"
 msgid "Searching the docs for {query}"
 msgstr "Recherche de {query} dans la documentation"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Seconds per invoice, last 24 hours"
+msgstr "Secondes par facture, dernières 24 heures"
+
 #: src/connections/http-connections.tsx
 msgid "Secret"
 msgstr "Secret"
@@ -17775,6 +19539,10 @@ msgstr "Le voir dans le cerveau"
 msgid "See its runs"
 msgstr "Voir ses exécutions"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "See the runs that wait"
+msgstr "Voir les exécutions en attente"
+
 #: src/drafts/draft-history.tsx
 msgid "See this version"
 msgstr "Voir cette version"
@@ -17791,10 +19559,18 @@ msgstr "Voir ce qui le lance"
 msgid "See what your team sees"
 msgstr "Voir ce que voit votre équipe"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "Seen"
+msgstr "Vu"
+
 #: src/brain/work-knowledge.tsx
 msgctxt "what something known rests on: Grasp saw it in use"
 msgid "Seen"
 msgstr "Vu"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Seen by"
+msgstr "Vu par"
 
 #: src/brain/opportunities-page.tsx
 msgid "Seen in activity"
@@ -17834,6 +19610,10 @@ msgstr "Envoyer"
 msgctxt "send a message"
 msgid "Send"
 msgstr "Envoyer"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Send a reminder in Outlook"
+msgstr "Envoyer un rappel dans Outlook"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Send a short survey"
@@ -17905,6 +19685,10 @@ msgstr "Envoyer l’e-mail de bienvenue"
 msgid "Send them a thank-you email"
 msgstr "Leur envoyer un e-mail de remerciement"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Send to the Inbox"
+msgstr "Envoyer dans la boîte de réception"
+
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Sendcloud · Action"
 msgstr "Sendcloud · Action"
@@ -17972,12 +19756,22 @@ msgid "Service user ID"
 msgstr "ID de l’utilisateur de service"
 
 #: src/workflows/kept-state.tsx
+#: src/workflows/nodes/set-data-node.tsx
 msgid "Set"
 msgstr "Défini"
 
 #: src/activity/audit-words.ts
 msgid "Set aside entries the audit trail couldn't take"
 msgstr "A mis de côté des entrées que le journal d’audit n’a pas pu accepter"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgctxt "a workflow step that sets values"
+msgid "Set data"
+msgstr "Définir des données"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Set data · {count}"
+msgstr "Définir des données · {count}"
 
 #: src/activity/audit-words.ts
 msgid "Set how much Grasp must know before it opens to the company"
@@ -17997,6 +19791,10 @@ msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Défini dans le code"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Set invoice values"
+msgstr "Définir les valeurs de la facture"
+
 #: src/agents/new-agent-start.tsx
 msgid "Set it up yourself"
 msgstr "Le configurer vous-même"
@@ -18004,6 +19802,10 @@ msgstr "Le configurer vous-même"
 #: src/apps/app-settings.tsx
 msgid "Set the link"
 msgstr "Définir le lien"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Set the tries and how the wait grows, and see the run as it would go when Exact stays busy, the waits as minutes."
+msgstr "Réglez les essais et la façon dont l'attente grandit, et voyez l'exécution telle qu'elle se déroulerait si Exact reste occupé, les attentes en minutes."
 
 #: src/connections/app/words.ts
 msgid "Set tool by tool"
@@ -18040,6 +19842,9 @@ msgstr "Préparation de {name}…"
 #: src/routes/_shell.settings.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/health-panel.tsx
 msgid "Settings"
 msgstr "Paramètres"
 
@@ -18067,6 +19872,9 @@ msgid "Settled: {choice}"
 msgstr "Réglé : {choice}"
 
 #: src/settings/event-sources.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/health-panel.tsx
 msgid "Setup"
 msgstr "Configuration"
 
@@ -18190,6 +19998,10 @@ msgstr "Partagé avec l’équipe {team}."
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Partagé. Ceux avec qui vous l’avez partagé le voient sous le même nom."
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "SharePoint folder · 412 files"
+msgstr "Dossier SharePoint · 412 fichiers"
+
 #: src/brain/skills-page.tsx
 msgid "Shares waiting for you"
 msgstr "Partages qui vous attendent"
@@ -18224,6 +20036,10 @@ msgstr "Shopify · Action"
 #: src/workflows/canvas/sample-runs.ts
 msgid "Shops and branches; Your plan"
 msgstr "Boutiques et succursales ; Votre abonnement"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Short card"
+msgstr "Carte courte"
 
 #: src/agents/new-agent.tsx
 msgid "Should it work on its own?"
@@ -18644,8 +20460,18 @@ msgstr "Passer pour l’instant"
 msgid "Skip leads marked lost or not interested."
 msgstr "Ignore les prospects marqués comme perdus ou pas intéressés."
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Skip the line"
+msgstr "Ignorer la ligne"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Skip this step instead of stopping the run"
+msgstr "Passer cette étape au lieu d’arrêter l’exécution"
+
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/stop-node.tsx
 msgid "Skipped"
 msgstr "Ignorée"
 
@@ -18662,14 +20488,34 @@ msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "diapositive"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Slow"
+msgstr "Lent"
+
 #: src/workflows/canvas/step-editor.tsx
 msgid "Slower · Dearest · The deepest work"
 msgstr "Plus lent · Le plus cher · Le travail le plus poussé"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Slower than usual since 09:40"
+msgstr "Plus lent que d’habitude depuis 09:40"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Slower, better on hard cases"
+msgstr "Plus lent, meilleur sur les cas difficiles"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Small invoices from suppliers we know."
+msgstr "Les petites factures de fournisseurs que nous connaissons."
 
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Doux"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "So far"
+msgstr "Jusqu’ici"
 
 #: src/routes/_shell.workflows.concept.tsx
 msgctxt "a style of the canvas's lines"
@@ -18869,6 +20715,7 @@ msgstr "Source"
 #: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/sample-words.ts
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Sources"
 msgstr "Sources"
 
@@ -18956,6 +20803,10 @@ msgstr "Partie prenante désignée : {role}"
 msgid "Starry night"
 msgstr "Nuit étoilée"
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Start"
+msgstr "Départ"
+
 #: src/workflows/canvas/nodes-panel.tsx
 msgctxt "a group of workflow starts"
 msgid "Start"
@@ -18969,6 +20820,10 @@ msgstr "Commencer"
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · By hand"
 msgstr "Démarrage · À la main"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Start · Exact"
+msgstr "Départ · Exact"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Start · Google or Microsoft 365"
@@ -19006,6 +20861,7 @@ msgstr "Fais en sorte que chaque journée commence avec les quelques points qui 
 msgid "Start it"
 msgstr "Le lancer"
 
+#: src/workflows/canvas/build-canvas.tsx
 #: src/workflows/canvas/connectors.tsx
 msgid "Start over"
 msgstr "Recommencer"
@@ -19019,6 +20875,8 @@ msgid "Start workflows"
 msgstr "Lancer des workflows"
 
 #: src/workflows/canvas/flow-overview.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 #: src/workflows/resource-runs.tsx
 msgid "Started"
 msgstr "Démarrées"
@@ -19049,6 +20907,10 @@ msgstr "A commencé à suivre ce qui change sur une connexion"
 msgid "Started handing something over to the Brain"
 msgstr "A commencé à transmettre quelque chose au Brain"
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Started over"
+msgstr "Relancées depuis le début"
+
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
 msgid "Starting"
@@ -19072,6 +20934,14 @@ msgstr "Démarre"
 msgid "Starts {starts}"
 msgstr "Commence le {starts}"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "Starts at 1 minute"
+msgstr "Commence à 1 minute"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Starts at the top with factuur-0412.pdf. Every step runs again, emails too."
+msgstr "Recommence au début avec factuur-0412.pdf. Chaque étape s'exécute à nouveau, les e-mails aussi."
+
 #: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/flow-lab.tsx
 msgctxt "a workflow's trigger"
@@ -19091,6 +20961,7 @@ msgid "Starts version {version} as you, with the input you give it."
 msgstr "Démarre la version {version} en votre nom, avec l’entrée que vous lui donnez."
 
 #: src/workflows/canvas/flow-overview.tsx
+#: src/workflows/nodes/app-event-node.tsx
 msgid "Starts when"
 msgstr "Démarre quand"
 
@@ -19127,9 +20998,17 @@ msgctxt "where an App stands"
 msgid "Status"
 msgstr "Statut"
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Status first"
+msgstr "Le statut d'abord"
+
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Stay"
 msgstr "Rester"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Stays the same"
+msgstr "Reste la même"
 
 #: src/workflows/canvas/step-editor.tsx
 msgid "Steady · Dearer · For harder judgement"
@@ -19138,6 +21017,17 @@ msgstr "Posé · Plus cher · Pour les jugements plus durs"
 #: src/interview/words.ts
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/health-panel.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Step"
 msgstr "Étape"
 
@@ -19167,8 +21057,32 @@ msgctxt "the steps of one run, one under the other"
 msgid "Step by step"
 msgstr "Étape par étape"
 
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Step ID"
+msgstr "ID de l’étape"
+
 #: src/workflows/canvas/step-editor.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Step name"
 msgstr "Nom de l’étape"
 
@@ -19202,6 +21116,9 @@ msgstr "Stephen en dehors de Grasp"
 #: src/workflows/canvas/flow-graph.tsx
 #: src/workflows/canvas/nodes-panel.tsx
 #: src/workflows/canvas/playground.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/run-node.tsx
+#: src/workflows/nodes/studio.tsx
 msgid "Steps"
 msgstr "Étapes"
 
@@ -19220,9 +21137,17 @@ msgctxt "a step palette's look: kinds and the apps"
 msgid "Steps and apps"
 msgstr "Étapes et apps"
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Steps done"
+msgstr "Étapes terminées"
+
 #: src/workflows/canvas/sample-runs.ts
 msgid "Steps to add a second shop"
 msgstr "Étapes pour ajouter une deuxième boutique"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Still failed"
+msgstr "Toujours en échec"
 
 #: src/interview/sound-check.tsx
 msgid "Still nothing? Turn your volume up, or check where your sound goes."
@@ -19239,6 +21164,7 @@ msgid "Still trying · {tries} tries"
 msgstr "Toujours en cours · {tries} essais"
 
 #: src/brain/atlas-overlays.tsx
+#: src/workflows/nodes/rerun-node.tsx
 msgid "Still waiting"
 msgstr "En attente"
 
@@ -19275,6 +21201,23 @@ msgstr "Arrêter"
 #: src/interview/words.ts
 msgid "Stop and ask"
 msgstr "S’arrêter et demander"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Stop early"
+msgstr "Arrêter plus tôt"
+
+#: src/workflows/nodes/stop-node.tsx
+msgctxt "a workflow step that ends the run"
+msgid "Stop early"
+msgstr "Arrêter plus tôt"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Stop early · {ends}"
+msgstr "Arrêter plus tôt · {ends}"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "Stop for known suppliers"
+msgstr "Arrêter pour les fournisseurs connus"
 
 #: src/interview/page.tsx
 msgid "Stop for now"
@@ -19321,6 +21264,11 @@ msgctxt "an answer"
 msgid "Stopped"
 msgstr "Arrêtée"
 
+#: src/workflows/nodes/stop-node.tsx
+msgctxt "how a run ended"
+msgid "Stopped"
+msgstr "Arrêtée"
+
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
 msgid "Stopped"
@@ -19329,6 +21277,10 @@ msgstr "Arrêtée"
 #: src/activity/audit-words.ts
 msgid "Stopped a schedule that kept failing"
 msgstr "A arrêté une planification qui échouait sans cesse"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "Stopped at {failed}"
+msgstr "Arrêtée à {failed}"
 
 #: src/activity/audit-words.ts
 msgid "Stopped following what changes at a connection"
@@ -19355,6 +21307,10 @@ msgstr "Ne fonctionne plus"
 #: src/chat/chat-markdown.ts
 msgid "Stopped."
 msgstr "Arrêté."
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Stops when"
+msgstr "S'arrête quand"
 
 #: src/workflows/canvas/sample-runs.ts
 msgid "Subject"
@@ -19412,6 +21368,10 @@ msgstr "Résume le travail de la semaine pour l'équipe."
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Supplier"
 msgstr "Fournisseur"
 
@@ -19422,6 +21382,14 @@ msgstr "Fournisseur dans Exact"
 #: src/workflows/canvas/sample-words.ts
 msgid "Supplier invoices"
 msgstr "Factures fournisseurs"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Supplier name"
+msgstr "Nom du fournisseur"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Supplier name is the supplier, in capitals."
+msgstr "Nom du fournisseur est le fournisseur, en majuscules."
 
 #: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-content.ts
@@ -19507,6 +21475,10 @@ msgstr "Tables"
 msgid "Tablet"
 msgstr "Tablette"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Tabs"
+msgstr "Onglets"
+
 #: src/agents/agent-apps-card.tsx
 msgid "Take {app} off"
 msgstr "Retirer {app}"
@@ -19555,6 +21527,10 @@ msgstr "Retirer de {name}"
 msgid "Take on"
 msgstr "Reprendre"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Take Otherwise"
+msgstr "Prendre Sinon"
+
 #: src/projects/project-chats.tsx
 #: src/projects/project-people.tsx
 #: src/projects/project-view.tsx
@@ -19577,9 +21553,28 @@ msgstr "Encaisser le paiement"
 msgid "Take theirs"
 msgstr "Reprendre la sienne"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Taken"
+msgstr "Prise"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Taken from"
+msgstr "Repris de"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Taken from Read the invoice"
+msgstr "Repris de Lire la facture"
+
 #: src/agents/agent-apps-card.tsx
 msgid "Taken off"
 msgstr "Retirée"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Takes"
+msgstr "Durée"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Takes names, amounts and dates out of a text or file."
@@ -19626,6 +21621,7 @@ msgstr "taches"
 #: src/brain/brain.ts
 #: src/onboarding/interviews-progress.tsx
 #: src/onboarding/setup-frame.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "Team"
 msgstr "Équipe"
 
@@ -19656,6 +21652,10 @@ msgstr "L’équipe ne correspond pas à l’annuaire"
 #: src/settings/directory-placement.tsx
 msgid "Team for {who}"
 msgstr "Équipe pour {who}"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Team lead"
+msgstr "Chef d'équipe"
 
 #: src/onboarding/interviews-progress.tsx
 msgid "team leads talked"
@@ -19712,6 +21712,57 @@ msgstr "Technique"
 msgid "Technical details"
 msgstr "Détails techniques"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "Tell Finance in Outlook"
+msgstr "Prévenir les Finances dans Outlook"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "Tell me when a line is skipped"
+msgstr "Me prévenir quand une ligne est ignorée"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Tell me when a value is left empty"
+msgstr "Me prévenir quand une valeur reste vide"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Tell me when Exact refuses one"
+msgstr "Me prévenir quand Exact en refuse une"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Tell me when it fails"
+msgstr "Me prévenir en cas d’échec"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Tell me when it goes quiet"
+msgstr "Me prévenir quand plus rien n’arrive"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Tell me when it still fails"
+msgstr "Me prévenir quand il échoue malgré tout"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Tell me when one goes on"
+msgstr "Me prévenir quand une exécution reprend"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Tell me when one is not paid"
+msgstr "Me prévenir quand une facture n’est pas payée"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Tell me when Otherwise is taken"
+msgstr "Préviens-moi quand Sinon est prise"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Tell someone"
+msgstr "Prévenir quelqu’un"
+
 #: src/workflows/canvas/sample-words.ts
 msgid "Tell the person on duty in Teams"
 msgstr "Prévenir la personne de garde dans Teams"
@@ -19741,14 +21792,23 @@ msgstr "Conditions"
 #: src/settings/ai-providers.tsx
 #: src/settings/event-source-activity.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Test"
 msgstr "Tester"
 
 #: src/workflows/canvas/agent-card.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
 msgctxt "run a workflow step once"
 msgid "Test"
 msgstr "Tester"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Test again"
+msgstr "Tester à nouveau"
 
 #: src/settings/ai-providers.tsx
 msgid "Test failed: {testFailure}"
@@ -19758,6 +21818,10 @@ msgstr "Le test a échoué : {testFailure}"
 msgid "Test on recent items"
 msgstr "Tester sur des éléments récents"
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Test only"
+msgstr "Test seulement"
+
 #: src/workflows/item-test.tsx
 msgid "Test revision {revision} on recent items"
 msgstr "Tester la révision {revision} sur des éléments récents"
@@ -19765,6 +21829,20 @@ msgstr "Tester la révision {revision} sur des éléments récents"
 #: src/workflows/canvas/step-editor.tsx
 msgid "Test with an example"
 msgstr "Tester avec un exemple"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Test with the last event"
+msgstr "Tester avec le dernier événement"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
+#: src/workflows/nodes/repeat-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
+#: src/workflows/nodes/try-node.tsx
+msgid "Test with the last invoice"
+msgstr "Tester avec la dernière facture"
 
 #: src/activity/audit-words.ts
 msgid "Tested an AI provider's key"
@@ -19785,6 +21863,7 @@ msgid "Tests"
 msgstr "Tests"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Text"
 msgstr "Texte"
 
@@ -19800,6 +21879,12 @@ msgstr "Texte"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
+msgid "Text"
+msgstr "Texte"
+
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+msgctxt "a kind of value"
 msgid "Text"
 msgstr "Texte"
 
@@ -19993,9 +22078,61 @@ msgstr "La carte d'agent"
 msgid "The agent looked something up"
 msgstr "L’agent a consulté quelque chose"
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "The agent step's layout on the step a run failed at: what went wrong with Retry in it, how often runs fail here, the two ways to go on, the failed run, and what happens next time."
+msgstr "La mise en page de l’étape d’agent à l’étape où une exécution a échoué : ce qui s’est mal passé, avec Réessayer dedans, la fréquence des échecs ici, les deux façons de continuer, l’exécution échouée et ce qui se passera la prochaine fois."
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "The agent step's layout: a one-line head with how many runs wait, how long they waited, the wait as setup, the runs that wait now, and its settings."
+msgstr "La mise en page de l’étape d’agent : un en-tête d’une ligne avec le nombre d’exécutions en attente, leur durée d’attente, l’attente comme configuration, les exécutions en attente maintenant et ses paramètres."
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "The agent step's layout: a one-line head with how many runs wait, how quickly invoices are paid, what it listens for and its two ways out, the run that waits, and its settings."
+msgstr "La mise en page de l’étape d’agent : un en-tête d’une ligne avec le nombre d’exécutions en attente, la rapidité de paiement des factures, ce qu’elle écoute et ses deux voies de sortie, l’exécution en attente et ses paramètres."
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "The agent step's layout: a one-line head with how many wait, how quickly people answer, who is asked and what they see, who has seen the request that waits, and its settings."
+msgstr "La mise en page de l’étape d’agent : un en-tête d’une ligne avec le nombre en attente, la rapidité des réponses, qui est sollicité et ce qu’il voit, qui a vu la demande en attente et ses paramètres."
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "The agent step's layout: a one-line head with its state, how it has gone, each value and how it is worked out, what each came to in the last run, and its settings."
+msgstr "La mise en page de l’étape d’agent : un en-tête d’une ligne avec son état, son déroulement, chaque valeur et la façon de l’obtenir, le résultat de chacune lors de la dernière exécution et ses paramètres."
+
+#: src/workflows/nodes/action-node.tsx
+msgid "The agent step's layout: a one-line head with its state, how it has gone, what it does and sends, the last run's call, and its settings."
+msgstr "La mise en page de l’étape d’agent : un en-tête d’une ligne avec son état, son déroulement, ce qu’elle fait et envoie, l’appel de la dernière exécution et ses paramètres."
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "The agent step's layout: a one-line head with its state, how many lines it went through, the list and the steps inside, each line of the run, and its settings."
+msgstr "La mise en page de l’étape d’agent : un en-tête d’une ligne avec son état, le nombre de lignes parcourues, la liste et les étapes à l’intérieur, chaque ligne de l’exécution et ses paramètres."
+
+#: src/workflows/nodes/try-node.tsx
+msgid "The agent step's layout: a one-line head with its state, how often it needed a retry, what it tries and when, the last run's tries, and how it tries again."
+msgstr "La mise en page de l’étape d’agent : un en-tête d’une ligne avec son état, la fréquence des nouveaux essais, ce qu’elle essaie et quand, les essais de la dernière exécution et sa façon de réessayer."
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "The agent step's layout: a one-line head with its state, where invoices went, the ways as setup, and each way as one run checked it."
+msgstr "La structure de l’étape agent : un en-tête d’une ligne avec son état, où sont allées les factures, les voies comme réglages, et chaque voie telle qu’une exécution l’a vérifiée."
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "The agent step's layout: a one-line head with whether it is live, how many events it heard and started, what it listens for and passes on, the last event as the app sent it, and its settings."
+msgstr "La mise en page de l’étape d’agent : un en-tête d’une ligne indiquant si elle est active, combien d’événements elle a reçus et lancés, ce qu’elle écoute et transmet, le dernier événement tel que l’app l’a envoyé et ses paramètres."
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "The agent step's layout: how many runs it stopped and how they ended, the words a run shows and how it ends, the last run it stopped, and its settings."
+msgstr "La mise en page de l’étape d’agent : combien d’exécutions elle a arrêtées et comment elles se sont terminées, les mots qu’affiche une exécution et sa façon de finir, la dernière exécution arrêtée et ses paramètres."
+
 #: src/brain/skills-page.tsx
 msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
 msgstr "Les agents des membres de {team} n'utilisent plus {name}. Ses versions restent dans l'historique, et un nouveau partage approuvé sous ce nom avec l'équipe le rétablit."
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "The amount is over {limit}."
+msgstr "Le montant dépasse {limit}."
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "The amount times 1.21"
+msgstr "Le montant multiplié par 1,21"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "The answer is certain"
@@ -20109,6 +22246,10 @@ msgstr "Les articles trouvés par la recherche"
 #: src/agents/agents-overview.tsx
 msgid "The asker's"
 msgstr "Celui de la personne qui demande"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "The attachments of the email"
+msgstr "Les pièces jointes de l'e-mail"
 
 #: src/settings/erasures.tsx
 msgid "The audit trail"
@@ -20369,6 +22510,14 @@ msgstr "L’e-mail nomme un client : un nom d’entreprise ou un numéro KvK"
 msgid "The email was empty"
 msgstr "L’e-mail était vide"
 
+#: src/workflows/nodes/stop-node.tsx
+msgid "The end of the line with its reason in it, and two rows to set; unlike Raise, the run ends calmly, not as failed."
+msgstr "La fin de la ligne avec sa raison dedans, et deux lignes à régler ; contrairement à Raise, l'exécution se termine calmement, pas en échec."
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "The event as Exact sent it"
+msgstr "L’événement tel qu’Exact l’a envoyé"
+
 #: src/workflows/binding-approvals.tsx
 msgid "The events its contract admits"
 msgstr "Les événements que son contrat admet"
@@ -20383,13 +22532,29 @@ msgstr "Les données d’exemple ne correspondent pas à la modification"
 msgid "The export didn't work. Try again."
 msgstr "L’export n’a pas fonctionné. Réessayez."
 
+#: src/workflows/nodes/stop-node.tsx
+msgid "The failure"
+msgstr "L'échec"
+
 #: src/workflows/canvas/playground.tsx
 msgid "The family"
 msgstr "La famille"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "The first answer counts"
+msgstr "La première réponse compte"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "The first answer counts."
+msgstr "La première réponse compte."
+
 #: src/onboarding/send-plan-form.tsx
 msgid "The first links go out"
 msgstr "Les premiers liens partent"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "The first try counts as one"
+msgstr "Le premier essai compte pour un"
 
 #: src/connections/add-connector.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
@@ -20420,17 +22585,38 @@ msgstr "Les champs d’entrée ne sont pas du JSON."
 msgid "The input isn't JSON."
 msgstr "L'entrée n'est pas du JSON."
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "The instructions are the panel; everything else is a chip under them."
+msgstr "Les instructions sont le panneau ; tout le reste est une puce en dessous."
+
 #: src/interview/page.tsx
 msgid "The interviews are over."
 msgstr "Les entretiens sont terminés."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "The invoice"
+msgstr "La facture"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "The invoice date plus 30 days"
+msgstr "La date de facture plus 30 jours"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "The invoice is approved"
 msgstr "La facture est approuvée"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "The invoice of this run"
 msgstr "La facture de cette exécution"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "The invoice was rejected"
+msgstr "La facture a été refusée"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "The invoice's due date"
+msgstr "La date d'échéance de la facture"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "The invoice's total, VAT included, is more than €10,000"
@@ -20468,9 +22654,17 @@ msgstr "La lumière vue à travers des cannelures de verre verticales."
 msgid "The line is deleted now, and so is what I marked in it. What I wrote down from it is in what I read back to you at the end: take it out there, and it is deleted for good when our conversation is finished. This can’t be undone."
 msgstr "L’intervention est supprimée maintenant, tout comme ce que j’y ai marqué. Ce que j’en ai noté figure dans ce que je vous relis à la fin : retirez-le là, et il sera supprimé pour de bon une fois notre échange terminé. Cette action est irréversible."
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "The lines on the invoice"
+msgstr "Les lignes de la facture"
+
 #: src/pages/page-links.ts
 msgid "The link wasn't opened."
 msgstr "Le lien n’a pas été ouvert."
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "The list and when to stop as rows, the steps inside as a list; the card holds the steps inside it."
+msgstr "La liste et quand s'arrêter en lignes, les étapes à l'intérieur en liste ; la carte contient les étapes à l'intérieur."
 
 #: src/settings/workspace-name.tsx
 msgid "The logo could not be put back"
@@ -20566,6 +22760,10 @@ msgstr "Les administrateurs de l'organisation connectent ici son fournisseur d'I
 msgid "The origin is https:// and a public host name, with nothing after it: https://api.example.com."
 msgstr "L'origine est https:// et un nom d'hôte public, sans rien après : https://api.example.com."
 
+#: src/workflows/nodes/repeat-node.tsx
+msgid "The other lines still run"
+msgstr "Les autres lignes s’exécutent quand même"
+
 #: src/projects/project-view.tsx
 msgid "the owner"
 msgstr "le propriétaire"
@@ -20640,6 +22838,10 @@ msgstr "La requête a échoué."
 msgid "The rest is correct"
 msgstr "Le reste est exact"
 
+#: src/workflows/nodes/stop-node.tsx
+msgid "The run ends as"
+msgstr "L'exécution se termine en"
+
 #: src/workflows/canvas/step-panel.tsx
 msgid "The run goes on from this step"
 msgstr "L’exécution reprend à cette étape"
@@ -20647,6 +22849,10 @@ msgstr "L’exécution reprend à cette étape"
 #: src/workflows/canvas/step-panel.tsx
 msgid "The run has not reached this step."
 msgstr "L’exécution n’a pas atteint cette étape."
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "The run says"
+msgstr "L'exécution indique"
 
 #: src/workflows/start-run.tsx
 msgid "The run started. It is listed with the workflow's runs."
@@ -20672,6 +22878,10 @@ msgstr "Les exécutions n’ont pas pu être lues."
 msgid "The runs, in figures"
 msgstr "Les exécutions, en chiffres"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "The same head over four views: setup, access, test and runs."
+msgstr "Le même en-tête sur quatre vues : réglages, accès, test et exécutions."
+
 #: src/brain/thinking/shapes.ts
 msgid "The same pain in more than one team"
 msgstr "La même difficulté dans plusieurs équipes"
@@ -20679,6 +22889,10 @@ msgstr "La même difficulté dans plusieurs équipes"
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
 msgstr "La même difficulté dans d’autres équipes"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "The same rows, then each line of the last run and how it went; the card counts how far a run got."
+msgstr "Les mêmes lignes, puis chaque ligne de la dernière exécution et son résultat ; la carte compte jusqu'où une exécution est allée."
 
 #: src/inbox/items.ts
 msgid "The schedule of {workflowName} stopped"
@@ -20704,6 +22918,10 @@ msgstr "L’étape, en JSON"
 msgid "The steps in Referentie and Inkt, joined by their ports."
 msgstr "Les étapes en Referentie et Inkt, reliées par leurs ports."
 
+#: src/workflows/nodes/try-node.tsx
+msgid "The steps tried, then the failure, the tries and the wait as rows, then the steps for when it still fails; the card shows the retry as pills."
+msgstr "Les étapes essayées, puis l'échec, les essais et l'attente en lignes, puis les étapes pour quand cela échoue encore ; la carte montre la reprise en étiquettes."
+
 #: src/interview/words.ts
 msgid "The steps."
 msgstr "Les étapes."
@@ -20713,8 +22931,13 @@ msgid "The summary reads a bit long for Slack. Can we keep it to three lines?"
 msgstr "Le résumé est un peu long pour Slack. On le garde à trois lignes ?"
 
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/action-node.tsx
 msgid "The supplier is known"
 msgstr "Le fournisseur est connu"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "The supplier, in capitals"
+msgstr "Le fournisseur, en majuscules"
 
 #: src/settings/teams.tsx
 msgid "The team couldn't be created. Try again."
@@ -20737,6 +22960,14 @@ msgstr "Les données de test n’ont pas été réinitialisées. Réessayez."
 msgid "The total is over €10,000"
 msgstr "Le total dépasse 10 000 €"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "The two ways out lead, each with where it goes, since giving up is a normal ending; the card shows both."
+msgstr "Les deux voies de sortie passent en premier, chacune avec sa destination, car abandonner est une fin normale ; la carte montre les deux."
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "The two ways side by side; the steps show what runs for the one chosen, and one button does it."
+msgstr "Les deux façons côte à côte ; les étapes montrent ce qui s'exécute pour celle choisie, et un bouton le fait."
+
 #: src/pages/page-files.ts
 msgid "The upload was cancelled."
 msgstr "Le téléversement a été annulé."
@@ -20757,6 +22988,14 @@ msgstr "La version est conservée, quel que soit son âge, jusqu’à ce qu’un
 msgid "The vision conversation, the interviews with stakeholders and employees by voice or chat, and chats with a Grasp agent. Adds how each team works, in their own words."
 msgstr "L’entretien de vision, les entretiens avec les parties prenantes et les employés par la voix ou par chat, et les échanges avec un agent Grasp. Ajoute comment chaque équipe travaille, avec ses propres mots."
 
+#: src/workflows/nodes/try-node.tsx
+msgid "The wait"
+msgstr "L'attente"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "The wait between tries"
+msgstr "L'attente entre les essais"
+
 #: src/onboarding/review-parts.tsx
 msgid "The way most told it"
 msgstr "Comme la plupart l’ont raconté"
@@ -20776,6 +23015,10 @@ msgstr "Les chiffres de la semaine"
 #: src/connections/connection-list.tsx
 msgid "the whole connection"
 msgstr "toute la connexion"
+
+#: src/workflows/canvas/build-canvas.tsx
+msgid "The workflow as a document"
+msgstr "Le workflow sous forme de document"
 
 #: src/workflows/delete-workflow.tsx
 msgid "The workflow is deleted, but its name wasn't released: {reason}"
@@ -20833,6 +23076,14 @@ msgstr "Puis {task}"
 #: src/onboarding/about-story.tsx
 msgid "Then I talk to your team myself: short conversations, over two weeks. That’s where I learn the most."
 msgstr "Ensuite, je parle moi-même avec votre équipe : de courts échanges, sur deux semaines. C’est là que j’apprends le plus."
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Then the run goes on as not approved"
+msgstr "Ensuite, l’exécution reprend comme non approuvée"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Then the run goes on the second way"
+msgstr "Ensuite, l’exécution reprend par la seconde voie"
 
 #: src/interview/words.ts
 msgid "Then, the numbers and the result."
@@ -20951,6 +23202,7 @@ msgid "Think"
 msgstr "Penser"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Think first"
 msgstr "Réfléchir d'abord"
 
@@ -20971,6 +23223,7 @@ msgid "Thinking"
 msgstr "Réflexion"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Thinks first"
 msgstr "Réfléchit d'abord"
 
@@ -21247,6 +23500,8 @@ msgid "This run"
 msgstr "Cette exécution"
 
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "This step"
 msgstr "Cette étape"
 
@@ -21346,6 +23601,14 @@ msgctxt "how search found a memory"
 msgid "Through what you asked about"
 msgstr "Par ce que vous avez demandé"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Thursday, 08:05"
+msgstr "Jeudi, 08:05"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Thursday, 14:30"
+msgstr "Jeudi, 14:30"
+
 #: src/frame/ui-words.tsx
 msgid "Ticked"
 msgstr "Coché"
@@ -21360,6 +23623,8 @@ msgstr "Tri des tickets"
 
 #: src/agents/agent-wakes.tsx
 #: src/agents/setup/schedule-step.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Time"
 msgstr "Heure"
 
@@ -21464,10 +23729,14 @@ msgid "Today {time}"
 msgstr "Aujourd'hui {time}"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Today, 11:47"
 msgstr "Aujourd'hui, 11:47"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/stop-node.tsx
 msgid "Today, 14:02"
 msgstr "Aujourd'hui, 14:02"
 
@@ -21483,6 +23752,14 @@ msgstr "Les réunions du jour dans l’agenda."
 #: src/onboarding/hr-leads.tsx
 msgid "Token"
 msgstr "Jeton"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Tokens"
+msgstr "Jetons"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Told as a run"
+msgstr "Racontée comme une exécution"
 
 #: src/brain/work-knowledge.tsx
 msgid "Told by the team that does it"
@@ -21517,6 +23794,11 @@ msgid "Too many tries. Wait a minute, then try again."
 msgstr "Trop d’essais. Attendez une minute, puis réessayez."
 
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/rerun-node.tsx
+#: src/workflows/nodes/set-data-node.tsx
+#: src/workflows/nodes/stop-node.tsx
 msgid "Took"
 msgstr "Durée"
 
@@ -21541,6 +23823,10 @@ msgstr "A retiré l’approbation du code d’une page"
 msgid "Took on an agent offered to the company"
 msgstr "A repris un agent proposé à l’entreprise"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Took Otherwise"
+msgstr "Par Sinon"
+
 #: src/activity/audit-words.ts
 msgid "Took someone off a team"
 msgstr "A retiré quelqu’un d’une équipe"
@@ -21557,6 +23843,7 @@ msgstr "Barre d'outils"
 #: src/onboarding/setup-frame.tsx
 #: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Tools"
 msgstr "Outils"
 
@@ -21584,12 +23871,21 @@ msgstr "Outils à autoriser"
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/sample-runs.ts
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Total"
 msgstr "Total"
 
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Coût total"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Total with VAT"
+msgstr "Total TTC"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Total with VAT is the amount times 1.21."
+msgstr "Total TTC est le montant multiplié par 1,21."
 
 #: src/make/examples.ts
 msgid "Track the month-end close"
@@ -21614,9 +23910,34 @@ msgstr "Transcription"
 msgid "Triangle"
 msgstr "Triangle"
 
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/try-node.tsx
+msgid "Tries"
+msgstr "Essaie"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Tries 3 times"
+msgstr "Essaie 3 fois"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Tries again on"
+msgstr "Réessaie en cas de"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Tries again when"
+msgstr "Réessaie quand"
+
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Tries again, or does something else when a step fails."
 msgstr "Réessaie, ou fait autre chose quand une étape échoue."
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Tries in all"
+msgstr "Essais au total"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Tries per invoice"
+msgstr "Essais par facture"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -21644,6 +23965,8 @@ msgstr "Valable à partir du {from}"
 msgid "True until {until}"
 msgstr "Valable jusqu’au {until}"
 
+#: src/workflows/canvas/build-canvas.tsx
+#: src/workflows/nodes/try-node.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Try"
 msgstr "Essayer"
@@ -21657,6 +23980,14 @@ msgstr "Essayer"
 msgctxt "a workflow step that handles a failure"
 msgid "Try"
 msgstr "Essayer"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Try · {tries}"
+msgstr "Essayer · {tries}"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Try 2 of 3"
+msgstr "Essai 2 sur 3"
 
 #: src/apps/app-owner.tsx
 #: src/apps/app-settings.tsx
@@ -21681,6 +24012,9 @@ msgstr "Essayer"
 #: src/interview/destination.tsx
 #: src/interview/sound-check.tsx
 #: src/settings/sign-in-settings.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/try-node.tsx
 msgid "Try again"
 msgstr "Réessayer"
 
@@ -21692,11 +24026,21 @@ msgstr "Réessaie de préparer {name}."
 msgid "Try the search again"
 msgstr "Relancer la recherche"
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Try with the last invoice"
+msgstr "Essayer avec la dernière facture"
+
 #: src/workflows/canvas/step-kinds.ts
 msgid "Try, and handle a failure"
 msgstr "Essayer et gérer un échec"
 
+#: src/workflows/nodes/try-node.tsx
+msgctxt "a workflow step that retries steps and handles their failure"
+msgid "Try, and handle a failure"
+msgstr "Essayer, et gérer un échec"
+
 #: src/frame/page-states.tsx
+#: src/workflows/nodes/try-node.tsx
 msgid "Trying again"
 msgstr "Nouvel essai"
 
@@ -21762,6 +24106,10 @@ msgctxt "inbox item kind: two sources disagree"
 msgid "Two answers"
 msgstr "Deux réponses"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Two ways"
+msgstr "Deux voies"
+
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx
 #: src/workflows/files-and-apps.tsx
@@ -21812,6 +24160,10 @@ msgctxt "inbox item kind"
 msgid "Unconfirmed change"
 msgstr "Changement non confirmé"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Under {low}"
+msgstr "Moins de {low}"
+
 #: src/onboarding/interviews-progress.tsx
 msgid "Under 5"
 msgstr "Moins de 5"
@@ -21825,6 +24177,7 @@ msgstr "Sous Spam, ignorez les filtres anti-spam pour une liste d’expéditeurs
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/workspace-name.tsx
+#: src/workflows/canvas/build-canvas.tsx
 msgid "Undo"
 msgstr "Annuler"
 
@@ -21853,6 +24206,10 @@ msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Annuler"
 
+#: src/workflows/canvas/build-canvas.tsx
+msgid "Undo · ⌘Z"
+msgstr "Annuler · ⌘Z"
+
 #: src/frame/ui-words.tsx
 msgid "Undone"
 msgstr "Annulé"
@@ -21860,6 +24217,10 @@ msgstr "Annulé"
 #: src/settings/erasures.tsx
 msgid "Unfinished runs (stopped) and decision confirmations"
 msgstr "Exécutions inachevées (arrêtées) et confirmations de décisions"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Unit"
+msgstr "Unité"
 
 #: src/settings/ai-providers.tsx
 msgid "United States"
@@ -21917,6 +24278,14 @@ msgstr "Événement illisible"
 msgid "Unsaved changes"
 msgstr "Modifications non enregistrées"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Until"
+msgstr "Jusqu'à"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Until a moment"
+msgstr "Jusqu'à un moment"
+
 #: src/settings/directory-reads.tsx
 msgid "Until a read succeeds, nobody joins, moves or is suspended through the directory."
 msgstr "Tant qu’une lecture n’aboutit pas, personne n’arrive, ne change d’équipe ni n’est suspendu par l’annuaire."
@@ -21925,6 +24294,10 @@ msgstr "Tant qu’une lecture n’aboutit pas, personne n’arrive, ne change d�
 msgid "Until Grasp support sets one, interview links can’t go out by email. Send each one their link by hand from Interviews."
 msgstr "Tant que le support Grasp n’en a pas configuré un, les liens d’entretien ne peuvent pas partir par e-mail. Envoyez à chacun son lien vous-même depuis Entretiens."
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "Up from 0,8 to 2,4 seconds since 09:40"
+msgstr "Passé de 0,8 à 2,4 secondes depuis 09:40"
+
 #: src/frame/ui-words.tsx
 msgid "Up to {maxSize}"
 msgstr "Jusqu’à {maxSize}"
@@ -21932,6 +24305,23 @@ msgstr "Jusqu’à {maxSize}"
 #: src/frame/ui-words.tsx
 msgid "Up to {most}."
 msgstr "Jusqu’à {most}."
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Up to 3 days"
+msgstr "Jusqu'à 3 jours"
+
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+msgid "Up to 3 times, the wait doubling each time"
+msgstr "Jusqu’à 3 fois, l’attente doublant à chaque fois"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Up to 30 days"
+msgstr "Jusqu'à 30 jours"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Up to 5 minutes"
+msgstr "Jusqu'à 5 minutes"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Update the cash forecast"
@@ -22061,6 +24451,7 @@ msgid "Used a connected tool"
 msgstr "A utilisé un outil connecté"
 
 #: src/connections/app/words.ts
+#: src/workflows/nodes/set-data-node.tsx
 msgid "Used by"
 msgstr "Utilisé par"
 
@@ -22115,6 +24506,7 @@ msgstr "v{version}"
 
 #: src/workflows/canvas/condition-panel.tsx
 #: src/workflows/kept-state.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Value"
 msgstr "Valeur"
 
@@ -22130,6 +24522,10 @@ msgstr "Valeur pour {name}"
 #: src/brain/memories-page.tsx
 msgid "Value: {held}"
 msgstr "Valeur : {held}"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Values"
+msgstr "Valeurs"
 
 #: src/apps/app-data.tsx
 msgid "Values aren't kept: the table is sensitive."
@@ -22154,6 +24550,7 @@ msgstr "Variante"
 
 #: src/workflows/canvas/sample-content.ts
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "VAT"
 msgstr "TVA"
 
@@ -22318,6 +24715,7 @@ msgid "Volume (sound off)"
 msgstr "Volume (son coupé)"
 
 #: src/workflows/canvas/nodes-panel.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Wait"
 msgstr "Attente"
 
@@ -22326,10 +24724,19 @@ msgctxt "a workflow step that pauses"
 msgid "Wait"
 msgstr "Attendre"
 
+#: src/workflows/nodes/wait-node.tsx
+msgctxt "a workflow step that waits a while"
+msgid "Wait"
+msgstr "Attendre"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Wait"
 msgstr "Attente"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Wait · two days"
+msgstr "Attendre · deux jours"
 
 #: src/workflows/canvas/step-kinds.ts
 msgid "Wait a while"
@@ -22339,18 +24746,43 @@ msgstr "Attendre un moment"
 msgid "Wait and stop"
 msgstr "Attendre et arrêter"
 
+#: src/workflows/nodes/try-node.tsx
+msgid "Wait doubles"
+msgstr "L'attente double"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Wait for"
+msgstr "Attendre"
+
 #: src/workflows/canvas/step-kinds.ts
 msgctxt "a workflow step that waits for an event"
 msgid "Wait for"
 msgstr "Attendre"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Wait for · Exact"
+msgstr "Attendre · Exact"
+
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Wait for a reply"
 msgstr "Attendre une réponse"
 
+#: src/workflows/nodes/wait-node.tsx
+msgctxt "a workflow step that waits until an app says something happened"
+msgid "Wait for something"
+msgstr "Attendre quelque chose"
+
 #: src/workflows/canvas/step-kinds.ts
 msgid "Wait for something to happen"
 msgstr "Attendre qu’il se passe quelque chose"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Wait two days"
+msgstr "Attendre deux jours"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Wait until the invoice is paid"
+msgstr "Attendre que la facture soit payée"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "Wait up to 2 days for the parcel to ship"
@@ -22368,10 +24800,17 @@ msgstr "Attendre l’approbation jusqu’à 3 jours"
 msgid "Wait up to 5 days for the signed contract"
 msgstr "Attendre le contrat signé jusqu’à 5 jours"
 
+#: src/workflows/nodes/try-node.tsx
+#: src/workflows/nodes/wait-node.tsx
+msgid "Waited"
+msgstr "Attente"
+
 #: src/inbox/items.ts
 #: src/interview/words.ts
 #: src/workflows/canvas/flow-card.tsx
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/approval-node.tsx
+#: src/workflows/nodes/wait-node.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Waiting"
 msgstr "En attente"
@@ -22485,9 +24924,18 @@ msgctxt "sidebar: the inbox items that have waited longest"
 msgid "Waiting longest"
 msgstr "En attente depuis le plus longtemps"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Waiting now"
+msgstr "En attente maintenant"
+
 #: src/workflows/canvas/playground.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Waits"
 msgstr "Attend"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "Waits between"
+msgstr "Attend entre deux"
 
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Waits for a time, or until a moment."
@@ -22497,6 +24945,10 @@ msgstr "Attend un temps, ou jusqu'à un moment."
 msgid "Waits for an admin to grant it"
 msgstr "Attend qu’un administrateur l’accorde"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "Waits for an answer"
+msgstr "Attend une réponse"
+
 #: src/workflows/run-page.tsx
 msgctxt "a workflow run's update"
 msgid "Waits for an answer"
@@ -22505,6 +24957,10 @@ msgstr "Attend une réponse"
 #: src/workflows/canvas/nodes-panel.tsx
 msgid "Waits for an answer to the mail it sent, at most so long."
 msgstr "Attend une réponse au mail envoyé, au plus tant de temps."
+
+#: src/workflows/nodes/run-node.tsx
+msgid "Waits for you"
+msgstr "T’attend"
 
 #: src/workflows/today-lanes.tsx
 msgid "waits on someone"
@@ -22528,6 +24984,7 @@ msgstr "attend votre équipe, {team}"
 
 #: src/inbox/items.ts
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/wait-node.tsx
 msgid "Waits until"
 msgstr "Attend jusqu'au"
 
@@ -22550,6 +25007,10 @@ msgstr "Une lumière chaude au cœur vif, qui passe par une porte."
 #: src/workflows/canvas/sample-content.ts
 msgid "Warm, short, names the studio"
 msgstr "Chaleureux, court, nomme le studio"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Warn before giving up"
+msgstr "Prévenir avant d’abandonner"
 
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
@@ -22621,12 +25082,21 @@ msgid "Way of collecting"
 msgstr "Mode de collecte"
 
 #: src/workflows/canvas/condition-panel.tsx
+#: src/workflows/nodes/condition-node.tsx
 msgid "Ways"
 msgstr "Voies"
 
 #: src/brain/brain.ts
 msgid "Ways of collecting"
 msgstr "Modes de collecte"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Ways out"
+msgstr "Voies de sortie"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "Ways, checked in order"
+msgstr "Voies, vérifiées dans l'ordre"
 
 #: src/onboarding/connect-steps.tsx
 msgid "We don’t use an HR platform"
@@ -22682,6 +25152,18 @@ msgstr "Webhooks"
 msgid "Website"
 msgstr "Site web"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Wednesday"
+msgstr "Mercredi"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Wednesday, 09:12"
+msgstr "Mercredi, 09:12"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Wednesday, 11:40"
+msgstr "Mercredi, 11:40"
+
 #: src/workflows/canvas/sample-content.ts
 msgid "Week"
 msgstr "Semaine"
@@ -22706,9 +25188,17 @@ msgstr "Semaine {week} jusqu'ici"
 msgid "Week in review"
 msgstr "Bilan de la semaine"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "Weekends and holidays do not count"
+msgstr "Les week-ends et jours fériés ne comptent pas"
+
 #: src/agents/agent-templates.ts
 msgid "Weekly reporter"
 msgstr "Rapporteur hebdo"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Weeks"
+msgstr "Semaines"
 
 #: src/onboarding/setup-frame.tsx
 #: src/workflows/canvas/sample-words.ts
@@ -22722,6 +25212,10 @@ msgstr "Voie"
 #: src/activity/audit-words.ts
 msgid "Went back to an earlier version"
 msgstr "Est revenu à une version antérieure"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Went on"
+msgstr "Reprises"
 
 #: src/workflows/today-lanes.tsx
 msgid "went to people"
@@ -22739,6 +25233,10 @@ msgstr "Ce que <0/> a changé"
 msgid "What a builder’s chat about this App starts with. Only its builders read and change it."
 msgstr "Ce par quoi commence la conversation d’un créateur sur cette App. Seuls ses créateurs les lisent et les modifient."
 
+#: src/workflows/nodes/rerun-node.tsx
+msgid "What a retry keeps"
+msgstr "Ce qu'un nouvel essai garde"
+
 #: src/brain/sources-page.tsx
 msgid "What agents read through shared connections"
 msgstr "Ce que les agents lisent via des connexions partagées"
@@ -22751,6 +25249,10 @@ msgstr "Ce que coûte l'IA ce mois-ci"
 msgctxt "the brainstem: every conversation, document and connection"
 msgid "What came in"
 msgstr "Ce qui est arrivé"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "What came out"
+msgstr "Ce qui en est sorti"
 
 #: src/agents/setup/abilities-step.tsx
 msgid "What can {name} do?"
@@ -22776,9 +25278,17 @@ msgstr "Que voulez-vous accomplir ?"
 msgid "What does the board want to reach?"
 msgstr "Que veut atteindre le conseil ?"
 
+#: src/workflows/nodes/set-data-node.tsx
+msgid "What each came to"
+msgstr "Résultat de chacune"
+
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."
 msgstr "Ce par quoi commence chaque conversation de l’entreprise. Seuls les administrateurs les modifient."
+
+#: src/workflows/nodes/action-node.tsx
+msgid "What Exact answered"
+msgstr "Ce qu’Exact a répondu"
 
 #: src/brain/opportunity-drafts.ts
 msgid "What five or more of the team were seen doing:"
@@ -22796,6 +25306,10 @@ msgstr "Ce que Grasp pourrait automatiser, le plus important d'abord."
 msgid "What Grasp did"
 msgstr "Ce que Grasp a fait"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "What Grasp looks at"
+msgstr "Ce que Grasp regarde"
+
 #: src/connections/app/words.ts
 #: src/connections/connect-dialog.tsx
 msgid "What Grasp may do"
@@ -22812,6 +25326,10 @@ msgstr "Ce que Grasp a vu pouvoir être amélioré, par type."
 #: src/workflows/run-page.tsx
 msgid "What happened to this run"
 msgstr "Ce qui est arrivé à cette exécution"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "What happens"
+msgstr "Ce qui se passe"
 
 #: src/onboarding/setup-steps.tsx
 msgid "What happens next"
@@ -22864,6 +25382,7 @@ msgstr "Ce qu’elle a fait, dans l’ordre"
 #: src/agents/new-agent.tsx
 #: src/workflows/canvas/agent-builder.tsx
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "What it does"
 msgstr "Ce qu'il fait"
 
@@ -22903,6 +25422,14 @@ msgctxt "what an app is for, in a sentence"
 msgid "What it is for"
 msgstr "À quoi elle sert"
 
+#: src/workflows/nodes/wait-node.tsx
+msgid "What it listens for"
+msgstr "Ce qu’elle écoute"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "What it looked at"
+msgstr "Ce qu’elle a regardé"
+
 #: src/agents/agent-page.tsx
 msgid "What it may do"
 msgstr "Ce qu’il peut faire"
@@ -22915,21 +25442,42 @@ msgstr "Ce qu'il peut faire dans vos apps connectées. Tout ce qui modifie quelq
 msgid "What it may read for this step. It reads nothing else."
 msgstr "Ce qu'il peut lire pour cette étape. Il ne lit rien d'autre."
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "What it may use"
+msgstr "Ce qu'il peut utiliser"
+
 #: src/workflows/canvas/step-editor.tsx
 msgid "What it must return each time, by name, so the next step can use it."
 msgstr "Ce qu'il doit renvoyer à chaque fois, par nom, pour que l'étape suivante l'utilise."
 
+#: src/workflows/nodes/app-event-node.tsx
+msgid "What it passes on"
+msgstr "Ce qu'il transmet"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "What it reads"
+msgstr "Ce qu'il lit"
+
 #: src/workflows/run-page.tsx
 msgid "What it returned"
 msgstr "Ce qu’elle a renvoyé"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "What it returns"
+msgstr "Ce qu'il renvoie"
 
 #: src/workflows/canvas/step-panel.tsx
 msgid "What it says when it stops"
 msgstr "Ce que l’étape indique en s’arrêtant"
 
 #: src/chat/approval-parts.tsx
+#: src/workflows/nodes/action-node.tsx
 msgid "What it sends"
 msgstr "Ce qu'il envoie"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "What it sent"
+msgstr "Ce qu’elle a envoyé"
 
 #: src/agents/new-agent.tsx
 msgid "What it should know and how it should work."
@@ -22950,6 +25498,10 @@ msgstr "Ce que cela demande aujourd’hui"
 #: src/workflows/canvas/agent-builder.tsx
 msgid "What it uses"
 msgstr "Ce qu'il utilise"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "What it waits for"
+msgstr "Ce qu'il attend"
 
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
@@ -22987,6 +25539,10 @@ msgstr "Ce que les personnes voient à la place de {name}."
 #: src/inbox/report-view.tsx
 msgid "What ran"
 msgstr "Ce qui a été exécuté"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "What runs"
+msgstr "Ce qui s'exécute"
 
 #: src/agents/new-agent.tsx
 msgid "What shape should it take?"
@@ -23088,6 +25644,7 @@ msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Ce dont l’expéditeur a besoin : l’URL et le secret avec lequel il signe."
 
 #: src/workflows/canvas/step-panel.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "What they are asked"
 msgstr "Ce qu’on leur demande"
 
@@ -23098,6 +25655,10 @@ msgstr "Leur coût n'a pas pu être chargé."
 #: src/workflows/canvas/sample-words.ts
 msgid "What they need, in one sentence"
 msgstr "Ce dont ils ont besoin, en une phrase"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "What they see"
+msgstr "Ce qu’ils voient"
 
 #: src/settings/erasures.tsx
 msgid "What they sent through App forms, and usage signals of their collections"
@@ -23122,6 +25683,10 @@ msgstr "Ce que demande cette décision ne peut pas être affiché pour le moment
 #: src/inbox/decision-confirmation.tsx
 msgid "What this decision asks is withheld, so you can only reject it."
 msgstr "Ce que demande cette décision est retenu : vous ne pouvez donc que la rejeter."
+
+#: src/workflows/canvas/build-canvas.tsx
+msgid "What this drawing is in grasp-workflow/2. Each step's panel fills in the fields shown as \"…\". Steps no line leads to are left out."
+msgstr "Ce qu'est ce dessin en grasp-workflow/2. Le panneau de chaque étape remplit les champs affichés « … ». Les étapes vers lesquelles aucune ligne ne mène sont omises."
 
 #: src/chat/held-writes.tsx
 #: src/inbox/item-detail.tsx
@@ -23148,6 +25713,10 @@ msgstr "Ce qu'il faut corriger"
 #: src/agents/agent-brief.ts
 msgid "What to look at"
 msgstr "Ce qu’il faut consulter"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "What to set"
+msgstr "Ce qu'il faut définir"
 
 #: src/workflows/traces.tsx
 msgid "What to show of the traces"
@@ -23207,6 +25776,10 @@ msgstr "Ce que nous avons choisi pour le canevas des workflows, pièce par pièc
 msgid "What we do"
 msgstr "Ce que nous faisons"
 
+#: src/workflows/nodes/agent-node.tsx
+msgid "What went in"
+msgstr "Ce qui y est entré"
+
 #: src/interview/closed.tsx
 msgid "What you agreed to is kept. Forgot something? This link works until {closes}."
 msgstr "Ce que vous avez validé est conservé. Vous avez oublié quelque chose ? Ce lien fonctionne jusqu’au {closes}."
@@ -23245,6 +25818,7 @@ msgid "What your team sees"
 msgstr "Ce que voit votre équipe"
 
 #: src/activity/audit-log.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "When"
 msgstr "Quand"
 
@@ -23285,6 +25859,22 @@ msgstr "Quand {field} n’est pas trouvé"
 msgid "When {field} is yes"
 msgstr "Quand {field} est oui"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "When a field cannot be read"
+msgstr "Quand un champ est illisible"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "When a line fails"
+msgstr "Quand une ligne échoue"
+
+#: src/workflows/nodes/rerun-node.tsx
+msgid "When a run fails here"
+msgstr "Quand une exécution échoue ici"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "When a value cannot be worked out"
+msgstr "Quand une valeur ne peut pas être obtenue"
+
 #: src/workflows/workflow-rows.tsx
 msgid "When an admin allows it"
 msgstr "Quand un administrateur l'autorise"
@@ -23314,8 +25904,13 @@ msgstr "Quand un e-mail arrive pour {localPart}"
 #: src/workflows/canvas/connectors.tsx
 #: src/workflows/canvas/playground.tsx
 #: src/workflows/canvas/sample-words.ts
+#: src/workflows/nodes/rerun-node.tsx
 msgid "When an invoice arrives"
 msgstr "Quand une facture arrive"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "When an invoice is booked"
+msgstr "Quand une facture est comptabilisée"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "When an order comes in from the web shop"
@@ -23324,6 +25919,25 @@ msgstr "Quand une commande arrive de la boutique en ligne"
 #: src/agents/agent-templates.ts
 msgid "When asked"
 msgstr "Sur demande"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "When Exact does not answer"
+msgstr "Quand Exact ne répond pas"
+
+#: src/workflows/nodes/try-node.tsx
+msgid "When Exact stays busy"
+msgstr "Si Exact reste occupé"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "When Grasp is not sure"
+msgstr "Quand Grasp n'est pas sûr"
+
+#: src/workflows/canvas/build-canvas.tsx
+#: src/workflows/nodes/action-node.tsx
+#: src/workflows/nodes/agent-node.tsx
+#: src/workflows/nodes/try-node.tsx
+msgid "When it fails"
+msgstr "En cas d'échec"
 
 #: src/interview/words.ts
 msgid "When it goes differently"
@@ -23336,6 +25950,10 @@ msgstr "Quand c’est le cas"
 #: src/apps/indexes-view.tsx
 msgid "When it last changed"
 msgstr "Quand il a été modifié pour la dernière fois"
+
+#: src/workflows/nodes/stop-node.tsx
+msgid "When it stops a run"
+msgstr "Quand elle arrête une exécution"
 
 #: src/apps/indexes-view.tsx
 msgid "When it was added"
@@ -23356,6 +25974,23 @@ msgstr "Quand doit travailler {name} ?"
 #: src/agents/setup/schedule-step.tsx
 msgid "When someone asks"
 msgstr "Quand quelqu’un demande"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgctxt "a way a workflow starts"
+msgid "When something happens in an app"
+msgstr "Quand il se passe quelque chose dans une app"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "When the amount is at least {low} and at most {high}"
+msgstr "Quand le montant est d'au moins {low} et d'au plus {high}"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "When the amount is less than {low}"
+msgstr "Quand le montant est inférieur à {low}"
+
+#: src/workflows/nodes/condition-node.tsx
+msgid "When the amount is more than {high}, or the supplier is new"
+msgstr "Quand le montant dépasse {high}, ou que le fournisseur est nouveau"
 
 #: src/workflows/canvas/sample-words.ts
 msgid "When the contact form is sent"
@@ -23378,6 +26013,7 @@ msgid "When, as a cron expression"
 msgstr "Quand, en expression cron"
 
 #: src/interview/words.ts
+#: src/workflows/nodes/action-node.tsx
 msgid "Where"
 msgstr "Où"
 
@@ -23389,6 +26025,10 @@ msgstr "Lieu"
 #: src/onboarding/setup-steps.tsx
 msgid "Where does the work get written down?"
 msgstr "Où le travail est-il écrit ?"
+
+#: src/workflows/nodes/action-node.tsx
+msgid "Where first"
+msgstr "D'abord où"
 
 #: src/workflows/today-lanes.tsx
 msgctxt "the card that follows one item across workflows"
@@ -23427,6 +26067,10 @@ msgstr "Où va le temps"
 msgid "Where the work passes on"
 msgstr "Où le travail passe la main"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Where they went"
+msgstr "Où elles sont allées"
+
 #: src/chat/held-writes.tsx
 msgid "Where this came from couldn't be checked: look at it closely before you confirm it"
 msgstr "Impossible de vérifier d’où cela vient : examinez-le attentivement avant de le confirmer"
@@ -23450,6 +26094,10 @@ msgstr "Là où s’exécute votre endpoint"
 #: src/workflows/canvas/sample-words.ts
 msgid "Whether every claim has a source"
 msgstr "Si chaque affirmation a une source"
+
+#: src/workflows/nodes/app-event-node.tsx
+msgid "Whether it is live leads, with the one way to change it; the fields show what the last invoice filled in."
+msgstr "S'il est actif vient en tête, avec la seule façon de le changer ; les champs montrent ce que la dernière facture a rempli."
 
 #: src/onboarding/ai-step.tsx
 msgid "Which AI"
@@ -23483,6 +26131,10 @@ msgstr "Quelle plateforme RH utilisez-vous ?"
 msgid "Which language do you want to do this interview in?"
 msgstr "Dans quelle langue souhaitez-vous faire cet entretien ?"
 
+#: src/workflows/nodes/condition-node.tsx
+msgid "Which tests must hold"
+msgstr "Quels tests doivent être remplis"
+
 #: src/onboarding/setup-steps.tsx
 msgid "Which tools do people actually use?"
 msgstr "Quels outils les gens utilisent-ils vraiment ?"
@@ -23494,6 +26146,10 @@ msgstr "Sens de lecture du flux"
 #: src/activity/audit-event.tsx
 msgid "Who"
 msgstr "Qui"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Who and how long as rows, the question, and the request as it lands in their Inbox, so the setting reads as its result."
+msgstr "Qui et combien de temps en lignes, la question, et la demande telle qu'elle arrive dans leur boîte, pour que le réglage se lise comme son résultat."
 
 #: src/workflows/binding-approvals.tsx
 msgid "Who answers {alias}"
@@ -23557,6 +26213,18 @@ msgstr "Qui le fait"
 #: src/chat/plan-card.tsx
 msgid "Who gets it"
 msgstr "Qui le reçoit"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Who has seen it"
+msgstr "Qui l’a vue"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Who is asked"
+msgstr "Qui est sollicité"
+
+#: src/workflows/nodes/approval-node.tsx
+msgid "Who is asked as a list of people, teams and roles, the question, and how long as a short choice; the card shows who a run waits on."
+msgstr "Qui est sollicité en liste de personnes, d'équipes et de rôles, la question, et combien de temps en choix court ; la carte montre qui une exécution attend."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Who leads it?"
@@ -23684,6 +26352,10 @@ msgctxt "a change's source: deleted with a record it pointed at"
 msgid "with a record it referred to"
 msgstr "avec un enregistrement auquel il faisait référence"
 
+#: src/workflows/nodes/approval-node.tsx
+msgid "With no answer by then, the run goes on as not approved."
+msgstr "Sans réponse d'ici là, l'exécution continue comme non approuvée."
+
 #. Folder of the conversations with the board: the vision conversation and its check-ins
 #: src/brain/brain.ts
 msgid "With the board"
@@ -23692,6 +26364,10 @@ msgstr "Avec la direction"
 #: src/frame/ui-words.tsx
 msgid "With the chosen {many}"
 msgstr "Avec les {many} choisis"
+
+#: src/workflows/nodes/repeat-node.tsx
+msgid "With the last run"
+msgstr "Avec la dernière exécution"
 
 #: src/chat/package-requests.tsx
 msgid "With what they bring"
@@ -23883,6 +26559,7 @@ msgid "Workflows the App starts"
 msgstr "Workflows que l’application lance"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/nodes/run-node.tsx
 msgid "Working"
 msgstr "En cours"
 
@@ -23895,6 +26572,10 @@ msgstr "Fonctionne"
 msgctxt "a step's state"
 msgid "Working"
 msgstr "En cours"
+
+#: src/workflows/nodes/wait-node.tsx
+msgid "Working days only"
+msgstr "Jours ouvrés uniquement"
 
 #: src/workflows/canvas/orbs.tsx
 msgctxt "an orb"
@@ -23917,6 +26598,10 @@ msgstr "Travaille dans"
 #: src/agents/setup/words.ts
 msgid "Works in your company's Apps."
 msgstr "Travaille dans les apps de votre entreprise."
+
+#: src/workflows/nodes/set-data-node.tsx
+msgid "Works out values once, so later steps can use them by name."
+msgstr "Calcule les valeurs une fois, pour que les étapes suivantes les utilisent par leur nom."
 
 #: src/workflows/run-page.tsx
 msgctxt "a workflow's builder tools"
@@ -24043,6 +26728,9 @@ msgstr "oui"
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/json-fields.tsx
+#: src/workflows/canvas/build-canvas.tsx
+#: src/workflows/nodes/app-event-node.tsx
+#: src/workflows/nodes/approval-node.tsx
 msgid "Yes"
 msgstr "Oui"
 
@@ -24053,6 +26741,11 @@ msgstr "Oui"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
+msgid "Yes or no"
+msgstr "Oui ou non"
+
+#: src/workflows/nodes/set-data-node.tsx
+msgctxt "a kind of value"
 msgid "Yes or no"
 msgstr "Oui ou non"
 
@@ -24098,8 +26791,13 @@ msgid "Yesterday {time}"
 msgstr "Hier {time}"
 
 #: src/workflows/canvas/step-editor.tsx
+#: src/workflows/nodes/agent-node.tsx
 msgid "Yesterday, 16:30"
 msgstr "Hier, 16:30"
+
+#: src/workflows/nodes/agent-node.tsx
+msgid "Yesterday, by Sanne"
+msgstr "Hier, par Sanne"
 
 #: src/connections/app-of.tsx
 #: src/drafts/draft-history.tsx

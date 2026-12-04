@@ -271,6 +271,7 @@ export const ModelPicker = ({
         <DialogBody>
           <div {...stylex.props(styles.models)}>
             <ToggleGroup
+              fullWidth
               aria-label={t`Provider`}
               onValueChange={(next) => {
                 const [value] = next;
@@ -391,6 +392,7 @@ const FieldPicker = ({
             <Field name="kind">
               <FieldLabel>{t`Kind`}</FieldLabel>
               <ToggleGroup
+                fullWidth
                 aria-label={t`Kind`}
                 onValueChange={(next) => {
                   const [value] = next;
@@ -614,6 +616,7 @@ export const StepEditor = ({
               <Field name="orb">
                 <FieldLabel>{t`Orb`}</FieldLabel>
                 <ToggleGroup
+                  fullWidth
                   aria-label={t`Orb`}
                   onValueChange={(next) => {
                     const [value] = next;
@@ -639,6 +642,7 @@ export const StepEditor = ({
               <Field name="hue">
                 <FieldLabel>{t`Colour`}</FieldLabel>
                 <ToggleGroup
+                  fullWidth
                   aria-label={t`Colour`}
                   onValueChange={(next) => {
                     const found = orbHues.find((each) => each.id === next[0]);
