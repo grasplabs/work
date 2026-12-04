@@ -9,7 +9,6 @@ import type {
   ListedConnection,
   OfferedCatalog,
 } from "@grasp-os/shared/connect";
-import type { HttpConnectionSummary } from "@grasp-os/shared/http-connections";
 import type {
   ConnectionWorkflow,
   ConnectionWorkflows,
@@ -58,7 +57,7 @@ export interface Integration {
   /** Whether the catalog lists it to this person. */
   listed: boolean;
   /** Its connections this person can see, newest first. */
-  connections: CatalogConnection[];
+  connections: ListedConnection[];
 }
 
 /** Where an integration stands, for the person looking at it. */
@@ -67,9 +66,6 @@ type IntegrationState =
   | "shared"
   | "personal"
   | "not_connected";
-
-/** A connection of a catalog entry: any but an HTTP connection. */
-export type CatalogConnection = ListedConnection & { source: CatalogSource };
 
 /** An integration's key in the address: `native:microsoft`. */
 export const integrationKey = (source: CatalogSource, id: string): string =>
@@ -112,12 +108,10 @@ export const integrationsOf = (
   entries: readonly Entry[],
   connections: readonly ListedConnection[]
 ): Integration[] => {
-  // An HTTP connection is no catalog entry's: it is listed apart.
   const live = connections.filter(
-    (connection): connection is CatalogConnection =>
-      connection.status !== "disconnected" && connection.source !== "http"
+    (connection) => connection.status !== "disconnected"
   );
-  const of = (source: CatalogSource, id: string): CatalogConnection[] =>
+  const of = (source: CatalogSource, id: string): ListedConnection[] =>
     live
       .filter(
         (connection) =>
@@ -334,28 +328,6 @@ export const find = (
   ];
 };
 
-/** An HTTP connection, as listed: its summary beside the connection. */
-export interface HttpListed {
-  connection: ListedConnection;
-  http: HttpConnectionSummary;
-}
-
-/**
- * The live HTTP connections among `connections`, newest first as listed:
- * the ones the Integrations page lists apart and counts, so its counts
- * never take in one it doesn't show.
- */
-export const httpConnectionsOf = (
-  connections: readonly ListedConnection[]
-): HttpListed[] =>
-  connections.flatMap((connection) =>
-    connection.source === "http" &&
-    connection.status !== "disconnected" &&
-    connection.http !== undefined
-      ? [{ connection, http: connection.http }]
-      : []
-  );
-
 /** A connection's name: its app's, with its account's where the provider names one. */
 export const connectionLabel = (
   connection: Pick<ListedConnection, "accountName">,
@@ -367,15 +339,15 @@ export const connectionLabel = (
 
 /**
  * Every live connection's name, by ID, as the Connectors page shows it:
- * a catalog entry's (`connectionLabel`), an HTTP connection's own. A
- * connector known by nothing but its ID is left unnamed.
+ * a catalog entry's (`connectionLabel`). A connector known by nothing but
+ * its ID is left unnamed.
  */
 export const connectionNames = (
   entries: readonly Entry[],
   connections: readonly ListedConnection[]
 ): Map<string, string> =>
-  new Map([
-    ...integrationsOf(entries, connections).flatMap((integration) =>
+  new Map(
+    integrationsOf(entries, connections).flatMap((integration) =>
       integration.connections.flatMap((connection): [string, string][] =>
         // A connector known by nothing but its ID (connect's name falls
         // back to it) is left unnamed: never shown by its ID.
@@ -383,11 +355,8 @@ export const connectionNames = (
           ? []
           : [[connection.id, connectionLabel(connection, integration)]]
       )
-    ),
-    ...httpConnectionsOf(connections).map(
-      ({ connection, http }): [string, string] => [connection.id, http.name]
-    ),
-  ]);
+    )
+  );
 
 /** A name as it is compared: letters and digits only, so "Google Sheets" is "google_sheets". */
 export const plain = (name: string): string =>

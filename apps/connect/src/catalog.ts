@@ -63,7 +63,7 @@ export const providerName = ({
   serverKind,
   provider,
 }: {
-  serverKind: "native" | "composio" | "http" | "connector";
+  serverKind: "native" | "composio" | "connector";
   provider: string;
 }): string =>
   (serverKind === "native"
