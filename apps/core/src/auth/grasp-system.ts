@@ -36,9 +36,8 @@ export const graspSystem = (join: Join) =>
       /**
        * Makes `email` a guest: their user, unproven until a code signs
        * them in, and their `guest` membership, through the library's own
-       * `createUser` and `addMember`. Answers the guest's user id, and
-       * whether this call made the membership; no user id when the
-       * address is someone else's: anyone who signs in some other way,
+       * `createUser` and `addMember`. Answers the guest's user id; none
+       * when the address is someone else's: anyone who signs in some other way,
        * anyone banned, any member. A user a failed call left without its
        * membership (no account, no membership) is made a guest now.
        */
@@ -71,14 +70,14 @@ export const graspSystem = (join: Join) =>
             user = await held();
           }
           if (user === null || user.banned) {
-            return { userId: null, made: false };
+            return { userId: null };
           }
           const accounts = await adapter.count({
             model: "account",
             where: [{ field: "userId", value: user.id }],
           });
           if (accounts > 0) {
-            return { userId: null, made: false };
+            return { userId: null };
           }
           const guest = user;
           const membership = async () =>
@@ -91,22 +90,20 @@ export const graspSystem = (join: Join) =>
             });
           const before = await membership();
           if (before !== null) {
-            return before.role === guestRole
-              ? { userId: guest.id, made: false }
-              : { userId: null, made: false };
+            return { userId: before.role === guestRole ? guest.id : null };
           }
           try {
             await join(guest.id, guestRole);
           } catch (error) {
-            // Another invitation made them a guest first, or a removal
-            // landed in between (the database refuses anyone banned).
+            // Another invitation made them a guest first, or this one did
+            // though D1's answer was lost; or a removal landed in between
+            // (the database refuses anyone banned).
             const after = await membership();
             if (after?.role !== guestRole) {
               throw error;
             }
-            return { userId: guest.id, made: false };
           }
-          return { userId: guest.id, made: true };
+          return { userId: guest.id };
         }
       ),
     },

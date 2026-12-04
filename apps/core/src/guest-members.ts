@@ -1,4 +1,5 @@
-import { actorOf } from "@grasp-os/shared/audit";
+import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { memberErrors } from "@grasp-os/shared/members";
@@ -10,7 +11,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepEvent, uuidFromHash } from "./audit-outbox.ts";
 import {
   activeMember,
   notBanned,
@@ -122,11 +123,47 @@ const inviteRefusal = async (
 };
 
 /**
+ * Records that `by` invited the guest `userId` (`member.guest_invited`),
+ * as of when their user was made. The event is the same however often a
+ * call of `by`'s keeps it: its ID comes from the guest and the inviter,
+ * its time from the database, and the outbox and the log keep an ID once.
+ * So the call whose membership landed though D1's answer was lost records
+ * it as any other does, and a retry of it records nothing more.
+ */
+const keepInvited = async (
+  env: Env,
+  by: Identity,
+  userId: string
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const [user] = await db
+    .select({ createdAt: users.createdAt })
+    .from(users)
+    .where(eq(users.id, userId));
+  if (user === undefined) {
+    return;
+  }
+  const action = "member.guest_invited";
+  await keepEvent(
+    env,
+    db,
+    auditEventSchema.parse({
+      actor: actorOf(by),
+      action,
+      target: { type: "user", id: userId },
+      id: uuidFromHash(await sha256Hex(`${action}:${userId}:${by.userId}`)),
+      at: user.createdAt.toISOString(),
+      source: "core",
+    })
+  );
+};
+
+/**
  * Invites `email` as a guest: makes their user and their `guest`
- * membership (`graspSystem.inviteGuest`), audited, while nobody else holds
- * the address and the inviter may build. Answers the guest's user ID; for
- * an address that is a guest's already, that guest's, with nothing
- * changed.
+ * membership (`graspSystem.inviteGuest`), audited (`keepInvited`), while
+ * nobody else holds the address and the inviter may build. Answers the
+ * guest's user ID; for an address that is a guest's already, that guest's,
+ * with nothing changed or recorded.
  */
 export const inviteGuest = async (
   env: Env,
@@ -179,19 +216,13 @@ export const inviteGuest = async (
     throw refusal(by, await inviteRefusal(env, address.data, erased));
   }
   const auth = await systemAuth(env);
-  const { userId, made } = await auth.api.inviteGuest({
+  const { userId } = await auth.api.inviteGuest({
     body: { email: address.data },
   });
   if (userId === null) {
     throw refusal(by, await inviteRefusal(env, address.data, erased));
   }
-  if (made) {
-    await keepAuditEvent(env, db, {
-      actor: actorOf(by),
-      action: "member.guest_invited",
-      target: { type: "user", id: userId },
-    });
-  }
+  await keepInvited(env, by, userId);
   return { userId };
 };
 

@@ -396,6 +396,52 @@ describe("inviting a guest, when D1 fails part way", () => {
   });
 });
 
+describe("inviting a guest, when D1's answer is lost", () => {
+  it("records who invited them once: on the call whose answer was lost, and not again when invited again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const address = outsider();
+    // Their membership lands; D1's answer to it is lost once.
+    let lost = false;
+    const losing = steppedDb([
+      [
+        membershipWritten,
+        async (run) => {
+          const result = await run();
+          if (!lost) {
+            lost = true;
+            throw new Error("D1_ERROR: Network connection lost.");
+          }
+          return result;
+        },
+      ],
+    ]);
+    const { core } = await openRpc(builder.session, {
+      coreEnv: { ...env, DB: losing },
+    });
+    let made = "";
+
+    const events = await auditedDuring(async () => {
+      ({ userId: made } = await core
+        .authenticate()
+        .members.inviteGuest(address));
+      await builder.api.members.inviteGuest(address);
+    });
+
+    expect({
+      lost,
+      invited: events
+        .filter(({ action }) => action === "member.guest_invited")
+        .map(({ actor, target }) => ({
+          actor: actor.type === "person" ? actor.userId : actor.type,
+          target,
+        })),
+    }).toStrictEqual({
+      lost: true,
+      invited: [{ actor: builder.userId, target: { type: "user", id: made } }],
+    });
+  });
+});
+
 describe("guests where the deployment sends no mail", () => {
   it("can't be invited, ask for a code or sign in with one, and the sign-in page is told so", async () => {
     const guest = await invited();
