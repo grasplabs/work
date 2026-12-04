@@ -58,6 +58,19 @@ export interface StoreLimits {
   fetchesAtOnce: number;
 }
 
+/** Whether `file` is a type declaration file, which only a types request reads. */
+export const isDeclaration = (file: string): boolean =>
+  /\.d\.[cm]?ts$/u.test(file);
+
+/**
+ * What a store is for: a build, which reads every file of a version but
+ * its declarations (Rolldown never does), or a types request, which reads
+ * only its declarations and package.json (types.ts). Each unpacks only
+ * that: the declarations are half the files of some packages (21,502 of
+ * the MUI icons' 43,010).
+ */
+export type StorePurpose = "build" | "types";
+
 /** A version's folder in a lock's layout: a scope's `/` as `+`. */
 export const versionFolder = (name: string, version: string): string =>
   `${name.replace("/", "+")}@${version}`;
@@ -194,12 +207,18 @@ const downloaded = async (
     : hash.digest("base64");
 };
 
-/** The store of one build, in `dir`, fetching from `packagesUrl`, held to `limits`. */
+/** The store of one build, in `dir`, fetching from `packagesUrl`, held to `limits`, for `purpose`. */
 export const storeAt = (
   dir: string,
   packagesUrl: string,
-  limits: StoreLimits
+  limits: StoreLimits,
+  purpose: StorePurpose
 ) => {
+  /** Whether file `inner` of a version is unpacked for `purpose`. */
+  const wanted = (inner: string): boolean =>
+    purpose === "build"
+      ? !isDeclaration(inner)
+      : isDeclaration(inner) || inner === "package.json";
   const tree = path.join(dir, "tree");
   /**
    * The build's downloads that came wrong: second downloads after bytes
@@ -217,9 +236,11 @@ export const storeAt = (
       locked.name
     );
   /**
-   * Each plain file of the gzipped npm tarball at `tarball`, `package/`
-   * taken off, written under `into` as it streams. Links, devices, other
-   * non-files and paths that would leave the package are read past.
+   * Each plain file of the gzipped npm tarball at `tarball` the store's
+   * purpose wants (`wanted`), `package/` taken off, written under `into` as
+   * it streams; the whole tarball was checked against its integrity before.
+   * Links, devices, other non-files and paths that would leave the package
+   * are read past.
    */
   const unpack = async (
     tarball: string,
@@ -262,9 +283,11 @@ export const storeAt = (
         if (
           (header.type ?? "file") !== "file" ||
           inner === undefined ||
-          inner === ""
+          inner === "" ||
+          !wanted(inner)
         ) {
-          await body.cancel();
+          // Read past, to its end: the decoder moves on only once it is.
+          await body.pipeTo(new WritableStream());
           continue;
         }
         const file = path.join(into, inner);

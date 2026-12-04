@@ -948,6 +948,38 @@ describe("the package builder", () => {
       ]);
     });
 
+    it("unpacks for a build every file but the declarations, and for a types request only the declarations and package.json, checking the whole tarball first", async () => {
+      const lock = subjectLock(
+        await tarballOf([
+          fileEntry("package.json", manifest("subject", "index.js")),
+          fileEntry("index.js", "export const value = 1;"),
+          fileEntry("index.d.ts", "export declare const value: number;"),
+          fileEntry("lib/more.d.mts", "export {};"),
+          fileEntry("lib/more.mjs", "export {};"),
+        ])
+      );
+      const filesFor = async (purpose: "build" | "types") => {
+        const dir = mkdtempSync(path.join(work, "store-"));
+        const store = storeAt(dir, registryUrl, builderLimits, purpose);
+        await store.fetchedAll(lock);
+        const subject = lock.packages["subject@1.0.0"];
+        if (subject === undefined) {
+          throw new Error("No subject in the lock");
+        }
+        return pathsUnder(store.filesOf(subject))
+          .filter((at) => at.includes("."))
+          .toSorted();
+      };
+
+      expect({
+        build: await filesFor("build"),
+        types: await filesFor("types"),
+      }).toStrictEqual({
+        build: ["index.js", "lib/more.mjs", "package.json"],
+        types: ["index.d.ts", "lib/more.d.mts", "package.json"],
+      });
+    });
+
     it("writes nothing outside the package, and no link", async () => {
       const dir = mkdtempSync(path.join(work, "store-"));
       const lock = subjectLock(
@@ -987,7 +1019,7 @@ describe("the package builder", () => {
       );
       // The store alone, laying the lock out in its own folder, looked at
       // once it has.
-      await storeAt(dir, registryUrl, builderLimits).laidOut(lock);
+      await storeAt(dir, registryUrl, builderLimits, "build").laidOut(lock);
       const paths = pathsUnder(path.dirname(dir));
 
       expect(
@@ -1151,7 +1183,7 @@ describe("the package builder", () => {
       // declarations then made unreadable: only reading them could fail.
       const dir = mkdtempSync(path.join(work, "store-"));
       const lock = await lockOf(fixture);
-      const store = storeAt(dir, registryUrl, builderLimits);
+      const store = storeAt(dir, registryUrl, builderLimits, "types");
       await store.fetchedAll(lock);
       for (const at of pathsUnder(dir).filter(
         (each) => each.includes("huge") && each.endsWith("index.d.ts")
