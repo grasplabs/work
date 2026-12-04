@@ -1005,12 +1005,19 @@ describe(ChatThread, () => {
         text: "",
         code: [],
         tools: [
-          // Grasp's own search before it answers names a query.
+          // Grasp's own search before it answers names a query: said by
+          // what it found, never the question again; found nothing, unsaid.
           {
             callId: "again",
             tool: "searchBrain",
             codeBefore: 0,
             input: { query: "travel policy" },
+          },
+          {
+            callId: "empty",
+            tool: "searchBrain",
+            codeBefore: 0,
+            input: { query: "can you tell me your purpose" },
           },
           // A search whose words never came: no cut-off line.
           {
@@ -1042,7 +1049,20 @@ describe(ChatThread, () => {
         id: 4,
         role: "result",
         callId: "again",
-        text: '{"returned":[]}',
+        text: JSON.stringify({
+          returned: {
+            evidence: [{ source: "drive:1", text: "Fly economy." }],
+            memories: [{ statement: "Trips need a manager's yes." }],
+          },
+        }),
+        failed: false,
+        at,
+      },
+      {
+        id: 7,
+        role: "result",
+        callId: "empty",
+        text: JSON.stringify({ returned: { evidence: [], memories: [] } }),
         failed: false,
         at,
       },
@@ -1079,7 +1099,7 @@ describe(ChatThread, () => {
     }).toStrictEqual({
       line: "Thought for 5s",
       lines: [
-        "Searched the brain for travel policy",
+        "Used 2 notes from the brain",
         "Searched the brain",
         "Searching the brain for expense policy, Failed",
       ],

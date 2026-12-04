@@ -241,11 +241,11 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     const name = fieldOf(input, "name");
     const path = fieldOf(input, "path");
     const text = fieldOf(input, "text");
-    // The model's own search asks a question; the search Grasp makes
-    // before it answers names a query. Neither yet: the line goes without.
-    const query = [input.question, input.query].find(
-      (value): value is string => typeof value === "string" && value !== ""
-    );
+    // The model's own search; no words yet, the line goes without.
+    const query =
+      typeof input.question === "string" && input.question !== ""
+        ? input.question
+        : undefined;
     const binding = fieldOf(input, "binding");
     switch (tool) {
       case "createApp": {
@@ -364,17 +364,48 @@ const useCodeSummary = (): ((
   };
 };
 
+/**
+ * Whether a call is the search of the brain Grasp makes before it answers:
+ * core shows it as a searchBrain call that names a `query` (its
+ * `recallStepOf`), where the model's own search asks a `question`.
+ */
+const isAnswerRecall = ({ tool, input }: ChatToolCall): boolean =>
+  tool === "searchBrain" &&
+  typeof input.query === "string" &&
+  !("question" in input);
+
+/** How many there are in `list`, if it is one. */
+const lengthOf = (list: unknown): number =>
+  Array.isArray(list) ? list.length : 0;
+
+/** How much a search of the brain found, by its result: what it read and what it remembers. */
+const foundCount = (result: Result | undefined): number => {
+  if (result === undefined || result.failed) {
+    return 0;
+  }
+  const read = stepResultOf(result.text, "code");
+  const value = read.kind === "run" ? read.returned?.value : undefined;
+  if (typeof value !== "object" || value === null) {
+    return 0;
+  }
+  return (
+    lengthOf("evidence" in value ? value.evidence : undefined) +
+    lengthOf("memories" in value ? value.memories : undefined)
+  );
+};
+
 /** An answer's steps, from what it called and ran. */
 const useAnswerSteps = (): ((
   replies: readonly Stepped[],
   writing: readonly boolean[],
   context: StepContext
 ) => AnswerStep[]) => {
+  const { t } = useLingui();
   const summary = useToolSummary();
   const codeSummary = useCodeSummary();
   return (replies, writing, context) =>
     replies.flatMap((reply, at) =>
-      stepsOf(reply).map((step): AnswerStep => {
+      stepsOf(reply).flatMap((step): AnswerStep[] => {
         const callId =
           step.kind === "tool" ? step.call.callId : step.code.callId;
         const result = context.results.get(callId);
@@ -386,20 +417,41 @@ const useAnswerSteps = (): ((
         });
         // A step that never finished reads as it went: "Searching the brain", stopped.
         const finished = stepFinished(status);
-        if (step.kind === "tool") {
-          return {
-            id: callId,
-            label: summary(step.call, finished),
-            active: summary(step.call, false),
-            status,
-          };
+        if (step.kind === "tool" && isAnswerRecall(step.call)) {
+          // Grasp searches the brain before every answer, for the question
+          // as asked: said only by what it found, never the question again.
+          const found = foundCount(result);
+          if (found === 0) {
+            return [];
+          }
+          const used = t({
+            message: plural(found, {
+              one: "Used # note from the brain",
+              other: "Used # notes from the brain",
+            }),
+            comment:
+              "A step of the answer: Grasp looked in the company's brain before it answered and used what it found.",
+          });
+          return [{ id: callId, label: used, active: used, status }];
         }
-        return {
-          id: callId,
-          label: codeSummary(result?.text, context.sourceNames, finished),
-          active: codeSummary(undefined, context.sourceNames, false),
-          status,
-        };
+        if (step.kind === "tool") {
+          return [
+            {
+              id: callId,
+              label: summary(step.call, finished),
+              active: summary(step.call, false),
+              status,
+            },
+          ];
+        }
+        return [
+          {
+            id: callId,
+            label: codeSummary(result?.text, context.sourceNames, finished),
+            active: codeSummary(undefined, context.sourceNames, false),
+            status,
+          },
+        ];
       })
     );
 };

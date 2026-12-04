@@ -714,6 +714,11 @@ msgstr "{firstShown}–{lastShown}"
 msgid "{folded, plural, one {# earlier} other {# earlier}}"
 msgstr "{folded, plural, one {# anterior} other {# anteriores}}"
 
+#. A step of the answer: Grasp looked in the company's brain before it answered and used what it found.
+#: src/chat/thread.tsx
+msgid "{found, plural, one {Used # note from the brain} other {Used # notes from the brain}}"
+msgstr "{found, plural, one {Usó # nota del cerebro} other {Usó # notas del cerebro}}"
+
 #: src/inbox/items.ts
 msgid "{found} was reported as malware, so Grasp revoked the packages approved with it: nothing of {name} that uses them is built or started. Remove the package, then ask for a new set to be approved."
 msgstr "{found} se ha notificado como malware, así que Grasp revocó los paquetes aprobados con él: nada de {name} que los use se compila ni se inicia. Quita el paquete y pide que se aprueben unos nuevos."
