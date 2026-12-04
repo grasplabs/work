@@ -1,0 +1,722 @@
+import { v } from "@grasp-os/runtime/app";
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
+import type { PermissionRequest } from "@grasp-os/shared/permissions";
+import type { Role } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
+import type { ConnectorEvent } from "@grasp-os/shared/workflows";
+import { decode } from "@grasp-os/workerflow/codec";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { env } from "cloudflare:workers";
+import { sql } from "drizzle-orm";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
+
+import { createEventSource } from "../src/event-sources.ts";
+import { requireResourceRole } from "../src/permission-resources.ts";
+import {
+  grantPermission,
+  requestPermission,
+  revokePermission,
+} from "../src/permissions.ts";
+import {
+  approveWorkflowBinding,
+  revokeWorkflowBinding,
+} from "../src/workflow-bindings.ts";
+import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { startWorkflow } from "../src/workflow-starts.ts";
+import {
+  deliverConnectorEvent,
+  listenersOf,
+} from "../src/workflows/connector-events.ts";
+import { matchHashOf } from "../src/workflows/event-matches.ts";
+import {
+  enterMatchWait,
+  routeSourceEvent,
+  sweepEventWaits,
+} from "../src/workflows/event-waits.ts";
+import { stampedMail } from "../src/workflows/mail-stamps.ts";
+import { callingRunOf } from "../src/workflows/resource-authority.ts";
+import { allEvents } from "./audit-events.ts";
+import { interleaving } from "./d1-interleaving.ts";
+import { objectSchema } from "./json-workflow-apps.ts";
+import { liveStatus, runObject } from "./runs.ts";
+import { unique } from "./sign-in.ts";
+import { connectDb } from "./test-env.ts";
+import { publishDefinition } from "./workflow-publishing.ts";
+
+// Waits on a connection's own events by a match (event-waits.ts,
+// GRA-1660), from their threat model. A run waits for the mail of its
+// own conversation, `m365.mail.received` whose payload's
+// `/conversationId` is its own; connect reads the mail and core delivers
+// the event (`deliverConnectorEvent`), as its clock does. The ways it can fail,
+// each closed:
+//
+// - another run's event: only an event whose payload has the run's own
+//   value, from the connection and part its approval's grant is on, of a
+//   type its contract takes from a connection, reaches it; an event
+//   source's event of the same type and data never does;
+// - a personal connection's events reaching someone else's run: only its
+//   owner's runs wait on them;
+// - the grant revoked: before the wait, it is refused and takes nothing
+//   kept; while the event is routed, between finding the wait and taking
+//   the event for it, nothing is handed, and the refusal is audited;
+// - the last approval naming the connection revoked: nothing more is
+//   kept, connect stops listening there, and what was kept is refused at
+//   the wait, never handed, and expires;
+// - a delivery again: the same event once in the run's inbox;
+// - a run's own mail: never its answer;
+// - an approval that would hear what its grant doesn't allow: refused.
+//
+// Each run is a real start of a real published workflow, waiting out its
+// hour; its wait is entered as the run host enters it when the run
+// reaches it (`enterMatchWait`), and what reaches it is read off its
+// real inbox.
+
+const person = async (role: Role): Promise<Identity> => {
+  const userId = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
+    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
+    env.DB.prepare(
+      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
+    ).bind(crypto.randomUUID(), userId, role, Date.now()),
+  ]);
+  return {
+    userId,
+    email: `${userId}@acme.test`,
+    name: "Person",
+    role,
+    teams: [],
+    staff: false,
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+  };
+};
+
+const received = "m365.mail.received";
+
+/** The read action whose data `m365.mail.received` carries. */
+const readAction = "users.messages.list";
+
+/** A message's payload, as the contract takes it. */
+const mailData = JSON.stringify(
+  v.object({
+    conversationId: v.string(),
+    subject: v.string(),
+    from: v.object({ address: v.string() }),
+  }).descriptor
+);
+
+/** The mailbox of connection `connectionId` (`connection`). */
+const mailboxOf = (connectionId: string): string => `${connectionId}@acme.test`;
+
+/**
+ * A Microsoft 365 connection in connect's registry: shared, or `owner`'s
+ * own; disconnected when said. Its mailbox is `mailboxOf` its ID.
+ */
+const connection = async ({
+  owner,
+  status = "active",
+}: { owner?: string; status?: string } = {}): Promise<string> => {
+  const id = `connection-${unique()}`;
+  const account = mailboxOf(id);
+  const now = Date.now();
+  await connectDb()
+    .prepare(
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tools, account_name, account_email, created_at, updated_at) VALUES (?, 'microsoft', ?, ?, ?, 'native', 'microsoft-365', '[]', ?, ?, ?, ?)"
+    )
+    .bind(
+      id,
+      owner === undefined ? "shared" : "personal",
+      owner ?? null,
+      status,
+      account,
+      account,
+      now,
+      now
+    )
+    .run();
+  return id;
+};
+
+/** `request`, asked for and granted by `admin`: the permission's ID. */
+const granted = async (
+  admin: Identity,
+  request: Omit<PermissionRequest, "binding">
+): Promise<string> => {
+  const { id } = await requestPermission(
+    env,
+    admin,
+    {
+      ...request,
+      binding: `GRANT_${unique().toUpperCase().replaceAll("-", "_")}`,
+    },
+    {
+      app: () => {
+        throw new Error("No App here");
+      },
+      resource: async (ref, needed) => {
+        await requireResourceRole(env, admin, ref, needed);
+      },
+    }
+  );
+  await grantPermission(env, admin, id, { version: null });
+  return id;
+};
+
+/** An event contract taking `m365.mail.received` from a connection. */
+const mailContract = async (admin: Identity): Promise<string> => {
+  const contract = `mail-${unique()}`;
+  await publishCatalogContract(env, admin, {
+    key: contract,
+    kind: "event",
+    events: {
+      [received]: { data: mailData, browser: false, ingress: "connector" },
+    },
+  });
+  return contract;
+};
+
+/**
+ * A workflow of `admin`'s on input `{ conversation }` whose run waits out
+ * its hour, then waits for the mail of its conversation through `mail`,
+ * approved on the workflow's own grant to read `connectionId` (its part
+ * `resource`, if given; allowing `actions`).
+ */
+const mailWorkflow = async (
+  admin: Identity,
+  connectionId: string,
+  {
+    resource,
+    actions = [readAction],
+  }: { resource?: string; actions?: string[] } = {}
+) => {
+  const contract = await mailContract(admin);
+  const workflow = await createWorkflowResource(env, admin, `mail-${unique()}`);
+  await publishDefinition(
+    env,
+    admin,
+    workflow.id,
+    JSON.stringify({
+      $schema: workflowSchemaUrl,
+      args: objectSchema({ conversation: { kind: "string" } }),
+      permissions: { events: { mail: { contract } } },
+      steps: [
+        { id: "linger", type: "wait", for: "1 hour" },
+        {
+          id: "awaitMail",
+          type: "waitForEvent",
+          events: "mail",
+          eventType: received,
+          match: {
+            field: "/conversationId",
+            equals: { $expr: "args.conversation" },
+          },
+          timeout: "5 minutes",
+        },
+      ],
+    })
+  );
+  const grant = await granted(admin, {
+    subject: { type: "workflow", workflowId: workflow.id },
+    object: {
+      type: "connection",
+      connectionId,
+      ...(resource === undefined ? {} : { resource }),
+    },
+    actions,
+  });
+  const approval = await approveWorkflowBinding(env, admin, workflow.id, {
+    alias: "mail",
+    target: { kind: "event", permissionId: grant },
+    reviewed: { version: 1 },
+  });
+  return { admin, workflow, connectionId, grant, approval: approval.id };
+};
+
+type MailWorkflow = Awaited<ReturnType<typeof mailWorkflow>>;
+
+/** A run of the workflow for `conversation`, by `by`, once it waits out its hour. */
+const waitingRun = async (
+  { admin, workflow }: MailWorkflow,
+  conversation: string,
+  by: Identity = admin
+): Promise<string> => {
+  const { runId } = await startWorkflow(
+    env,
+    { type: "person", person: by },
+    workflow.id,
+    { expected: 1, args: { conversation }, key: unique() }
+  );
+  if (runId === null) {
+    throw new Error("The start admitted no run");
+  }
+  await vi.waitFor(
+    async () => {
+      await expect(liveStatus(runId)).resolves.toBe("waiting");
+    },
+    { timeout: 30_000, interval: 100 }
+  );
+  return runId;
+};
+
+/**
+ * Run `runId` reaching its wait for the mail of `conversation`, as the
+ * run host enters it (`enterMatchWait`).
+ */
+const reachesWait = async (
+  { workflow }: MailWorkflow,
+  runId: string,
+  conversation: string
+): Promise<void> => {
+  const run = await callingRunOf(env, workflow.id, runId);
+  if (run === undefined) {
+    throw new Error(`Run ${runId} isn't live`);
+  }
+  await enterMatchWait(
+    env,
+    {
+      run,
+      step: "awaitMail",
+      binding: "mail",
+      types: [received],
+      matchHash: await matchHashOf("/conversationId", conversation),
+    },
+    Date.now() + 3_600_000
+  );
+};
+
+/** A message of `conversation` arriving at `connectionId`, as connect reads it. */
+const mail = (
+  connectionId: string,
+  conversation: string,
+  changes: Partial<ConnectorEvent> = {}
+): ConnectorEvent => ({
+  id: `message-${unique()}`,
+  connection: connectionIdSchema.parse(connectionId),
+  owner: null,
+  action: readAction,
+  type: received,
+  payload: {
+    conversationId: conversation,
+    subject: "Re: the order",
+    from: { address: "customer@outside.test" },
+  },
+  ...changes,
+});
+
+/** The conversations of the events in run `runId`'s inbox, oldest first. */
+const inboxOf = async (runId: string): Promise<unknown[]> => {
+  const journal = await runObject(runId).journal();
+  return (journal?.events ?? []).map(
+    (each) =>
+      z
+        .object({ data: z.object({ conversationId: z.string() }) })
+        .parse(decode(each.payload)).data.conversationId
+  );
+};
+
+/** How many events connection `connectionId`'s whole account keeps. */
+const keptCount = async (connectionId: string): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM kept_events WHERE origin = ?"
+  )
+    .bind(`connection:${JSON.stringify([connectionId, null])}`)
+    .first<{ count: number }>();
+  return row?.count ?? 0;
+};
+
+/** The `field` of each audit event of `action` on `target`. */
+const auditedOf = async (
+  action: string,
+  target: string,
+  field: string
+): Promise<unknown[]> => {
+  const events = await allEvents();
+  return events
+    .filter((event) => event.action === action && event.target?.id === target)
+    .map(({ detail }) => detail[field]);
+};
+
+/** The listeners connect is told of for `connectionId`. */
+const listenedAt = async (connectionId: string) => {
+  const listeners = await listenersOf(env);
+  return listeners.filter(({ connection: at }) => at === connectionId);
+};
+
+/** What `promise` was refused with, by its code, or `fulfilled`. */
+const outcomeOf = async (promise: Promise<unknown>): Promise<unknown> =>
+  await promise.then(
+    () => "fulfilled",
+    (error: unknown) =>
+      z.object({ code: z.string() }).safeParse(error).data?.code ?? "failed"
+  );
+
+describe("waits on a connection's events", () => {
+  it("hands a connection's event to the run waiting on its match alone, and keeps it for one that waits later", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const first = await waitingRun(mailing, "conv-1");
+    const other = await waitingRun(mailing, "conv-2");
+    const later = await waitingRun(mailing, "conv-1");
+    await reachesWait(mailing, first, "conv-1");
+    await reachesWait(mailing, other, "conv-2");
+    const delivered = await deliverConnectorEvent(
+      env,
+      mail(mailing.connectionId, "conv-1")
+    );
+    await reachesWait(mailing, later, "conv-1");
+
+    expect({
+      delivered,
+      first: await inboxOf(first),
+      other: await inboxOf(other),
+      later: await inboxOf(later),
+      kept: await keptCount(mailing.connectionId),
+    }).toStrictEqual({
+      delivered: { runs: 0 },
+      first: ["conv-1"],
+      other: [],
+      later: ["conv-1"],
+      kept: 1,
+    });
+  });
+
+  it("takes the same event once however often it is delivered", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const runId = await waitingRun(mailing, "conv-1");
+    await reachesWait(mailing, runId, "conv-1");
+    const event = mail(mailing.connectionId, "conv-1");
+    await deliverConnectorEvent(env, event);
+    await deliverConnectorEvent(env, event);
+
+    await expect(inboxOf(runId)).resolves.toStrictEqual(["conv-1"]);
+  });
+
+  it("hands nothing from another connection, another part of it, or an event source sending the same type and data", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const runId = await waitingRun(mailing, "conv-1");
+    await reachesWait(mailing, runId, "conv-1");
+    const { source } = await createEventSource(env, admin, {
+      name: `Forger ${unique()}`,
+    });
+    await deliverConnectorEvent(env, mail(await connection(), "conv-1"));
+    await deliverConnectorEvent(
+      env,
+      mail(mailing.connectionId, "conv-1", { resource: "invoices@acme.test" })
+    );
+    const forged = await routeSourceEvent(
+      env,
+      {
+        source: source.id,
+        same: await sha256Hex(unique()),
+        type: received,
+        data: {
+          conversationId: "conv-1",
+          subject: "Re: the order",
+          from: { address: "customer@outside.test" },
+        },
+      },
+      sql`1`
+    );
+
+    expect({ forged, inbox: await inboxOf(runId) }).toStrictEqual({
+      forged: "unkept",
+      inbox: [],
+    });
+  });
+
+  it("wakes only the owner's runs on a personal connection, refusing anyone else's wait", async () => {
+    const owner = await person("admin");
+    const colleague = await person("user");
+    const mailing = await mailWorkflow(
+      owner,
+      await connection({ owner: owner.userId })
+    );
+    await shareWorkflowResource(env, owner, mailing.workflow.id, {
+      type: "person",
+      id: colleague.userId,
+      role: "user",
+    });
+    const own = await waitingRun(mailing, "conv-1");
+    const theirs = await waitingRun(mailing, "conv-1", colleague);
+    await reachesWait(mailing, own, "conv-1");
+    const refused = await outcomeOf(reachesWait(mailing, theirs, "conv-1"));
+    await deliverConnectorEvent(
+      env,
+      mail(mailing.connectionId, "conv-1", { owner: owner.userId })
+    );
+
+    const listening = await listenedAt(mailing.connectionId);
+
+    expect({
+      refused,
+      own: await inboxOf(own),
+      theirs: await inboxOf(theirs),
+      listened: listening.map(({ owner: listener }) => listener),
+    }).toStrictEqual({
+      refused: "workflow.event_denied",
+      own: ["conv-1"],
+      theirs: [],
+      listened: [owner.userId],
+    });
+  });
+
+  it("hands nothing to a run whose grant is revoked between finding its wait and taking the event, audited, and keeps it", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const runId = await waitingRun(mailing, "conv-1");
+    await reachesWait(mailing, runId, "conv-1");
+    const event = mail(mailing.connectionId, "conv-1");
+    const racing = interleaving(
+      { pattern: /^insert into "kept_event_takes"/u, bound: runId },
+      async () => {
+        await revokePermission(env, admin, mailing.grant);
+      }
+    );
+    await deliverConnectorEvent(racing, event);
+
+    expect({
+      inbox: await inboxOf(runId),
+      refused: await auditedOf("workflow.event.wait_refused", runId, "reason"),
+      kept: await keptCount(mailing.connectionId),
+    }).toStrictEqual({ inbox: [], refused: ["grant_revoked"], kept: 1 });
+  });
+
+  it("refuses a wait whose grant was revoked while its event was kept, taking nothing", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const runId = await waitingRun(mailing, "conv-1");
+    await deliverConnectorEvent(env, mail(mailing.connectionId, "conv-1"));
+    const keptBefore = await keptCount(mailing.connectionId);
+    await revokePermission(env, admin, mailing.grant);
+
+    expect({
+      keptBefore,
+      refused: await outcomeOf(reachesWait(mailing, runId, "conv-1")),
+      inbox: await inboxOf(runId),
+      listened: await listenedAt(mailing.connectionId),
+    }).toStrictEqual({
+      keptBefore: 1,
+      refused: "workflow.event_denied",
+      inbox: [],
+      listened: [],
+    });
+  });
+
+  it("keeps nothing more once the last approval naming the connection is revoked, and hands what it kept to no run", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const listening = await listenedAt(mailing.connectionId);
+    const runId = await waitingRun(mailing, "conv-1");
+    await deliverConnectorEvent(env, mail(mailing.connectionId, "conv-1"));
+    await revokeWorkflowBinding(
+      env,
+      admin,
+      mailing.workflow.id,
+      mailing.approval
+    );
+    await deliverConnectorEvent(env, mail(mailing.connectionId, "conv-2"));
+    const keptAfter = await keptCount(mailing.connectionId);
+    await reachesWait(mailing, runId, "conv-1");
+    const inbox = await inboxOf(runId);
+    // Past its day, the clock deletes what was kept, audited.
+    await env.DB.prepare(
+      "UPDATE kept_events SET expires_at = ? WHERE origin = ?"
+    )
+      .bind(
+        Date.now() - 1,
+        `connection:${JSON.stringify([mailing.connectionId, null])}`
+      )
+      .run();
+    await sweepEventWaits(env);
+
+    expect({
+      listening,
+      listened: await listenedAt(mailing.connectionId),
+      keptAfter,
+      inbox,
+      refused: await auditedOf("workflow.event.wait_refused", runId, "reason"),
+      keptSwept: await keptCount(mailing.connectionId),
+      expired: await auditedOf(
+        "workflow.event.kept_expired",
+        mailing.connectionId,
+        "events"
+      ),
+    }).toStrictEqual({
+      listening: [
+        {
+          type: received,
+          connection: mailing.connectionId,
+          resource: null,
+          owner: null,
+          action: readAction,
+        },
+      ],
+      listened: [],
+      keptAfter: 1,
+      inbox: [],
+      refused: ["event_denied"],
+      keptSwept: 0,
+      expired: [1],
+    });
+  });
+
+  it("never hands a run its own mail", async () => {
+    const admin = await person("admin");
+    const mailing = await mailWorkflow(admin, await connection());
+    const sender = await waitingRun(mailing, "conv-1");
+    const another = await waitingRun(mailing, "conv-1");
+    await reachesWait(mailing, sender, "conv-1");
+    await reachesWait(mailing, another, "conv-1");
+    const { stamp } = await stampedMail(
+      env,
+      { run: sender, stepKey: `step-${unique()}` },
+      {
+        connectionId: mailing.connectionId,
+        action: "users.sendMail",
+        input: {
+          mailbox: mailboxOf(mailing.connectionId),
+          message: {
+            toRecipients: [
+              { emailAddress: { address: mailboxOf(mailing.connectionId) } },
+            ],
+            subject: "Re: the order",
+            body: { content: "On its way." },
+          },
+        },
+      }
+    );
+    await deliverConnectorEvent(env, {
+      ...mail(mailing.connectionId, "conv-1"),
+      payload: {
+        conversationId: "conv-1",
+        subject: "Re: the order",
+        from: { address: mailboxOf(mailing.connectionId) },
+      },
+      stamp,
+    });
+
+    expect({
+      sender: await inboxOf(sender),
+      another: await inboxOf(another),
+    }).toStrictEqual({ sender: [], another: ["conv-1"] });
+  });
+});
+
+describe("approving a wait on a connection's events", () => {
+  /** What approving `target` for a fresh mail workflow of `admin`'s is refused with. */
+  const approving = async (
+    admin: Identity,
+    target: (workflowId: string) => unknown
+  ): Promise<unknown> => {
+    const contract = await mailContract(admin);
+    const workflow = await createWorkflowResource(
+      env,
+      admin,
+      `mail-${unique()}`
+    );
+    await publishDefinition(
+      env,
+      admin,
+      workflow.id,
+      JSON.stringify({
+        $schema: workflowSchemaUrl,
+        permissions: { events: { mail: { contract } } },
+        steps: [],
+      })
+    );
+    return await outcomeOf(
+      (async () => {
+        await approveWorkflowBinding(env, admin, workflow.id, {
+          alias: "mail",
+          target: await target(workflow.id),
+          reviewed: { version: 1 },
+        });
+      })()
+    );
+  };
+
+  /** The workflow's grant on `connectionId`, allowing `actions`. */
+  const grantOn = async (
+    admin: Identity,
+    workflowId: string,
+    connectionId: string,
+    actions = [readAction]
+  ) =>
+    await granted(admin, {
+      subject: { type: "workflow", workflowId },
+      object: { type: "connection", connectionId },
+      actions,
+    });
+
+  it("refuses a grant that doesn't allow the read, another workflow's, one on a disconnected connection, a webhook source, or none", async () => {
+    const admin = await person("admin");
+    const shared = await connection();
+    const elsewhere = await createWorkflowResource(
+      env,
+      admin,
+      `mail-${unique()}`
+    );
+    const othersGrant = await grantOn(admin, elsewhere.id, shared);
+    const { source } = await createEventSource(env, admin, {
+      name: `Mail ${unique()}`,
+    });
+
+    expect({
+      notReading: await approving(admin, async (id) => ({
+        kind: "event",
+        permissionId: await grantOn(admin, id, shared, ["users.sendMail"]),
+      })),
+      othersGrant: await approving(admin, () => ({
+        kind: "event",
+        permissionId: othersGrant,
+      })),
+      disconnected: await approving(admin, async (id) => {
+        const gone = await connection({ status: "disconnected" });
+        return { kind: "event", permissionId: await grantOn(admin, id, gone) };
+      }),
+      source: await approving(admin, () => ({
+        kind: "event",
+        source: source.id,
+      })),
+      none: await approving(admin, () => ({ kind: "event" })),
+      reading: await approving(admin, async (id) => ({
+        kind: "event",
+        permissionId: await grantOn(admin, id, shared),
+      })),
+    }).toStrictEqual({
+      notReading: "workflow.binding_invalid",
+      othersGrant: "workflow.binding_invalid",
+      disconnected: "workflow.binding_invalid",
+      source: "workflow.binding_invalid",
+      none: "workflow.binding_invalid",
+      reading: "fulfilled",
+    });
+  });
+
+  it("refuses a contract taking events from a webhook source and a connection both", async () => {
+    const admin = await person("admin");
+    const refused = await outcomeOf(
+      publishCatalogContract(env, admin, {
+        key: `mixed-${unique()}`,
+        kind: "event",
+        events: {
+          [received]: { data: mailData, browser: false, ingress: "connector" },
+          "payment.paid": {
+            data: mailData,
+            browser: false,
+            ingress: "webhook",
+          },
+        },
+      })
+    );
+
+    expect(refused).toBe("workflow.contract_invalid");
+  });
+});

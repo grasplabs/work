@@ -323,9 +323,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "counts of deliveries by source, outcome and hour",
   },
   "core.event_waits": { none: "runs' waits, by run and hash" },
-  // An outside system's events may name people anywhere in their data,
-  // under no key of ours: erasing a person can't find them, so each is
-  // deleted within a day (workflows/event-waits.ts), and with its source.
+  // An outside system's events, an event source's or a connection's (a
+  // personal one's its owner's mail), may name people anywhere in their
+  // data, under no key of ours: erasing a person can't find them, so each
+  // is deleted within a day (workflows/event-waits.ts), and with its
+  // source.
   "core.kept_events": {
     expires:
       "an outside system's events, which may name people; deleted within 24 hours",
@@ -335,7 +337,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
       "hashes of a kept event's values; deleted with it, within 24 hours",
   },
   "core.kept_event_takes": {
-    none: "which run took a kept event; deleted with it",
+    none: "which run took an outside event; deleted with it, or within 24 hours when it wasn't kept",
   },
   "core.trigger_schedules": noPerson,
   "core.trigger_hour_slots": noPerson,

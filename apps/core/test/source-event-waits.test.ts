@@ -455,7 +455,7 @@ const inboxOf = async (runId: string): Promise<unknown[]> => {
 const keptOf = async (source: string) => {
   const rows = await env.DB.prepare(
     `SELECT event.data, (SELECT json_group_array(run_id) FROM (SELECT run_id FROM kept_event_takes WHERE event_id = event.id ORDER BY taken_at, run_id)) AS takers
-     FROM kept_events AS event WHERE source_id = ? ORDER BY received_at, id`
+     FROM kept_events AS event WHERE origin = 'source:' || ? ORDER BY received_at, id`
   )
     .bind(source)
     .all<{ data: string; takers: string }>();
@@ -599,8 +599,15 @@ const keptRows = async (
   const at = fresh ? Date.now() + 3_600_000 : Date.now() - 1;
   const statements = Array.from({ length: count }, (_, index) =>
     env.DB.prepare(
-      "INSERT INTO kept_events (id, source_id, event_type, data, received_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(`old-${source}-${index}`, source, paid, "{}", Date.now(), at)
+      "INSERT INTO kept_events (id, origin, event_type, data, received_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(
+      `old-${source}-${index}`,
+      `source:${source}`,
+      paid,
+      "{}",
+      Date.now(),
+      at
+    )
   );
   for (let start = 0; start < statements.length; start += 500) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
@@ -796,7 +803,7 @@ describe(
               "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at) VALUES (?, ?, 1, 'm', 'b', ?, 'running', ?)"
             ).bind(old, paying.workflow.id, paying.admin.userId, Date.now()),
             env.DB.prepare(
-              "INSERT INTO event_waits (run_id, step, event_type, workflow_id, binding, source_id, match_hash, expires_at) SELECT ?, step, event_type, workflow_id, binding, source_id, match_hash, expires_at FROM event_waits WHERE run_id = ?"
+              "INSERT INTO event_waits (run_id, step, event_type, workflow_id, binding, origin, match_hash, expires_at) SELECT ?, step, event_type, workflow_id, binding, origin, match_hash, expires_at FROM event_waits WHERE run_id = ?"
             ).bind(old, runId),
           ]);
           statuses.push(await send(paying.source, invoice("INV-1")));
@@ -1117,7 +1124,7 @@ describe(
       await send(paying.source, invoice("INV-1"));
       // A day on.
       await env.DB.prepare(
-        "UPDATE kept_events SET expires_at = ? WHERE source_id = ?"
+        "UPDATE kept_events SET expires_at = ? WHERE origin = 'source:' || ?"
       )
         .bind(Date.now() - 1, paying.source.id)
         .run();

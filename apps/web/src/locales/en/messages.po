@@ -3375,6 +3375,10 @@ msgid "Any app with its own MCP server. Grasp keeps the access in your deploymen
 msgstr "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 
 #: src/workflows/binding-approvals.tsx
+msgid "Any event its connection reports of the types its contract admits"
+msgstr "Any event its connection reports of the types its contract admits"
+
+#: src/workflows/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
 msgstr "Any event its webhook source sends of the types its contract admits"
 
@@ -6488,8 +6492,16 @@ msgid "Didn’t arrive"
 msgstr "Didn’t arrive"
 
 #: src/activity/audit-words.ts
+msgid "Didn't hand a connection's event to the run waiting for it"
+msgstr "Didn't hand a connection's event to the run waiting for it"
+
+#: src/activity/audit-words.ts
 msgid "Didn't hand a webhook event to the run waiting for it"
 msgstr "Didn't hand a webhook event to the run waiting for it"
+
+#: src/activity/audit-words.ts
+msgid "Didn't keep a connection's event: it keeps as many as it may"
+msgstr "Didn't keep a connection's event: it keeps as many as it may"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a webhook event: its source keeps as many as it may"
@@ -10650,6 +10662,10 @@ msgstr "Let {workflow} start when an email arrives?"
 #: src/activity/pending.tsx
 msgid "Let {workflow} start when its webhook is called?"
 msgstr "Let {workflow} start when its webhook is called?"
+
+#: src/activity/audit-words.ts
+msgid "Let a connection's events no run waited for expire"
+msgstr "Let a connection's events no run waited for expire"
 
 #: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"

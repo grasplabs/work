@@ -3766,13 +3766,14 @@ export const eventSourceCounts = sqliteTable(
 );
 
 /**
- * The runs waiting now for an event source's event by a match
+ * The runs waiting now for an outside event by a match
  * (workflows/event-waits.ts): one row for each type an event wait at
  * engine step `step` of run `run_id` takes, through its binding, from
- * source `source_id`, by `match_hash` (the SHA-256 of the field it
- * matches and the value its enter step recorded). Written as the wait is
- * reached, deleted as it ends, and past `expires_at` (its deadline) taken
- * by nothing.
+ * `origin` (an event source, `source:<id>`, or a connection and part of
+ * it, `connection:` and the two as JSON), by `match_hash` (the SHA-256 of
+ * the field it matches and the value its enter step recorded). Written as
+ * the wait is reached, deleted as it ends, and past `expires_at` (its
+ * deadline) taken by nothing.
  */
 export const eventWaits = sqliteTable(
   "event_waits",
@@ -3782,14 +3783,14 @@ export const eventWaits = sqliteTable(
     eventType: text("event_type").notNull(),
     workflowId: text("workflow_id").notNull(),
     binding: text().notNull(),
-    sourceId: text("source_id").notNull(),
+    origin: text().notNull(),
     matchHash: text("match_hash").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.runId, table.step, table.eventType] }),
     index("event_waits_match").on(
-      table.sourceId,
+      table.origin,
       table.eventType,
       table.matchHash
     ),
@@ -3797,34 +3798,38 @@ export const eventWaits = sqliteTable(
 );
 
 /**
- * An event source's events, kept until `expires_at` (a day) for a wait
- * reached after it came (workflows/event-waits.ts): its ID is its
- * delivery's (the source and its `webhook-id`), its data the event's.
- * Each run takes one at most once (`kept_event_takes`), however many
- * runs take it. Deleted on the clock past `expires_at`, its data with it,
- * and once its source is deleted, which no run takes it from.
+ * Outside events, kept until `expires_at` (a day) for a wait reached
+ * after it came (workflows/event-waits.ts): its ID is its delivery's (an
+ * event source and its `webhook-id`, or a connection and the event's own
+ * ID, hashed), its origin as `event_waits` names it, its data the event's
+ * (a connection's: its payload), and for a connection's the read action
+ * whose data it carries, which a run's grant must allow. Each run takes
+ * one at most once (`kept_event_takes`), however many runs take it.
+ * Deleted on the clock past `expires_at`, its data with it, and once its
+ * source is deleted, which no run takes it from.
  */
 export const keptEvents = sqliteTable(
   "kept_events",
   {
     id: text().primaryKey(),
-    sourceId: text("source_id").notNull(),
+    origin: text().notNull(),
     eventType: text("event_type").notNull(),
     data: text().notNull(),
     receivedAt: timestamp("received_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
+    action: text(),
   },
   (table) => [
-    index("kept_events_source").on(table.sourceId, table.receivedAt),
+    index("kept_events_origin").on(table.origin, table.receivedAt),
     index("kept_events_expires").on(table.expiresAt),
   ]
 );
 
 /**
- * Which run took a kept event, and at which wait (workflows/event-
+ * Which run took an outside event, and at which wait (workflows/event-
  * waits.ts): a run takes an event once (its primary key), and a wait
  * takes at most one (`run_id`, `step`), whether it was handed live or
- * taken kept. Deleted with its event.
+ * taken kept. Deleted with its event, or past a day for one never kept.
  */
 export const keptEventTakes = sqliteTable(
   "kept_event_takes",
@@ -4525,6 +4530,14 @@ export const workflowBindingApprovals = sqliteTable(
     approvedAt: timestamp("approved_at").notNull(),
     revokedBy: text("revoked_by"),
     revokedAt: timestamp("revoked_at"),
+    /**
+     * For an event binding whose target names a connection's grant
+     * (workflows/event-waits.ts): what connect said of the connection as
+     * it was approved, which it listens by (`EventListen`): its owner,
+     * for a personal one, and the read action of each of the contract's
+     * types it reports. Null for every other approval.
+     */
+    eventListen: text("event_listen"),
   },
   (table) => [
     // One active approval per binding: its alias's declaration.

@@ -14,10 +14,12 @@ import {
   startConnectorTriggers,
   triggerListeners,
 } from "./connector-triggers.ts";
+import { routeConnectorEvent, waitListeners } from "./event-waits.ts";
 import { stampedEventRun } from "./mail-stamps.ts";
 
 // Events connections report, to independent workflows' connector
-// triggers (connector-triggers.ts), each by its own grants. Connect can't
+// triggers (connector-triggers.ts) and to the runs waiting on a match
+// they have (event-waits.ts), each by its own grants. Connect can't
 // reach core, so core drives it, as it drains connect's audit outbox:
 // every minute, the clock tells connect who listens for events where
 // (`listenersOf`), which is where connect listens and nowhere else, then
@@ -32,9 +34,11 @@ import { stampedEventRun } from "./mail-stamps.ts";
 // (`stampedEventRun`).
 
 /**
- * Starts the runs an event a connection reported starts; how many
- * workflows it started (or had started, delivered before). A trigger that
- * may go another time fails the delivery, after the rest are tried.
+ * Hands an event a connection reported to the runs waiting on a match it
+ * has, then starts the runs it starts: how many workflows it started (or
+ * had started, delivered before). A waiting run or a trigger that may
+ * take it another time fails the delivery, after the rest are tried, so
+ * connect delivers it again, the same event to each.
  */
 export const deliverConnectorEvent = async (
   env: Env,
@@ -52,17 +56,41 @@ export const deliverConnectorEvent = async (
   // nothing of the event.
   const same = await sha256Hex(JSON.stringify([event.connection, event.id]));
   const stamped = await stampedEventRun(env, delivered);
-  return await startConnectorTriggers(env, event, same, stamped);
+  const routed = await routeConnectorEvent(env, event, same, stamped?.runId);
+  const started = await startConnectorTriggers(env, event, same, stamped);
+  if (routed === "retry") {
+    throw new Error(`Event ${event.type} didn't reach every waiting run`);
+  }
+  return started;
 };
 
 /**
  * Who listens for events where, for every event type connections report:
- * each listener once. Past `eventListenersMax` the rest are left out and
- * logged: connect stops listening for them (and says so in the audit
- * log), while everyone else goes on hearing their events.
+ * each listener once, triggers' first, then waits'. Past
+ * `eventListenersMax` the rest are left out and logged: connect stops
+ * listening for them (and says so in the audit log), while everyone else
+ * goes on hearing their events.
  */
 export const listenersOf = async (env: Env): Promise<EventListener[]> => {
-  const all = await triggerListeners(env, eventListenersMax + 1);
+  const [triggers, waits] = await Promise.all([
+    triggerListeners(env, eventListenersMax + 1),
+    waitListeners(env, eventListenersMax + 1),
+  ]);
+  const seen = new Set<string>();
+  const all = [...triggers, ...waits].filter((listener) => {
+    const key = JSON.stringify([
+      listener.type,
+      listener.connection,
+      listener.resource,
+      listener.owner,
+      listener.action,
+    ]);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
   if (all.length > eventListenersMax) {
     log.error("workflow.event_listeners_capped", {
       listeners: all.length,

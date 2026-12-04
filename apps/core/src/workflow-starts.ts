@@ -675,7 +675,10 @@ const frozenBindings = async (
     }
     frozen.push({ ...binding, approval: approval.id, target: approval.target });
     required.approvals.push(approval.id);
-    if ("permissionId" in approval.target) {
+    if (
+      "permissionId" in approval.target &&
+      approval.target.permissionId !== undefined
+    ) {
       required.permissions.push(approval.target.permissionId);
     }
   }

@@ -2707,10 +2707,15 @@ export const eventListenersMax = 5000;
  * workflow's connector trigger, live and enabled, holding an active
  * permission on the connection that allows `action`, the read action the
  * trigger keeps for its event, as the connection reported it when the
- * trigger was created (`ConnectionEvent.action`). The permission is on
- * the whole connection (`resource` null) or on one resource of it (a
- * mailbox, a drive). `owner` is the person the trigger's runs act for. On
- * a personal connection connect listens only for its owner's triggers;
+ * trigger was created (`ConnectionEvent.action`); or a workflow's event
+ * binding, its approval naming the workflow's own such permission, the
+ * action as the connection reported it when the binding was approved
+ * (core's workflows/event-waits.ts). The permission is on the whole
+ * connection (`resource` null) or on one resource of it (a mailbox, a
+ * drive). `owner` is the person the trigger's runs act for, or, for a
+ * binding, the personal connection's owner, whose runs alone it wakes;
+ * null for a binding on a shared connection, which is no one person's.
+ * On a personal connection connect listens only for its owner's;
  * core checks each event again as it delivers it.
  *
  * Connect listens only where `action` is the read action of the type as
@@ -2721,7 +2726,7 @@ export const eventListenerSchema = z.strictObject({
   type: eventTypeSchema,
   connection: connectionIdSchema,
   resource: identifierSchema.nullable(),
-  owner: identifierSchema,
+  owner: identifierSchema.nullable(),
   action: permissionActionSchema,
 });
 export type EventListener = z.infer<typeof eventListenerSchema>;

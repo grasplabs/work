@@ -3375,6 +3375,10 @@ msgid "Any app with its own MCP server. Grasp keeps the access in your deploymen
 msgstr "Toute app dotée de son propre serveur MCP. Grasp conserve l’accès dans votre déploiement, et chacun la connecte depuis sa page."
 
 #: src/workflows/binding-approvals.tsx
+msgid "Any event its connection reports of the types its contract admits"
+msgstr "Tout événement que signale sa connexion, des types que son contrat admet"
+
+#: src/workflows/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
 msgstr "Tout événement qu’envoie sa source de webhook, des types que son contrat admet"
 
@@ -6488,8 +6492,16 @@ msgid "Didn’t arrive"
 msgstr "Non arrivé"
 
 #: src/activity/audit-words.ts
+msgid "Didn't hand a connection's event to the run waiting for it"
+msgstr "N’a pas remis un événement d’une connexion à l’exécution qui l’attendait"
+
+#: src/activity/audit-words.ts
 msgid "Didn't hand a webhook event to the run waiting for it"
 msgstr "N’a pas remis un événement de webhook à l’exécution qui l’attendait"
+
+#: src/activity/audit-words.ts
+msgid "Didn't keep a connection's event: it keeps as many as it may"
+msgstr "N’a pas conservé un événement d’une connexion : elle en conserve déjà autant qu’elle le peut"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a webhook event: its source keeps as many as it may"
@@ -10650,6 +10662,10 @@ msgstr "Laisser {workflow} démarrer à l’arrivée d’un e-mail ?"
 #: src/activity/pending.tsx
 msgid "Let {workflow} start when its webhook is called?"
 msgstr "Laisser {workflow} démarrer quand son webhook est appelé ?"
+
+#: src/activity/audit-words.ts
+msgid "Let a connection's events no run waited for expire"
+msgstr "A laissé expirer des événements d’une connexion qu’aucune exécution n’attendait"
 
 #: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"
