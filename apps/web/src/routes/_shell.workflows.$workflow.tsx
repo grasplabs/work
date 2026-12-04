@@ -1,5 +1,5 @@
 import type { DecisionView } from "@grasp-os/shared/decisions";
-import type { Draft } from "@grasp-os/shared/drafts";
+import type { DraftRead } from "@grasp-os/shared/drafts";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
@@ -311,7 +311,7 @@ const WorkflowBar = ({
   paused: boolean;
   builder: boolean;
   /** Its draft, for its builders, as read last. */
-  draft: Draft | undefined;
+  draft: DraftRead | undefined;
   /** Whom it is shared with, for its builders, once read. */
   members: readonly SubjectMember[] | undefined;
   /** Whether Grasp works on it, or checks it. */

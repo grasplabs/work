@@ -1281,7 +1281,6 @@ msgstr "{name} está borrado."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} está invitado, pero aún no entrevistado."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} está publicada"
@@ -3552,6 +3551,11 @@ msgstr "Registrada después de 1 minuto"
 #: src/workflows/nodes/approval-node.tsx
 msgid "After a day without an answer"
 msgstr "Tras un día sin respuesta"
+
+#: src/drafts/share-with-team.tsx
+msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+msgstr "Tras una actualización de Grasp, la versión de tu equipo ya no se abre. Si la vuelves a publicar tal como está, vuelve a funcionar."
+
 
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
@@ -13880,6 +13884,10 @@ msgid "Live, {named}"
 msgstr "En vivo, {named}"
 
 #: src/drafts/share-with-team.tsx
+msgid "Live, {named}; can't open"
+msgstr "En vivo, {named}; no se abre"
+
+#: src/drafts/share-with-team.tsx
 msgid "Live, {named}; changes not live yet"
 msgstr "En vivo, {named}; cambios aún no publicados"
 
@@ -18320,10 +18328,6 @@ msgstr "Publicar"
 #: src/drafts/share-with-team.tsx
 msgid "Publish {name}"
 msgstr "Publicar {name}"
-
-#: src/pages/frame-failure.tsx
-msgid "Publish again"
-msgstr "Publicar de nuevo"
 
 #: src/activity/audit-words.ts
 msgid "Published a version"
@@ -23233,6 +23237,11 @@ msgstr "Probar"
 msgid "Test again"
 msgstr "Volver a probar"
 
+#: src/apps/app-workspace.tsx
+msgid "Test data"
+msgstr "Datos de prueba"
+
+
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Datos de prueba vaciados"
@@ -25440,6 +25449,10 @@ msgstr "Esto ya no está pendiente: ya se respondió o caducó."
 #: src/error-words.ts
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Esto ya no está esperando tu respuesta: ya se confirmó o se rechazó."
+
+#: src/apps/app-workspace.tsx
+msgid "This is the App's real data. What you change here is real."
+msgstr "Estos son los datos reales de la App. Lo que cambies aquí cambia de verdad."
 
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
@@ -30144,6 +30157,18 @@ msgstr "Tus disparadores ya no reciben correo nuevo de {name}"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Tu versión de la App"
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see."
+msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App."
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
+msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App. Lo que ve tu equipo, en Más, funciona con los datos reales de la App."
+
+#: src/apps/test-data.tsx
+msgid "Your version runs on test data, and there is none yet."
+msgstr "Tu versión funciona con datos de prueba, y aún no hay ninguno."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

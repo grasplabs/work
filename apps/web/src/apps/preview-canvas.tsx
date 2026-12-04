@@ -7,6 +7,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import type { PreviewWidth } from "./preview-controls.tsx";
@@ -132,9 +133,15 @@ export const PreviewCanvas = ({
   width,
   label,
   busy = false,
+  focused = false,
+  onFocused,
   children,
 }: {
   width: PreviewWidth;
+  /** Whether keyboard focus comes to it as it shows: the person came back to it. */
+  focused?: boolean;
+  /** Told once keyboard focus came to it, so it comes once. */
+  onFocused?: () => void;
   /** Its name, said to a screen reader. */
   label?: string;
   /** Whether it is on its way still, as a screen reader is told. */
@@ -142,11 +149,25 @@ export const PreviewCanvas = ({
   children: ReactNode;
 }) => {
   const outlined = width !== "desktop";
+  const section = useRef<HTMLElement>(null);
+  const focusedTo = useRef(onFocused);
+  useEffect(() => {
+    focusedTo.current = onFocused;
+  }, [onFocused]);
+  useEffect(() => {
+    if (focused) {
+      section.current?.focus({ preventScroll: true });
+      focusedTo.current?.();
+    }
+  }, [focused]);
   return (
     <div {...stylex.props(styles.canvas, outlined && styles.ground)}>
       <section
         aria-busy={busy || undefined}
         aria-label={label}
+        ref={section}
+        // Focusable by the page alone (`focused`), never in the Tab order.
+        tabIndex={-1}
         {...stylex.props(
           styles.device,
           outlined && styles.outlined,
