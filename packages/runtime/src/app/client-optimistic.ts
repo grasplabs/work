@@ -23,8 +23,8 @@ import type { FunctionArgs, FunctionReturn } from "./function-references.ts";
 //   table it changed moved to, and every push names the generation of
 //   each table its read saw; a result read at or past the commit's
 //   generations of the tables it read includes it, and one that read none
-//   of them can't change by it. Never by time or arrival: answers come
-//   over HTTP and pushes over the page's connection, in either order.
+//   of them can't change by it. Never by time or arrival: an answer and
+//   the push that includes its commit come apart, in either order.
 //
 // Failure modes, and how each is closed:
 //

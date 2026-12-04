@@ -459,10 +459,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       role: "builder",
     });
     const { lease } = await member.api.pages.open(opened.app);
-    const page = pageTransport(
-      { ...opened, lease, cookie: member.session, userId: member.userId },
-      member.api.pages
-    );
+    const page = pageTransport({ ...opened, lease }, member.api.pages);
     const isSecrets = (request: string): boolean =>
       z
         .object({ reference: z.object({ name: z.string() }) })

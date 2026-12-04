@@ -382,17 +382,21 @@ export const refusal = async (promise: Promise<unknown>): Promise<unknown> =>
     (error: unknown) => error
   );
 
+/** The code `error`, a refusal, carries; what it says when it carries none. */
+export const refusalCode = (error: unknown): string =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  typeof error.code === "string"
+    ? error.code
+    : String(error);
+
 export const outcome = async (promise: Promise<unknown>): Promise<string> => {
   try {
     await promise;
     return "ok";
   } catch (error) {
-    return typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      typeof error.code === "string"
-      ? error.code
-      : String(error);
+    return refusalCode(error);
   }
 };
 

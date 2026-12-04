@@ -14,6 +14,7 @@ import {
   injectingAppFiles,
   readingAppFiles,
 } from "./attack-apps.ts";
+import { requestIn } from "./call-gate.ts";
 import { fileCast, test } from "./contexts.ts";
 import { recordCspViolations } from "./csp.ts";
 import { pageAppFiles, serveAttacker } from "./page-app.ts";
@@ -223,6 +224,19 @@ test("a page reaches nothing but its own App's functions", async ({
   page.on("popup", (popup) => {
     popups.push(popup.url());
   });
+  // The request the page's client sends for its Ask call, as it goes over
+  // the page's connection: a valid one, for the probes below.
+  const asked = Promise.withResolvers<string>();
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const request = requestIn(message, "notes.lookLikeThePlatform");
+      if (request !== undefined) {
+        asked.resolve(request);
+      }
+      server.send(message);
+    });
+  });
   await open(page, pagePath(probing));
   const appPage = page.frameLocator('iframe[title="App"]');
   // The first open builds the page before the frame shows anything.
@@ -249,17 +263,9 @@ test("a page reaches nothing but its own App's functions", async ({
 
   // An answer shaped like the platform's error is only an answer, whether
   // a call's result or a live query's snapshot pushed over the page's own
-  // connection: the page doesn't end the session over it. The request the
-  // page's client sent for the call is kept: a valid one, for the probes
-  // below.
-  const asked = page.waitForRequest(
-    (request) =>
-      request.method() === "POST" &&
-      request.url().includes("/api/app-functions/")
-  );
+  // connection: the page doesn't end the session over it.
   await appPage.getByRole("button", { name: "Ask" }).click();
-  const askRequest = await asked;
-  const validRequest = askRequest.postData() ?? "";
+  const validRequest = await asked.promise;
   expect(validRequest).toContain(
     '"reference":{"name":"notes.lookLikeThePlatform","kind":"action"}'
   );

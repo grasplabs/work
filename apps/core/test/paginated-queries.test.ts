@@ -2,12 +2,6 @@ import type { Id } from "@grasp-os/runtime/app";
 import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
 import { GraspError } from "@grasp-os/runtime/page";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { queryMaxScannedEntries } from "@grasp-os/shared/store-limits";
 import { env } from "cloudflare:workers";
@@ -21,8 +15,7 @@ import { commitApp, pastAccessRecheck } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles, referenceTo } from "./notes-client-app.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { openRpc, routed, signedInApi } from "./sign-in.ts";
+import { openRpc, signedInApi } from "./sign-in.ts";
 
 // Live paginated lists (spec 10.6, 11.6) through the session client and
 // core, as a page's `usePaginatedQuery` reads them: pages of a Notes
@@ -115,18 +108,12 @@ type Opened = Awaited<ReturnType<typeof openedApp>>;
 
 /**
  * What the page does with what the frame sends (apps/web's
- * page-host.ts): a call posted to core's function route under the
- * page's lease, a refusal rejected with its code; a query followed over
- * the page's connection to core, the callback's disposal telling the
- * client core let go of it.
+ * page-host.ts): a call and a query each over a frame opened with the
+ * page's lease on the page's connection to core, a refusal rejected with
+ * its code, the callback's disposal telling the client core let go of it.
  */
 const pageTransport = (
-  {
-    app,
-    lease,
-    cookie,
-    userId,
-  }: Pick<Opened, "app" | "lease" | "cookie" | "userId">,
+  { app, lease }: Pick<Opened, "app" | "lease">,
   pages: Opened["pages"],
   counts: { follows: number }
 ): ClientTransport => ({
@@ -149,25 +136,7 @@ const pageTransport = (
       },
     };
   },
-  call: async (request) => {
-    const response = await routed(`${appFunctionPath}/${app}`, {
-      method: "POST",
-      headers: {
-        origin: clientOrigin,
-        "content-type": "application/json",
-        cookie,
-        [pageLeaseHeader]: lease,
-        [pagePersonHeader]: userId,
-      },
-      body: request,
-    });
-    const answer: unknown = await response.json();
-    if (response.ok) {
-      return answer;
-    }
-    const payload = errorPayloadSchema.parse(answer);
-    throw Object.assign(new Error(payload.message), { code: payload.code });
-  },
+  call: async (request) => await pages.frame(app, lease).call(request),
 });
 
 /** A client over the page's transport, as the frame's runtime mounts it. */
