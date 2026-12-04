@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { CheckIcon, Icon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
@@ -6,8 +5,10 @@ import {
   media,
   radius,
   shadow,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -239,6 +240,63 @@ const styles = stylex.create({
     transform: "translate(-50%, 0)",
   },
   summaryMuted: { color: colors.mutedForeground },
+  // A run's pill: its edge is a real 1px border inside its box, in its own
+  // colour, so nothing round it can cut it off, with a shadow only just there.
+  runPill: {
+    [iconVars.size]: size.badgeIcon,
+    [iconVars.stroke]: size.iconStroke,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    boxSizing: "border-box",
+    height: size.badgeHeight,
+    paddingInline: `calc(${size.badgePadding} + 1px)`,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderRadius: radius.full,
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    fontWeight: font.weightMedium,
+    lineHeight: 1,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+  },
+  pillDone: {
+    color: colors.success,
+    backgroundColor: colors.successSubtle,
+    borderColor: colors.success,
+    boxShadow: `0 1px 2px color-mix(in oklab, ${colors.success} 12%, transparent)`,
+  },
+  pillRunning: {
+    color: colors.foreground,
+    backgroundColor: colors.card,
+    borderColor: colors.mintDeep,
+    boxShadow: `0 1px 2px color-mix(in oklab, ${colors.mintDeep} 12%, transparent)`,
+  },
+  pillAgain: {
+    color: colors.warning,
+    backgroundColor: colors.warningSubtle,
+    borderColor: colors.warning,
+    boxShadow: `0 1px 2px color-mix(in oklab, ${colors.warning} 12%, transparent)`,
+  },
+  pillFailed: {
+    color: colors.destructive,
+    backgroundColor: colors.destructiveSubtle,
+    borderColor: colors.destructive,
+    boxShadow: `0 1px 2px color-mix(in oklab, ${colors.destructive} 12%, transparent)`,
+  },
+  pillSkipped: {
+    color: colors.mutedForeground,
+    backgroundColor: colors.card,
+    borderColor: colors.borderStrongColor,
+    boxShadow: `0 1px 2px color-mix(in oklab, ${colors.foreground} 6%, transparent)`,
+  },
+  pillDot: {
+    width: size.severityDot,
+    height: size.severityDot,
+    borderRadius: radius.full,
+    backgroundColor: colors.mintDeep,
+  },
   check: { color: colors.success, display: "inline-flex" },
 });
 
@@ -260,12 +318,12 @@ const tookOf = (took: number, locale: string) =>
     ? new Intl.NumberFormat(locale, {
         style: "unit",
         unit: "millisecond",
-        unitDisplay: "narrow",
+        unitDisplay: "short",
       }).format(took)
     : new Intl.NumberFormat(locale, {
         style: "unit",
         unit: "second",
-        unitDisplay: "narrow",
+        unitDisplay: "short",
         maximumFractionDigits: 1,
       }).format(took / 1000);
 
@@ -276,23 +334,37 @@ export const RunPill = ({ state }: { state: CardState }) => {
     return null;
   }
   const took = state.kind === "done" ? tookOf(state.took, i18n.locale) : "";
+  const again = state.kind === "running" && state.again;
   const pills = {
-    running:
-      state.kind === "running" && state.again ? (
-        <Badge size="sm" variant="warning">{t`Retries`}</Badge>
-      ) : (
-        <Badge dot size="sm" variant="default">{t`Running`}</Badge>
-      ),
-    failed: <Badge size="sm" variant="destructive">{t`Failed`}</Badge>,
-    skipped: <Badge size="sm" variant="outline">{t`Skipped`}</Badge>,
+    running: again ? (
+      <span {...stylex.props(styles.runPill, styles.pillAgain)}>
+        {t`Retries`}
+      </span>
+    ) : (
+      <span {...stylex.props(styles.runPill, styles.pillRunning)}>
+        <span aria-hidden {...stylex.props(styles.pillDot)} />
+        {t`Running`}
+      </span>
+    ),
+    failed: (
+      <span {...stylex.props(styles.runPill, styles.pillFailed)}>
+        {t`Failed`}
+      </span>
+    ),
+    skipped: (
+      <span {...stylex.props(styles.runPill, styles.pillSkipped)}>
+        {t`Skipped`}
+      </span>
+    ),
     done: (
-      <Badge icon={CheckIcon} size="sm" variant="success">
+      <span {...stylex.props(styles.runPill, styles.pillDone)}>
+        <Icon icon={CheckIcon} />
         {took}
-      </Badge>
+      </span>
     ),
   };
   // Keyed by the state, so each new one arrives with its own small rise.
-  const key = state.kind === "running" && state.again ? "again" : state.kind;
+  const key = again ? "again" : state.kind;
   return (
     <span key={key} {...stylex.props(styles.pill)}>
       {pills[state.kind]}
@@ -710,7 +782,7 @@ export const RunSummary = ({ script }: { script: RunScript }) => {
   const seconds = new Intl.NumberFormat(i18n.locale, {
     style: "unit",
     unit: "second",
-    unitDisplay: "narrow",
+    unitDisplay: "short",
     maximumFractionDigits: 1,
   }).format(script.end / 1000);
   return (

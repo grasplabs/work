@@ -299,12 +299,15 @@ const styles = stylex.create({
     cursor: "crosshair",
   },
   // A card's pills: above it, flush with its left edge, side by side.
+  // Its room round the pills, taken back by where it sits, is what lets a
+  // pill's edge and shadow show whole while a long row is still cut short.
   pills: {
     position: "absolute",
-    insetBlockEnd: `calc(100% + ${space["1"]})`,
-    insetInlineStart: 0,
+    insetBlockEnd: "100%",
+    insetInlineStart: `calc(-1 * ${space["1"]})`,
     display: "flex",
     gap: space["1"],
+    padding: space["1"],
     whiteSpace: "nowrap",
     overflow: "hidden",
   },
