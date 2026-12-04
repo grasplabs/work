@@ -286,7 +286,7 @@ describe("the gateway's package builder", () => {
       });
     });
 
-    it("ends what it passes on with an error when the bucket fails, for the builder to ask again, never to refuse", async () => {
+    it("passes the whole tarball on though the bucket fails to keep it: the bucket is only a cache", async () => {
       const { integrity } = await tarball("bucket fails");
       vi.spyOn(globalThis, "fetch").mockImplementation(
         async () =>
@@ -299,14 +299,33 @@ describe("the gateway's package builder", () => {
       vi.spyOn(packages(), "put").mockRejectedValue(
         new Error("We encountered an internal error. Please try again.")
       );
-
       const served = await store("/failing/-/failing-1.0.0.tgz", {
         headers: { "x-integrity": integrity },
       });
 
-      await expect(served.arrayBuffer()).rejects.toThrow(
-        "We encountered an internal error"
+      await expect(served.text()).resolves.toBe("bucket fails");
+    });
+
+    it("ends what it passes on with an error when the registry sends less than it said, never as a short download", async () => {
+      const { integrity } = await tarball("short");
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          await Promise.resolve(
+            new Response(new Uint8Array(64 * 1024), {
+              headers: { "content-length": String(128 * 1024) },
+            })
+          )
       );
+      const served = await store("/short/-/short-1.0.0.tgz", {
+        headers: { "x-integrity": integrity },
+      });
+
+      await expect(served.arrayBuffer()).rejects.toThrow(
+        "The registry sent 65536 of 131072 bytes."
+      );
+      await expect(
+        packages().head(keyOf("short", "1.0.0", integrity))
+      ).resolves.toBeNull();
     });
 
     it("never serves a tarball kept for another package under the same integrity", async () => {

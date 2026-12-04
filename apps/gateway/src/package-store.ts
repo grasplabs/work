@@ -99,17 +99,19 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
       return new Response(null, { status: 502 });
     }
     // Passed on to the builder as it arrives, each part written to the
-    // bucket first, so both move at the pace of the slower and nothing
-    // waits whole: the builder's progress rule sees the bytes from the
-    // first. The builder checks the integrity of what it gets before it
-    // unpacks a byte; R2 keeps the object only if its own SHA-512 check
-    // matches. A put that fails ends the builder's copy with an error
-    // (the builder may ask again); one the builder stops reading leaves
-    // the put short, so nothing is kept.
+    // bucket first while the bucket takes them, so both move at the pace
+    // of the slower and nothing waits whole: the builder's progress rule
+    // sees the bytes from the first. The bucket is only a cache: a save
+    // that fails stops the copy into it, never the builder's, and R2 keeps
+    // the object only if its own SHA-512 check matches. The builder's own
+    // check of the integrity, before it unpacks a byte, is the gate. A
+    // body shorter than the registry said ends the builder's copy with an
+    // error (the registry's, now), never as a short download it would
+    // refuse for good. A builder that stops reading stops the registry and
+    // leaves the save short, so nothing is kept.
     const { readable, writable } = new FixedLengthStream(length);
     const toBucket = writable.getWriter();
-    const { promise: failed, reject: putFailed } =
-      Promise.withResolvers<never>();
+    let saving = true;
     const putting = async (): Promise<void> => {
       try {
         await this.env.PACKAGES.put(key, readable, { sha512 });
@@ -120,51 +122,71 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
           ...who,
           why: String(error).endsWith("(10037)") ? "integrity" : "store",
         });
-        putFailed(error);
+        saving = false;
+        try {
+          await toBucket.abort(error);
+        } catch {
+          // Ended already.
+        }
       }
     };
-    const ignored = async (): Promise<void> => {
-      try {
-        await failed;
-      } catch {
-        // Answered through the stream below, if anyone still reads it.
-      }
-    };
-    void ignored();
     this.ctx.waitUntil(putting());
-    const source = fetched.body.getReader();
-    /** The registry and the bucket both stopped, with `reason`. */
-    const stopped = async (reason: unknown): Promise<void> => {
-      await source.cancel(reason);
-      try {
-        await toBucket.abort(reason);
-      } catch {
-        // Ended already.
+    /** `step` on the bucket's copy, while it still takes them. */
+    const saved = async (step: () => Promise<void>): Promise<void> => {
+      if (saving) {
+        try {
+          await step();
+        } catch {
+          saving = false;
+        }
       }
     };
+    const source = fetched.body.getReader();
+    let passedOn = 0;
     const passed = new ReadableStream<Uint8Array>(
       {
         pull: async (controller) => {
+          let next: ReadableStreamReadResult<unknown>;
           try {
-            const next = await source.read();
-            if (next.done) {
-              await Promise.race([toBucket.close(), failed]);
-              controller.close();
-              return;
-            }
-            const part: unknown = next.value;
-            if (part instanceof Uint8Array) {
-              await Promise.race([toBucket.write(part), failed]);
-              controller.enqueue(part);
-            }
+            next = await source.read();
           } catch (error) {
-            await stopped(error);
+            await saved(async () => {
+              await toBucket.abort(error);
+            });
             throw error;
           }
+          if (next.done) {
+            if (passedOn !== length) {
+              const short = new Error(
+                `The registry sent ${passedOn} of ${length} bytes.`
+              );
+              await saved(async () => {
+                await toBucket.abort(short);
+              });
+              controller.error(short);
+              return;
+            }
+            await saved(async () => {
+              await toBucket.close();
+            });
+            controller.close();
+            return;
+          }
+          const part: unknown = next.value;
+          if (part instanceof Uint8Array) {
+            passedOn += part.byteLength;
+            await saved(async () => {
+              await toBucket.write(part);
+            });
+            controller.enqueue(part);
+          }
         },
-        // The builder stopped reading: the put is left short, nothing kept.
+        // The builder stopped reading: the save is left short, nothing kept.
         cancel: async (reason) => {
-          await stopped(reason);
+          await source.cancel(reason);
+          await saved(async () => {
+            await toBucket.abort(reason);
+          });
         },
       },
       { highWaterMark: 0 }

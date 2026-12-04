@@ -8,7 +8,7 @@
  * kept (`refusals`) before the build is stopped with it, so the builder
  * says why in the package's own words.
  */
-import { readFileSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -53,6 +53,34 @@ const isOptional = (manifest: unknown, name: string): boolean => {
   );
 };
 
+/** The names in folder `dir`, none if there is no such folder. */
+const namesIn = (dir: string): string[] => {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+};
+
+/** The folder of package `name` that `modules` links to, followed through the link, if there is one. */
+const edgeOf = (modules: string, name: string): string | undefined => {
+  try {
+    return realpathSync(path.join(modules, name));
+  } catch {
+    return undefined;
+  }
+};
+
+/** Every package folder `modules` links to: an importer's lock edges. */
+const edgesOf = (modules: string): string[] =>
+  namesIn(modules)
+    .flatMap((name) =>
+      name.startsWith("@")
+        ? namesIn(path.join(modules, name)).map((inner) => `${name}/${inner}`)
+        : [name]
+    )
+    .flatMap((name) => edgeOf(modules, name) ?? []);
+
 /** The plugin for a build in the lock laid out at `lockDir` (store.ts), for `target`. */
 export const graspPlugin = (
   laidOut: string,
@@ -61,10 +89,12 @@ export const graspPlugin = (
 ): Plugin => {
   // As Rolldown names modules: by their real paths.
   const lockDir = realpathSync(laidOut);
-  /** The version (`name@version`) whose files `id` is one of, if any. */
+  /** The version (`name@version`) whose files `id` is one of, if any: its name, folder, and the `node_modules` its lock edges are in. */
   const versionOf = (
     id: string | undefined
-  ): { key: string; root: string } | undefined => {
+  ):
+    | { key: string; name: string; root: string; modules: string }
+    | undefined => {
     if (id === undefined || !id.startsWith(lockDir + path.sep)) {
       return undefined;
     }
@@ -75,8 +105,38 @@ export const graspPlugin = (
       ? undefined
       : {
           key: `${name}@${folder.slice(at + 1)}`,
+          name,
           root: path.join(lockDir, folder, "node_modules", name),
+          modules: path.join(lockDir, folder, "node_modules"),
         };
+  };
+  /**
+   * The folders `source`, imported from `from` (or by the App's entries),
+   * may resolve into: its own folder for a path; its own folder or any of
+   * its lock edges' for its own import map (`#`); for a name, only the
+   * folder its own lock edge for that name leads to (itself, for its own
+   * name), never through `..`.
+   */
+  const allowedFor = (
+    source: string,
+    from: { name: string; root: string; modules: string } | undefined
+  ): string[] => {
+    const modules = from?.modules ?? path.join(lockDir, "app", "node_modules");
+    if (source.startsWith("#")) {
+      return from === undefined ? [] : [from.root, ...edgesOf(modules)];
+    }
+    if (!isBare(source)) {
+      return [from?.root ?? lockDir];
+    }
+    if (source.split("/").includes("..")) {
+      return [];
+    }
+    const name = entryPackage(source);
+    if (from !== undefined && name === from.name) {
+      return [from.root];
+    }
+    const edge = edgeOf(modules, name);
+    return edge === undefined ? [] : [edge];
   };
   const manifests = new Map<string, unknown>();
   const manifestOf = (root: string): unknown => {
@@ -111,7 +171,7 @@ export const graspPlugin = (
   /** Why `who` may not have `resolved` for `source`, or nothing: only the kit's React is left outside a build, and nothing resolves outside the lock's layout. */
   const refusedResolved = (
     source: string,
-    from: { key: string; root: string } | undefined,
+    from: ReturnType<typeof versionOf>,
     who: string,
     resolved: ResolvedId
   ): string | undefined => {
@@ -136,9 +196,10 @@ export const graspPlugin = (
       return undefined;
     }
     // A package reaches its own files by path, and other packages only by
-    // name, through its own lock edges: a path that leaves it is refused.
-    const within = from === undefined || isBare(source) ? lockDir : from.root;
-    return resolved.id.startsWith(within + path.sep)
+    // name, through its own lock edges: by edge, never by where a file is.
+    return allowedFor(source, from).some((root) =>
+      resolved.id.startsWith(root + path.sep)
+    )
       ? undefined
       : `${who} imports ${source}, which is outside its package and the packages it depends on.`;
   };

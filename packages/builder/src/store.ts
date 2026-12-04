@@ -131,7 +131,15 @@ const codeOf = (error: unknown): unknown =>
     : undefined;
 
 /** System errors an archive's own paths cause, the same for the same archive. */
-const archiveCodes = new Set(["ENAMETOOLONG", "ENOTDIR", "EEXIST", "EISDIR"]);
+const archiveCodes = new Set([
+  "ENAMETOOLONG",
+  "ENOTDIR",
+  "EEXIST",
+  "EISDIR",
+  // A name the file system refuses (one that only takes UTF-8, say).
+  "EILSEQ",
+  "EINVAL",
+]);
 
 /** Whether `error` is the system's (a full disk, too many open files, a missing folder): never the package's fault. */
 export const isSystemError = (error: unknown): boolean => {
@@ -259,18 +267,24 @@ export const storeAt = (
       }
     }
   };
-  /** `response`'s body written to `file` as it comes, its SHA-512 (base64) taken on the way, each part told to `moved`. */
+  /**
+   * `response`'s body written to `file` as it comes, its SHA-512 (base64)
+   * taken on the way, each part told to `moved`; undefined where it ended
+   * short of the length it stated (the registry's fault, now).
+   */
   const downloaded = async (
     response: Response,
     file: string,
     take: (bytes: number) => void,
     moved: (bytes: number) => void
-  ): Promise<string> => {
+  ): Promise<string | undefined> => {
     const hash = createHash("sha512");
     const handle = await open(file, "wx");
     take(blockOf());
+    let received = 0;
     try {
       for await (const part of response.body ?? []) {
+        received += part.byteLength;
         moved(part.byteLength);
         take(part.byteLength);
         hash.update(part);
@@ -279,7 +293,10 @@ export const storeAt = (
     } finally {
       await handle.close();
     }
-    return hash.digest("base64");
+    const stated = Number(response.headers.get("content-length") ?? Number.NaN);
+    return Number.isSafeInteger(stated) && received !== stated
+      ? undefined
+      : hash.digest("base64");
   };
   /**
    * Each plain file of the gzipped npm tarball at `tarball`, `package/`
@@ -439,11 +456,15 @@ export const storeAt = (
           : unavailable();
       }
       const tarball = path.join(into, "tarball.tgz");
-      let sha: string;
+      let sha: string | undefined;
       try {
         sha = await downloaded(response, tarball, take, moved);
       } catch (error) {
         throw error instanceof StoreError ? error : unavailable();
+      }
+      // Short of what it said: may pass, never a mismatch kept for good.
+      if (sha === undefined) {
+        throw unavailable();
       }
       if (sha !== sha512) {
         throw notApproved();

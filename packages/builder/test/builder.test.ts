@@ -66,6 +66,8 @@ const served = new Map<string, Uint8Array>();
 const hanging = new Set<string>();
 /** Tarball paths the stand-in sends slowly: 64 KiB, then a pause of 50 ms, as a slow mirror does. */
 const dripping = new Set<string>();
+/** Tarball paths the stand-in says are twice as long as what it sends. */
+const shortened = new Set<string>();
 /** How often the stand-in was asked for each path. */
 const asked = new Map<string, number>();
 const registry = createServer((request, response) => {
@@ -78,6 +80,13 @@ const registry = createServer((request, response) => {
   const tarball = served.get(request.url ?? "");
   if (tarball === undefined) {
     response.writeHead(404).end();
+    return;
+  }
+  if (shortened.has(request.url ?? "")) {
+    response.writeHead(200, {
+      "content-length": String(tarball.byteLength * 2),
+    });
+    response.end(tarball);
     return;
   }
   if (!dripping.has(request.url ?? "")) {
@@ -352,6 +361,66 @@ const caseNamed = (name: string): FixtureApp => {
   return found;
 };
 
+/**
+ * One organization's package kept, 256 MB of leftovers still to delete,
+ * and a budget the disk has only once they are; then another
+ * organization's request, waiting at most `leftoverWaitMs` for them, and
+ * the first organization's again: both answers, and whether its package
+ * had to be fetched again.
+ */
+const leftoversScenario = async (leftoverWaitMs: number) => {
+  const storeDir = mkdtempSync(path.join(work, "store-"));
+  const victim = refusalApp(
+    { "index.js": "export const value = 1;" },
+    { name: "kept" }
+  );
+  const victimBuild = {
+    lock: await lockOf(victim),
+    target: "browser",
+    imports: victim.imports,
+  };
+  await ask(builder({}, storeDir), "/build", victimBuild, "victim");
+  const trash = path.join(storeDir, "trash");
+  mkdirSync(path.join(trash, "left"), { recursive: true });
+  const chunk = Buffer.alloc(16 * 1024 * 1024, 1);
+  for (let at = 0; at < 16; at += 1) {
+    appendFileSync(path.join(trash, "left", "bomb"), chunk);
+  }
+  const disk = statfsSync(storeDir);
+  const handle = builder(
+    {
+      fetchBudgetBytes: disk.bavail * disk.bsize + 128 * 1024 * 1024,
+      leftoverWaitMs,
+    },
+    storeDir
+  );
+  const other: FixtureApp = {
+    name: "other",
+    packages: [
+      {
+        name: "other",
+        version: "1.0.0",
+        files: { "index.js": "export const value = 2;" },
+      },
+    ],
+    direct: { other: "1.0.0" },
+    imports: { other: ["value"] },
+    code: "",
+  };
+  const otherAnswer = await ask(
+    handle,
+    "/build",
+    { lock: await lockOf(other), target: "browser", imports: other.imports },
+    "other"
+  );
+  const before = asked.get(npmTarballPath("subject", "1.0.0")) ?? 0;
+  const again = await ask(handle, "/build", victimBuild, "victim");
+  return {
+    statuses: [otherAnswer.status, again.status],
+    refetched: (asked.get(npmTarballPath("subject", "1.0.0")) ?? 0) > before,
+  };
+};
+
 describe("the package builder", () => {
   beforeAll(async () => {
     registry.listen(0, "127.0.0.1");
@@ -616,6 +685,72 @@ describe("the package builder", () => {
       expect(answer.ok && answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports ../../../app/node_modules/elsewhere/index.js, which is outside its package and the packages it depends on.",
       ]);
+    });
+
+    it("refuses a bare import that climbs out of the package it names to reach one the importer doesn't depend on", async () => {
+      const answer = await built({
+        name: "climbing",
+        packages: [
+          {
+            name: "subject",
+            version: "1.0.0",
+            dependencies: { b: "1.0.0" },
+            files: {
+              "index.js":
+                'export { value } from "b/../../../c@1.0.0/node_modules/c/index.js";',
+            },
+          },
+          {
+            name: "b",
+            version: "1.0.0",
+            files: { "index.js": "export const value = 1;" },
+          },
+          {
+            name: "c",
+            version: "1.0.0",
+            files: { "index.js": "export const value = 2;" },
+          },
+        ],
+        direct: { subject: "1.0.0", c: "1.0.0" },
+        imports: { subject: ["value"] },
+        code: "",
+      });
+
+      expect(answer.ok && answer.refused.subject).toStrictEqual([
+        "subject@1.0.0 imports b/../../../c@1.0.0/node_modules/c/index.js, which is outside its package and the packages it depends on.",
+      ]);
+    });
+
+    it("lets a package's own import map name one of its dependencies", async () => {
+      const answer = await built({
+        name: "mapped",
+        packages: [
+          {
+            name: "subject",
+            version: "1.0.0",
+            dependencies: { b: "1.0.0" },
+            files: {
+              "package.json": JSON.stringify({
+                name: "subject",
+                version: "1.0.0",
+                main: "index.js",
+                imports: { "#value": "b" },
+              }),
+              "index.js": 'export { value } from "#value";',
+            },
+          },
+          {
+            name: "b",
+            version: "1.0.0",
+            files: { "index.js": "export const value = 1;" },
+          },
+        ],
+        direct: { subject: "1.0.0" },
+        imports: { subject: ["value"] },
+        code: "",
+      });
+
+      expect(answer.ok && answer.refused).toStrictEqual({});
     });
 
     it("refuses a package the importing version doesn't depend on in the lock", async () => {
@@ -923,65 +1058,24 @@ describe("the package builder", () => {
     });
 
     it("clears nothing another organization keeps while leftovers being deleted will give the room back", async () => {
-      const storeDir = mkdtempSync(path.join(work, "store-"));
-      const victim = refusalApp(
-        { "index.js": "export const value = 1;" },
-        { name: "kept" }
+      const { statuses, refetched } = await leftoversScenario(
+        builderLimits.leftoverWaitMs
       );
-      const victimLock = await lockOf(victim);
-      const victimBuild = {
-        lock: victimLock,
-        target: "browser",
-        imports: victim.imports,
-      };
-      await ask(builder({}, storeDir), "/build", victimBuild, "victim");
-      // What a refused fetch left, 256 MB, still to be deleted; a budget
-      // the disk has only once it is.
-      const trash = path.join(storeDir, "trash");
-      mkdirSync(path.join(trash, "left"), { recursive: true });
-      const chunk = Buffer.alloc(16 * 1024 * 1024, 1);
-      for (let at = 0; at < 16; at += 1) {
-        appendFileSync(path.join(trash, "left", "bomb"), chunk);
-      }
-      const disk = statfsSync(storeDir);
-      const handle = builder(
-        { fetchBudgetBytes: disk.bavail * disk.bsize + 128 * 1024 * 1024 },
-        storeDir
-      );
-      // Another organization's request finds the room short.
-      const other = refusalApp(
-        { "index.js": "export const value = 2;" },
-        {
-          name: "other",
-          packages: [
-            {
-              name: "other",
-              version: "1.0.0",
-              files: { "index.js": "export const value = 2;" },
-            },
-          ],
-          direct: { other: "1.0.0" },
-          imports: { other: ["value"] },
-        }
-      );
-      const otherAnswer = await ask(
-        handle,
-        "/build",
-        {
-          lock: await lockOf(other),
-          target: "browser",
-          imports: other.imports,
-        },
-        "other"
-      );
-      const askedBefore = asked.get(npmTarballPath("subject", "1.0.0")) ?? 0;
-      const again = await ask(handle, "/build", victimBuild, "victim");
 
-      expect([otherAnswer.status, again.status]).toStrictEqual([200, 200]);
-      expect(asked.get(npmTarballPath("subject", "1.0.0")) ?? 0).toBe(
-        askedBefore
-      );
-      expect(readdirSync(trash)).toStrictEqual([]);
+      expect({ statuses, refetched }).toStrictEqual({
+        statuses: [200, 200],
+        refetched: false,
+      });
+    });
+
+    it("waits only a few seconds for leftovers being deleted, then clears what no request uses and goes on", async () => {
+      // No wait at all: the room is still short, so it clears.
+      const { statuses, refetched } = await leftoversScenario(0);
+
+      expect({ statuses, refetched }).toStrictEqual({
+        statuses: [200, 200],
+        refetched: true,
+      });
     });
 
     it("starts an organization's next request, sent at once, only after its last fetch's leftovers are deleted, while another organization's builds", async () => {
@@ -1088,6 +1182,20 @@ describe("the package builder", () => {
       expect(readdirSync(path.join(storeDir, "work"))).toStrictEqual([]);
       await vi.waitFor(() => {
         expect(readdirSync(path.join(storeDir, "trash"))).toStrictEqual([]);
+      });
+    });
+
+    it("answers a download shorter than it said unavailable, never a mismatch refused for good", async () => {
+      shortened.add(npmTarballPath("subject", "1.0.0"));
+      const response = await build(
+        await tarballOf([fileEntry("index.js", "export const value = 1;")]),
+        {}
+      );
+      shortened.clear();
+
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toStrictEqual({
+        unavailable: true,
       });
     });
 

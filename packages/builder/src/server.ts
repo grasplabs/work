@@ -204,7 +204,19 @@ export const builderServer = (place: BuildPlace) => {
     if (await roomy()) {
       return;
     }
-    await emptyTrash(trashOf(place).store, place.storeUser).deleting;
+    // What leftovers being deleted give back, waited for a few seconds at
+    // most: they may be another organization's, as large as a budget.
+    const { promise: waited, resolve } = Promise.withResolvers<boolean>();
+    const timer = setTimeout(() => {
+      resolve(false);
+    }, place.limits.leftoverWaitMs);
+    const deleting = async (): Promise<void> => {
+      await emptyTrash(trashOf(place).store, place.storeUser).deleting;
+      resolve(true);
+    };
+    void deleting();
+    await waited;
+    clearTimeout(timer);
     if (await roomy()) {
       return;
     }

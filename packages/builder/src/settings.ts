@@ -76,6 +76,12 @@ export interface BuilderLimits {
    * A disk that can't hold one says so as the builder starts.
    */
   fetchBudgetBytes: number;
+  /**
+   * How long a fetch short of room waits for leftovers being deleted
+   * (perhaps another organization's) to give the room back, before it
+   * clears what no request uses instead.
+   */
+  leftoverWaitMs: number;
 }
 
 export const builderLimits: BuilderLimits = {
@@ -94,6 +100,7 @@ export const builderLimits: BuilderLimits = {
   waitMs: 90_000,
   fetchesAtOnce: 8,
   fetchBudgetBytes: 1536 * 1024 * 1024,
+  leftoverWaitMs: 5000,
 };
 
 /** What a build is for: a page, or an App's server (and its tests). */
