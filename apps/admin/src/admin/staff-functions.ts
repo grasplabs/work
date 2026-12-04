@@ -12,7 +12,7 @@ import { staff } from "../db/schema.ts";
 export const fetchStaff = createServerFn({ method: "GET" }).handler(
   async ({ context }) => {
     const { email } = context.staff;
-    const row = await adminDatabase(env.DB)
+    const row = await adminDatabase(env.ADMIN_DB)
       .select({ name: staff.name })
       .from(staff)
       .where(eq(staff.email, email))

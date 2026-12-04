@@ -7,8 +7,8 @@ import { Builder } from "../src/builder.ts";
 // The gateway's package builder (src/builder.ts), from outside its
 // container, which no test runs: the ways in it refuses, and the package
 // store its container fetches from. The ways it can fail, tried here:
-// 1. Something but a build or types request, or a caller the admin didn't
-//    bind (no organization), reaches the builder's container.
+// 1. Something but a build or types request, or a caller the deployer
+//    didn't bind (no organization), reaches the builder's container.
 // 2. The store serves a tarball that isn't the version the build asked
 //    for: one whose bytes don't match the integrity named, one kept for
 //    another package under the same integrity, or one a path that isn't a
@@ -125,7 +125,7 @@ describe("the gateway's package builder", () => {
       ).resolves.toStrictEqual([404, 404, 404]);
     });
 
-    it("takes them only from an organization the admin bound, and refuses a body by its stated size", async () => {
+    it("takes them only from an organization the deployer bound, and refuses a body by its stated size", async () => {
       const unbound = exports.Builder({ props: {} });
       const build = { method: "POST", body: "{}" };
       // Its stated length past the limit: refused by that, not by reading.

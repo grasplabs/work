@@ -139,6 +139,43 @@ describe("App code that a seal refuses", { timeout: 120_000 }, () => {
     });
   });
 
+  it("can't replace the clock or randomness as it loads, which its functions' isolate locks first", async () => {
+    // A package's way of making time testable: fine in an isolate of the
+    // App's alone, refused in the one its functions run in, where the
+    // call runtime loads first. Sealing loads it as that isolate will.
+    const fixture = await appWith(
+      withFiles(notesFiles(), {
+        "server/extra.ts":
+          "const fixedNow = () => 0;\nDate.now = fixedNow;\nexport {};\n",
+      })
+    );
+    const refused: unknown = await seal(fixture).then(
+      () => {},
+      (error: unknown) => error
+    );
+    const { code, details } = z
+      .object({
+        code: z.string(),
+        details: z.object({
+          file: z.string(),
+          line: z.number(),
+          message: z.string(),
+        }),
+      })
+      .parse(refused);
+    expect({
+      code,
+      file: details.file,
+      line: details.line,
+      says: details.message.includes("now"),
+    }).toStrictEqual({
+      code: "version.inspection_failed",
+      file: "server/extra.ts",
+      line: 2,
+      says: true,
+    });
+  });
+
   it("can't name a server module after an object's prototype", async () => {
     // Its modules are keyed by path in the generated entry: `__proto__`
     // is refused as a path, never taken for the map's prototype.

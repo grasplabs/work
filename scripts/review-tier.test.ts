@@ -113,7 +113,7 @@ describe("the Security floor", () => {
       "apps/connect/src/provider-rights.ts",
       "apps/core/src/knowledge/recall-grants.ts",
       "apps/core/src/audit-chain.ts",
-      "apps/admin/src/deploy/sealed-secrets.ts",
+      "apps/deployer/src/deploy/sealed-secrets.ts",
       "packages/shared/src/permissions.ts",
       "packages/connectors/microsoft-365/src/oauth.ts",
       "packages/brain/src/authorize.ts",

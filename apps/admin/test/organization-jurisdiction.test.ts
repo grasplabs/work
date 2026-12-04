@@ -5,41 +5,47 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  placeAndProvisionFn,
-  startClient,
-} from "../src/admin/deployer-acts.ts";
-import { fetchClientHosting } from "../src/admin/deployer-reads.ts";
-import { cloudflareApi } from "../src/cloudflare/api.ts";
+import { cloudflareApi } from "../../deployer/src/cloudflare/api.ts";
 import {
   clientPlacements,
   clientProvisions,
   clientResources,
   clients,
-} from "../src/db/schema.ts";
-import { signInApps } from "../src/deploy/context.ts";
-import type { DeploySecrets } from "../src/deploy/secrets.ts";
+} from "../../deployer/src/db/schema.ts";
+import { signInApps } from "../../deployer/src/deploy/context.ts";
+import type { DeploySecrets } from "../../deployer/src/deploy/secrets.ts";
 import {
   runClientProvision,
   startClientProvision,
-} from "../src/hosting/operation.ts";
-import { claimRun } from "../src/runners.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db, destination, placedClient, smoke, staff } from "./hosting.ts";
+} from "../../deployer/src/hosting/operation.ts";
+import { claimRun } from "../../deployer/src/runners.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import {
+  db,
+  destination,
+  placedClient,
+  smoke,
+  staff,
+} from "../../deployer/test/hosting.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
+  placeAndProvisionFn,
+  startClient,
+} from "../src/admin/deployer-acts.ts";
+import { fetchClientHosting } from "../src/admin/deployer-reads.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { namespaceRelease } from "./namespace-release.ts";
 import { callServerFn } from "./pages.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 
 // Every resource an organization gets is created where it keeps its data
-// (src/hosting/organization.ts): in the EU, or in no jurisdiction. How it
+// (apps/deployer/src/hosting/organization.ts): in the EU, or in no jurisdiction. How it
 // can fail, each tried below:
 // - A database, bucket or Durable Object created somewhere else than the
 //   organization's jurisdiction, or bound as if it were.
 // - An on-premises organization given anything in Grasp's cloud.
 
 const token = "test-deployer-token-org-jurisdiction-61b0";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 mockAccess();
 
 const namespace = clientsNamespace("production");

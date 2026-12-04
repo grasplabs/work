@@ -11,10 +11,12 @@ import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WriterRoles } from "@grasp-os/shared/stores";
+import { waitUntil } from "cloudflare:workers";
 
 import { memberFunctionRoles } from "./app-access.ts";
 import { testDataOf } from "./app-data.ts";
@@ -527,7 +529,7 @@ export const draftTestDataEmptied = async (
  * the next check of this revision (app-preview.ts), as data.
  */
 const hosted = (env: Env, run: DraftRun): ReturnType<typeof hostedRelease> =>
-  hostedRelease(env, run.release, async (_path, lines) => {
+  hostedRelease(env, run.release, "preview", async (_path, lines) => {
     await appPreview(env, run.app).logs(run.revision, lines);
   });
 
@@ -584,21 +586,32 @@ const invocationOf = (
 /**
  * Keeps what a call of the draft's own revision failed with for the
  * agent's next check of the draft (preview-reports.ts), and that the
- * preview ran: never for a draft that changes nothing.
+ * preview ran: never for a draft that changes nothing. Behind the answer,
+ * never in its way, as the draft's log lines are (release-runner.ts):
+ * the agent's check waits for the report (`AppPreview.reports`), and one
+ * that can't be kept is no failure of the call.
  */
-const reported = async (
+const reported = (
   env: Env,
   run: DraftRun,
   request: unknown,
   result: FunctionResult,
   thrown: string | undefined
-): Promise<void> => {
+): void => {
   if (!run.own) {
     return;
   }
-  await appPreview(env, run.app).called(
-    run.revision,
-    functionProblem(request, result, thrown) ?? null
+  waitUntil(
+    (async () => {
+      try {
+        await appPreview(env, run.app).called(
+          run.revision,
+          functionProblem(request, result, thrown) ?? null
+        );
+      } catch (error) {
+        log.warn("preview.report_failed", errorFields(error));
+      }
+    })()
   );
 };
 
@@ -763,7 +776,7 @@ export const callDraft = async (
     result = { ok: false, error: refusalOf(error, requestId) };
   }
   if (told === undefined) {
-    await reported(env, run, request, result, thrown);
+    reported(env, run, request, result, thrown);
   } else if (thrown !== undefined) {
     told(thrown);
   }
@@ -859,7 +872,7 @@ export const invokeDraftAction = async (
   } catch (error) {
     result = { ok: false, error: refusalOf(error, requestId) };
   }
-  await reported(env, run, JSON.stringify(call), result, thrown);
+  reported(env, run, JSON.stringify(call), result, thrown);
   return { result, reached, effects };
 };
 

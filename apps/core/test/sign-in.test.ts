@@ -830,8 +830,8 @@ const sessionOf = (response: Response): string | undefined =>
     ?.split(";")[0];
 
 describe("in relay mode", () => {
-  const hostedOrigin = "https://acme.ongrasp.app";
-  const relayOrigin = "https://auth.ongrasp.app";
+  const hostedOrigin = "https://acme.joingrasp.app";
+  const relayOrigin = "https://auth.joingrasp.app";
   const relayEnv = withSignIn({
     origin: hostedOrigin,
     callbackOrigin: relayOrigin,
@@ -916,7 +916,11 @@ describe("in relay mode", () => {
   });
 
   it.each([
-    ["another stage's relay", hostedOrigin, "https://auth.staging.ongrasp.app"],
+    [
+      "another stage's relay",
+      hostedOrigin,
+      "https://auth.staging.joingrasp.app",
+    ],
     ["a relay with a path", hostedOrigin, `${relayOrigin}/x`],
     ["a host that isn't a relay", hostedOrigin, "https://auth.grasp.test"],
     ["an origin the relay doesn't serve", clientOrigin, relayOrigin],

@@ -131,7 +131,7 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
 /**
  * Platform's Offboarded page: every client staff offboarded from a
  * hosting destination, when, and deleting its resources once their
- * retention is over (src/hosting/offboarding.ts). An offboarded client has
+ * retention is over (apps/deployer/src/hosting/offboarding.ts). An offboarded client has
  * no page among the organizations.
  */
 const OffboardedPage = () => {

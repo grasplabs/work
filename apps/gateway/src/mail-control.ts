@@ -11,8 +11,8 @@ import { quotaOf } from "./mail-quota.ts";
 import type { QuotaEnv } from "./mail-quota.ts";
 
 // How Grasp's staff read and set each organization's mail quota
-// (mail-quota.ts) from the admin, which alone binds this entrypoint: the
-// admin binds a core's mail to `Mail` alone, and refuses any other
+// (mail-quota.ts) from the deployer, which alone binds this entrypoint: the
+// deployer binds a core's mail to `Mail` alone, and refuses any other
 // entrypoint a release names (its src/hosting/inventory.ts).
 
 /** `organization`, if it is an organization's id; throws otherwise. */
@@ -23,7 +23,7 @@ const organizationNamed = (organization: string): string => {
   return organization;
 };
 
-/** How the admin reads and sets each organization's quota. */
+/** How the deployer reads and sets each organization's quota. */
 export class MailControl
   extends WorkerEntrypoint<QuotaEnv>
   implements MailControlContract

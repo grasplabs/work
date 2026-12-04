@@ -1,11 +1,11 @@
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { describe, expect, it } from "vite-plus/test";
 
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { readOrganization } from "../src/admin/org-loads.ts";
 import { orgReads } from "../src/admin/org-reads.ts";
 import type { AnsweredAdmin, OrgRead } from "../src/admin/org-reads.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 
 const client: GridRow = {
   id: "acme",

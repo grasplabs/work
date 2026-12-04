@@ -1,5 +1,4 @@
 import { ToolError, v } from "@grasp-os/sdk/connector";
-import type { VendorErrors } from "@grasp-os/sdk/connector";
 
 // Google's APIs, as this connector's tools reach them: gmail.googleapis.com
 // (Gmail), www.googleapis.com (Calendar, Drive) and sheets.googleapis.com
@@ -56,43 +55,3 @@ export const googleScope = (name: string): string =>
 /** Where a list goes on: Google's page token, or null on its last page. */
 export const nextOf = (token: string | undefined): string | null =>
   token === undefined || token === "" ? null : token;
-
-/**
- * The reasons Google gives a 403 that is a rate limit (Calendar and Drive
- * answer 403 as often as 429): the request was refused before anything
- * was done.
- */
-const rateLimitReasons: ReadonlySet<string> = new Set([
-  "rateLimitExceeded",
-  "userRateLimitExceeded",
-]);
-
-/** A property of an object, if `value` is one. */
-const propertyOf = (value: unknown, name: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, name)
-    : undefined;
-
-/**
- * How Google's error answers read: `{ error: { status, errors: [{ reason }] } }`.
- * Its reason (`notFound`, `rateLimitExceeded`), or else its status
- * (`NOT_FOUND`), is passed on, never its message. 409 (a duplicate), 412
- * (a precondition) and 413 refuse a request as not valid, besides 400.
- */
-export const googleErrors = {
-  code: (body) => {
-    const error = propertyOf(body, "error");
-    const errors = propertyOf(error, "errors");
-    const reason = Array.isArray(errors)
-      ? propertyOf(errors[0], "reason")
-      : undefined;
-    const status = propertyOf(error, "status");
-    if (typeof reason === "string") {
-      return reason;
-    }
-    return typeof status === "string" ? status : undefined;
-  },
-  isThrottled: (status, code) =>
-    status === 403 && code !== undefined && rateLimitReasons.has(code),
-  invalid: [400, 409, 412, 413],
-} satisfies VendorErrors;

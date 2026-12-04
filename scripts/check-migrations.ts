@@ -24,8 +24,15 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { platformDatabaseName, stages } from "@grasp-os/shared/names";
+
 import { checkDatabase, journalErrors } from "./migration-safety.ts";
-import { ofRemovedDatabase, storageOf } from "./removed-databases.ts";
+import {
+  namesKey,
+  ofRemovedDatabase,
+  replacedDirs,
+  storageOf,
+} from "./removed-databases.ts";
 import type { BranchView } from "./removed-databases.ts";
 
 const git = (...args: string[]): string =>
@@ -101,6 +108,32 @@ const deletedBefore = new Set(
 const dirsNow = new Set(
   storageAtHead.flatMap(({ migrationDirs }) => migrationDirs)
 );
+/**
+ * The platform Workers that keep a database of their own, by config: only
+ * theirs may start again with a fresh database, by the names module's
+ * name for it in every stage. A client's databases are named per client,
+ * so their configs name placeholders, whose rename replaces nothing.
+ * Both guards stay, as neither holds alone: the configs alone would let
+ * the admin's or deployer's folder start again under any new name (only
+ * check:wrangler-configs holds those to the names module), and the names
+ * alone would let a client's config renamed to a platform name pass.
+ */
+const platformDatabases = {
+  "apps/admin/wrangler.jsonc": "admin",
+  "apps/deployer/wrangler.jsonc": "deployer",
+} as const;
+const platformConfigs = Object.keys(platformDatabases);
+const freshPlatformDatabases = new Set(
+  Object.values(platformDatabases).map((worker) =>
+    namesKey(stages.map((stage) => platformDatabaseName(worker, stage)))
+  )
+);
+/** Migration folders whose database the branch replaced with a fresh one. */
+const replaced = replacedDirs(
+  storageAt(base, platformConfigs).flatMap(({ databases }) => databases),
+  storageAt("HEAD", platformConfigs).flatMap(({ databases }) => databases),
+  freshPlatformDatabases
+);
 
 /** What HEAD and the branch's diff say of a database removed whole. */
 const branchView: BranchView = {
@@ -114,6 +147,7 @@ const branchView: BranchView = {
       .flatMap(({ migrationDirs }) => migrationDirs)
       .filter((dir) => !dirsNow.has(dir))
   ),
+  replacedMigrationDirs: replaced,
   deleted: new Set(
     git("diff", "--name-only", "--find-renames", "--diff-filter=D", base)
       .split("\n")
@@ -197,10 +231,14 @@ for (const file of journals) {
   const { entries } = readJournal(file, readFileSync(file, "utf-8"));
   // Objects record each applied migration by index and tag, so the entries
   // main has must stay exactly as they are, in front of any new ones. A
-  // journal the branch left alone is main's as it was: nothing to hold.
-  const shippedEntries = changedHere(file)
-    ? (mainJournal(movedJournals.get(file) ?? file)?.entries ?? [])
-    : [];
+  // journal the branch left alone is main's as it was: nothing to hold,
+  // nor one of a database the branch replaced, which starts again.
+  const dir = path.dirname(path.dirname(file));
+  const fresh = replaced.has(dir);
+  const shippedEntries =
+    changedHere(file) && !fresh
+      ? (mainJournal(movedJournals.get(file) ?? file)?.entries ?? [])
+      : [];
   for (const [position, shipped] of shippedEntries.entries()) {
     const entry = entries[position];
     if (
@@ -226,7 +264,6 @@ for (const file of journals) {
   }
   // And each applies after the ones before it, none shipping beside its
   // journal unchecked.
-  const dir = path.dirname(path.dirname(file));
   const tags = entries.map(({ tag }) => tag);
   const folderErrors = journalErrors(
     dir,
@@ -245,7 +282,7 @@ for (const file of journals) {
     const { errors: found, skipped } = checkDatabase(
       dir,
       migrations,
-      countAtBase(dir)
+      fresh ? 0 : countAtBase(dir)
     );
     errors.push(...found);
     if (skipped.length > 0) {

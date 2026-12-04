@@ -2,9 +2,9 @@
  * A client's hosting, in its Setup in the admin (src/admin/setup.tsx),
  * folded away for staff: where it's placed, or where the admin places
  * it by itself, where its data is kept, its
- * operation, and trying again now once it stopped (src/hosting/placement.ts).
+ * operation, and trying again now once it stopped (apps/deployer/src/hosting/placement.ts).
  * Which release it runs once live is its channel's or its pin's, which the
- * reconciler deploys (src/rollout/scheduler.ts): nothing here changes it.
+ * reconciler deploys (apps/deployer/src/rollout/scheduler.ts): nothing here changes it.
  */
 import type {
   ClientHostingView,
@@ -53,7 +53,7 @@ const statusWords: Readonly<
 
 const destinationWords = ({ destinationId }: ClientHostingView): string =>
   destinationId === null
-    ? "No destination: this admin's STAGE names no stage."
+    ? "No destination: the deployer's STAGE names no stage."
     : `Goes in ${destinationId}, Grasp's shared destination.`;
 
 /** Run statuses of an attempt that ended without finishing. */
@@ -107,7 +107,7 @@ const operationFacts = (
 
 /**
  * Offboarding it: its address out of the router at once, nothing deleted
- * (src/hosting/offboarding.ts). Deleting its resources is a second step,
+ * (apps/deployer/src/hosting/offboarding.ts). Deleting its resources is a second step,
  * once their retention is over, on Platform's Offboarded page.
  */
 const Offboarding = ({ view }: { view: ClientHostingView }) => {
@@ -169,7 +169,7 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
 
 /**
  * Discarding it: only for a client never placed, with nothing anywhere
- * (src/hosting/discard.ts). Its record goes, audited, and its id is free;
+ * (apps/deployer/src/hosting/discard.ts). Its record goes, audited, and its id is free;
  * the page then goes back to every organization.
  */
 const Discard = ({ view }: { view: ClientHostingView }) => {

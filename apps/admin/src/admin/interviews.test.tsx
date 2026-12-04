@@ -2,14 +2,14 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { answeredAdmin, gridRow, openAdmin } from "../../test/app.tsx";
 import {
   emptyAdminSnapshot,
   fact,
   interviewingSnapshot,
   linkCode,
   said,
-} from "../../test/snapshots.ts";
+} from "../../../deployer/test/snapshots.ts";
+import { answeredAdmin, gridRow, openAdmin } from "../../test/app.tsx";
 import { formatDate } from "./words.ts";
 
 // An organization's interviews, as the browser shows them from the
