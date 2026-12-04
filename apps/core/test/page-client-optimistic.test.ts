@@ -834,8 +834,8 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     let keptReads = 0;
     const queries = new QuerySubscriptions<typeof reader>(env, {
       check: async () => await Promise.resolve(reader),
-      access: async () => await Promise.resolve("open" as const),
-      roles: async () => await Promise.resolve("builder"),
+      access: async () =>
+        await Promise.resolve({ access: "open" as const, roles: "builder" }),
       admit: async () => await Promise.resolve(true),
       revocable: false,
       uncached: () => true,
@@ -946,12 +946,13 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     let third: Promise<unknown> | undefined;
     const queries = new QuerySubscriptions<typeof reader>(env, {
       check: async () => await Promise.resolve(reader),
-      access: async () => await Promise.resolve("open" as const),
-      roles: async () => {
+      access: async () => {
         looks += 1;
-        return looks === heldLook
-          ? await heldRoles.promise
-          : await Promise.resolve("builder");
+        const roles =
+          looks === heldLook
+            ? await heldRoles.promise
+            : await Promise.resolve("builder");
+        return { access: "open" as const, roles };
       },
       // Past the second read a write caused, the budget is spent: no
       // read after it takes the place of what it left pending.
