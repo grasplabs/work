@@ -16,6 +16,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { memberErrors } from "@grasp-os/shared/members";
 import { waitUntil } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -27,7 +28,7 @@ import { auditLog } from "./audit-log.ts";
 import type { AuditLogEnv } from "./audit-log.ts";
 import { handOverNotes } from "./brain-hand-overs.ts";
 import { auditOutbox } from "./db/core/schema.ts";
-import { isRemovedAppRefusal } from "./db/d1.ts";
+import { isLastAdminRefusal, isRemovedAppRefusal } from "./db/d1.ts";
 
 // A change to core's database that must be audited stores its event in
 // that database's outbox (its `audit_outbox` table) in the same batch as
@@ -726,6 +727,11 @@ export const auditedBatch = async <
     // refused by the database, answered as for an App that isn't there.
     if (isRemovedAppRefusal(error)) {
       throw appErrors.create("app.not_found");
+    }
+    // A change that would leave the company without an admin: refused by
+    // the database whoever made it, however it raced (migration 0318).
+    if (isLastAdminRefusal(error)) {
+      throw memberErrors.create("member.last_admin");
     }
     throw error;
   }

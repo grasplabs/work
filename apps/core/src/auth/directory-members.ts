@@ -1,6 +1,5 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { DirectoryPerson } from "@grasp-os/shared/directory";
-import { newOrganizationName } from "@grasp-os/shared/organization";
 import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -8,12 +7,11 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch } from "../audit-outbox.ts";
 import {
-  accounts,
-  auditOutbox,
-  members,
-  organizations,
-  users,
-} from "../db/core/schema.ts";
+  insertedAccounts,
+  insertedMembers,
+  insertedUsers,
+} from "../db/core/auth-inserts.ts";
+import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { entraSubject, isErasedSubject } from "../erased-people.ts";
 import { mayAct, organizationId } from "./auth.ts";
@@ -81,7 +79,7 @@ const madeNow = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = value ->>
  * account of the directory's own (`directoryProviderId`) carrying the
  * provider's ID as `oid` and `tenant` as the tenant it was read in, and a
  * membership as `user`. Each holds only for a user the first made, by the
- * new ID the entry gives it.
+ * new ID the entry gives it. Each names its columns (auth-inserts.ts).
  */
 export const madeMemberStatements = (
   db: DrizzleD1Database,
@@ -92,25 +90,23 @@ export const madeMemberStatements = (
 ) =>
   [
     db
-      .insert(users)
+      .insert(insertedUsers)
       .select(
-        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, NULL, ${now}, ${now}
+        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, ${now}, ${now}
           FROM json_each(${made}) WHERE ${makeable}`
       )
       .onConflictDoNothing(),
     db
-      .insert(accounts)
+      .insert(insertedAccounts)
       .select(
-        sql`SELECT ${uuidSql}, value ->> 0, ${directoryProviderId}, value ->> 1,
-          NULL, NULL, NULL, NULL, NULL, NULL, NULL, value ->> 0, NULL, NULL, ${tenant},
-          ${now}, ${now}
+        sql`SELECT ${uuidSql}, value ->> 0, ${directoryProviderId}, value ->> 1, value ->> 0, ${tenant}, ${now}, ${now}
           FROM json_each(${made}) WHERE ${madeNow}`
       )
       .onConflictDoNothing(),
     db
-      .insert(members)
+      .insert(insertedMembers)
       .select(
-        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}, NULL, NULL
+        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}
           FROM json_each(${made}) WHERE ${madeNow} AND ${mayAct(sql`value ->> 1`)}`
       )
       .onConflictDoNothing(),
@@ -166,15 +162,6 @@ export const memberFromDirectory = async (
     WHERE ${accounts.providerId} = ${directoryProviderId}
       AND ${accounts.accountId} = ${oid}
   )`;
-  await db
-    .insert(organizations)
-    .values({
-      id: organizationId,
-      name: newOrganizationName(signInConfig(env)?.domains ?? []),
-      slug: organizationId,
-      createdAt: now,
-    })
-    .onConflictDoNothing();
   // One batch: the user, their account and membership, and its event, all
   // or none; nothing at all when another message made them first. The
   // tenant is the deployment's own, the only one its directory is read in

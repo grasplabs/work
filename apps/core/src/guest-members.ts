@@ -3,7 +3,6 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { memberErrors } from "@grasp-os/shared/members";
 import type { Guest } from "@grasp-os/shared/members";
-import { newOrganizationName } from "@grasp-os/shared/organization";
 import { canBuild, guestRole, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -20,11 +19,11 @@ import {
 } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { guestNow } from "./auth/membership-sql.ts";
+import { insertedMembers, insertedUsers } from "./db/core/auth-inserts.ts";
 import {
   invitations,
   memberRemovals,
   members,
-  organizations,
   personErasures,
   users,
 } from "./db/core/schema.ts";
@@ -162,15 +161,6 @@ export const inviteGuest = async (
   )`;
   const now = Date.now();
   const userId = crypto.randomUUID();
-  await db
-    .insert(organizations)
-    .values({
-      id: organizationId,
-      name: newOrganizationName(signInConfig(env)?.domains ?? []),
-      slug: organizationId,
-      createdAt: new Date(now),
-    })
-    .onConflictDoNothing();
   const madeNow = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${userId})`;
   await auditedBatch(env, db, [
     // Their address unproven until a code they were mailed signs them in.
@@ -178,9 +168,9 @@ export const inviteGuest = async (
     // (`email`), and a name is kept after an erasure, so it never holds
     // the address.
     db
-      .insert(users)
+      .insert(insertedUsers)
       .select(
-        sql`SELECT ${userId}, '', ${address.data}, 0, NULL, ${now}, ${now}
+        sql`SELECT ${userId}, '', ${address.data}, 0, ${now}, ${now}
           WHERE NOT ${isUserEmail(address.data)}
             AND NOT ${erased}
             AND NOT EXISTS (
@@ -192,9 +182,9 @@ export const inviteGuest = async (
       )
       .onConflictDoNothing(),
     db
-      .insert(members)
+      .insert(insertedMembers)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}, NULL, NULL
+        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}
           WHERE ${madeNow} AND ${notRemoved(userId)}`
       )
       .onConflictDoNothing(),

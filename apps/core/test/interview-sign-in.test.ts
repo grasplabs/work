@@ -278,6 +278,19 @@ describe("signing in for an interview while the gate is closed", () => {
     });
   });
 
+  it("makes them one member when they sign in from two tabs at once as the gate opens", async () => {
+    const { address } = await invited();
+    await signedInAs(address);
+    await adminCommands().open();
+    const tabs = await Promise.all([signedInAs(address), signedInAs(address)]);
+    const who = await Promise.all(tabs.map(async (tab) => await whoami(tab)));
+    expect({
+      memberships: await membershipsOf(address),
+      people: new Set(who.map(({ userId }) => userId)).size,
+      roles: who.map(({ role }) => role),
+    }).toStrictEqual({ memberships: 1, people: 1, roles: ["user", "user"] });
+  });
+
   it("adopts no member the directory made when they sign in for their interview, and records nothing of it; once the gate opens they are that member, and their interview is theirs", async () => {
     const { address, secret } = await invited();
     const oid = `entra-oid-${address}`;

@@ -11,6 +11,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { authFor } from "../src/auth/auth.ts";
+import { signInConfig as signInConfigOf } from "../src/auth/config.ts";
 import worker from "../src/index.ts";
 import { neverAnswered } from "./app-files.ts";
 import { createIdp } from "./fake-idp.ts";
@@ -131,6 +133,27 @@ describe("signing in", () => {
       coreEnv: withSignIn({ admins: [String(person.email).toUpperCase()] }),
     });
     await expect(whoami(session)).resolves.toMatchObject({ role: "admin" });
+  });
+
+  it("makes each first sign-in a member of Better Auth's organization as the role they join with", async () => {
+    const admin = entraPerson(acmeTenant);
+    const member = googlePerson();
+    const asAdmin = await signedIn(idp, "microsoft", admin, {
+      coreEnv: withSignIn({ admins: [admin.email] }),
+    });
+    const asMember = await signedIn(idp, "google", member);
+    const auth = await authFor(env, signInConfigOf(env));
+    // Better Auth's own read of the session's active organization.
+    const roleOf = async (cookie: string) => {
+      const active = await auth?.api.getActiveMember({
+        headers: new Headers({ cookie }),
+      });
+      return active?.role;
+    };
+    expect({
+      admin: await roleOf(asAdmin),
+      member: await roleOf(asMember),
+    }).toStrictEqual({ admin: "admin", member: "user" });
   });
 
   it("never links an account at the other IdP by its email", async () => {

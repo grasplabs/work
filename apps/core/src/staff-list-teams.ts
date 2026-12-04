@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/membership-sql.ts";
+import { insertedTeams } from "./db/core/auth-inserts.ts";
 import { retiredTeamIds, staffListSynced, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { onboardingStore } from "./onboarding/store.ts";
@@ -200,14 +201,14 @@ export const syncTeams = async (
         ? []
         : [
             db
-              .insert(teams)
+              .insert(insertedTeams)
               .select(
                 sql`SELECT ${id}, ${name}, 0, ${organizationId}, ${now}, ${now}
                   WHERE ${holds}
                     AND NOT EXISTS (SELECT 1 FROM ${retiredTeamIds} WHERE ${retiredTeamIds.id} = ${id})`
               )
               .onConflictDoNothing()
-              .returning({ id: teams.id }),
+              .returning({ id: insertedTeams.id }),
             outboxedIfChanged(db, entry("team.created", id)),
           ]
   );

@@ -22,6 +22,16 @@ export const isRemovedAppRefusal = (error: unknown): boolean =>
     isRemovedAppRefusal(error.cause));
 
 /**
+ * Whether D1 refused a write for leaving the organization without an
+ * admin who may act: the triggers of migration 0318 abort any demotion,
+ * suspension or removal of the last one, whoever writes it.
+ */
+export const isLastAdminRefusal = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.message.includes("the organization keeps an admin") ||
+    isLastAdminRefusal(error.cause));
+
+/**
  * What D1 says when it couldn't be reached for a moment or reset under
  * the call (Cloudflare's own list of errors worth retrying), never a
  * refusal of what was asked: a constraint, a syntax error, a limit.

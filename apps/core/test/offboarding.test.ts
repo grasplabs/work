@@ -34,7 +34,6 @@ import {
   staffPerson,
   unique,
   whoami,
-  withSignIn,
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -782,7 +781,28 @@ describe("the organization's admins", () => {
         outcome(first.api.members.setRole(first.userId, "user")),
         outcome(second.api.members.setRole(second.userId, "user")),
       ]);
-      expect(outcomes.filter((each) => each === "ok")).toHaveLength(1);
+      // The one refused is told the company needs an admin.
+      expect(outcomes.toSorted()).toStrictEqual(["member.last_admin", "ok"]);
+      // oxlint-disable-next-line no-await-in-loop -- one round at a time
+      await expect(activeAdmins()).resolves.toBe(1);
+    }
+  });
+
+  it("keep one when two admins demote each other at once: whoever lost the role first may change none", async () => {
+    for (const _round of [1, 2, 3]) {
+      // oxlint-disable-next-line no-await-in-loop -- one round at a time
+      const [first, second] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "admin"),
+      ]);
+      // oxlint-disable-next-line no-await-in-loop -- one round at a time
+      await onlyAdmins(first.userId, second.userId);
+      // oxlint-disable-next-line no-await-in-loop -- one round at a time
+      const outcomes = await Promise.all([
+        outcome(first.api.members.setRole(second.userId, "user")),
+        outcome(second.api.members.setRole(first.userId, "user")),
+      ]);
+      expect(outcomes.toSorted()).toStrictEqual(["ok", "role.forbidden"]);
       // oxlint-disable-next-line no-await-in-loop -- one round at a time
       await expect(activeAdmins()).resolves.toBe(1);
     }
@@ -806,82 +826,5 @@ describe("the organization's admins", () => {
       // oxlint-disable-next-line no-await-in-loop -- one round at a time
       await expect(activeAdmins()).resolves.toBe(1);
     }
-  });
-
-  it("come back through the deployment's configured admins when none is left", async () => {
-    const configured = await signedInApi(idp, "admin");
-    const other = await signedInApi(idp, "admin");
-    const coreEnv = withSignIn({ admins: [configured.person.email] });
-    // Demoted while someone else is an admin: signing in keeps the role.
-    await other.api.members.setRole(configured.userId, "user");
-    await signedIn(idp, "microsoft", configured.person, { coreEnv });
-    await expect(nowSignedIn(configured.session)).resolves.toBe("user");
-
-    // No admin left (as after a D1 edit): signing in restores them.
-    await env.DB.prepare(
-      "UPDATE members SET role = 'user' WHERE role = 'admin'"
-    ).run();
-    await expect(activeAdmins()).resolves.toBe(0);
-    let again = "";
-    const audited = await auditedDuring(async () => {
-      again = await signedIn(idp, "microsoft", configured.person, { coreEnv });
-    });
-    await expect(nowSignedIn(again)).resolves.toBe("admin");
-    expect(audited).toContainEqual(
-      expect.objectContaining({
-        actor: { type: "system" },
-        action: "member.role.updated",
-        detail: {
-          userId: configured.userId,
-          role: "admin",
-          reason: "no_admin_left",
-        },
-      })
-    );
-  });
-
-  it("come back only with a record of it: a restore that can't be audited doesn't happen", async () => {
-    const configured = await signedInApi(idp, "admin");
-    const coreEnv = withSignIn({ admins: [configured.person.email] });
-    await env.DB.prepare(
-      "UPDATE members SET role = 'user' WHERE role = 'admin'"
-    ).run();
-    // The audit outbox refuses every write while the restore runs.
-    await env.DB.prepare(
-      "CREATE TRIGGER audit_outbox_down BEFORE INSERT ON audit_outbox BEGIN SELECT RAISE(ABORT, 'outbox down'); END"
-    ).run();
-    try {
-      await outcome(signIn(idp, "microsoft", configured.person, { coreEnv }));
-    } finally {
-      await env.DB.prepare("DROP TRIGGER audit_outbox_down").run();
-    }
-    await expect(activeAdmins()).resolves.toBe(0);
-
-    // Signing in again, with the outbox back, restores and records it.
-    let again = "";
-    const audited = await auditedDuring(async () => {
-      again = await signedIn(idp, "microsoft", configured.person, { coreEnv });
-    });
-    await expect(nowSignedIn(again)).resolves.toBe("admin");
-    expect(
-      audited.filter(
-        ({ action, detail }) =>
-          action === "member.role.updated" && detail?.reason === "no_admin_left"
-      )
-    ).toHaveLength(1);
-  });
-
-  it("don't come back when removed, configured or not", async () => {
-    const configured = await signedInApi(idp, "admin");
-    const admin = await signedInApi(idp, "admin");
-    await admin.api.members.remove(configured.userId);
-    await env.DB.prepare(
-      "UPDATE members SET role = 'user' WHERE role = 'admin'"
-    ).run();
-    const again = await signIn(idp, "microsoft", configured.person, {
-      coreEnv: withSignIn({ admins: [configured.person.email] }),
-    });
-    expect(again.session).toBeUndefined();
-    await expect(activeAdmins()).resolves.toBe(0);
   });
 });

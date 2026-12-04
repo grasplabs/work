@@ -44,7 +44,6 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import {
-  activeAdminExists,
   activeMember,
   isRemoved,
   memberNotRemoved,
@@ -56,6 +55,7 @@ import { signInConfig } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { personOf } from "./connections.ts";
+import { insertedInvitations } from "./db/core/auth-inserts.ts";
 import {
   channelAccounts,
   directoryPeople,
@@ -99,11 +99,13 @@ import type { SessionCheck } from "./session-check.ts";
 // decision Q10) fail with `permission.person_inactive`, since each call
 // checks the person is still a member.
 //
-// The organization always keeps an admin of its own: every change of a
-// membership or a role is one conditional statement here that also
-// requires the admin making it still to be one, and that another member
-// stays an admin (Grasp's staff never count as one). Better Auth's member routes are off
-// (`routes.ts`), since they read, then write.
+// The organization always keeps an admin of its own: the database refuses
+// any demotion, suspension or removal of its last admin who may act,
+// whoever writes it and however it races (migration 0318; `auditedBatch`
+// answers it as `member.last_admin`), and Grasp's staff, who are never
+// members, never count as one. Every change of a membership or a role is
+// one conditional statement here that also requires the admin making it
+// still to be one. Better Auth's member routes are off (`routes.ts`).
 
 /** Logs a refusal, IDs only, and hands back the error to throw. */
 const refusal = (by: Identity, error: CodedError): CodedError => {
@@ -307,10 +309,9 @@ const listDirectoryReads = async (
  * memberships, every session and notification they have, with the audit
  * event, in one
  * batch. The marker goes in only while they are a member and the admin
- * still is one, checked in the same statement, so a removal racing any
- * other change of membership or role (see `setMemberRole`) never leaves
- * the organization without an admin: the admin making it is never the one
- * removed. Everything after it runs only once the marker is there. Before
+ * still is one, checked in the same statement; the database refuses the
+ * whole batch should it take the company's last admin (migration 0318).
+ * Everything after it runs only once the marker is there. Before
  * it, under the same condition, a revocation is kept for every App they
  * reached, in the role and through the teams they had then.
  * Returns whether this call removed them, and the revocations it kept.
@@ -324,16 +325,7 @@ const recordRemoval = async (
   const db = drizzle(env.DB);
   const removed = sql`NOT ${notRemoved(userId)}`;
   // Whether or not they may act now: a suspended member is removed too.
-  // An admin only while another member stays one (`activeAdminExists`,
-  // as for a change of role): Grasp's staff are never that admin, so the
-  // company always keeps someone of its own who can keep them out.
-  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(env, by.userId)}
-    AND (${activeAdminExists(userId)} OR NOT EXISTS (
-      SELECT 1 FROM ${members}
-      WHERE ${members.organizationId} = ${organizationId}
-        AND ${members.userId} = ${userId}
-        AND ${members.role} = 'admin'
-    ))`;
+  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(env, by.userId)}`;
   const [keptForAll, keptForSome, inserted] = await auditedBatch(env, db, [
     // First, under the marker's own condition, while their membership and
     // teams are still there to say what they reached, in the role they
@@ -490,13 +482,9 @@ const removeMember = async (
       target,
       membership.id
     );
-    // Someone else's removal of them may have landed first; otherwise they
-    // are the company's last admin, or the admin stopped being one since
-    // their session was checked.
+    // Someone else's removal of them may have landed first; otherwise the
+    // admin stopped being one since their session was checked.
     if (!(removed || (await isRemoved(env, target)))) {
-      if (await stillAdmin(env, by.userId)) {
-        throw refusal(by, memberErrors.create("member.last_admin"));
-      }
       throw refusal(by, roleErrors.create("role.forbidden"));
     }
     identityChanged(env, [target]);
@@ -609,13 +597,11 @@ const directoryPlacement = async (
 /**
  * Gives the member `userId` `role`, the admin themselves included. One
  * conditional update: it changes the role only while it still is the one
- * read here, so the event records the role it replaced, while the admin
- * still is one and, unless the new role is admin, while someone other than
- * `userId` is an admin too. Every change of membership or role goes through
- * a statement like it (`recordRemoval`), so however they race, the
- * organization keeps an admin. When another admin changed the role in
- * between, it changes nothing and says so: the admin sees the new role and
- * can try again.
+ * read here, so the event records the role it replaced, and while the admin
+ * still is one. The database refuses it should it demote the company's
+ * last admin (migration 0318), however it races. When another admin
+ * changed the role in between, it changes nothing and says so: the admin
+ * sees the new role and can try again.
  */
 const setMemberRole = async (
   env: Env,
@@ -648,8 +634,6 @@ const setMemberRole = async (
     return;
   }
   const db = drizzle(env.DB);
-  const keepsAnAdmin =
-    newRole === "admin" ? sql`1` : activeAdminExists(target.data);
   const event = createAuditEvent(
     {
       actor: actorOf(by),
@@ -679,8 +663,7 @@ const setMemberRole = async (
           eq(members.userId, target.data),
           notRemoved(target.data),
           eq(members.role, membership.role),
-          isActiveAdmin(env, by.userId),
-          keepsAnAdmin
+          isActiveAdmin(env, by.userId)
         )
       )
       .returning({ id: members.id }),
@@ -699,10 +682,7 @@ const setMemberRole = async (
   if (!(await stillAdmin(env, by.userId))) {
     throw refusal(by, roleErrors.create("role.forbidden"));
   }
-  if (now.role !== membership.role) {
-    throw refusal(by, memberErrors.create("member.role_changed"));
-  }
-  throw refusal(by, memberErrors.create("member.last_admin"));
+  throw refusal(by, memberErrors.create("member.role_changed"));
 };
 
 /** Most `disconnectPersonal` batches the clock has in flight at once. */
@@ -937,17 +917,17 @@ const inviteMember = async (
   const expiresAt = new Date(now.getTime() + invitationLifetimeMs);
   const [inserted] = await auditedBatch(env, db, [
     db
-      .insert(invitations)
+      .insert(insertedInvitations)
       .select(
         sql`SELECT ${id}, ${organizationId}, ${address.data}, ${parsedRole.data},
-          NULL, 'pending', ${expiresAt.getTime()}, ${now.getTime()}, ${by.userId}
+          'pending', ${expiresAt.getTime()}, ${now.getTime()}, ${by.userId}
           WHERE NOT ${isMemberEmail(address.data)}
             AND NOT ${isRemovedEmail(address.data)}
             AND NOT ${erased}
             AND NOT ${isInvitedEmail(env, address.data, now)}
             AND ${isActiveAdmin(env, by.userId)}`
       )
-      .returning({ id: invitations.id }),
+      .returning({ id: insertedInvitations.id }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "member.invited",
