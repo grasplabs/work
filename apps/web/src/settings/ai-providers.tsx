@@ -679,6 +679,20 @@ const AddProviderSheet = ({
   );
 };
 
+/**
+ * The model a provider's key starts on while nothing is chosen: the first
+ * of its main ones (`featuredModels`) it serves. None for an endpoint of
+ * one's own, whose models the organization names.
+ */
+const startingModel = (
+  listed: AiProviderListed | undefined
+): string | undefined =>
+  listed === undefined
+    ? undefined
+    : featuredModels[listed.provider].find((model) =>
+        listed.models.some((each) => each.model === model)
+      );
+
 /** A custom endpoint's models: those chosen, and those named here. */
 const namedOf = (chosen: readonly string[], namedHere: readonly string[]) => [
   ...new Set(
@@ -1394,6 +1408,26 @@ export const AiProvidersSettings = ({
       if (!outcome.ok) {
         await session.aiProviders.remove(provider, saved.updatedAt);
         throw new Error(testFailureText(outcome.code, i18n));
+      }
+      // A working key and no default model yet: its provider's main model
+      // becomes the default, so chat answers straight away rather than
+      // waiting on a choice the admin may not know is theirs to make. Read
+      // again first, so a default another admin chose meanwhile stays. The
+      // key is connected either way: where this fails, the Models card
+      // still offers the choice.
+      const now = await session.aiProviders.list();
+      const first = startingModel(
+        now.providers.find((each) => each.provider === provider)
+      );
+      if (first !== undefined && (now.choice?.defaultModel ?? null) === null) {
+        await session.aiProviders
+          .setModels({
+            defaultModel: first,
+            fallbacks: (now.choice?.fallbacks ?? []).filter(
+              (each) => each !== first
+            ),
+          })
+          .catch(() => undefined);
       }
     });
   };
