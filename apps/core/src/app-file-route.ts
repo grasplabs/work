@@ -50,9 +50,9 @@ import type {
   Publishable,
 } from "./file-host.ts";
 import { identifyAppUser } from "./guest-access.ts";
+import { isOwnOrigin } from "./own-origin.ts";
 import { delivering, leasedBuild, personRefusal } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
-import { isOwnOrigin } from "./rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Core's file channel (spec 10.7.5): how a running App's page, through

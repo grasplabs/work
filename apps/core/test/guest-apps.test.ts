@@ -1,4 +1,3 @@
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import type { Json } from "@grasp-os/shared/json";
 import {
   appFunctionPath,
@@ -22,6 +21,7 @@ import {
   followedVersion,
   openRpc,
   outcome,
+  refusalCode,
   routed,
   signedInApi,
   signedInWithRole,
@@ -376,23 +376,16 @@ const call = async (
   if (lease.refused !== undefined) {
     return lease.refused;
   }
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: who.session,
-      [pagePersonHeader]: who.userId,
-      [pageLeaseHeader]: lease.lease,
-    },
-    body: JSON.stringify({
-      reference: { name: path, kind: release.app.functions[path]?.kind },
-      args,
-    }),
-  });
-  const answer: unknown = await response.json();
-  if (!response.ok) {
-    return errorPayloadSchema.parse(answer).code;
+  let answer: unknown;
+  try {
+    answer = await who.api.pages.frame(app, lease.lease).call(
+      JSON.stringify({
+        reference: { name: path, kind: release.app.functions[path]?.kind },
+        args,
+      })
+    );
+  } catch (error) {
+    return refusalCode(error);
   }
   const { result } = answeredSchema.parse(answer);
   if (!result.ok) {
@@ -972,21 +965,10 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const unshared = await call(shared, guest, "desk.notes");
     const before = await call(shared, removed, "desk.notes");
     await admin.api.members.remove(removed.userId);
+    // Their next request: a page's connection made with their cookie.
+    const { core } = await openRpc(removed.session);
     const after = await outcome(
-      routed(`${appFunctionPath}/${app}`, {
-        method: "POST",
-        headers: {
-          origin: clientOrigin,
-          "content-type": "application/json",
-          cookie: removed.session,
-          [pagePersonHeader]: removed.userId,
-        },
-        body: "{}",
-      }).then(async (response) => {
-        throw Object.assign(new Error("refused"), {
-          code: errorPayloadSchema.parse(await response.json()).code,
-        });
-      })
+      core.authenticate().pages.frame(app, "").call("{}")
     );
     await followed.release();
 

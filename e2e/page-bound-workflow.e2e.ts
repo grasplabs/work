@@ -1,9 +1,10 @@
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { expect } from "@playwright/test";
-import type { FrameLocator, Page, Route } from "@playwright/test";
+import type { FrameLocator, Page } from "@playwright/test";
 
 import { boundIn, testApp } from "../apps/core/test/app-definitions.ts";
 import type { TestApp } from "../apps/core/test/app-definitions.ts";
+import { callGate } from "./call-gate.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn, release } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -183,17 +184,15 @@ const openDesk = async (page: Page, app: string): Promise<FrameLocator> => {
 const field = (appPage: FrameLocator, name: string) =>
   appPage.getByRole("status", { name, exact: true });
 
-/** Whether `route` relays the page's call of the workflow's `start` mutation. */
-const startsRun = (route: Route): boolean =>
-  route.request().method() === "POST" &&
-  (route.request().postData() ?? "").includes('.mutations.start"');
-
 test("a page starts and cancels a bound workflow's run, and a reload during a start doesn't start it twice", async ({
   pageOf,
 }) => {
   const { builder, admin } = peopleIn("pageBoundWorkflow");
   const { app, workflow } = await boundApp(builder, admin);
   const page = await pageOf(builder);
+  // Core's answers to the page's calls of the workflow's `start` mutation,
+  // held back once asked to.
+  const starts = await callGate(page, ".mutations.start");
   const appPage = await openDesk(page, app);
 
   // Nothing runs until asked; the binding and the grant let them start one.
@@ -218,23 +217,13 @@ test("a page starts and cancels a bound workflow's run, and a reload during a st
   // A start that reached core, with the page loaded again before its
   // answer came back: core admitted one run, and the page loaded again
   // starts nothing, now or as it follows the workflow again.
-  const admitted = Promise.withResolvers<Route>();
-  await page.route("**/api/app-functions/**", async (route) => {
-    if (!startsRun(route)) {
-      await route.fallback();
-      return;
-    }
-    await route.fetch();
-    admitted.resolve(route);
-  });
+  starts.hold();
   await appPage.getByRole("button", { name: "Start follow-up" }).click();
   await expect(field(appPage, "Starting")).toHaveText("yes");
-  const lost = await admitted.promise;
+  await expect.poll(() => starts.stalled()).toBe(1);
   await page.reload();
-  await lost.abort().catch(() => {
-    // The page it answered is gone already.
-  });
-  await page.unrouteAll({ behavior: "ignoreErrors" });
+  // The answer held is for a page that is gone.
+  starts.forget();
   const reloaded = page.frameLocator('iframe[title="App"]');
   await expect(
     reloaded.getByRole("heading", { name: "Follow-ups" })

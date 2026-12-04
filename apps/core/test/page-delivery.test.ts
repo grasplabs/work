@@ -1,13 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pageLimits,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { pageLimits } from "@grasp-os/shared/pages";
 import type { PageBundle } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
@@ -32,14 +26,7 @@ import {
   modulePartsOf,
 } from "./page-frames.ts";
 import { calledAs, person as actingAs } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  routed,
-  signedInApi,
-} from "./sign-in.ts";
+import { auditedDuring, openRpc, outcome, signedInApi } from "./sign-in.ts";
 
 // Whether an App's data reaches code, taken from the side of the code that
 // wants it. A page core built and leased gets it with nobody's approval,
@@ -339,29 +326,16 @@ const called = async (
     /**
      * The idempotency key a page's session client sends every mutation
      * and action with: an action under one runs in its own invocation
-     * (app-function-route.ts), checked before it runs and before its
+     * (page-calls.ts), checked before it runs and before its
      * answer as an unkeyed call is.
      */
     key?: string;
   } = {}
 ): Promise<unknown> => {
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: person.session,
-      [pagePersonHeader]: person.userId,
-      ...(lease === undefined ? {} : { [pageLeaseHeader]: lease }),
-    },
-    body: await requestFor(app, contractId, input, key),
-  });
-  const answer: unknown = await response.json();
-  if (response.ok) {
-    return z.object({ result: z.unknown() }).parse(answer).result;
-  }
-  const { code, message } = errorPayloadSchema.parse(answer);
-  throw Object.assign(new Error(message), { code });
+  const answer: unknown = await person.api.pages
+    .frame(app, lease ?? "")
+    .call(await requestFor(app, contractId, input, key));
+  return z.object({ result: z.unknown() }).parse(answer).result;
 };
 
 /** What the App holds, as its page gets it. */

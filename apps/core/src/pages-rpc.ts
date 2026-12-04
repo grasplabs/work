@@ -38,6 +38,7 @@ import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
 import { isStub } from "./page-callbacks.ts";
 import type { PageCallback } from "./page-callbacks.ts";
+import { pageCall } from "./page-calls.ts";
 import {
   deliveryOf,
   delivering,
@@ -148,6 +149,50 @@ export const admitPreviewCall = async (
   if (!(await appHost(env, app).admitRequest(by.userId))) {
     throw rateLimited();
   }
+};
+
+/**
+ * A page's call's count against `by`'s requests of App `app`'s pages
+ * (`App.admitRequest`, `pageLimits.requests`), started now and not waited
+ * for until something the call would leave behind needs it (page-calls.ts
+ * says where): what it answers throws `page.rate_limited` once the count
+ * is refused, and the App's object failing as it does. Each count settles
+ * `limited`, the Apps whose last count on this connection was refused: a
+ * call of one of those waits for its own count before it runs, until a
+ * count is admitted again.
+ */
+const callCount = (
+  env: Env,
+  by: Pick<Identity, "userId">,
+  app: AppId,
+  limited: Set<AppId>
+): (() => Promise<void>) => {
+  // Settled whether or not anyone waits for it: a call refused before it
+  // needed its count leaves nothing unhandled.
+  const counting = (async (): Promise<
+    { admitted: boolean } | { failed: unknown }
+  > => {
+    try {
+      const taken = await appHost(env, app).admitRequest(by.userId);
+      if (taken) {
+        limited.delete(app);
+      } else {
+        limited.add(app);
+      }
+      return { admitted: taken };
+    } catch (error) {
+      return { failed: error };
+    }
+  })();
+  return async () => {
+    const counted = await counting;
+    if ("failed" in counted) {
+      throw counted.failed;
+    }
+    if (!counted.admitted) {
+      throw rateLimited();
+    }
+  };
 };
 
 /** `answer`, if it is no more than a page takes in one call. */
@@ -404,6 +449,8 @@ interface FrameConnection {
   readonly lease: PageLease | undefined;
   /** The connection's live queries, bounded for the whole tab. */
   readonly queries: QuerySubscriptions;
+  /** The Apps whose last call count on the connection was refused (`callCount`). */
+  readonly limited: Set<AppId>;
 }
 
 /**
@@ -616,6 +663,35 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
     );
   }
 
+  /**
+   * One call of the App's functions (page-calls.ts): `request` as the
+   * page's client wrote it. Counted against the person's requests of the
+   * App's pages without waiting for the count, unless the last count of
+   * the App on this connection was refused (`callCount`).
+   */
+  async call(request: string): Promise<unknown> {
+    const by = await this.#person();
+    const { env, app, lease, check, limited } = this.#connection;
+    if (
+      typeof request !== "string" ||
+      request.length > functionRequestMaxBytes
+    ) {
+      throw pageErrors.create("page.invalid");
+    }
+    const counted = callCount(env, by, app, limited);
+    if (limited.has(app)) {
+      await counted();
+    }
+    return await pageCall(env, {
+      by,
+      app,
+      lease,
+      request,
+      current: async () => await check(),
+      counted,
+    });
+  }
+
   async watchQuery(
     request: string,
     onSnapshot: (snapshot: QuerySnapshotPush) => void
@@ -677,6 +753,9 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
   /** This connection's live queries (query-subscriptions.ts). */
   readonly #queries: QuerySubscriptions;
 
+  /** The Apps whose last call count on this connection was refused. */
+  readonly #limited = new Set<AppId>();
+
   constructor(
     env: Env,
     check: SessionCheck,
@@ -725,6 +804,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
         app: id,
         lease: await readLease(this.#env, by.userId, id, lease),
         queries: this.#queries,
+        limited: this.#limited,
       });
     });
   }

@@ -15,10 +15,10 @@ interface Connection {
  * The messages that make a call, which Cap'n Web numbers in the order
  * they're sent on a connection, from 1: core answers each by its number.
  */
-const makesCall = /^\["(?:push|stream)",/u;
+export const makesCall = /^\["(?:push|stream)",/u;
 
 /** The number of the call `message` answers, if it's an answer of core's. */
-const answered = (message: Message): number | undefined => {
+export const answered = (message: Message): number | undefined => {
   const parsed: unknown = JSON.parse(String(message));
   if (!Array.isArray(parsed)) {
     return undefined;
@@ -27,6 +27,86 @@ const answered = (message: Message): number | undefined => {
   const [kind, id] = fields;
   const answers = kind === "resolve" || kind === "reject";
   return answers && typeof id === "number" ? id : undefined;
+};
+
+/** Whether `value` is a page's call of its App's function `name`, as its text. */
+const isCallOf = (value: string, name: string): boolean => {
+  try {
+    const call: unknown = JSON.parse(value);
+    return (
+      typeof call === "object" &&
+      call !== null &&
+      JSON.stringify(Reflect.get(call, "reference")).includes(`"${name}"`)
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * `value`, a message Cap'n Web sent, with each string in it that is a
+ * page's call of its App's function `name` (`frame.call(request)`, the
+ * request as JSON text) replaced by what `change` makes of the call.
+ */
+const changedCalls = (
+  value: unknown,
+  name: string,
+  change: (call: Record<string, unknown>) => Record<string, unknown>
+): unknown => {
+  if (typeof value === "string") {
+    if (!isCallOf(value, name)) {
+      return value;
+    }
+    const call: unknown = JSON.parse(value);
+    return typeof call === "object" && call !== null && !Array.isArray(call)
+      ? JSON.stringify(change(Object.fromEntries(Object.entries(call))))
+      : value;
+  }
+  if (Array.isArray(value)) {
+    const items: unknown[] = value;
+    return items.map((item) => changedCalls(item, name, change));
+  }
+  return value;
+};
+
+/**
+ * The page's message `message` with its call of the App's function
+ * `name`, if it makes one, changed as `change` says: for a test that has
+ * core refuse a call for real, as nothing a call carries is held back.
+ */
+export const withCall = (
+  message: Message,
+  name: string,
+  change: (call: Record<string, unknown>) => Record<string, unknown>
+): string =>
+  JSON.stringify(changedCalls(JSON.parse(String(message)), name, change));
+
+/**
+ * The request of the page's call of the App's function `name` that
+ * `message` makes, as the page's client wrote it; none for any other
+ * message.
+ */
+export const requestIn = (
+  message: Message,
+  name: string
+): string | undefined => {
+  const find = (value: unknown): string | undefined => {
+    if (typeof value === "string") {
+      return isCallOf(value, name) ? value : undefined;
+    }
+    if (!Array.isArray(value)) {
+      return undefined;
+    }
+    const items: unknown[] = value;
+    for (const item of items) {
+      const found = find(item);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  };
+  return find(JSON.parse(String(message)));
 };
 
 /**
@@ -96,6 +176,17 @@ export const callGate = async (page: Page, call: string) => {
           // oxlint-disable-next-line no-await-in-loop -- one socket at a time
           await connection.page.close();
         }
+      }
+    },
+    /**
+     * Stops holding answers, and lets go of those held without sending
+     * them: for a page that left meanwhile, whose connection is gone.
+     */
+    forget: () => {
+      holding = false;
+      for (const connection of connections) {
+        connection.held.clear();
+        connection.answers.length = 0;
       }
     },
     release: () => {

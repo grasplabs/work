@@ -304,6 +304,7 @@ describe(
         lease,
         cookie: shared.session,
         person: shared.userId,
+        pages: shared.api.pages,
       });
       const keyed = {
         idempotencyKey: "app-builder",

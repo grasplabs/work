@@ -177,9 +177,9 @@ describe("Grasp staff's views, audited", () => {
         },
       ],
       [
-        "app.functions",
+        "app.functions.stream",
         async () =>
-          await routed(`/api/app-functions/${app}`, {
+          await routed(`/api/app-functions/${app}/stream`, {
             method: "POST",
             headers: {
               cookie: session,
@@ -227,7 +227,7 @@ describe("Grasp staff's views, audited", () => {
     });
   });
 
-  it("write a call of an App's functions whose body is past its bound, refused as too large", async () => {
+  it("write a streaming call of an App's functions whose body is past its bound, refused as too large", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Notes" });
     const { session, api } = await staffOn();
@@ -235,7 +235,7 @@ describe("Grasp staff's views, audited", () => {
     let status = 0;
     const events = await auditedDuring(
       async () => {
-        const response = await routed(`/api/app-functions/${app}`, {
+        const response = await routed(`/api/app-functions/${app}/stream`, {
           method: "POST",
           headers: {
             cookie: session,
@@ -252,7 +252,7 @@ describe("Grasp staff's views, audited", () => {
     );
     expect({ status, surfaces: surfacesOf(events) }).toStrictEqual({
       status: 413,
-      surfaces: ["app.functions"],
+      surfaces: ["app.functions.stream"],
     });
   });
 
@@ -361,6 +361,7 @@ describe("Grasp staff's views, audited", () => {
           // past its check to follow a query.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
           queries: {} as never,
+          limited: new Set(),
         })
     );
 
@@ -480,6 +481,7 @@ describe("Grasp staff's views, audited", () => {
       // doesn't exist, so none follows a query.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
       queries: {} as never,
+      limited: new Set(),
     });
     // Closing lets go of what the frame follows: it reads and changes
     // nothing of the client's.

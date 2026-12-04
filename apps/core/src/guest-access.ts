@@ -42,8 +42,8 @@ export type GuestRpc = (typeof guestRpc)[number];
 
 /** Core's own routes a guest may call, as their operations name them. */
 export const guestRoutes = [
-  // An App's functions, through the one page-call path (page-calls.ts).
-  "app.functions",
+  // An App's streaming actions (page-calls.ts); its other calls go over
+  // the page's connection (`pages.frame`).
   "app.functions.stream",
   // An App's files and links, as far as its user gets them.
   "app.files",
