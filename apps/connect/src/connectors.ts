@@ -153,15 +153,29 @@ export const nativeAction = async (
 };
 
 /**
- * A result of a call whose outcome its writes' object says is unknown
- * (call-writes.ts): its connector sent a request after its write, or
- * answered while its write was out or had no answer. Of unknown outcome,
- * whatever it said, so its key is spent and it is never sent again under
- * it (call.ts).
+ * Whether a write answered `status` did nothing, so a call that says so
+ * after its write went out is believed: a 4xx, the vendor refusing the
+ * request. What is guarded against is the connector's code, which chooses
+ * what it says but not what its vendor answers; a 4xx refuses a request
+ * before acting, as the SDK already rests on (provider.ts `failureOf`).
+ * Egress reads no bodies, so a narrower rule (429 only) would end a write
+ * refused as a rate limit some other way, such as Google's 403
+ * `rateLimitExceeded`, as unknown, though it did nothing. A vendor that
+ * acts and still answers 4xx is believed.
+ */
+const didNothing = (status: number): boolean => status >= 400 && status < 500;
+
+/**
+ * A result of a call whose outcome is unknown, whatever it said, by what
+ * its writes' object saw (call-writes.ts): its connector sent a request
+ * after its write, answered while its write was out or had no answer, or
+ * said it did nothing after a write that went out and that its vendor
+ * didn't refuse (`didNothing`). Its key is spent and it is
+ * never sent again under it (call.ts).
  */
 const writeUnknown: McpToolResult = {
   output: JSON.stringify(
-    "The connector didn't wait for its write, or sent a request after it: what the call did is unknown"
+    "The connector's write went out, and what it did is unknown: it didn't wait for its write, sent a request after it, or said it did nothing though its vendor didn't refuse the write"
   ),
   provenance: [],
   isError: true,
@@ -193,9 +207,10 @@ const writesUnopened: McpToolResult = {
  * egress `props`, read up to `maxBytes` an answer within `timeoutMs` in
  * all, which is also how long its egress stays open. A run whose routes
  * can write is opened in its object (call-writes.ts) as the server is
- * called, and ended when it has answered (a call, a sync page, a poll):
- * nothing of the connector's code goes out after that, and a call whose
- * outcome its object says is unknown is of unknown outcome.
+ * called, and ended when it has answered: nothing of the connector's code
+ * goes out after that, and a call whose run ended unknown, or that says
+ * it did nothing after a write that went out (`didNothing`), is of
+ * unknown outcome.
  */
 const serverWith = (
   env: Env,
@@ -221,8 +236,11 @@ const serverWith = (
   if (!writesIn(props.routes)) {
     return server;
   }
-  // Opened only as the server is called: a server opened and never
-  // called (a call answered from its stored row) leaves no run behind.
+  // Only a call: a sync page, an event poll and a sign-in's address read
+  // run on routes that only read (their manifests' rules), so they never
+  // get here. Opened only as the server is called: a server opened and
+  // never called (a call answered from its stored row) leaves no run
+  // behind.
   return {
     ...server,
     call: async (name, input, meta) => {
@@ -240,7 +258,12 @@ const serverWith = (
         await endRun(env, run);
         throw error;
       }
-      if (!(await endRun(env, run))) {
+      const ending = await endRun(env, run);
+      if (
+        ending === "no_write" ||
+        (ending !== "unknown" &&
+          (!result.notPerformed || didNothing(ending.wrote)))
+      ) {
         return result;
       }
       log.warn("call.write_unknown", {
@@ -249,19 +272,6 @@ const serverWith = (
         action: name,
       });
       return writeUnknown;
-    },
-    // A sync page, an event poll or a sign-in's address read: no side
-    // effect and no key, so its verdict isn't read. Ended all the same, so
-    // nothing its code sends after answering goes out. (An event poll runs
-    // on its action's routes: those of a read, which the SDK has declare
-    // GET routes only, so it is never counted at all.)
-    send: async (method, params) => {
-      await openRun(env, run, expiresAt);
-      try {
-        return await server.send(method, params);
-      } finally {
-        await endRun(env, run);
-      }
     },
   };
 };

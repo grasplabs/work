@@ -81,16 +81,20 @@ import type { SessionRoute } from "./tokens.ts";
 // is out (its answer's headers not back) are refused before they leave.
 // Connect's "nothing was done" and "outcome unknown" rest on that rule; a
 // run refused after its write went out is a call of unknown outcome
-// (connectors.ts `serverWith`), whatever its connector says. A request
-// refused for a reason of the moment (a write while another request is
-// out, or its object down for a moment) is held back (`egressKind.held`):
-// the SDK, which sends nothing after its write, says its call did nothing,
-// so its key is free to try again, unless the run ends unknown.
+// (connectors.ts `serverWith`), whatever its connector says. The object
+// is told how each request came back, its write's answer's status
+// included, so connect believes a call that says it did nothing after
+// its write only when its vendor refused the write (a 4xx), or it never
+// left. A request refused for
+// a reason of the moment (a write while another request is out, or its
+// object down for a moment) is held back (`egressKind.held`): the SDK,
+// which sends nothing after its write, says its call did nothing, so its
+// key is free to try again, unless the run ends unknown.
 //
 // A provider's 429 goes back to the connector as it is. Whether its call
-// did nothing (`notPerformedMetaKey`) is the connector's to say: this
-// handler can't tell a rate limit its connector's vendor reports some
-// other way (`isThrottled`). But a rate limit from a host the credential
+// did nothing (`notPerformedMetaKey`) is the connector's to say, within
+// what the run's object saw: this handler can't tell a rate limit its
+// connector's vendor reports some other way (`isThrottled`). But a rate limit from a host the credential
 // goes to is the account's, not the call's: the handler pauses the
 // connection for as long as the provider asks (`pauseAsked`), on the row
 // every call reads its credential from, so every caller waits with it
@@ -638,6 +642,10 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
           );
     }
     const carries = credentialHosts.includes(declared);
+    /** Whether the request left: a write that never did changed nothing. */
+    let left = false;
+    /** The status of the provider's answer to it, once it has one. */
+    let status: number | undefined;
     const send = async (
       sent: EgressProps["credential"]
     ): Promise<Response | undefined> => {
@@ -655,6 +663,7 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
       if (carries) {
         headers.set(sent.header, sent.value);
       }
+      left = true;
       try {
         return await outbound(
           this.env,
@@ -713,6 +722,7 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
       if (sent === undefined) {
         return egressAnswer(egressKind.failed);
       }
+      ({ status } = sent);
       // Hosts, methods, declared paths and statuses only: never the path
       // as sent, the query, headers or bodies (R17, EG7).
       log.info("egress.request", {
@@ -737,16 +747,11 @@ export class ConnectorEgress extends WorkerEntrypoint<Env, EgressProps> {
     try {
       response = await answered();
     } finally {
-      // Its answer's headers are back, or there is none (it failed, or was
-      // cut off): no longer out, whether or not the connector ever reads
-      // its body. A write with no answer leaves its call's outcome unknown.
-      await admitted(
-        response !== undefined &&
-          !(
-            ownAnswers.has(response) &&
-            response.headers.get(egressHeader) === egressKind.failed
-          )
-      );
+      // Its answer's headers are back, or there is none (it failed after
+      // it left, or was cut off), or it never left: no longer out, whether
+      // or not the connector ever reads its body. A write with no answer
+      // leaves its call's outcome unknown; one that never left, none.
+      await admitted(status ?? (left ? "unanswered" : "unsent"));
     }
     if (ownAnswers.has(response)) {
       return response;
