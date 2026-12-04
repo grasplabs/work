@@ -786,7 +786,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     const name = named("dates");
     await publish(plain(name, "1.0.0"));
     const builder = await api.whoami();
-    // Its agent asks for the package, as its code does (env.build).
+    // Its agent asks for the package, as its code does (buildResolveDependencies).
     const request = await resolveDependencies(
       env,
       {
