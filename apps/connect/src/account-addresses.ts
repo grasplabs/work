@@ -5,7 +5,7 @@ import {
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { nativeConnector } from "./bundled-connectors.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import { addressesServer } from "./connectors.ts";
 import { McpError } from "./mcp.ts";
 import type { TokenSet } from "./oauth-client.ts";
@@ -79,13 +79,13 @@ export const accountAddressesOf = async (
   provider: OAuthProviderConfig,
   { accessToken, hosts = {} }: Pick<TokenSet, "accessToken" | "hosts">
 ): Promise<AccountAddresses | undefined> => {
-  // The release's own connector for the provider, never one added from a
-  // URL (`provider.connector`), and only one whose connections are this
-  // provider's: a config that signs in as another's, with its server, has
-  // a token of its own that the other's reader never gets.
+  // The connector `connectorFor` finds for the provider, never one added
+  // from a URL (`provider.connector`), and only one whose connections are
+  // this provider's: a config that signs in as another's, with its server,
+  // has a token of its own that the other's reader never gets.
   const connector =
     provider.connector === undefined
-      ? nativeConnector(provider.server)
+      ? await connectorFor(env, provider.server)
       : undefined;
   const routes = connector?.manifest.addresses?.routes;
   if (
