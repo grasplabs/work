@@ -1120,7 +1120,6 @@ msgstr "{name} is erased."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} is invited but not interviewed yet."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} is live"
@@ -14518,10 +14517,6 @@ msgstr "Publish"
 msgid "Publish {name}"
 msgstr "Publish {name}"
 
-#: src/pages/frame-failure.tsx
-msgid "Publish again"
-msgstr "Publish again"
-
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Published a version"
@@ -18120,6 +18115,10 @@ msgstr "Terms"
 #: src/settings/event-source-activity.tsx
 msgid "Test"
 msgstr "Test"
+
+#: src/apps/app-workspace.tsx
+msgid "Test data"
+msgstr "Test data"
 
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
@@ -23663,6 +23662,14 @@ msgstr "Your triggers stopped hearing new mail at {name}"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Your version of the App"
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data."
+msgstr "Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data."
+
+#: src/apps/test-data.tsx
+msgid "Your version runs on test data, and there is none yet."
+msgstr "Your version runs on test data, and there is none yet."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

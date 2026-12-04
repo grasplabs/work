@@ -1,6 +1,6 @@
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
-import type { Draft } from "@grasp-os/shared/drafts";
+import type { Draft, DraftRead } from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
@@ -9,6 +9,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
@@ -24,7 +25,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { toast } from "@grasp-os/ui/components/toast";
 import {
   AppWindowIcon,
   ArchiveIcon,
@@ -50,7 +50,6 @@ import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
-import { publishFailureText, settled } from "../drafts/publish-errors.ts";
 import {
   ShareWithTeam,
   showsUnpublishedChanges,
@@ -70,7 +69,6 @@ import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameCover } from "../pages/frame-cover.tsx";
 import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameFix, FrameStatus } from "../pages/page-frame.tsx";
-import { useVersionPushes } from "../pages/use-version-pushes.ts";
 import { useCore } from "../use-core.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
@@ -92,6 +90,7 @@ import type {
 } from "./preview-controls.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
 import {
+  NoTestData,
   TestDataEmptied,
   useAskForTestData,
   useTurnsEnded,
@@ -117,28 +116,29 @@ const AppCode = lazy(async () => {
 // always shows the App: an App with no page yet asks what it should do
 // (app-start.tsx), and one just made says what to do next, once
 // (made-tip.ts).
-// What the main area shows follows what only its builders see, on its
-// own: while there are changes only they see (or the team has no version
-// yet), their working version, the App as its draft has it, the compiled
-// pages of core's draft, shared by all its builders, on test data they
-// share; Data shows that test data, and Code the draft's files. With
-// nothing only they see, exactly what the team sees: the App's current
-// page, as the person, on its real data, as /apps/$app runs it; Data its
-// real records, Code that version's files; the preview shows their
-// version all the same, which is the team's then, so the chat's first
-// change comes into its frame in place, as each after it does. The bar's
-// state says which:
-// "Only you see this", or the changes line under the bar while there are
-// changes; otherwise who uses what is shown. With changes, "See what your
-// team sees", under "…" (`?env=live`), shows the team's version instead,
-// with a strip over it that leads back. The chat that builds it is Grasp's own (chat/global-chat.tsx),
-// about this App (chat/chat-subject.ts): the App's chat, docked open
+// The main area shows the builders' version, the App as its draft has
+// it: the compiled pages of core's draft, shared by all its builders, on
+// test data they share; Data shows that test data, and Code the draft's
+// files. While nothing is changed over the team's version, the draft is
+// that version, so the preview shows it all the same, in the one frame
+// every change of the draft then comes into in place, the chat's first
+// too. "See what your team sees", under "…" (`?env=live`), shows exactly
+// what the team sees instead: the App's current page, as the person, on
+// its real data, as /apps/$app runs it; Data its real records, Code that
+// version's files; with a strip over it that leads back. The bar marks
+// the builders' version "Test data", and a band above the preview says
+// when it has none yet, with Add test data, so an empty App is never
+// mistaken for the team's. The bar's state says who sees what: "Only you see this", or the changes line under the
+// bar while there are changes; otherwise who uses what is shown. The chat
+// that builds it is Grasp's own (chat/global-chat.tsx), about this App
+// (chat/chat-subject.ts): the App's chat, docked open
 // beside the workspace.
 //
 // Publishing is what gives the team the changes, and sharing is who the
 // team is: Share asks who gets the App, Publish says where it stands and
-// makes the changes live; once shared and live, a line under the bar says
-// how many changes only its builders see, with Undo
+// makes the changes live, or the version live again as it is where a
+// Grasp update left it unable to open; once shared and live, a line
+// under the bar says how many changes only its builders see, with Undo
 // (drafts/share-with-team.tsx). The
 // chat's agent never publishes or shares.
 // History, in Settings, steps the changes back and goes back to an
@@ -239,13 +239,10 @@ const styles = stylex.create({
 const MoreMenu = ({
   app,
   chatId,
-  changing,
   linked,
 }: {
   app: App;
   chatId: string | undefined;
-  /** Whether there are changes only its builders see, which the workspace shows. */
-  changing: boolean;
   /** Whether the link is set from here: not while Publish's dialog sets it. */
   linked: boolean;
 }) => {
@@ -271,13 +268,17 @@ const MoreMenu = ({
               {t`Link`}
             </DropdownMenuItem>
           )}
-          {live && changing ? (
+          {live ? (
             <DropdownMenuItem asChild icon={UsersIcon}>
               <Link
                 from="/apps/$app"
                 params={{ app: app.id }}
                 replace
-                search={(held) => ({ project: held.project, env: "live" })}
+                search={(held) => ({
+                  view: held.view,
+                  project: held.project,
+                  env: "live",
+                })}
                 to="/apps/$app"
               >
                 {t`See what your team sees`}
@@ -316,16 +317,19 @@ const WorkspaceBar = ({
   onShared,
   preview,
   status,
+  testData = false,
 }: {
   app: ViewedApp;
   back: Crumb;
   view: WorkspaceView;
+  /** Whether the preview shows the builders' version, on its test data: marked so beside its status. */
+  testData?: boolean;
   /** The preview's own controls, beside the views while it shows. */
   preview?: PreviewControlsProps | undefined;
   /** What the preview's frame is doing besides showing the App. */
   status?: FrameStatus | undefined;
   /** The App's changes, as read last; none while they are read, or archived. */
-  draft: Draft | undefined;
+  draft: DraftRead | undefined;
   /** Whom it is shared with; none while they are read. */
   members: readonly SubjectMember[] | undefined;
   /** Whether the chat's agent is at work on it, or checking it. */
@@ -339,6 +343,7 @@ const WorkspaceBar = ({
   /** Told once it was shared or published from here. */
   onShared?: () => void;
 }) => {
+  const { t } = useLingui();
   const { archived } = app;
   const shares = sharesApp(app);
   if (settingUp) {
@@ -353,12 +358,7 @@ const WorkspaceBar = ({
           {view === "preview" && preview !== undefined ? (
             <PreviewControls {...preview} />
           ) : null}
-          <MoreMenu
-            app={app}
-            changing={hasChanges(draft)}
-            chatId={chatId}
-            linked={!shares}
-          />
+          <MoreMenu app={app} chatId={chatId} linked={!shares} />
           {shares ? (
             <ShareWithTeam
               app={app}
@@ -384,7 +384,18 @@ const WorkspaceBar = ({
       // change and nothing moves as it speaks.
       status={
         view === "preview" && preview !== undefined ? (
-          <FrameStatusLine status={status} />
+          <>
+            {testData ? (
+              <Badge
+                size="sm"
+                tooltip={t`Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data.`}
+                variant="secondary"
+              >
+                {t`Test data`}
+              </Badge>
+            ) : null}
+            <FrameStatusLine status={status} />
+          </>
         ) : undefined
       }
       state={
@@ -768,12 +779,24 @@ const PreviewArea = ({
         never later: the person may use it while Grasp still works, and
         a tip put over it then would push the page down under their
         pointer, a click meant for the page landing on the tip. */}
-      {shown === undefined && ready ? <MadeTip app={app.id} /> : null}
+      {/* An App just made, never one its team has: they see it too. */}
+      {shown === undefined && ready && app.currentVersion === null ? (
+        <MadeTip app={app.id} />
+      ) : null}
       {shown === undefined && ready ? (
         <TestDataEmptied
           app={app.id}
           reads={turnsEnded}
           revision={revision}
+          style={styles.strip}
+        />
+      ) : null}
+      {shown === undefined && ready ? (
+        <NoTestData
+          app={app.id}
+          reads={turnsEnded}
+          revision={revision}
+          running={running}
           style={styles.strip}
         />
       ) : null}
@@ -819,62 +842,27 @@ const PreviewArea = ({
 };
 
 /**
- * The main area's preview of what the team sees: the App's current page,
- * as /apps/$app runs it, as the person, on its real data; nothing while
- * the team has no version. For its builders (`building`), a version with
- * no page (an App of workflows alone) asks what the App should do
- * instead, until the App's next version; and a version published before
- * a Grasp update offers Publish again once the draft is read and has no
- * changes, which publishes it at the revision read (core seals the same
- * source on this release, and refuses it as `draft.conflict` once the
- * draft moved past it); changes are published from the bar, as ever.
+ * The main area's preview of what the team sees, asked for from "…"
+ * (`?env=live`): the App's current page, as /apps/$app runs it, as the
+ * person, on its real data; nothing while the team has no version. A
+ * version published before a Grasp update fails here as it fails for the
+ * team; the bar's Publish publishes it again as it is (share-with-team.tsx).
  */
 const LivePreview = ({
   app,
   at,
   width,
-  building,
   onStatus,
 }: {
   app: App;
   /** The page it shows; its first while none was picked. */
   at: string | undefined;
   width: PreviewWidth;
-  /**
-   * With `unchanged`, the draft's revision as read while it has no
-   * changes: what Publish again publishes.
-   */
-  building?: { running: boolean; unchanged: number | undefined };
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
-  const core = useCore();
-  const router = useRouter();
-  const pushes = useVersionPushes([app.id])[app.id] ?? 0;
-  // The version pushes after which core found no page to run.
-  const [endedAt, setEndedAt] = useState<number>();
   const { name } = app;
-  const publishAgain = async (revision: number): Promise<boolean> => {
-    const subject = { kind: "app", id: app.id } as const;
-    const published = await settled(
-      core,
-      async (session) => await session.drafts.publish(subject, revision)
-    );
-    if (!published.ok) {
-      toast.error(publishFailureText(published.error));
-      return false;
-    }
-    await router.invalidate({ sync: true });
-    toast.success(t`${name} is live`);
-    return true;
-  };
-  // Offered for its builders only while Grasp isn't at work on the draft.
-  const publishable =
-    building?.running === false ? building.unchanged : undefined;
-  if (building !== undefined && endedAt === pushes) {
-    return <NoPageYet app={app.id} running={building.running} />;
-  }
   if (app.currentVersion === null) {
     return (
       <PreviewState icon={AppWindowIcon} title={t`Your team has nothing yet`}>
@@ -884,24 +872,7 @@ const LivePreview = ({
   }
   return (
     <PreviewCanvas label={t`${name}, as your team sees it`} width={width}>
-      <PageFrame
-        app={app.id}
-        at={at}
-        bare
-        embedded
-        onEnded={(end) => {
-          if (
-            end.status === "failed" &&
-            (end.reason === "not-running" || end.reason === "not-found")
-          ) {
-            setEndedAt(pushes);
-          }
-        }}
-        onStatus={onStatus}
-        {...(publishable === undefined
-          ? {}
-          : { onPublish: async () => await publishAgain(publishable) })}
-      />
+      <PageFrame app={app.id} at={at} bare embedded onStatus={onStatus} />
     </PreviewCanvas>
   );
 };
@@ -1018,35 +989,18 @@ const MainArea = ({
 );
 
 /**
- * Whether the workspace's Code and Data show what the team sees: unless
- * there is something only its builders see (changes, or no version of
- * the team's yet). Asked for (`?env=live`), they show it over the
- * changes, with the way back, and so does the preview, which otherwise
- * shows the builders' version (`teamsPreview`). An earlier state or
- * version History opened shows as asked; while the draft is read,
- * nothing is decided yet.
+ * Whether the workspace shows what the team sees: only when asked for
+ * (`?env=live`), never an earlier state or version History opened.
+ * Otherwise it shows the builders' version, the draft, which is the
+ * team's while nothing is changed over it: one preview frame throughout,
+ * so the chat's first change comes into it in place, as every change
+ * after it does. The team's version runs as the person on the App's real
+ * data, in a frame of its own, which no change of the draft can come into.
  */
-const showsTeams = ({
-  app,
-  draft,
-  env,
-  shown,
-}: {
-  app: App;
-  draft: Draft | undefined;
-  env: WorkspaceEnv;
-  shown: ReadOnlyShown | undefined;
-}): boolean => {
-  if (shown !== undefined) {
-    return false;
-  }
-  if (env === "live") {
-    return true;
-  }
-  return (
-    app.currentVersion !== null && draft !== undefined && !hasChanges(draft)
-  );
-};
+const showsTeams = (
+  env: WorkspaceEnv,
+  shown: ReadOnlyShown | undefined
+): boolean => shown === undefined && env === "live";
 
 /** The preview's frame, as it last said, at the draft's revision. */
 interface FrameAt {
@@ -1231,15 +1185,8 @@ const Building = ({
     revision: revision ?? 0,
   });
   const settingUp = setUp !== "ready";
-  const theirs = showsTeams({ app, draft, env, shown });
+  const theirs = showsTeams(env, shown);
   const showing: WorkspaceEnv = theirs ? "live" : "draft";
-  // The preview is the builders' version unless they asked for the
-  // team's (`?env=live`): with nothing changed over the team's version,
-  // the draft is that version, so it shows the same pages, in the one
-  // frame every change of the draft comes into in place, the chat's first
-  // too. The team's version runs as the person on the App's real data, in
-  // a frame of its own, which no change of the draft can come into.
-  const teamsPreview = shown === undefined && env === "live";
   const { changesLine, previewed } = useChangesLine({
     app,
     draft,
@@ -1248,7 +1195,7 @@ const Building = ({
   });
   const { controls, width, page, reloads } = usePreviewControls(
     app,
-    teamsPreview,
+    theirs,
     draft
   );
   // What the preview's frame is doing besides showing the App, said in
@@ -1272,11 +1219,12 @@ const Building = ({
           running={busy}
           settingUp={settingUp}
           status={status}
+          testData={!theirs && shown === undefined}
           view={view}
         />
       }
     >
-      {env === "live" && changing ? <TeamViewBar app={app.id} /> : null}
+      {theirs ? <TeamViewBar app={app.id} /> : null}
       {changesLine && draft !== undefined ? (
         <UnpublishedChanges draft={draft} onChanged={reread} running={busy} />
       ) : null}
@@ -1296,15 +1244,10 @@ const Building = ({
         }}
         identity={identity}
         preview={
-          teamsPreview ? (
+          theirs ? (
             <LivePreview
               app={app}
               at={page}
-              building={{
-                running,
-                unchanged:
-                  draft === undefined || changing ? undefined : draft.revision,
-              }}
               key={`live/${reloads}`}
               onStatus={setStatus}
               width={width}

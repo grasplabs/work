@@ -1120,7 +1120,6 @@ msgstr "{name} est effacé."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} est invitée, mais pas encore interviewée."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} est en ligne"
@@ -14518,10 +14517,6 @@ msgstr "Publier"
 msgid "Publish {name}"
 msgstr "Publier {name}"
 
-#: src/pages/frame-failure.tsx
-msgid "Publish again"
-msgstr "Publier à nouveau"
-
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "A publié une version"
@@ -18120,6 +18115,10 @@ msgstr "Conditions"
 #: src/settings/event-source-activity.tsx
 msgid "Test"
 msgstr "Tester"
+
+#: src/apps/app-workspace.tsx
+msgid "Test data"
+msgstr "Données de test"
 
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
@@ -23663,6 +23662,14 @@ msgstr "Vos déclencheurs ne reçoivent plus de nouveaux e-mails de {name}"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Votre version de l’App"
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data."
+msgstr "Votre version fonctionne avec des données de test que seules les personnes qui créent l’App voient. Ce que voit votre équipe, sous …, fonctionne avec les vraies données de l’App."
+
+#: src/apps/test-data.tsx
+msgid "Your version runs on test data, and there is none yet."
+msgstr "Votre version fonctionne avec des données de test, et il n’y en a pas encore."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

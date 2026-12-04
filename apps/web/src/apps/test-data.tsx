@@ -1,6 +1,7 @@
 import type { TestDataEmptied as Emptied } from "@grasp-os/shared/app-review";
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
@@ -19,7 +20,8 @@ import { useCoreRead } from "./use-core-read.ts";
 // Grasp asks it to fix something (fix-with-grasp.ts), its agent adding
 // them through the App's own functions; and the notice, above the preview
 // and in Data, that a change of the data model emptied it (core's
-// app-preview.ts `testStore`), which this browser remembers once closed.
+// app-preview.ts `testStore`), which this browser remembers once closed;
+// and the band above the preview while it has none (`NoTestData`).
 
 /**
  * Asking the App's chat for test data (true once it was sent), and why it
@@ -173,6 +175,53 @@ export const TestDataEmptied = ({
       <AlertDescription>
         {t`The change to ${tables} couldn't keep the test data, so it is empty again. The live data isn't touched.`}
       </AlertDescription>
+    </Alert>
+  );
+};
+
+/**
+ * That the preview runs on test data and has none yet, so the App shows
+ * empty, with Add test data: one band across the top of where it stands
+ * (`style`), never over the App, while every table of the test data is
+ * empty. Read again at each revision of the draft and each time the test
+ * data may have changed besides (`reads`).
+ */
+export const NoTestData = ({
+  app,
+  revision,
+  reads,
+  running,
+  style,
+}: {
+  app: string;
+  revision: number;
+  reads: number;
+  /** Whether the chat's agent is at work: Add test data waits for it. */
+  running: boolean;
+  style?: LayoutStyle;
+}) => {
+  const { t } = useLingui();
+  const { onAsk, unavailable } = useAskForTestData();
+  const read = useCoreRead(
+    `${app}/${revision}/${reads}`,
+    async (session) => await session.apps.preview.tables(app)
+  );
+  const tables = read?.state === "ready" ? read.data : [];
+  if (tables.length === 0 || tables.some(({ records }) => records !== 0)) {
+    return null;
+  }
+  return (
+    <Alert appearance="banner" {...(style === undefined ? {} : { style })}>
+      <AlertDescription>
+        {t`Your version runs on test data, and there is none yet.`}
+      </AlertDescription>
+      <AlertAction>
+        <AddTestData
+          onAsk={onAsk}
+          running={running}
+          unavailable={unavailable}
+        />
+      </AlertAction>
     </Alert>
   );
 };

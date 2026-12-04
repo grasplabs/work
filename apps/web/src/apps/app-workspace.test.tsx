@@ -146,6 +146,7 @@ const fakeApps = ({
   points = [],
   restoreConflicts = 0,
   emptied = null,
+  testRecords,
 }: {
   role?: ViewedApp["role"];
   archived?: boolean;
@@ -158,6 +159,8 @@ const fakeApps = ({
   restoreConflicts?: number;
   /** That the test data was emptied as the data model changed, as core says. */
   emptied?: { id: string; tables: string[] } | null;
+  /** How many records the preview's one test table holds; no table without. */
+  testRecords?: number;
 } = {}) => {
   const calls: string[] = [];
   let conflicts = restoreConflicts;
@@ -198,6 +201,21 @@ const fakeApps = ({
       get: async (): Promise<ViewedApp> => await Promise.resolve(app),
       preview: {
         testDataEmptied: async () => await Promise.resolve(emptiedNow),
+        tables: async () =>
+          await Promise.resolve(
+            testRecords === undefined
+              ? []
+              : [
+                  {
+                    name: "invoices",
+                    read: "appMembers",
+                    write: "appMembers",
+                    sensitive: false,
+                    fields: [],
+                    records: testRecords,
+                  },
+                ]
+          ),
       },
       versions: {
         // A version as core answers it: labelled once it was live.
@@ -1244,7 +1262,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("previews its builder's own version whether or not anything is only theirs, so the chat's first change comes into its frame, and offers what the team sees once there are changes", async () => {
+  it("shows its builder their own version whether or not anything is only theirs, so the chat's first change comes into its frame, and offers what the team sees whenever the team has a version", async () => {
     const seen: Record<string, unknown> = {};
     for (const [state, changed, definitionChanged] of [
       ["nothingOnlyTheirs", [], false],
@@ -1283,37 +1301,32 @@ describe(AppWorkspace, () => {
     }
 
     expect(seen).toStrictEqual({
-      nothingOnlyTheirs: { teams: false, previews: 1, offered: false },
+      nothingOnlyTheirs: { teams: false, previews: 1, offered: true },
       changes: { teams: false, previews: 1, offered: true },
       definitionOnly: { teams: false, previews: 1, offered: true },
     });
   });
 
-  it("offers Publish again on a version published before a Grasp update once the draft is read with no changes, and publishes the revision read", async () => {
+  it("turns the bar's Publish on while the version live no longer opens after a Grasp update and the draft changes nothing, and publishes the revision read as it is", async () => {
     const seen: Record<string, unknown> = {};
     const published: number[] = [];
+    const unchanged = { ...draftOf("invoice-desk", []), revision: 4 };
     for (const [state, draft] of [
       // Still being read: nothing to publish yet.
       ["reading", async () => await Promise.withResolvers<Draft>().promise],
-      // Changes only its builders see: they publish them from the bar.
-      ["changed", async () => await Promise.resolve(draftOf("invoice-desk"))],
+      // Nothing changed over a version live that opens: nothing to publish.
       [
-        "unchanged",
+        "current",
         async () =>
-          await Promise.resolve({
-            ...draftOf("invoice-desk", []),
-            revision: 4,
-          }),
+          await Promise.resolve({ ...unchanged, liveOutdated: false }),
+      ],
+      // Nothing changed over a version live that no longer opens.
+      [
+        "outdated",
+        async () => await Promise.resolve({ ...unchanged, liveOutdated: true }),
       ],
     ] as const) {
-      socketsTo(
-        new PreviewingCore(
-          "version.format_unsupported",
-          undefined,
-          undefined,
-          true
-        )
-      );
+      socketsTo(new PreviewingCore());
       const { apps, published: madeLive } = fakeApps();
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
@@ -1326,25 +1339,32 @@ describe(AppWorkspace, () => {
         async (_app, revision) => {
           published.push(revision);
           return await Promise.resolve(madeLive(2));
-        },
-        undefined,
-        "live"
+        }
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
-      const again = [...document.querySelectorAll("button")].find(
-        (element) => wordsOf(element) === "Publish again"
+      const bar = [...document.querySelectorAll("button")].find(
+        (element) => wordsOf(element) === "Publish"
       );
-      seen[state] = again !== undefined;
-      if (again !== undefined) {
+      if (bar !== undefined) {
         // oxlint-disable-next-line no-await-in-loop -- one page at a time
-        await press(again);
+        await press(bar);
+      }
+      // Publish's dialog: its own Publish is on only with something to
+      // publish.
+      const confirm = [
+        ...document.querySelectorAll('[role="dialog"] button'),
+      ].find((element) => wordsOf(element) === "Publish");
+      seen[state] = confirm instanceof HTMLButtonElement && !confirm.disabled;
+      if (confirm instanceof HTMLButtonElement && !confirm.disabled) {
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        await press(confirm);
       }
       takenDown();
     }
 
     expect({ seen, published }).toStrictEqual({
-      seen: { reading: false, changed: false, unchanged: true },
+      seen: { reading: false, current: false, outdated: true },
       published: [4],
     });
   });
@@ -1824,6 +1844,55 @@ describe(AppWorkspace, () => {
       said: true,
       order: ["notice", "app"],
       app: { said: "", frame: "shown" },
+    });
+  });
+
+  it("marks the builders' version as test data in the bar, and says above the App, with Add test data, while it has none, never over the team's version", async () => {
+    const seen: Record<string, unknown> = {};
+    for (const [state, records, env] of [
+      ["empty", 0, undefined],
+      ["filled", 3, undefined],
+      ["teams", 0, "live"],
+    ] as const) {
+      const core = new PreviewingCore(undefined, deskOfVersion1);
+      socketsTo(core);
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await opened(
+        fakeApps({ testRecords: records }).apps,
+        builder,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        env
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await settled();
+      const band = [
+        ...document.querySelectorAll<HTMLElement>('[data-slot="alert"]'),
+      ].find((each) =>
+        each.textContent.includes(
+          "Your version runs on test data, and there is none yet."
+        )
+      );
+      seen[state] = {
+        marked: says("Test data"),
+        band: band?.dataset.appearance ?? null,
+        add:
+          band !== undefined &&
+          [...band.querySelectorAll("button")].some(
+            (each) => wordsOf(each) === "Add test data"
+          ),
+      };
+      takenDown();
+    }
+
+    expect(seen).toStrictEqual({
+      empty: { marked: true, band: "banner", add: true },
+      filled: { marked: true, band: null, add: false },
+      teams: { marked: false, band: null, add: false },
     });
   });
 
@@ -3356,19 +3425,25 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("says what to do next over a newly made App, once, until it is dismissed", async () => {
+  it("says what to do next over a newly made App, once, until it is dismissed, and never over one its team has", async () => {
     markMade("invoice-desk");
     const tip = "This is your new App.";
+    // Live already: its team sees it, and it says nothing of the kind.
     await opened(fakeApps().apps);
+    await settled();
+    const live = says(tip);
+    takenDown();
+    await opened(fakeApps({ currentVersion: null }).apps);
     await settled();
     const first = says(tip);
     await press(button("Dismiss"));
     const dismissed = says(tip);
     takenDown();
-    await opened(fakeApps().apps);
+    await opened(fakeApps({ currentVersion: null }).apps);
     await settled();
 
-    expect({ first, dismissed, again: says(tip) }).toStrictEqual({
+    expect({ live, first, dismissed, again: says(tip) }).toStrictEqual({
+      live: false,
       first: true,
       dismissed: false,
       again: false,
@@ -3378,7 +3453,7 @@ describe(AppWorkspace, () => {
   it("says what to do next over a newly made App as soon as it shows, while Grasp still works on it, so Grasp finishing moves nothing under the person", async () => {
     markMade("invoice-desk");
     const tip = "This is your new App.";
-    const core = new PreviewingCore();
+    const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     let send: ((update: ChatUpdate) => void) | undefined;
     const turn = {
@@ -3388,7 +3463,7 @@ describe(AppWorkspace, () => {
       cutOff: false,
     };
     await opened(
-      fakeApps().apps,
+      fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-finishing",
       // The preview shows while Grasp's turn still runs: the person can
@@ -3402,6 +3477,9 @@ describe(AppWorkspace, () => {
     await act(async () => {
       await core.reached;
     });
+    await settled();
+    // Its first version runs: Grasp's setting up gives way to it.
+    await startFrame();
     await settled();
     const frame = document.querySelector("iframe");
     // What is drawn over the preview, in the order it stands: something

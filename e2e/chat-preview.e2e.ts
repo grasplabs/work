@@ -400,10 +400,12 @@ test("an App's open preview takes each write of its draft as core pushes the bui
     ).toHaveCount(0);
     await expect(frame.getByRole("status")).toHaveText("1 in the App");
 
-    // Of the preview, the page read only what its test data strip shows
+    // Of the preview, the page read only what its test data bands show
     // after each write: no build asked for, no frame opened again.
     expect(
-      asked.filter((method) => method !== "testDataEmptied")
+      asked.filter(
+        (method) => method !== "testDataEmptied" && method !== "tables"
+      )
     ).toStrictEqual([]);
   } finally {
     core[Symbol.dispose]();
@@ -519,14 +521,16 @@ test("a published App's preview takes its chat's first change in place, and each
   const name = `Contacts ${crypto.randomUUID().slice(0, 8)}`;
   try {
     const app = await api.apps.create({ name });
-    // Published, and nothing changed over it yet: its builder's preview
-    // is their version all the same, so the first change has a frame to
-    // come into.
+    // Published, and nothing changed over it yet.
     await publishApp(api, app.id, contactsApp);
     await api.apps.setPicture(app.id, 1, cardPicture);
     const page = await pageOf(builder);
     await page.goto(`/apps/${app.id}`);
-    const preview = page.getByRole("region", { name: `${name}, your version` });
+    // The App as the workspace shows it, whichever version that is: the
+    // frame it shows first is the one each change must come into.
+    const preview = page.getByRole("region", {
+      name: new RegExp(`^${name}, (?:your version|as your team sees it)$`, "u"),
+    });
     const frame = preview.frameLocator("iframe");
     const field = frame.getByLabel("Contact's name");
     await expect(field).toBeVisible({ timeout: 30_000 });

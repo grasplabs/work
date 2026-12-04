@@ -1,7 +1,7 @@
 import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App } from "@grasp-os/shared/apps";
-import type { Draft, DraftProblem } from "@grasp-os/shared/drafts";
+import type { Draft, DraftProblem, DraftRead } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
@@ -406,20 +406,22 @@ const ChangesNotes = ({
 );
 
 /**
- * The version publishing makes live as it is, with nothing live yet and
- * changes over it that change nothing (the first of an App made from a
- * blueprint); none otherwise, when the changes are what is published.
+ * The version publishing makes live as it is, its draft changing nothing
+ * over it: with nothing live yet (the first of an App made from a
+ * blueprint), or the version live, which this release no longer opens
+ * (`liveOutdated`), sealed again; none otherwise, when the changes are
+ * what is published.
  */
 const versionToPublish = (
   live: number | null,
-  draft: Draft | undefined
+  draft: DraftRead | undefined
 ): number | undefined =>
   draft !== undefined &&
   // Only an App's: one made from a blueprint has a version never live.
   draft.subject.kind === "app" &&
   !hasChanges(draft) &&
-  live === null &&
-  draft.base !== null
+  draft.base !== null &&
+  (live === null || draft.liveOutdated)
     ? draft.base
     : undefined;
 
@@ -435,13 +437,13 @@ interface Shared {
 
 /**
  * Publishes it: its changes (as `review` read them) or, with none, its
- * first version as it is; `onPublished` and a toast once done; why not
+ * version as it is (`versionToPublish`); `onPublished` and a toast once done; why not
  * otherwise, and `again`
  * when it moved, so its changes are read again.
  */
 const usePublishing = (
   { subject, name, live }: Shared,
-  draft: Draft | undefined,
+  draft: DraftRead | undefined,
   {
     onPublished,
     again,
@@ -461,8 +463,8 @@ const usePublishing = (
     setFailure(undefined);
     const before = live;
     const published = await settled(core, async (session) => {
-      // Its first version as it is: core makes it live, nothing being
-      // live yet and the draft changing nothing over it.
+      // A version as it is (`versionToPublish`): core makes it live, the
+      // draft changing nothing over it.
       if (version !== undefined) {
         const made = await session.drafts.publish(
           subject,
@@ -578,12 +580,12 @@ const StateLine = ({
 const useCheckState = ({
   publishable,
   running,
-  first,
+  asIs,
 }: {
   publishable: ReturnType<typeof usePublishable>;
   running: boolean;
-  /** Whether its first version is published as it is, with no changes to check. */
-  first: boolean;
+  /** Whether a version is published as it is, with no changes to check (`versionToPublish`). */
+  asIs: boolean;
 }): { words: string; working: boolean } | undefined => {
   const { t } = useLingui();
   if (running || (publishable.changing && publishable.review === undefined)) {
@@ -602,9 +604,7 @@ const useCheckState = ({
   }
   return {
     words:
-      publishable.changing || first
-        ? t`Checks pass`
-        : t`Nothing new to publish`,
+      publishable.changing || asIs ? t`Checks pass` : t`Nothing new to publish`,
     working: false,
   };
 };
@@ -622,7 +622,7 @@ const PublishDialog = ({
   members,
   publishable,
   running,
-  first,
+  asIs,
   failure,
   canPublish,
   onLink,
@@ -638,8 +638,8 @@ const PublishDialog = ({
   members: readonly SubjectMember[];
   publishable: ReturnType<typeof usePublishable>;
   running: boolean;
-  /** Whether its first version is published as it is, with no changes to check. */
-  first: boolean;
+  /** Whether a version is published as it is, with no changes to check (`versionToPublish`). */
+  asIs: boolean;
   /** Why publishing didn't go through. */
   failure: string | undefined;
   canPublish: boolean;
@@ -651,9 +651,9 @@ const PublishDialog = ({
   const { t } = useLingui();
   const { name, live } = shared;
   const who = memberNames(members);
-  const check = useCheckState({ publishable, running, first });
+  const check = useCheckState({ publishable, running, asIs });
   let says = t`Nothing changed since the live version.`;
-  if (first) {
+  if (asIs) {
     says = t`Everyone it is shared with can open it once it is published.`;
   } else if (publishable.changing) {
     says = t`Your changes go live for everyone it is shared with.`;
@@ -868,7 +868,7 @@ export const ShareWithTeam = ({
   /** The App, on an App's page: its address and live version's label. */
   app?: App;
   /** Its draft, as read last; none while it is read. */
-  draft: Draft | undefined;
+  draft: DraftRead | undefined;
   /** Whom it is shared with now. */
   members: readonly SubjectMember[];
   /** Whether Grasp is working on it, or checking it. */
@@ -905,16 +905,16 @@ export const ShareWithTeam = ({
     onPublished: told,
     again: publishable.again,
   });
-  const first = versionToPublish(shared.live, draft) !== undefined;
+  const asIs = versionToPublish(shared.live, draft) !== undefined;
   const canPublish =
-    (publishable.changing || first) && publishable.ready && !busy && !running;
+    (publishable.changing || asIs) && publishable.ready && !busy && !running;
   const openPublish = (): void => {
     clear();
     setPublishing(true);
   };
   // Publish rests while there is nothing new to publish; its dialog still
   // says where it stands.
-  const publishLook = publishable.changing || first ? "default" : "outline";
+  const publishLook = publishable.changing || asIs ? "default" : "outline";
   return (
     <>
       <span {...stylex.props(styles.wide)}>
@@ -956,7 +956,7 @@ export const ShareWithTeam = ({
         app={app}
         canPublish={canPublish}
         failure={failure}
-        first={first}
+        asIs={asIs}
         members={members}
         onFix={(problems) => {
           setPublishing(false);

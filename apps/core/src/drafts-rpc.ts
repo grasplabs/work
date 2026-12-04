@@ -5,6 +5,7 @@ import type {
   Draft,
   DraftCheck,
   DraftCheckpoint,
+  DraftRead,
   DraftsApi,
   DraftTold,
   DraftWatchOptions,
@@ -35,6 +36,7 @@ import {
   check as checkDraft,
   kinds,
   objectDrafted,
+  outdatedLive,
   publish,
   subjectOf,
 } from "./publish.ts";
@@ -128,10 +130,20 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     }
   }
 
-  async get(subject: Subject): Promise<Draft> {
+  async get(subject: Subject): Promise<DraftRead> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
-      return await draftOfObject(await objectDrafted(this.#env, by, kind, id));
+      const drafted = await objectDrafted(this.#env, by, kind, id);
+      const draft = await draftOfObject(drafted);
+      const changes = draft.changed.length > 0 || draft.definitionChanged;
+      return {
+        ...draft,
+        // Asked only while the draft changes nothing: then publishing it
+        // as it is is the one way to mend a version live no longer opens.
+        liveOutdated:
+          !changes &&
+          (await outdatedLive(this.#env, kind, id, drafted.live.version)),
+      };
     });
   }
 

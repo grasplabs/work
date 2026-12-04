@@ -581,7 +581,6 @@ const FramedPage = ({
   onRunning,
   onFix,
   onStatus,
-  onPublish,
 }: {
   source: FrameSource;
   /** The App's preview's: what the page heard of its draft (`FrameProps`). */
@@ -609,8 +608,6 @@ const FramedPage = ({
   onFix?: FrameFix;
   /** Told what the page is doing besides showing itself, and of none once the frame goes. */
   onStatus?: (status?: FrameStatus) => void;
-  /** Publishes the App's draft as it is (`PageFrameProps`). */
-  onPublish?: () => Promise<boolean>;
 }) => {
   const revision = told?.revision;
   const [state, setState] = useState<PageState>({ status: "loading" });
@@ -661,6 +658,8 @@ const FramedPage = ({
   const guardedNow = useRef(false);
   const [update, setUpdate] = useState<Update>("none");
   const updateNow = useRef<Update>("none");
+  // Why the start waiting for its page's edits starts (`PreviewStartReason`).
+  const updateWhy = useRef<PreviewStartReason>("version");
   // A failed or signed-out page is emptied: nothing of it is left to lose.
   const holdsEdits = guarded && (runs(state) || state.status === "updated");
   const leaving = useBlocker({
@@ -738,8 +737,11 @@ const FramedPage = ({
   // at once; one holding edits asks once first (spec 11.5).
   const changeState = (next: PageState) => {
     setStartedAgain((said) => saysStartedAgain(said, next));
+    if (next.status === "updated") {
+      updateWhy.current = next.why ?? "version";
+    }
     if (next.status === "updated" && !guardedNow.current) {
-      reload(next.why ?? "version");
+      reload(updateWhy.current);
       return;
     }
     if (next.status === "updated") {
@@ -757,7 +759,7 @@ const FramedPage = ({
     guardedNow.current = next;
     setGuarded(next);
     if (!next && updateNow.current !== "none") {
-      reload("version");
+      reload(updateWhy.current);
     }
   };
   const ended =
@@ -804,7 +806,7 @@ const FramedPage = ({
           showUpdate("saving");
         }}
         onSwitch={() => {
-          reload("version");
+          reload(updateWhy.current);
         }}
         open={update === "asking" && state.status === "updated"}
       />
@@ -824,7 +826,6 @@ const FramedPage = ({
           <div {...stylex.props(styles.failure)}>
             <FrameFailure
               onFix={fixOf(onFix, ended, path)}
-              onPublish={onPublish}
               onRetry={() => {
                 reload("retried");
               }}
@@ -878,12 +879,6 @@ interface PageFrameProps {
   onEnded?: PageEnded;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
-  /**
-   * Publishes the App's draft as it is, for one who builds it: offered
-   * where its version was published before a Grasp update (`FrameFailure`);
-   * whether it went live, so the frame starts again on it.
-   */
-  onPublish?: () => Promise<boolean>;
 }
 
 /** How a frame ended: it failed, and why, or its person signed out. */
@@ -908,7 +903,6 @@ export const PageFrame = ({
   onReload,
   onEnded,
   onStatus,
-  onPublish,
 }: PageFrameProps) => {
   const { t } = useLingui();
   return (
@@ -923,7 +917,6 @@ export const PageFrame = ({
       {...(onReload === undefined ? {} : { onReload })}
       {...(onEnded === undefined ? {} : { onEnded })}
       {...(onStatus === undefined ? {} : { onStatus })}
-      {...(onPublish === undefined ? {} : { onPublish })}
     />
   );
 };
