@@ -19,6 +19,7 @@ import {
   graphId,
   graphPage,
   mailbox,
+  mailboxNamed,
   next,
   nextOf,
   positionOf,
@@ -34,8 +35,8 @@ import {
 // it, does drafting (users.messages.create says why). Moving, flagging and
 // categorising sort a mailbox's mail, which reaches nobody (`own`,
 // mail-sorting.ts). Each is a mail tool whose resource is its mailbox,
-// which the platform's mail rules hold: a chat's agent reaches only its
-// person's own mailbox, or a shared one the company pointed it at.
+// which the platform's mail rules hold: a chat's agent reaches only the
+// connection's own mailbox, or a shared one the company pointed it at.
 
 export const messagesRoute = "/users/{mailbox}/messages";
 const folderMessagesRoute = "/users/{mailbox}/mailFolders/{folder}/messages";
@@ -428,8 +429,7 @@ export const findByEffect = async (
  */
 export const mailTools = {
   "users.messages.list": tool({
-    description:
-      "Lists the messages of a mailbox in every folder, Sent Items included, newest first, a page at a time: filtered by isRead, flag, receivedDateTime (received at or after) or conversationId, or searched, but not both. With conversationId it reads one conversation, each message with its own text (uniqueBody, as text without the earlier messages quoted below it, cut at 8,000 characters).",
+    description: `Lists the messages of a mailbox in every folder, Sent Items included, newest first, a page at a time: filtered by isRead, flag, receivedDateTime (received at or after) or conversationId, or searched, but not both. With conversationId it reads one conversation, each message with its own text (uniqueBody, as text without the earlier messages quoted below it, cut at 8,000 characters). ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -445,8 +445,7 @@ export const mailTools = {
       await listMessages(api, messagesRoute, { mailbox: mailboxId }, filters),
   }),
   "users.mailFolders.messages.list": tool({
-    description:
-      "Lists the messages in one folder of a mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both.",
+    description: `Lists the messages in one folder of a mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -464,8 +463,7 @@ export const mailTools = {
       ),
   }),
   "users.messages.get": tool({
-    description:
-      "Gets one message of a mailbox with its body, as text unless bodyType is html, and its attachments' names, types and sizes without their content (read one with users.messages.attachments.get).",
+    description: `Gets one message of a mailbox with its body, as text unless bodyType is html, and its attachments' names, types and sizes without their content (read one with users.messages.attachments.get). ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -486,8 +484,7 @@ export const mailTools = {
       }),
   }),
   "users.messages.attachments.get": tool({
-    description:
-      "Reads a file attachment of a message: as text, or as base64 to extract its content (a PDF, say). Up to 4 MiB; an attached item or link is refused.",
+    description: `Reads a file attachment of a message: as text, or as base64 to extract its content (a PDF, say). Up to 4 MiB; an attached item or link is refused. ${mailboxNamed}`,
     readOnly: true,
     reach: "company",
     scopes: ["Mail.Read", "Mail.ReadWrite.Shared"],
@@ -539,8 +536,7 @@ export const mailTools = {
     },
   }),
   "users.sendMail": tool({
-    description:
-      "Sends a message from a mailbox (the person's own, or a shared one they may send as), keeping a copy in its Sent Items. The body is text unless its contentType is html.",
+    description: `Sends a message from a mailbox (the person's own, or a shared one they may send as), keeping a copy in its Sent Items. The body is text unless its contentType is html. ${mailboxNamed}`,
     readOnly: false,
     reach: "others",
     scopes: ["Mail.Send", "Mail.Send.Shared"],
@@ -588,8 +584,7 @@ export const mailTools = {
     },
   }),
   "users.messages.create": tool({
-    description:
-      "Creates a draft in a mailbox's Drafts folder, for a person to review and send. The body is text unless its contentType is html.",
+    description: `Creates a draft in a mailbox's Drafts folder, for a person to review and send. The body is text unless its contentType is html. ${mailboxNamed}`,
     readOnly: false,
     // A draft reaches nobody until it is sent, but the tool rules find
     // that it does: its name has no word for a draft, and Graph names a

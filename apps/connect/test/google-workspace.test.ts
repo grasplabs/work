@@ -14,6 +14,7 @@ import {
   auditEvents,
   callAs,
   connectAccount,
+  mailboxAccount,
   outcome,
   ownAccount,
   someone,
@@ -100,6 +101,25 @@ const utf8 = (encoded: string): string =>
     Uint8Array.from(
       atob(encoded.replaceAll("\r\n", "")),
       (character) => character.codePointAt(0) ?? 0
+    )
+  );
+
+/** What a chat's agent acting for `personId` gets of `userId`'s labels. */
+const labelsAs = async (
+  personId: string,
+  connectionId: string,
+  userId: string,
+  mailboxes: string[]
+) =>
+  await outcome(
+    callAs(
+      agentFor(personId),
+      {
+        connectionId,
+        action: "gmail.users.labels.list",
+        input: { userId },
+      },
+      { mailboxes }
     )
   );
 
@@ -241,29 +261,59 @@ describe("the Google Workspace connector's scoping", () => {
 
   it("lets a chat's agent reach its person's own mailbox, and another only once pointed at for them", async () => {
     const connection = await connected();
-    const labelsAs = async (userId: string, mailboxes: string[]) =>
-      await outcome(
-        callAs(
-          agentFor(connection.person.userId),
-          {
-            connectionId: connection.id,
-            action: "gmail.users.labels.list",
-            input: { userId },
-          },
-          { mailboxes }
-        )
+    const own = async (userId: string, mailboxes: string[]) =>
+      await labelsAs(
+        connection.person.userId,
+        connection.id,
+        userId,
+        mailboxes
       );
     expect({
-      own: await labelsAs(connection.person.email.toUpperCase(), []),
-      other: await labelsAs(invoices, []),
-      anotherPointed: await labelsAs(invoices, [ceo]),
+      own: await own(connection.person.email.toUpperCase(), []),
+      other: await own(invoices, []),
+      anotherPointed: await own(invoices, [ceo]),
+      // Someone else's personal connection, at its own address.
+      notTheirs: await labelsAs(
+        someone().userId,
+        connection.id,
+        connection.person.email,
+        []
+      ),
     }).toStrictEqual({
       own: "ok",
       other: "connect.mailbox_not_pointed",
       anotherPointed: "connect.mailbox_not_pointed",
+      notTheirs: "connect.not_owner",
     });
     expect(paths().some((path) => path.startsWith(mailboxPath))).toBeFalsy();
-    await expect(labelsAs(invoices, [invoices])).resolves.toBe("ok");
+    await expect(own(invoices, [invoices])).resolves.toBe("ok");
+  });
+
+  it("lets a chat's agent reach a company connection's own mailbox at its address, never one it only sends as", async () => {
+    const admin = someone("admin");
+    const sendsAs = `info-${crypto.randomUUID()}@acme.test`;
+    const account = { ...mailboxAccount("google"), aliases: [sendsAs] };
+    const id = await connectAccount(providers, admin, account, {
+      scope: "shared",
+    });
+    // A member, whom core signs for only while the connection's audience
+    // holds them: connect goes by the capability.
+    const member = someone().userId;
+    const company = async (userId: string, mailboxes: string[] = []) =>
+      await labelsAs(member, id, userId, mailboxes);
+    expect({
+      own: await company(account.email.toUpperCase()),
+      sendsAs: await company(sendsAs),
+      alias: await company("me"),
+      further: await company(invoices),
+    }).toStrictEqual({
+      own: "ok",
+      sendsAs: "connect.mailbox_not_pointed",
+      alias: "connect.mailbox_not_address",
+      further: "connect.mailbox_not_pointed",
+    });
+    expect(paths().some((path) => path.startsWith(mailboxPath))).toBeFalsy();
+    await expect(company(invoices, [invoices])).resolves.toBe("ok");
   });
 
   it("keeps a call for one calendar out of every other", async () => {

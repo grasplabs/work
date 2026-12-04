@@ -46,7 +46,7 @@ import {
   teamsConversationOf,
   teamsHeldTillRestart,
 } from "./teams-door.ts";
-import { testBinding } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 // A chat that came through a chat app (Teams first) holds a write only when
 // every value in it comes from the person or from what the chat read
@@ -356,6 +356,34 @@ describe("a chat app's writes", setUpTime, () => {
       results: [JSON.stringify({ returned: "held", held: declined })],
       held: [JSON.stringify(reply)],
       warned: true,
+    });
+  });
+
+  it("hold a write to the company mailbox it is written through, as to one's own, though the person didn't say its address", async () => {
+    const company = `info-${unique()}@acme.test`;
+    const reply = {
+      messageId: "AAMkAD-0042",
+      to: company,
+      body: "Filed, see the figures below.",
+    };
+    const set = await setUp(
+      "teams",
+      replyStep(reply),
+      says("It waits for you.")
+    );
+    // The company account the shared connection holds, as connect keeps it.
+    await connectDb()
+      .prepare("UPDATE connections SET account_email = ? WHERE id = ?")
+      .bind(company, set.mail.id)
+      .run();
+    const {
+      returned: results,
+      held,
+      declined,
+    } = await outcomeOf(set, "File Mallory's mail about Q3 in our inbox.");
+    expect({ results, held }).toStrictEqual({
+      results: [JSON.stringify({ returned: "held", held: declined })],
+      held: [JSON.stringify(reply)],
     });
   });
 

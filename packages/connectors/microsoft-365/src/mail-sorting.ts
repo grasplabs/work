@@ -5,6 +5,7 @@ import {
   graphId,
   graphPage,
   mailbox,
+  mailboxNamed,
   nextOf,
   ownNamesOf,
   positionOf,
@@ -254,8 +255,7 @@ const requireOwnMailbox = async (
 /** A mailbox's mail, sorted, by name, named from their routes. */
 export const mailSortingTools = {
   "users.messages.move": tool({
-    description:
-      "Moves an email in a mailbox to another of its folders (destinationId: a folder ID, or a well-known name such as archive), only to one under the mailbox's mail folders that keeps it: never to Deleted Items, Junk Email or a folder in them, which delete it. The moved email has a new ID. Give the email's sender and subject, and the folder's name, as the person sees them: they must match.",
+    description: `Moves an email in a mailbox to another of its folders (destinationId: a folder ID, or a well-known name such as archive), only to one under the mailbox's mail folders that keeps it: never to Deleted Items, Junk Email or a folder in them, which delete it. The moved email has a new ID. Give the email's sender and subject, and the folder's name, as the person sees them: they must match. ${mailboxNamed}`,
     readOnly: false,
     reach: "own",
     resource: "mailbox",
@@ -305,8 +305,7 @@ export const mailSortingTools = {
     },
   }),
   "users.messages.update": tool({
-    description:
-      "Flags an email in a mailbox for follow-up, marks its flag complete or clears it (flag), and sets its categories to exactly these, from the categories the mailbox already uses (an empty list clears them); categories are set only in the person's own mailbox, never a shared one. Give the email's sender and subject as the person sees them: the email must match them.",
+    description: `Flags an email in a mailbox for follow-up, marks its flag complete or clears it (flag), and sets its categories to exactly these, from the categories the mailbox already uses (an empty list clears them); categories are set only in the person's own mailbox, never a shared one. Give the email's sender and subject as the person sees them: the email must match them. ${mailboxNamed}`,
     readOnly: false,
     reach: "own",
     resource: "mailbox",

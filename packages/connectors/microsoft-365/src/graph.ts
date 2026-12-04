@@ -64,6 +64,15 @@ export const graphId = v.string().min(1).max(512).segment();
 /** A mailbox: its address (`invoices@example.com`) or its user ID. */
 export const mailbox = v.string().min(1).max(256).segment();
 
+/**
+ * What each mail tool's description says of its mailbox, as no argument
+ * carries words of its own: a chat's agent names it by its address alone
+ * (connect's mailboxes.ts), and Graph's `me` is a path of its own, never a
+ * mailbox here.
+ */
+export const mailboxNamed =
+  "mailbox is the mailbox's email address, such as name@company.com: me isn't taken.";
+
 /** A drive: a OneDrive's or a SharePoint document library's ID, `b!...`. */
 export const drive = v.string().min(3).max(256).segment();
 

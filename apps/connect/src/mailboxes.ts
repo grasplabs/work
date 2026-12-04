@@ -1,21 +1,32 @@
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors } from "@grasp-os/shared/connect";
+import { connectErrors, sharedMailboxSchema } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { Connection } from "./connections.ts";
 import type { McpTool } from "./mcp.ts";
 
-// Which mailboxes a chat's agent reaches (GRA-724): its person's own,
-// through their own connection, and the shared mailboxes their company
-// pointed it at for them (core's shared-mailboxes.ts, in the capability
-// core signs). A native mail tool takes, as its resource (its manifest's
-// `mail` and `resource`), any mailbox the account may open, so it is
-// checked here, where the call's mailbox is known, not only
-// in core. The ways it can fail, which the tests start
-// from: a shared mailbox read without a pointer, or by someone it doesn't
-// name; another case or spelling of an address passing for one pointed
-// at; a shared connection's own mailbox taken as the person's own; a held
-// sort run, once confirmed, on a mailbox its pointer no longer names.
+// Which mailboxes a chat's agent reaches (GRA-724, GRA-2405): the
+// connection's own, and the further mailboxes the account may open that
+// its company pointed it at for its person (core's shared-mailboxes.ts,
+// in the capability core signs). A native mail tool takes, as its
+// resource (its manifest's `mail` and `resource`), any mailbox the account
+// may open, so it is checked here, where the call's mailbox is known.
+//
+// A connection's own mailbox is its person's own on a personal connection
+// (connect refuses anyone else's personal connection before this,
+// `connect.not_owner`), and on a company connection it is the company's,
+// open to whoever the connection is open to: core signs a capability for
+// the chat's agent on a company connection only while its one audience
+// holds the person (core's ungranted-reads.ts), as it does for every other
+// tool of it. Its own addresses are those the provider gives the account,
+// never ones it merely sends as (`accountSenders`): its sign-in's verified
+// address and name, and those its mailbox receives at (account-addresses.ts).
+//
+// The ways it can fail, which the tests start from: a further mailbox the
+// account opens read without a pointer, or by someone it doesn't name;
+// another case or spelling of an address, or an alias such as Google's
+// `me`, passing for one; a held sort run, once confirmed, on a mailbox its
+// pointer no longer names.
 //
 // Apps and workflows aren't bound by it: their permissions name the
 // mailbox they may use as the call's resource.
@@ -39,14 +50,15 @@ const ownAddresses = (
 
 /**
  * Refuses a chat agent's call of a native mail tool on a mailbox that is
- * neither its person's own, through their own personal connection, nor
- * one its company pointed it at for them (`connect.mailbox_not_pointed`).
+ * neither the connection's own nor one its company pointed it at for its
+ * person (`connect.mailbox_not_pointed`), and one that names no mailbox
+ * by its address, such as an alias (`connect.mailbox_not_address`).
  */
 export const requirePointedMailbox = (
   claims: Pick<CapabilityClaims, "authority" | "mailboxes">,
   connection: Pick<
     Connection,
-    "scope" | "accountEmail" | "accountName" | "accountAddresses"
+    "accountEmail" | "accountName" | "accountAddresses"
   >,
   tool: Pick<McpTool, "resourceField" | "mail">,
   input: Readonly<Record<string, Json>>
@@ -65,15 +77,17 @@ export const requirePointedMailbox = (
   const mailbox = Object.hasOwn(input, resourceField)
     ? input[resourceField]
     : undefined;
-  if (typeof mailbox !== "string") {
-    throw connectErrors.create("connect.mailbox_not_pointed");
+  // Only an address is ever the connection's own or pointed at, so an
+  // alias or an ID is told apart, for the agent to name the address.
+  const address = sharedMailboxSchema.safeParse(mailbox);
+  if (!address.success) {
+    throw connectErrors.create("connect.mailbox_not_address");
   }
-  const wanted = mailbox.toLowerCase();
-  // A shared connection's own mailbox is the company's, never the
-  // person's: it needs a pointer like any other.
-  const own =
-    connection.scope === "personal" && ownAddresses(connection).has(wanted);
-  if (own || claims.mailboxes.includes(wanted)) {
+  const wanted = address.data;
+  if (
+    ownAddresses(connection).has(wanted) ||
+    claims.mailboxes.includes(wanted)
+  ) {
     return;
   }
   throw connectErrors.create("connect.mailbox_not_pointed");

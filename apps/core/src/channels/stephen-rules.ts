@@ -39,9 +39,10 @@ export interface HeldWriteTrace {
   /** What the chat read: each text value of what its reads returned. */
   read: readonly string[];
   /**
-   * The addresses the person sends from, in lower case: their own
-   * account's on the write's connection, and the shared mailboxes pointed
-   * at them. A write's own mailbox is no recipient: it reaches nobody else.
+   * The addresses the person sends from, in lower case: the account's on
+   * the write's connection, their own or the company's, and the shared
+   * mailboxes pointed at them. A write's own mailbox is no recipient: it
+   * reaches nobody else.
    */
   senders?: readonly string[];
 }

@@ -626,8 +626,10 @@ const fromChatApp = (scope: AgentScope): boolean =>
 
 /**
  * The addresses the chat's person sends from through `connectionId`: its
- * account's, when it is their own personal connection, and the shared
- * mailboxes pointed at them (shared-mailboxes.ts), in lower case.
+ * account's, when it is their own personal connection or a company one
+ * (whose audience holds them, as the call was signed: ungranted-reads.ts),
+ * and the shared mailboxes pointed at them (shared-mailboxes.ts), in lower
+ * case.
  */
 const sendersOf = async (
   env: Env,
@@ -636,7 +638,8 @@ const sendersOf = async (
 ): Promise<string[]> => {
   const [owner] = await env.CONNECT.connectionOwners([connectionId]);
   const own =
-    owner?.ownerUserId === scope.personId
+    owner !== undefined &&
+    (owner.ownerUserId === scope.personId || owner.ownerUserId === null)
       ? [owner.accountEmail, owner.accountName, ...owner.accountAddresses]
       : [];
   const pointed = await mailboxesFor(env, scope.personId);

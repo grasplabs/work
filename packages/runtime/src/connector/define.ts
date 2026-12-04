@@ -238,9 +238,9 @@ interface ReadTool<
   /**
    * It reads email, which the platform's mail rules hold: through a mail
    * tool, whose resource is its mailbox whatever it is named, a chat's
-   * agent reaches only its person's own mailbox or one pointed at for them; and what a read of
-   * mail answers was written by others, which a card confirming a write
-   * after it says.
+   * agent reaches only its connection's own mailbox or one pointed at for
+   * them; and what a read of mail answers was written by others, which a
+   * card confirming a write after it says.
    */
   mail?: true;
 }
