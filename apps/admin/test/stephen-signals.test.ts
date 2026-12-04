@@ -12,9 +12,9 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { describe, expect, it } from "vite-plus/test";
 
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { overBars, signalsOf } from "../src/clients/stephen-signals.ts";
 import type { StephenSignals } from "../src/clients/stephen-signals.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 
 /** A day of Stephen with nothing amiss: answers, quick. */
 const quiet: AdminStephenSignals = {

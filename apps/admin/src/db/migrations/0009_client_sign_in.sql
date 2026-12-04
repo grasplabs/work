@@ -1,1 +1,0 @@
-ALTER TABLE `clients` ADD `sign_in` text;

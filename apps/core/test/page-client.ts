@@ -212,7 +212,8 @@ export const titles = async (
 
 /**
  * What a component reading a query sees, as `useQuery` subscribes:
- * the shared entry's snapshot, as it is now.
+ * the shared entry's view (core's result, with any optimistic update on
+ * top), as it is now, and every view it was told of (`seen`).
  */
 export const reading = (
   client: GraspClient,
@@ -223,15 +224,22 @@ export const reading = (
   const entry = internals.entry(reference, args);
   // Every failure it showed, however briefly.
   const failures: GraspError[] = [];
+  const seen: unknown[] = [];
   const stop = internals.subscribe(entry, () => {
     // `useSyncExternalStore` reads the snapshot again; the test reads it
     // when it looks.
-    const { error } = entry.snapshot;
+    const { error } = entry.view;
     if (error !== undefined) {
       failures.push(error);
     }
+    seen.push(entry.view.value);
   });
-  return { stop, now: () => entry.snapshot, failures: () => failures };
+  return {
+    stop,
+    now: () => entry.view,
+    failures: () => failures,
+    seen: () => seen,
+  };
 };
 
 /**

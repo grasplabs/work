@@ -7,7 +7,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // The connect gateway (@grasp-os/shared/connect-gateway, GRA-1217): every
 // method a placed core calls on its `CONNECT` binding, `fetch` included,
 // is its own connect's, called on the one script the binding's props name
-// (the admin sets them as it uploads core), whatever the caller passes.
+// (the deployer sets them as it uploads core), whatever the caller passes.
 // The gateway has no method of its own and takes no script from anyone.
 
 /** The constant answer to a binding the gateway won't serve: it names nothing. */

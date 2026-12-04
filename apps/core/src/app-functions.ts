@@ -6,6 +6,7 @@ import type {
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { actorOf, delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import {
@@ -27,7 +28,7 @@ import { waitUntil } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { functionRoles } from "./app-access.ts";
+import { decidedFunctionRoles, functionRoleReads } from "./app-access.ts";
 import type { FunctionRoles } from "./app-access.ts";
 import { appPeopleNotifications } from "./app-notifications.ts";
 import {
@@ -36,6 +37,7 @@ import {
   memberPeople,
   peopleReadOf,
 } from "./app-people.ts";
+import { requireNotRevokedIn, revokedRead } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import {
   formHeard,
@@ -54,11 +56,12 @@ import type { AdmittedCall } from "./call-admission.ts";
 import { listedStore } from "./data-stores.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, UseRefusal } from "./function-host.ts";
+import { releaseGraphsRevokedRead } from "./packages/approvals.ts";
 import {
   answerWorkflowMutation,
   isWorkflowMutationPath,
 } from "./page-workflows.ts";
-import { hostedRelease, noStore, requireNotRevoked } from "./release-runner.ts";
+import { hostedRelease, noStore } from "./release-runner.ts";
 import { invocationSources } from "./resource-adapter.ts";
 import type {
   InvocationOrigin,
@@ -186,6 +189,39 @@ const callerActor = (
     : { type: "agent", agentId: agent.agentId, onBehalfOf: person.userId };
 
 /**
+ * What `by` may do through the functions of `release` now, for a gate
+ * that reads again (`authorize` past a call's start), in one round trip:
+ * refused with `version.not_sealed` or `version.revoked` once the release
+ * is revoked, then with `dependency.revoked` once a package graph it
+ * bundles no longer is in force, then by the caller's own check
+ * (`stillAllowed`, an agent's permission), then as `functionRoles`
+ * refuses.
+ */
+const rolesNow = async (
+  env: Env,
+  by: Pick<Identity, "userId" | "role" | "guest">,
+  release: Release,
+  stillAllowed?: () => Promise<void>
+): Promise<FunctionRoles> => {
+  // SAFETY: a release's resource ID is the App it was sealed for.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const app = release.manifest.resourceId as AppId;
+  const version = release.manifest.resourceVersion;
+  const db = drizzle(env.DB);
+  const [revoked, revokedGraphs, ...roles] = await db.batch([
+    revokedRead(db, app, version),
+    releaseGraphsRevokedRead(db, app, version),
+    ...functionRoleReads(env, db, by.userId, app),
+  ]);
+  requireNotRevokedIn(revoked);
+  if (revokedGraphs.length > 0) {
+    throw dependencyErrors.create("dependency.revoked");
+  }
+  await stillAllowed?.();
+  return await decidedFunctionRoles(env, by, app, roles);
+};
+
+/**
  * The invocation of `release` for `caller`: the store from the release
  * alone, the principal and roles from core's identity of the caller,
  * never from a request.
@@ -232,11 +268,8 @@ export const invocationFor = (
       ? rolesAdmitted(admission, release, stillAllowed)
       : undefined;
     starting = false;
-    if (fromAdmission === undefined) {
-      await requireNotRevoked(env, app, release.manifest.resourceVersion);
-      await stillAllowed?.();
-    }
-    admitted = fromAdmission ?? (await functionRoles(env, by, app));
+    admitted =
+      fromAdmission ?? (await rolesNow(env, by, release, stillAllowed));
     built ||= admitted.appBuilder;
     return admitted;
   };
@@ -394,6 +427,12 @@ export interface FunctionAnswer {
   readonly provenance: InvocationProvenance | null;
   /** The release that ran, when one did. */
   readonly manifestHash: string | null;
+  /**
+   * A mutation's: the generation each table its commit changed moved to
+   * (`Committed.generations`), which a page's optimistic update waits
+   * for a live query to have read (client-optimistic.ts).
+   */
+  readonly generations?: Record<string, number>;
 }
 
 /** `error` as the caller may see it, before any function ran. */
@@ -426,7 +465,9 @@ export const refusalOf = (
  * page-calls.ts), or the App it names, which the call admits itself
  * (`admitCall`).
  */
-type CallOf = { readonly admitted: AdmittedCall } | { readonly app: unknown };
+export type CallOf =
+  | { readonly admitted: AdmittedCall }
+  | { readonly app: unknown };
 
 /** The admission of the call `of` names (`CallOf`). */
 const admissionOf = async (
@@ -539,12 +580,7 @@ const coreAnsweredGate = async (
   let roles = rolesAdmitted(admitted, release, stillAllowed);
   if (roles === undefined) {
     await stillAllowed?.();
-    await requireNotRevoked(
-      env,
-      admitted.app.id,
-      release.manifest.resourceVersion
-    );
-    roles = await functionRoles(env, by, admitted.app.id);
+    roles = await rolesNow(env, by, release);
   }
   if (Date.now() >= deadline) {
     throw functionErrors.create("function.deadline_exceeded");
@@ -765,8 +801,19 @@ const invokedCall = async (
       ...(refusalsKept === undefined ? {} : { refusalsKept }),
       sources,
     });
-    const observed = observedInvocation(invocation, release, observeReads);
-    const hosted = hostedRelease(env, release);
+    // Only a page waits for its commit to be read (client-optimistic.ts).
+    let generations: Record<string, number> | undefined;
+    const observed = {
+      ...observedInvocation(invocation, release, observeReads),
+      ...(options.origin === "page"
+        ? {
+            observeCommit: (moved: Record<string, number>) => {
+              generations = moved;
+            },
+          }
+        : {}),
+    };
+    const hosted = hostedRelease(env, release, "live");
     const reference = { path, kind: call.reference.kind };
     // A page's keyed mutation: its form, committed with its writes.
     const submittedCall = call;
@@ -811,6 +858,7 @@ const invokedCall = async (
       result,
       provenance: sources.snapshot(),
       manifestHash: release.manifestHash,
+      ...(generations === undefined || !result.ok ? {} : { generations }),
     };
   } catch (error) {
     return refused(error);
@@ -1167,8 +1215,8 @@ export interface EvaluatedQuery {
 }
 
 /**
- * Evaluates a public query of App `app` for `by`, as `callAppFunction`
- * calls it, refusing any other kind (`contract.invalid_request`), and
+ * Evaluates a public query of the App `of` names for `by`, as
+ * `callAppFunction` calls it, refusing any other kind (`contract.invalid_request`), and
  * answers what it read with its answer: a live query's evaluation
  * (query-subscriptions.ts). Never throws.
  */
@@ -1176,14 +1224,14 @@ export const evaluateAppQuery = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams"> &
     Partial<Pick<Identity, "staff">>,
-  app: unknown,
+  of: CallOf,
   request: string,
   deadline: number,
   /** What its subscription kept already (`FunctionCaller.refusalsKept`). */
   refusalsKept?: Set<string>
 ): Promise<EvaluatedQuery> => {
   let reads: EvaluatedQuery["reads"];
-  const answer = await callFunction(env, by, { app }, request, {
+  const answer = await callFunction(env, by, of, request, {
     deadline,
     kind: "query",
     origin: "page",
@@ -1261,7 +1309,7 @@ export const invokeAppAction = async (
     });
     reached = true;
     const result = await hostFunctionCall(
-      hostedRelease(env, release),
+      hostedRelease(env, release, "live"),
       invocation,
       { path, kind: call.reference.kind },
       call.args,

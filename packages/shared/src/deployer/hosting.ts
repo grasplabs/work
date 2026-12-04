@@ -1,7 +1,7 @@
 /**
  * What the deployer answers of a client's hosting: where it is placed, its
  * provisioning and offboarding, and why each was refused or stopped, as
- * the admin's pages show it (apps/admin/src/hosting/).
+ * the admin's pages show it (apps/deployer/src/hosting/).
  */
 import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
 import { z } from "zod";
@@ -28,7 +28,7 @@ export type OrganizationHosting = z.infer<typeof organizationHostingSchema>;
 /**
  * Why a client's provisioning hasn't started by itself: it runs on its
  * own premises, which Grasp's cloud doesn't provision (`on_prem`); the
- * admin's STAGE names no stage, so it has no destination
+ * deployer's STAGE names no stage, so it has no destination
  * (`no_destination`); or its channel has no release yet (`no_release`).
  */
 export type NotStarted = "on_prem" | "no_destination" | "no_release";
@@ -44,7 +44,7 @@ export type RunStatus = InstanceStatus["status"] | "starting" | "gone";
 /** A client's hosting, as its page shows it. */
 export interface ClientHostingView {
   clientId: string;
-  /** Where it runs, fixed once provisioned (apps/admin/src/hosting/organization.ts). */
+  /** Where it runs, fixed once provisioned (apps/deployer/src/hosting/organization.ts). */
   hosting: OrganizationHosting;
   placement: {
     destinationId: string;
@@ -53,12 +53,12 @@ export interface ClientHostingView {
   } | null;
   /**
    * Where it goes, or is: its placement's destination, else its stage's
-   * (`stageDestinationId`); null on an admin whose STAGE names no stage.
+   * (`stageDestinationId`); null on a deployer whose STAGE names no stage.
    */
   destinationId: string | null;
   /** Whether it's live: its later releases and rollbacks run the operation again. */
   active: boolean;
-  /** When staff offboarded it; null while they haven't (apps/admin/src/hosting/offboarding.ts). */
+  /** When staff offboarded it; null while they haven't (apps/deployer/src/hosting/offboarding.ts). */
   offboardedAt: Date | null;
   /** Its provisioning operation (`client_provisions`), if it has one. */
   operation: {
@@ -74,7 +74,7 @@ export interface ClientHostingView {
     updatedAt: Date;
   } | null;
   /**
-   * The release it should run (apps/admin/src/rollout/desired.ts): its pin, or
+   * The release it should run (apps/deployer/src/rollout/desired.ts): its pin, or
    * its channel's, what provisioning starts it on; null while its channel has
    * none.
    */
@@ -88,7 +88,7 @@ export interface ClientHostingView {
   /**
    * Its current attempt's status, when its runner is a provisioning attempt;
    * `gone` when its operation runs with no runner at all, as Setup reads it
-   * (apps/admin/src/provision/queries.ts). Null under another kind of runner,
+   * (apps/deployer/src/provision/queries.ts). Null under another kind of runner,
    * or with nothing running.
    */
   run: RunStatus | null;
@@ -97,7 +97,7 @@ export interface ClientHostingView {
 }
 
 export const placementErrorCodes = [
-  /** The admin's STAGE names no stage, so it has no destination to place in. */
+  /** The deployer's STAGE names no stage, so it has no destination to place in. */
   "no_destination",
   /**
    * The client's last run was another kind's (provisioning in an account of
@@ -271,7 +271,7 @@ export type WorkerDeployment = z.infer<typeof deploymentSchema>;
  * - `placing`: recorded, and not yet placed in a hosting destination and
  *   provisioned there: staff do that from its Setup;
  * - `provisioning`: its operation is running
- *   (apps/admin/src/hosting/operation.ts);
+ *   (apps/deployer/src/hosting/operation.ts);
  * - `failed`: its operation stopped, or its attempt is gone, for staff to
  *   fix what it says and start it again, which resumes it;
  * - `active`: done.
@@ -289,12 +289,12 @@ export interface ProvisioningView {
   hostname: string | null;
   client: {
     name: string;
-    /** The release channel it follows (apps/admin/src/rollout/channels.ts). */
+    /** The release channel it follows (apps/deployer/src/rollout/channels.ts). */
     channel: Channel;
     status: "provisioning" | "active" | "offboarded";
     createdBy: string | null;
     createdAt: Date;
-    /** The release promotions leave it on, if it's pinned (apps/admin/src/rollout/channels.ts). */
+    /** The release promotions leave it on, if it's pinned (apps/deployer/src/rollout/channels.ts). */
     pinnedReleaseId: string | null;
   };
   /**
@@ -312,7 +312,7 @@ export interface ProvisioningView {
   notStarted: NotStarted | null;
   /**
    * While it's `failed`: whether the admin's own retries gave up and a person
-   * needs to look (apps/admin/src/hosting/attention.ts); null otherwise, and
+   * needs to look (apps/deployer/src/hosting/attention.ts); null otherwise, and
    * once staff retried it.
    */
   needsAttention: NeedsAttention | null;

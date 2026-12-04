@@ -15,6 +15,7 @@ import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { eventsFed, triggerFed } from "./outside-fed.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -29,6 +30,7 @@ import {
 } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
+import { person } from "./workflow-calls.ts";
 
 // A guest (GRA-2235) shared an App and using it, from the threat model
 // on the issue: what a guest's session reaches (an App shared with them,
@@ -591,6 +593,53 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
         },
       })),
       call: "app.not_found",
+    });
+  });
+
+  it("is never shared one fed by what anyone outside the company writes, recorded with why, and is shared one fed only by an App's page", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const guest = await signedInGuest();
+    const admin = await person("admin");
+    // Each a workflow that calls the App's functions, as an admin set it
+    // up: started by mail to an email trigger's address or by a webhook,
+    // taking a webhook source's events or replies to its runs' mail, or
+    // taking only what an App's page sends it.
+    const feeds = {
+      emailTrigger: async () => await triggerFed(admin, "email"),
+      webhookTrigger: async () => await triggerFed(admin, "webhook"),
+      webhookSource: async () => await eventsFed(admin, "source"),
+      replies: async () => await eventsFed(admin, "reply"),
+      appEvents: async () => await eventsFed(admin, "app"),
+    };
+    const answers: Record<string, unknown> = {};
+    const events = await auditedDuring(async () => {
+      for (const [feed, fed] of Object.entries(feeds)) {
+        // oxlint-disable-next-line no-await-in-loop -- one App after the other
+        const { app } = await desk(builder);
+        // oxlint-disable-next-line no-await-in-loop -- one App after the other
+        const { workflow } = await fed();
+        // oxlint-disable-next-line no-await-in-loop -- one App after the other
+        await grantedRow("workflow", workflow, "app", app, ["call"]).run();
+        // oxlint-disable-next-line no-await-in-loop -- one App after the other
+        answers[feed] = await share(builder, app, guest);
+      }
+    });
+    const outside = "app.guest_outside";
+
+    expect({
+      answers,
+      reasons: events
+        .filter(({ action }) => action === "app.member.refused")
+        .map(({ detail }) => detail.reason),
+    }).toStrictEqual({
+      answers: {
+        emailTrigger: outside,
+        webhookTrigger: outside,
+        webhookSource: outside,
+        replies: outside,
+        appEvents: "ok",
+      },
+      reasons: [outside, outside, outside, outside],
     });
   });
 

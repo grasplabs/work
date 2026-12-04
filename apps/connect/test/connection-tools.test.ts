@@ -55,10 +55,11 @@ describe("a connection's tools, as the chat's tool search reads them", () => {
   });
 
   it("are none of a connection no manifest describes, or of one that's gone", async () => {
-    const http = await addConnection({
-      provider: "http",
-      serverKind: "http",
-      server: "https://api.acme-billing.test",
+    // A native connection of a connector this release doesn't bundle.
+    const unknown = await addConnection({
+      provider: "nowhere",
+      serverKind: "native",
+      server: "nowhere",
     });
     const gone = await addConnection({
       provider: "microsoft",
@@ -68,8 +69,8 @@ describe("a connection's tools, as the chat's tool search reads them", () => {
     });
 
     expect({
-      http: await toolsOf(http),
+      unknown: await toolsOf(unknown),
       gone: await toolsOf(gone),
-    }).toStrictEqual({ http: [], gone: [] });
+    }).toStrictEqual({ unknown: [], gone: [] });
   });
 });

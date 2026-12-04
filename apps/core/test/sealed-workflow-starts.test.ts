@@ -226,7 +226,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
     const live = await evaluateAppQuery(
       env,
       bob,
-      app,
+      { app },
       JSON.stringify({ reference: references.runs, args: { pagination: {} } }),
       Date.now() + 30_000
     );

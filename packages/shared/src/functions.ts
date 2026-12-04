@@ -107,7 +107,7 @@ export const functionErrors = defineErrorFamily({
   "permission.brain_write_builders_table":
     "A table of the version that runs is read only by the App's builders, and the person this call is for builds the App, so its code can't write to the Brain for them. A call for someone who uses the App without building it can. Its details name the table.",
   "permission.brain_write_reach":
-    "This App can reach something not everyone in the company may read: a personal connection, some teams' part of the Brain, or another App. So its code can't write to the Brain, for good: a grant once given still counts after it is revoked, since the App may still hold what it read. Its details name which.",
+    "This App can reach something not everyone in the company may read (a personal connection, some teams' part of the Brain, or another App), or something anyone outside the company writes to (an email address's or a webhook's trigger, an event binding that takes events from outside, or an App shared with a guest). So its code can't write to the Brain. That is for good, but for a shared connection, which lifts once it is opened to everyone: a grant once given still counts after it is revoked, since the App may still hold what it read, and a share with a guest still counts once it ended, since the App still holds what they wrote. Its details name which.",
   "permission.brain_write_unplaced":
     "Grasp can't place everything this App can reach (a grant on something it can't find, or more Apps and workflows linked to it than one check follows), so its code can't write to the Brain now. Remove what it can't find, or the grants that link it so widely.",
   "contract.invalid_permission_result":
@@ -316,17 +316,15 @@ export const isPlatformCode = (code: unknown): code is string => {
 };
 
 /**
- * `jsonOf`'s reading, to `maxDepth`: self-contained, naming nothing from
- * outside it but the language's own globals, so the host loads this very
- * function into an App's isolate to read what App code answers there
- * (app-functions.ts), and the two never drift.
+ * `jsonOf`'s reading, to `maxDepth`. The call runtime that core adds to an
+ * App's isolate is built with it (the runtime's call-runtime.ts), so the
+ * isolate reads what App code answers as the host reads it.
  */
-// oxlint-disable-next-line func-style -- a declaration keeps its own name for its source
-export function readJsonValue(
+export const readJsonValue = (
   value: unknown,
   depth: number,
   maxDepth: number
-): Json | undefined {
+): Json | undefined => {
   if (depth > maxDepth) {
     return undefined;
   }
@@ -370,7 +368,7 @@ export function readJsonValue(
     Object.defineProperty(copy, key, { enumerable: true, value: item });
   }
   return copy;
-}
+};
 
 /**
  * A JSON copy of `value` (null, strings, booleans, finite numbers, dense

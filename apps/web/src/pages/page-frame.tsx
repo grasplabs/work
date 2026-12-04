@@ -1,5 +1,6 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -262,7 +263,9 @@ const start = (
   confirmLink: (link: PendingLink) => Promise<boolean>,
   location: FrameLocation,
   leaveGuard: (guarded: boolean) => void,
-  tellings: DraftTellings
+  tellings: DraftTellings,
+  why: PreviewStartReason,
+  called: () => void
 ): (() => void) =>
   preview === undefined
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
@@ -280,7 +283,9 @@ const start = (
         location,
         onState,
         onOpened,
-        tellings
+        why,
+        tellings,
+        called
       );
 
 /**
@@ -299,7 +304,9 @@ const startAsking = (
   onAsk: (asked: Asked<FrameQuestion> | null) => void,
   location: LocationHold,
   leaveGuard: (guarded: boolean) => void,
-  tellings: DraftTellings
+  tellings: DraftTellings,
+  why: PreviewStartReason,
+  called: () => void
 ): (() => void) => {
   const questions = frameQuestions<FrameQuestion>(onAsk, Date.now, pausedFor);
   const stop = start(
@@ -317,7 +324,9 @@ const startAsking = (
     async (link) => await questions.confirm({ kind: "link", link }),
     frameLocation(location),
     leaveGuard,
-    tellings
+    tellings,
+    why,
+    called
   );
   return () => {
     questions.end();
@@ -337,6 +346,10 @@ interface FrameProps extends FrameSource {
    * again (page-host.ts `runPreview`).
    */
   told?: DraftHeard | undefined;
+  /** Why it starts (`PreviewStartReason`): what a preview's start logs. */
+  why: PreviewStartReason;
+  /** With `preview`: told of each call of its page answered, which may have written its test data. */
+  onCalled?: (() => void) | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -360,6 +373,8 @@ const Frame = ({
   point,
   version,
   told,
+  why,
+  onCalled,
   title,
   onState,
   onOpened,
@@ -370,6 +385,11 @@ const Frame = ({
 }: FrameProps) => {
   const core = useCore();
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
+  // Read as each call is answered, not a reason to start again.
+  const calledTo = useRef(onCalled);
+  useEffect(() => {
+    calledTo.current = onCalled;
+  }, [onCalled]);
   // Read by the start, not a reason to start again: one object for the
   // frame's whole life, which each newer telling is passed on through.
   const tellings = useRef<DraftTellings>({
@@ -406,10 +426,15 @@ const Frame = ({
             onAsk,
             location.current,
             onGuard,
-            tellings.current
+            tellings.current,
+            why,
+            () => {
+              calledTo.current?.();
+            }
           )
         : undefined,
     [
+      why,
       frame,
       core,
       app,
@@ -560,6 +585,8 @@ const startingCover = (state: PageState, preview: boolean): ReactNode =>
 const FramedPage = ({
   source,
   told,
+  startWhy = "opened",
+  onCalled,
   title,
   bar,
   embedded,
@@ -571,11 +598,14 @@ const FramedPage = ({
   onRunning,
   onFix,
   onStatus,
-  onPublish,
 }: {
   source: FrameSource;
   /** The App's preview's: what the page heard of its draft (`FrameProps`). */
   told?: DraftHeard | undefined;
+  /** Why its first start starts (`PreviewStartReason`): opened, unless the person started it again. */
+  startWhy?: PreviewStartReason;
+  /** The App's preview's: told of each call of its page answered (`FrameProps`). */
+  onCalled?: (() => void) | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -599,8 +629,6 @@ const FramedPage = ({
   onFix?: FrameFix;
   /** Told what the page is doing besides showing itself, and of none once the frame goes. */
   onStatus?: (status?: FrameStatus) => void;
-  /** Publishes the App's draft as it is (`PageFrameProps`). */
-  onPublish?: () => Promise<boolean>;
 }) => {
   const revision = told?.revision;
   const [state, setState] = useState<PageState>({ status: "loading" });
@@ -634,7 +662,12 @@ const FramedPage = ({
     }
   }, [state]);
   const [appName, setAppName] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  // Each start of the frame, and why it starts (`PreviewStartReason`):
+  // a new start is a new frame element.
+  const [attempt, setAttempt] = useState<{
+    count: number;
+    why: PreviewStartReason;
+  }>({ count: 0, why: startWhy });
   const [asked, setAsked] = useState<Asked<FrameQuestion> | null>(null);
   const question = asked?.review;
   // Whether a form of the page holds unsaved edits or an unknown
@@ -646,6 +679,8 @@ const FramedPage = ({
   const guardedNow = useRef(false);
   const [update, setUpdate] = useState<Update>("none");
   const updateNow = useRef<Update>("none");
+  // Why the start waiting for its page's edits starts (`PreviewStartReason`).
+  const updateWhy = useRef<PreviewStartReason>("version");
   // A failed or signed-out page is emptied: nothing of it is left to lose.
   const holdsEdits = guarded && (runs(state) || state.status === "updated");
   const leaving = useBlocker({
@@ -694,14 +729,14 @@ const FramedPage = ({
     updateNow.current = next;
     setUpdate(next);
   };
-  // A fresh start of the frame, on the version current now. What the
-  // start before reports as it stops (its guard let go) changes nothing:
-  // nothing is offered any more.
-  const reload = () => {
+  // A fresh start of the frame, on the version current now, for `why`.
+  // What the start before reports as it stops (its guard let go) changes
+  // nothing: nothing is offered any more.
+  const reload = (why: PreviewStartReason) => {
     showUpdate("none");
     startedAt.current = revisionNow.current;
     setState({ status: "loading" });
-    setAttempt((last) => last + 1);
+    setAttempt((last) => ({ count: last.count + 1, why }));
     reloadTo.current?.();
   };
   // The App's preview that failed (its first build didn't build, its
@@ -715,7 +750,7 @@ const FramedPage = ({
     if (next.afresh) {
       // As `reload`, from here: nothing was offered to a failed start.
       setState({ status: "loading" });
-      setAttempt((last) => last + 1);
+      setAttempt((last) => ({ count: last.count + 1, why: "failed" }));
       reloadTo.current?.();
     }
   }, [state, revision]);
@@ -723,8 +758,11 @@ const FramedPage = ({
   // at once; one holding edits asks once first (spec 11.5).
   const changeState = (next: PageState) => {
     setStartedAgain((said) => saysStartedAgain(said, next));
+    if (next.status === "updated") {
+      updateWhy.current = next.why ?? "version";
+    }
     if (next.status === "updated" && !guardedNow.current) {
-      reload();
+      reload(updateWhy.current);
       return;
     }
     if (next.status === "updated") {
@@ -742,7 +780,7 @@ const FramedPage = ({
     guardedNow.current = next;
     setGuarded(next);
     if (!next && updateNow.current !== "none") {
-      reload();
+      reload(updateWhy.current);
     }
   };
   const ended =
@@ -788,7 +826,9 @@ const FramedPage = ({
         onSaveFirst={() => {
           showUpdate("saving");
         }}
-        onSwitch={reload}
+        onSwitch={() => {
+          reload(updateWhy.current);
+        }}
         open={update === "asking" && state.status === "updated"}
       />
       <LeaveConfirmDialog
@@ -807,8 +847,9 @@ const FramedPage = ({
           <div {...stylex.props(styles.failure)}>
             <FrameFailure
               onFix={fixOf(onFix, ended, path)}
-              onPublish={onPublish}
-              onRetry={reload}
+              onRetry={() => {
+                reload("retried");
+              }}
               preview={source.preview === true}
               state={ended}
             />
@@ -820,7 +861,9 @@ const FramedPage = ({
           location={location}
           onAsk={setAsked}
           onGuard={changeGuard}
-          key={attempt}
+          key={attempt.count}
+          why={attempt.why}
+          {...(onCalled === undefined ? {} : { onCalled })}
           onOpened={setAppName}
           onState={changeState}
           title={title}
@@ -858,12 +901,6 @@ interface PageFrameProps {
   onEnded?: PageEnded;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
-  /**
-   * Publishes the App's draft as it is, for one who builds it: offered
-   * where its version was published before a Grasp update (`FrameFailure`);
-   * whether it went live, so the frame starts again on it.
-   */
-  onPublish?: () => Promise<boolean>;
 }
 
 /** How a frame ended: it failed, and why, or its person signed out. */
@@ -888,7 +925,6 @@ export const PageFrame = ({
   onReload,
   onEnded,
   onStatus,
-  onPublish,
 }: PageFrameProps) => {
   const { t } = useLingui();
   return (
@@ -903,7 +939,6 @@ export const PageFrame = ({
       {...(onReload === undefined ? {} : { onReload })}
       {...(onEnded === undefined ? {} : { onEnded })}
       {...(onStatus === undefined ? {} : { onStatus })}
-      {...(onPublish === undefined ? {} : { onPublish })}
     />
   );
 };
@@ -936,6 +971,8 @@ export const PreviewFrame = ({
   onReload,
   onFix,
   onStatus,
+  startWhy = "opened",
+  onCalled,
 }: {
   app: string;
   point?: number | undefined;
@@ -952,6 +989,10 @@ export const PreviewFrame = ({
   onFix?: FrameFix;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
+  /** Why its frame starts (`PreviewStartReason`): what its start logs. */
+  startWhy?: PreviewStartReason;
+  /** Told of each call of its page answered, which may have written its test data. */
+  onCalled?: () => void;
 }) => {
   const { t } = useLingui();
   const latest = point === undefined && version === undefined;
@@ -973,6 +1014,8 @@ export const PreviewFrame = ({
         ...(version === undefined ? {} : { version }),
       }}
       title={t`Your version of the App`}
+      startWhy={startWhy}
+      {...(onCalled === undefined ? {} : { onCalled })}
       told={latest ? told : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}

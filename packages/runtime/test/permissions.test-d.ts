@@ -205,31 +205,6 @@ expectTypeOf(
 expectTypeOf(toolsCtx.connections.tools.getV2).toBeFunction();
 expectTypeOf(toolsCtx.connections.tools).not.toHaveProperty("send-mail");
 
-// An HTTP connection is `fetch` alone, with only the methods its declared
-// actions allow: without `send`, no POST; without `get`, a method.
-const billing = permission.connection("billing", {
-  contract: "http.request@1",
-  actions: ["get"],
-});
-const webhook = permission.connection("webhook", {
-  contract: "http.request@1",
-  actions: ["send"],
-});
-declare const httpCtx: ActionCtx<typeof billing | typeof webhook>;
-expectTypeOf(
-  httpCtx.connections.billing.fetch("/v1/invoices")
-).resolves.toEqualTypeOf<Response>();
-await httpCtx.connections.billing.fetch("/v1/invoices", { method: "HEAD" });
-// @ts-expect-error -- `send` isn't declared
-await httpCtx.connections.billing.fetch("/v1/invoices", { method: "POST" });
-// It has no action members.
-expectTypeOf(httpCtx.connections.billing).not.toHaveProperty("get");
-await httpCtx.connections.webhook.fetch("/hooks", {
-  method: "POST",
-  body: "{}",
-});
-// @ts-expect-error -- `get` isn't declared, so the method is required
-await httpCtx.connections.webhook.fetch("/hooks");
 permission.connection("old", {
   // @ts-expect-error -- Composio contracts are generated at version 1 only
   contract: "composio.hubspot@2",

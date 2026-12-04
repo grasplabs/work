@@ -591,6 +591,7 @@ export const createFromBlueprint = async (
     draftMadeLiveBy: null,
     draftErasedAt: null,
     draftEraseTriedAt: null,
+    guestSharedAt: null,
   };
   const versionRow: VersionRow = {
     appId: app,
@@ -642,6 +643,7 @@ export const createFromBlueprint = async (
       draftMadeLiveBy: sql<null>`NULL`.as("draft_made_live_by"),
       draftErasedAt: sql<null>`NULL`.as("draft_erased_at"),
       draftEraseTriedAt: sql<null>`NULL`.as("draft_erase_tried_at"),
+      guestSharedAt: sql<null>`NULL`.as("guest_shared_at"),
     })
     .from(blueprints)
     .where(

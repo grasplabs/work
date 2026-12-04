@@ -9,12 +9,16 @@ import {
   pageLimits,
   pagePersonHeader,
 } from "@grasp-os/shared/pages";
+import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
+import { PagesRpc } from "../src/pages-rpc.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp } from "./app-definitions.ts";
@@ -338,7 +342,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     });
   });
 
-  it("admits and answers a write within six requests to the database", async () => {
+  it("admits and answers a write within five requests to the database", async () => {
     const served = await servedApp();
     const write = async (title: string, coreEnv?: Env): Promise<unknown> =>
       await resultOf(
@@ -359,12 +363,57 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       ok: true,
     });
     // The session and its person, the admission, then again before the
-    // commit (the release and the role) and before the answer (the build).
-    expect(asked.length).toBeLessThanOrEqual(6);
+    // commit (the release, its packages and the role, in one batch) and
+    // before the answer (the build).
+    expect(asked.length).toBeLessThanOrEqual(5);
     await expect(titlesOf(served)).resolves.toStrictEqual({
       ok: true,
       value: ["First", "Second"],
     });
+  });
+
+  it("reads a live query again after a write within two requests to the database", async () => {
+    // A first read of a new release builds its server code: seconds on a
+    // busy runner.
+    const pushLanding = { timeout: 20_000, interval: 50 };
+    const served = await servedApp();
+    const { db, asked } = countingRequests();
+    // The page's connection as core holds it, its session reading the
+    // test's own, so only what the live query reads is counted.
+    const who = await served.builder.api.whoami();
+    const check = async (): Promise<Identity> => await Promise.resolve(who);
+    const frame = await new PagesRpc(
+      { ...env, DB: db },
+      check,
+      () => check
+    ).frame(served.app, served.lease);
+    const pushed: unknown[] = [];
+    const followed = await frame.watchQuery(
+      requestFor(served, "notes.titles", {}),
+      // The page's callback as core holds it: a stub.
+      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
+      new RpcStub((push: QuerySnapshotPush) => {
+        pushed.push(push.result);
+      })
+    );
+    await vi.waitFor(() => {
+      expect(pushed).toStrictEqual([{ ok: true, value: [] }]);
+    }, pushLanding);
+    asked.length = 0;
+    await resultOf(
+      await post(
+        served.app,
+        requestFor(served, "notes.create", { title: "Again" }),
+        { as: served.builder, lease: served.lease }
+      )
+    );
+    await vi.waitFor(() => {
+      expect(pushed.at(-1)).toStrictEqual({ ok: true, value: ["Again"] });
+    }, pushLanding);
+    // The look at the person's access the read is admitted on, then the
+    // look again once it is done, before the push.
+    expect(asked).toHaveLength(2);
+    await followed.release();
   });
 
   it("decides a call on the database as it is once the call's body has arrived, however slowly it was sent", async () => {

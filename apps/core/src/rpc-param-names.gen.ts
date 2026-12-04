@@ -205,7 +205,6 @@ export const rpcParamNames: ParamNames = {
     "connectWithKey": ["request"],
     "connectionToolChoices": ["connectionId"],
     "connectorTools": ["connector"],
-    "createHttp": ["connection"],
     "declineAgent": ["agentId"],
     "deleteAgent": ["agentId"],
     "deleteAgentWake": ["wakeId"],
@@ -546,6 +545,7 @@ export const rpcParamNames: ParamNames = {
     "terminateRun": ["id","runId"],
   },
   "WorkflowTriggersRpc": {
+    "connectionEvents": ["workflowId","connectionId"],
     "create": ["input"],
     "delete": ["id"],
     "list": ["workflowId"],
