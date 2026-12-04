@@ -67,6 +67,8 @@ import { Greeting, homeStyles } from "../home-greeting.tsx";
 import { untilDamsko } from "../until-damsko.ts";
 import { apps, toolCards } from "./apps.tsx";
 import type { CleanApp } from "./apps.tsx";
+import { dayStore } from "./day-lives.ts";
+import type { Life } from "./day-lives.ts";
 import { DoneMark } from "./done-mark.tsx";
 import { arrival, Fold } from "./fold.tsx";
 import {
@@ -81,7 +83,6 @@ import {
 } from "./rich.tsx";
 import type { LabDay } from "./sample-cards.ts";
 import type { ToolDay } from "./sample-tools.ts";
-import { sessionStore } from "./session.ts";
 import {
   ApproveBody,
   ReplyBody,
@@ -286,23 +287,6 @@ export const dayStyles = stylex.create({
     textAlign: "end",
   },
 });
-
-/** Where an item stands: open, finished, or put off until later. */
-export type Status = "open" | "done" | "later";
-
-/** An item's life in the session. */
-export interface Life {
-  status: Status;
-  at?: string;
-  /** What was done ("5 replies sent"), or when it comes back ("Back in an hour"). */
-  result?: string;
-  /** A small card opened whole. */
-  working: boolean;
-  feedback?: "up" | "down";
-}
-
-/** Every thing's life on the day, by its id. */
-const dayStore = sessionStore<Record<string, Life>>();
 
 /** A thing's life, and a way to change it. */
 export interface Lived {
@@ -1539,7 +1523,6 @@ export const DayView = ({
   );
   const shown = things.slice(0, firstRows);
   const rest = things.slice(firstRows);
-  const total = things.length;
   return (
     <div {...stylex.props(homeStyles.frame)}>
       <div {...stylex.props(homeStyles.page)}>
@@ -1585,7 +1568,7 @@ export const DayView = ({
                 style={dayStyles.more}
                 variant="ghost"
               >
-                {all ? t`Show less` : t`Show all ${total}`}
+                {all ? t`Show less` : t`Show all`}
                 <span
                   {...stylex.props(dayStyles.chevron, all && dayStyles.turned)}
                 >

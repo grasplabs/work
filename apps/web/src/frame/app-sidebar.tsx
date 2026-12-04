@@ -34,6 +34,7 @@ import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import { showsDay, useDayOpen } from "../inbox/day/day-lives.ts";
 import { useWaitingItems } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { useWorkflowsWaiting } from "../workflows/nav-item.tsx";
@@ -233,8 +234,11 @@ export const AppSidebar = ({
   const router = useRouter();
   const { setOpenMobile } = useSidebar();
   const chatsSearch = useChatsSearch();
-  // What waits on the person: the Home row's count.
-  const waiting = useWaitingItems(identity)?.length;
+  // What waits on the person: the Home row's count. Where Home shows the
+  // day, what the day has open, as its intro says.
+  const waitingItems = useWaitingItems(identity)?.length;
+  const dayOpen = useDayOpen();
+  const waiting = showsDay(identity) ? dayOpen : waitingItems;
   const chats = useRecentChats();
   const groups = useGroups({
     waiting,

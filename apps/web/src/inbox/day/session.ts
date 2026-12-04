@@ -50,5 +50,10 @@ export const sessionStore = <T>() => {
       () => read(key, initial),
     ];
   };
-  return { useValue };
+  /** A key's value for the session, or none while nothing has read it yet; reading it here keeps nothing. */
+  const usePeek = (key: string): T | undefined => {
+    const peek = () => values.get(key);
+    return useSyncExternalStore(subscribe, peek, peek);
+  };
+  return { useValue, usePeek };
 };

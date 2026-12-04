@@ -17312,6 +17312,7 @@ msgid "Show again"
 msgstr "Weer tonen"
 
 #: src/frame/ui-words.tsx
+#: src/inbox/day/day-view.tsx
 msgid "Show all"
 msgstr "Alles tonen"
 
@@ -17327,10 +17328,6 @@ msgstr "Alle {count} regels tonen ({characters} tekens)"
 #: src/routes/_shell.settings.security.tsx
 msgid "Show all {devices}"
 msgstr "Alle {devices} tonen"
-
-#: src/inbox/day/day-view.tsx
-msgid "Show all {total}"
-msgstr "Toon alle {total}"
 
 #: src/activity/audit-event.tsx
 msgid "Show all the {section}"

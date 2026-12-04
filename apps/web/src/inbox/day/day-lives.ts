@@ -1,0 +1,56 @@
+import type { Identity } from "@grasp-os/shared/rpc";
+
+import { sessionStore } from "./session.ts";
+
+// What the day's things are and where each stands, apart from how the day
+// draws them (day-view.tsx), so the sidebar's Home row counts what Home
+// says is open (frame/app-sidebar.tsx) without drawing the day.
+
+/** Whether Home shows `identity` the day on sample cards: Grasp's staff, for now. */
+export const showsDay = (identity: Identity): boolean => identity.staff;
+
+/** Where an item stands: open, finished, or put off until later. */
+export type Status = "open" | "done" | "later";
+
+/** An item's life in the session. */
+export interface Life {
+  status: Status;
+  at?: string;
+  /** What was done ("5 replies sent"), or when it comes back ("Back in an hour"). */
+  result?: string;
+  /** A small card opened whole. */
+  working: boolean;
+  feedback?: "up" | "down";
+}
+
+/** Every thing's life on the day, by its id. */
+export const dayStore = sessionStore<Record<string, Life>>();
+
+/** The day's things by id, in the day's order (day-view.tsx's `useThings` draws each). */
+export const dayIds = [
+  "drafts",
+  "meeting",
+  "sharepoint",
+  "message",
+  "deal",
+  "notion",
+  "linear",
+  "zoom",
+  "asana",
+] as const;
+
+/** The things already done when the day starts: yesterday's forecast. */
+export const doneAtStart: ReadonlySet<string> = new Set(["asana"]);
+
+/** How many of the day's things are still open, as Home's intro counts them, before Home has opened too. */
+export const useDayOpen = (): number => {
+  const lives = dayStore.usePeek("day");
+  // Before Home has opened, as it starts; after, as Home has each (one it
+  // hasn't is open, as day-view.tsx's `lifeOf` has it).
+  return dayIds.filter((id) => {
+    if (lives === undefined) {
+      return !doneAtStart.has(id);
+    }
+    return (lives[id]?.status ?? "open") === "open";
+  }).length;
+};

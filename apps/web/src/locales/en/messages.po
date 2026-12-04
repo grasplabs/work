@@ -17312,6 +17312,7 @@ msgid "Show again"
 msgstr "Show again"
 
 #: src/frame/ui-words.tsx
+#: src/inbox/day/day-view.tsx
 msgid "Show all"
 msgstr "Show all"
 
@@ -17327,10 +17328,6 @@ msgstr "Show all {count} lines ({characters} characters)"
 #: src/routes/_shell.settings.security.tsx
 msgid "Show all {devices}"
 msgstr "Show all {devices}"
-
-#: src/inbox/day/day-view.tsx
-msgid "Show all {total}"
-msgstr "Show all {total}"
 
 #: src/activity/audit-event.tsx
 msgid "Show all the {section}"

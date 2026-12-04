@@ -13,6 +13,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { dayIds, doneAtStart, useDayOpen } from "./day-lives.ts";
 import { DayView } from "./day-view.tsx";
 import { labDayFor } from "./sample-cards.ts";
 import { toolDayFor } from "./sample-tools.ts";
@@ -24,6 +25,9 @@ import { toolDayFor } from "./sample-tools.ts";
 // tests run in order on it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+/** The sidebar's Home count, as the sidebar reads it. */
+const HomeCount = () => <output data-home-count>{useDayOpen()}</output>;
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -67,6 +71,7 @@ describe("the sample day when an action fails or waits", () => {
     await act(async () => {
       root?.render(
         <I18nProvider i18n={i18n}>
+          <HomeCount />
           <DayView
             day={labDayFor("en")}
             name="Sanne"
@@ -84,6 +89,25 @@ describe("the sample day when an action fails or waits", () => {
     });
     host?.remove();
     vi.useRealTimers();
+  });
+
+  it("counts the same open things in the intro and the sidebar", () => {
+    const drawn = [
+      ...new Set(
+        [...document.querySelectorAll<HTMLElement>("[data-thing]")].map(
+          ({ dataset }) => dataset.thing
+        )
+      ),
+    ];
+    expect(drawn).toStrictEqual([...dayIds]);
+    const open = dayIds.length - doneAtStart.size;
+    expect(open).toBe(8);
+    expect(document.body.textContent).toContain(
+      "Eight things are ready for your review."
+    );
+    expect(document.querySelector("[data-home-count]")?.textContent).toBe(
+      String(open)
+    );
   });
 
   it("holds Save until the meeting changes, and says what to change first", async () => {

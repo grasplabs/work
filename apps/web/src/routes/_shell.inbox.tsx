@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { showsDay } from "../inbox/day/day-lives.ts";
 import { DayPage } from "../inbox/day/day-page.tsx";
 import { InboxPage } from "../inbox/inbox-page.tsx";
 import { InboxPending } from "../inbox/inbox-pending.tsx";
@@ -56,7 +57,7 @@ export const Route = createFileRoute("/_shell/inbox")({
   loader: async ({ abortController, context: { core, identity } }) => {
     // Staff see the sample day, so nothing is read for them: reading what
     // waits marks it read, and they would miss it in the real list later.
-    if (identity.staff) {
+    if (showsDay(identity)) {
       return { staff: true as const };
     }
     const [waiting, read] = await Promise.all([
