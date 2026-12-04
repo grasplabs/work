@@ -23,6 +23,28 @@ export const fromBase64Url = (text: string): Uint8Array<ArrayBuffer> => {
 export const toHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
+/** RFC 4648's base32 alphabet, in lower case. */
+const base32Alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+
+/**
+ * `bytes` as lowercase base32 (RFC 4648), without padding: 5 bits a
+ * character, so 16 bytes are 26 characters. Case-insensitive to read, as
+ * the part of a mail address before the `@` is to most mail servers.
+ */
+export const toBase32 = (bytes: Uint8Array): string => {
+  const bits = Array.from(bytes, (byte) =>
+    byte.toString(2).padStart(8, "0")
+  ).join("");
+  let text = "";
+  for (let at = 0; at < bits.length; at += 5) {
+    text +=
+      base32Alphabet[
+        Number.parseInt(bits.slice(at, at + 5).padEnd(5, "0"), 2)
+      ] ?? "";
+  }
+  return text;
+};
+
 const HEX = /^(?:[0-9a-f]{2})*$/u;
 
 /** The bytes lowercase hex `text` spells; undefined for anything else. */

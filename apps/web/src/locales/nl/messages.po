@@ -5606,6 +5606,10 @@ msgstr "Link kopiëren"
 msgid "Copy table"
 msgstr "Tabel kopiëren"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Copy the address"
+msgstr "Adres kopiëren"
+
 #: src/chat/thread.tsx
 msgid "Copy the answer"
 msgstr "Antwoord kopiëren"
@@ -9568,7 +9572,7 @@ msgstr "Inboxsorteerder"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Incoming email isn't set up for this organization, so no email reaches it."
-msgstr "Inkomende e-mail is niet ingesteld voor deze organisatie, dus hij ontvangt geen e-mail."
+msgstr "Inkomende e-mail is niet ingesteld voor deze organisatie, dus er komt geen e-mail binnen."
 
 #: src/settings/sections.ts
 msgid "Incoming events"
@@ -9729,6 +9733,10 @@ msgstr "Heeft iemand uitgenodigd"
 #: src/agents/setup/name-step.tsx
 msgid "Invoice chaser"
 msgstr "Factuurjager"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Invoices"
+msgstr "Facturen"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -10046,8 +10054,8 @@ msgid "Its account is out of credit."
 msgstr "Het tegoed van het account is op."
 
 #: src/workflows/workflow-triggers.tsx
-msgid "Its address will be {address}."
-msgstr "Het adres wordt {address}."
+msgid "Its address is made when you add it: {address}, with a code nobody can guess."
+msgstr "Het adres wordt gemaakt als je hem toevoegt: {address}, met een code die niemand kan raden."
 
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
@@ -11002,10 +11010,6 @@ msgctxt "thinking effort"
 msgid "Low"
 msgstr "Laag"
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess."
-msgstr "Kleine letters, cijfers, punten, streepjes, underscores en plustekens. Laat het leeg voor een eigen willekeurig adres, dat moeilijker te raden is."
-
 #: src/apps/app-own-link.tsx
 msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
 msgstr "Kleine letters en cijfers, met enkele streepjes ertussen; niet de naam van een van de pagina's van de workspace."
@@ -11606,16 +11610,13 @@ msgstr "Mijn versie van de App startte niet. Zoek uit waarom en los het op:"
 #: src/settings/teams.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Name"
 msgstr "Naam"
 
 #: src/settings/ai-providers.tsx
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Geef onder Modellen een model op dat hij aanbiedt om hem te testen."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Name in its address"
-msgstr "Naam in het adres"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -13253,8 +13254,8 @@ msgid "On each email"
 msgstr "Bij elke e-mail"
 
 #: src/workflows/workflow-rows.tsx
-msgid "On each email to {address}"
-msgstr "Bij elke e-mail aan {address}"
+msgid "On each email to {name}"
+msgstr "Bij elke e-mail aan {name}"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "what starts a workflow"
@@ -22101,6 +22102,10 @@ msgstr "Waarmee hij start"
 msgid "What it takes now"
 msgstr "Wat het nu kost"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "What it's called in Grasp, never part of its address."
+msgstr "Hoe hij in Grasp heet; de naam is nooit deel van het adres."
+
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "Wat de aanroepen antwoorden"
@@ -22417,10 +22422,6 @@ msgstr "Zodra een beheerder het toestaat"
 #: src/brain/sources-page.tsx
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 msgstr "Als een agent voor jou leest via een account dat je zelf hebt gekoppeld, bewaart het brein wat die las alleen voor jou, zolang dat account gekoppeld blijft: één Gmail-bericht of -bijlage, één OneNote-pagina, of het antwoord van een leesactie in een andere app, de gegevens van het bedrijf inbegrepen. Al het andere doorzoeken agents live als je het vraagt, en het brein bewaart er niets van."
-
-#: src/workflows/trigger-description.ts
-msgid "When an email arrives at {address}"
-msgstr "Wanneer er een e-mail binnenkomt op {address}"
 
 #: src/workflows/trigger-description.ts
 msgid "When an email arrives at its own address"

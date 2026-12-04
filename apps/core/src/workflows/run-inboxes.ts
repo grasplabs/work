@@ -1,5 +1,10 @@
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
-import { taggedAddress } from "@grasp-os/shared/inbound-mail";
+import { sha256Hex, toBase32 } from "@grasp-os/shared/encoding";
+import {
+  taggedAddress,
+  tokenMarkers,
+  tokenTagBytes,
+  tokenTagPattern,
+} from "@grasp-os/shared/inbound-mail";
 import { log } from "@grasp-os/shared/log";
 import type { EventIngressKind } from "@grasp-os/shared/workflow-resources";
 import { eq, sql } from "drizzle-orm";
@@ -16,9 +21,10 @@ import type { CallingRun } from "./resource-authority.ts";
 // A run's inboxes (GRA-1560): where outsiders send its events, for an
 // event binding whose pinned contract takes a type from outside
 // (`ingress`): replies to mail the run sent, at the organization's inbox
-// tagged `reply-<token>` (`mailInbox`, @grasp-os/shared/inbound-mail),
-// such as `acme+reply-<token>@joingrasp.email`, which the workflow gives
-// that mail as Reply-To. The workflow reads
+// tagged `r-<token>` (`mailInbox`, @grasp-os/shared/inbound-mail: a token
+// tag, which keeps the address within 64 characters before its `@`),
+// such as `acme+r-<token>@joingrasp.email`, which the workflow gives that
+// mail as Reply-To. The workflow reads
 // it as `inbox.<alias>`. What arrives is admitted as an App page's event
 // is (run-events.ts, `admitRunEvent`): through that binding, as its
 // contract's type, its data checked, its authority read again. Threat
@@ -56,10 +62,10 @@ import type { CallingRun } from "./resource-authority.ts";
 //   took before it ended, delivered again, is still the event it took.
 // - A token guessed, or one whose run's details are gone: no inbox has
 //   it, and mail to it is rejected at SMTP time, so nothing bounces.
-// - A builder taking a run's replies by naming an email trigger
-//   `reply-<token>` after seeing an address in a trace: that shape is
-//   reserved (`replyLocalPattern`, email-addresses.ts) and no trigger may
-//   take it.
+// - A builder taking a run's replies with an email trigger at a reply
+//   address seen in a trace: nobody chooses a trigger's address; core
+//   makes each one `t-` and random bits (email-addresses.ts), which never
+//   has a reply's shape (`r-`).
 // - Inboxes a run never had: rows are written only in the batch that
 //   admits the run (`inboxesAdmitted`, the start's `alsoAdmitted`), for
 //   the bindings its start froze, so no later call adds one; one goes
@@ -80,20 +86,18 @@ const tokenPurpose = "grasp-os run inbox token";
  */
 const tokenGeneration = 1;
 
-/** Bytes of the HMAC a token keeps: 128 bits. */
-const tokenBytes = 16;
-
-/** A run inbox's token, as its address carries it: 128 bits, in hex. */
-export const runInboxTokenPattern = /^[0-9a-f]{32}$/u;
+/** A run inbox's token, as its address carries it: 128 bits, in base32. */
+const runInboxTokenPattern = /^[a-z2-7]{26}$/u;
 
 /** What a run's reply address's tag starts with, before its token. */
-export const replyPrefix = "reply-";
+export const replyPrefix = `${tokenMarkers.reply}-`;
 
 /**
- * A run's reply address's tag: `reply-` and its token. Reserved: no email
- * trigger takes a name of this shape (email-addresses.ts).
+ * A run's reply address's tag, a token tag (@grasp-os/shared/inbound-mail):
+ * `r-` and its token. No email trigger's tag has this shape: each is `t-`
+ * and random bits (email-addresses.ts).
  */
-export const replyLocalPattern = /^reply-[0-9a-f]{32}$/u;
+export const replyLocalPattern = tokenTagPattern(tokenMarkers.reply);
 
 /** The inbox a test run's inboxes are at: on a host that never resolves (RFC 6761). */
 const placeholderInbox = "run@run-inbox.invalid";
@@ -110,7 +114,7 @@ const tokenOf = async (
     key,
     new TextEncoder().encode(`${runId}\n${binding}\n${tokenGeneration}`)
   );
-  return toHex(new Uint8Array(mac, 0, tokenBytes));
+  return toBase32(new Uint8Array(mac, 0, tokenTagBytes));
 };
 
 /** The reply address with `token`, at `inbox`. */
@@ -119,7 +123,7 @@ const replyAddressOf = (token: string, inbox: string): string =>
 
 /** A test run's placeholder for a reply address. */
 const placeholder = replyAddressOf(
-  "0".repeat(tokenBytes * 2),
+  toBase32(new Uint8Array(tokenTagBytes)),
   placeholderInbox
 );
 

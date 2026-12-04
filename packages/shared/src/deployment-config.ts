@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { inboundRecipientOf } from "./inbound-mail.ts";
+import { inboundRecipientOf, maxInboxNameLength } from "./inbound-mail.ts";
 import { relayedClientOf } from "./oauth-relay.ts";
 import { loopbackHosts } from "./router.ts";
 
@@ -197,7 +197,9 @@ export type MailFrom = z.infer<typeof mailFromSchema>;
  * inbox (./inbound-mail.ts), as plain text: hosted, its client id at the
  * stage's inbound mail domain (./names.ts, `organizationInbox`); on-prem,
  * the address its install's mail server hands core mail for. Lower case,
- * with no `+` in it, as the inbox a recipient is read as. Unset, or not
+ * with no `+` in it, as the inbox a recipient is read as, and at most
+ * `maxInboxNameLength` characters before its `@`, so every address core
+ * makes there fits (./inbound-mail.ts). Unset, or not
  * one, core takes no mail: every message bounces as an unknown address,
  * and the app says inbound mail isn't set up.
  */
@@ -205,6 +207,8 @@ export const mailInboxSchema = z
   .email()
   .max(254)
   .refine(
-    (address) => inboundRecipientOf(address)?.inbox === address,
-    "An address in lower case, without a + in it"
+    (address) =>
+      inboundRecipientOf(address)?.inbox === address &&
+      address.indexOf("@") <= maxInboxNameLength,
+    `An address in lower case, without a + in it, and at most ${String(maxInboxNameLength)} characters before its @`
   );

@@ -24,6 +24,7 @@ import {
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import {
   Dialog,
   DialogBody,
@@ -92,7 +93,11 @@ import { workflowVersions } from "./reads.ts";
 import { SectionCard } from "./section-card.tsx";
 import { inputSketchOf } from "./start-input.ts";
 import { ExpectedInput } from "./start-run.tsx";
-import { summaryOf, triggerDescription } from "./trigger-description.ts";
+import {
+  summaryOf,
+  triggerDescription,
+  triggerLabel,
+} from "./trigger-description.ts";
 
 // An independent workflow's Triggers, in its Settings (GRA-1303): what starts it on
 // its own, as core lists its triggers (`workflowResources.triggers`):
@@ -102,10 +107,11 @@ import { summaryOf, triggerDescription } from "./trigger-description.ts";
 // connection first, then one of the events it reports, in its connector's
 // words, with how the event becomes the run's input)
 // or an email to an address of its own (the organization's inbox with
-// `+` and a name they choose, or a random one when they leave it empty,
-// with how the message becomes the run's input, shown by its whole
-// address; where the deployment has no inbox, each says inbound mail
-// isn't set up). A trigger starts the workflow's live version, whichever
+// `+` and a code nobody can guess, which core makes; the name they give
+// it is only its label), with how the message becomes the run's input,
+// shown by its label and its whole address, with a button to copy it;
+// where the deployment has no inbox, each says inbound mail isn't set
+// up. A trigger starts the workflow's live version, whichever
 // that is as it starts, and acts for whoever made it: they alone turn it
 // on again; its builders
 // and admins turn it off and delete it (deleting asks first). A schedule
@@ -127,16 +133,18 @@ import { summaryOf, triggerDescription } from "./trigger-description.ts";
 // workspace's event sources, of one type, chosen by name: an admin makes
 // the sources, with their URLs and secrets, in Settings › Incoming events.
 
-/** What starts a run of `trigger`, in words; an email trigger's at `inbox` with its tag. */
+/** What starts a run of `trigger`, in words; an email trigger by its name when it has one. */
 const TriggerWhat = ({
   trigger,
   connections,
-  inbox,
 }: {
   trigger: WorkflowTrigger;
   connections: readonly ListedConnection[];
-  inbox: string | null;
 }) => {
+  const label = triggerLabel(trigger);
+  if (label !== null) {
+    return label;
+  }
   const summary = summaryOf(trigger);
   const found = connections.find(
     (each) => each.id === summary.connection?.connectionId
@@ -145,15 +153,10 @@ const TriggerWhat = ({
   // it (connect didn't answer), its ID, as this tab always has.
   const account =
     found?.accountName ?? found?.provider ?? summary.connection?.connectionId;
-  return triggerDescription(summary, {
-    ...(account === undefined
-      ? {}
-      : { connection: { where: "named", account } }),
-    address:
-      inbox === null || trigger.address === null
-        ? null
-        : taggedAddress(inbox, trigger.address),
-  });
+  return triggerDescription(
+    summary,
+    account === undefined ? {} : { connection: { where: "named", account } }
+  );
 };
 
 const styles = stylex.create({
@@ -195,6 +198,37 @@ const kindIcons: Record<WorkflowTrigger["kind"], IconData> = {
   email: MailIcon,
   webhook: LinkIcon,
   connector: CableIcon,
+};
+
+/**
+ * Where an email trigger's mail goes: its whole address, the
+ * organization's inbox with its tag, with a button to copy it; or that no
+ * email reaches it while the organization has no inbox.
+ */
+const TriggerAddress = ({
+  trigger,
+  inbox,
+}: {
+  trigger: WorkflowTrigger;
+  inbox: string | null;
+}) => {
+  const { t } = useLingui();
+  if (inbox === null || trigger.address === null) {
+    return (
+      <Text as="span" color="muted" size="sm">
+        {t`Incoming email isn't set up for this organization, so no email reaches it.`}
+      </Text>
+    );
+  }
+  const address = taggedAddress(inbox, trigger.address);
+  return (
+    <span {...stylex.props(styles.line)}>
+      <Text as="span" size="sm">
+        {address}
+      </Text>
+      <CopyButton aria-label={t`Copy the address`} value={address} />
+    </span>
+  );
 };
 
 /** A trigger's mark: its kind's icon. */
@@ -460,11 +494,7 @@ const TriggerRow = ({
       <TriggerMark trigger={trigger} />
       <ItemContent>
         <ItemTitle>
-          <TriggerWhat
-            connections={connections}
-            inbox={inbox}
-            trigger={trigger}
-          />
+          <TriggerWhat connections={connections} trigger={trigger} />
         </ItemTitle>
         <ItemDescription>
           {/* Each in its own box: two runs of text side by side would
@@ -486,10 +516,8 @@ const TriggerRow = ({
               {t`This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one.`}
             </Text>
           ) : null}
-          {trigger.kind === "email" && inbox === null ? (
-            <Text as="span" color="muted" size="sm">
-              {t`Incoming email isn't set up for this organization, so no email reaches it.`}
-            </Text>
+          {trigger.kind === "email" ? (
+            <TriggerAddress inbox={inbox} trigger={trigger} />
           ) : null}
           {trigger.source?.deleted === true ? (
             <Text as="span" color="muted" size="sm">
@@ -943,26 +971,18 @@ const ConnectionTriggerFields = ({
 };
 
 /**
- * Where a new email trigger's mail will go: its whole address, the
- * organization's inbox with `+` and `name`, once a name is typed; that no
- * email reaches it while the organization has no inbox.
+ * Where a new email trigger's mail will go: an address core makes as it
+ * is added, the organization's inbox with `+` and a code nobody can
+ * guess, shown as its shape; that no email reaches it while the
+ * organization has no inbox.
  */
-const AddressPreview = ({
-  inbox,
-  name,
-}: {
-  inbox: string | null;
-  name: string;
-}) => {
+const AddressPreview = ({ inbox }: { inbox: string | null }) => {
   const { t } = useLingui();
   if (inbox === null) {
     return t`Incoming email isn't set up for this organization, so no email reaches it.`;
   }
-  if (name === "") {
-    return null;
-  }
-  const address = taggedAddress(inbox, name);
-  return t`Its address will be ${address}.`;
+  const address = taggedAddress(inbox, "t-…");
+  return t`Its address is made when you add it: ${address}, with a code nobody can guess.`;
 };
 
 /**
@@ -1002,7 +1022,7 @@ const AddTrigger = ({
   const [input, setInput] = useState("{}");
   const picked = useEventPick(workflow);
   const [mapping, setMapping] = useState("{}");
-  const [address, setAddress] = useState("");
+  const [name, setName] = useState("");
   const [source, setSource] = useState("");
   const [sourceType, setSourceType] = useState("");
   // The shape of the live version, which new runs run.
@@ -1044,11 +1064,11 @@ const AddTrigger = ({
       return undefined;
     }
     if (kind === "email") {
-      // Without a name, core gives it a random address of its own.
-      const name = address.trim();
+      // Its name is its label; core gives it an address of its own.
+      const label = name.trim();
       return {
         input: { fields: fields.value, defaults: {} },
-        ...(name === "" ? {} : { address: name }),
+        ...(label === "" ? {} : { name: label }),
       };
     }
     if (picked.connection === "") {
@@ -1098,7 +1118,7 @@ const AddTrigger = ({
       setCron("");
       setInput(sketch?.json ?? "{}");
       setMapping("{}");
-      setAddress("");
+      setName("");
       setSourceType("");
       setOpen(false);
     }
@@ -1197,17 +1217,16 @@ const AddTrigger = ({
               {kind === "email" ? (
                 <>
                   <Field>
-                    <FieldLabel>{t`Name in its address`}</FieldLabel>
+                    <FieldLabel>{t`Name`}</FieldLabel>
                     <Input
-                      autoCapitalize="none"
-                      onValueChange={setAddress}
-                      placeholder="invoices"
-                      spellCheck={false}
-                      value={address}
+                      maxLength={80}
+                      onValueChange={setName}
+                      placeholder={t`Invoices`}
+                      value={name}
                     />
                     <FieldDescription>
-                      <AddressPreview inbox={inbox} name={address.trim()} />{" "}
-                      {t`Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess.`}
+                      {t`What it's called in Grasp, never part of its address.`}{" "}
+                      <AddressPreview inbox={inbox} />
                     </FieldDescription>
                   </Field>
                   <Field>

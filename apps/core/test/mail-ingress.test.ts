@@ -36,8 +36,13 @@ const idp = mockIdp();
 const personApi = async (role: Role) => await signedInApi(idp, role);
 
 /** A builder's email trigger at a name made of `prefix`: its name and ID. */
-const triggerAt = async (prefix: string) =>
-  await messageTriggerFor(await personApi("builder"), prefix);
+const triggerAt = async (prefix: string) => {
+  const { tag, id } = await messageTriggerFor(
+    await personApi("builder"),
+    prefix
+  );
+  return { name: tag, id };
+};
 
 /**
  * How a delivery to the raw-mail ingress is sent: signed with `secret`
@@ -284,14 +289,40 @@ describe("mail posted to core's raw-mail ingress", () => {
       )
     );
     const [ownInbox, hosted, otherName] = answers.map(({ status }) => status);
-    const statuses = { ownInbox, hosted, otherName };
+    // A colleague at the company's domain starts a run; mail from the
+    // inbox itself is a loop, taken and dropped.
+    const colleague = await post(
+      `grasp+${name}@mail.corp.test`,
+      invoiceMail({
+        from: "Alice <alice@mail.corp.test>",
+        subject: "Invoice INV-9",
+      }),
+      { changes: onPremises, signed: { from: "alice@mail.corp.test" } }
+    );
+    const itself = await post(
+      `grasp+${name}@mail.corp.test`,
+      invoiceMail({
+        from: "Grasp <grasp@mail.corp.test>",
+        subject: "Invoice INV-10",
+      }),
+      { changes: onPremises }
+    );
+    const statuses = {
+      ownInbox,
+      hosted,
+      otherName,
+      colleague: colleague.status,
+      itself: itself.status,
+    };
 
     expect(statuses).toStrictEqual({
       ownInbox: 202,
       hosted: 422,
       otherName: 422,
+      colleague: 202,
+      itself: 202,
     });
-    await expect(messagesOf(id)).resolves.toHaveLength(1);
+    await expect(messagesOf(id)).resolves.toHaveLength(2);
   });
 
   it("refuses mail, for the router to try again, while the deployment has no inbox set, or one that isn't an inbox", async () => {

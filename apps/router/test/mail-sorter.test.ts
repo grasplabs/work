@@ -237,6 +237,11 @@ describe("the mail sorter", () => {
         "known@inbox.joingrasp.email",
         "known@email",
         "known@joingrasp.app",
+        // A Kelvin sign, which Unicode lower-cases to "k": ASCII only.
+        "\u212Anown@joingrasp.email",
+        // Mailboxes every domain is expected to have, which no client is.
+        "postmaster@joingrasp.email",
+        "abuse@joingrasp.email",
         // Not one client's label, or no inbox at all.
         "known.staging@joingrasp.email",
         "known+@joingrasp.email",

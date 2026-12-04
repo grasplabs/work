@@ -240,10 +240,11 @@
   // `MAIL_FROM`. Hosted, the admin binds `EMAIL` to the gateway's `Mail`
   // entrypoint instead (apps/gateway). On-prem binds it to a service of its
   // own that takes the same message, or leaves it unbound, and core then
-  // sends nothing (src/mail.ts). Mail in comes from Email Routing: a catch-all rule for the
-  // deployment's mail domain that sends every message to this Worker's
-  // `email` handler (src/workflows/inbound-email.ts), set up with the
-  // domain, outside this file.
+  // sends nothing (src/mail.ts). Mail in comes to the organization's inbox
+  // (`MAIL_INBOX`, below): hosted, through the router's mail sorter, which
+  // posts each message, signed, to core's raw-mail ingress
+  // (src/mail-ingress.ts); on-prem, from whatever the install's mail
+  // server posts there the same way.
   "send_email": [{ "name": "EMAIL" }],
   // The running version's ID, which the clock records once per version to
   // audit platform updates (src/platform-updates.ts).

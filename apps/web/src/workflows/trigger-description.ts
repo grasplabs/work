@@ -29,6 +29,13 @@ const textAt = (config: unknown, ...path: string[]): string | undefined => {
   return typeof node === "string" ? node : undefined;
 };
 
+/** An email trigger's name, its label in the app, as its configuration keeps it; null for none. */
+export const triggerLabel = ({
+  kind,
+  config,
+}: Pick<WorkflowTrigger, "kind" | "config">): string | null =>
+  kind === "email" ? (textAt(config, "name") ?? null) : null;
+
 /** What `trigger` is, from its configuration as its listing has it. */
 export const summaryOf = ({
   kind,
@@ -86,16 +93,12 @@ export const placeValues = (
 
 /**
  * What starts a run of the trigger `summary` says, in words: `connection`
- * is where a connection trigger listens (`unknown` otherwise), and
- * `address` the whole address an email trigger receives mail at (the
- * organization's inbox with its tag), for whoever may see it.
+ * is where a connection trigger listens (`unknown` otherwise). An email
+ * trigger's address is shown on its own, to copy (workflow-triggers.tsx).
  */
 export const triggerDescription = (
   summary: TriggerSummary,
-  {
-    connection = { where: "unknown" },
-    address,
-  }: { connection?: ConnectionPlace; address?: string | null } = {}
+  { connection = { where: "unknown" } }: { connection?: ConnectionPlace } = {}
 ): string => {
   const { kind, schedule } = summary;
   if (kind === "schedule") {
@@ -130,10 +133,7 @@ export const triggerDescription = (
     );
   }
   if (kind === "email") {
-    if (address === undefined || address === null) {
-      return i18n._(msg`When an email arrives at its own address`);
-    }
-    return i18n._(msg`When an email arrives at ${address}`);
+    return i18n._(msg`When an email arrives at its own address`);
   }
   const type = summary.event ?? "";
   if (summary.source === null || summary.source.deleted) {

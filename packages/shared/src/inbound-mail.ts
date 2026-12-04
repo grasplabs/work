@@ -1,3 +1,5 @@
+import { toBase32 } from "./encoding.ts";
+
 // Whom a message is for, one rule wherever mail comes in. An organization
 // receives mail at one address of its own, its inbox: hosted, its client
 // id at its stage's inbound mail domain (`organizationInbox`,
@@ -11,7 +13,55 @@
 // Read as most mail servers read a subaddress (RFC 5233): the local part
 // up to its first `+` is the inbox's, the rest the tag, all of it in lower
 // case, so `ACME+Invoices@JoinGrasp.email` is `acme+invoices`. The domain
-// is compared without a trailing dot, as DNS names are.
+// is compared without a trailing dot, as DNS names are. Only printable
+// ASCII is read: Unicode lower-cases some letters into ASCII ones (the
+// Kelvin sign `K` into `k`), which would let another spelling name an
+// inbox.
+//
+// Every tag is one the platform makes itself, never a name anyone chose
+// (names can be guessed): a token tag (`tokenTag`), a one-letter marker
+// that says what it is (`r` a run's reply inbox, `t` an email trigger),
+// `-`, and 128 bits in base32, 28 characters in all. So every address the
+// platform shows or sends fits RFC 5321's 64 characters before the `@`,
+// by construction: an inbox's local part is at most `maxInboxNameLength`
+// (35), which bounds new organizations' ids (`newClientIdSchema`) and an
+// install's `MAIL_INBOX`. The bare inbox, with no tag, names nothing yet:
+// mail to it bounces where core reads the tag (core's
+// workflows/inbound-email.ts, `receiveEmail`).
+
+/** The most characters an address may have before its `@` (RFC 5321 4.5.3.1.1). */
+export const maxLocalPartLength = 64;
+
+/** What a token tag's marker says it is: a run's reply inbox, or a trigger's random name. */
+export const tokenMarkers = { reply: "r", trigger: "t" } as const;
+export type TokenMarker = (typeof tokenMarkers)[keyof typeof tokenMarkers];
+
+/** Bytes of a token tag's token: 128 bits. */
+export const tokenTagBytes = 16;
+
+/** Characters of a token tag: its marker, `-`, and 26 of base32. */
+const tokenTagLength = 28;
+
+/**
+ * The most characters an inbox's local part may have, so that it with a
+ * `+` and a token tag fits `maxLocalPartLength`.
+ */
+export const maxInboxNameLength = maxLocalPartLength - 1 - tokenTagLength;
+
+/** A token tag: `marker`, `-`, and `token` (`tokenTagBytes` of it) in base32. */
+export const tokenTag = (marker: TokenMarker, token: Uint8Array): string => {
+  if (token.byteLength !== tokenTagBytes) {
+    throw new TypeError("A token tag's token is 16 bytes");
+  }
+  return `${marker}-${toBase32(token)}`;
+};
+
+/** The shape of a token tag with `marker`, as a tag is read: in lower case. */
+export const tokenTagPattern = (marker: TokenMarker): RegExp =>
+  new RegExp(`^${marker}-[a-z2-7]{26}$`, "u");
+
+/** Printable ASCII, all a recipient read by the rule may hold. */
+const printableAscii = /^[!-~]+$/u;
 
 /** A recipient read by the rule: its inbox, and the tag after the `+`. */
 export interface InboundRecipient {
@@ -23,14 +73,15 @@ export interface InboundRecipient {
 
 /**
  * `to`, an envelope recipient, read by the rule; undefined for anything
- * that names no inbox: no `@` or more than one, an empty local part,
- * inbox or domain, or a `+` with no tag after it.
+ * that names no inbox: anything but printable ASCII, no `@` or more than
+ * one, an empty local part, inbox or domain, or a `+` with no tag after
+ * it.
  */
 export const inboundRecipientOf = (
   to: string
 ): InboundRecipient | undefined => {
   const at = to.indexOf("@");
-  if (at <= 0 || at !== to.lastIndexOf("@")) {
+  if (!printableAscii.test(to) || at <= 0 || at !== to.lastIndexOf("@")) {
     return undefined;
   }
   const local = to.slice(0, at).toLowerCase();

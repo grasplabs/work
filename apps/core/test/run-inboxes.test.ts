@@ -14,7 +14,6 @@ import {
   emailReplyType,
   releaseContracts,
 } from "../src/release-contracts.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import { workflowPendingBindings } from "../src/workflow-binding-requests.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
@@ -113,7 +112,7 @@ const listen = (id: string, type: string, binding: string) => ({
 /** A reply address as a run's code gets it: the organization's inbox, tagged. */
 const replyAddress = (): RegExp =>
   new RegExp(
-    `^${testInbox.replace("@", "\\+reply-([0-9a-f]{32})@").replaceAll(".", "\\.")}$`,
+    `^${testInbox.replace("@", "\\+r-([a-z2-7]{26})@").replaceAll(".", "\\.")}$`,
     "u"
   );
 
@@ -414,7 +413,7 @@ describe("a run's inboxes", { timeout: 120_000 }, () => {
     }));
 
     expect(inbox).toStrictEqual({
-      replies: `run+reply-${"0".repeat(32)}@run-inbox.invalid`,
+      replies: `run+r-${"a".repeat(26)}@run-inbox.invalid`,
     });
   });
 
@@ -454,18 +453,6 @@ describe("a run's inboxes", { timeout: 120_000 }, () => {
       jobs: [""],
       replies: ["Replies to the run's mail, from anyone it reaches"],
     });
-  });
-
-  it("refuses an email trigger named like a run's reply address", async () => {
-    const { admin, workflow } = sealed;
-
-    await expect(
-      createTriggerResource(env, admin, {
-        kind: "email",
-        workflowId: workflow.id,
-        config: { input: {}, address: `reply-${"a1".repeat(16)}` },
-      })
-    ).rejects.toMatchObject({ code: "workflow.email_taken" });
   });
 
   it("refuses a contract whose replies aren't the platform's, or that a page sends too", async () => {

@@ -72,8 +72,8 @@ import type { StartFiles } from "./start-files.ts";
 // The organization receives mail at one inbox (`mailInbox`), and each
 // message by the tag its envelope recipient adds to it
 // (@grasp-os/shared/inbound-mail): each trigger receives at the inbox
-// with a tag of its own, the name its builder chose, or `trigger-<token>`
-// (128 random bits, never its ID), as `acme+invoices@joingrasp.email`.
+// with a tag of its own, `t-` and 128 random bits, never its ID or its
+// name, as `acme+t-<token>@joingrasp.email`.
 // The tag is looked up first, exactly as stored, among live, enabled
 // email triggers, so mail nobody receives is never read: it bounces (a
 // permanent failure). Only then is the message read and parsed: one too large, or
@@ -101,14 +101,15 @@ import type { StartFiles } from "./start-files.ts";
 // that mail each other, or an auto-reply answering a run's mail, would
 // start runs without end. So a message that says it was sent
 // automatically (`Auto-Submitted` other than `no`, RFC 3834), or that
-// comes from the inbox's own domain (its From or its envelope sender),
-// where nothing sends from, starts nothing: it is accepted and dropped,
-// never bounced, as a bounce is mail that can loop too, and the refusal
-// is audited (`workflow.email.refused`). The domain is the recipient's
-// own, as the message is handed over, so it needs no setting of its own,
-// and can't be set wrong. A message from a person's mailbox at the
-// client's own domain still starts runs: people forward mail to their
-// workflows.
+// comes from the inbox itself, with any tag or none (its From or its
+// envelope sender), which nothing sends from, starts nothing: it is
+// accepted and dropped, never bounced, as a bounce is mail that can loop
+// too, and the refusal is audited (`workflow.email.refused`). The inbox
+// is the recipient's, as the message is handed over, so it needs no
+// setting of its own, and can't be set wrong. A message from anyone else
+// at the inbox's domain still starts runs, as a colleague's does where an
+// install's inbox is on its company's own domain: people forward mail to
+// their workflows.
 // Each message then takes the steps a connector event does
 // (connector-triggers.ts, `startOnce`): its start, its refusals and its
 // drops once each, by the message. Threat model, and how each is closed:
@@ -121,8 +122,8 @@ import type { StartFiles } from "./start-files.ts";
 //   as mail nobody receives does, before it is read. Its ID names no
 //   address: knowing it mails nothing. Nothing on this path logs its
 //   address or its ID.
-// - Mail loops: mail sent automatically or from the inbox's own
-//   domain is dropped, audited, as above. A run's own mail joins its
+// - Mail loops: mail sent automatically or from the inbox itself
+//   is dropped, audited, as above. A run's own mail joins its
 //   lineage by the stamp its message carries (`stampHeader`,
 //   `stampedMessageRun`), one level deeper (`causeOf`), until the
 //   lineage's limits refuse it; a stamp of a run no longer kept is
@@ -182,7 +183,7 @@ import type { StartFiles } from "./start-files.ts";
 //   and the message (its Message-ID, or bytes), so it is one run.
 //
 // A reply to a run's mail, to the run's reply address (the inbox tagged
-// `reply-<token>`, run-inboxes.ts), starts nothing: it is an
+// `r-<token>`, run-inboxes.ts), starts nothing: it is an
 // event for that run (`receiveReply`), admitted as an App page's is
 // (run-events.ts, `admitRunEvent`). Its address is looked up before any
 // trigger's or App's, and before the message is read. Threat model, and
@@ -192,9 +193,9 @@ import type { StartFiles } from "./start-files.ts";
 //   with its run's details, or one core's key no longer derives) is
 //   rejected at SMTP time, as an address nobody receives at, so no bounce
 //   goes out later. Nothing logs or audits the token, only its run.
-// - A builder taking a run's replies with an email trigger named after
-//   one: that shape is reserved (email-addresses.ts), and reply addresses
-//   are looked up first.
+// - A builder taking a run's replies with an email trigger at one: no
+//   trigger's tag has a reply's shape (email-addresses.ts), and reply
+//   addresses are looked up first.
 // - A forged sender: the From header is data. The event's source and its
 //   sender (its share of the run's inbox, `inbox:<alias>`) are minted
 //   from the inbox, never from the message, so outsiders fill only that
@@ -553,22 +554,15 @@ const inputOf = (...message: Parameters<typeof messageOf>): InboundEmail =>
   fitted(messageOf(...message));
 
 /** Why a message may loop, and so starts nothing (see above). */
-type LoopReason = "auto_submitted" | "own_domain";
-
-/** The domain of `address`, lower case; none without an `@`. */
-const domainOf = (address: string | undefined): string | undefined => {
-  const at = address?.lastIndexOf("@") ?? -1;
-  return address === undefined || at < 0
-    ? undefined
-    : address.slice(at + 1).toLowerCase();
-};
+type LoopReason = "auto_submitted" | "own_inbox";
 
 /**
  * Why `read`, sent to `to` by the envelope sender `from`, may be part of
  * a mail loop: it says it was sent automatically (an `Auto-Submitted`
- * header whose value isn't `no`), or it comes from the recipient's own
- * domain, the inbox's, which nothing sends from (its envelope sender or
- * its one From mailbox). None for mail a person sent from elsewhere.
+ * header whose value isn't `no`), or it comes from the inbox it is sent
+ * to, with any tag or none (its envelope sender or its one From mailbox),
+ * which nothing sends from. None for mail a person sent, from the same
+ * domain or another.
  */
 const loopOf = (
   to: string,
@@ -582,10 +576,14 @@ const loopOf = (
   if (kind !== undefined && kind !== "no") {
     return "auto_submitted";
   }
-  const own = domainOf(to);
+  const own = inboundRecipientOf(to)?.inbox;
   const senders = [from, fromHeader?.address];
-  return own !== undefined && senders.some((sender) => domainOf(sender) === own)
-    ? "own_domain"
+  return own !== undefined &&
+    senders.some(
+      (sender) =>
+        sender !== undefined && inboundRecipientOf(sender)?.inbox === own
+    )
+    ? "own_inbox"
     : undefined;
 };
 
@@ -929,7 +927,7 @@ const replyReceived = async (
 
 /**
  * Takes a reply to a run's mail, sent to its inbox's address
- * (`reply-<token>`, run-inboxes.ts): admits it to the run as its
+ * (tagged `r-<token>`, run-inboxes.ts): admits it to the run as its
  * binding's contract's email type, its data the message as an email
  * trigger's run gets it with what SPF, DKIM and DMARC found
  * (`emailReplyData`), keyed by the message (`messageKeyOf`), so a
@@ -1057,7 +1055,7 @@ export const receiveEmail = async (
   const inbox = mailInbox(env);
   const tag =
     inbox !== undefined && recipient?.inbox === inbox ? recipient.tag : null;
-  // A run's reply address first: no trigger may take its shape
+  // A run's reply address first: no trigger's tag has its shape
   // (email-addresses.ts).
   if (tag !== null && replyLocalPattern.test(tag)) {
     await receiveReply(message, env, tag.slice(replyPrefix.length));

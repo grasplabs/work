@@ -299,8 +299,8 @@ export interface Starting {
   /** The workflow's definition, by its name. */
   definition?: (name: string) => string;
   input?: InputMapping;
-  /** The name its address takes, when not a random one of its own. */
-  address?: string;
+  /** The name it is given, its label. */
+  name?: string;
 }
 
 /**
@@ -310,7 +310,11 @@ export interface Starting {
  */
 export const emailTriggerFor = async (
   builder: Person,
-  { definition = () => definitionOf(), input = mapping, address }: Starting = {}
+  {
+    definition = () => definitionOf(),
+    input = mapping,
+    name: label,
+  }: Starting = {}
 ) => {
   const by = await admin();
   const { id, name } = await builder.api.workflowResources.create(
@@ -320,7 +324,7 @@ export const emailTriggerFor = async (
   const trigger = await builder.api.workflowResources.triggers.create({
     kind: "email",
     workflowId: id,
-    config: { input, ...(address === undefined ? {} : { address }) },
+    config: { input, ...(label === undefined ? {} : { name: label }) },
   });
   const start = await granted(by, {
     subject: { type: "trigger", triggerId: triggerIdSchema.parse(trigger.id) },
@@ -388,11 +392,11 @@ const messageDefinitionOf = (): string =>
   });
 
 /**
- * `builder`'s email trigger at a name of its own made of `prefix`, whose
- * runs take the message as `messageFields` says: its name, and its ID.
+ * `builder`'s email trigger named after `prefix`, whose runs take the
+ * message as `messageFields` says: the tag it receives mail at, and its
+ * ID.
  */
 export const messageTriggerFor = async (builder: Person, prefix: string) => {
-  const name = `${prefix}-${unique()}`;
   const { trigger } = await emailTriggerFor(builder, {
     definition: messageDefinitionOf,
     input: {
@@ -404,9 +408,9 @@ export const messageTriggerFor = async (builder: Person, prefix: string) => {
       ),
       defaults: {},
     },
-    address: name,
+    name: `${prefix}-${unique()}`,
   });
-  return { name, id: trigger.id };
+  return { tag: trigger.address ?? "", id: trigger.id };
 };
 
 /**

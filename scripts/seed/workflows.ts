@@ -13,13 +13,14 @@ import { boolean, objectOf, raiseWhen, text } from "./definitions.ts";
 
 /**
  * What starts a workflow's runs, as the seed creates it: an email to an
- * address of its own (its name, the tag after the organization's inbox's
- * `+`), or a schedule.
+ * address of its own, which core makes (`name` is its label), or a
+ * schedule.
  */
 export type TriggerSeed =
   | {
       kind: "email";
-      address: string;
+      /** Its label in the app. */
+      name: string;
       /** Each input field from the message: `/subject`, `/from/address`, `/text`. */
       fields: Record<string, string>;
     }
@@ -35,7 +36,7 @@ export const triggerOf = (
         kind: "email",
         workflowId,
         config: {
-          address: trigger.address,
+          name: trigger.name,
           input: { fields: trigger.fields, defaults: {} },
         },
       }
@@ -53,12 +54,12 @@ export const triggerOf = (
 export const appTriggers: Readonly<Record<string, TriggerSeed>> = {
   "client-onboarding": {
     kind: "email",
-    address: "aanvragen",
+    name: "Aanvragen",
     fields: { client: "/from/address" },
   },
   "email-triage": {
     kind: "email",
-    address: "info",
+    name: "Info",
     fields: { from: "/from/address", subject: "/subject", body: "/text" },
   },
   "weekly-report": {
@@ -99,7 +100,7 @@ const invoiceIntake: OwnWorkflowSeed = {
   team: "Finance",
   trigger: {
     kind: "email",
-    address: "facturen",
+    name: "Facturen",
     fields: { supplier: "/from/address", invoice: "/subject", total: "/text" },
   },
   parts: {

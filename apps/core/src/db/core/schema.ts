@@ -3617,14 +3617,19 @@ export const triggerResources = sqliteTable(
     deletedAt: timestamp("deleted_at"),
     /**
      * For an email trigger: the tag it receives mail at, after the `+` in
-     * the organization's inbox (workflows/inbound-email.ts), the name its builder chose or `trigger-<token>`
-     * (128 random bits), set as it is created and never changed, and set to
-     * null as it is deleted, which frees it (workflows/email-addresses.ts);
-     * null for any other kind. Unlike its ID, shown only to whoever may see
-     * the trigger; a chosen name is audited as it is created, a random one
+     * the organization's inbox (workflows/inbound-email.ts), `t-` and 128
+     * random bits (workflows/email-addresses.ts), set as it is created and
+     * never changed, and set to null as it is deleted; null for any other
+     * kind. Unlike its ID, shown only to whoever may see the trigger, and
      * never logged or audited.
      */
     emailAddress: text("email_address").unique(),
+    /**
+     * For an email trigger: the name its builder gave it, its label in
+     * the app and never part of its address; null for none, and for any
+     * other kind.
+     */
+    label: text(),
     /**
      * The workflow it starts, the SHA-256 of its configuration, and the
      * person its starts act for (`principal_binding`, a user ID the host

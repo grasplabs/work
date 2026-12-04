@@ -5606,6 +5606,10 @@ msgstr "Copier le lien"
 msgid "Copy table"
 msgstr "Copier le tableau"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Copy the address"
+msgstr "Copier l’adresse"
+
 #: src/chat/thread.tsx
 msgid "Copy the answer"
 msgstr "Copier la réponse"
@@ -9730,6 +9734,10 @@ msgstr "A invité quelqu’un"
 msgid "Invoice chaser"
 msgstr "Relanceur de factures"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Invoices"
+msgstr "Factures"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
 msgid "is"
@@ -10046,8 +10054,8 @@ msgid "Its account is out of credit."
 msgstr "Le compte n’a plus de crédit."
 
 #: src/workflows/workflow-triggers.tsx
-msgid "Its address will be {address}."
-msgstr "Son adresse sera {address}."
+msgid "Its address is made when you add it: {address}, with a code nobody can guess."
+msgstr "Son adresse est créée quand vous l’ajoutez : {address}, avec un code que personne ne peut deviner."
 
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
@@ -11002,10 +11010,6 @@ msgctxt "thinking effort"
 msgid "Low"
 msgstr "Faible"
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess."
-msgstr "Lettres minuscules, chiffres, points, tirets, traits de soulignement et signes plus. Laissez vide pour une adresse aléatoire qui lui est propre, plus difficile à deviner."
-
 #: src/apps/app-own-link.tsx
 msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
 msgstr "Lettres minuscules et chiffres, séparés par de simples tirets ; pas le nom d'une des pages de l'espace de travail."
@@ -11606,16 +11610,13 @@ msgstr "Ma version de l’App n’a pas démarré. Trouve pourquoi et corrige-le
 #: src/settings/teams.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Name"
 msgstr "Nom"
 
 #: src/settings/ai-providers.tsx
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Indiquez sous Modèles un modèle qu’il propose pour le tester."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Name in its address"
-msgstr "Nom dans son adresse"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -13253,8 +13254,8 @@ msgid "On each email"
 msgstr "À chaque e-mail"
 
 #: src/workflows/workflow-rows.tsx
-msgid "On each email to {address}"
-msgstr "À chaque e-mail à {address}"
+msgid "On each email to {name}"
+msgstr "À chaque e-mail pour {name}"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "what starts a workflow"
@@ -22101,6 +22102,10 @@ msgstr "Ce avec quoi il démarre"
 msgid "What it takes now"
 msgstr "Ce que cela demande aujourd’hui"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "What it's called in Grasp, never part of its address."
+msgstr "Son nom dans Grasp, jamais dans son adresse."
+
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "Ce que répondent ses appels"
@@ -22417,10 +22422,6 @@ msgstr "Quand un administrateur l'autorise"
 #: src/brain/sources-page.tsx
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 msgstr "Quand un agent lit pour vous via un compte que vous avez connecté vous-même, le cerveau garde ce qu'il a lu pour vous seul, tant que ce compte reste connecté : un message ou une pièce jointe Gmail, une page OneNote, ou la réponse d'une lecture dans une autre app, les données de l'entreprise comprises. Tout le reste, les agents le cherchent en direct quand vous le demandez, et le cerveau n'en garde rien."
-
-#: src/workflows/trigger-description.ts
-msgid "When an email arrives at {address}"
-msgstr "Quand un e-mail arrive à {address}"
 
 #: src/workflows/trigger-description.ts
 msgid "When an email arrives at its own address"

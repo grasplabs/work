@@ -100,9 +100,9 @@ const ownMail: WorkflowTrigger = {
   owner: "me",
   principal: "me",
   enabled: true,
-  config: { input: { fields: {}, defaults: {} } },
+  config: { input: { fields: {}, defaults: {} }, name: "Invoices" },
   nextAt: null,
-  address: "trigger-0b7c",
+  address: "t-abcdefghijklmnopqrstuvwxyz",
   source: null,
   stopped: false,
 };
@@ -850,9 +850,12 @@ describe("a workflow's Triggers", () => {
     });
   });
 
-  it("adds an email trigger with the mapping typed, and shows one by its whole address, the organization's inbox with its name", async () => {
+  it("adds an email trigger with the mapping typed, and shows one by its name and its whole address, to copy", async () => {
     const asked = await shown(true, false, false, [ownMail]);
     const says = document.body.textContent;
+    const copies = document.querySelectorAll(
+      'button[aria-label="Copy the address"]'
+    ).length;
     await openAdd();
     await choose("What starts it", "An email to its own address");
     await fill(
@@ -862,10 +865,16 @@ describe("a workflow's Triggers", () => {
     await submit();
 
     expect({
-      address: says.includes("When an email arrives at acme+trigger-0b7c"),
+      name: says.includes("Invoices"),
+      address: says.includes(
+        "acme+t-abcdefghijklmnopqrstuvwxyz@inbound.grasp.test"
+      ),
+      copies,
       asked,
     }).toStrictEqual({
+      name: true,
       address: true,
+      copies: 1,
       asked: [
         {
           create: {
@@ -880,13 +889,13 @@ describe("a workflow's Triggers", () => {
     });
   });
 
-  it("adds an email trigger at the name typed, trimmed, saying its whole address first", async () => {
+  it("adds an email trigger with the name typed, trimmed, as its label, saying what its address will look like", async () => {
     const asked = await shown(true);
     await openAdd();
     await choose("What starts it", "An email to its own address");
-    await fill("Name in its address", " invoices ");
+    await fill("Name", " Invoices ");
     const preview = document.body.textContent.includes(
-      "Its address will be acme+invoices@inbound.grasp.test."
+      "Its address is made when you add it: acme+t-…@inbound.grasp.test, with a code nobody can guess."
     );
     await submit();
 
@@ -899,7 +908,7 @@ describe("a workflow's Triggers", () => {
             workflowId: "workflow-1",
             config: {
               input: { fields: {}, defaults: {} },
-              address: "invoices",
+              name: "Invoices",
             },
           },
         },
@@ -910,21 +919,26 @@ describe("a workflow's Triggers", () => {
   it("says plainly that no email reaches an email trigger while the organization has no inbox", async () => {
     await shown(true, false, false, [ownMail], [shop], null);
     const row = document.body.textContent;
+    const copies = document.querySelectorAll(
+      'button[aria-label="Copy the address"]'
+    ).length;
     await openAdd();
     await choose("What starts it", "An email to its own address");
-    await fill("Name in its address", "invoices");
+    await fill("Name", "Invoices");
     const dialog = document.querySelector("[role=dialog]")?.textContent ?? "";
     const unset =
       "Incoming email isn't set up for this organization, so no email reaches it.";
 
     expect({
       row: row.includes(unset),
-      address: row.includes("trigger-0b7c"),
+      address: row.includes("t-abcdefghijklmnopqrstuvwxyz"),
+      copies,
       dialog: dialog.includes(unset),
-      preview: dialog.includes("Its address will be"),
+      preview: dialog.includes("Its address is made"),
     }).toStrictEqual({
       row: true,
       address: false,
+      copies: 0,
       dialog: true,
       preview: false,
     });

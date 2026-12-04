@@ -28,11 +28,11 @@ const personApi = async (role: Role) => await signedInApi(idp, role);
 
 /** A builder's email trigger at a name made of `prefix`, and its address. */
 const triggerAt = async (prefix: string) => {
-  const { name, id } = await messageTriggerFor(
+  const { tag, id } = await messageTriggerFor(
     await personApi("builder"),
     prefix
   );
-  return { id, to: addressFor(name) };
+  return { id, to: addressFor(tag) };
 };
 
 /** A name and address, as a message's run takes it. */

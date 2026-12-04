@@ -1,4 +1,3 @@
-import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { decode } from "@grasp-os/workerflow/codec";
@@ -14,7 +13,6 @@ import {
   emailReplyType,
   releaseContracts,
 } from "../src/release-contracts.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   approveWorkflowBinding,
   revokeWorkflowBinding,
@@ -970,7 +968,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
 
   it("rejects a token no run has, or one core's key no longer derives, before reading the message", async () => {
     const { runId, address } = await holdingRun(shared);
-    const guessed = testInbox.replace("@", `+reply-${"ab".repeat(16)}@`);
+    const guessed = testInbox.replace("@", `+r-${"ab".repeat(13)}@`);
 
     const unknown = await deliver(guessed, replyMail());
     const rotated = await deliver(address, replyMail(), {
@@ -988,20 +986,5 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       rotated: { rejected: "No such address." },
       events: [],
     });
-  });
-
-  it("lets no email trigger take a reply address's shape", async () => {
-    const { admin, workflow } = shared;
-    const { address } = await holdingRun(shared);
-    // The tag it carries after the inbox's `+`, a trigger's name's place.
-    const tag = inboundRecipientOf(address)?.tag ?? "";
-
-    await expect(
-      createTriggerResource(env, admin, {
-        kind: "email",
-        workflowId: workflow.id,
-        config: { input: {}, address: tag },
-      })
-    ).rejects.toMatchObject({ code: "workflow.email_taken" });
   });
 });
