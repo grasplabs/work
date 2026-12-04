@@ -1369,6 +1369,20 @@ const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
 const flawsShown = <T,>(saved: boolean, flaws: Map<string, T>) =>
   saved ? new Map<string, T>() : flaws;
 
+/**
+ * Where a saved workflow's board opens, at 100%: its cards' span centred
+ * across the stage, so a lane out to one side isn't cut off while the other
+ * side stands empty; the playground's board opens on its axis.
+ */
+const centredOn = (board: Board | undefined): [number, number] => {
+  if (board === undefined || board.cards.length === 0) {
+    return [0, 0];
+  }
+  const left = Math.min(...board.cards.map((card) => card.x)) - CARD_W / 2;
+  const right = Math.max(...board.cards.map((card) => card.x)) + CARD_W / 2;
+  return [-((left + right) / 2 - AXIS_X), 0];
+};
+
 /** A saved workflow's canvas fills its page card; the playground's stays framed. */
 const bleedOf = (saved: boolean) =>
   saved
@@ -1419,7 +1433,7 @@ export const BuildCanvas = ({
   const [choice, setChoice] = useState<Choice>(null);
   const [mode, setMode] = useState("select");
   const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<[number, number]>([0, 0]);
+  const [pan, setPan] = useState<[number, number]>(() => centredOn(initial));
   const [threads, setThreads] = useState<CommentThread[]>([]);
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);

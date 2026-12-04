@@ -141,17 +141,19 @@ const measure = {
     Math.max(CARD_W, ...steps.slice(0, rows).map(measure.node)),
   /**
    * Each lane's axis, from the step's own at 0. Lanes stand side by side,
-   * centred under the step; but a guard, one short lane that stops beside
-   * one that goes on, keeps the lane that goes on under the step, straight,
+   * centred under the step; but a guard, one short lane that stops (or an
+   * empty one) beside one that goes on, keeps the lane that goes on under the step, straight,
    * and stands the short one just clear of it: only as far out as the rows
    * beside it are wide, as nothing lies under a lane that stops.
    */
   axes: (lanes: BuildNode[][]): number[] => {
     const widths = lanes.map((lane) => measure.list(lane));
     const [first = [], second = []] = lanes;
+    // A lane that stops, or holds nothing yet, beside one that goes on.
     const guard = (short: BuildNode[], long: BuildNode[]) =>
       lanes.length === 2 &&
-      stops(short) &&
+      (stops(short) || short.length === 0) &&
+      long.length > 0 &&
       !stops(long) &&
       short.length <= long.length;
     const beside = (short: BuildNode[], long: BuildNode[]): number =>
