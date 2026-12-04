@@ -1,9 +1,19 @@
+import { Card } from "@grasp-os/ui/components/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
+
+import { DoneMark } from "./day/done-mark.tsx";
 
 // Home's greeting ("Good morning, Sanne") and the room it stands in, the
 // same whether the day is full (day/day-view.tsx) or nothing is open
@@ -113,8 +123,10 @@ export const Greeting = ({ name }: { name: string | undefined }) => {
 
 /**
  * Home with nothing open: the greeting where the day has it, and under it
- * that there is nothing to do now; the weekly report's row under that
- * (`foot`), when the company has one.
+ * that there is nothing to do now and that Grasp will say when there is;
+ * the weekly report's row under that (`foot`), when the company has one.
+ * Where the day's cards stand, a quiet card says the day is clear, so the
+ * page keeps its shape.
  */
 export const HomeEmpty = ({
   name,
@@ -135,10 +147,30 @@ export const HomeEmpty = ({
                 <Text as="span" color="muted" size="lg">
                   {t`There are no open tasks at the moment.`}
                 </Text>
+                <Text as="span" color="muted" size="lg">
+                  {t`Come back later, or I'll let you know as soon as something needs you.`}
+                </Text>
               </p>
             </div>
             {foot}
           </div>
+          <Card padding="lg" variant="outline">
+            <Empty>
+              <EmptyHeader>
+                {/* The day's own done mark (ink, the check knocked out), not
+                    the outlined check: the clear day reads as the cards' done. */}
+                <EmptyMedia>
+                  <DoneMark scale="md" />
+                </EmptyMedia>
+                <EmptyTitle
+                  level={2}
+                >{t`You're all clear for today`}</EmptyTitle>
+                <EmptyDescription>
+                  {t`New tasks show up here as soon as something needs you.`}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </Card>
         </div>
       </div>
     </div>

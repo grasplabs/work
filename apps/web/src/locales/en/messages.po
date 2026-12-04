@@ -5328,6 +5328,10 @@ msgctxt "a table's columns"
 msgid "Columns"
 msgstr "Columns"
 
+#: src/inbox/home-greeting.tsx
+msgid "Come back later, or I'll let you know as soon as something needs you."
+msgstr "Come back later, or I'll let you know as soon as something needs you."
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -12268,6 +12272,10 @@ msgstr "New project"
 #: src/apps/app-data-model.tsx
 msgid "New table"
 msgstr "New table"
+
+#: src/inbox/home-greeting.tsx
+msgid "New tasks show up here as soon as something needs you."
+msgstr "New tasks show up here as soon as something needs you."
 
 #: src/settings/teams.tsx
 msgid "New team"
@@ -24180,6 +24188,10 @@ msgstr "You work in {name}"
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
 msgstr "You’re about to visit an external website."
+
+#: src/inbox/home-greeting.tsx
+msgid "You're all clear for today"
+msgstr "You're all clear for today"
 
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."
