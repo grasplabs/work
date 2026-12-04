@@ -310,7 +310,7 @@ const redactText = (text: string): string => {
 // - every string, a member's name as well as a value, decoded and redacted
 //   by `redact` itself, so JSON held in a string as text is read the same
 //   way in turn, within the depth it shares with the text that holds it
-//   (below);
+//   and as many texts in texts as are read (below);
 // - a member whose name names a credential (`credentialName`, the
 //   named-value rule's own names) has its whole value redacted, whatever
 //   it is (a string, a number, a list, an object, `null`);
@@ -330,7 +330,9 @@ const redactText = (text: string): string => {
 // never passed on, counted before anything reads it by its values: past
 // the stack the platform has left, reviving or writing it back throws, and
 // how deep that is depends on what ran before. JSON held in a string is
-// read on top of the text that holds it, so the two share that depth.
+// read on top of the text that holds it, so the two share that depth, and
+// only `jsonTextsInTexts` texts, one in another, are read below the first:
+// one further is redacted whole.
 // Counted the same way, a text that only looks like JSON (it opens with
 // `[`, `{` or `"`) and opens that deep is redacted whole too, rather than
 // by the rules over text.
@@ -353,6 +355,23 @@ const redactedValue = "[redacted]";
  * with what ran before them in the same runtime (December 2026).
  */
 export const jsonMaxDepth = 512;
+
+/**
+ * How many texts, each held as a string in the one before, are read by
+ * their values below the text `redact` is given: a string one further that
+ * opens as JSON may (`[`, `{` or `"`) is redacted whole. Each such text is
+ * a parse of its own on top of the one holding it, and each text written
+ * back writes the one in it again with every `\\` and `"` escaped,
+ * doubling them: without a limit, a few kilobytes of texts in texts
+ * (`\u005c` grows by five characters a level, and writes back as `\\`)
+ * wrote back megabytes, and ran out of memory where no catch reaches.
+ * With it, what comes back is at most 2⁴ times what redacting one text can
+ * make of it, and the stack holds at most five parses. So no check of
+ * how long the text written back is: one at twice what was read would
+ * redact honest JSON whole (`{"token":1}` comes back about twice as long),
+ * and one past 2⁴ times that could never fire.
+ */
+export const jsonTextsInTexts = 4;
 
 /**
  * Where a JSON text may hold a string: one opening with `{`, `[` or `"`,
@@ -439,11 +458,21 @@ const withNamesRedacted = (
 /**
  * `text` redacted by its values when it is JSON (above), or undefined when
  * the rules over text are to redact it. `depth` is how many arrays and
- * objects deep it may open: the texts in its strings share it.
+ * objects deep it may open, shared with the texts in its strings; `texts`
+ * how many texts, one in another, its strings may still hold.
  */
-const redactedJson = (text: string, depth: number): string | undefined => {
+const redactedJson = (
+  text: string,
+  depth: number,
+  texts: number
+): string | undefined => {
   if (!mayHoldJsonString.test(text)) {
     return undefined;
+  }
+  // One text in a text more than `jsonTextsInTexts` allow: redacted whole,
+  // never read.
+  if (texts < 0) {
+    return redactedValue;
   }
   // `JSON.parse` refuses a byte order mark: read past it, and keep it.
   const mark = text.startsWith("\uFEFF") ? "\uFEFF" : "";
@@ -455,15 +484,15 @@ const redactedJson = (text: string, depth: number): string | undefined => {
     return redactedValue;
   }
   // A text in one of its strings is read while this one is, on top of its
-  // stack: with the depth this one leaves, a level at least for each text
-  // inside another, so all of them together never open more than
+  // stack: with the depth this one leaves (its deepest, wherever the
+  // string sits), so all of them together never open more than
   // `jsonMaxDepth`. One that would is redacted whole, as above, rather
   // than read by the rules over text: one rule at every level, and
   // nothing of it passed on.
-  const left = depth - Math.max(deepest, 1);
+  const left = depth - deepest;
   /** A string in it, JSON held as text in it read the same way in turn. */
   const redactString = (each: string): string =>
-    redactedJson(each, left) ?? redactText(each);
+    redactedJson(each, left, texts - 1) ?? redactText(each);
   let changed = false;
   // The members revived: fewer than written when a name came twice.
   let membersRead = 0;
@@ -516,7 +545,7 @@ const redactedJson = (text: string, depth: number): string | undefined => {
  * JSON, else by the rules over text ({@link credentials}, `redactLinks`).
  */
 export const redact = (text: string): string =>
-  redactedJson(text, jsonMaxDepth) ?? redactText(text);
+  redactedJson(text, jsonMaxDepth, jsonTextsInTexts) ?? redactText(text);
 
 /**
  * `text` redacted by its values when it is JSON (above), redacted whole
@@ -526,7 +555,7 @@ export const redact = (text: string): string =>
  * one and its value at the start of the next still meet, as text.
  */
 export const redactJson = (text: string): string =>
-  redactedJson(text, jsonMaxDepth) ?? text;
+  redactedJson(text, jsonMaxDepth, jsonTextsInTexts) ?? text;
 
 /**
  * Whether `text` holds a credential in one of the known formats
