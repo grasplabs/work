@@ -157,7 +157,7 @@ describe(takeCardPicture, () => {
     });
   });
 
-  it("takes none of a workspace left before the browser is idle or while another is taken, and takes it when opened again", async () => {
+  it("takes none of a workspace left before the browser is idle or while another is taken, takes it when opened again, and takes the one asked for behind a picture left", async () => {
     vi.useFakeTimers();
     const { core, asked } = coreWith("never");
 
@@ -172,10 +172,14 @@ describe(takeCardPicture, () => {
     const whileLeft = [...asked];
     takeCardPicture(core, next, 5, taken);
     await pass(0);
+    const leaveBeforeIdleWithOneBehind = takeCardPicture(core, next, 6, taken);
+    takeCardPicture(core, waiting, 6, taken);
+    leaveBeforeIdleWithOneBehind();
+    await pass(0);
 
     expect({ whileLeft, asked }).toStrictEqual({
       whileLeft: [`capture ${stuck}`],
-      asked: [`capture ${stuck}`, `capture ${next}`],
+      asked: [`capture ${stuck}`, `capture ${next}`, `capture ${waiting}`],
     });
   });
 });

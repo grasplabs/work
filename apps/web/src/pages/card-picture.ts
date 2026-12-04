@@ -9,7 +9,8 @@ import type { WriteSamples } from "./page-picture.ts";
 // takes it in the background: once idle, one at a time (the latest asked
 // for meanwhile runs next), once per version in this tab, only while the
 // tab shows and never when saving data. Leaving the workspace drops a
-// picture not started yet; one started finishes within its deadline.
+// picture not started yet; one started finishes within its deadline, so a
+// test whose core answers `capture` must settle it.
 
 /** How long a browser without idle callbacks (Safari) waits instead. */
 const idleFallbackMs = 3000;
