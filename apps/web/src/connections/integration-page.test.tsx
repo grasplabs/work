@@ -578,6 +578,10 @@ const card = (): Element | undefined =>
     .find((heading) => heading.textContent === "What Grasp may do")
     ?.closest("section") ?? undefined;
 
+/** The card's title row: its title, and what its head names or picks. */
+const cardHead = (): string | undefined =>
+  card()?.querySelector('[data-slot="section-header"]')?.textContent;
+
 /** The card's notices above its groups. */
 const notes = (): string[] =>
   [...(card()?.querySelectorAll('[data-slot="row-alert"]') ?? [])].map((each) =>
@@ -910,7 +914,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       person({ role: "user" })
     );
     const before = notes();
-    const head = card()?.querySelector("p")?.textContent;
+    const head = cardHead();
     await press(button("Allow the 1 tool that only reads"));
 
     expect({
@@ -922,7 +926,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       issues: wordsOf(control("What Grasp may do: Issues") ?? document.body),
     }).toStrictEqual({
       // The account row above names the one connection: no line repeats it.
-      head: undefined,
+      head: "What Grasp may do",
       before: [
         "Nothing here can be used in chats yet: every tool stays on Never until you allow it.Allow the 1 tool that only reads",
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
@@ -934,6 +938,16 @@ describe("the Connectors pages, back from a sign-in", () => {
       // The tool whose kind is off is left out of its group's choice.
       issues: "Read",
     });
+  });
+
+  it("names whose tools the card shows to a member who sees the company's account beside their own", async () => {
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [ownLinear, sharedLinear],
+      person({ role: "user" })
+    );
+
+    expect(cardHead()).toBe("What Grasp may doada@example.com · Only you");
   });
 
   it("sets a group's tools in one change, and a read of a person's own connection to Read or Never alone", async () => {

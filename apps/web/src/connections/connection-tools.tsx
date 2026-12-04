@@ -102,8 +102,8 @@ const useConnectionLabel = (
 /**
  * The card's head: which connection it shows, picked from those its
  * reader chooses for, and for an admin, set apart after them, the block
- * view; nothing where there is nothing to pick, as the account row above
- * names the one connection.
+ * view. Where there is nothing to pick, the head names the account only
+ * beside another one listed above (`named`).
  */
 const ConnectionPicker = ({
   choosable,
@@ -388,6 +388,7 @@ export const useConnectionTools = ({
 }): ConnectionTools | undefined => {
   const { t } = useLingui();
   const core = useCore();
+  const labelOf = useConnectionLabel(integration);
   const { change } = useChange();
   const [picked, setPicked] = useState<string>();
   // Those working first: the one shown before anyone picks.
@@ -446,6 +447,12 @@ export const useConnectionTools = ({
     });
   };
   const picking = choosable.length + (blocks === undefined ? 0 : 1) > 1;
+  // Nothing to pick, but more than one account listed above (a member's
+  // own beside the company's): say whose tools these are.
+  const named =
+    integration.connections.length > 1 && connection !== undefined
+      ? labelOf(connection)
+      : undefined;
   const shown: ConnectionTools = {
     tools: undefined,
     editable: false,
@@ -457,7 +464,9 @@ export const useConnectionTools = ({
         integration={integration}
         onPick={setPicked}
       />
-    ) : undefined,
+    ) : (
+      named
+    ),
     notes: undefined,
     onToolsChange: undefined,
     onBlock: undefined,
