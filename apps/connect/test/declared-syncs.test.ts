@@ -286,21 +286,36 @@ describe("a declared sync", () => {
     expect(sent.every((request) => request.host === host)).toBeTruthy();
   });
 
-  it("starts over from a checkpoint it can't read, and fails one of the other mode, sending nothing", async () => {
+  it("starts over from a checkpoint it can't read or recognise, empty or mixed, and fails one of the other mode, sending nothing", async () => {
     const { id } = await connected();
     put(1);
     const listed = await page(id, "listing", null);
     const before = sent.length;
+    const since = "2026-12-01T09:00:00Z";
+    const listing = JSON.stringify({ listing: { since, page: "next" } });
+    const mixed = JSON.stringify({ since, listing: { since, page: "next" } });
     const refusals = [
       await refusalOf(id, "changes", "not a checkpoint"),
       await refusalOf(id, "changes", JSON.stringify({ since: 7 })),
+      await refusalOf(id, "changes", "{}"),
+      await refusalOf(id, "listing", "{}"),
+      await refusalOf(id, "changes", mixed),
+      await refusalOf(id, "listing", mixed),
       await refusalOf(id, "listing", listed.cursor),
+      await refusalOf(id, "changes", listing),
     ];
     expect(refusals).toStrictEqual([
       { code: -32_603, data: { code: "restart" } },
       { code: -32_603, data: { code: "restart" } },
-      // A listing's last checkpoint is changes': read as a listing's, it
-      // is a caller's mistake, not a checkpoint to start over from.
+      // Neither mode's checkpoint, empty or mixed: not one to go on from.
+      { code: -32_603, data: { code: "restart" } },
+      { code: -32_603, data: { code: "restart" } },
+      { code: -32_603, data: { code: "restart" } },
+      { code: -32_603, data: { code: "restart" } },
+      // A whole checkpoint of the other mode, such as a listing's last one
+      // (changes') read as a listing's, is a caller's mistake, not a
+      // checkpoint to start over from.
+      { code: -32_603, data: undefined },
       { code: -32_603, data: undefined },
     ]);
     expect(sent.slice(before)).toStrictEqual([]);

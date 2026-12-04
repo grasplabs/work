@@ -765,7 +765,7 @@ A sync keeps the records of one kind in step with the vendor's, such as a board'
 
 Whoever reads the sync chooses its `mode`; the connector never switches it. A `listing` reads every record there is: the first page from a `null` checkpoint (unlike an event, whose `null` cursor starts from now), each next one from the checkpoint the one before answered, while it answers `hasMore`. The checkpoint the listing's last page answers, without `hasMore`, is where its `changes` go on from: take it from when the listing began, before its first page, so that nothing changed while it went on is missed. `changes` reads what changed since a checkpoint: the records changed, and in `deleted` the IDs of those gone. A listing names nothing in `deleted`, as it says what there is, and changes never start from `null`: a sync starts with a listing. Reading a record again changes nothing, so a vendor that lists "since a time" and lists that very time again needs no memory of what it read at that time, and its checkpoint stays small.
 
-A checkpoint is a string of at most 4 KiB that only the connector reads; name in it which mode it is of. A checkpoint the read can't go on from throws a `ToolError` with the code `restart`, and whoever reads the sync then starts a new listing from `null`: one the vendor can never read again, such as a change token it has expired, and one the read can't parse or doesn't recognise, such as one an older version of the sync wrote. A checkpoint of the other mode is the caller's mistake, not a reason to start over: the read throws a plain error, failing the page. `restart` means something only where a listing can start over: thrown by the first page of a listing, read from `null`, by an event's poll or by a tool, it is passed on as an ordinary failure. Whoever reads the sync counts the restarts and pages of each listing and backs off between them: a `restart` during a listing that itself began from one fails the sync's source rather than start over again. A page answers at most 100 records and 100 deleted IDs, and `hasMore` with a checkpoint other than the one it read from, as one that says more from where it already was could never get anywhere.
+A checkpoint is a string of at most 4 KiB that only the connector reads; name in it which mode it is of. A checkpoint the read can't go on from throws a `ToolError` with the code `restart`, and whoever reads the sync then starts a new listing from `null`: one the vendor can never read again, such as a change token it has expired, and one the read can't parse or doesn't recognise as one mode's whole checkpoint, such as one an older version of the sync wrote, or an empty or mixed one. A whole checkpoint of the other mode is the caller's mistake, not a reason to start over: the read throws a plain error, failing the page. `restart` means something only where a listing can start over: thrown by the first page of a listing, read from `null`, by an event's poll or by a tool, it is passed on as an ordinary failure. Whoever reads the sync counts the restarts and pages of each listing and backs off between them: a `restart` during a listing that itself began from one fails the sync's source rather than start over again. A page answers at most 100 records and 100 deleted IDs, and `hasMore` with a checkpoint other than the one it read from, as one that says more from where it already was could never get anywhere.
 
 What a page answers is checked against what its sync declares by the connector's own server. A record that doesn't fit, such as one its `record` doesn't take or one over 16 KiB, is left out alone, as is a deleted ID that isn't one: the page's other records and its checkpoint are kept, so one record the connector can't pass on never stops the sync. The page counts every record it left out (`_meta["grasp-os/dropped"]`) and names those whose ID it could read (`_meta["grasp-os/dropped-ids"]`), as the record's own `id` reads it. Whoever reads the sync keeps each named record as it has it, and never deletes it, not even at the end of a listing that didn't list it. What else it does depends on the mode:
 
@@ -798,15 +798,19 @@ const Changes = v.object({
 
 /**
  * Where a read goes on from: a listing's next page and the change token
- * taken when it began, or the change token its changes go on from.
+ * taken when it began, or the change token its changes go on from. Each
+ * is one mode's whole checkpoint; an empty or mixed one is neither.
  */
-const Position = v.object({
-  listing: v.object({ page: v.string(), token: v.string() }).optional(),
-  changes: v.string().optional(),
-});
+const Position = v.union(
+  v.object({ listing: v.object({ page: v.string(), token: v.string() }) }),
+  v.object({ changes: v.string() })
+);
 type Position = Infer<typeof Position>;
 
-/** The position `checkpoint` names. One it can't read starts over. */
+/**
+ * The position `checkpoint` names. One it can't read, or doesn't recognise
+ * as one mode's whole checkpoint, starts over.
+ */
 const positionOf = (checkpoint: string): Position => {
   let parsed: unknown;
   try {
@@ -828,12 +832,12 @@ const listed = async (
   position: Position | null
 ): Promise<SyncPage<typeof Item>> => {
   // A checkpoint of changes, read as a listing's: the caller asked wrong.
-  if (position !== null && position.listing === undefined) {
+  if (position !== null && !("listing" in position)) {
     throw new Error("Not a listing's checkpoint");
   }
   // Taken before the first page, so changes made while it goes on are read.
   const token =
-    position?.listing?.token ??
+    position?.listing.token ??
     (
       await api.get("/v1/boards/{board}/changes/latest", {
         path: { board },
@@ -842,7 +846,7 @@ const listed = async (
     ).token;
   const { items, next } = await api.get("/v1/boards/{board}/items", {
     path: { board },
-    query: { page: position?.listing?.page },
+    query: { page: position?.listing.page },
     returns: Items,
   });
   return {
@@ -905,7 +909,7 @@ export const items = sync({
     if (mode === "listing") {
       return await listed(api, args.place, position);
     }
-    if (position?.changes === undefined) {
+    if (position === null || !("changes" in position)) {
       throw new Error("Not a checkpoint of changes");
     }
     return await changed(api, args.place, position.changes);

@@ -60,16 +60,23 @@ const DealsAnswer = v.object({
 });
 type PipedriveDeal = NonNullable<Infer<typeof DealsAnswer>["data"]>[number];
 
+/** Where a listing goes on from: its next page, and the time its changes start from. */
+const ListingPosition = v.object({
+  listing: v.object({ since: v.string(), page: v.string() }),
+});
+
 /**
- * Where the sync goes on from: a listing's next page, and the time its
- * changes start from; or the time changes go on from, and while they go
- * on over pages, Pipedrive's next page and the latest time read so far.
+ * Where changes go on from: the time, and while they go on over pages,
+ * Pipedrive's next page and the latest time read so far.
  */
-const Position = v.object({
-  listing: v.object({ since: v.string(), page: v.string() }).optional(),
-  since: v.string().optional(),
+const ChangesPosition = v.object({
+  since: v.string(),
   changes: v.object({ page: v.string(), latest: v.string() }).optional(),
 });
+type Changes = Infer<typeof ChangesPosition>;
+
+/** One mode's checkpoint, whole: an empty or mixed one is neither. */
+const Position = v.union(ListingPosition, ChangesPosition);
 type Place = Infer<typeof Position>;
 
 /** Before every deal: where changes start from with none yet. */
@@ -79,8 +86,8 @@ const perPage = 100;
 
 /**
  * The position `checkpoint` names. One it can't parse or doesn't
- * recognise, such as one an older version of the sync wrote, can't be
- * gone on from: the sync starts over (`restart`).
+ * recognise as one mode's, whole, such as one an older version of the
+ * sync wrote, can't be gone on from: the sync starts over (`restart`).
  */
 const positionOf = (checkpoint: string): Place => {
   let parsed: unknown;
@@ -129,7 +136,7 @@ const lastUpdate = async (api: Api): Promise<string> => {
 /** A page of the listing, from where `listing` left off, or the first. */
 const listed = async (
   api: Api,
-  listing: Place["listing"]
+  listing: Infer<typeof ListingPosition>["listing"] | undefined
 ): Promise<SyncPage<typeof Deal>> => {
   const since = listing?.since ?? (await lastUpdate(api));
   const { data = [], additional_data: more } = await api.get("/deals", {
@@ -154,7 +161,7 @@ const listed = async (
 /** A page of the changes since `position`'s time. */
 const changed = async (
   api: Api,
-  { since = start, changes }: Place
+  { since, changes }: Changes
 ): Promise<SyncPage<typeof Deal>> => {
   const { data = [], additional_data: more } = await api.get("/deals", {
     query: {
@@ -191,15 +198,15 @@ export const deals = sync({
   action: "deals.list",
   record: Deal,
   read: async ({ checkpoint, mode }, api) => {
-    const position = checkpoint === null ? {} : positionOf(checkpoint);
-    // A checkpoint of the other mode is the caller's mistake: it fails.
+    const position = checkpoint === null ? null : positionOf(checkpoint);
+    // A whole checkpoint of the other mode is the caller's mistake: it fails.
     if (mode === "listing") {
-      if (checkpoint !== null && position.listing === undefined) {
+      if (position !== null && !("listing" in position)) {
         throw new Error("Not a listing's checkpoint");
       }
-      return await listed(api, position.listing);
+      return await listed(api, position?.listing);
     }
-    if (position.since === undefined) {
+    if (position === null || !("since" in position)) {
       throw new Error("Not a checkpoint of changes");
     }
     return await changed(api, position);
