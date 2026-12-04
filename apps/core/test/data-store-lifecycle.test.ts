@@ -1,7 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { Role } from "@grasp-os/shared/roles";
 import { dataErrors } from "@grasp-os/shared/stores";
-import type { Commit, Committed, Held } from "@grasp-os/shared/stores";
+import type { Commit, Committed } from "@grasp-os/shared/stores";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -84,14 +84,13 @@ const commitNote = async (
   if (!("held" in claimed)) {
     throw new Error("A new key found an outcome");
   }
-  const { receiptId, fence }: Held = claimed.held;
   const commit: Omit<Commit, "storeId"> = {
     principal: { userId: by.userId },
     actor: { type: "person", userId: by.userId },
     roles: memberRoles,
     stagedAt: Date.now(),
     schemaHash,
-    receipt: { receiptId, fence },
+    receipt: claimed.held,
     writes: [
       {
         op: "insert",
@@ -347,10 +346,10 @@ describe("deleting stores", () => {
     ]);
   });
 
-  it("is refused while an attempt holds a claim, and while a live run keeps a receipt", async () => {
+  it("leaves an attempt still running nothing to commit, and is refused while a live run keeps a receipt", async () => {
     const owner = await person("builder");
     const store = await storeOf(owner);
-    await store.claim({
+    const claimed = await store.claim({
       scope: {
         principal: owner.userId,
         resource: "notes-app",
@@ -364,9 +363,28 @@ describe("deleting stores", () => {
       runId: null,
       deadline: Date.now() + 60_000,
     });
-    await expect(deleteStore(env, owner, store.id)).rejects.toMatchObject({
-      code: "data.store_in_use",
-    });
+    if (!("held" in claimed)) {
+      throw new Error("A new key found an outcome");
+    }
+    await deleteStore(env, owner, store.id);
+    await expect(
+      store.commit({
+        principal: { userId: owner.userId },
+        actor: { type: "person", userId: owner.userId },
+        roles: memberRoles,
+        stagedAt: Date.now(),
+        schemaHash,
+        receipt: claimed.held,
+        writes: [
+          {
+            op: "insert",
+            id: newRecordId(),
+            table: "notes",
+            fields: { title: "Late" },
+          },
+        ],
+      })
+    ).rejects.toMatchObject({ code: "data.store_unavailable" });
 
     const running = await storeOf(owner);
     const workflow = crypto.randomUUID();
