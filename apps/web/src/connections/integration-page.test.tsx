@@ -910,7 +910,8 @@ describe("the Connectors pages, back from a sign-in", () => {
       after: notes(),
       issues: wordsOf(control("What Grasp may do: Issues") ?? document.body),
     }).toStrictEqual({
-      head: "ada@example.com · Only you",
+      // The account row above names the one connection: no line repeats it.
+      head: undefined,
       before: [
         "Nothing here can be used in chats yet: every tool stays on Never until you allow it.Allow the 1 tool that only reads",
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
@@ -1229,7 +1230,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       after: { switches: switches(), lines: toolLines() },
     }).toStrictEqual({
       picker: [
-        "acme · For the company",
+        "Allowed tools",
         "Block toolsFor every connection, a person's own too",
       ],
       before: {

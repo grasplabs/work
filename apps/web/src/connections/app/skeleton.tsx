@@ -215,11 +215,13 @@ const styles = stylex.create({
     gridColumn: { default: "auto", "@container (width < 28rem)": "1 / -1" },
   },
   accountAction: { width: "6.5rem", height: sizes.controlSm },
-  // What Grasp may do: the search in the card's head, then a group a row, its name and counts.
-  toolsSearch: {
-    width: { default: "14rem", "@container (width < 28rem)": "100cqi" },
-    height: sizes.controlSm,
+  // What Grasp may do: the search across the card's first row, then a group a row, its name and counts.
+  toolsSearchRow: {
+    paddingBlock: space["3"],
+    paddingInline: space.tableCellInline,
+    borderBlockEnd: `${sizes.hairline} solid ${colors.border}`,
   },
+  toolsSearch: { width: "100%", height: sizes.controlSm },
   group: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) auto",
@@ -505,12 +507,10 @@ export const PageSkeletonAppPage = ({
         </ul>
       </SectionCard>
     )}
-    <SectionCard
-      flush
-      title={mayDo}
-      variant="grouped"
-      actions={<Skeleton variant="rectangular" style={styles.toolsSearch} />}
-    >
+    <SectionCard flush title={mayDo} variant="grouped">
+      <div {...stylex.props(styles.toolsSearchRow)}>
+        <Skeleton variant="rectangular" style={styles.toolsSearch} />
+      </div>
       <div>
         {Array.from({ length: groups }, (_, index) => (
           <RowFrame inner={[styles.group]} key={index}>

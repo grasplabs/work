@@ -2940,6 +2940,10 @@ msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Toestaan"
 
+#: src/connections/connection-tools.tsx
+msgid "Allowed tools"
+msgstr "Toegestane tools"
+
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Al gedekt door <0><1>{app}</1></0>: een wijziging daarvan, niets nieuws."
