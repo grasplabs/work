@@ -19,10 +19,7 @@ import { z } from "zod";
 const limitsSchema = z.strictObject({
   fetchesAtOnce: z.number(),
   typesBytes: z.number(),
-  /** The free bytes and inodes below which the store stops writing, this fetch. */
-  bytes: z.number(),
-  inodes: z.number(),
-  /** What this fetch may write, each file, folder and link charged a block (store.ts). */
+  /** What a fetch may take of the disk, each file, folder and link charged a block (store.ts). */
   budget: z.number(),
   /** What must arrive of a version every `progressMs` as it downloads. */
   progressBytes: z.number(),
@@ -68,12 +65,6 @@ const unavailableSchema = z.strictObject({
   unavailable: z.string(),
 });
 
-/** The disk reached the build's floor: the server tells the lock's size from what the disk already held. */
-const fullSchema = z.strictObject({
-  ok: z.literal(false),
-  full: z.literal(true),
-});
-
 /** Why it can't, the same every time: kept as a refusal. */
 const refusalSchema = z.strictObject({
   ok: z.literal(false),
@@ -89,7 +80,6 @@ export const childAnswerSchema = z.union([
     missing: z.array(z.tuple([z.string(), z.string()])),
   }),
   refusalSchema,
-  fullSchema,
   unavailableSchema,
 ]);
 export type ChildAnswer = z.infer<typeof childAnswerSchema>;

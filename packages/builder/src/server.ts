@@ -12,31 +12,28 @@
  *
  * Each request goes through two phases (build.ts). First its lock is
  * fetched into the store, beside other organizations' fetches (at most
- * `fetchSlots`, one an organization), held to progress and its share of
- * the disk, never to a time: one that writes its whole share is refused,
- * whatever else the disk holds. Before a fetch, where the disk is low
- * (less free than `diskKeepFree` of the room the builder started with),
- * the least recently used packages no request uses are cleared until it
- * isn't (cache.ts); a request waits for what its own organization's last
- * fetch left to be deleted, never another's. Then, with the whole lock in
- * the store, it takes the build's turn, one build at a time, timed from
- * its turn. Where the disk stays low with nothing left to clear (space a
- * disk keeps after deleting), it says so (`/health` 503, `onExhausted`)
- * while idle, for its container to start again on a fresh disk. Both
- * places go round the organizations waiting, first come within each, so
- * one organization can't hold the others out. At most `requests` are in
- * the builder at once, `requestsPerOrganization` of one organization (the
- * `x-grasp-organization` header the gateway sets).
+ * `fetchSlots`, one an organization), held to progress and a budget of
+ * the disk that is the same for every fetch, never to a time; before it,
+ * where less than that budget is free, everything no request uses is
+ * cleared (cache.ts). An organization's fetch place comes free only once
+ * what its fetch left is deleted. Then, with the whole lock in the store,
+ * it takes the build's turn, one build at a time, timed from its turn.
+ * Both places go round the organizations waiting, first come within each,
+ * so one organization can't hold the others out. At most `requests` are
+ * in the builder at once, `requestsPerOrganization` of one organization
+ * (the `x-grasp-organization` header the gateway sets). Where the disk
+ * stays short of a budget with nothing left to clear (space a disk keeps
+ * after deleting), it says so while idle (`/health` 503, `onExhausted`),
+ * for its container to start again on a fresh disk.
  *
  * Anything else is 404. A whole request that can't be done answers 422
  * with why, the same every time. 503 answers only what may pass: `busy`
  * (the builder holds its share of requests already, or a place or turn
  * didn't come within `waitMs`), or `unavailable` (the registry failed or
- * stalled, the disk is full of what other requests use now, a disk error,
+ * stalled, the disk filled by other fetches, a disk error,
  * a process stopped by the host). Either is asked again later.
  */
 import { statfsSync } from "node:fs";
-import { readdir } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -52,15 +49,15 @@ import {
   buildPackages,
   childLimitsOf,
   discardOwn,
-  diskOf,
   fetchStep,
+  freeBytesOf,
   nearestExisting,
   openWritten,
   ownFolder,
   refusedFor,
 } from "./build.ts";
 import type { BuildPlace } from "./build.ts";
-import { clearRoom } from "./cache.ts";
+import { cleared } from "./cache.ts";
 import { laneOf } from "./lanes.ts";
 import { runChild } from "./run.ts";
 import { storeAt } from "./store.ts";
@@ -78,10 +75,6 @@ const typesRequestSchema = z.strictObject({
 
 const json = (status: number, body: unknown): Response =>
   Response.json(body, { status });
-
-/** Why a lock is refused that doesn't fit the builder's disk with nothing else on it. */
-const tooLargeTogether =
-  "The App's packages are too large to use together. Choose fewer or smaller packages.";
 
 /** Why a lock's types can't be given, the same every time. */
 const typesRefusal = "The App's packages' types can't be read.";
@@ -144,14 +137,14 @@ const typesOf = async (
         const next: IteratorResult<unknown> = await file.next();
         if (next.done === true) {
           controller.close();
-          await discardOwn(place, folder);
+          discardOwn(place, folder);
         } else if (Buffer.isBuffer(next.value)) {
           controller.enqueue(new Uint8Array(next.value));
         }
       },
       cancel: async () => {
         await file.return?.();
-        await discardOwn(place, folder);
+        discardOwn(place, folder);
       },
     });
     kept = true;
@@ -163,7 +156,7 @@ const typesOf = async (
     });
   } finally {
     if (!kept) {
-      await discardOwn(place, folder);
+      discardOwn(place, folder);
     }
   }
 };
@@ -177,125 +170,54 @@ export const builderServer = (place: BuildPlace) => {
     symbol,
     { organization: string; uses: Set<string> }
   >();
+  const inUse = (): Set<string> =>
+    new Set([...inBuilder.values()].flatMap((each) => [...each.uses]));
   /** Where the store keeps a lock's versions and layout. */
   const paths = storeAt(place.storeDir, "", childLimitsOf(place.limits));
-  /** The clearing of room before the next one's turn. */
-  let lastClearing: Promise<boolean> = Promise.resolve(true);
-  /** `clear` run after any clearing before it: one at a time. */
-  const oneAtATime = async (
-    clear: () => Promise<boolean>
-  ): Promise<boolean> => {
-    const before = lastClearing;
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    lastClearing = promise;
-    await before;
-    try {
-      return await clear();
-    } finally {
-      resolve(true);
-    }
-  };
-
-  /** The room the builder had as it started: its store's disk's free bytes, if it can read them. */
-  let room: number | undefined;
+  /**
+   * What one fetch may take of the disk: `diskShare` of what was free as
+   * the builder started, the same for every fetch, so a lock gets the same
+   * answer whatever else the disk holds.
+   */
+  let budget = 0;
   try {
     const disk = statfsSync(nearestExisting(place.storeDir));
-    room = disk.bavail * disk.bsize;
+    budget = Math.floor(disk.bavail * disk.bsize * place.limits.diskShare);
   } catch {
     // A store it can't read: every request answers unavailable.
   }
-  /** Whether the disk is low: less free than `diskKeepFree` of the room. */
-  const low = async (): Promise<boolean> => {
-    if (room === undefined) {
-      return false;
-    }
-    const disk = await diskOf(place.storeDir);
-    return disk.freeBytes < room * place.limits.diskKeepFree;
-  };
-  /** Where the disk was low, the least recently used packages no request uses cleared until it isn't. */
-  const roomMade = async (): Promise<void> => {
-    if (!(await low())) {
-      return;
-    }
-    const inUse = new Set(
-      [...inBuilder.values()].flatMap((each) => [...each.uses])
-    );
-    await oneAtATime(
-      async () => await clearRoom(place, inUse, async () => !(await low()))
-    );
-  };
-  /** What each organization's last fetch left, while it is being deleted: its next request waits for it. */
-  const deletions = new Map<string, Promise<unknown>>();
-  /** Whether the builder can't make room any more: idle, low, nothing kept and nothing being deleted. */
+  /** Whether a fetch's budget is free on the disk now. */
+  const roomy = async (): Promise<boolean> =>
+    (await freeBytesOf(place.storeDir)) >= budget;
   let exhausted = false;
-  const checkedWhenIdle = async (): Promise<void> => {
-    if (inBuilder.size > 0) {
+  /**
+   * Where the disk has less free than a fetch's budget, everything no
+   * request uses cleared; idle and still short of it, the space is one
+   * the disk keeps after deleting (folder metadata, measured on
+   * Cloudflare): `/health` says so, and `onExhausted` starts it again on a
+   * fresh disk.
+   */
+  const roomMade = async (): Promise<void> => {
+    if (await roomy()) {
       return;
     }
-    await roomMade();
-    // What the last fetches left, deleted first.
-    await Promise.all(deletions.values());
-    if (inBuilder.size === 0 && (await low())) {
-      let deleting: string[] = [];
-      try {
-        deleting = await readdir(path.join(place.storeDir, "trash"));
-      } catch {
-        // None.
-      }
-      if (deleting.length === 0) {
-        // Space the disk keeps after deleting (folder metadata, measured
-        // on Cloudflare): a fresh container gets a fresh disk.
-        exhausted = true;
-        console.error(
-          "builder.exhausted: the disk stays low with nothing to clear"
-        );
-        place.onExhausted?.();
-      }
+    await cleared(place, inUse);
+    if (inBuilder.size === 0 && !(await roomy())) {
+      exhausted = true;
+      console.error(
+        "builder.exhausted: the disk stays low with nothing to clear"
+      );
+      place.onExhausted?.();
     }
-  };
-  /** Whether `deleting` ended within the wait. */
-  const endedInTime = async (deleting: Promise<unknown>): Promise<boolean> => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    const timer = setTimeout(() => {
-      resolve(false);
-    }, place.limits.waitMs);
-    const ended = async (): Promise<void> => {
-      await deleting;
-      clearTimeout(timer);
-      resolve(true);
-    };
-    void ended();
-    return await promise;
-  };
-
-  /**
-   * `lock` fetched into the store, room made first where the disk is low;
-   * one that writes its whole share is refused, whatever else the disk
-   * holds.
-   */
-  const fetched = async (
-    organization: string,
-    lock: GraspLock,
-    options: { layout: boolean; optional: readonly string[] }
-  ): Promise<Awaited<ReturnType<typeof fetchStep>>> => {
-    await roomMade();
-    const got = await fetchStep(place, lock, {
-      ...options,
-      leftovers: (deleting) => {
-        deletions.set(organization, deleting);
-      },
-    });
-    if ("full" in got) {
-      throw new BuildError(tooLargeTogether, "refused");
-    }
-    return got;
   };
 
   /**
    * One request of `organization` for `lock`: let in, fetched beside
    * others, then `work` in the build's turn, from when the turn came;
    * `onLimit` answers a fetch stopped by its memory. Failures answered as
-   * above.
+   * above. Its organization's fetch place is given up only once what its
+   * fetch left is deleted, so its next request waits for that, never
+   * another organization's.
    */
   const handled = async (
     organization: string,
@@ -320,27 +242,33 @@ export const builderServer = (place: BuildPlace) => {
     inBuilder.set(id, { organization, uses });
     try {
       uses.add(await paths.layoutAt(lock));
-      // What this organization's last fetch left, deleted first: never
-      // another organization's.
-      const leftover = deletions.get(organization);
-      if (leftover !== undefined && !(await endedInTime(leftover))) {
-        return json(503, { busy: true });
-      }
       if (!(await fetches.acquire(organization))) {
         return json(503, { busy: true });
       }
       const fetchStarted = Date.now();
+      let left: Promise<unknown> = Promise.resolve();
       let got: Awaited<ReturnType<typeof fetchStep>>;
       try {
-        got = await fetched(organization, lock, options);
+        await roomMade();
+        got = await fetchStep(place, lock, {
+          ...options,
+          budget,
+          leftovers: (deleting) => {
+            left = deleting;
+          },
+        });
       } finally {
-        fetches.release(organization);
+        const released = async (): Promise<void> => {
+          await left;
+          fetches.release(organization);
+        };
+        void released();
       }
       console.info(
         `builder.fetched: ${Object.keys(lock.packages).length} versions in ${Date.now() - fetchStarted} ms`
       );
-      if (!("appDir" in got)) {
-        return onLimit("limit" in got ? got.limit : "memory");
+      if ("limit" in got) {
+        return onLimit(got.limit);
       }
       if (!(await turns.acquire(organization))) {
         return json(503, { busy: true });
@@ -364,10 +292,12 @@ export const builderServer = (place: BuildPlace) => {
       throw error;
     } finally {
       inBuilder.delete(id);
-      // After the answer is given.
-      setImmediate(() => {
-        void checkedWhenIdle();
-      });
+      if (inBuilder.size === 0) {
+        // After the answer is given.
+        setImmediate(() => {
+          void roomMade();
+        });
+      }
     }
   };
 

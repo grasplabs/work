@@ -263,9 +263,6 @@ const run = async (task: ChildTask): Promise<ChildAnswer> => {
     return { ok: true, typesBytes: types.byteLength };
   } catch (error) {
     if (error instanceof StoreError) {
-      if (error.kind === "full") {
-        return { ok: false, full: true };
-      }
       return error.kind === "refused"
         ? { ok: false, refusal: error.message }
         : { ok: false, unavailable: error.message };

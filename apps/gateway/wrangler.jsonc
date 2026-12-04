@@ -99,11 +99,6 @@
           "namespace_id": "2010",
           "simple": { "limit": 200, "period": 60 },
         },
-        {
-          "name": "BUILD_LIMIT",
-          "namespace_id": "2011",
-          "simple": { "limit": 120, "period": 60 },
-        },
       ],
       // The package builder (src/builder.ts), on staging alone until
       // core builds through it there; production's is declared with that
@@ -112,9 +107,8 @@
       // image (packages/builder), which the deploy builds from the
       // context `node packages/builder/image.ts` writes and pushes to the
       // account's registry, pinned by digest; npm tarballs kept in the
-      // stage's bucket, in the EU; an organization's builds held to 120 a
-      // minute. Its migration follows the top level's, which staging
-      // would otherwise inherit.
+      // stage's bucket, in the EU. Its migration follows the top level's,
+      // which staging would otherwise inherit.
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["MailQuota"] },
         { "tag": "v2", "new_sqlite_classes": ["BuilderInstance"] },

@@ -114,12 +114,13 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
       fetched.body.pipeTo(writable, { signal: stop.signal }),
     ]);
     if (stored.status === "rejected") {
-      // R2's own SHA-512 check failing is the tarball's, for good; any
-      // other failure of the put, or of the registry's body under it, may
-      // pass.
+      // R2's own SHA-512 check failing (its error code 10037, which its
+      // binding gives only at the end of the message) is the tarball's, for
+      // good; any other failure of the put, or of the registry's body under
+      // it, may pass.
       const mismatch =
         streamed.status === "fulfilled" &&
-        /sha-?512|checksum/iu.test(String(stored.reason));
+        String(stored.reason).endsWith("(10037)");
       log.warn("gateway.package_refused", {
         ...who,
         why: mismatch ? "integrity" : "store",

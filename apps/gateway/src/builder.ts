@@ -26,8 +26,6 @@ import type { BuilderInstance } from "./builder-instance.ts";
 /** What the package builder binds. */
 interface BuilderEnv {
   BUILDERS: DurableObjectNamespace<BuilderInstance>;
-  /** Builds an organization may ask for a minute (wrangler.jsonc says how many). */
-  BUILD_LIMIT: RateLimit;
 }
 
 /** How many containers build, at most: the pool's only cap. */
@@ -88,15 +86,6 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     const organization = organizationOf(Reflect.get(this.ctx, "props"));
     if (organization === undefined) {
       return refused(403, "Not a builder here.");
-    }
-    // One organization's builds held to a rate, counted by Cloudflare per
-    // organization: a flood is refused here, before any container.
-    const { success } = await this.env.BUILD_LIMIT.limit({ key: organization });
-    if (!success) {
-      return refused(
-        429,
-        "More builds than an organization asks for a minute."
-      );
     }
     const app = request.headers.get("x-grasp-app") ?? "";
     if (!clientIdPattern.test(app)) {

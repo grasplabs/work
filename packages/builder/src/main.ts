@@ -55,19 +55,10 @@ try {
 }
 
 const workDir = path.resolve(process.env.WORK_DIR ?? os.tmpdir());
-await discard(
-  path.join(storeDir, "work"),
-  path.join(storeDir, "trash"),
-  storeUser
-);
+discard(path.join(storeDir, "work"), path.join(storeDir, "trash"), storeUser);
 for (const name of readdirSync(workDir)) {
   if (name.startsWith("build-")) {
-    // oxlint-disable-next-line no-await-in-loop -- one rename after another
-    await discard(
-      path.join(workDir, name),
-      path.join(workDir, "trash"),
-      buildUser
-    );
+    discard(path.join(workDir, name), path.join(workDir, "trash"), buildUser);
   }
 }
 

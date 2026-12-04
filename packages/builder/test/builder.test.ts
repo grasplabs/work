@@ -704,6 +704,39 @@ describe("the package builder", () => {
       });
     });
 
+    it("charges what it reads past: zeros under a path it skips, and a flood of folder headers, refused at the budget", async () => {
+      const share = { diskShare: shareOf(8 * 1024 * 1024) };
+      const skipped = await build(
+        await tarballOf([
+          fileEntry("index.js", "export const value = 1;"),
+          {
+            header: {
+              name: "package/../../outside.bin",
+              size: 64 * 1024 * 1024,
+              mtime: new Date(0),
+            },
+            body: new Uint8Array(64 * 1024 * 1024),
+          },
+        ]),
+        share
+      );
+      const headers = await build(
+        await tarballOf(
+          Array.from({ length: 20_000 }, (_, at) => ({
+            header: {
+              name: `package/folder${at}/`,
+              type: "directory" as const,
+              size: 0,
+              mtime: new Date(0),
+            },
+          }))
+        ),
+        share
+      );
+
+      expect([skipped.status, headers.status]).toStrictEqual([422, 422]);
+    });
+
     it("stops a tarball of very many folders, or very many empty files, at its share of the disk", async () => {
       // Each file and folder takes at least a block of the disk, as an
       // inode would where the disk counts them: a share of 400 blocks.
@@ -839,11 +872,58 @@ describe("the package builder", () => {
       ).toStrictEqual([422, 503, 200, 200]);
     });
 
+    it("starts an organization's next request, sent at once, only after its last fetch's leftovers are deleted", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      const handle = builder({ diskShare: shareOf(20_000 * 4096) }, storeDir);
+      const bomb = ask(
+        handle,
+        "/build",
+        {
+          lock: subjectLock(
+            await tarballOf(
+              Array.from({ length: 2000 }, (_, at) =>
+                fileEntry(nested(at, 20), "")
+              )
+            )
+          ),
+          target: "browser",
+          imports: { subject: ["value"] },
+        },
+        "attacker"
+      );
+      // Its fetch under way, the same organization asks again.
+      await vi.waitFor(() => {
+        expect(readdirSync(path.join(storeDir, "work"))).not.toStrictEqual([]);
+      });
+      const again = ask(
+        handle,
+        "/build",
+        {
+          lock: await lockOf(
+            refusalApp({ "index.js": "export const value = 1;" }, { name: "x" })
+          ),
+          target: "browser",
+          imports: { subject: ["value"] },
+        },
+        "attacker"
+      );
+      const refused = await bomb;
+      const leftovers = readdirSync(path.join(storeDir, "trash"));
+      const later = await again;
+      const stillThere = readdirSync(path.join(storeDir, "trash")).filter(
+        (name) => leftovers.includes(name)
+      );
+
+      expect([refused.status, later.status]).toStrictEqual([422, 200]);
+      expect(stillThere).toStrictEqual([]);
+    });
+
     it("says so, while idle, when the disk stays low with nothing left to clear, for a fresh container", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
       const exhausted = vi.fn<() => undefined>();
-      // More kept free than the disk had: low whatever is cleared.
-      const handle = builder({ diskKeepFree: 2 }, storeDir, exhausted);
+      // A fetch's budget past what the disk had: short of it whatever is
+      // cleared.
+      const handle = builder({ diskShare: 2 }, storeDir, exhausted);
       await built(
         refusalApp({ "index.js": "export const value = 1;" }),
         handle
@@ -882,9 +962,8 @@ describe("the package builder", () => {
     });
 
     it("builds a large version from a slow mirror on the first request, its fetch not counted in the build's time", async () => {
-      // 3 MB that doesn't compress, sent 64 KiB at a time with pauses:
-      // longer to fetch than the build may take, which counts bundling
-      // alone.
+      // 3 MB that doesn't compress, sent 64 KiB at a time with pauses,
+      // each pause shorter than the progress window: slow, never stalled.
       const noise = new Uint8Array(3 * 1024 * 1024).map(
         (_, at) => (at * 2_654_435_761) % 251
       );
@@ -894,10 +973,7 @@ describe("the package builder", () => {
         fileEntry("data.bin", noise),
       ]);
       dripping.add(npmTarballPath("subject", "1.0.0"));
-      const response = await build(tarball, {
-        buildMs: 1500,
-        progressMs: 200,
-      });
+      const response = await build(tarball, { progressMs: 200 });
       dripping.clear();
       const answer = packageBuildAnswerSchema.parse(await response.json());
 

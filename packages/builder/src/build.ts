@@ -45,7 +45,6 @@ import { discard } from "./discard.ts";
 import { runChild } from "./run.ts";
 import type { ChildUser, Ran } from "./run.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
-import type { DiskFloor } from "./store.ts";
 
 /**
  * Why a whole build can't be done: `refused`, the same every time
@@ -83,28 +82,17 @@ export const nearestExisting = (dir: string): string => {
   return at;
 };
 
-/** The disk under `at` (or where it will be): its free and total bytes and inodes. */
-export const diskOf = async (at: string) => {
+/** The free bytes of the disk under `at`, or where it will be. */
+export const freeBytesOf = async (at: string): Promise<number> => {
   const disk = await statfs(nearestExisting(at));
-  return {
-    freeBytes: disk.bavail * disk.bsize,
-    totalBytes: disk.blocks * disk.bsize,
-    freeInodes: disk.ffree,
-    totalInodes: disk.files,
-  };
+  return disk.bavail * disk.bsize;
 };
 
-/** The limits a process of the store or types is handed: this fetch's share of the disk among them, none for one that only reads. */
+/** The limits a process of the store or types is handed: a fetch's `budget` of the disk among them, none for one that only reads. */
 export const childLimitsOf = (
   { fetchesAtOnce, typesBytes, progressBytes, progressMs }: BuilderLimits,
-  share?: DiskFloor & { budget: number }
-) => ({
-  fetchesAtOnce,
-  typesBytes,
-  progressBytes,
-  progressMs,
-  ...(share ?? { bytes: 0, inodes: 0, budget: Number.MAX_SAFE_INTEGER }),
-});
+  budget = Number.MAX_SAFE_INTEGER
+) => ({ fetchesAtOnce, typesBytes, progressBytes, progressMs, budget });
 
 /** A limit a build was stopped at. */
 type Limit = "time" | "memory" | "output";
@@ -127,11 +115,8 @@ export const trashOf = (place: BuildPlace) => ({
 });
 
 /** A build's own folder (`ownFolder`), moved aside and deleted in the background as the build's user. */
-export const discardOwn = async (
-  place: BuildPlace,
-  folder: string
-): Promise<void> => {
-  await discard(folder, trashOf(place).work, place.buildUser);
+export const discardOwn = (place: BuildPlace, folder: string): void => {
+  discard(folder, trashOf(place).work, place.buildUser);
 };
 
 /** Why the server reads nothing a build wrote but its plain files. */
@@ -189,12 +174,19 @@ export const ownFolder = async (
 };
 
 /**
+ * A fetch's CPU priority (nice): below a build's, so the one build at a
+ * time keeps its CPU, yet not the lowest (which gets about 1.5% beside a
+ * busy build on Linux), so a cold fetch still moves. Deleting runs at the
+ * lowest (discard.ts).
+ */
+const fetchPriority = 10;
+
+/**
  * One fetch of `lock` by the store's process, outside any build's turn,
- * at the lowest priority, held to its share of the disk, its progress
- * and its memory, never to a time (store.ts): laid out (where its App
- * is), or only fetched (for its types); `full` where it wrote its whole
- * share, which the server refuses. What it leaves unfinished is deleted
- * in the background, `leftovers` told when that ends.
+ * below a build's priority, held to `budget` of the disk, its progress and
+ * its memory, never to a time (store.ts): laid out (where its App is), or
+ * only fetched (for its types). What it leaves unfinished is deleted in
+ * the background; `leftovers` is told when that ends.
  */
 export const fetchStep = async (
   place: BuildPlace,
@@ -202,24 +194,15 @@ export const fetchStep = async (
   {
     layout,
     optional,
+    budget,
     leftovers,
   }: {
     layout: boolean;
     optional: readonly string[];
-    leftovers?: (deleting: Promise<unknown>) => void;
+    budget: number;
+    leftovers: (deleting: Promise<unknown>) => void;
   }
-): Promise<{ appDir: string } | { full: number } | { limit: Limit }> => {
-  let disk: Awaited<ReturnType<typeof diskOf>>;
-  try {
-    disk = await diskOf(place.storeDir);
-  } catch (error) {
-    throw new BuildError(
-      `The store's disk can't be read: ${String(error)}`,
-      "unavailable"
-    );
-  }
-  const { diskShare } = place.limits;
-  const budget = Math.floor(disk.freeBytes * diskShare);
+): Promise<{ appDir: string } | { limit: Limit }> => {
   const work = randomUUID();
   const ran = await runChild(
     {
@@ -230,27 +213,21 @@ export const fetchStep = async (
       optional: [...optional],
       layout,
       work,
-      limits: childLimitsOf(place.limits, {
-        budget,
-        bytes: disk.freeBytes - budget,
-        inodes: Math.floor(disk.freeInodes * (1 - diskShare)),
-      }),
+      limits: childLimitsOf(place.limits, budget),
     },
     {
       deadline: Number.POSITIVE_INFINITY,
       rssBytes: place.limits.storeRssBytes,
       user: place.storeUser,
-      priority: 19,
+      priority: fetchPriority,
     }
   );
-  // What this fetch left unfinished, out of the way, deleted in the
-  // background as the store's user.
-  const { deleting } = await discard(
+  const { deleting } = discard(
     path.join(place.storeDir, "work", work),
     trashOf(place).store,
     place.storeUser
   );
-  leftovers?.(deleting);
+  leftovers(deleting);
   if (ran.kind === "limit") {
     return { limit: ran.limit };
   }
@@ -263,9 +240,6 @@ export const fetchStep = async (
   }
   if ("unavailable" in answer) {
     throw new BuildError(answer.unavailable, "unavailable");
-  }
-  if ("full" in answer) {
-    return { full: budget };
   }
   return { appDir: "appDir" in answer ? answer.appDir : "" };
 };
@@ -359,7 +333,7 @@ const bundleOnce = async (
           commonJs: "commonJs" in answer ? answer.commonJs : [],
         };
   } finally {
-    await discardOwn(place, folder);
+    discardOwn(place, folder);
   }
 };
 

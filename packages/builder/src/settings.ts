@@ -66,18 +66,12 @@ export interface BuilderLimits {
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
   /**
-   * The share of the disk's free bytes and inodes, as a fetch starts, that
-   * it may fill: what it leaves while it is deleted in the background, the
-   * next organization's finds the rest. A fetch that writes it all is
-   * refused, whatever else the disk holds.
+   * The share of the room the builder started with (its disk's free
+   * bytes) that one fetch may take, the same for every fetch: a lock past
+   * it is refused, the same every time. Before a fetch, where less than
+   * that is free, everything no request uses is cleared.
    */
   diskShare: number;
-  /**
-   * The share of the room the builder started with (its disk's free
-   * bytes) kept free: before a fetch, where less is free, the least
-   * recently used packages no request uses are cleared until it is.
-   */
-  diskKeepFree: number;
 }
 
 export const builderLimits: BuilderLimits = {
@@ -96,7 +90,6 @@ export const builderLimits: BuilderLimits = {
   waitMs: 90_000,
   fetchesAtOnce: 8,
   diskShare: 0.5,
-  diskKeepFree: 0.5,
 };
 
 /** What a build is for: a page, or an App's server (and its tests). */

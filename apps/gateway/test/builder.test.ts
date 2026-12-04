@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // container, which no test runs: the ways in it refuses, and the package
 // store its container fetches from. The ways it can fail, tried here:
 // 1. Something but a build or types request, or a caller the admin didn't
-//    bind (no organization), reaches the builder's container; or one
-//    organization floods it past its rate.
+//    bind (no organization), reaches the builder's container (the builder
+//    itself holds each organization to its share of requests).
 // 2. The store serves a tarball that isn't the version the build asked
 //    for: one whose bytes don't match the integrity named, one kept for
 //    another package under the same integrity, or one a path that isn't a
