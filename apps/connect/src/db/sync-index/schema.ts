@@ -1,9 +1,9 @@
 /**
  * One sync source's index, in its own object (src/sync-index.ts): what
  * connect last told core of each record, as its id and its hash only,
- * never the record; where each stream reads on from; the listing under
- * way; the page staged and not yet committed; and the deletions core has
- * yet to take. Migrates itself on first use after a release.
+ * never the record; where each stream reads on from; the page staged and
+ * not yet committed; and the deletions core has yet to take. Migrates
+ * itself on first use after a release.
  */
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
@@ -23,40 +23,46 @@ export const records = sqliteTable(
   (table) => [index("records_generation").on(table.generation)]
 );
 
-/** Where each stream reads on from: the vendor's cursor, as it gave it. */
+/**
+ * Where each stream reads on from: the vendor's cursor, as it gave it. A
+ * listing has one exactly while it is under way.
+ */
 export const checkpoints = sqliteTable("checkpoints", {
   stream: text({ enum: ["changes", "listing"] }).primaryKey(),
   checkpoint: text().notNull(),
 });
 
 /**
- * The index's one row (`id` 1): the newest listing's generation, whether
- * that listing is still under way, and the page committed last, so a
- * commit sent again is answered as made.
+ * The index's one row (`id` 1): the newest listing's generation, how many
+ * records that listing's pages brought, the last page sequence handed out,
+ * and the page committed last, so a commit sent again is answered as made.
  */
 export const state = sqliteTable("state", {
   id: integer().primaryKey(),
   generation: integer().notNull(),
-  listing: integer({ mode: "boolean" }).notNull(),
+  seen: integer().notNull(),
+  sequence: integer().notNull(),
   committed: text(),
 });
 
 /**
  * The page staged and not yet committed, at most one: a records page of a
- * stream, or a page of deletions (`deletions`). Its checkpoint is the
- * stream's next one; null for none.
+ * stream, read from `from` and leading to `checkpoint` (null for none), or
+ * a page of deletions (`deletions`).
  */
 export const staged = sqliteTable("staged", {
   pageId: text("page_id").primaryKey(),
+  sequence: integer().notNull(),
   stream: text({ enum: ["changes", "listing", "deletions"] }).notNull(),
+  from: text(),
   checkpoint: text(),
   hasMore: integer("has_more", { mode: "boolean" }).notNull(),
-  restart: integer({ mode: "boolean" }).notNull(),
 });
 
 /**
  * Every id of the staged page, changed or not: with its hash, a record
- * the page has; with none, one it deletes.
+ * the page has; with none, one it deletes. Only the object writes a null
+ * hash: a page's records are checked to carry one first.
  */
 export const stagedRecords = sqliteTable("staged_records", {
   id: text().primaryKey(),

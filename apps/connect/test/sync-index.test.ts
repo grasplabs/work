@@ -8,15 +8,18 @@ import type {
   IndexedRecord,
   IndexPage,
   IndexSource,
+  StageOutcome,
   SyncIndex,
 } from "../src/sync-index.ts";
 
 // Each sync source's index (src/sync-index.ts), through its own interface:
-// a page changes nothing until it is committed, a listing finishes only on
+// a page changes nothing until it is committed, a page read from where its
+// stream no longer is changes nothing at all, a listing finishes only on
 // its last committed page, and a commit is all or nothing, however the
 // object dies.
 
 type Index = () => DurableObjectStub<SyncIndex>;
+type Staged = Extract<StageOutcome, { outcome: "staged" }>;
 
 let sources = 0;
 
@@ -42,40 +45,54 @@ const records = async (
 ): Promise<IndexedRecord[]> =>
   await Promise.all(ids.map(async (id) => await record(id, version)));
 
+/** A listing's page read from `from`; with a `checkpoint`, more follow. */
 const listing = (
   pageRecords: IndexedRecord[],
-  hasMore: boolean,
   {
+    from = null,
     checkpoint = null,
-    restart = false,
-  }: { checkpoint?: string | null; restart?: boolean } = {}
+  }: { from?: string | null; checkpoint?: string | null } = {}
 ): IndexPage => ({
   stream: "listing",
+  from,
   records: pageRecords,
   deleted: [],
   checkpoint,
-  hasMore,
-  restart,
+  hasMore: checkpoint !== null,
 });
 
+/** A page of changes read from `from`, leading to `checkpoint`. */
 const changes = (
   pageRecords: IndexedRecord[],
-  deleted: string[] = [],
-  checkpoint: string | null = "delta"
+  {
+    from = null,
+    deleted = [],
+    checkpoint = "delta-1",
+  }: { from?: string | null; deleted?: string[]; checkpoint?: string } = {}
 ): IndexPage => ({
   stream: "changes",
+  from,
   records: pageRecords,
   deleted,
   checkpoint,
   hasMore: false,
 });
 
+/** Stages `page`, which reads on from where its stream is. */
+const stage = async (index: Index, page: IndexPage): Promise<Staged> => {
+  const result = await index().stage(page);
+  if (result.outcome !== "staged") {
+    throw new Error("The page was stale");
+  }
+  return result;
+};
+
 /** Stages `page` and commits it, as the caller does once core took it. */
 const apply = async (
   index: Index,
   page: IndexPage
 ): Promise<{ changed: string[]; deleted: string[] }> => {
-  const { pageId, changed, deleted } = await index().stage(page);
+  const { pageId, changed, deleted } = await stage(index, page);
   await expect(index().commit(pageId)).resolves.toBe("committed");
   return { changed, deleted };
 };
@@ -115,6 +132,15 @@ const drainDeletions = async (
   }
   await expect(index().commit(page.pageId)).resolves.toBe("committed");
   return await drainDeletions(index, [...drained, ...page.deleted]);
+};
+
+/** A listing of `[a, b] → p2`, `[c, d] → p3`, `[e, f]`, committed in full. */
+const threePageListing = async (index: Index): Promise<void> => {
+  await applyInOrder(index, [
+    listing(await records(["a", "b"]), { checkpoint: "p2" }),
+    listing(await records(["c", "d"]), { from: "p2", checkpoint: "p3" }),
+    listing(await records(["e", "f"]), { from: "p3" }),
+  ]);
 };
 
 const tables = [
@@ -209,13 +235,11 @@ const finishingSource = async (): Promise<{
   pageId: string;
 }> => {
   const index = freshSource();
-  await apply(index, listing(await records(["a", "b", "c"]), false));
-  await apply(
+  await apply(index, listing(await records(["a", "b", "c"])));
+  await apply(index, listing(await records(["a"]), { checkpoint: "p2" }));
+  const { pageId } = await stage(
     index,
-    listing(await records(["a"]), true, { checkpoint: "page-2" })
-  );
-  const { pageId } = await index().stage(
-    listing([await record("b", 2), await record("d")], false)
+    listing([await record("b", 2), await record("d")], { from: "p2" })
   );
   return { index, pageId };
 };
@@ -269,14 +293,12 @@ const scaleId = (n: number): string => `record-${String(n).padStart(6, "0")}`;
 describe("a sync source's index", () => {
   it("changes nothing until a page is committed, and a new stage replaces the one before", async () => {
     const index = freshSource();
-    const page = listing(await records(["a", "b"]), false, {
-      checkpoint: "next",
-    });
-    const first = await index().stage(page);
-    const second = await index().stage(page);
+    const page = listing(await records(["a", "b"]), { checkpoint: "p2" });
+    const first = await stage(index, page);
+    const second = await stage(index, page);
     expect([first, second]).toStrictEqual([
-      { pageId: first.pageId, changed: ["a", "b"], deleted: [] },
-      { pageId: second.pageId, changed: ["a", "b"], deleted: [] },
+      { ...first, changed: ["a", "b"], deleted: [] },
+      { ...second, changed: ["a", "b"], deleted: [] },
     ]);
     expect(second.pageId).not.toBe(first.pageId);
     await expect(
@@ -290,7 +312,7 @@ describe("a sync source's index", () => {
 
   it("reports a new or changed record, never an unchanged one", async () => {
     const index = freshSource();
-    await apply(index, listing(await records(["a", "b"]), false));
+    await apply(index, listing(await records(["a", "b"])));
     const page = changes([
       await record("a"),
       await record("b", 2),
@@ -300,23 +322,31 @@ describe("a sync source's index", () => {
       changed: ["b", "c"],
       deleted: [],
     });
-    await expect(index().checkpoint("changes")).resolves.toBe("delta");
+    await expect(index().checkpoint("changes")).resolves.toBe("delta-1");
     // As committed, nothing of it is news again.
-    await expect(index().stage(page)).resolves.toMatchObject({
-      changed: [],
-      deleted: [],
-    });
+    await expect(
+      index().stage({ ...page, from: "delta-1" })
+    ).resolves.toMatchObject({ changed: [], deleted: [] });
   });
 
   it("reports a deletion the vendor names only for a record core has", async () => {
     const index = freshSource();
-    await apply(index, listing(await records(["a", "b"]), false));
+    await apply(index, listing(await records(["a", "b"])));
     // An id both changed and deleted on one page is deleted.
     await expect(
-      apply(index, changes([await record("b", 2)], ["a", "b", "never-seen"]))
+      apply(
+        index,
+        changes([await record("b", 2)], { deleted: ["a", "b", "never-seen"] })
+      )
     ).resolves.toStrictEqual({ changed: [], deleted: ["a", "b"] });
     await expect(
-      apply(index, changes(await records(["a"])))
+      apply(
+        index,
+        changes(await records(["a"]), {
+          from: "delta-1",
+          checkpoint: "delta-2",
+        })
+      )
     ).resolves.toStrictEqual({ changed: ["a"], deleted: [] });
   });
 
@@ -324,59 +354,123 @@ describe("a sync source's index", () => {
     const index = freshSource();
     await apply(
       index,
-      listing(await records(["a", "b"]), true, { checkpoint: "page-2" })
+      listing(await records(["a", "b"]), { checkpoint: "p2" })
     );
-    await expect(index().checkpoint("listing")).resolves.toBe("page-2");
-    await apply(index, listing(await records(["c", "d"]), false));
+    await expect(index().checkpoint("listing")).resolves.toBe("p2");
+    await apply(index, listing(await records(["c", "d"]), { from: "p2" }));
     await expect(
       Promise.all([index().checkpoint("listing"), index().nextDeletions()])
     ).resolves.toStrictEqual([null, null]);
 
     // The next listing sees a and c; e comes as a change while it runs.
-    await apply(
-      index,
-      listing(await records(["a"]), true, { checkpoint: "page-2" })
-    );
+    await apply(index, listing(await records(["a"]), { checkpoint: "p2" }));
     await apply(index, changes(await records(["e"])));
     await expect(index().nextDeletions()).resolves.toBeNull();
-    await apply(index, listing(await records(["c"]), false));
+    await apply(index, listing(await records(["c"]), { from: "p2" }));
     await expect(drainDeletions(index)).resolves.toStrictEqual(["b", "d"]);
-    // What is left is what was seen: none of it is news.
-    await expect(
-      index().stage(changes(await records(["a", "c", "e"])))
-    ).resolves.toMatchObject({ changed: [] });
   });
 
-  it("never finishes a listing on a page that failed or restarted it", async () => {
+  it("refuses a listing's last page read again after the listing finished, and deletes nothing", async () => {
     const index = freshSource();
-    await apply(index, listing(await records(["a", "b", "c"]), false));
-    await apply(
-      index,
-      listing(await records(["a"]), true, { checkpoint: "page-2" })
-    );
-    // The last page is staged, but core never takes it: it is never
-    // committed, and the listing stays open where it was.
-    await index().stage(listing([], false));
+    await threePageListing(index);
+    // Read from p3 before the listing finished: a retried step, or a
+    // second sync of the same source.
     await expect(
-      Promise.all([index().nextDeletions(), index().checkpoint("listing")])
-    ).resolves.toStrictEqual([null, "page-2"]);
+      index().stage(listing(await records(["e", "f"]), { from: "p3" }))
+    ).resolves.toStrictEqual({ outcome: "stale" });
+    await expect(
+      Promise.all([index().checkpoint("listing"), index().nextDeletions()])
+    ).resolves.toStrictEqual([null, null]);
+  });
 
-    // The vendor dropped its cursor: the listing restarts, keeping what
-    // the old one saw, even on a page with nothing after it.
+  it("refuses a page of changes read from a checkpoint the stream moved past", async () => {
+    const index = freshSource();
+    await apply(index, changes(await records(["a"])));
     await apply(
       index,
-      listing(await records(["b"]), false, {
-        checkpoint: "restarted-2",
-        restart: true,
+      changes([await record("a", 2)], {
+        from: "delta-1",
+        checkpoint: "delta-2",
       })
     );
+    // Old pages: one that deletes a again, one from the stream's start.
+    await expect(
+      Promise.all([
+        index().stage(
+          changes([], {
+            from: "delta-1",
+            deleted: ["a"],
+            checkpoint: "delta-2",
+          })
+        ),
+        index().stage(changes(await records(["a"]))),
+      ])
+    ).resolves.toStrictEqual([{ outcome: "stale" }, { outcome: "stale" }]);
+    await expect(index().checkpoint("changes")).resolves.toBe("delta-2");
+    await expect(
+      index().stage(
+        changes([await record("a", 2)], {
+          from: "delta-2",
+          checkpoint: "delta-3",
+        })
+      )
+    ).resolves.toMatchObject({ outcome: "staged", changed: [] });
+  });
+
+  it("never finishes a listing on a page that failed, and a restart deletes nothing of the old one until it finishes", async () => {
+    const index = freshSource();
+    await apply(index, listing(await records(["a", "b", "c"])));
+    await apply(index, listing(await records(["a"]), { checkpoint: "p2" }));
+    // The last page is staged, but core never takes it: it is never
+    // committed, and the listing stays open where it was.
+    await stage(index, listing([], { from: "p2" }));
     await expect(
       Promise.all([index().nextDeletions(), index().checkpoint("listing")])
-    ).resolves.toStrictEqual([null, "restarted-2"]);
+    ).resolves.toStrictEqual([null, "p2"]);
+
+    // The vendor dropped its cursor: the listing reads from its start.
+    await apply(index, listing(await records(["b"]), { checkpoint: "r2" }));
+    await expect(
+      Promise.all([index().nextDeletions(), index().checkpoint("listing")])
+    ).resolves.toStrictEqual([null, "r2"]);
     // Only the restarted listing's own last page finishes it: a, seen by
     // the old listing alone, is deleted.
-    await apply(index, listing(await records(["c"]), false));
+    await apply(index, listing(await records(["c"]), { from: "r2" }));
     await expect(drainDeletions(index)).resolves.toStrictEqual(["a"]);
+  });
+
+  it("finishes a restart of a single page", async () => {
+    const index = freshSource();
+    await apply(index, listing(await records(["a", "b"])));
+    await apply(index, listing(await records(["a"]), { checkpoint: "p2" }));
+    await apply(index, listing(await records(["b"])));
+    await expect(
+      Promise.all([index().checkpoint("listing"), drainDeletions(index)])
+    ).resolves.toStrictEqual([null, ["a"]]);
+  });
+
+  it("leaves a listing that saw nothing unfinished, unless told it is real", async () => {
+    const index = freshSource();
+    await apply(index, listing(await records(["a", "b"])));
+    const empty = await stage(index, listing([]));
+    expect(empty.changed).toStrictEqual([]);
+    await expect(commitEach(index, [empty.pageId])).resolves.toStrictEqual([
+      "empty",
+    ]);
+    await expect(index().nextDeletions()).resolves.toBeNull();
+    // Still staged: told it is real, it finishes.
+    await expect(
+      index().commit(empty.pageId, { emptyListing: "real" })
+    ).resolves.toBe("committed");
+    await expect(drainDeletions(index)).resolves.toStrictEqual(["a", "b"]);
+  });
+
+  it("finishes an empty listing of an empty index", async () => {
+    const index = freshSource();
+    await apply(index, listing([]));
+    await expect(
+      Promise.all([index().checkpoint("listing"), index().nextDeletions()])
+    ).resolves.toStrictEqual([null, null]);
   });
 
   it("hands deletions out a page at a time, each leaving only on its commit, once", async () => {
@@ -385,8 +479,9 @@ describe("a sync source's index", () => {
       { length: 150 },
       (_, n) => `r${String(n).padStart(3, "0")}`
     );
-    await apply(index, listing(await records(ids), false));
-    await apply(index, listing([], false));
+    await apply(index, listing(await records(ids)));
+    const { pageId } = await stage(index, listing([]));
+    await index().commit(pageId, { emptyListing: "real" });
 
     const first = await index().nextDeletions();
     const again = await index().nextDeletions();
@@ -404,25 +499,44 @@ describe("a sync source's index", () => {
 
   it("no longer deletes a record that comes back before its deletion went out", async () => {
     const index = freshSource();
-    await apply(index, listing(await records(["a", "b"]), false));
-    await apply(index, listing([], false));
+    await apply(index, listing(await records(["a", "b"])));
+    await apply(index, listing(await records(["c"])));
     await expect(
       apply(index, changes(await records(["a"])))
     ).resolves.toStrictEqual({ changed: ["a"], deleted: [] });
     await expect(drainDeletions(index)).resolves.toStrictEqual(["b"]);
   });
 
+  it("numbers pages in an order that only grows, across a replaced page and a restart", async () => {
+    const index = freshSource();
+    await apply(index, listing(await records(["a", "b"])));
+    await apply(index, listing(await records(["a"])));
+    const replaced = await stage(index, changes(await records(["c"])));
+    const replacing = await stage(index, changes(await records(["c", "d"])));
+    await restart(index());
+    const deletions = await index().nextDeletions();
+    await index().commit(deletions?.pageId ?? "");
+    await restart(index());
+    const next = await stage(index, changes(await records(["e"])));
+    const sequences = [
+      replaced.sequence,
+      replacing.sequence,
+      deletions?.sequence ?? 0,
+      next.sequence,
+    ];
+    expect(sequences).toStrictEqual(sequences.toSorted((x, y) => x - y));
+    expect(new Set(sequences).size).toBe(sequences.length);
+  });
+
   it("answers a commit sent again as made, and changes nothing", async () => {
     const index = freshSource();
-    const { pageId } = await index().stage(
-      listing(await records(["a"]), false)
-    );
+    const { pageId } = await stage(index, listing(await records(["a"])));
     await expect(commitEach(index, [pageId, pageId])).resolves.toStrictEqual([
       "committed",
       "replayed",
     ]);
     // Still so with another page staged since, which it leaves staged.
-    const next = await index().stage(changes(await records(["a", "b"])));
+    const next = await stage(index, changes(await records(["a", "b"])));
     expect(next.changed).toStrictEqual(["b"]);
     await expect(
       commitEach(index, [pageId, next.pageId])
@@ -431,10 +545,8 @@ describe("a sync source's index", () => {
 
   it("refuses to commit a page that isn't staged, and changes nothing", async () => {
     const index = freshSource();
-    const older = await index().stage(listing(await records(["a"]), false));
-    const newer = await index().stage(
-      listing(await records(["a", "b"]), false)
-    );
+    const older = await stage(index, listing(await records(["a"])));
+    const newer = await stage(index, listing(await records(["a", "b"])));
     // The newer page is still staged after the refusals, and still news.
     await expect(
       commitEach(index, [
@@ -449,16 +561,43 @@ describe("a sync source's index", () => {
     ).resolves.toMatchObject({ changed: [] });
   });
 
-  it("erases everything it holds", async () => {
+  it("refuses a record without a hash of the expected form, never reading it as a deletion", async () => {
+    const index = freshSource();
+    await apply(index, listing(await records(["a"])));
+    const { pageId } = await stage(index, changes(await records(["b"])));
+    // An empty hash and one of another form: refused, not read as none.
+    const unhashed = changes([
+      { id: "a", hash: "" },
+      { id: "b", hash: "not-a-hash" },
+    ]);
+    // Called inside the object: the test pool reports an error thrown
+    // across its RPC wrapper as unhandled, even when the caller handles it
+    // (as core's audit-log.test.ts).
+    await runInDurableObject(index(), async (instance) => {
+      await expect(instance.stage(unhashed)).rejects.toThrow(
+        "Not a page of records"
+      );
+    });
+    // Nothing was staged in place of the page before.
+    await expect(index().commit(pageId)).resolves.toBe("committed");
+    await expect(
+      index().stage(
+        changes(await records(["a", "b"]), {
+          from: "delta-1",
+          checkpoint: "delta-2",
+        })
+      )
+    ).resolves.toMatchObject({ changed: [], deleted: [] });
+  });
+
+  it("erases everything it holds, and refuses a page read before", async () => {
     const index = freshSource();
     await apply(
       index,
-      listing(await records(["a", "b"]), true, { checkpoint: "page-2" })
+      listing(await records(["a", "b"]), { checkpoint: "p2" })
     );
     await apply(index, changes(await records(["c"])));
-    await apply(index, listing([], false));
-    await apply(index, listing([], false));
-    await index().stage(changes(await records(["d"])));
+    await stage(index, listing([], { from: "p2" }));
     await index().erase();
 
     await expect(
@@ -470,10 +609,26 @@ describe("a sync source's index", () => {
           .toArray()
       )
     ).resolves.toStrictEqual([]);
-    // Used again, it starts from nothing.
+    // Used again, it starts from nothing, and a page read before the
+    // erase reads from where no stream is.
     await expect(
-      Promise.all([index().checkpoint("changes"), index().nextDeletions()])
-    ).resolves.toStrictEqual([null, null]);
+      Promise.all([
+        index().checkpoint("changes"),
+        index().nextDeletions(),
+        index().stage(listing([], { from: "p2" })),
+        index().stage(
+          changes(await records(["c"]), {
+            from: "delta-1",
+            checkpoint: "delta-2",
+          })
+        ),
+      ])
+    ).resolves.toStrictEqual([
+      null,
+      null,
+      { outcome: "stale" },
+      { outcome: "stale" },
+    ]);
     await expect(
       index().stage(changes(await records(["a"])))
     ).resolves.toMatchObject({ changed: ["a"] });
@@ -481,22 +636,19 @@ describe("a sync source's index", () => {
 
   it("keeps a staged page across a restart between stage and commit", async () => {
     const index = freshSource();
-    await apply(index, listing(await records(["a"]), false));
-    const staged = await index().stage(
-      changes([await record("a", 2)], [], "after")
-    );
+    await apply(index, listing(await records(["a"])));
+    const page = changes([await record("a", 2)], { checkpoint: "after" });
+    const staged = await stage(index, page);
     await restart(index());
     // Nothing of it was applied: staged again, it is the same news.
     await expect(index().checkpoint("changes")).resolves.toBeNull();
-    const again = await index().stage(
-      changes([await record("a", 2)], [], "after")
-    );
+    const again = await stage(index, page);
     expect(again.changed).toStrictEqual(staged.changed);
     await restart(index());
     await expect(index().commit(again.pageId)).resolves.toBe("committed");
     await expect(index().checkpoint("changes")).resolves.toBe("after");
     await expect(
-      index().stage(changes([await record("a", 2)]))
+      index().stage({ ...page, from: "after" })
     ).resolves.toMatchObject({ changed: [] });
   });
 
@@ -538,41 +690,30 @@ describe("a sync source's index", () => {
     const index = freshSource();
     const pages = 200;
     const perPage = 100;
-    const page = (from: number, step: number): IndexedRecord[] =>
-      Array.from({ length: perPage }, (_, n) => ({
-        id: scaleId(from + n * step),
-        hash: "first",
-      }));
-    const started = Date.now();
-    await applyInOrder(
-      index,
-      Array.from({ length: pages }, (_, p) =>
-        listing(page(p * perPage, 1), p < pages - 1, {
-          checkpoint: `page-${p + 1}`,
-        })
-      )
-    );
-    const listed = Date.now();
+    const hash = await recordHash({ version: 1 });
+    /** The `count` pages of a listing, page `p` holding `perPage` ids from `p * perPage * step`, `step` apart. */
+    const listingOf = (count: number, step: number): IndexPage[] =>
+      Array.from({ length: count }, (_page, p) =>
+        listing(
+          Array.from({ length: perPage }, (_record, n) => ({
+            id: scaleId((p * perPage + n) * step),
+            hash,
+          })),
+          {
+            from: p === 0 ? null : `p${p}`,
+            checkpoint: p === count - 1 ? null : `p${p + 1}`,
+          }
+        )
+      );
+    await applyInOrder(index, listingOf(pages, 1));
     // The next listing sees every other id.
-    await applyInOrder(
-      index,
-      Array.from({ length: pages / 2 }, (_, p) =>
-        listing(page(p * perPage * 2, 2), p < pages / 2 - 1, {
-          checkpoint: `page-${p + 1}`,
-        })
-      )
-    );
-    const relisted = Date.now();
+    await applyInOrder(index, listingOf(pages / 2, 2));
     const deleted = await drainDeletions(index);
-    const drained = Date.now();
     expect(deleted).toHaveLength((pages * perPage) / 2);
     expect(deleted.slice(0, 3)).toStrictEqual([
       scaleId(1),
       scaleId(3),
       scaleId(5),
     ]);
-    console.info(
-      `sync-index scale: ${pages} pages of ${perPage} listed in ${listed - started} ms, half of them listed again and the listing finished in ${relisted - listed} ms, ${deleted.length} deletions handed out and committed in ${drained - relisted} ms`
-    );
   });
 });

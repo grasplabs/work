@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b2111d2b-9c33-4f64-a85b-92aaee7f56a7",
+  "id": "d94b5169-c30f-4301-ad29-994af5a8c48e",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "checkpoints": {
@@ -77,11 +77,25 @@
           "notNull": true,
           "autoincrement": false
         },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "stream": {
           "name": "stream",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "from": {
+          "name": "from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "checkpoint": {
@@ -93,13 +107,6 @@
         },
         "has_more": {
           "name": "has_more",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "restart": {
-          "name": "restart",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -153,8 +160,15 @@
           "notNull": true,
           "autoincrement": false
         },
-        "listing": {
-          "name": "listing",
+        "seen": {
+          "name": "seen",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sequence": {
+          "name": "sequence",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
