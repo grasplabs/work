@@ -228,6 +228,16 @@ const openSteps = async () => {
   });
 };
 
+/** Opens the first step's code and data, behind its Show more, as a press does. */
+const showMore = async () => {
+  await act(async () => {
+    [...document.querySelectorAll<HTMLElement>('[role="listitem"] button')]
+      .find((each) => each.textContent === "Show more")
+      ?.click();
+    await Promise.resolve();
+  });
+};
+
 /** The way to the brain under an answer, if there is one. */
 const findWay = () =>
   document.querySelector<HTMLAnchorElement>('a[href^="/brain"]');
@@ -989,6 +999,8 @@ describe(ChatThread, () => {
         ?.click();
       await Promise.resolve();
     });
+    // Its code and data, one press further.
+    await showMore();
     const call = document.querySelector('[role="listitem"]');
     const opened = call?.textContent;
 
@@ -1094,10 +1106,10 @@ describe(ChatThread, () => {
     const closed = {
       line: firstStep().line,
       kept: stepLines(),
-      // How each stands, in words beside it.
-      says: [...document.querySelectorAll('[role="listitem"]')].map(
-        (each) =>
-          each.querySelector('[data-slot="trace-description"]')?.textContent
+      // How each stands: in words beside it, or, where the card under the
+      // answer says it, to a screen reader alone.
+      says: [...document.querySelectorAll('[role="listitem"]')].map((each) =>
+        each.textContent.replace(/^.*?, /u, "")
       ),
     };
     await openSteps();
@@ -1109,10 +1121,19 @@ describe(ChatThread, () => {
       failed?.querySelector<HTMLElement>("button[aria-expanded]")?.click();
       await Promise.resolve();
     });
+    // Its own words first; what went in, one press further.
+    const plain = failed?.querySelector('[aria-label="Input"]') ?? null;
+    await act(async () => {
+      [...(failed?.querySelectorAll("button") ?? [])]
+        .find((each) => each.textContent === "Show more")
+        ?.click();
+      await Promise.resolve();
+    });
 
     expect({
       closed,
       opened,
+      plain,
       input: failed
         ?.querySelector('[aria-label="Input"]')
         ?.textContent.includes('"path": "notes.md"'),
@@ -1122,8 +1143,7 @@ describe(ChatThread, () => {
     }).toStrictEqual({
       // Closed, the failed step and the one waiting for the person stay in view.
       closed: {
-        // The work waits on the person, and its line says so.
-        line: "Waiting for your OK",
+        line: "Thought for 5s",
         kept: ["Read notes.md", "Running a code step"],
         says: ["Failed", "Waiting for you"],
       },
@@ -1135,6 +1155,7 @@ describe(ChatThread, () => {
         "Read notes.md",
         "Running a code step",
       ],
+      plain: null,
       input: true,
       why: true,
     });
@@ -1208,6 +1229,8 @@ describe(ChatThread, () => {
         ?.click();
       await Promise.resolve();
     });
+    // Its code and data, one press further.
+    await showMore();
     const opened =
       document.querySelector('[role="listitem"]')?.textContent ?? "";
 

@@ -8279,6 +8279,11 @@ msgstr "From your interview, version {version}"
 msgid "Fuji"
 msgstr "Fuji"
 
+#: src/chat/answer-steps.tsx
+msgctxt "a step's error with its trace"
+msgid "Full error"
+msgstr "Full error"
+
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Full screen"
@@ -21661,7 +21666,6 @@ msgstr "Waiting for you"
 msgid "Waiting for your approval"
 msgstr "Waiting for your approval"
 
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-card.tsx
 msgid "Waiting for your OK"
 msgstr "Waiting for your OK"

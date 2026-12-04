@@ -8279,6 +8279,11 @@ msgstr "De votre entretien, version {version}"
 msgid "Fuji"
 msgstr "Fuji"
 
+#: src/chat/answer-steps.tsx
+msgctxt "a step's error with its trace"
+msgid "Full error"
+msgstr "Erreur complète"
+
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Plein écran"
@@ -21661,7 +21666,6 @@ msgstr "Vous attend"
 msgid "Waiting for your approval"
 msgstr "En attente de votre approbation"
 
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-card.tsx
 msgid "Waiting for your OK"
 msgstr "En attente de votre accord"

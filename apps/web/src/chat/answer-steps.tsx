@@ -55,6 +55,7 @@ import { formatList } from "../format.ts";
 import type { StepStatus } from "./chat-states.ts";
 import type { SourceName } from "./sources.tsx";
 import { stepResultOf } from "./step-result.ts";
+import type { StepResult } from "./step-result.ts";
 
 // Everything an answer did, behind one small grey line over its words,
 // as T3 Code's work log, Claude and ChatGPT show an answer's work: while
@@ -402,47 +403,24 @@ const ReturnedValue = ({ label, value }: { label: string; value: unknown }) =>
     />
   );
 
-/**
- * What a step gave back, each part as itself (step-result.ts): where it
- * read from, what it logged, what it returned or why it failed, and that
- * part was left out; never the JSON core hands the model.
- */
-const StepResultParts = ({
-  text,
-  failed,
-  from,
+/** A failure's own words: the first line of what it said, without the name of the error it was thrown as. */
+const failureWords = (text: string): string =>
+  (text.split("\n", 1)[0] ?? "").replace(/^\w*Error: /u, "");
+
+/** The outside systems a step read from, by their names, as a quiet line. */
+const ReadFrom = ({
+  readFrom,
   sourceNames,
 }: {
-  text: string;
-  failed: boolean;
-  from: "code" | "tool";
+  readFrom: readonly string[];
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
   const { t } = useLingui();
-  const result = stepResultOf(text, from);
-  const why = t`Why it failed`;
-  const gave = t({ message: "Result", context: "what a tool gave back" });
-  const cut = result.cut ? (
-    <span {...stylex.props(styles.label)}>
-      {t`Part of what came back was left out, to fit what the model reads.`}
-    </span>
-  ) : null;
-  if (result.kind === "text") {
-    return (
-      <>
-        <StepOutput
-          failed={failed}
-          label={failed ? why : gave}
-          text={result.text}
-        />
-        {cut}
-      </>
-    );
+  if (readFrom.length === 0) {
+    return null;
   }
-  const known = result.readFrom.flatMap(
-    (id) => sourceNames.get(id)?.name ?? []
-  );
-  const unknown = result.readFrom.length - known.length;
+  const known = readFrom.flatMap((id) => sourceNames.get(id)?.name ?? []);
+  const unknown = readFrom.length - known.length;
   const sources = formatList([
     ...known,
     ...(unknown === 0
@@ -458,29 +436,135 @@ const StepResultParts = ({
           }),
         ]),
   ]);
-  const { returned, error } = result;
+  return (
+    <span {...stylex.props(styles.label)}>
+      {t({
+        message: `Read from ${sources}`,
+        comment:
+          "The outside systems a step of the answer read from; {sources} is their names, as a list.",
+      })}
+    </span>
+  );
+};
+
+/** What a step's detail holds as code or data, behind Show more: what went in, what it logged, what it returned as data, the whole error. */
+const StepRaw = ({
+  step,
+  result,
+  error,
+}: {
+  step: AnswerStep;
+  result: StepResult | undefined;
+  error: string | undefined;
+}) => {
+  const { t } = useLingui();
+  const [more, setMore] = useState(false);
+  const gave = t({ message: "Result", context: "what a tool gave back" });
+  const run = result?.kind === "run" ? result : undefined;
+  const returned = run?.returned?.value;
+  const parts = [
+    step.input === "" ? null : (
+      <StepData
+        key="input"
+        label={t({ message: "Input", context: "what a tool was given" })}
+        language={step.from === "code" ? "ts" : "json"}
+        text={step.input}
+      />
+    ),
+    run === undefined || run.logs.length === 0 ? null : (
+      <StepOutput
+        key="logged"
+        label={t(loggedLabel)}
+        text={run.logs.join("\n")}
+      />
+    ),
+    returned === undefined || typeof returned === "string" ? null : (
+      <ReturnedValue key="returned" label={gave} value={returned} />
+    ),
+    result?.kind !== "text" || step.status === "failed" ? null : (
+      <StepOutput key="text" label={gave} text={result.text} />
+    ),
+    error === undefined || error === failureWords(error) ? null : (
+      <StepOutput
+        failed
+        key="error"
+        label={t({
+          message: "Full error",
+          context: "a step's error with its trace",
+        })}
+        text={error}
+      />
+    ),
+  ].filter((part) => part !== null);
+  if (parts.length === 0) {
+    return null;
+  }
   return (
     <>
-      {result.readFrom.length === 0 ? null : (
-        <span {...stylex.props(styles.label)}>
-          {t({
-            message: `Read from ${sources}`,
-            comment:
-              "The outside systems a step of the answer read from; {sources} is their names, as a list.",
-          })}
-        </span>
-      )}
-      {result.logs.length === 0 ? null : (
-        <StepOutput label={t(loggedLabel)} text={result.logs.join("\n")} />
-      )}
-      {returned === undefined ? null : (
-        <ReturnedValue label={gave} value={returned.value} />
-      )}
-      {error === undefined ? null : (
-        <StepOutput failed label={why} text={error} />
-      )}
-      {cut}
+      <Button
+        onClick={() => {
+          setMore(!more);
+        }}
+        size="sm"
+        style={styles.more}
+        variant="ghost"
+      >
+        {more ? t`Show less` : t`Show more`}
+      </Button>
+      {more ? parts : null}
     </>
+  );
+};
+
+/**
+ * What a step took in and gave back, each part as itself (step-result.ts),
+ * plain words first: where it read from, why it failed in its own words,
+ * what it returned in words, and that part was left out. What is code or
+ * data is behind Show more (`StepRaw`): all of it there, none of it in the
+ * way. Never the JSON core hands the model.
+ */
+const StepDetail = ({
+  step,
+  sourceNames,
+}: {
+  step: AnswerStep;
+  sourceNames: ReadonlyMap<string, SourceName>;
+}) => {
+  const { t } = useLingui();
+  const result =
+    step.result === undefined
+      ? undefined
+      : stepResultOf(step.result, step.from);
+  const run = result?.kind === "run" ? result : undefined;
+  const error =
+    run?.error ??
+    (result?.kind === "text" && step.status === "failed"
+      ? result.text
+      : undefined);
+  const returned = run?.returned?.value;
+  return (
+    <div {...stylex.props(styles.detail)}>
+      <ReadFrom readFrom={run?.readFrom ?? []} sourceNames={sourceNames} />
+      {error === undefined ? null : (
+        <StepOutput
+          failed
+          label={t`Why it failed`}
+          text={failureWords(error)}
+        />
+      )}
+      {typeof returned === "string" ? (
+        <StepOutput
+          label={t({ message: "Result", context: "what a tool gave back" })}
+          text={returned}
+        />
+      ) : null}
+      {result?.cut === true ? (
+        <span {...stylex.props(styles.label)}>
+          {t`Part of what came back was left out, to fit what the model reads.`}
+        </span>
+      ) : null}
+      <StepRaw error={error} result={result} step={step} />
+    </div>
   );
 };
 
@@ -523,10 +607,12 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
           <span {...stylex.props(styles.failed)}>{t`Failed`}</span>
         </TraceDescription>
       ) : null}
+      {/* The card under the answer says what waits, and is where to act: the
+        mark says it here, the words only to a screen reader. */}
       {step.status === "waiting" ? (
-        <TraceDescription>
-          <span {...stylex.props(styles.waiting)}>{t`Waiting for you`}</span>
-        </TraceDescription>
+        <span
+          {...stylex.props(visuallyHidden)}
+        >{`, ${t`Waiting for you`}`}</span>
       ) : null}
       {step.status === "retried" ? (
         <TraceDescription>{t`Retried`}</TraceDescription>
@@ -546,7 +632,6 @@ const StepLine = ({
   step: AnswerStep;
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
-  const { t } = useLingui();
   // Opened once: its detail is drawn from then on, never before.
   const [opened, setOpened] = useState(false);
   const status = traceStatuses[step.status];
@@ -586,26 +671,7 @@ const StepLine = ({
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent>
             {opened ? (
-              <div {...stylex.props(styles.detail)}>
-                {step.input === "" ? null : (
-                  <StepData
-                    label={t({
-                      message: "Input",
-                      context: "what a tool was given",
-                    })}
-                    language={step.from === "code" ? "ts" : "json"}
-                    text={step.input}
-                  />
-                )}
-                {result === "" ? null : (
-                  <StepResultParts
-                    failed={step.status === "failed"}
-                    from={step.from}
-                    sourceNames={sourceNames}
-                    text={result}
-                  />
-                )}
-              </div>
+              <StepDetail sourceNames={sourceNames} step={step} />
             ) : null}
           </TraceCollapsibleContent>
         </TraceCollapsible>
@@ -732,7 +798,8 @@ export const AnswerSteps = ({
     each.kind === "step" ? [each.step] : []
   );
   const current = steps.find(({ status }) => stepWorking(status));
-  // A step whose calls wait for the person: the work waits on them, not on Grasp.
+  // A step whose calls wait for the person: the work waits on them, not on
+  // Grasp, and the card under the answer says so.
   const waits =
     current === undefined && steps.some(({ status }) => status === "waiting");
   const working = (live || current !== undefined) && !waits;
@@ -758,8 +825,7 @@ export const AnswerSteps = ({
                 {working ? (
                   <Shimmer>{current?.active ?? workingLabel}</Shimmer>
                 ) : null}
-                {waits ? t`Waiting for your OK` : null}
-                {working || waits ? null : line}
+                {working ? null : line}
               </TraceTitle>
             </TraceLine>
           </TraceCollapsibleTrigger>
