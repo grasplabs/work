@@ -63,9 +63,9 @@ export const isDeclaration = (file: string): boolean =>
 /**
  * What a store is for: a build, which reads every file of a version but
  * its declarations (Rolldown never does), or a types request, which reads
- * only its declarations and package.json (types.ts). Each unpacks only
- * that: the declarations are half the files of some packages (21,502 of
- * the MUI icons' 43,010).
+ * only its declarations, its package.json and the JSON files the lock's
+ * entries name (types.ts). Each unpacks only that: the declarations are
+ * half the files of some packages (21,502 of the MUI icons' 43,010).
  */
 export type StorePurpose = "build" | "types";
 
@@ -181,18 +181,24 @@ const downloaded = async (
     : hash.digest("base64");
 };
 
-/** The store of one build, in `dir`, fetching from `packagesUrl`, held to `limits`, for `purpose`. */
+/** The store of one build, in `dir`, fetching from `packagesUrl`, held to `limits`, for `purpose`, of a lock of `entries`. */
 export const storeAt = (
   dir: string,
   packagesUrl: string,
   limits: StoreLimits,
-  purpose: StorePurpose
+  purpose: StorePurpose,
+  entries: readonly string[] = []
 ) => {
-  /** Whether file `inner` of a version is unpacked for `purpose`. */
-  const wanted = (inner: string): boolean =>
+  const jsonEntries = new Set(
+    entries.filter((entry) => entry.endsWith(".json"))
+  );
+  /** Whether file `inner` of a version of package `name` is unpacked for `purpose`. */
+  const wanted = (inner: string, name: string): boolean =>
     purpose === "build"
       ? !isDeclaration(inner)
-      : isDeclaration(inner) || inner === "package.json";
+      : isDeclaration(inner) ||
+        inner === "package.json" ||
+        jsonEntries.has(`${name}/${inner}`);
   const tree = path.join(dir, "tree");
   /**
    * The build's downloads that came wrong: second downloads after bytes
@@ -210,8 +216,8 @@ export const storeAt = (
       locked.name
     );
   /**
-   * Each plain file of the gzipped npm tarball at `tarball` the store's
-   * purpose wants (`wanted`), `package/` taken off, written under `into` as
+   * Each plain file of package `name`'s gzipped npm tarball at `tarball`
+   * the store's purpose wants (`wanted`), `package/` taken off, written under `into` as
    * it streams; the whole tarball was checked against its integrity before.
    * Links, devices, other non-files and paths that would leave the package
    * are read past.
@@ -219,7 +225,8 @@ export const storeAt = (
   const unpack = async (
     tarball: string,
     into: string,
-    who: string
+    who: string,
+    name: string
   ): Promise<void> => {
     const cannot = (): StoreError => refusal(`${who} can't be unpacked.`);
     // Node's own gunzip, fed to the tar decoder a chunk at a time as it
@@ -258,7 +265,7 @@ export const storeAt = (
           (header.type ?? "file") !== "file" ||
           inner === undefined ||
           inner === "" ||
-          !wanted(inner)
+          !wanted(inner, name)
         ) {
           // Read past, to its end: the decoder moves on only once it is.
           await body.pipeTo(new WritableStream());
@@ -374,7 +381,7 @@ export const storeAt = (
           throw notApproved();
         }
       }
-      await unpack(tarball, into, who);
+      await unpack(tarball, into, who, locked.name);
       await rm(tarball);
     } finally {
       clearInterval(meter);

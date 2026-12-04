@@ -7,6 +7,13 @@
  * object, their list and then their files. The kit's types for React and
  * React DOM stand in for any copy a package has (`kitTyped`).
  *
+ * A JSON file an entry names (`pkg/data.json`) is handed with its
+ * package's types where the package is typed and the file is no larger
+ * than `packageLimits.checkJsonBytes`, so the check types it as
+ * TypeScript types a JSON module; otherwise its import is typed loosely
+ * (the check's warning that its types don't cover it, or that the
+ * package has none).
+ *
  * An entry is typed loosely (`loose`) where its package has no types
  * among the App's approved packages, and the largest packages' entries are
  * left out (`tooLarge`) while the types together are more than one check
@@ -108,14 +115,42 @@ const fitting = (
   return kept;
 };
 
-/** The size of file `file` on disk, 0 where there is none. */
+/** The size of file `file` on disk, 0 where there is no file. */
 const sizeOf = async (file: string): Promise<number> => {
   try {
     const info = await stat(file);
-    return info.size;
+    return info.isFile() ? info.size : 0;
   } catch {
     return 0;
   }
+};
+
+/**
+ * Of the JSON files `entries` name in package `name` (never its
+ * package.json, which is handed anyway), by their path inside it, those
+ * in `dir` that a check is handed (above).
+ */
+const jsonIn = async (
+  dir: string,
+  name: string,
+  entries: readonly string[]
+): Promise<string[]> => {
+  const found: string[] = [];
+  for (const entry of entries) {
+    const file = entry.slice(name.length + 1);
+    if (
+      entryPackage(entry) === name &&
+      entry.endsWith(".json") &&
+      file !== "package.json"
+    ) {
+      // oxlint-disable-next-line no-await-in-loop -- one file after another
+      const size = await sizeOf(path.join(dir, file));
+      if (size > 0 && size <= packageLimits.checkJsonBytes) {
+        found.push(file);
+      }
+    }
+  }
+  return found;
 };
 
 /**
@@ -163,7 +198,10 @@ export const packageTypes = async (
   // Measured first, by the sizes the disk gives: which packages a check is
   // handed is decided before any file is read, and only those are read,
   // so this process never holds more than the answer.
-  const declared = new Map<string, { dir: string; files: string[] }>();
+  const declared = new Map<
+    string,
+    { dir: string; name: string; files: string[]; json: string[] }
+  >();
   const sizes = new Map<string, number>();
   for (const key of new Set(names.flatMap((name) => reachedOf(name)))) {
     const locked = packages[key];
@@ -173,12 +211,18 @@ export const packageTypes = async (
     const dir = store.filesOf(locked);
     // oxlint-disable-next-line no-await-in-loop -- one package after another
     const files = await declarationsIn(dir);
+    // The JSON files the App imports of it, if it is one of the App's own.
+    const json =
+      direct[locked.name] === locked.version
+        ? // oxlint-disable-next-line no-await-in-loop -- as above
+          await jsonIn(dir, locked.name, lock.entries)
+        : [];
     let size = 0;
-    for (const file of ["package.json", ...files]) {
+    for (const file of ["package.json", ...files, ...json]) {
       // oxlint-disable-next-line no-await-in-loop -- as above
       size += await sizeOf(path.join(dir, file));
     }
-    declared.set(key, { dir, files });
+    declared.set(key, { dir, name: locked.name, files, json });
     sizes.set(key, size);
   }
   const kept = fitting(names, reachedOf, sizes);
@@ -206,7 +250,12 @@ export const packageTypes = async (
       );
       listed.push([`${key}/package.json`, manifest.byteLength]);
       parts.push(manifest);
-      for (const file of each.files) {
+      // A JSON file is typed from itself only where its package's other
+      // entries are typed: a loose one's are declared as of no types.
+      for (const file of [
+        ...each.files,
+        ...(typed(each.name) ? each.json : []),
+      ]) {
         // oxlint-disable-next-line no-await-in-loop -- as above
         const bytes = new Uint8Array(await readFile(path.join(each.dir, file)));
         listed.push([`${key}/${file}`, bytes.byteLength]);

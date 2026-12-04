@@ -61,6 +61,10 @@ export const compilerOptions = {
   lib: ["es2024", "dom", "esnext.disposable"],
   module: "esnext",
   moduleResolution: "bundler",
+  // A package's JSON file, which the package builder makes a module of,
+  // typed from itself where the check is handed it (the package
+  // builder's types.ts).
+  resolveJsonModule: true,
   jsx: "react-jsx",
   strict: true,
   // No `noUnusedLocals`: an unused name is the lint's (`no-unused-vars`,

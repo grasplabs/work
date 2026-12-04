@@ -323,6 +323,15 @@ export const packageLimits = {
    */
   checkTypesBytes: 8 * 1024 * 1024,
   /**
+   * A JSON file an App imports from a package with types, which the check
+   * is handed to type what the App reads of it, counted with its
+   * package's declarations. A larger one (an icon set is megabytes) is
+   * left out, so the import is typed loosely with a warning: a type made
+   * of every value of such a file checks little more and costs the check
+   * its memory.
+   */
+  checkJsonBytes: 256 * 1024,
+  /**
    * One version's index as a build reads it: its package.json and every
    * file's path and place. What a build holds of a package it loads
    * from; @mui/icons-material's is 2.3 MB.

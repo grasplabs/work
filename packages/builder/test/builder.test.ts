@@ -17,6 +17,7 @@ import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import {
   needsNode,
   npmTarballPath,
+  packageLimits,
   packageBuildAnswerSchema,
   packageFileName,
   tooLargeSentence,
@@ -1351,6 +1352,70 @@ describe("the package builder", () => {
         ["typed@1.0.0/package.json", expect.any(Number)],
         ["typed@1.0.0/index.d.ts", 35],
       ]);
+    });
+
+    it("gives the JSON files a typed package's entries name, up to their bound, and leaves out a larger one, one no entry names and an untyped package's", async () => {
+      const small = JSON.stringify({ prefix: "mdi" });
+      const fixture: FixtureApp = {
+        name: "json-types",
+        packages: [
+          {
+            name: "sets",
+            version: "1.0.0",
+            files: {
+              "index.js": "export const sets = 1;",
+              "index.d.ts": "export declare const sets: number;",
+              "json/small.json": small,
+              "json/large.json": JSON.stringify(
+                "x".repeat(packageLimits.checkJsonBytes)
+              ),
+              "json/other.json": small,
+            },
+          },
+          {
+            name: "plain",
+            version: "1.0.0",
+            files: {
+              "index.js": "export const value = 1;",
+              "data.json": small,
+            },
+          },
+        ],
+        direct: { sets: "1.0.0", plain: "1.0.0" },
+        imports: {
+          sets: ["sets"],
+          "sets/json/small.json": ["default"],
+          "sets/json/large.json": ["default"],
+          "sets/package.json": ["default"],
+          "plain/data.json": ["default"],
+        },
+        code: "",
+      };
+      const response = await ask(builder(), "/types", {
+        lock: await lockOf(fixture),
+        types: { direct: {}, packages: {} },
+      });
+      const blob = new Uint8Array(await response.arrayBuffer());
+      const length = new DataView(blob.buffer, blob.byteOffset).getUint32(
+        0,
+        true
+      );
+      const list: unknown = JSON.parse(
+        new TextDecoder().decode(blob.subarray(4, 4 + length))
+      );
+
+      expect({
+        files: field(list, "files"),
+        loose: field(list, "loose"),
+      }).toStrictEqual({
+        files: [
+          ["plain@1.0.0/package.json", expect.any(Number)],
+          ["sets@1.0.0/package.json", expect.any(Number)],
+          ["sets@1.0.0/index.d.ts", 34],
+          ["sets@1.0.0/json/small.json", small.length],
+        ],
+        loose: ["plain/data.json"],
+      });
     });
   });
 });

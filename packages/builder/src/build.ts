@@ -83,7 +83,13 @@ const tooLargeCodes = new Set(["ENOSPC", "EDQUOT", "ENOMEM"]);
 /** `task` built: its answer, or why it can't be made (above). */
 export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
   const { dir, packagesUrl, limits, request } = task;
-  const store = storeAt(dir, packagesUrl, limits, request.kind);
+  const store = storeAt(
+    dir,
+    packagesUrl,
+    limits,
+    request.kind,
+    request.lock.entries
+  );
   const { downloads } = store;
   try {
     if (request.kind === "build") {

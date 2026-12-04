@@ -806,6 +806,52 @@ export const unchecked = bar("1");
       )
     ).toStrictEqual([]);
   });
+
+  it("type a package's JSON file and its package.json from themselves where the check is handed them, and one it isn't loosely with a warning", () => {
+    const sets = {
+      "sets@1.0.0/index.d.ts": "export declare const sets: number;\n",
+    };
+    const links = {
+      entries: ["sets/json/mdi.json", "sets/package.json"],
+      direct: { sets: "1.0.0" },
+      edges: { "sets@1.0.0": {} },
+    };
+    const files = {
+      "src/components/uses.ts": `import set, { prefix } from "sets/json/mdi.json";
+import manifest from "sets/package.json";
+
+export const right: [string, number, string] = [prefix, set.icons.home.width, manifest.name];
+export const wrong: [number, string] = [manifest.name, set.icons.home.width];
+`,
+    };
+
+    expect({
+      handed: checkedWith(
+        files,
+        packageTypes(
+          {
+            ...sets,
+            "sets@1.0.0/json/mdi.json": JSON.stringify({
+              prefix: "mdi",
+              icons: { home: { body: "<path/>", width: 24 } },
+            }),
+          },
+          links
+        )
+      ),
+      notHanded: checkedWith(files, packageTypes(sets, links)),
+    }).toStrictEqual({
+      handed: [
+        "src/components/uses.ts:5:41 TS2322",
+        "src/components/uses.ts:5:56 TS2322",
+      ],
+      // What it reads of the file is unchecked; the package.json still is.
+      notHanded: [
+        "src/components/uses.ts:1:29 package-types sets's types don't cover sets/json/mdi.json, so what this file uses from it isn't type-checked.",
+        "src/components/uses.ts:5:41 TS2322",
+      ],
+    });
+  });
 });
 
 describe("a check's memory", () => {

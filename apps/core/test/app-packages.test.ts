@@ -1285,6 +1285,73 @@ const shown = [${Array.from({ length: 8 }, (_, at) => `keys${at}.k${at}_00001`).
     }).toStrictEqual({ published: warned, written: warned });
   });
 
+  it("are imported as a package's JSON file and its package.json, whole and by property, in a page and in server code, with no type error", async () => {
+    const name = named("sets");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        main: "index.js",
+        types: "index.d.ts",
+        license: "MIT",
+      },
+      files: {
+        "index.js": "export const sets = 1;",
+        "index.d.ts": "export declare const sets: number;\n",
+        "json/mdi.json": JSON.stringify({
+          prefix: "mdi",
+          icons: { home: { width: 24 } },
+        }),
+      },
+    });
+    const [set, manifest] = [`${name}/json/mdi.json`, `${name}/package.json`];
+    const files = withFiles(appFiles(name, name), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import { prefix } from ${JSON.stringify(set)};
+import manifest from ${JSON.stringify(manifest)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) =>
+    args.n * 2 + prefix.length + manifest.version.length,
+});
+`,
+      "src/routes/index.tsx": showing(
+        `import set from ${JSON.stringify(set)};\nconst shown: number = set.icons.home.width;`
+      ),
+    });
+    const fixture = await appWith(files, "Charts");
+    const request = await approved(fixture, [name], [set, manifest]);
+    await preparePackageTypes(env, fixture.app, request.graphHash);
+
+    const pages = await buildPages(env, files.files, fixture.app);
+    const errors = await typeErrorsOf(fixture, files.files);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    const doubled = await calledAs(
+      fixture.owner,
+      fixture.app,
+      { name: "points.doubled", kind: "query" },
+      { n: 21 }
+    );
+
+    expect({
+      built: pages.ok,
+      module: packageModuleOf(pages, set, request.graphHash)?.includes('"mdi"'),
+      errors,
+      doubled,
+    }).toMatchObject({
+      built: true,
+      module: true,
+      errors: { pages: [], server: [] },
+      // 21 doubled, "mdi" and "1.0.0" long.
+      doubled: { ok: true, value: 50 },
+    });
+  });
+
   it("give a CommonJS package's default import its module.exports, or the default one compiled from an ES module sets, null included", async () => {
     const page = await chart();
     const [plain, compiled, nulled] = [
