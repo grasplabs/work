@@ -342,7 +342,27 @@ interface ProviderSpec {
   hosts: readonly string[];
   headers?: Record<string, string>;
   resyncStatuses?: readonly number[];
+  /**
+   * Whether an error answer, by its status and its JSON, says the
+   * provider switched the whole service off for Grasp, as its connector
+   * tells it (its `errors.isServiceOff`). No connection fixes that, so the
+   * read fails, and is tried again, rather than being refused.
+   */
+  isServiceOff?: (status: number, body: unknown) => boolean;
 }
+
+/** An error answer's JSON, if it is JSON of at most `answerMaxBytes`. */
+const errorJsonOf = async (response: Response): Promise<unknown> => {
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > answerMaxBytes) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * Sends one request to a provider with the connection's token: only to
@@ -353,7 +373,13 @@ interface ProviderSpec {
  * of `resyncStatuses`) starts the source over.
  */
 const requestProvider = async (
-  { name, hosts, headers = {}, resyncStatuses = [] }: ProviderSpec,
+  {
+    name,
+    hosts,
+    headers = {},
+    resyncStatuses = [],
+    isServiceOff,
+  }: ProviderSpec,
   access: ProviderAccess,
   url: string,
   post?: { body: string; contentType: string },
@@ -394,6 +420,10 @@ const requestProvider = async (
     });
   }
   if (!response.ok) {
+    if (isServiceOff?.(status, await errorJsonOf(response)) === true) {
+      // No status: not a refusal of the connection's access (events.ts).
+      throw new SourceError(`${name} has this service switched off for Grasp`);
+    }
     throw new SourceError(`${name} answered ${status}`, { status });
   }
   const bytes = await response.arrayBuffer();

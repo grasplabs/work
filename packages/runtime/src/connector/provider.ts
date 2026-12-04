@@ -141,7 +141,7 @@ const refusal = (
   const named = code === undefined ? "" : ` (${code})`;
   return serviceOff
     ? new ToolError(
-        `${name} has this service switched off for Grasp${named}, so nothing was done. Connecting again won't fix it: contact Grasp support.`,
+        `${name} has this service switched off for Grasp${named}, so nothing was done. Connecting again won't fix it: it works once the service is switched on for Grasp at ${name}.`,
         { code: "service_off", reason: code }
       )
     : new ToolError(`${name} refused access${named}`, {

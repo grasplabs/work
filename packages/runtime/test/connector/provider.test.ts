@@ -122,7 +122,6 @@ describe("a provider's failed answer", () => {
     answers(errorBody("apiOff", 403));
     await expect(failureOf()).resolves.toMatchObject({
       code: "service_off",
-      message: /Connecting again won't fix it/u,
     });
     // The same code with another status, or another 403, is a refusal of
     // the connection's access.

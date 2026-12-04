@@ -712,7 +712,7 @@ describe("syncing a person's own Drive", () => {
     });
   });
 
-  it("asks for reconnecting when the connection's grant can't read the Drive, and never when Google switched the Drive off for Grasp", async () => {
+  it("asks for reconnecting when the connection's grant can't read the Drive, or its token lacks a scope, and never when Google switched the Drive off for Grasp", async () => {
     // Only what the classes on by default ask: no `drive.readonly`.
     const lacking = await connected(
       syncGrant.replace(" https://www.googleapis.com/auth/drive.readonly", "")
@@ -760,11 +760,27 @@ describe("syncing a person's own Drive", () => {
     drive.owned = [ownedFile("file-0")];
     drive.contents = { "file-0": "f" };
     const after = await read(connectionId, null);
+    // A token that lacks a scope, as the newer APIs say it, in the
+    // `ErrorInfo` alone: a refusal of the connection's access.
+    const scoped = await refusedWith({
+      error: {
+        code: 403,
+        status: "PERMISSION_DENIED",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+            domain: "googleapis.com",
+          },
+        ],
+      },
+    });
 
     expect({
       lacks,
       switchedOff,
       readAfter: after.items.map(({ id }) => id),
+      scoped,
     }).toMatchObject({
       lacks: { code: "sync.inactive" },
       switchedOff: [
@@ -775,6 +791,10 @@ describe("syncing a person's own Drive", () => {
         { code: "sync.service_off", details: { reason: "SERVICE_DISABLED" } },
       ],
       readAfter: ["file-0"],
+      scoped: {
+        code: "sync.inactive",
+        details: { reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" },
+      },
     });
   });
 

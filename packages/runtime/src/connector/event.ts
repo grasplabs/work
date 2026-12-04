@@ -177,8 +177,11 @@ const detailsOf = ({ code, retryAfterSeconds }: ToolErrorDetails) =>
 /**
  * What a failed poll answers: the vendor's rate limit as SEP-3415's
  * ResourceExhausted, with how long it asks to wait; its refusal of the
- * connection's access, or of the whole service, as Forbidden; anything else as an internal error,
- * with the connector's message and code where it threw a `ToolError`.
+ * connection's access as Forbidden; anything else as an internal error,
+ * with the connector's message and code where it threw a `ToolError`. A
+ * service the vendor switched off for Grasp (`service_off`) is anything
+ * else: no connection fixes it, so it fails the poll, which is tried
+ * again, never refuses the connection's access.
  */
 const pollFailure = (error: unknown): { error: RpcError } => {
   if (!(error instanceof ToolError)) {
@@ -193,7 +196,7 @@ const pollFailure = (error: unknown): { error: RpcError } => {
     });
   }
   return refused(
-    details?.code === "access_denied" || details?.code === "service_off"
+    details?.code === "access_denied"
       ? eventErrorCodes.forbidden
       : internalError,
     error.message,

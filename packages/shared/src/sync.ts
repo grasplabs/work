@@ -331,11 +331,13 @@ export const syncErrors = defineErrorFamily({
   /**
    * The provider refused the whole service to the app Grasp connects with
    * (Google's API switched off in its OAuth client's project): the same
-   * for every connection, and fixed by whoever runs Grasp, never by
-   * connecting again (runtime/connector's `isServiceOff`).
+   * for every connection, and fixed where that client is managed (Grasp's
+   * own when hosted, the operator's on-prem), never by connecting again
+   * (runtime/connector's `isServiceOff`). The words name no one, as who
+   * that is differs.
    */
   "sync.service_off":
-    "This part of the service is switched off for Grasp, so it couldn't be read. Connecting again won't fix it: contact Grasp support.",
+    "This part of the service is switched off for Grasp, so it couldn't be read. Connecting again won't fix it: it can be read once the service is switched on for Grasp.",
   /** Not the connection's own account or a place picked on it. */
   "sync.place_refused":
     "This isn't one of the places chosen for this connection.",
