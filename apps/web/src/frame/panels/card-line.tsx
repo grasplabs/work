@@ -20,6 +20,9 @@ const styles = stylex.create({
     zIndex: `calc(${SHELL_LAYER} + 1)`,
     boxSizing: "border-box",
     borderRadius: "inherit",
+    // The card's corner shape too (a squircle where the browser draws one):
+    // round only, the line cut inside the card's ground at its corners.
+    cornerShape: "inherit",
     borderWidth: cardLine.width,
     borderStyle: "solid",
     borderColor: {

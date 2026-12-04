@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { showsDay } from "../inbox/day/day-lives.ts";
+import { DayPage } from "../inbox/day/day-page.tsx";
 import { InboxPage } from "../inbox/inbox-page.tsx";
 import { InboxPending } from "../inbox/inbox-pending.tsx";
 import { inboxItems, unread } from "../inbox/items.ts";
@@ -10,13 +12,19 @@ import { loadFromCore } from "../load-from-core.tsx";
 // The Inbox at its address: what waits on the person, each item with its
 // actions (inbox-page.tsx), and, while the company has a programme with
 // Grasp, the weekly report: a row at the head once it is ready, a quiet
-// row at the foot on every other day. The sidebar's Inbox leads here, with
-// how many wait; the open item (`?item=`) is the address.
+// row at the foot on every other day. The sidebar's Home leads here, with
+// how many wait; the open item (`?item=`) is the address. Grasp's staff
+// see the day as Grasp would draw it instead, on sample cards
+// (inbox/day/day-page.tsx), until it is drawn from what Grasp knows.
 
 const Inbox = () => {
-  const { waiting, readAt, programme, report } = Route.useLoaderData();
+  const loaded = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { item } = Route.useSearch();
+  if (loaded.staff) {
+    return <DayPage name={identity.name} />;
+  }
+  const { waiting, readAt, programme, report } = loaded;
   const reportItem =
     programme === null || report === undefined ? undefined : (
       <ReportItem programme={programme} report={report} />
@@ -30,6 +38,7 @@ const Inbox = () => {
       chosen={item}
       foot={ready ? reportItem : undefined}
       items={inboxItems(waiting, identity, readAt)}
+      name={identity.name}
       notLoaded={unread(waiting)}
       tail={ready ? undefined : reportItem}
     />
@@ -46,6 +55,11 @@ export const Route = createFileRoute("/_shell/inbox")({
     typeof search.item === "string" ? { item: search.item } : {},
   pendingComponent: InboxPending,
   loader: async ({ abortController, context: { core, identity } }) => {
+    // Staff see the sample day, so nothing is read for them: reading what
+    // waits marks it read, and they would miss it in the real list later.
+    if (showsDay(identity)) {
+      return { staff: true as const };
+    }
     const [waiting, read] = await Promise.all([
       // Everyone's unknown outcomes too, for an admin to follow up: here
       // alone, never in the sidebar's count.
@@ -70,6 +84,7 @@ export const Route = createFileRoute("/_shell/inbox")({
             async (session) => await session.boardReport.read()
           );
     return {
+      staff: false as const,
       waiting,
       readAt: new Date().toISOString(),
       programme,

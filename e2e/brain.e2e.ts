@@ -51,7 +51,7 @@ test("a person opens the brain on its atlas, goes into a part of it, opens a not
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/brain$/u);
 
-  // The mark in the sidebar is the way home: the chat's start.
+  // The mark in the sidebar is the way home: Home, the day's cards.
   await page.getByRole("link", { name: "Grasp", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/u);
+  await expect(page).toHaveURL(/\/inbox$/u);
 });

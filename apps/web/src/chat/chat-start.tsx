@@ -20,6 +20,7 @@ import { useEffect, useRef } from "react";
 
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
+import { useFolded } from "../frame/sidebar-glide.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
 import type { MakeExample } from "../make/examples.ts";
@@ -236,9 +237,12 @@ export const ChatStart = ({
   const look = useLook(identity.userId);
   // The column the backdrop keeps clear of.
   const column = useRef<HTMLDivElement>(null);
-  // With no bar over the page, the sidebar's trigger where the sidebar is away.
-  const { state, isMobile } = useSidebar();
-  const away = isMobile || state === "collapsed";
+  // With no bar over the page, the sidebar's trigger where the sidebar is
+  // away: a sheet on a narrow window, or folded under the card
+  // (frame/sidebar-glide.ts).
+  const { isMobile } = useSidebar();
+  const folded = useFolded();
+  const away = isMobile || folded;
   const unavailable = unavailableText(modelsUnavailable);
   const goToChat = useGoToChat();
   const { composer } = useAsk(
