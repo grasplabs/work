@@ -753,8 +753,12 @@ const PreviewArea = ({
   const revision = told?.revision ?? 0;
   const { t } = useLingui();
   const chat = useGlobalChat();
-  // Each ended turn of the chat's agent may have refilled the test data.
+  // Each ended turn of the chat's agent may have refilled the test data,
+  // and so may each call of its page answered (a mutation's, an action's):
+  // what its test data bands read again at.
   const turnsEnded = useTurnsEnded(running);
+  const [calls, setCalls] = useState(0);
+  const testDataReads = turnsEnded + calls;
   // Whether its frame failed to start, until it starts again: at the
   // draft's next write, or a newer one than its start began at, which the
   // frame starts afresh at once (page-frame.tsx).
@@ -808,13 +812,13 @@ const PreviewArea = ({
           otherwise={
             <NoTestData
               app={app.id}
-              reads={turnsEnded}
+              reads={testDataReads}
               revision={revision}
               running={running}
               style={styles.strip}
             />
           }
-          reads={turnsEnded}
+          reads={testDataReads}
           revision={revision}
           style={styles.strip}
         />
@@ -829,6 +833,9 @@ const PreviewArea = ({
           app={app.id}
           at={at}
           focused={focused}
+          onCalled={() => {
+            setCalls((before) => before + 1);
+          }}
           onFocused={onFocused}
           startWhy={startWhy}
           told={told}

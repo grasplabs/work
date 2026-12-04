@@ -264,7 +264,8 @@ const start = (
   location: FrameLocation,
   leaveGuard: (guarded: boolean) => void,
   tellings: DraftTellings,
-  why: PreviewStartReason
+  why: PreviewStartReason,
+  called: () => void
 ): (() => void) =>
   preview === undefined
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
@@ -283,7 +284,8 @@ const start = (
         onState,
         onOpened,
         why,
-        tellings
+        tellings,
+        called
       );
 
 /**
@@ -303,7 +305,8 @@ const startAsking = (
   location: LocationHold,
   leaveGuard: (guarded: boolean) => void,
   tellings: DraftTellings,
-  why: PreviewStartReason
+  why: PreviewStartReason,
+  called: () => void
 ): (() => void) => {
   const questions = frameQuestions<FrameQuestion>(onAsk, Date.now, pausedFor);
   const stop = start(
@@ -322,7 +325,8 @@ const startAsking = (
     frameLocation(location),
     leaveGuard,
     tellings,
-    why
+    why,
+    called
   );
   return () => {
     questions.end();
@@ -344,6 +348,8 @@ interface FrameProps extends FrameSource {
   told?: DraftHeard | undefined;
   /** Why it starts (`PreviewStartReason`): what a preview's start logs. */
   why: PreviewStartReason;
+  /** With `preview`: told of each call of its page answered, which may have written its test data. */
+  onCalled?: (() => void) | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -368,6 +374,7 @@ const Frame = ({
   version,
   told,
   why,
+  onCalled,
   title,
   onState,
   onOpened,
@@ -378,6 +385,11 @@ const Frame = ({
 }: FrameProps) => {
   const core = useCore();
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
+  // Read as each call is answered, not a reason to start again.
+  const calledTo = useRef(onCalled);
+  useEffect(() => {
+    calledTo.current = onCalled;
+  }, [onCalled]);
   // Read by the start, not a reason to start again: one object for the
   // frame's whole life, which each newer telling is passed on through.
   const tellings = useRef<DraftTellings>({
@@ -415,7 +427,10 @@ const Frame = ({
             location.current,
             onGuard,
             tellings.current,
-            why
+            why,
+            () => {
+              calledTo.current?.();
+            }
           )
         : undefined,
     [
@@ -571,6 +586,7 @@ const FramedPage = ({
   source,
   told,
   startWhy = "opened",
+  onCalled,
   title,
   bar,
   embedded,
@@ -588,6 +604,8 @@ const FramedPage = ({
   told?: DraftHeard | undefined;
   /** Why its first start starts (`PreviewStartReason`): opened, unless the person started it again. */
   startWhy?: PreviewStartReason;
+  /** The App's preview's: told of each call of its page answered (`FrameProps`). */
+  onCalled?: (() => void) | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -845,6 +863,7 @@ const FramedPage = ({
           onGuard={changeGuard}
           key={attempt.count}
           why={attempt.why}
+          {...(onCalled === undefined ? {} : { onCalled })}
           onOpened={setAppName}
           onState={changeState}
           title={title}
@@ -953,6 +972,7 @@ export const PreviewFrame = ({
   onFix,
   onStatus,
   startWhy = "opened",
+  onCalled,
 }: {
   app: string;
   point?: number | undefined;
@@ -971,6 +991,8 @@ export const PreviewFrame = ({
   onStatus?: (status?: FrameStatus) => void;
   /** Why its frame starts (`PreviewStartReason`): what its start logs. */
   startWhy?: PreviewStartReason;
+  /** Told of each call of its page answered, which may have written its test data. */
+  onCalled?: () => void;
 }) => {
   const { t } = useLingui();
   const latest = point === undefined && version === undefined;
@@ -993,6 +1015,7 @@ export const PreviewFrame = ({
       }}
       title={t`Your version of the App`}
       startWhy={startWhy}
+      {...(onCalled === undefined ? {} : { onCalled })}
       told={latest ? told : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}

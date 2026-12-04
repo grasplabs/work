@@ -807,6 +807,11 @@ const refusedInPreview = async (): Promise<never> => {
  */
 export interface PreviewFollow {
   problem: () => void;
+  /**
+   * A call of the frame (a mutation's, an action's) was answered: it may
+   * have written the preview's test data.
+   */
+  called: () => void;
   followUpdates: NonNullable<FrameTarget["followUpdates"]>;
   /** The build of the page code the frame runs now (preview-updates.ts). */
   runningAt: () => PreviewAt;
@@ -1001,6 +1006,7 @@ export const previewTarget = (
       if (failedByDraft(answer)) {
         follow?.problem();
       }
+      follow?.called();
       return answer;
     },
     streamFunction: async (what, request, onFrame, onEnded) => {
@@ -1512,13 +1518,16 @@ export interface DraftTellings {
 /**
  * What the page runs for a preview of the draft of `app`, for one frame
  * (`runPreview`), and `stateOf`, which says the frame's state to
- * `onState` with whether a problem is being fixed over it.
+ * `onState` with whether a problem is being fixed over it. `onCalled`
+ * hears each of the frame's calls answered, which may have written its
+ * test data.
  */
 export const previewPage = (
   { app, point, version }: PreviewOpening,
   location: FrameLocation,
   onState: (state: PageState) => void,
-  tellings?: DraftTellings
+  tellings?: DraftTellings,
+  onCalled?: () => void
 ): {
   source: Omit<FrameSource<PreviewBundle>, "core">;
   stateOf: (state: PageState) => void;
@@ -1580,6 +1589,9 @@ export const previewPage = (
         const target = previewTarget(link, bundle, location, {
           problem: () => {
             updates.problem();
+          },
+          called: () => {
+            onCalled?.();
           },
           followUpdates: (toFrame) => {
             updates.follow(toFrame);
@@ -1649,7 +1661,8 @@ const reportStart = async (
  * that can't come in that way starts the frame afresh, as a new version
  * of an App does (`updated`). It starts on the open its route began as
  * the App became known (preview-opens.ts), if one is there for it, and
- * opens it itself otherwise.
+ * opens it itself otherwise. `onCalled` hears each of the frame's calls
+ * answered (`previewPage`).
  */
 export const runPreview = (
   frame: HTMLIFrameElement,
@@ -1659,9 +1672,16 @@ export const runPreview = (
   onState: (state: PageState) => void,
   onOpened: (appName: string) => void,
   why: PreviewStartReason,
-  tellings?: DraftTellings
+  tellings?: DraftTellings,
+  onCalled?: () => void
 ): (() => void) => {
-  const { source, stateOf } = previewPage(opening, location, onState, tellings);
+  const { source, stateOf } = previewPage(
+    opening,
+    location,
+    onState,
+    tellings,
+    onCalled
+  );
   // Taken by the frame's first open, never by a frame stopped before it
   // opened (as React's first mount of it in development is): its open
   // opens afresh when there was none, or it failed, and so does each try

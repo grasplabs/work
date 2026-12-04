@@ -56,6 +56,7 @@ export const DraftPreview = ({
   onStatus,
   focused = false,
   onFocused,
+  onCalled,
   startWhy = "opened",
 }: {
   app: string;
@@ -81,6 +82,8 @@ export const DraftPreview = ({
   focused?: boolean;
   /** Told once keyboard focus came to it (`PreviewCanvas`). */
   onFocused?: () => void;
+  /** Told of each call of its page answered (`PreviewFrame`). */
+  onCalled?: () => void;
   /** Why its frame starts (`PreviewStartReason`): what its start logs. */
   startWhy?: PreviewStartReason;
 }) => {
@@ -100,6 +103,7 @@ export const DraftPreview = ({
         app={app}
         at={at}
         startWhy={startWhy}
+        {...(onCalled === undefined ? {} : { onCalled })}
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}

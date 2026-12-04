@@ -593,3 +593,35 @@ test("a published App's preview takes its chat's first change in place, and each
     core[Symbol.dispose]();
   }
 });
+
+test("a builder's preview says it has no test data until a record is added in it, then no more", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("chatPreview");
+  const { core, api } = apiOf(builder);
+  const name = `Contacts ${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    const app = await api.apps.create({ name });
+    await publishApp(api, app.id, contactsApp);
+    await api.apps.setPicture(app.id, 1, cardPicture);
+    const page = await pageOf(builder);
+    await page.goto(`/apps/${app.id}`);
+    const none = page.getByText(
+      "Your version runs on test data, and there is none yet."
+    );
+    await expect(none).toBeVisible({ timeout: 30_000 });
+    const frame = page
+      .getByRole("region", { name: `${name}, your version` })
+      .frameLocator("iframe");
+    await frame.getByLabel("Contact's name").fill("Ada");
+    await frame.getByRole("button", { name: "Add contact" }).click();
+    await expect(
+      frame.getByRole("list", { name: "Contacts" }).getByRole("listitem")
+    ).toHaveText(["Ada"]);
+    // Added in the preview itself, nothing written to the draft: the band
+    // follows the test data.
+    await expect(none).toHaveCount(0);
+  } finally {
+    core[Symbol.dispose]();
+  }
+});
