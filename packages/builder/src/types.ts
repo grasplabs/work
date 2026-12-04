@@ -111,6 +111,25 @@ const fitting = (
   return kept;
 };
 
+/**
+ * A version's package.json, as compact JSON: none, or one that isn't
+ * JSON, as an empty one, the same every time; a package is never refused
+ * for its types.
+ */
+const manifestOf = async (file: string): Promise<string> => {
+  if (!existsSync(file)) {
+    return "{}";
+  }
+  try {
+    return JSON.stringify(JSON.parse(await readFile(file, "utf-8")));
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return "{}";
+    }
+    throw error;
+  }
+};
+
 /** The types of `lock` and its types-only part `types`, as one object (above). */
 export const packageTypes = async (
   store: Store,
@@ -146,12 +165,8 @@ export const packageTypes = async (
     }
     const dir = store.filesOf(locked);
     const manifestFile = path.join(dir, "package.json");
-    const manifest = encoder.encode(
-      existsSync(manifestFile)
-        ? // oxlint-disable-next-line no-await-in-loop -- one package after another
-          JSON.stringify(JSON.parse(await readFile(manifestFile, "utf-8")))
-        : "{}"
-    );
+    // oxlint-disable-next-line no-await-in-loop -- one package after another
+    const manifest = encoder.encode(await manifestOf(manifestFile));
     const files: [string, Uint8Array][] = [];
     // oxlint-disable-next-line no-await-in-loop -- as above
     for (const file of await declarationsIn(dir)) {

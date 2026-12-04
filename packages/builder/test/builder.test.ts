@@ -4,6 +4,7 @@ import { once } from "node:events";
 import {
   appendFileSync,
   lstatSync,
+  readFileSync,
   mkdtempSync,
   readdirSync,
   mkdirSync,
@@ -32,7 +33,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { BuildError, openWritten } from "../src/build.ts";
 import { laneOf } from "../src/lanes.ts";
-import { childUsersOf } from "../src/run.ts";
+import { childUsersOf, runProcess } from "../src/run.ts";
 import { builderServer } from "../src/server.ts";
 import { builderLimits } from "../src/settings.ts";
 import type { BuilderLimits } from "../src/settings.ts";
@@ -592,6 +593,31 @@ describe("the package builder", () => {
       );
     });
 
+    it("refuses a relative import that leaves the importing package, which reaches packages only through its own lock edges", async () => {
+      const answer = await built(
+        refusalApp(
+          {
+            "index.js":
+              'export { value } from "../../../app/node_modules/elsewhere/index.js";',
+          },
+          {
+            packages: [
+              {
+                name: "elsewhere",
+                version: "1.0.0",
+                files: { "index.js": "export const value = 1;" },
+              },
+            ],
+            direct: { subject: "1.0.0", elsewhere: "1.0.0" },
+          }
+        )
+      );
+
+      expect(answer.ok && answer.refused.subject).toStrictEqual([
+        "subject@1.0.0 imports ../../../app/node_modules/elsewhere/index.js, which is outside its package and the packages it depends on.",
+      ]);
+    });
+
     it("refuses a package the importing version doesn't depend on in the lock", async () => {
       const answer = await built(
         refusalApp(
@@ -767,6 +793,26 @@ describe("the package builder", () => {
       );
 
       expect([folders.status, files.status]).toStrictEqual([422, 422]);
+    });
+
+    it("refuses an archive whose paths can't all be written, for good, never as a failure that may pass", async () => {
+      // A file `a`, then a file under `a`; and one file twice.
+      const conflicting = await build(
+        await tarballOf([fileEntry("a", "x"), fileEntry("a/b", "y")]),
+        {}
+      );
+      const repeated = await build(
+        await tarballOf([
+          fileEntry("index.js", "x"),
+          fileEntry("index.js", "y"),
+        ]),
+        {}
+      );
+
+      expect([conflicting.status, repeated.status]).toStrictEqual([422, 422]);
+      await expect(repeated.json()).resolves.toStrictEqual({
+        refusal: "subject@1.0.0 can't be unpacked.",
+      });
     });
 
     it("refuses a path longer than a file system holds, and nothing else of it is kept", async () => {
@@ -1268,6 +1314,31 @@ describe("the package builder", () => {
       ).toStrictEqual([200, 404, 404, 400]);
     });
 
+    it("gives the types of a package whose package.json isn't JSON, reading it as empty, never as a failure that may pass", async () => {
+      const fixture: FixtureApp = {
+        name: "broken-manifest",
+        packages: [
+          {
+            name: "broken",
+            version: "1.0.0",
+            files: {
+              "package.json": "{ not json",
+              "index.d.ts": "export declare const value: number;",
+            },
+          },
+        ],
+        direct: { broken: "1.0.0" },
+        imports: { broken: ["value"] },
+        code: "",
+      };
+      const response = await ask(builder(), "/types", {
+        lock: await lockOf(fixture),
+        types: { direct: {}, packages: {} },
+      });
+
+      expect(response.status).toBe(200);
+    });
+
     it("gives a lock's declaration files and package.json for the type check", async () => {
       const fixture: FixtureApp = {
         name: "typed",
@@ -1341,6 +1412,35 @@ describe("the package builder", () => {
         tooLarge: "output",
         linked: refused,
         pipe: refused,
+      });
+    });
+
+    it("ends a process's run when it exits, though a process it started still holds its output", async () => {
+      const dir = mkdtempSync(path.join(work, "holder-"));
+      const script = path.join(dir, "holder.mjs");
+      const pidFile = path.join(dir, "pid");
+      // It starts a process that keeps its output open and sleeps, answers,
+      // and exits.
+      writeFileSync(
+        script,
+        `import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: ["ignore", "inherit", "ignore"], detached: true });
+writeFileSync(${JSON.stringify(pidFile)}, String(holder.pid));
+holder.unref();
+process.stdout.write("answered\\n", () => process.exit(0));
+`
+      );
+      const ended = await runProcess(script, "", {
+        deadline: Number.POSITIVE_INFINITY,
+        rssBytes: Number.MAX_SAFE_INTEGER,
+        user: undefined,
+      });
+      process.kill(Number(readFileSync(pidFile, "utf-8")), "SIGKILL");
+
+      expect({ code: ended.code, out: ended.out }).toStrictEqual({
+        code: 0,
+        out: "answered\n",
       });
     });
 

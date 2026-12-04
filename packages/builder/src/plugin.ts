@@ -111,6 +111,7 @@ export const graspPlugin = (
   /** Why `who` may not have `resolved` for `source`, or nothing: only the kit's React is left outside a build, and nothing resolves outside the lock's layout. */
   const refusedResolved = (
     source: string,
+    from: { key: string; root: string } | undefined,
     who: string,
     resolved: ResolvedId
   ): string | undefined => {
@@ -131,11 +132,15 @@ export const graspPlugin = (
         ? `${who} imports ${source}, which is never fetched.`
         : needsNode(who, node);
     }
-    return resolved.external === false &&
-      !resolved.id.startsWith("\0") &&
-      !resolved.id.startsWith(lockDir + path.sep)
-      ? `${who} imports ${source}, which is outside its package and the packages it depends on.`
-      : undefined;
+    if (resolved.external !== false || resolved.id.startsWith("\0")) {
+      return undefined;
+    }
+    // A package reaches its own files by path, and other packages only by
+    // name, through its own lock edges: a path that leaves it is refused.
+    const within = from === undefined || isBare(source) ? lockDir : from.root;
+    return resolved.id.startsWith(within + path.sep)
+      ? undefined
+      : `${who} imports ${source}, which is outside its package and the packages it depends on.`;
   };
   /** What `from` gets for a `source` nothing resolves: an optional dependency fails where it loads, anything else is refused. */
   const unresolved = (
@@ -186,7 +191,7 @@ export const graspPlugin = (
           skipSelf: true,
         });
         if (resolved !== null) {
-          const refusal = refusedResolved(source, who, resolved);
+          const refusal = refusedResolved(source, from, who, resolved);
           return refusal === undefined ? resolved : refuse(refusal);
         }
         const answer = unresolved(source, from, who, extra.kind);

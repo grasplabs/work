@@ -14,7 +14,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // 3. The store holds a large or unmeasured registry answer in the
 //    gateway's memory (which connect and mail share).
 // 4. A failure of the bucket, which may pass, becomes a refusal kept for
-//    good.
+//    good; or a cold tarball reaches the builder only once it is saved,
+//    so the builder's progress rule cuts a large one.
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -125,7 +126,7 @@ describe("the gateway's package builder", () => {
       await expect(served.text()).resolves.toBe("left-pad 1.3.0");
     });
 
-    it("fetches a missing one from the npm registry, and keeps it only if it matches", async () => {
+    it("fetches a missing one from the npm registry, passing on what it sends, and keeps it only if it matches", async () => {
       const { integrity } = await tarball("@scope/name 2.0.0");
       // Each answer made as the store asks, in its own request's context,
       // of the length the registry says.
@@ -144,12 +145,17 @@ describe("the gateway's package builder", () => {
       const headers = { "x-integrity": integrity };
       const key = keyOf("@scope/name", "2.0.0", integrity);
 
-      await expect(statusOf(store(path, { headers }))).resolves.toBe(422);
+      // The wrong bytes pass on as they came, for the builder, which checks
+      // the integrity before it unpacks, to refuse; the bucket keeps none.
+      const wrong = await store(path, { headers });
+      await expect(wrong.text()).resolves.toBe("not what was asked for!");
       await expect(packages().get(key)).resolves.toBeNull();
       const served = await store(path, { headers });
       await expect(served.text()).resolves.toBe("@scope/name 2.0.0");
-      const kept = await packages().get(key);
-      await expect(kept?.text()).resolves.toBe("@scope/name 2.0.0");
+      await vi.waitFor(async () => {
+        const kept = await packages().get(key);
+        await expect(kept?.text()).resolves.toBe("@scope/name 2.0.0");
+      });
       expect(
         fetched.mock.calls.map(([url]) =>
           url instanceof Request ? url.url : url.toString()
@@ -158,6 +164,100 @@ describe("the gateway's package builder", () => {
         "https://registry.npmjs.org/@scope/name/-/name-2.0.0.tgz",
         "https://registry.npmjs.org/@scope/name/-/name-2.0.0.tgz",
       ]);
+    });
+
+    it("passes a cold tarball on as it arrives, keeping it as it passes, so the builder sees it come from the first byte", async () => {
+      const first = new Uint8Array(64 * 1024).fill(1);
+      const rest = new Uint8Array(64 * 1024).fill(2);
+      const whole = new Uint8Array([...first, ...rest]);
+      const digest = new Uint8Array(
+        await crypto.subtle.digest("SHA-512", whole)
+      );
+      const integrity = `sha512-${btoa(String.fromCodePoint(...digest))}`;
+      // The registry sends half, and the rest only once the builder has
+      // the first half.
+      const { promise: later, resolve: sendRest } =
+        Promise.withResolvers<boolean>();
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          await Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start: async (controller) => {
+                  controller.enqueue(first);
+                  await later;
+                  controller.enqueue(rest);
+                  controller.close();
+                },
+              }),
+              { headers: { "content-length": String(whole.byteLength) } }
+            )
+          )
+      );
+      const served = await store("/arriving/-/arriving-1.0.0.tgz", {
+        headers: { "x-integrity": integrity },
+      });
+      const reader = served.body?.getReader();
+      const start = await reader?.read();
+      sendRest(true);
+      const opening: unknown = start?.value;
+      let received = opening instanceof Uint8Array ? opening.byteLength : 0;
+      for (;;) {
+        // oxlint-disable-next-line no-await-in-loop -- one part after another, as they come
+        const next = await reader?.read();
+        if (next === undefined || next.done) {
+          break;
+        }
+        const part: unknown = next.value;
+        received += part instanceof Uint8Array ? part.byteLength : 0;
+      }
+      const key = keyOf("arriving", "1.0.0", integrity);
+      await vi.waitFor(async () => {
+        await expect(packages().head(key)).resolves.not.toBeNull();
+      });
+
+      expect({ status: served.status, received }).toStrictEqual({
+        status: 200,
+        received: whole.byteLength,
+      });
+    });
+
+    it("stops the registry and keeps nothing when the builder stops reading part-way", async () => {
+      const whole = new Uint8Array(128 * 1024).fill(3);
+      const digest = new Uint8Array(
+        await crypto.subtle.digest("SHA-512", whole)
+      );
+      const integrity = `sha512-${btoa(String.fromCodePoint(...digest))}`;
+      let cancelled = false;
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          await Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start: (controller) => {
+                  controller.enqueue(whole.subarray(0, 64 * 1024));
+                },
+                cancel: () => {
+                  cancelled = true;
+                },
+              }),
+              { headers: { "content-length": String(whole.byteLength) } }
+            )
+          )
+      );
+      const served = await store("/stopped/-/stopped-1.0.0.tgz", {
+        headers: { "x-integrity": integrity },
+      });
+      const reader = served.body?.getReader();
+      await reader?.read();
+      await reader?.cancel();
+      await vi.waitFor(() => {
+        expect(cancelled).toBeTruthy();
+      });
+
+      await expect(
+        packages().head(keyOf("stopped", "1.0.0", integrity))
+      ).resolves.toBeNull();
     });
 
     it("keeps and serves a tarball of any size, streamed, past what the registry limit used to allow", async () => {
@@ -186,7 +286,7 @@ describe("the gateway's package builder", () => {
       });
     });
 
-    it("answers a failure of the bucket other than its own integrity check 502, to try again, never a refusal", async () => {
+    it("ends what it passes on with an error when the bucket fails, for the builder to ask again, never to refuse", async () => {
       const { integrity } = await tarball("bucket fails");
       vi.spyOn(globalThis, "fetch").mockImplementation(
         async () =>
@@ -200,13 +300,13 @@ describe("the gateway's package builder", () => {
         new Error("We encountered an internal error. Please try again.")
       );
 
-      await expect(
-        statusOf(
-          store("/failing/-/failing-1.0.0.tgz", {
-            headers: { "x-integrity": integrity },
-          })
-        )
-      ).resolves.toBe(502);
+      const served = await store("/failing/-/failing-1.0.0.tgz", {
+        headers: { "x-integrity": integrity },
+      });
+
+      await expect(served.arrayBuffer()).rejects.toThrow(
+        "We encountered an internal error"
+      );
     });
 
     it("never serves a tarball kept for another package under the same integrity", async () => {

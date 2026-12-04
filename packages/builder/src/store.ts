@@ -130,6 +130,9 @@ const codeOf = (error: unknown): unknown =>
     ? Reflect.get(error, "code")
     : undefined;
 
+/** System errors an archive's own paths cause, the same for the same archive. */
+const archiveCodes = new Set(["ENAMETOOLONG", "ENOTDIR", "EEXIST", "EISDIR"]);
+
 /** Whether `error` is the system's (a full disk, too many open files, a missing folder): never the package's fault. */
 export const isSystemError = (error: unknown): boolean => {
   const code = codeOf(error);
@@ -356,7 +359,10 @@ export const storeAt = (
       if (error instanceof StoreError) {
         throw error;
       }
-      if (codeOf(error) === "ENAMETOOLONG" || !isSystemError(error)) {
+      // What the archive's own paths cause, the same every time: a path
+      // too long, a file where a folder must be or the other way round, a
+      // file twice. The disk's own failures (full, broken) may pass.
+      if (!isSystemError(error) || archiveCodes.has(String(codeOf(error)))) {
         throw cannot();
       }
       throw error;

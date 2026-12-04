@@ -122,34 +122,31 @@ const residentBytes = (pid: number): number => {
   }
 };
 
-/**
- * `task` run in a process of its own, as `user`, until `deadline` (a
- * time in ms, or Infinity for a fetch, which its progress bounds) and
- * within `rssBytes`; at `priority` (a fetch's is the lowest, so a build
- * running beside it keeps the CPU); every process of `user` killed after
- * it where `killAll` (a build's, whose user runs nothing else at once).
- */
-export const runChild = async (
-  task: ChildTask,
-  {
-    deadline,
-    rssBytes,
-    user,
-    priority = 0,
-    killAll = false,
-  }: {
-    deadline: number;
-    rssBytes: number;
-    user: ChildUser | undefined;
-    priority?: number;
-    killAll?: boolean;
-  }
-): Promise<Ran> => {
-  // None is started past its build's time.
-  if (Date.now() >= deadline) {
-    return { kind: "limit", limit: "time" };
-  }
-  const child = spawn(process.execPath, [childFile], {
+/** What a process came to: how it ended, what it printed, and the limit it was killed at, if any. */
+interface Ended {
+  code: unknown;
+  out: string;
+  overflow: boolean;
+  failed: string;
+  limit?: "time" | "memory";
+}
+
+/** Options of a run: see `runChild`. */
+interface RunOptions {
+  deadline: number;
+  rssBytes: number;
+  user: ChildUser | undefined;
+  priority?: number;
+  killAll?: boolean;
+}
+
+/** `file` run with `input` on its standard input, as `runChild` says. */
+export const runProcess = async (
+  file: string,
+  input: string,
+  { deadline, rssBytes, user, priority = 0, killAll = false }: RunOptions
+): Promise<Ended> => {
+  const child = spawn(process.execPath, [file], {
     stdio: ["pipe", "pipe", "pipe"],
     // Nothing of the server's environment: no address, key or setting
     // reaches the process that reads the packages.
@@ -163,41 +160,89 @@ export const runChild = async (
       // Not allowed here: it runs at the server's.
     }
   }
-  let out = "";
-  let overflow = false;
+  const ended: Ended = { code: null, out: "", overflow: false, failed: "" };
   // The end of what it printed as it failed, for the server's log.
-  let failed = "";
   child.stderr.setEncoding("utf-8");
   child.stderr.on("data", (text: string) => {
-    failed = (failed + text).slice(-2048);
+    ended.failed = (ended.failed + text).slice(-2048);
   });
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (text: string) => {
-    if (out.length + text.length > answerBytes) {
-      overflow = true;
+    if (ended.out.length + text.length > answerBytes) {
+      ended.overflow = true;
       child.kill("SIGKILL");
       return;
     }
-    out += text;
+    ended.out += text;
   });
-  child.stdin.end(JSON.stringify(task));
-  let limit: "time" | "memory" | undefined;
-  const watch = setInterval(() => {
-    if (Date.now() > deadline) {
-      limit = "time";
-    } else if (child.pid !== undefined && residentBytes(child.pid) > rssBytes) {
-      limit = "memory";
+  child.stdin.end(input);
+  // Ended when it exits, not when its output closes: a process it started
+  // may hold that open. Every process of a build's user is killed then,
+  // and as soon as a limit fires.
+  const exited = once(child, "exit");
+  const closed = once(child, "close");
+  const cleaned = async (): Promise<void> => {
+    if (killAll && user !== undefined) {
+      await killedAll(user);
     }
-    if (limit !== undefined) {
+  };
+  const watch = setInterval(() => {
+    if (ended.limit !== undefined) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      ended.limit = "time";
+    } else if (child.pid !== undefined && residentBytes(child.pid) > rssBytes) {
+      ended.limit = "memory";
+    }
+    if (ended.limit !== undefined) {
       child.kill("SIGKILL");
+      void cleaned();
     }
   }, 100);
-  const closed: unknown[] = await once(child, "close");
+  const exit: unknown[] = await exited;
+  const [code] = exit;
   clearInterval(watch);
-  if (killAll && user !== undefined) {
-    await killedAll(user);
+  await cleaned();
+  // What it printed before it exited, read to the end, for at most a
+  // second more: no longer, whatever still holds the output.
+  const { promise: waited, resolve } = Promise.withResolvers<boolean>();
+  const timer = setTimeout(() => {
+    resolve(false);
+  }, 1000);
+  const settle = async (): Promise<void> => {
+    await closed;
+    resolve(true);
+  };
+  void settle();
+  await waited;
+  clearTimeout(timer);
+  child.stdout.destroy();
+  child.stderr.destroy();
+  ended.code = code;
+  return ended;
+};
+
+/**
+ * `task` run in a process of its own, as `user`, until `deadline` (a
+ * time in ms, or Infinity for a fetch, which its progress bounds) and
+ * within `rssBytes`; at `priority` (a fetch's is below a build's, so the
+ * build keeps the CPU); every process of `user` killed after it where
+ * `killAll` (a build's, whose user runs nothing else at once).
+ */
+export const runChild = async (
+  task: ChildTask,
+  options: RunOptions
+): Promise<Ran> => {
+  // None is started past its build's time.
+  if (Date.now() >= options.deadline) {
+    return { kind: "limit", limit: "time" };
   }
-  const [code] = closed;
+  const { code, out, overflow, failed, limit } = await runProcess(
+    childFile,
+    JSON.stringify(task),
+    options
+  );
   if (limit !== undefined) {
     return { kind: "limit", limit };
   }

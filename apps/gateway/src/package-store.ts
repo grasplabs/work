@@ -15,11 +15,12 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // anyone's. Only a `GET` of a tarball's own path, naming a SHA-512
 // integrity, is served, and only what is kept under that name, version
 // and integrity: a tarball kept for one package is never served for
-// another. A fetched one is streamed into the bucket, never held whole
-// (the gateway also carries connect and mail), so a tarball of any size
-// passes: a failed answer (502) unless the registry says its length,
-// which R2 needs to take it as a stream, and kept only if R2 finds its
-// SHA-512 is the integrity's, which R2 checks as it stores.
+// another. A fetched one is passed on to the builder as it arrives and
+// streamed into the bucket at the same pace, never held whole (the gateway
+// also carries connect and mail), so a tarball of any size passes: a
+// failed answer (502) unless the registry says its length, which R2 needs
+// to take it as a stream, and kept only if R2 finds its SHA-512 is the
+// integrity's, which R2 checks as it stores.
 
 /** What the package store binds. */
 interface PackageStoreEnv {
@@ -97,42 +98,79 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
       log.warn("gateway.package_refused", { ...who, why: "no length" });
       return new Response(null, { status: 502 });
     }
+    // Passed on to the builder as it arrives, each part written to the
+    // bucket first, so both move at the pace of the slower and nothing
+    // waits whole: the builder's progress rule sees the bytes from the
+    // first. The builder checks the integrity of what it gets before it
+    // unpacks a byte; R2 keeps the object only if its own SHA-512 check
+    // matches. A put that fails ends the builder's copy with an error
+    // (the builder may ask again); one the builder stops reading leaves
+    // the put short, so nothing is kept.
     const { readable, writable } = new FixedLengthStream(length);
-    // A put that fails stops the registry's body, which nothing would
-    // read any more.
-    const stop = new AbortController();
-    const storing = async (): Promise<void> => {
+    const toBucket = writable.getWriter();
+    const { promise: failed, reject: putFailed } =
+      Promise.withResolvers<never>();
+    const putting = async (): Promise<void> => {
       try {
         await this.env.PACKAGES.put(key, readable, { sha512 });
       } catch (error) {
-        stop.abort();
-        throw error;
+        // R2's own SHA-512 check failing is its error code 10037, which its
+        // binding gives only at the end of the message.
+        log.warn("gateway.package_refused", {
+          ...who,
+          why: String(error).endsWith("(10037)") ? "integrity" : "store",
+        });
+        putFailed(error);
       }
     };
-    const [stored, streamed] = await Promise.allSettled([
-      storing(),
-      fetched.body.pipeTo(writable, { signal: stop.signal }),
-    ]);
-    if (stored.status === "rejected") {
-      // R2's own SHA-512 check failing (its error code 10037, which its
-      // binding gives only at the end of the message) is the tarball's, for
-      // good; any other failure of the put, or of the registry's body under
-      // it, may pass.
-      const mismatch =
-        streamed.status === "fulfilled" &&
-        String(stored.reason).endsWith("(10037)");
-      log.warn("gateway.package_refused", {
-        ...who,
-        why: mismatch ? "integrity" : "store",
-      });
-      return new Response(null, { status: mismatch ? 422 : 502 });
-    }
-    if (streamed.status === "rejected") {
-      return new Response(null, { status: 502 });
-    }
-    const keptNow = await this.env.PACKAGES.get(key);
-    return keptNow === null
-      ? new Response(null, { status: 502 })
-      : new Response(keptNow.body);
+    const ignored = async (): Promise<void> => {
+      try {
+        await failed;
+      } catch {
+        // Answered through the stream below, if anyone still reads it.
+      }
+    };
+    void ignored();
+    this.ctx.waitUntil(putting());
+    const source = fetched.body.getReader();
+    /** The registry and the bucket both stopped, with `reason`. */
+    const stopped = async (reason: unknown): Promise<void> => {
+      await source.cancel(reason);
+      try {
+        await toBucket.abort(reason);
+      } catch {
+        // Ended already.
+      }
+    };
+    const passed = new ReadableStream<Uint8Array>(
+      {
+        pull: async (controller) => {
+          try {
+            const next = await source.read();
+            if (next.done) {
+              await Promise.race([toBucket.close(), failed]);
+              controller.close();
+              return;
+            }
+            const part: unknown = next.value;
+            if (part instanceof Uint8Array) {
+              await Promise.race([toBucket.write(part), failed]);
+              controller.enqueue(part);
+            }
+          } catch (error) {
+            await stopped(error);
+            throw error;
+          }
+        },
+        // The builder stopped reading: the put is left short, nothing kept.
+        cancel: async (reason) => {
+          await stopped(reason);
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    return new Response(passed, {
+      headers: { "content-length": String(length) },
+    });
   }
 }
