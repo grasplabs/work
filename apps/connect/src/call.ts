@@ -151,6 +151,29 @@ const isAccessDenied = (
   return accessDeniedSchema.safeParse(parsed).success;
 };
 
+/**
+ * Whether a native connector's tool was refused access because the
+ * connection's grant lacks a right of the tool's own class while that
+ * class is on (`classesOn`, as core signed it), which marks it for its
+ * person to reconnect, in place (tokens.ts `markIfGrantLacks`). Any other
+ * refusal is the provider's to tell, with its reason: the connection stays
+ * connected, its tokens kept.
+ */
+const refusedForRights = async (
+  { env, connection, tool, classesOn }: Refusable,
+  result: McpToolResult
+): Promise<boolean> => {
+  if (!isAccessDenied(connection, result)) {
+    return false;
+  }
+  const { declared } = nativeAction(connection, tool.name);
+  return await markIfGrantLacks(env, connection.id, {
+    toolClass: toolClassOf(declared),
+    readOnly: declared.readOnly,
+    classesOn,
+  });
+};
+
 /** Most characters of a tool's error text connect logs. */
 const maxLoggedErrorChars = 500;
 
@@ -665,14 +688,22 @@ const keepOf = (
     ? true
     : undefined;
 
+/** What a refused call is weighed with (`refusedForRights`). */
+interface Refusable {
+  env: Env;
+  connection: Connection;
+  tool: McpTool;
+  input: Input;
+  /** The classes on for anyone: `CapabilityClaims.classesOn`. */
+  classesOn: CapabilityClaims["classesOn"];
+}
+
 /** One call of a read, its answer as the tool gave it. */
 const readOnce = async (
-  env: Env,
-  connection: Connection,
-  tool: McpTool,
-  input: Input,
+  called: Refusable,
   open: () => Promise<CallServer>
 ): Promise<Omit<CallDone, "sideEffect">> => {
+  const { env, connection, tool, input } = called;
   // Every refusal is behind: only now may a token be read.
   const server = await open();
   let answered: McpToolResult;
@@ -691,6 +722,11 @@ const readOnce = async (
   const read = withProvenance(connection, tool.name, answered);
   if (didNothing(connection.serverKind, read)) {
     throw await notPerformed(env, connection, read);
+  }
+  // Refused for a right its grant lacks: answered as on any connection
+  // that needs connecting again, once marked so.
+  if (await refusedForRights(called, read)) {
+    throw connectErrors.create("connect.connection_inactive");
   }
   const keep = keepOf(connection, answered);
   return {
@@ -719,13 +755,9 @@ const changeAfterWrite = async (
 };
 
 /** A side effect about to go out under its claimed key. */
-interface Sent {
-  env: Env;
+interface Sent extends Refusable {
   /** The call's capability ID, for what is logged of it. */
   callId: string;
-  connection: Connection;
-  tool: McpTool;
-  input: Input;
   /** The call's `_meta`: its effect key, for a native connector. */
   meta: Record<string, Json> | undefined;
   /**
@@ -767,10 +799,11 @@ const withFiles = (
  * outcome is unknown; freed only when the call certainly did nothing.
  */
 const sendClaimed = async (
-  { env, callId, connection, tool, input, meta, files, store }: Sent,
+  sent: Sent,
   server: CallServer,
   recovering = false
 ): Promise<Omit<CallDone, "sideEffect">> => {
+  const { env, callId, connection, tool, input, meta, files, store } = sent;
   let done: McpToolResult;
   try {
     done = withProvenance(
@@ -827,15 +860,12 @@ const sendClaimed = async (
     throw await notPerformed(env, connection, done);
   }
   // ...or the provider refused it access, and the connection's grant lacks
-  // a right its connector asks for now: it is marked for its person to
-  // reconnect, in place, and the call answered as on any connection that
-  // needs it. A native connector's refusal comes before it acts (policy.ts
+  // a right of the tool's class: it is marked for its person to reconnect,
+  // in place, and the call answered as on any connection that needs it. A
+  // native connector's refusal comes before it acts (policy.ts
   // `uncertainFailure`), so the key is freed, as for a call that did
   // nothing: the same call goes through once they have reconnected.
-  if (
-    isAccessDenied(connection, done) &&
-    (await markIfGrantLacks(env, connection.id))
-  ) {
+  if (await refusedForRights(sent, done)) {
     await (recovering ? store.spend() : store.release());
     throw connectErrors.create("connect.connection_inactive");
   }
@@ -1126,7 +1156,10 @@ export const carryOut = async (
 
   if (!sideEffect) {
     return {
-      ...(await readOnce(env, connection, tool, input, open)),
+      ...(await readOnce(
+        { env, connection, tool, input, classesOn: claims.classesOn },
+        open
+      )),
       sideEffect,
     };
   }
@@ -1145,6 +1178,7 @@ export const carryOut = async (
     connection,
     tool,
     input,
+    classesOn: claims.classesOn,
     meta,
     files,
     store,

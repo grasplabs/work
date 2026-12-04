@@ -221,11 +221,63 @@ export const reading = (
 ) => {
   const internals = clientInternals(client);
   const entry = internals.entry(reference, args);
+  // Every failure it showed, however briefly.
+  const failures: GraspError[] = [];
   const stop = internals.subscribe(entry, () => {
     // `useSyncExternalStore` reads the snapshot again; the test reads it
     // when it looks.
+    const { error } = entry.snapshot;
+    if (error !== undefined) {
+      failures.push(error);
+    }
   });
-  return { stop, now: () => entry.snapshot };
+  return { stop, now: () => entry.snapshot, failures: () => failures };
+};
+
+/**
+ * Once `done` holds, looked at on the runtime's own clock, which a test's
+ * fake timers leave running: `vi.waitFor` would move a fake clock on.
+ */
+export const until = async (done: () => boolean): Promise<void> => {
+  for (let look = 0; !done(); look += 1) {
+    if (look > 1000) {
+      throw new Error("It never came");
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one look after the other
+    await scheduler.wait(10);
+  }
+};
+
+/**
+ * A transport that counts what it follows and holds the answers of
+ * calls while `held` is set, to deliver them late.
+ */
+export const countingTransport = (transport: ClientTransport) => {
+  let follows = 0;
+  let gate: Promise<unknown> | undefined;
+  return {
+    transport: {
+      call: async (request: string) => {
+        const answer = await transport.call(request);
+        await gate;
+        return answer;
+      },
+      watch: async (...args: Parameters<ClientTransport["watch"]>) => {
+        follows += 1;
+        return await transport.watch(...args);
+      },
+    } satisfies ClientTransport,
+    follows: () => follows,
+    /** Holds every answer until the function it answers is called. */
+    hold: () => {
+      const { promise, resolve } = Promise.withResolvers<null>();
+      gate = promise;
+      return () => {
+        gate = undefined;
+        resolve(null);
+      };
+    },
+  };
 };
 
 /** How long a push may take to arrive, and how often to look. */

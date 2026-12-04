@@ -72,6 +72,7 @@ const view = (
   waiting: 0,
   mailSends,
   mailDomain,
+  mailHeld: null,
 });
 
 interface Shown {

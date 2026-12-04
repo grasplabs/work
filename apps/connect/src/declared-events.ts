@@ -69,8 +69,13 @@ import { McpError } from "./mcp.ts";
 //   (`droppedEventsMetaKey`, at most what the poll could answer); the
 //   rest is kept, its cursor too, and the count goes into the poll's
 //   audit event (events.ts `keepRead`). The count is the server's, which
-//   builds the answer itself, so neither the vendor nor the poll's own
-//   code sets it.
+//   builds the answer itself: the vendor can't set it, only send records
+//   that don't fit, and connect bounds it either way (a whole number, at
+//   most what a poll answers with the events kept, none from no cursor).
+//   The owners of the source's triggers are told once its records begin
+//   to be left out (events.ts `keepRead`), so a connector that matches
+//   nothing, or someone outside who makes their own record unfit, is not
+//   left out unseen.
 // - A poll that never ends, or a connector that takes the sync: a poll has
 //   `pollTimeoutMs`, its isolate's egress closing with it; a connector's
 //   polls together take at most about that much of a sync before its

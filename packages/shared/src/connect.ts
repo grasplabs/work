@@ -560,6 +560,21 @@ export const startConnectionSchema = z.strictObject({
 });
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
+/**
+ * What a suite's consent asks for now (core's tool-classes.ts), whose
+ * rights its grant must hold (connect's provider-rights.ts).
+ */
+export const consentAskedSchema = z.strictObject({
+  /** The classes the company has on for anyone. */
+  classes: z.array(companyToolClassSchema).max(companyToolClasses.length),
+  /**
+   * Whether the company points Stephen at a shared mailbox for anyone:
+   * Microsoft 365's grant must then hold shared mailboxes' rights too.
+   */
+  sharedMailbox: z.boolean(),
+});
+export type ConsentAsked = z.infer<typeof consentAskedSchema>;
+
 /** The provider's answer, as the browser brought it back to core. */
 export const finishConnectionSchema = z.strictObject({
   person: connectionPersonSchema,
@@ -584,6 +599,11 @@ export const finishConnectionSchema = z.strictObject({
    * (`connected_account_id`): it must be the one the flow made.
    */
   connectedAccountId: identifierSchema.optional(),
+  /**
+   * What a consent asks for now, as it comes back: a suite's grant must
+   * hold its rights, or nothing is connected (connect's oauth.ts).
+   */
+  ...consentAskedSchema.shape,
 });
 export type FinishConnection = z.input<typeof finishConnectionSchema>;
 
@@ -3284,9 +3304,24 @@ export const connectionErrors = defineErrorFamily({
   "connection.not_offered":
     "Your company doesn't offer this connection. An admin can offer it.",
   /**
-   * The access granted wasn't exactly what the connection asks for, no
-   * more and no less (providers.ts `grantedAsAsked`): Microsoft 365's and
-   * Google Workspace's, and a connector's whose sign-in lists its rights.
+   * The consent granted less than the connection needs (connect's
+   * oauth.ts): for Microsoft 365, Google Workspace and a connector whose
+   * sign-in lists its rights by class, less than the classes on as the
+   * consent came back need. Also a consent stored while a class was turned
+   * on, which then waits to be given again (core's connections.ts), and a
+   * connection already there, which stays as it was. Mostly a right left
+   * unticked on the provider's consent screen, which the person can fix
+   * by consenting again; where their company's policy at the provider
+   * grants less, whoever manages it there can.
+   */
+  "connection.consent_partial":
+    "The access given was less than Grasp needs, so it isn't connected yet. Connect again and allow all of it. If you can't, ask whoever manages that service at your company.",
+  /**
+   * The access granted wasn't exactly what the directory's or the
+   * documents' connection asks for (providers.ts `grantedAsAsked`), or
+   * less than the directory's connection held when connected again in
+   * place, or the answer listed none: an admin consenting for the whole
+   * company fixes it.
    */
   "connection.scopes_refused":
     "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again.",

@@ -4,6 +4,7 @@ import {
   CalendarIcon,
   CircleCheckIcon,
   CircleHelpIcon,
+  CircleMinusIcon,
   GlobeIcon,
   ListChecksIcon,
   LockIcon,
@@ -72,6 +73,11 @@ export const kindLabel: Record<InboxKind, MessageDescriptor> = {
     message: "Not hearing",
     context: "inbox item kind: a mailbox or drive connect stopped hearing",
   }),
+  droppedEvents: msg({
+    message: "Left out",
+    context:
+      "inbox item kind: events at a connection that didn't fit and were left out",
+  }),
   appMessage: msg({
     message: "From an App",
     context: "inbox item kind: something an App told the person",
@@ -111,6 +117,7 @@ export const kindMark: Record<InboxKind, IconData> = {
   workflowChanged: ArrowLeftRightIcon,
   packageNotice: TriangleAlertIcon,
   stoppedEvents: MailIcon,
+  droppedEvents: CircleMinusIcon,
   appMessage: BellIcon,
   bindingApproval: LockIcon,
   skillShare: ZapIcon,

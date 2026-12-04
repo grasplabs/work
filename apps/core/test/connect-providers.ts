@@ -128,6 +128,13 @@ export const documentsControlUrl = "https://graph-control.test/documents";
 export const documentsGranted =
   "openid profile email User.Read Files.Read.All Sites.Read.All";
 
+/**
+ * A grant of what the consent at `url` asked for, which connect holds a
+ * suite's consent to (the classes on need it), and `rights` besides.
+ */
+export const askedAnd = (url: URL, rights: string): string =>
+  [url.searchParams.get("scope") ?? "", rights].join(" ");
+
 /** In a code in place of what was granted: what the consent asked for. */
 const asAsked = "-";
 

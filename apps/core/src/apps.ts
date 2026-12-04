@@ -45,6 +45,7 @@ import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { versionMadeCurrent } from "./access-revocations.ts";
@@ -258,18 +259,27 @@ export const changeEntry = (
 });
 
 /**
+ * The row of App `id`, unless it was removed (app-removal.ts), as a
+ * statement to batch with what decides who may use it.
+ */
+export const appRead = (db: DrizzleD1Database, id: string) =>
+  db
+    .select()
+    .from(apps)
+    .where(and(eq(apps.id, id), isNull(apps.removedAt)))
+    .limit(1);
+
+/** App `app`'s current version, as SQL read by the statement that holds it. */
+export const currentVersionSql = (app: string): SQL =>
+  sql`(SELECT ${apps.currentVersion} FROM ${apps} WHERE ${apps.id} = ${app})`;
+
+/**
  * The App `input` names, which must exist and not be removed: a removed
  * App (app-removal.ts) is answered as one that isn't there.
  */
 export const findApp = async (env: Env, input: unknown): Promise<App> => {
   const id = appIdSchema.safeParse(input);
-  const row = id.success
-    ? await drizzle(env.DB)
-        .select()
-        .from(apps)
-        .where(and(eq(apps.id, id.data), isNull(apps.removedAt)))
-        .get()
-    : undefined;
+  const [row] = id.success ? await appRead(drizzle(env.DB), id.data) : [];
   if (!row) {
     throw appErrors.create("app.not_found");
   }
@@ -311,11 +321,7 @@ export const appFor = async (
   // in one round trip.
   const db = drizzle(env.DB);
   const [[row], shares, grants] = await db.batch([
-    db
-      .select()
-      .from(apps)
-      .where(and(eq(apps.id, id.data), isNull(apps.removedAt)))
-      .limit(1),
+    appRead(db, id.data),
     ...appRoleReads(db, by.userId, id.data),
   ]);
   if (row === undefined) {

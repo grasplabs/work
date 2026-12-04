@@ -13,6 +13,7 @@ import {
   auditEvents,
   callAs,
   chatOrigin,
+  classesNow,
   clientOrigin,
   composioSession,
   outcome,
@@ -505,6 +506,7 @@ describe("a Composio tool the admin marked as a read", () => {
         action: held.action,
         idempotencyKey: held.idempotencyKey,
         origin: chatOrigin,
+        classesOn: classesNow.classes,
         decision: { kind: "confirm", pendingActionId: held.id },
       }),
     });
@@ -565,6 +567,7 @@ describe("a Composio tool the admin marked as a read", () => {
           action: held.action,
           idempotencyKey: held.idempotencyKey,
           origin: chatOrigin,
+          classesOn: classesNow.classes,
           decision: { kind: "confirm", pendingActionId: held.id },
         }),
       })
@@ -846,6 +849,7 @@ describe("the admin's allowlist, when they connect", () => {
     const { url } = await start(allowed, admin);
     const { state } = composio.authorize(url);
     await exports.default.finishConnection({
+      ...classesNow,
       person: admin,
       state,
     });
@@ -914,6 +918,7 @@ describe("the admin's allowlist, when they connect", () => {
     const { url } = await start(rules, admin);
     const { state } = composio.authorize(url);
     await exports.default.finishConnection({
+      ...classesNow,
       person: admin,
       state,
     });

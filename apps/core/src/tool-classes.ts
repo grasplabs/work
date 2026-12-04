@@ -16,6 +16,7 @@ import type {
   ConnectionPerson,
   ConnectionOwner,
   ConnectionToolChoice,
+  ConsentAsked,
   ToolClass,
   ToolClassAudience,
   ToolChoice,
@@ -201,6 +202,19 @@ export const anyMailboxPointed = async (env: Env): Promise<boolean> => {
     .limit(1)
     .get();
   return row !== undefined;
+};
+
+/**
+ * What a suite's consent asks for now: the classes on for anyone, and
+ * whether a shared mailbox is pointed at. Core sends it with a consent
+ * starting and coming back, which must hold its rights.
+ */
+export const consentAsked = async (env: Env): Promise<ConsentAsked> => {
+  const [classes, sharedMailbox] = await Promise.all([
+    classesOn(env),
+    anyMailboxPointed(env),
+  ]);
+  return { classes, sharedMailbox };
 };
 
 /**

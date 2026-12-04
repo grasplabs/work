@@ -362,7 +362,18 @@ export interface OnboardingView {
    * admin to let through their mail filter; null while no sender is set.
    */
   mailDomain: string | null;
+  /** What holds Grasp's mail back now; null while nothing does. */
+  mailHeld: MailHeld | null;
 }
+
+/**
+ * What holds Grasp's mail to a company back: its day's limit, the rest
+ * going out the next day (`limit`: how many a day, when known), or mail
+ * Grasp's staff stopped (`stopped`): the links then go by hand alone.
+ */
+export type MailHeld =
+  | { kind: "limit"; limit: number | null }
+  | { kind: "stopped" };
 
 /**
  * How the admin settles a piece of work its people told two ways, when

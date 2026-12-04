@@ -13,6 +13,7 @@ import { z } from "zod";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import type { FunctionAnswer } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
+import { admitCall } from "../src/call-admission.ts";
 import {
   appMembers,
   sdkReleaseManifests,
@@ -399,7 +400,7 @@ describe("an App's functions", { timeout: 120_000 }, () => {
       await callPageFunction(
         env,
         notes.owner,
-        notes.app,
+        await admitCall(env, notes.owner, notes.app),
         requestOf("notes.list", { pagination: {} }),
         deadline
       );
@@ -422,7 +423,7 @@ describe("an App's functions", { timeout: 120_000 }, () => {
       await callPageFunction(
         env,
         notes.owner,
-        notes.app,
+        await admitCall(env, notes.owner, notes.app),
         requestOf("notes.tally", {}),
         deadline
       );
@@ -848,7 +849,7 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
         await callPageFunction(
           env,
           notes.owner,
-          notes.app,
+          await admitCall(env, notes.owner, notes.app),
           JSON.stringify({ reference, args: input }),
           Date.now() + 30_000
         )

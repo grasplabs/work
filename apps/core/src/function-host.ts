@@ -382,7 +382,7 @@ export interface Invocation {
    * read (app-people.ts): App code's `ctx.auth.getUser()` and `ctx.people`, read
    * through the channel. Resolved by core with the rest of the
    * invocation, never from App code. Without it, App code is told nothing
-   * of either, and a function fails as it starts.
+   * of either: a function that asks is refused (`function.not_found`).
    */
   readonly people?: PeopleAccess;
   /**
@@ -662,10 +662,9 @@ export interface CallOptions {
    */
   readonly commitIntent?: (
     startedAt: number
-  ) => Promise<
+  ) =>
     | { readonly full: SubmissionIntent; readonly lean: SubmissionIntent }
-    | undefined
-  >;
+    | undefined;
   /**
    * What the named mutation's receipt is scoped by in place of its path,
    * for a caller that names the function by the stable ID its App's
@@ -2995,8 +2994,9 @@ const runHandler = async (
       // for the invocation, nested calls' included. Each directory read is
       // admitted first, as a resource request is (`admit`): a person
       // removed, a release revoked or an agent's permission withdrawn
-      // while the call runs reads nothing more. Only who calls is kept
-      // from the call's start.
+      // while the call runs reads nothing more. Who calls is not admitted
+      // again: it is the call's own person, read once for the invocation
+      // when App code first asks (app-people.ts).
       ...(people === undefined
         ? {}
         : {
@@ -3399,7 +3399,7 @@ const runMutation = async (
   }
   // What its commit carries for its caller, once, whatever reruns it takes.
   const carried =
-    run.depth === 0 ? await run.commitIntent?.(claimed.startedAt) : undefined;
+    run.depth === 0 ? run.commitIntent?.(claimed.startedAt) : undefined;
   for (let attempt = 0; attempt <= queryMaxReruns; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one run after the other
     const scope = await scopeOf(compiled, invocation, roles);

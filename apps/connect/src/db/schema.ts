@@ -974,8 +974,12 @@ export const callChanges = sqliteTable(
  * that failed in a row, each waiting longer. `read_at` is when the last
  * read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
- * last lost its cursor, until it has one again. Events are only of what
- * the source got after `created_at`.
+ * last lost its cursor, until it has one again. `dropping_since` is when
+ * its polls began leaving out records that don't fit its event, until a
+ * poll keeps what it reads with none left out: the owners of its triggers
+ * are told once each time it is set, as they listen (core's
+ * connector-source-notices.ts, which names each notice by it).
+ * Events are only of what the source got after `created_at`.
  */
 export const eventSources = sqliteTable(
   "event_sources",
@@ -991,6 +995,7 @@ export const eventSources = sqliteTable(
     lostAt: timestamp("lost_at"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
+    droppingSince: timestamp("dropping_since"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

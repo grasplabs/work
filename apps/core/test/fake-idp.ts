@@ -13,6 +13,7 @@ import {
   googleEndpoints,
   microsoftOrigin,
 } from "@grasp-os/shared/identity-providers";
+import { calculateJwkThumbprint } from "jose";
 
 import { entraClient, googleClient } from "./sign-in-config.ts";
 
@@ -39,34 +40,63 @@ const base64url = (data: ArrayBuffer | string): string => {
     .replaceAll("=", "");
 };
 
-const keyId = "test-signing-key";
-const generated = await crypto.subtle.generateKey(
-  {
-    name: "RSASSA-PKCS1-v1_5",
-    modulusLength: 2048,
-    publicExponent: new Uint8Array([1, 0, 1]),
-    hash: "SHA-256",
-  },
-  true,
-  ["sign", "verify"]
-);
-if (!("privateKey" in generated)) {
-  throw new Error("Expected a key pair");
-}
-const keys = generated;
-const publicJwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
-if (publicJwk instanceof ArrayBuffer) {
-  throw new TypeError("Expected a JSON Web Key");
+/** A key the IdP signs ID tokens with, and its public half as it publishes it. */
+interface SigningKey {
+  id: string;
+  privateKey: CryptoKey;
+  publicJwk: JsonWebKey;
 }
 
-const signIdToken = async (claims: Claims): Promise<string> => {
+/**
+ * A new key pair, with an ID of its own, its thumbprint (RFC 7638), as a
+ * real IdP gives each key. Core keeps the keys it fetched (10 minutes) and
+ * fetches them again only for an ID it doesn't know, and then only once
+ * 30 s have passed since it last did, refusing the token until then. So a
+ * restarted or rotated IdP's new key needs a new ID.
+ */
+const newSigningKey = async (): Promise<SigningKey> => {
+  const generated = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"]
+  );
+  if (!("privateKey" in generated)) {
+    throw new Error("Expected a key pair");
+  }
+  const publicJwk = await crypto.subtle.exportKey("jwk", generated.publicKey);
+  if (publicJwk instanceof ArrayBuffer) {
+    throw new TypeError("Expected a JSON Web Key");
+  }
+  const id = await calculateJwkThumbprint({
+    kty: "RSA",
+    n: publicJwk.n,
+    e: publicJwk.e,
+  });
+  return { id, privateKey: generated.privateKey, publicJwk };
+};
+
+/**
+ * The key every IdP signs with until a test rotates its own: made once, as
+ * a real IdP's key outlives any one sign-in.
+ */
+const firstKey = await newSigningKey();
+
+const signIdToken = async (
+  key: SigningKey,
+  claims: Claims
+): Promise<string> => {
   const header = base64url(
-    JSON.stringify({ alg: "RS256", typ: "JWT", kid: keyId })
+    JSON.stringify({ alg: "RS256", typ: "JWT", kid: key.id })
   );
   const payload = base64url(JSON.stringify(claims));
   const signature = await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5",
-    keys.privateKey,
+    key.privateKey,
     encoder.encode(`${header}.${payload}`)
   );
   return `${header}.${payload}.${base64url(signature)}`;
@@ -103,6 +133,9 @@ export const createIdp = (
   apps: ReadonlyMap<string, string> = testApps
 ) => {
   const grants = new Map<string, Grant>();
+  /** The key it signs with, and the keys it publishes at its key endpoint. */
+  let signing = firstKey;
+  let published = [firstKey];
   const entraOrigin = localOrigin ?? microsoftOrigin;
   const google = googleEndpoints(localOrigin);
 
@@ -188,7 +221,7 @@ export const createIdp = (
       return oauthError("invalid_grant");
     }
     const now = Math.floor(Date.now() / 1000);
-    const idToken = await signIdToken({
+    const idToken = await signIdToken(signing, {
       iss: issuer,
       aud: grant.clientId,
       iat: now,
@@ -235,6 +268,24 @@ export const createIdp = (
       return callback;
     },
 
+    /**
+     * Signs with a new key from now on, published beside the ones before
+     * it, as a real IdP rotates: tokens it issued already stay valid.
+     */
+    rotateKey: async (): Promise<void> => {
+      signing = await newSigningKey();
+      published = [...published, signing];
+    },
+
+    /**
+     * Stops publishing the key it signs with, and keeps signing with it: a
+     * key the IdP withdrew, as after it leaked, in the hands of whoever
+     * still signs with it.
+     */
+    withdrawKey: (): void => {
+      published = published.filter((key) => key !== signing);
+    },
+
     /** Answers core's calls to the IdPs; anything else is a test failure. */
     fetch: async (
       input: RequestInfo | URL,
@@ -248,16 +299,14 @@ export const createIdp = (
       }
       if (isKeysEndpoint(url)) {
         return Response.json({
-          keys: [
-            {
-              kty: publicJwk.kty,
-              n: publicJwk.n,
-              e: publicJwk.e,
-              kid: keyId,
-              alg: "RS256",
-              use: "sig",
-            },
-          ],
+          keys: published.map((key) => ({
+            kty: key.publicJwk.kty,
+            n: key.publicJwk.n,
+            e: key.publicJwk.e,
+            kid: key.id,
+            alg: "RS256",
+            use: "sig",
+          })),
         });
       }
       const issuer = issuerOf(url);

@@ -47,6 +47,7 @@ import type {
   ConnectionScope,
   CatalogTool,
   ComposioToolRule,
+  ConsentAsked,
   ConnectionOwner,
   ConnectionPerson,
   ConnectionSummary,
@@ -158,13 +159,12 @@ import {
 } from "./stephen-reach.ts";
 import { pickSyncPlaces, readSyncPlaces } from "./sync-picks.ts";
 import {
-  anyMailboxPointed,
-  classesOn,
-  readToolClasses,
   allowReadToolsAs,
+  consentAsked,
+  readToolClasses,
   setToolChoicesAs,
-  withClassesOff,
   setToolClass,
+  withClassesOff,
 } from "./tool-classes.ts";
 
 // Connecting accounts, as core's part in it: the signed-in person's API
@@ -708,8 +708,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       returnTo: `${back.pathname}${back.search}`,
       // What a sign-in asked by class asks for (a suite's, or a connector's
       // that declares its rights); connect asks the rest for all they declare.
-      classes: await classesOn(this.#env),
-      sharedMailbox: await anyMailboxPointed(this.#env),
+      ...(await consentAsked(this.#env)),
     });
   }
 
@@ -1650,6 +1649,42 @@ export const clientMetadataResponse = (
   });
 };
 
+/**
+ * Whether the connection a consent just stored waits to be connected
+ * again for what was turned on since core read `asked`: a class an admin
+ * turned on, or a shared mailbox pointed at, while connect checked the
+ * grant and stored the connection. Turning it on asks the same of the
+ * connections connect holds by then (tool-classes.ts, shared-mailboxes.ts),
+ * which may be before this one was stored: read again after it was, one
+ * of the two finds it, and it is then read back. Neither Worker reads D1
+ * through a session or a replica, so the read after the store sees it.
+ */
+const askedAgainSince = async (
+  env: Env,
+  person: ConnectionPerson,
+  connectionId: string,
+  asked: ConsentAsked
+): Promise<boolean> => {
+  const now = await consentAsked(env);
+  const mailboxSince = now.sharedMailbox && !asked.sharedMailbox;
+  // A shared mailbox's rights to send from it come with Reach others.
+  const since = now.classes.filter(
+    (each) =>
+      !asked.classes.includes(each) || (mailboxSince && each === "reach-others")
+  );
+  if (since.length === 0 && !mailboxSince) {
+    return false;
+  }
+  await env.CONNECT.requireClassRights({
+    classes: since,
+    sharedMailbox: now.sharedMailbox,
+  });
+  const listed = await env.CONNECT.listConnections(person);
+  return listed.some(
+    ({ id, status }) => id === connectionId && status === "needs_reauth"
+  );
+};
+
 /** What a failed flow's redirect names for support, as its query has it. */
 const supportParams = (env: Env, error: unknown): [string, string][] => {
   const { reason, version, release } = supportOf(env, error);
@@ -1730,8 +1765,12 @@ export const handleConnectionCallback = async (
     return failed(authErrors.create("auth.unauthenticated").code);
   }
   let finished: { connectionId: string; returnTo: string };
+  let askedAgain: boolean;
   try {
     const person = await personOf(env, identity);
+    // What a suite's grant must hold to be kept: the classes on now, as
+    // the consent comes back, not as it started.
+    const asked = await consentAsked(env);
     // Read before finishing, which spends the flow: where to go back to if it fails.
     startedFrom = await env.CONNECT.flowReturn({ person, state });
     finished = await env.CONNECT.finishConnection({
@@ -1751,7 +1790,14 @@ export const handleConnectionCallback = async (
         params.get("connected_account_id"),
         identifierMaxLength
       ),
+      ...asked,
     });
+    askedAgain = await askedAgainSince(
+      env,
+      person,
+      finished.connectionId,
+      asked
+    );
     // The accounts it proves are theirs, for the reader lists the Brain
     // copies (GRA-1761): failed, the flow fails, and connecting again in
     // place claims them.
@@ -1762,6 +1808,11 @@ export const handleConnectionCallback = async (
     );
   } catch (error) {
     return failed(errorCodeOf(error), { error });
+  }
+  // Stored, then asked again for what was turned on since: what the
+  // person must do now is give the consent again.
+  if (askedAgain) {
+    return failed("connection.consent_partial");
   }
   // A chat app may be waiting on it (channels/connect-own.ts).
   onConnected?.(identity.userId);
