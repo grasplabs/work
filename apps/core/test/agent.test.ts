@@ -12,6 +12,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { agentApis } from "../src/agent-apis.ts";
+import { callableBy } from "../src/agent-capabilities.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
@@ -24,10 +26,12 @@ import {
   model,
   conversationIn,
   pausedReply,
+  chatOf,
   readApiStep,
   returnedText,
   says,
   testRunOpening,
+  toolResults,
   transcript,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
@@ -112,6 +116,72 @@ const restart = async (id: WorkspaceId): Promise<WorkspaceStub> => {
 const byText = (a: string, b: string): number => a.localeCompare(b, "en");
 
 describe("chat agent", () => {
+  it("hands over each API's declarations whole, every one its code calls, cut nowhere", async () => {
+    const { userId } = await signedInWithRole(idp, "builder");
+    const { stub, chat, ask } = await chatOf(
+      userId,
+      ...agentApis.map(({ name }) => readApiStep(name)),
+      says("Read.")
+    );
+
+    await ask("Read every API.");
+
+    const results = await toolResults(stub, chat.id);
+    const read = results.filter(({ tool }) => tool === "readApi");
+    expect(
+      read.map(({ isError, text }, at) => ({
+        isError,
+        whole: text.endsWith("\n}"),
+        declared: (agentApis[at]?.capabilities ?? [])
+          .filter((each) => callableBy(each, "code"))
+          .every(({ name }) => text.includes(`  ${name}(args: `)),
+      }))
+    ).toStrictEqual(
+      agentApis.map(() => ({ isError: false, whole: true, declared: true }))
+    );
+  });
+
+  it("refuses input that isn't JSON data, as any refused call: counted, recorded under the capability's name, and saying where", async () => {
+    const { stub, chat, personId, ask } = await newChat(
+      codeStep(
+        "export default async (self, env) => { const tried = async (input) => { try { return await env.chatInfo(input); } catch (error) { return error.message; } }; return [await tried({ bytes: new Uint8Array(1000) }), await tried({ at: new Date(0) }), await tried({ list: [{ deep: new Map() }] })]; };"
+      ),
+      says("Refused.")
+    );
+
+    await ask("Send bytes.");
+
+    const [result] = await codeResults(stub, chat.id);
+    expect(result).toStrictEqual({
+      isError: false,
+      text: returnedText([
+        "chatInfo refused its input:\n- /bytes: not JSON data (text, numbers, true or false, null, lists and objects only)",
+        "chatInfo refused its input:\n- /at: not JSON data (text, numbers, true or false, null, lists and objects only)",
+        "chatInfo refused its input:\n- /list/0/deep: not JSON data (text, numbers, true or false, null, lists and objects only)",
+      ]),
+    });
+    await vi.waitFor(
+      async () => {
+        const events = await allEvents();
+        const refused = events.filter(
+          ({ action, actor, detail }) =>
+            action === "agent.call" &&
+            actor.type === "agent" &&
+            actor.onBehalfOf === personId &&
+            detail.method === "chatInfo"
+        );
+        expect(
+          refused.map(({ detail }) => [detail.outcome, detail.reason])
+        ).toStrictEqual([
+          ["refused", "agent.input_invalid"],
+          ["refused", "agent.input_invalid"],
+          ["refused", "agent.input_invalid"],
+        ]);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+  });
+
   it("answers a question with a code step against the chat's API, its declaration read first", async () => {
     const { stub, chat, personId, provider, ask } = await newChat(
       readApiStep("chat"),

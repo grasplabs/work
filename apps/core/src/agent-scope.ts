@@ -107,7 +107,8 @@ export interface AgentApi {
  * handed (code-mode.ts `ApiBridge`), and everything the API keeps with the chat
  * (the run's lease, the calls it shows, what it read) is kept in that same
  * object, in process (`withOwnObject` in durable-objects.ts), never through
- * a call back into it. Its public methods are what the code may call.
+ * a call back into it. What the code and the model may call of it are the
+ * capabilities defined over its methods (agent-capabilities.ts).
  */
 export abstract class RunApi<S extends AgentScope = AgentScope> {
   /** The chat's object's env (`withOwnObject`). */

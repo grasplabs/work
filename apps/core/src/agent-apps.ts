@@ -14,9 +14,11 @@ import {
 } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { App, AppFiles, AppVersion } from "@grasp-os/shared/apps";
+import { businessProcesses } from "@grasp-os/shared/business-processes";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { memberRoleSchema } from "@grasp-os/shared/subject-members";
 import { z } from "zod";
 
 import { defineCapability } from "./agent-capabilities.ts";
@@ -169,11 +171,13 @@ export class AppsApi extends RunApi {
 
   /**
    * Calls a public function of App `app` for the chat's person (spec 32.6):
-   * `request` is the call, `{ reference, args, idempotencyKey? }`, bounded
-   * in bytes as JSON text, as a page's call is. Needs the agent's permission on the App:
-   * `read` for a query, `write` for a mutation or an action, checked once
-   * the run's check passed and before the request is read (either action),
-   * again for its kind once read, and again before every protected step of
+   * `request` is the call, `{ reference, args, idempotencyKey? }`, plain
+   * JSON data its capability checked as it crossed (agent-capabilities.ts),
+   * bounded in bytes as JSON text, as a page's call is. Needs the agent's
+   * permission on the App: `read` for a query, `write` for a mutation or an
+   * action, checked once the run's check passed and before the request's
+   * text is made or its kind read (either action), again for its kind once
+   * read, and again before every protected step of
    * the call, so a revoked grant stops a call already running. The person's
    * role in the App is checked by the call itself. In a chat that used
    * something only its person may read (private-reads.ts), a write is held
@@ -379,11 +383,11 @@ export class AppsApi extends RunApi {
   }
 }
 
-/** An App's ID, as `appsList` gives it. */
+/** An App's ID, as `env.appsList` gives it. */
 const appParameter = str({
   minLength: 1,
   maxLength: 512,
-  description: "The App's ID, as `appsList` gives it.",
+  description: "The App's ID, as `env.appsList` gives it.",
 });
 
 /** `env.apps*`. */
@@ -396,6 +400,7 @@ export const appsApi: AgentApi = {
   capabilities: [
     defineCapability({
       name: "appsList",
+      callers: ["code"],
       description: "The Apps the person has a role in, oldest first.",
       parameters: obj({}),
       returns: arr(
@@ -403,13 +408,32 @@ export const appsApi: AgentApi = {
           id: str(),
           name: str(),
           description: str(),
-          owner: str(),
+          owner: str({ description: "Who created it." }),
+          responsible: str({ description: "Who answers for it." }),
+          audience: nullable(
+            obj(
+              { type: oneOf(["person", "team"]), id: str() },
+              { description: "The team or person it is made for, if said." }
+            )
+          ),
+          blueprint: nullable(
+            str({ description: "What it was made from, if anything." })
+          ),
           currentVersion: nullable(
             int({
               description:
                 "The live version, the one that runs; null until its first publish.",
             })
           ),
+          liveLabel: nullable(
+            str({ description: "The live version's label, `YY.MM.N`." })
+          ),
+          archived: bool(),
+          link: nullable(str({ description: "Its own address's last part." })),
+          process: nullable(oneOf(businessProcesses)),
+          role: oneOf(memberRoleSchema.options, {
+            description: "The person's role in it.",
+          }),
           createdAt: str(),
         })
       ),
@@ -417,6 +441,7 @@ export const appsApi: AgentApi = {
     }),
     defineCapability({
       name: "appsFiles",
+      callers: ["code"],
       description:
         "An App's files by path, at `version`, or at its latest version without one. Only for Apps the person builds.",
       parameters: obj({ app: appParameter, version: opt(int({ minimum: 1 })) }),
@@ -426,6 +451,7 @@ export const appsApi: AgentApi = {
     }),
     defineCapability({
       name: "appsCall",
+      callers: ["code"],
       description:
         "Calls a public function (query, mutation or action) of an App's current version for the person, by its reference, its name and kind: `request` is the call, `{ reference, args, idempotencyKey? }`, at most 132 KiB as JSON. Calls made at once may run one at a time, in the order made, each within its own 30 seconds, and at most 8 at once (more answer `function.sandbox_busy`). Needs a permission on the App (`read` for a query, `write` otherwise), granted by an admin. Answers the result as data: `{ result: { ok: true, value } | { ok: false, error }, manifestHash }`. Once this chat has used something only the person can read, a mutation or an action is held for them to confirm in the chat instead, as the App's members would read what it writes: it answers `{ held }` and has not run. Tell them it waits for them, and end your turn; you are told how they decided.",
       parameters: obj({
@@ -461,7 +487,19 @@ export const appsApi: AgentApi = {
               }),
             }),
           ]),
+          provenance: nullable(
+            unknown({
+              description:
+                "Where what the call read comes from: each connection it read, with the resources its connector named.",
+            })
+          ),
           manifestHash: nullable(str()),
+          generations: opt(
+            map(int(), {
+              description:
+                "A mutation's: the generation each table it changed moved to.",
+            })
+          ),
         }),
         obj({ held: obj({ id: str(), expiresAt: str() }) }),
       ]),
@@ -470,16 +508,25 @@ export const appsApi: AgentApi = {
     }),
     defineCapability({
       name: "appsVersions",
+      callers: ["code"],
       description:
         "An App's versions, newest first, at most 100 before `before`. Only for Apps the person builds.",
       parameters: obj({ app: appParameter, before: opt(int({ minimum: 1 })) }),
       returns: arr(
         obj({
+          kind: lit("app"),
+          app: str(),
           version: int(),
+          label: nullable(
+            str({
+              description:
+                "What people call it, `YY.MM.N`, once it went live; null for one never live.",
+            })
+          ),
           parent: nullable(int()),
+          tree: str({ description: "The SHA-256 of its files." }),
           files: int(),
           author: str(),
-          message: str(),
           createdAt: str(),
         })
       ),

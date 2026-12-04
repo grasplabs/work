@@ -25,7 +25,7 @@ import { signedInApi } from "./sign-in.ts";
 // only once it may read it, never what a run returned
 // (agent-workflow-build.test.ts, "lists and follows a workflow's runs only
 // once it may read it, never what a run returned"). Gone with App
-// workflows: `env.workflows.list`, `runs` and `status` of an App's own
+// workflows: listing, the runs and the status of an App's own
 // workflows and runs, read as part of the App, and where such a run
 // failed.
 

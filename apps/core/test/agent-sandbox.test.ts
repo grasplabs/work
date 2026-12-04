@@ -101,7 +101,6 @@ describe("chat agent sandbox", () => {
           "brainFindEntities",
           "brainGetEntity",
           "brainGaps",
-          "searchBrain",
         ],
         imported: [],
         exports: [],

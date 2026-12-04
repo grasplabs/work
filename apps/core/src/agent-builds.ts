@@ -12,6 +12,7 @@ import {
   union,
   unknown,
 } from "@earendil-works/pi-schema";
+import type { Properties } from "@earendil-works/pi-schema";
 import {
   definitionSources,
   definitionText,
@@ -33,9 +34,13 @@ import type {
 } from "@grasp-os/shared/apps";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import type { PreviewProblem } from "@grasp-os/shared/chat";
+import type {
+  definitionToolNames,
+  PreviewProblem,
+} from "@grasp-os/shared/chat";
 import type { DefinitionPlan } from "@grasp-os/shared/data-model";
 import type { ResolvedDependencyRequest } from "@grasp-os/shared/dependencies";
+import { diagnosticCategories } from "@grasp-os/shared/diagnostics";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -51,6 +56,11 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { z } from "zod";
 
 import { defineCapability } from "./agent-capabilities.ts";
+import type {
+  Capability,
+  CapabilityCall,
+  CapabilityTurn,
+} from "./agent-capabilities.ts";
 import { asPerson } from "./agent-person.ts";
 import type { PersonRead } from "./agent-person.ts";
 import {
@@ -68,6 +78,7 @@ import {
   changePlan,
   definitionPlan,
   generatedPaths,
+  maxDefinitionOperations,
   operationDetail,
   refuseGeneratedFiles,
 } from "./app-definition.ts";
@@ -93,6 +104,7 @@ import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { timedStage, withStages } from "./build-stages.ts";
+import { codeLimits, utf8Bytes } from "./code-mode.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
 import type { DraftFile, DraftState } from "./draft-store.ts";
@@ -1802,7 +1814,20 @@ const diagnostics = arr(
 /** One build's result: `none` when there's nothing of its kind. */
 const build = obj({
   status: oneOf(["ok", "failed", "none", "error"]),
-  diagnostics,
+  diagnostics: arr(
+    obj({
+      file: nullable(str()),
+      line: nullable(int()),
+      column: opt(int()),
+      rule: opt(str()),
+      category: oneOf(diagnosticCategories, {
+        description: "What kind of finding it is.",
+      }),
+      severity: oneOf(["error", "warning"]),
+      message: str(),
+      fix: opt(str()),
+    })
+  ),
   error: opt(
     str({
       description:
@@ -1837,7 +1862,7 @@ const savedProperties = {
 };
 
 /** The SHA-256 of each file a write wrote. */
-const saved = map(str(), {
+const savedHashes = map(str(), {
   description:
     "The SHA-256 of each file it wrote, as saved (fixed and formatted).",
 });
@@ -1862,8 +1887,8 @@ const writtenProperties = {
 };
 export const writtenAnswer = obj(writtenProperties);
 
-/** What a write of the draft's files answers, as `buildWrite` answers it. */
-const writeAnswer = obj({ ...writtenProperties, saved });
+/** What a write of the draft's files answers, as `env.buildWrite` answers it. */
+const writeAnswer = obj({ ...writtenProperties, saved: savedHashes });
 
 /** A call of the draft's preview, as it answered. */
 const previewAnswer = union([
@@ -1876,7 +1901,7 @@ const previewAnswer = union([
   }),
 ]);
 
-/** A call of the draft's preview, as `buildCall` and `buildCalls` take it. */
+/** A call of the draft's preview, as `env.buildCall` and `env.buildCalls` take it. */
 const previewCall = {
   method: str({
     minLength: 1,
@@ -1885,14 +1910,641 @@ const previewCall = {
   args: opt(unknown({ description: "Its input object." })),
 };
 
-/** The App a capability works on, by its ID. */
+/** What a definition change answers, as `changeDefinition` and its tools answer it. */
+export const definitionAnswer = union([
+  obj({ ok: lit(false), problem: str() }),
+  obj({
+    ok: lit(true),
+    plan: obj({
+      accepted: bool(),
+      addedTables: arr(str()),
+      renamedTables: arr(obj({ from: str(), to: str() })),
+      renamedFields: arr(obj({ table: str(), from: str(), to: str() })),
+      addedFields: arr(obj({ table: str(), field: str() })),
+      widenedFields: arr(obj({ table: str(), field: str() })),
+      checks: arr(obj({ table: str(), field: str(), answer: unknown() })),
+      keptTables: arr(str()),
+      keptFields: arr(obj({ table: str(), field: str() })),
+      accessChanges: arr(str()),
+      sensitiveTables: arr(str()),
+      refused: arr(obj({ table: str(), field: opt(str()), reason: str() })),
+    }),
+    ...writtenProperties,
+    saved: savedHashes,
+  }),
+]);
+
+/** Most lines `searchFiles` answers with. */
+const maxMatches = 100;
+
+/** Most characters of a matching line `searchFiles` answers with. */
+const maxLineChars = 300;
+
+/** Where a file is: the App, and its path in the App. */
+export const fileKey = (app: string, path: string): string =>
+  JSON.stringify([app, path]);
+
+/** Most characters of an ID, a path or a name a tool takes. */
+const maxNameChars = 512;
+
+/** Most files one `writeFile` call writes. */
+const maxFilesPerWrite = 50;
+
+/**
+ * Most UTF-8 bytes of a file `readFile` hands over at once: the room a
+ * result has, less some for the note of where it was cut.
+ */
+const maxReadBytes = codeLimits.outputBytes - 1024;
+
 const appParameter = str({
   minLength: 1,
-  maxLength: 512,
-  description: "The App's ID, as `appsList` gives it.",
+  maxLength: maxNameChars,
+  description: "The App's ID, as `env.appsList` gives it.",
 });
 
-/** `env.build*`: building Apps, besides the draft's file and definition tools (agent-tools.ts). */
+const pathParameter = str({
+  minLength: 1,
+  maxLength: maxNameChars,
+  description: "The file's path in the App, such as `src/routes/index.tsx`.",
+});
+
+/** What the file tools say of what they answer with. */
+const answersWithDiagnostics =
+  "Answers with what fails in the whole App now (`errors`, and `diagnostics` by file: compile, types, lint and the React Compiler, all at once): fix the errors and write again, without asking the person about each. If the same error comes back three times, stop and tell the person in plain words what you're stuck on. Publishing refuses while any error remains.";
+
+/** A type, as the definition tools take it. */
+const typeParameter = str({
+  minLength: 1,
+  maxLength: 20_000,
+  description:
+    'The type as code writes it with `v`: `v.string().max(200)`, `v.enum(["open", "done"])`, `v.id("customers")`, `v.person().optional()`, `v.number().integer().default(0)`.',
+});
+
+/** A value records the App holds already take, as the definition tools take it. */
+const answerParameter = opt(
+  unknown({
+    description:
+      "The value records the table holds already take where they lack this field (JSON that fits its type): needed when a required field is added to, or narrowed on, a table that may hold records. It belongs to the version this draft becomes, used once as that version is published: a draft starts with none, and a plan check left unanswered asks for it again.",
+  })
+);
+
+const modeParameter = union(
+  [lit("owner"), lit("appMembers"), lit("appBuilders"), lit("none")],
+  {
+    description:
+      "Who reaches the table's records: only their owner, the App's members, its builders, or nobody.",
+  }
+);
+
+const ruleParameter = union([
+  obj({ kind: lit("owner") }),
+  obj({
+    kind: union([lit("person"), lit("team")]),
+    field: str({ minLength: 1, maxLength: 64 }),
+  }),
+  obj({
+    kind: lit("role"),
+    role: union([lit("builder"), lit("user")]),
+  }),
+]);
+
+/** A table's access, as `addTable` and `setAccess` take it. */
+const accessProperties = {
+  read: modeParameter,
+  write: modeParameter,
+  rows: opt(
+    obj(
+      {
+        read: opt(arr(ruleParameter, { minItems: 1, maxItems: 8 })),
+        write: opt(arr(ruleParameter, { minItems: 1, maxItems: 8 })),
+      },
+      {
+        description:
+          'Row rules, which of its rows each caller reaches, with `read` or `write` access `appMembers` or `appBuilders`: `{ kind: "owner" }` (who inserted it), `{ kind: "person", field }` (a `v.person()` field names them), `{ kind: "team", field }` (a text field holds their team\'s ID), `{ kind: "role", role: "builder" }`.',
+      }
+    )
+  ),
+};
+
+/** A table's name, as the definition tools take it. */
+const tableParameter = str({
+  minLength: 1,
+  maxLength: 64,
+  description: "The table, by its name.",
+});
+
+/** A field's name, as the definition tools take it. */
+const fieldParameter = str({
+  minLength: 1,
+  maxLength: 64,
+  description: "The field, by its name.",
+});
+
+/** A server function's path, as the definition tools take it. */
+const functionParameter = (description: string) =>
+  str({ minLength: 1, maxLength: 512, description });
+
+/** The definition change `operation` of `app`, as `changeDefinition` makes it. */
+const define = async (
+  { env, scope }: CapabilityCall,
+  app: string,
+  operation: unknown
+) => await new BuildApi(env, scope).define(app, operation);
+
+/** The App's draft of `app`, as `env.buildFiles` gives it. */
+const draftFilesOf = async ({ env, scope }: CapabilityCall, app: string) =>
+  await new BuildApi(env, scope).files(app);
+
+/**
+ * The file at `path` of the draft of `app`, read alone, or a refusal
+ * saying what there is.
+ */
+const fileOf = async (
+  { env, scope }: CapabilityCall,
+  app: string,
+  path: string
+): Promise<{ content: string; revision: number }> => {
+  const { content, revision, paths } = await new BuildApi(env, scope).file(
+    app,
+    path
+  );
+  if (content === null) {
+    const there = paths ?? [];
+    throw new Error(
+      `No file ${path} in the App's draft. Its files: ${there.length === 0 ? "none yet" : there.join(", ")}.`
+    );
+  }
+  return { content, revision };
+};
+
+/**
+ * The lines `fromLine` to `toLine` of `content` (from 1, both included;
+ * all of it without), as its own text, cut where it passes
+ * {@link maxReadBytes}. A part of the file ends with a note, after a
+ * blank line, of which lines it is and how to read on.
+ */
+export const fileLines = (
+  content: string,
+  fromLine = 1,
+  toLine?: number
+): string => {
+  const lines = content.split("\n");
+  const last = Math.min(toLine ?? lines.length, lines.length);
+  const shown: string[] = [];
+  let bytes = 0;
+  for (let at = fromLine; at <= last; at += 1) {
+    const line = lines[at - 1] ?? "";
+    bytes += utf8Bytes(line) + 1;
+    if (bytes > maxReadBytes && shown.length > 0) {
+      break;
+    }
+    shown.push(line);
+  }
+  const end = fromLine + shown.length - 1;
+  if (fromLine === 1 && end >= lines.length) {
+    return shown.join("\n");
+  }
+  const more =
+    end < lines.length
+      ? ` Read on with fromLine: ${end + 1}.`
+      : " That is the end of the file.";
+  return `${shown.join("\n")}\n\n[Lines ${fromLine} to ${end} of ${lines.length}.${more}]`;
+};
+
+/** How many times `part` occurs in `text`. */
+const occurrences = (text: string, part: string): number =>
+  part === "" ? 0 : text.split(part).length - 1;
+
+/**
+ * The lines of `files` that contain `wanted` (in lower case), as
+ * `path:line:text`, in the file or folder `path` (all of them without),
+ * up to {@link maxMatches}, and how many more there were.
+ */
+const linesWith = (
+  files: Record<string, string>,
+  wanted: string,
+  path: string | undefined
+): { matches: string[]; leftOut?: number } => {
+  const folder = path === undefined || path.endsWith("/") ? path : `${path}/`;
+  const within = (file: string): boolean =>
+    path === undefined || file === path || file.startsWith(folder ?? "");
+  const matches: string[] = [];
+  let more = 0;
+  const searched = Object.entries(files)
+    .filter(([file]) => within(file))
+    .toSorted(([a], [b]) => a.localeCompare(b));
+  for (const [file, content] of searched) {
+    for (const [index, line] of content.split("\n").entries()) {
+      if (!line.toLowerCase().includes(wanted)) {
+        continue;
+      }
+      if (matches.length < maxMatches) {
+        matches.push(`${file}:${index + 1}:${line.slice(0, maxLineChars)}`);
+      } else {
+        more += 1;
+      }
+    }
+  }
+  return more === 0 ? { matches } : { matches, leftOut: more };
+};
+
+/**
+ * What each definition tool takes besides the App, by its name, which is
+ * the operation it makes (`changeDefinition`'s `op`), and what it says of
+ * itself: a tool of its own each, and an item of `changeDefinition`'s.
+ */
+const definitionOperations = {
+  addTable: {
+    description: `Adds a table to the App's data model, with its fields (each a type by name) and its access (who reads and who writes its records; nobody until you say).`,
+    parameters: {
+      name: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "Its name: a letter, then letters, digits or _.",
+      }),
+      fields: opt({
+        ...map(typeParameter),
+        description: "Its fields: each one's type, by its name.",
+      }),
+      access: opt(obj(accessProperties)),
+    },
+  },
+  addField: {
+    description: `Adds a field to a table.`,
+    parameters: {
+      table: tableParameter,
+      name: str({ minLength: 1, maxLength: 64 }),
+      type: typeParameter,
+      answer: answerParameter,
+    },
+  },
+  changeField: {
+    description: `Changes a field's type. Widening it (a higher max, a value more, optional) keeps every record as it is; narrowing it checks every record as the version is published.`,
+    parameters: {
+      table: tableParameter,
+      field: fieldParameter,
+      type: typeParameter,
+      answer: answerParameter,
+    },
+  },
+  renameField: {
+    description: `Renames a field: it keeps its ID, so its indexes, row rules and the values the App's records hold follow it, those moving to the new name as the version is published.`,
+    parameters: {
+      table: tableParameter,
+      field: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "The field, by its name now.",
+      }),
+      name: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "Its new name.",
+      }),
+    },
+  },
+  renameTable: {
+    description: `Renames a table: it keeps its ID, so its records, indexes, row rules and every field that refers to it (\`v.id\`) follow it, the table taking the new name as the version is published. Change the code that names it (\`ctx.db.query("…")\`) to the new name.`,
+    parameters: {
+      table: tableParameter,
+      name: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "Its new name.",
+      }),
+    },
+  },
+  setAccess: {
+    description: `Sets who reaches a table's records: its \`read\` and \`write\` access, and its row rules. The store enforces them on every read and write, whichever server function reads or writes. \`sensitive\` keeps the table's values out of its change history and records every read of it in the audit log.`,
+    parameters: {
+      table: tableParameter,
+      access: obj(accessProperties, {}),
+      sensitive: opt(bool()),
+    },
+  },
+  addIndex: {
+    description: `Adds an index a query orders and pages a table by (\`.withIndex(name)\`): its fields in order, scalar ones or \`_createdAt\`/\`_updatedAt\`. With \`search\`, the table's one full-text search index instead, over its text fields (\`ctx.db.search(table, text)\`).`,
+    parameters: {
+      table: tableParameter,
+      name: opt(
+        str({
+          minLength: 1,
+          maxLength: 64,
+          description:
+            "Its name, which `.withIndex(name)` reads; a search index has none.",
+        })
+      ),
+      fields: arr(str({ minLength: 1, maxLength: 64 }), {
+        minItems: 1,
+        maxItems: 8,
+      }),
+      search: opt(bool()),
+    },
+  },
+  addPermission: {
+    description: `Adds something the App reaches outside itself, written as code declares it: \`permission.ai({ maxOutputTokens: 2000 })\`, \`permission.connection("mail", { contract: "microsoft-365.users.messages@1", actions: ["list"] })\`, \`permission.workflow("triage", { args: v.object({...}), returns: v.object({...}) })\`, \`permission.grasp()\` (the platform's statistics), \`permission.brain({...})\`, \`permission.files({ operations: [...] })\`, \`permission.links({ origins: [...] })\`, or \`people\` (reading the organization's people). Every server function may then use it, as its kind allows (\`ctx.connections.<alias>\`, \`ctx.ai\`, \`ctx.workflows.<alias>\`). It grants nothing: an admin binds or grants each.`,
+    parameters: {
+      permission: str({ minLength: 1, maxLength: 20_000 }),
+    },
+  },
+  bindWorkflow: {
+    description: `Binds workflow \`workflow\` under the App's workflow permission \`alias\` (added first with \`addPermission\`), with this draft: declares the events its pages and mutations send, the listen tasks waiting on them and the decisions people answer, as the workflow's live version has them, so \`workflows.<alias>\` in \`@server/_generated/api\` names them, and binds the workflow once the App version this draft becomes is published, in the same step. Its starts run the workflow's live version, so bind only what the person asked for. Bind it again to declare what a new version of the workflow added. \`events\`, \`listens\` and \`decisions\`, each optional, declare only those of the live version by name (a listen task only with its declared events): leave out what the App no longer uses, so the workflow can drop it once this is published.`,
+    parameters: {
+      alias: str({ minLength: 1, maxLength: 64 }),
+      workflow: str({ minLength: 1, maxLength: 256 }),
+      events: opt(arr(str({ minLength: 1 }))),
+      listens: opt(arr(str({ minLength: 1 }))),
+      decisions: opt(arr(str({ minLength: 1 }))),
+    },
+  },
+  moveField: {
+    description: `Moves a field to its place among its table's fields (\`to\`, from 0): the order the schema and the App's Data view list them in. Nothing a record holds changes.`,
+    parameters: {
+      table: tableParameter,
+      field: fieldParameter,
+      to: int({ minimum: 0 }),
+    },
+  },
+  renameFunction: {
+    description: `Renames a query or mutation, keeping its stable ID, so the workflows calling it keep calling it under its new name. Each one the code exports gets an ID as it is committed, and one gone loses it: code alone can't tell a rename from a function removed and another added, so say a rename with this, and move or rename the export in the code to the new path in the same turn.`,
+    parameters: {
+      function: functionParameter("Its path now."),
+      name: functionParameter("Its new path."),
+    },
+  },
+  removeTable: {
+    description: `Removes a table from the App's data model. Its records stay in the App's store, never dropped, but no function reads them any more; a table another table links to (\`v.id\`) can't go until that link does.`,
+    parameters: { table: tableParameter },
+  },
+  removeField: {
+    description: `Removes a field from a table. Its values stay in the records, never dropped. Refused while an index, the search index or a row rule reads it: remove or change those first.`,
+    parameters: {
+      table: tableParameter,
+      field: fieldParameter,
+    },
+  },
+  removeIndex: {
+    description: `Removes an index by its name, or, with \`search\`, the table's search index.`,
+    parameters: {
+      table: tableParameter,
+      name: opt(str({ minLength: 1, maxLength: 64 })),
+      search: opt(bool()),
+    },
+  },
+  removePermission: {
+    description: `Removes a permission the App declares, by its alias (\`people\` for reading the organization's people). Server code that still uses it stops building.`,
+    parameters: {
+      alias: str({ minLength: 1, maxLength: 64 }),
+    },
+  },
+} satisfies Record<
+  Exclude<(typeof definitionToolNames)[number], "changeDefinition">,
+  { description: string; parameters: Properties }
+>;
+
+/** The definition tools' operations, by name, in the order they are offered. */
+const definitionOperationNames = Object.keys(definitionOperations).filter(
+  (op): op is keyof typeof definitionOperations =>
+    Object.hasOwn(definitionOperations, op)
+);
+
+/**
+ * Records what a write of `paths` of the draft of `app` saved there
+ * (fixed and formatted), by the SHA-256 the write answered for each
+ * (`saved`): the draft at the write's revision, so the next replace or
+ * edit is checked against it without reading the draft again. Someone
+ * else's write since is found then, as the file differs from it
+ * (`requireAsKnown`). A path the write answered no hash for is known no
+ * more, to be read again first.
+ */
+const knowSaved = (
+  { known, know }: CapabilityTurn,
+  app: string,
+  paths: readonly string[],
+  saved: Readonly<Record<string, string>> | undefined
+): void => {
+  for (const path of paths) {
+    const hash = saved?.[path];
+    if (hash === undefined) {
+      known.delete(fileKey(app, path));
+    } else {
+      known.set(fileKey(app, path), hash);
+      know?.(path, hash);
+    }
+  }
+};
+
+/**
+ * Refuses a replace or an edit of `paths` of the draft of `app`, whose
+ * files are `held` now, where the draft holds one otherwise than this
+ * chat last read or wrote it: someone else changed it since, and writing
+ * over it would lose their change. A file this chat never knew, or the
+ * draft doesn't hold, is the caller's to decide.
+ */
+const requireAsKnown = async (
+  known: ReadonlyMap<string, string>,
+  app: string,
+  held: Readonly<Record<string, string>>,
+  paths: readonly string[]
+): Promise<void> => {
+  const moved: string[] = [];
+  for (const path of paths) {
+    const content = held[path];
+    const knew = known.get(fileKey(app, path));
+    if (
+      content !== undefined &&
+      knew !== undefined &&
+      // oxlint-disable-next-line no-await-in-loop -- one hash at a time
+      (await sha256Hex(content)) !== knew
+    ) {
+      moved.push(path);
+    }
+  }
+  if (moved.length > 0) {
+    throw new Error(
+      `${moved.join(", ")} changed in the draft since you last read it, by someone else: read it again with readFile, and write it over what it holds now.`
+    );
+  }
+};
+
+/**
+ * The build API's capabilities over a draft's files and its definition,
+ * the ones the agent uses most: offered to the model as tools of their
+ * own too (`direct`).
+ */
+export const buildFileCapabilities: readonly Capability[] = [
+  defineCapability({
+    name: "readFile",
+    callers: ["model"],
+    executionMode: "parallel",
+    description:
+      "Reads one file of an App's draft, as the draft has it now: its text as it is, or the lines `fromLine` to `toLine` (from 1). A long file is cut, and then ends with a note of the lines shown and where to read on.",
+    parameters: obj({
+      app: appParameter,
+      path: pathParameter,
+      fromLine: opt(int({ minimum: 1 })),
+      toLine: opt(int({ minimum: 1 })),
+    }),
+    returns: str(),
+    run: async (call, { app, path, fromLine, toLine }, { known, know }) => {
+      const { content } = await fileOf(call, app, path);
+      const hash = await sha256Hex(content);
+      known.set(fileKey(app, path), hash);
+      know?.(path, hash);
+      return fileLines(content, fromLine, toLine);
+    },
+  }),
+  defineCapability({
+    name: "writeFile",
+    callers: ["model"],
+    description: `Writes whole files into an App's draft, creating or replacing each: \`files\` by path, up to ${maxFilesPerWrite} in one call, which saves them together. A file the draft changed already is replaced only once you read it with readFile in this chat. ${answersWithDiagnostics}`,
+    parameters: obj({
+      app: appParameter,
+      files: {
+        ...map(str()),
+        minProperties: 1,
+        maxProperties: maxFilesPerWrite,
+        description: "Each file's whole text, by its path in the App.",
+      },
+    }),
+    returns: writtenAnswer,
+    run: async (call, { app, files }, turn) => {
+      // Whole files, created or replaced as given, over the draft as it is
+      // now. A file the draft changes is replaced only once this chat has
+      // read or written it, as editFile asks, and one it knows only while
+      // the draft still holds it as it knew it: the shared draft may hold
+      // another builder's change to it, which a blind replace would lose.
+      // One as the version the draft is over has it loses nothing: that
+      // version keeps it.
+      const draft = await draftFilesOf(call, app);
+      const paths = Object.keys(files);
+      const unread = paths.filter(
+        (path) =>
+          draft.changed.includes(path) && !turn.known.has(fileKey(app, path))
+      );
+      if (unread.length > 0) {
+        throw new Error(
+          `Read ${unread.join(", ")} with readFile before you replace it: the draft changed it already, and you haven't read it in this chat.`
+        );
+      }
+      await requireAsKnown(turn.known, app, draft.files, paths);
+      const { saved, ...written } = await new BuildApi(
+        call.env,
+        call.scope
+      ).write(app, files, { revision: draft.revision });
+      knowSaved(turn, app, paths, saved);
+      return written;
+    },
+  }),
+  defineCapability({
+    name: "editFile",
+    callers: ["model"],
+    description: `Replaces \`oldText\`, which must occur exactly once in the file, with \`newText\`, in an App's draft. Read the file with \`readFile\` first: a file you haven't read or written in this chat is refused. For several edits, make several calls. Answers as \`writeFile\` does.`,
+    parameters: obj({
+      app: appParameter,
+      path: pathParameter,
+      oldText: str({
+        minLength: 1,
+        description: "The exact text to replace, as the file has it.",
+      }),
+      newText: str({
+        description: "The text to put in its place.",
+      }),
+    }),
+    returns: writtenAnswer,
+    run: async (call, { app, path, oldText, newText }, turn) => {
+      if (!turn.known.has(fileKey(app, path))) {
+        throw new Error(
+          `Read ${path} with readFile before you edit it: you haven't read it in this chat.`
+        );
+      }
+      const { content, revision } = await fileOf(call, app, path);
+      await requireAsKnown(turn.known, app, { [path]: content }, [path]);
+      const found = occurrences(content, oldText);
+      if (found !== 1) {
+        throw new Error(
+          found === 0
+            ? `oldText isn't in ${path}: read it again, and copy the text exactly.`
+            : `oldText occurs ${found} times in ${path}: give more of the text around it, so it occurs once.`
+        );
+      }
+      turn.guard();
+      // Only over the revision just read: another's write, a discard or a
+      // restore since refuses the edit rather than writing the old file
+      // over it.
+      const { saved, ...written } = await new BuildApi(
+        call.env,
+        call.scope
+      ).write(
+        app,
+        { [path]: content.replace(oldText, () => newText) },
+        { revision }
+      );
+      knowSaved(turn, app, [path], saved);
+      return written;
+    },
+  }),
+  ...definitionOperationNames.map((op) =>
+    defineCapability({
+      name: op,
+      callers: ["model"],
+      description: definitionOperations[op].description,
+      parameters: obj({
+        app: appParameter,
+        ...definitionOperations[op].parameters,
+      }),
+      returns: definitionAnswer,
+      run: async (call, { app, ...input }) =>
+        await define(call, app, { op, ...input }),
+    })
+  ),
+  defineCapability({
+    name: "changeDefinition",
+    callers: ["model", "code"],
+    description: `Makes up to ${maxDefinitionOperations} of the definition tools' changes as one change of the App's definition: \`changes\`, each a tool's input without \`app\`, with \`op\` the tool's name (\`{ op: "addField", table: "notes", name: "due", type: "v.timestamp().optional()" }\`). Each is checked as its own tool checks it, in order, each on the definition the ones before it left, and they are saved together, or none of them when any is refused. Answers as the tools do, for all of them at once: \`ok: false\` with the \`problem\` saves nothing; otherwise the \`plan\` of what it does to the App's records, and what its pages compile to now. For a new App's tables, fields, indexes, access and permissions in one call.`,
+    parameters: obj({
+      app: appParameter,
+      changes: arr(
+        union(
+          definitionOperationNames.map((op) =>
+            obj({ op: lit(op), ...definitionOperations[op].parameters })
+          )
+        ),
+        { minItems: 1, maxItems: maxDefinitionOperations }
+      ),
+    }),
+    returns: definitionAnswer,
+    run: async (call, { app, changes }) => await define(call, app, changes),
+  }),
+  defineCapability({
+    name: "searchFiles",
+    callers: ["model"],
+    executionMode: "parallel",
+    description: `Finds the lines of an App's draft that contain \`text\` (ignoring case), as \`path:line:text\`, up to ${maxMatches}: \`leftOut\` says how many more there are. With \`path\`, only that file, or the files under that folder (\`server\`).`,
+    parameters: obj({
+      app: appParameter,
+      text: str({
+        minLength: 1,
+        maxLength: 200,
+        description: "The text to find.",
+      }),
+      path: opt(
+        str({
+          minLength: 1,
+          maxLength: maxNameChars,
+          description: "A file or folder to search in.",
+        })
+      ),
+    }),
+    returns: obj({ matches: arr(str()), leftOut: opt(int()) }),
+    run: async (call, { app, text, path }) => {
+      const { files } = await draftFilesOf(call, app);
+      return linesWith(files, text.toLowerCase(), path);
+    },
+  }),
+];
+
+/** `env.build*`: building Apps, its draft's files and its definition. */
 export const buildApi: AgentApi = {
   name: "build",
   summary:
@@ -1975,7 +2627,7 @@ What the App is, its definition (its name, its tables with their
 fields, indexes, access and row rules, and its permissions: data Grasp
 keeps with each version, no file), changes only through the definition tools
 (\`changeDefinition\`, \`addTable\`, …), which write \`grasp.config.ts\` and
-\`server/schema.ts\` from it; \`buildWrite\` and \`writeFile\` refuse both. What it does is its functions
+\`server/schema.ts\` from it; \`env.buildWrite\` and \`writeFile\` refuse both. What it does is its functions
 (\`query\`, \`mutation\`, \`action\` and their
 \`internal\` forms) exported from files under \`server/\`, Convex's way:
 the file's path is the API (\`server/tasks.ts\`'s \`list\` is
@@ -2063,17 +2715,33 @@ There's no \`.call(name, args)\`.
 Never write a URL, key or token into code: the App reaches other
 systems only through its connections.`,
   capabilities: [
+    ...buildFileCapabilities,
     defineCapability({
       name: "buildBlueprints",
+      callers: ["code"],
       description:
         "The blueprints an App may start from, newest first: `id` names each, which a plan's App part names (`blueprint`, `proposePlan`) when one fits. Build it makes the App from it.",
       parameters: obj({}),
-      returns: arr(obj({ id: str(), name: str(), description: str() })),
+      returns: arr(
+        obj({
+          id: str(),
+          name: str(),
+          description: str(),
+          app: nullable(str({ description: "The App it was saved from." })),
+          version: nullable(int({ description: "That App's version." })),
+          markedBy: nullable(str()),
+          markedAt: str(),
+          permissions: arr(
+            unknown({ description: "A permission an App from it declares." })
+          ),
+        })
+      ),
       run: async ({ env, scope }) =>
         await new BuildApi(env, scope).blueprints(),
     }),
     defineCapability({
       name: "buildFiles",
+      callers: ["code"],
       description:
         "The App's draft: every file as the draft has them, the version it is over (the App's latest when the draft began), its revision, and the paths it changed.",
       parameters: obj({ app: appParameter }),
@@ -2088,8 +2756,9 @@ systems only through its connections.`,
     }),
     defineCapability({
       name: "buildWrite",
+      callers: ["code"],
       description:
-        "Writes files into the draft: new content by path, or null to delete one. Only over `revision`: the one you read with `buildFiles`, or the one your last write answered. Refused with `draft.conflict` if the draft moved since (another builder or agent wrote it): read `buildFiles` again, redo your change on what it has now, and write over its revision. TypeScript is saved fixed and formatted (oxfmt, and what Ultracite's rules fix themselves): read the file again before editing it by text. Answers once the App's check of the revision it made is done, with every finding of its pages (what doesn't parse or compile, types, the design system's checks, the React Compiler's refusals), its server code and Ultracite's lint, sorted by file, and `outcome`: `passed` (the preview shows it); `refused` (fix the errors and write again: the preview keeps its last build that passed until then); `unchecked` (a build couldn't run now, in `notChecked`); `superseded` (another builder or agent wrote a newer revision before it was checked, `supersededBy`: read `buildFiles` again); or `pending` (still being checked: `buildCheck` reads it). What the preview runs into is checked when you would answer: you are told what fails, to fix it then, and it is checked again once you have.",
+        "Writes files into the draft: new content by path, or null to delete one. Only over `revision`: the one you read with `env.buildFiles`, or the one your last write answered. Refused with `draft.conflict` if the draft moved since (another builder or agent wrote it): read `env.buildFiles` again, redo your change on what it has now, and write over its revision. TypeScript is saved fixed and formatted (oxfmt, and what Ultracite's rules fix themselves): read the file again before editing it by text. Answers once the App's check of the revision it made is done, with every finding of its pages (what doesn't parse or compile, types, the design system's checks, the React Compiler's refusals), its server code and Ultracite's lint, sorted by file, and `outcome`: `passed` (the preview shows it); `refused` (fix the errors and write again: the preview keeps its last build that passed until then); `unchecked` (a build couldn't run now, in `notChecked`); `superseded` (another builder or agent wrote a newer revision before it was checked, `supersededBy`: read `env.buildFiles` again); or `pending` (still being checked: `env.buildCheck` reads it). What the preview runs into is checked when you would answer: you are told what fails, to fix it then, and it is checked again once you have.",
       parameters: obj({
         app: appParameter,
         changes: map(nullable(str())),
@@ -2101,8 +2770,9 @@ systems only through its connections.`,
     }),
     defineCapability({
       name: "buildCall",
+      callers: ["code"],
       description:
-        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it, with no connections, Brain or models (`permission.unavailable`); what it wrote with `console`, in the next `buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
+        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it, with no connections, Brain or models (`permission.unavailable`); what it wrote with `console`, in the next `env.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
       parameters: obj({ app: appParameter, ...previewCall }),
       returns: previewAnswer,
       run: async ({ env, scope }, { app, method, args }) =>
@@ -2110,7 +2780,8 @@ systems only through its connections.`,
     }),
     defineCapability({
       name: "buildCalls",
-      description: `Makes up to ${maxCalls} \`buildCall\`s in one go, each as \`buildCall\` makes it: queries side by side, at most ${callsAtOnce} under way, and each mutation or action only after every call listed before it, and before any listed after it, so the store changes in the order listed and a query reads what came before it. Each call's answer, in the order listed; rejected as the first call in that order that threw: its \`code\`, a \`message\` that names the call, and \`details\` with \`call\` (its place in the list, from 0), \`method\` and \`answers\` (those of the calls before it, whose changes stay). Use it to try several functions, or to add example records, at once.`,
+      callers: ["code"],
+      description: `Makes up to ${maxCalls} \`env.buildCall\`s in one go, each as \`env.buildCall\` makes it: queries side by side, at most ${callsAtOnce} under way, and each mutation or action only after every call listed before it, and before any listed after it, so the store changes in the order listed and a query reads what came before it. Each call's answer, in the order listed; rejected as the first call in that order that threw: its \`code\`, a \`message\` that names the call, and \`details\` with \`call\` (its place in the list, from 0), \`method\` and \`answers\` (those of the calls before it, whose changes stay). Use it to try several functions, or to add example records, at once.`,
       parameters: obj({
         app: appParameter,
         calls: arr(obj(previewCall)),
@@ -2121,8 +2792,9 @@ systems only through its connections.`,
     }),
     defineCapability({
       name: "buildCheck",
+      callers: ["code"],
       description:
-        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `buildCall` the server yourself. A preview reaches nothing outside it: a function's call through a permission (a connection, the Brain, a model) rejects with `permission.unavailable`, and a page's workflow run with `app.preview_side_effect`. Handle either as a failed call, as a page must live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
+        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `env.buildCall` the server yourself. A preview reaches nothing outside it: a function's call through a permission (a connection, the Brain, a model) rejects with `permission.unavailable`, and a page's workflow run with `app.preview_side_effect`. Handle either as a failed call, as a page must live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
       parameters: obj({ app: appParameter }),
       returns: obj({
         passed: bool(),
@@ -2150,7 +2822,7 @@ systems only through its connections.`,
             }),
             {
               description:
-                "The newest lines the draft's server code wrote with `console` there, your `buildCall`s included: at most 20 and 4,000 characters together. They fail nothing.",
+                "The newest lines the draft's server code wrote with `console` there, your `env.buildCall`s included: at most 20 and 4,000 characters together. They fail nothing.",
             }
           ),
           logsLeftOut: int(),
@@ -2161,6 +2833,7 @@ systems only through its connections.`,
     }),
     defineCapability({
       name: "buildRequestPermission",
+      callers: ["code"],
       description:
         'Asks for a permission the App needs, as its builders do: an admin grants it or not, and it allows nothing until then. `binding` is the name the App\'s code reaches it by, such as `MAIL`. To recall the Brain (`ctx.brain.recall`, declared as `permission.brain({ operations: ["recall"] })`), or to select and read its skills (`ctx.brain.skills.select` and `.read`, operations `"skills.select"` and `"skills.read"`), or to read its entities (`ctx.brain.entities.get` and `.find`, operations `"entities.get"` and `"entities.find"`, as everyone in the company may read them), or to remember and forget in the App\'s own name (`ctx.brain.remember` and `.forget`, operations `"remember"` and `"forget"`, read back only through the App\'s own entity reads, by whoever uses the App), it asks for `{ type: "platform" }` with actions `["brain"]`. A recall answers what everyone in the company may read, never anyone\'s own content. To recall teams\' content too, name those teams by ID (`{ type: "platform", teams: ["<team id>"] }`): a recall then also answers, of them, the teams the person it is for is in, and the App can be shared only with people in all of them; its skills stay the company\'s. An App that recalls can\'t be shared with a guest. Today everything in the Brain is one person\'s own: nothing readable by the whole company or by a team, so a recall returns an empty pack, with teams named or not: say so, and never build a feature that depends on it finding something. A write is refused, saying why, unless a person calls from the App\'s page (never an agent or a workflow), every table is read by everyone who uses the App (no owner\'s, person\'s or team\'s rows; builders\' alone refuse a builder), and nothing it can reach is narrower than the company (a personal connection, a team\'s part of the Brain, another App): design an App that remembers that way.',
       parameters: obj({
@@ -2185,6 +2858,7 @@ systems only through its connections.`,
     }),
     defineCapability({
       name: "buildResolveDependencies",
+      callers: ["code"],
       description:
         "Asks for the App's npm packages: resolved into one exact graph from the npm registry and proposed as one request, which the App's builder approves or denies on a card in this chat. You can't approve it, and nothing may use the packages until they do; once approved, the App's Pages and server functions import them by name from your next write. Ask for what you need: packages add up, and what is approved stays until you take it out with `remove`, which the builder approves the same way. A request still waiting is replaced by your next one. Known malware is refused; lookalike names and advisories are shown to the builder.\n\nPages run sandboxed: no network but the App's own functions (nothing from the internet, not even a package's own extra files such as its `.wasm` or worker file), no `eval` or `new Function`, no browser storage, no threads or `SharedArrayBuffer`, no popups or downloads. HTML written from strings works, except markup naming an `iframe`, `object`, `embed`, `link`, `meta` or `base`; a package's own Trusted Types policy is refused. Workers start only from `blob:` or `data:` addresses; WebAssembly compiles only from bytes the code already holds. A package that needs a web worker runs in Chrome, Edge and Firefox but not in Safari, where a Page starts none: prefer a package, or a mode of one, that works without, and tell the person plainly when their App needs one. Use inline SVG icons, not `<use>` sprites: a click on a `<use>` does nothing in a Page, in a label or button too. Don't ask for packages that fetch in the browser (map tiles, Mapbox, Google Maps, Firebase, analytics, CDN fonts), load their own `.wasm` or worker file (sql.js, onnxruntime-web), or compile code from strings (ajv without standalone code, template compilers). Charts: the kit's recharts first.",
       parameters: obj({
@@ -2252,26 +2926,3 @@ systems only through its connections.`,
     }),
   ],
 };
-
-/** What a definition change answers, as `changeDefinition` and its tools answer it. */
-export const definitionAnswer = union([
-  obj({ ok: lit(false), problem: str() }),
-  obj({
-    ok: lit(true),
-    plan: obj({
-      accepted: bool(),
-      addedTables: arr(str()),
-      addedFields: arr(obj({ table: str(), field: str() })),
-      widenedFields: arr(obj({ table: str(), field: str() })),
-      checks: arr(obj({ table: str(), field: str(), answer: unknown() })),
-      keptTables: arr(str()),
-      keptFields: arr(obj({ table: str(), field: str() })),
-      accessChanges: arr(str()),
-      sensitiveTables: arr(str()),
-      refused: arr(obj({ table: str(), field: opt(str()), reason: str() })),
-    }),
-    ...savedProperties,
-    saved,
-    notChecked: obj({ pages: opt(str()) }),
-  }),
-]);

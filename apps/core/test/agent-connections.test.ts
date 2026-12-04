@@ -667,11 +667,10 @@ describe("a chat's connections", setUpTime, () => {
     ]);
   });
 
-  it("find the same held write when the code asks for it again while it waits, whatever options it passes, and hold a new one once it is decided", async () => {
-    // A fourth argument, as the API once took a key there, is ignored: two
-    // keys don't make two actions.
+  it("find the same held write when the code asks for it again while it waits, and hold a new one once it is decided", async () => {
+    // The same write asked twice in one run is one held action.
     const twice = codeStep(
-      `export default async (self, env) => { const ids = []; for (const key of ["first", "second"]) { ids.push((await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoiceMail)} })).pending.id); } return ids; };`
+      `export default async (self, env) => { const ids = []; for (let asked = 0; asked < 2; asked += 1) { ids.push((await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoiceMail)} })).pending.id); } return ids; };`
     );
     const { person, mail, chat, grant } = await setUp(
       twice,

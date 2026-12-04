@@ -2976,7 +2976,7 @@ export const agentWakes = sqliteTable(
  * The documents an admin gave an agent to answer from
  * (agent-documents.ts): the text core read from each file, never the file
  * itself, which nothing keeps. The agent reads the text in any chat it
- * answers (`env.chat.readDocument`). Gone with the agent.
+ * answers, as its code read it. Gone with the agent.
  */
 export const agentDocuments = sqliteTable(
   "agent_documents",

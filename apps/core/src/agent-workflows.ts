@@ -281,7 +281,7 @@ const workflowParameter = str({
 
 /** Where a start asked for stands. */
 const startOf = (status: Schema, extra: Record<string, Schema>) =>
-  obj({ status, held: str(), workflow: str(), version: int(), ...extra });
+  obj({ status, held: str(), workflow: str(), ...extra });
 
 /** `env.workflows*`. */
 export const workflowsApi: AgentApi = {
@@ -292,6 +292,7 @@ export const workflowsApi: AgentApi = {
   capabilities: [
     defineCapability({
       name: "workflowsAskable",
+      callers: ["code"],
       description:
         "Workflows the person may ask you to start for them: those they could start themselves whose owners allow asking, each at the version a start runs, with the JSON Schema its args must match. Only in a chat app (Microsoft Teams); empty or refused elsewhere.",
       parameters: obj({}),
@@ -303,15 +304,17 @@ export const workflowsApi: AgentApi = {
     }),
     defineCapability({
       name: "workflowsOffer",
+      callers: ["code"],
       description:
-        "Offers to start one of `workflowsAskable`'s workflows with `args`: a card under your answer shows the person its values and a Start button. Nothing starts until they press it; then it runs as them, and they are told here when it ends. Offer only what they asked for, with values from what they said; say in your answer that the card is there. At most 10 values, shown whole.",
+        "Offers to start one of `env.workflowsAskable`'s workflows with `args`: a card under your answer shows the person its values and a Start button. Nothing starts until they press it; then it runs as them, and they are told here when it ends. Offer only what they asked for, with values from what they said; say in your answer that the card is there. At most 10 values, shown whole.",
       parameters: obj({ workflow: workflowParameter, args: unknown() }),
-      returns: obj({ offer: str(), workflow: str(), version: int() }),
+      returns: obj({ offer: str(), workflow: str() }),
       run: async ({ env, scope }, { workflow, args }) =>
         await new WorkflowsApi(env, scope).offer(workflow, args),
     }),
     defineCapability({
       name: "workflowsIndependent",
+      callers: ["code"],
       description:
         "The independent workflows (`workflowBuild*`) you may follow, of those the person has a role in. `title` is the name people gave one, to call it by when you speak of it; null for none. A workflow is still referenced by its `id` and `name`, never by its title.",
       parameters: obj({}),
@@ -329,6 +332,7 @@ export const workflowsApi: AgentApi = {
     }),
     defineCapability({
       name: "workflowsIndependentRuns",
+      callers: ["code"],
       description:
         "An independent workflow's runs, newest first, at most 50: every run for its builders, the person's own for a user. Their state, never what a run returned or why it failed.",
       parameters: obj({ workflow: workflowParameter }),
@@ -354,8 +358,9 @@ export const workflowsApi: AgentApi = {
     }),
     defineCapability({
       name: "workflowsStart",
+      callers: ["code"],
       description:
-        'Asks to start independent workflow `workflow` with `args`, as the person you act for, at its current version. Nothing runs yet: it waits for them to confirm it in Grasp, and `status` says "waiting"; say in your answer that it waits for them. Call again with the same `key` to see where it stands ("started"; "refused", with why, when your grant or their access went before it started; "declined"; "lapsed"; "withdrawn", as something this chat read was erased: tell them), never with a new key for the same start. Only once an admin granted you `start` on it, and only one the person could start themselves. In a chat app (Microsoft Teams, Slack) it is refused: use `workflowsOffer` there. Ask only for what the person asked for.',
+        'Asks to start independent workflow `workflow` with `args`, as the person you act for, at its current version. Nothing runs yet: it waits for them to confirm it in Grasp, and `status` says "waiting"; say in your answer that it waits for them. Call again with the same `key` to see where it stands ("started"; "refused", with why, when your grant or their access went before it started; "declined"; "lapsed"), never with a new key for the same start. Only once an admin granted you `start` on it, and only one the person could start themselves. In a chat app (Microsoft Teams, Slack) it is refused: use `env.workflowsOffer` there. Ask only for what the person asked for.',
       parameters: obj({
         workflow: workflowParameter,
         args: unknown(),
@@ -365,7 +370,7 @@ export const workflowsApi: AgentApi = {
         startOf(lit("waiting"), { expiresAt: str() }),
         startOf(lit("started"), { start: str() }),
         startOf(lit("refused"), { code: str() }),
-        startOf(oneOf(["declined", "lapsed", "withdrawn"]), {}),
+        startOf(oneOf(["declined", "lapsed"]), {}),
       ]),
       run: async ({ env, scope }, { workflow, args, key }) =>
         await new WorkflowsApi(env, scope).start(workflow, args, key),

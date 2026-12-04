@@ -195,6 +195,7 @@ const skillsCapabilities = (personal: boolean) => {
   return [
     defineCapability({
       name: "skillsSelect",
+      callers: ["code"],
       description:
         "The skills that apply to a task, in your words, best first, a few at most; none when none shares the task's words: then go without, never with a skill that only seems close. A skill is how something is done here, at one version: keep it for the whole task, and read that version.",
       parameters: obj({ task: str({ minLength: 1 }) }),
@@ -214,6 +215,7 @@ const skillsCapabilities = (personal: boolean) => {
     }),
     defineCapability({
       name: "skillsRead",
+      callers: ["code"],
       description:
         "A skill at exactly the version listed or selected: its whole SKILL.md.",
       parameters: obj({
@@ -222,7 +224,7 @@ const skillsCapabilities = (personal: boolean) => {
           {
             open: true,
             description:
-              "A skill as `skillsSelect` gave it, or as the chat's skills list it.",
+              "A skill as `env.skillsSelect` gave it, or as the chat's skills list it.",
           }
         ),
       }),

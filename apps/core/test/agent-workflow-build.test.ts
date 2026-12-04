@@ -105,6 +105,14 @@ const definitionOf = (status = "done"): string =>
  * by `replies`, with an App the builder released, and `grant`: a
  * permission of the agent's own, to read a collection for everyone.
  */
+/** A permission's row, as the agent asked for it. */
+const rowOf = async (id: string) =>
+  await env.DB.prepare(
+    "SELECT subject_type, subject_id, status, requested_by FROM permissions WHERE id = ?"
+  )
+    .bind(id)
+    .first();
+
 const setUp = async (
   replies: ProviderReply[],
   role: "builder" | "user" = "builder"
@@ -538,21 +546,32 @@ describe("the agent building an independent workflow", () => {
         requested: z.object({ id: z.string(), status: z.string() }),
       })
       .parse(returned(result?.text));
-    const row = await env.DB.prepare(
-      "SELECT subject_type, subject_id, status, requested_by FROM permissions WHERE id = ?"
-    )
-      .bind(requested.id)
-      .first();
-    expect({ named, status: requested.status, row }).toStrictEqual({
+    // Behind the boundary, the method itself asks for the workflow alone,
+    // whatever subject its request names.
+    const { workflowBuild } = await buildingApisIn(chat);
+    const direct = await workflowBuild.requestPermission(mine.id, {
+      subject: chat.agent,
+      object: { type: "workflow", workflowId: child.id },
+      actions: ["start"],
+      binding: "OTHER",
+    });
+    const asked = {
+      subject_type: "workflow",
+      subject_id: mine.id,
+      status: "requested",
+      requested_by: builder.userId,
+    };
+    expect({
+      named,
+      status: requested.status,
+      row: await rowOf(requested.id),
+      direct: await rowOf(direct.id),
+    }).toStrictEqual({
       named:
         "workflowBuildRequestPermission refused its input:\n- /request/subject: unknown field",
       status: "requested",
-      row: {
-        subject_type: "workflow",
-        subject_id: mine.id,
-        status: "requested",
-        requested_by: builder.userId,
-      },
+      row: asked,
+      direct: asked,
     });
   });
 });
