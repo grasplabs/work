@@ -119,6 +119,9 @@ import { panelOf } from "./step-health.ts";
 
 const STORE = "grasp.concept.canvas-build.v2";
 
+/** The farthest out the view zooms: a wide workflow still fits whole. */
+const MIN_ZOOM = 0.2;
+
 /** Room left beside a board fitted to the stage's width. */
 const FIT_MARGIN = 96;
 // Between a chosen card and its settings.
@@ -1442,7 +1445,7 @@ export const BuildCanvas = ({
         ? 1
         : (stage.width - FIT_MARGIN) / Math.max(1, right - left);
     const tall = room === undefined ? 1 : room / Math.max(1, foot);
-    const fit = Math.max(0.4, Math.floor(Math.min(1, tall, wide) * 10) / 10);
+    const fit = Math.max(0.4, Math.floor(Math.min(1, tall, wide) * 20) / 20);
     setZoom(fit);
     setPan([-((left + right) / 2 - AXIS_X) * fit, 0]);
   };
@@ -1477,7 +1480,7 @@ export const BuildCanvas = ({
     zoom,
     zoomBy: (step) => {
       setZoom((now) =>
-        Math.min(1.5, Math.max(0.4, Math.round((now + step) * 10) / 10))
+        Math.min(1.5, Math.max(MIN_ZOOM, Math.round((now + step) * 10) / 10))
       );
     },
     handleFit: () => {
@@ -1509,15 +1512,6 @@ export const BuildCanvas = ({
     },
   };
   useKeys(true, tools);
-  // A saved workflow opens on the whole of it.
-  const opened = useRef(false);
-  useEffect(() => {
-    if (initial !== undefined && !opened.current) {
-      opened.current = true;
-      tools.handleFit();
-    }
-  });
-
   /** The chosen card or line, deleted. */
   const remove = () => {
     if (choice === null) {
