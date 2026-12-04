@@ -37,7 +37,8 @@ import { settlesSubmission } from "./refusals.ts";
 //   the fields the function requires, and of its optional fields only
 //   those the person changed since the form opened or last saved, so a
 //   mutation that patches what it is sent keeps everyone else's changes
-//   to the record's other fields.
+//   to the record's other fields. While one of its saves is in flight,
+//   what the record holds isn't known yet: it sends every field.
 // - `useForm(schema, { defaultValues, onSubmit })` is a local form: a
 //   native schema validates, `onSubmit` gets its normalized output.
 // - `useForm(decision, { defaultValues, onSubmit })` is the local form of
@@ -55,8 +56,10 @@ import { settlesSubmission } from "./refusals.ts";
 //
 // - A double click saves twice: a submit while one is active joins it.
 // - A save goes through with what the person kept typing: one snapshot of
-//   the arguments is taken per submission; the field helpers lock while
-//   it is active.
+//   the arguments, and of the fields they came from, is taken per
+//   submission; the field helpers lock while it is active. What a save
+//   that lands marks as saved, and resends while its outcome is unknown,
+//   is its own snapshot, never the fields as they are by then.
 // - A lost answer turns into a second save: the session client recovers
 //   a mutation under its key, which it alone picks. A submission whose
 //   outcome is unknown keeps its arguments and the key the client says it
@@ -85,10 +88,11 @@ import { settlesSubmission } from "./refusals.ts";
 //   order made; the form neither locks nor says it is saving, resets at
 //   once with `resetOnSuccess`, and the next submit is a new submission.
 //   Its failure takes the change back (the client drops the update), puts
-//   back what was typed unless the person typed anew since, sends the
-//   fields again on the next submit, and shows why: beside the fields
-//   only while they hold what it sent. `onSuccess` still waits for the
-//   save to land, as a form gone by then could show no failure.
+//   back what was typed unless the person typed anew since, and shows
+//   why: beside the fields only while they hold what it sent. One whose
+//   outcome is unknown locks the fields, whatever they hold by then, and
+//   is sent again as it went. `onSuccess` still waits for the save to
+//   land, as a form gone by then could show no failure.
 
 /**
  * Whether a resend that failed with `error` may not have run (a sign-out,
@@ -118,6 +122,8 @@ const initialStatus: FormStatus = Object.freeze({
 interface Submission {
   /** The normalized arguments, or the schema's output, to send. */
   readonly input: unknown;
+  /** The fields it was made from: what it saves, once it lands. */
+  readonly values: Record<string, unknown>;
   /** The key the session client said it went under, its outcome unknown. */
   readonly key?: string;
   /**
@@ -562,7 +568,7 @@ export class FormBinding {
       });
       return { issues: issueDetails(checked.issues) };
     }
-    return { input: this.#changed(checked.value, values) };
+    return { input: this.#changed(checked.value, values), values };
   }
 
   /**
@@ -570,14 +576,18 @@ export class FormBinding {
    * `values`: every field its arguments require or fill in with a
    * default, and an optional field only when it differs from what the
    * last save sent (or, before one, the form's defaults), so an edit sends
-   * a patch, and one after `reset` sends what the reset put back. A local form's callback gets its whole output.
+   * a patch, and one after `reset` sends what the reset put back. While a
+   * save of the form is in flight, what the record will hold depends on
+   * whether it lands, so all of `input` goes, as a local form's callback
+   * gets its whole output.
    */
   #changed(input: unknown, values: Record<string, unknown>): unknown {
     const target = this.#target;
     if (
       target.kind !== "function" ||
       target.args.kind !== "object" ||
-      !isPlainObject(input)
+      !isPlainObject(input) ||
+      this.#unsettled > 0
     ) {
       return input;
     }
@@ -612,7 +622,6 @@ export class FormBinding {
       fieldIssues: {},
       applicationError: undefined,
     });
-    const sentValues = this.#formOf().state.values;
     let result: unknown;
     try {
       result = await this.#send(submission);
@@ -620,7 +629,18 @@ export class FormBinding {
       throw this.#failed(error, submission);
     }
     this.#uncertain = undefined;
-    this.#succeeded(result, sentValues);
+    this.#landed(submission);
+    // Cleared only while the fields hold what it sent: what the person
+    // typed since (while a save shown at once was in flight) stays.
+    const form = this.#formOf();
+    if (
+      this.#options.resetOnSuccess === true &&
+      same(form.state.values, submission.values)
+    ) {
+      form.reset(this.initialValues, { keepDefaultValues: true });
+    }
+    this.#set({ phase: "idle", attempted: false });
+    void this.#notify(result, this.#started);
     return result;
   }
 
@@ -628,15 +648,14 @@ export class FormBinding {
    * Sends `submission` with the form's optimistic update, taken as done
    * as it goes (see the header). What the record holds as far as the form
    * knows (`#lastSent`, `#savedValues`) moves only once a save lands, so
-   * a submit made while another is in flight sends that one's fields too,
-   * and a failure leaves them to be sent again.
+   * a failure leaves its fields to be sent again.
    */
   async #submitInstantly(
     submission: Submission,
     started: number
   ): Promise<unknown> {
     const form = this.#formOf();
-    const typed = form.state.values;
+    const typed = submission.values;
     const reset = this.#options.resetOnSuccess === true;
     this.#unsettled += 1;
     if (reset) {
@@ -675,8 +694,7 @@ export class FormBinding {
     }
     this.#unsettled -= 1;
     // Saves land in the order sent: the last one in is what the record holds.
-    this.#savedValues = reset ? undefined : typed;
-    this.#lastSent = this.#savedValues;
+    this.#landed(submission);
     this.#tellGuard();
     void this.#notify(result, started);
     return result;
@@ -769,18 +787,15 @@ export class FormBinding {
     return error;
   }
 
-  /** A submission committed: the values saved, the reset and the callback. */
-  #succeeded(result: unknown, sentValues: Record<string, unknown>): void {
-    // Set first: the guard `#set` tells reads it.
+  /**
+   * `submission` landed: the fields it was made from are what the record
+   * holds, kept as saved unless the form resets on success. Set before
+   * the guard is told, which reads them.
+   */
+  #landed(submission: Submission): void {
     this.#savedValues =
-      this.#options.resetOnSuccess === true ? undefined : sentValues;
+      this.#options.resetOnSuccess === true ? undefined : submission.values;
     this.#lastSent = this.#savedValues;
-    this.#set({ phase: "idle", attempted: false });
-    if (this.#options.resetOnSuccess === true) {
-      this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
-      this.#tellGuard();
-    }
-    void this.#notify(result, this.#started);
   }
 
   /**

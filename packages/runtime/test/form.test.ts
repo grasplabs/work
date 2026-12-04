@@ -354,6 +354,59 @@ describe("a form whose submission's outcome is unknown", () => {
     });
   });
 
+  it("sends exactly what a save shown at once sent again, the person's typing since kept in the fields, unsaved", async () => {
+    const { promise: answered, resolve } = Promise.withResolvers<null>();
+    // The save's answer is lost, and the resend finds its receipt gone:
+    // whether it committed is unknown, its key kept.
+    const { client, sent, guards } = host(async () => {
+      await answered;
+      if (sent.length === 1) {
+        return "lost";
+      }
+      return sent.length === 2
+        ? { failed: "submission.expired", category: "operational" }
+        : { value: noteId };
+    });
+    const { binding, form } = formOf(client, api.notes.create, {
+      defaultValues: { title: "", body: "" },
+      resetOnSuccess: true,
+      optimisticUpdate: () => {
+        // What the page shows is the kit's test; this is what is sent.
+      },
+    });
+    binding.setMounted(true);
+    form.setFieldValue("title", "First");
+    binding.fieldChanged("title");
+    const saving = settle(binding.submit());
+    await turns();
+    // The form cleared at once; the person starts the next.
+    form.setFieldValue("title", "Second");
+    binding.fieldChanged("title");
+    resolve(null);
+    await saving;
+    const unknown = binding.status();
+    await binding.submit();
+    expect({
+      unknown: { phase: unknown.phase, locked: unknown.locked },
+      sent: new Set(
+        sent.map(({ input, idempotencyKey }) =>
+          JSON.stringify({ input, idempotencyKey })
+        )
+      ).size,
+      input: sent.at(-1)?.input,
+      title: form.state.values.title,
+      guarded: guards.at(-1),
+    }).toStrictEqual({
+      unknown: { phase: "uncertain", locked: true },
+      // One submission, under one key, however often it was asked.
+      sent: 1,
+      input: { title: "First", body: "" },
+      // What the person typed since is theirs, not saved.
+      title: "Second",
+      guarded: true,
+    });
+  });
+
   it("never discards a submission still in flight", async () => {
     const { promise: held, resolve } = Promise.withResolvers<null>();
     const { client } = host(async () => {
@@ -526,7 +579,7 @@ describe("a form editing a record", () => {
     });
   });
 
-  it("sends a save made while another is in flight with that one's fields too, so either may fail", async () => {
+  it("sends every field of a save made while another is in flight, so either may fail and a change undone is saved", async () => {
     const answers: ((answer: Answer) => void)[] = [];
     const { client, sent, guards } = host(async () => {
       const { promise, resolve } = Promise.withResolvers<Answer>();
@@ -548,11 +601,19 @@ describe("a form editing a record", () => {
     binding.fieldChanged("body");
     const second = binding.submit();
     await turns();
+    // The title back to what the record held before the first save.
+    form.setFieldValue("title", record.title);
+    binding.fieldChanged("title");
+    const third = binding.submit();
+    await turns();
     answers.shift()?.({ failed: "note.locked" });
     await first;
     await turns();
     answers.shift()?.({ value: record });
     await second;
+    await turns();
+    answers.shift()?.({ value: record });
+    await third;
     expect({
       sent: sent.map(({ input }) => input),
       guarded: guards.at(-1),
@@ -560,8 +621,9 @@ describe("a form editing a record", () => {
       sent: [
         { id: record._id, title: "Edited" },
         { id: record._id, title: "Edited", body: "More notes" },
+        { id: record._id, title: record.title, body: "More notes" },
       ],
-      // The second landed with everything typed: nothing left unsaved.
+      // The last landed with everything typed: nothing left unsaved.
       guarded: false,
     });
   });

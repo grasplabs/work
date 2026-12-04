@@ -228,8 +228,9 @@ const publishSeeded = async (
 };
 
 /**
- * The records of an App's board, and its accruals if it keeps them,
- * imported by its owner while its board's table has none.
+ * The records of an App's board, and its accruals if it keeps them, each
+ * table imported by its owner while it has none: a seed that stopped
+ * between two imports imports the rest when it runs again.
  */
 const seedBoardRecords = async (
   owner: Session,
@@ -240,15 +241,6 @@ const seedBoardRecords = async (
   if (currentVersion === null) {
     return;
   }
-  const { records } = await owner.api.apps.data.records(
-    app,
-    board.table,
-    currentVersion,
-    null
-  );
-  if (records.length > 0) {
-    return;
-  }
   const imports = [
     { table: board.table, ...boardCsv(board) },
     ...(board.accruals === undefined
@@ -256,6 +248,16 @@ const seedBoardRecords = async (
       : [{ table: "accruals", ...accrualsCsv(board) }]),
   ];
   for (const { table, csv, mapping } of imports) {
+    // oxlint-disable-next-line no-await-in-loop -- one table at a time
+    const { records } = await owner.api.apps.data.records(
+      app,
+      table,
+      currentVersion,
+      null
+    );
+    if (records.length > 0) {
+      continue;
+    }
     // oxlint-disable-next-line no-await-in-loop -- one table at a time
     const result = await owner.api.apps.data.import(app, table, {
       version: currentVersion,

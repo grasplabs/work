@@ -303,8 +303,8 @@ const euros = new Intl.NumberFormat("en", {
 });
 
 /**
- * Shows the accruals as \`change\` makes them, with their total worked out
- * again from them, as the server works it out.
+ * Shows the accruals as \`change\` makes them, as many as the query takes,
+ * with their total worked out again from them, as the server works it out.
  */
 const showEntries = (
   localStore: OptimisticLocalStore,
@@ -312,7 +312,7 @@ const showEntries = (
 ) => {
   const shown = localStore.getQuery(api.accruals.overview);
   if (shown !== undefined) {
-    const entries = change(shown.entries);
+    const entries = change(shown.entries).slice(0, 200);
     localStore.setQuery(api.accruals.overview, {}, {
       entries,
       total: entries.reduce((sum, entry) => sum + entry.amount, 0),

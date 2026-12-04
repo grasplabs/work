@@ -57,7 +57,8 @@ interface UseForm {
  *   record, and patch what the form sends: two people changing different
  *   fields both keep their changes. A mutation's `optimisticUpdate` shows
  *   the change at once, and the form doesn't wait for it
- *   (`MutationFormOptions`).
+ *   (`MutationFormOptions`); one submitted while another is in flight
+ *   sends every field, as what the record will hold isn't known yet.
  * - `useForm(schema, { defaultValues, onSubmit })`: a local form, checked
  *   by a native schema, `onSubmit` given its normalized output.
  * - `useForm(workflows.<wf>.decisions.<key>, { defaultValues, onSubmit })`:

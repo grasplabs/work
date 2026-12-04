@@ -127,14 +127,17 @@ import { api } from "@server/_generated/api";
 import type { Doc, Id } from "@server/_generated/dataModel";
 import { createFileRoute } from "@tanstack/react-router";
 
-/** Shows the tasks as `change` makes them, the count worked out again from them. */
+/**
+ * Shows the tasks as `change` makes them, as many as the query takes, the
+ * count worked out again from them.
+ */
 const showTasks = (
   localStore: OptimisticLocalStore,
   change: (tasks: Doc<"tasks">[]) => Doc<"tasks">[]
 ) => {
   const board = localStore.getQuery(api.board.overview);
   if (board !== undefined) {
-    const tasks = change(board.tasks);
+    const tasks = change(board.tasks).slice(0, 100);
     const done = tasks.filter((task) => task.done).length;
     localStore.setQuery(api.board.overview, {}, { tasks, done });
   }
@@ -197,7 +200,7 @@ export const Route = createFileRoute("/board")({ component: Board });
 ```
 
 - **Read what you change from `localStore` each time the update runs**: it runs again over newer results. `getQuery` reads a result as the Page shows it, `setQuery` shows another, and `getAllQueries` gives one query's results for every argument (a `usePaginatedQuery` list's pages). Only queries the Page shows change. Return new values; never change what you read.
-- **Add** the row where the query would put it: on top of a list newest first, in the first page of a paginated one, and only in results whose arguments it matches. **Edit**: change the field in each result that holds the record. **Delete**: take it out of each.
+- **Add** the row where the query would put it: on top of a list newest first, in the first page of a paginated one, and only in results whose arguments it matches. Keep only as many rows as the query takes. **Edit**: change the field in each result that holds the record. **Delete**: take it out of each.
 - **Totals**: when one query answers a list and totals worked out from it, change both in the same `setQuery`, working them out again from the rows the update holds. A total over more rows than the Page loads moves by the row's amount.
 - **With an update** the control the person used stays enabled, a form clears at once (`resetOnSuccess`), and nothing shows a spinner. A Page's mutations with an update are sent in the order made. If one fails, its change goes back and the App's message shows: a form shows it, with what was typed back in its fields; a call rejects with it. `DataTable` does the same for a cell whose `edit` passes an update.
 
