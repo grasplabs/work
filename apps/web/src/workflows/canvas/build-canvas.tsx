@@ -100,6 +100,7 @@ import {
 } from "./run-motion.tsx";
 import { cardAt, focusAt, scriptOf } from "./run-script.ts";
 import type { CardState } from "./run-script.ts";
+import { panelOf } from "./step-health.ts";
 
 // The build canvas (concept/workflow-canvas only): one free canvas a person
 // builds a workflow on. It starts from a trigger. Steps come from the steps
@@ -150,7 +151,8 @@ const styles = stylex.create({
     width: "100%",
     height: "100%",
     overflow: "hidden",
-    borderRadius: `calc(${radius.xl} + ${space["4"]})`,
+    // Inside the page card, at the page's room from its edge: the card's corner less that room.
+    borderRadius: `calc(${radius.md} - ${space["3"]})`,
     cornerShape: radius.shape,
     backgroundColor: flowVars.ground,
     backgroundImage: `radial-gradient(${colors.border} ${size.textureDot}, transparent ${size.textureDot})`,
@@ -363,6 +365,19 @@ const styles = stylex.create({
     boxShadow: shadow.lg,
   },
   cornerBeside: { insetInlineStart: `calc(19rem + ${space["4"]})` },
+  // A chosen step's panel, docked at the canvas's end edge as the studio draws it.
+  stepPanel: {
+    position: "absolute",
+    zIndex: 20,
+    insetBlockStart: space["4"],
+    insetInlineEnd: space["4"],
+    insetBlockEnd: space["4"],
+    width: size.sidePanelWidth,
+    maxWidth: `calc(100% - 2 * ${space["4"]})`,
+    display: "flex",
+    flexDirection: "column",
+    userSelect: "text",
+  },
   palette: {
     position: "absolute",
     zIndex: 20,
@@ -1052,6 +1067,31 @@ const Settings = ({
           </ToggleGroup>
         </div>
       ) : null}
+    </div>
+  );
+};
+
+/** A chosen step's panel, docked at the canvas's end edge, for a step the studio draws one for. */
+const StepPanel = ({
+  card,
+  onClose,
+}: {
+  card: BoardCard;
+  onClose: () => void;
+}) => {
+  const panel = panelOf(card.offer, card.wait);
+  if (panel === undefined) {
+    return null;
+  }
+  return (
+    <div
+      data-build-panel=""
+      onPointerDown={(event) => {
+        event.stopPropagation();
+      }}
+      {...stylex.props(styles.stepPanel)}
+    >
+      {panel({ onClose })}
     </div>
   );
 };
@@ -1766,6 +1806,14 @@ export const BuildCanvas = () => {
           onTidy={tools.handleLayout}
         />
         <CommentsCorner onOpen={setOpenThread} threads={threads} />
+        {settingsFor === undefined ? null : (
+          <StepPanel
+            card={settingsFor}
+            onClose={() => {
+              setChoice(null);
+            }}
+          />
+        )}
         {showPalette ? (
           <div data-build-palette="" {...stylex.props(styles.palette)}>
             <NodesPanel palette={paletteActs} />
