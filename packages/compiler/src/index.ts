@@ -42,6 +42,7 @@ export type {
   TypedExpression,
 } from "./expression-types.ts";
 export type { IndexRead } from "./index-uses.ts";
+export type { ServerInstanceBuild } from "./server-instance.ts";
 export type {
   AppCodeBuild,
   CompileTarget,
@@ -362,6 +363,38 @@ export const workflowSdkModules = async (
  */
 export const serverSdkModules = async (assets: Fetcher): Promise<KitModules> =>
   await readModules(assets, compilerAssets.serverSdkModules);
+
+/** The call runtime's module, kept (`reader`): a few kilobytes, read by every cold App isolate. */
+const textRead = reader<string>(true);
+
+/**
+ * The version of what an App's server instance is built with
+ * (`compilerAssets.serverInstanceVersion`), kept (`reader`).
+ */
+export const serverInstanceVersion = async (assets: Fetcher): Promise<string> =>
+  await textRead(
+    assets,
+    compilerAssets.serverInstanceVersion,
+    async () =>
+      await readCompilerFile(
+        assets,
+        compilerAssets.serverInstanceVersion,
+        "text"
+      )
+  );
+
+/**
+ * The call runtime (`compilerAssets.callRuntime`), one module's source:
+ * what core adds to every isolate of an App's server functions. It is of
+ * this release, so `compilerVersion` names it.
+ */
+export const callRuntimeSource = async (assets: Fetcher): Promise<string> =>
+  await textRead(
+    assets,
+    compilerAssets.callRuntime,
+    async () =>
+      await readCompilerFile(assets, compilerAssets.callRuntime, "javascript")
+  );
 
 /**
  * How the compiler's isolate runs: no bindings, no importable env, no

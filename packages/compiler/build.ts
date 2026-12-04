@@ -2229,6 +2229,18 @@ const buildChecker = async (): Promise<string> => {
   return await oneModule(config, "The type checker");
 };
 
+/**
+ * The call runtime's module (the runtime's src/app/call-runtime.ts), which
+ * core adds to every isolate of an App's server functions, whatever SDK
+ * the App's release sealed: `node:async_hooks` is the isolate's own
+ * (`nodejs_als`).
+ */
+const buildCallRuntime = async (): Promise<string> =>
+  await oneModule(
+    isolateBuild(path.join(runtime, "src/app/call-runtime.ts"), []),
+    "The call runtime"
+  );
+
 /** Modules with a version that changes with any change to them. */
 const modulesOf = (code: Record<string, string>): KitModules => ({
   version: createHash("sha256")
@@ -2636,6 +2648,13 @@ const buildAppCompiler = async (
     ])
   );
   const serverSdkModules = modulesOf(await buildSdkModules(serverSdkImports));
+  const callRuntime = await buildCallRuntime();
+  // What a server instance is built with: its wrapper and the bundler.
+  const serverInstanceVersion = createHash("sha256")
+    .update(readFileSync(path.join(root, "src/server-instance.ts")))
+    .update(esbuild)
+    .digest("hex")
+    .slice(0, 16);
   // Everything a build depends on: the compiler, what it knows of the kit,
   // and the kit's and the SDK's modules the App's modules import.
   const version = createHash("sha256")
@@ -2645,6 +2664,7 @@ const buildAppCompiler = async (
     .update(kitPreviewFiles.version)
     .update(workflowSdkModules.version)
     .update(serverSdkModules.version)
+    .update(callRuntime)
     .update(ultracite)
     .update(oxc)
     .update(packageBuilder)
@@ -2666,6 +2686,8 @@ const buildAppCompiler = async (
     ...(await withBrotliTwins(kitChunkFiles(kitBuild, previewKitBuild))),
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
+    [compilerAssets.callRuntime]: callRuntime,
+    [compilerAssets.serverInstanceVersion]: serverInstanceVersion,
     [compilerAssets.packageBuilder]: packageBuilder,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,

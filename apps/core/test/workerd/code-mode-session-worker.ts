@@ -1,8 +1,3 @@
-import {
-  appModuleName,
-  kitModuleName,
-  serverEntryPath,
-} from "@grasp-os/compiler";
 import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
@@ -14,6 +9,7 @@ import { hostFunctionCall } from "../../src/function-host.ts";
 import { releaseRunner } from "../../src/release-runner.ts";
 import { runSessionOf } from "../../src/run-sessions.ts";
 import { sessionHost } from "../../src/sandboxed.ts";
+import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
 // Code Mode on the on-prem sandbox (scripts/workerd-sandbox-code-mode.test.ts):
 // the same `runCode` core runs, with `SANDBOX_HOST` bound to the sandbox
@@ -54,17 +50,18 @@ const { manifest } = inspectApp(
     migrations: [],
   })
 );
-const release = {
-  modules: {
-    [appModuleName(serverEntryPath)]:
-      'export default { "jobs.echo": async (channel, args) => ({ n: args.n + 1 }) };',
-  },
-  sdk: {
-    [kitModuleName("@grasp-os/runtime/host")]:
-      // Its mutation runtime changes nothing: the function isn't a mutation.
-      "export const installMutationRuntime = () => () => {};\nexport const runFunction = async (registered, path, args, channel) => await registered[path](channel, args);",
-  },
-};
+/**
+ * Its server code as core's runner takes it (release-runner.ts
+ * `ServerCode`): one action, and a runner of its own.
+ */
+const server = async () =>
+  await Promise.resolve({
+    hash: "jobs-stand-in",
+    instance: `const registered = { "jobs.echo": async (channel, args) => ({ n: args.n + 1 }) };
+const runFunction = async (registered, path, args, channel) => await registered[path](channel, args);
+export const instantiate = async (take) => { take(registered, runFunction); };
+`,
+  });
 
 /** An action has no store: any use of it is a fault. */
 const noStore = new Proxy(
@@ -107,7 +104,14 @@ class Caps {
   async callsFunction(): Promise<unknown> {
     const parentSession = runSessionOf(this.#runId);
     const result = await hostFunctionCall(
-      { manifest, run: releaseRunner(this.#env, release, "app-jobs") },
+      {
+        manifest,
+        run: releaseRunner(
+          { ...this.#env, ASSETS: callRuntimeStandIn },
+          server,
+          "app-jobs"
+        ),
+      },
       {
         principal: "person-stand-in",
         origin: "code_mode",
