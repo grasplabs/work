@@ -104,6 +104,31 @@ const triggerOffer: Record<TriggerKind, string> = {
   email: "mail-in",
 };
 
+/** Whether a list stops the run at its end: its last step raises. */
+const stops = (list: DocumentStep[]): boolean => list.at(-1)?.type === "raise";
+
+/**
+ * An `if` one of whose lanes stops the run (a guard), with the steps after
+ * it moved into its other lane: the run is the same, and the board can draw
+ * it, since a lane that stops never meets the other again. Any other step as
+ * it is.
+ */
+const guarded = (step: DocumentStep, rest: DocumentStep[]): DocumentStep => {
+  if (step.type !== "if" || rest.length === 0) {
+    return step;
+  }
+  const yes = stepsIn(step.then);
+  const no = stepsIn(step.else);
+  if (stops(yes) && !stops(no)) {
+    return { ...step, else: [...no, ...rest] };
+  }
+  if (stops(no) && !stops(yes)) {
+    // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+    return { ...step, then: [...yes, ...rest] };
+  }
+  return step;
+};
+
 /** A way into a card: the card a line leaves, and by which way out. */
 type Entry = [from: string, out: Out];
 
@@ -151,13 +176,27 @@ export const boardOfDocument = (
       });
     }
   };
-  /** Draws `list` from `entries`, and returns the ways out of its end. */
-  const emit = (list: DocumentStep[], entries: Entry[]): Entry[] => {
-    let ends = entries;
-    for (const step of list) {
+  // The two lean on each other: a step holds lists, a list holds steps.
+  const draw = {
+    /** Draws `list` from `entries`, and returns the ways out of its end. */
+    list: (list: DocumentStep[], entries: Entry[]): Entry[] => {
+      let ends = entries;
+      for (const [index, listed] of list.entries()) {
+        const rest = list.slice(index + 1);
+        const step = guarded(listed, rest);
+        if (step !== listed) {
+          // The steps after a guard run in its other lane: drawn there, they
+          // read as the format runs them, and the lane that stops ends there.
+          return draw.one(step, ends);
+        }
+        ends = draw.one(step, ends);
+      }
+      return ends;
+    },
+    /** Draws one step from `entries`, and returns the ways out of it. */
+    one: (step: DocumentStep, entries: Entry[]): Entry[] => {
       if (step.type === "try") {
-        ends = emit(stepsIn(step.try), ends);
-        continue;
+        return draw.list(stepsIn(step.try), entries);
       }
       const id = idFor(step);
       steps.set(id, step);
@@ -171,25 +210,21 @@ export const boardOfDocument = (
           ? { wait: "event" as const }
           : {}),
       });
-      lead(ends, id);
+      lead(entries, id);
       if (offer === "if") {
-        ends = [
-          ...emit(stepsIn(step.then), [[id, "yes"]]),
-          ...emit(stepsIn(step.else), [[id, "no"]]),
+        return [
+          ...draw.list(stepsIn(step.then), [[id, "yes"]]),
+          ...draw.list(stepsIn(step.else), [[id, "no"]]),
         ];
-      } else if (offer === "each") {
-        emit(stepsIn(step.do), [[id, "each"]]);
-        ends = [[id, "next"]];
-      } else if (offer === "end") {
-        ends = [];
-      } else {
-        ends = [[id, "next"]];
       }
-    }
-    return ends;
+      if (offer === "each") {
+        draw.list(stepsIn(step.do), [[id, "each"]]);
+      }
+      return offer === "end" ? [] : [[id, "next"]];
+    },
   };
   const top = isStep(document) ? stepsIn(document.steps) : [];
-  emit(top, [[TRIGGER, "next"]]);
+  draw.list(top, [[TRIGGER, "next"]]);
   return {
     board: tidy({ cards, links, next: count + 1 }),
     steps,
