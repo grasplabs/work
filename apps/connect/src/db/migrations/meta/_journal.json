@@ -372,6 +372,13 @@
       "when": 1796325843298,
       "tag": "0052_event_sources_dropping_since",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1796369803040,
+      "tag": "0053_tool_list_protocol_version",
+      "breakpoints": true
     }
   ]
 }
