@@ -42,7 +42,7 @@ export const useQuery = <Reference extends QueryReference>(
       entry === undefined
         ? noSubscription()
         : internals.subscribe(entry, onChange),
-    () => entry?.snapshot ?? loading
+    () => entry?.view ?? loading
   );
   if (snapshot.error !== undefined) {
     throw snapshot.error;

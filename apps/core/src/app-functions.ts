@@ -427,6 +427,12 @@ export interface FunctionAnswer {
   readonly provenance: InvocationProvenance | null;
   /** The release that ran, when one did. */
   readonly manifestHash: string | null;
+  /**
+   * A mutation's: the generation each table its commit changed moved to
+   * (`Committed.generations`), which a page's optimistic update waits
+   * for a live query to have read (client-optimistic.ts).
+   */
+  readonly generations?: Record<string, number>;
 }
 
 /** `error` as the caller may see it, before any function ran. */
@@ -795,7 +801,18 @@ const invokedCall = async (
       ...(refusalsKept === undefined ? {} : { refusalsKept }),
       sources,
     });
-    const observed = observedInvocation(invocation, release, observeReads);
+    // Only a page waits for its commit to be read (client-optimistic.ts).
+    let generations: Record<string, number> | undefined;
+    const observed = {
+      ...observedInvocation(invocation, release, observeReads),
+      ...(options.origin === "page"
+        ? {
+            observeCommit: (moved: Record<string, number>) => {
+              generations = moved;
+            },
+          }
+        : {}),
+    };
     const hosted = hostedRelease(env, release, "live");
     const reference = { path, kind: call.reference.kind };
     // A page's keyed mutation: its form, committed with its writes.
@@ -841,6 +858,7 @@ const invokedCall = async (
       result,
       provenance: sources.snapshot(),
       manifestHash: release.manifestHash,
+      ...(generations === undefined || !result.ok ? {} : { generations }),
     };
   } catch (error) {
     return refused(error);

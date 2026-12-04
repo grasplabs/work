@@ -635,11 +635,19 @@ export interface DraftCallOptions {
   readonly origin: "page" | "agent";
 }
 
-/** The answer to `request` once it ran, or why it was refused. */
-const answerOf = (result: FunctionResult, run?: DraftRun): FunctionAnswer => ({
+/**
+ * The answer to `request` once it ran, or why it was refused: a
+ * mutation's with what its commit moved (`FunctionAnswer.generations`).
+ */
+const answerOf = (
+  result: FunctionResult,
+  run?: DraftRun,
+  generations?: Record<string, number>
+): FunctionAnswer => ({
   result,
   provenance: null,
   manifestHash: run?.release.manifestHash ?? null,
+  ...(generations === undefined || !result.ok ? {} : { generations }),
 });
 
 /**
@@ -689,10 +697,20 @@ const draftFunctionCall = async (
   run: DraftRun,
   store: OpenStore,
   call: FunctionRequest,
-  { observeReads, ...made }: DraftCall & Pick<DraftCallOptions, "observeReads">
+  {
+    observeReads,
+    observeCommit,
+    ...made
+  }: DraftCall &
+    Pick<DraftCallOptions, "observeReads"> & {
+      readonly observeCommit: (generations: Record<string, number>) => void;
+    }
 ): Promise<FunctionResult> => {
   const path = publicFunctionOf(run.release, call.reference);
-  const invocation = invocationOf(env, by, run, store, made);
+  const invocation = {
+    ...invocationOf(env, by, run, store, made),
+    observeCommit,
+  };
   const observe =
     observeReads === undefined
       ? undefined
@@ -729,6 +747,7 @@ export const callDraft = async (
   const { deadline, thrown: told } = options;
   const requestId = crypto.randomUUID();
   let thrown: string | undefined;
+  let generations: Record<string, number> | undefined;
   let result: FunctionResult;
   try {
     const call = draftCallOf(request, options);
@@ -769,6 +788,13 @@ export const callDraft = async (
         draftFailure: (message) => {
           thrown = message;
         },
+        // Only a page waits for its commit to be read
+        // (client-optimistic.ts), never the agent.
+        observeCommit: (moved) => {
+          if (options.origin === "page") {
+            generations = moved;
+          }
+        },
       }),
       requestId
     );
@@ -780,7 +806,7 @@ export const callDraft = async (
   } else if (thrown !== undefined) {
     told(thrown);
   }
-  return answerOf(result, run);
+  return answerOf(result, run, generations);
 };
 
 /**

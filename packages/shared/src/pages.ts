@@ -422,7 +422,19 @@ export const liveReadLimitsOf = (
  */
 export interface QuerySnapshotPush {
   revision: number;
-  result: unknown;
+  /**
+   * Left out when the read found what the page has already, after the
+   * person's own write: the push only says it was read again, at
+   * `generations`.
+   */
+  result?: unknown;
+  /**
+   * A result's: the generation of each table its read saw. A mutation's
+   * answer names the generations its commit moved tables to; a push read
+   * at or past them includes it (the page's optimistic updates,
+   * client-optimistic.ts).
+   */
+  generations?: Record<string, number>;
 }
 
 /**
