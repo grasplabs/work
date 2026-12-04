@@ -1,3 +1,4 @@
+import { canonicalJson } from "@grasp-os/shared/json";
 import { z } from "zod";
 
 import {
@@ -95,14 +96,20 @@ export class DraftFollowers {
 
   /**
    * The draft is at `revision` now, its preview's build of it `preview`
-   * when one settled: every page that follows it hears so.
+   * when one settled: every page that follows it hears so. The same as the
+   * latest telling is told nobody again: every page had that one, as it
+   * followed or since, an object started again too.
    */
   tell(revision: number, preview?: PreviewTold): void {
-    const told = {
-      seq: (this.#told()?.seq ?? 0) + 1,
-      revision,
-      ...(preview === undefined ? {} : { preview }),
-    };
+    const latest = this.#told();
+    const said = { revision, ...(preview === undefined ? {} : { preview }) };
+    if (latest !== undefined) {
+      const { seq: _seq, ...before } = latest;
+      if (canonicalJson(before) === canonicalJson(said)) {
+        return;
+      }
+    }
+    const told = { seq: (latest?.seq ?? 0) + 1, ...said };
     this.#ctx.storage.kv.put(toldKey, told);
     for (const { socket } of watchersOf(this.#ctx, personWatcherSchema)) {
       sendFrame(socket, told);

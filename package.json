@@ -69,6 +69,7 @@
     "aws4fetch": "catalog:",
     "capnweb": "catalog:",
     "fflate": "catalog:",
+    "jose": "catalog:",
     "lightningcss": "catalog:",
     "oxc-parser": "catalog:oxc",
     "oxfmt": "catalog:",

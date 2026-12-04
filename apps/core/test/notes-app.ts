@@ -165,7 +165,8 @@ export const noteTitles = async (
     env,
     { userId: builderId, role: "builder", teams: [] },
     app,
-    callOf(release, "notes.titles", {})
+    callOf(release, "notes.titles", {}),
+    "workflow"
   );
   return z
     .object({ ok: z.literal(true), value: z.array(z.string()) })

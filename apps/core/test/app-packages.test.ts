@@ -395,6 +395,7 @@ const previewed = async ({ owner, app }: Fixture): Promise<unknown> => {
     // oxlint-disable-next-line no-await-in-loop -- again only once the build it waited for is done
     const { result } = await callDraftOn(env, owner, app, call, {
       deadline: Date.now() + 60_000,
+      origin: "page",
     });
     const error: unknown =
       typeof result === "object" && result !== null

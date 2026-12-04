@@ -10,6 +10,7 @@
  * imports only the version.
  */
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import type { QuietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { inTurn, sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun, Turns } from "@grasp-os/shared/shared-runs";
@@ -377,6 +378,17 @@ export const isolateSettings = {
   limits: { cpuMs: platformLimits.compilerTaskCpuMs, subRequests: 0 },
 } satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
 
+/**
+ * The Loader a warm program is kept in: core's `LOADER` through
+ * `quietLoader`, whose `kept` names each isolate by these names, which
+ * carry the release's content hash (`version`), and by a digest of the
+ * settings and the wrapper it hands the Loader.
+ */
+export type KeptLoader = Pick<
+  QuietLoader<WorkerLoaderWorkerCode, WorkerStub>,
+  "kept"
+>;
+
 /** The compiler's isolate as a Loader takes it, its code read from the assets. */
 const compilerWorker = async (
   assets: Fetcher
@@ -428,7 +440,7 @@ export const appCompilerName = (whose?: string): string =>
  * (`loadAppCompiler`).
  */
 export const startAppCompiler = (
-  loader: WorkerLoader,
+  loader: KeptLoader,
   assets: Fetcher,
   /**
    * Whose builds it runs alone: the App's, or an independent workflow's,
@@ -437,7 +449,12 @@ export const startAppCompiler = (
   whose?: string
 ): Service<AppCompiler> =>
   loader
-    .get(appCompilerName(whose), async () => await compilerWorker(assets))
+    .kept(
+      appCompilerName(whose),
+      version,
+      isolateSettings,
+      async () => await compilerWorker(assets)
+    )
     .getEntrypoint<AppCompiler>();
 
 /**
@@ -554,11 +571,16 @@ const typeCheckerWorker = async (
  * the Loader has no isolate of that name warm.
  */
 export const startTypeChecker = (
-  loader: WorkerLoader,
+  loader: KeptLoader,
   assets: Fetcher
 ): Service<TypeChecker> =>
   loader
-    .get(typeCheckerName, async () => await typeCheckerWorker(assets))
+    .kept(
+      typeCheckerName,
+      version,
+      checkerSettings,
+      async () => await typeCheckerWorker(assets)
+    )
     .getEntrypoint<TypeChecker>();
 
 /**
@@ -703,11 +725,16 @@ const ultraciteWorker = async (
  * the compiler's, so a lint never shares a build's limits.
  */
 export const startUltracite = (
-  loader: WorkerLoader,
+  loader: KeptLoader,
   assets: Fetcher
 ): Service<UltraciteLinter> =>
   loader
-    .get(`ultracite:${version}`, async () => await ultraciteWorker(assets))
+    .kept(
+      `ultracite:${version}`,
+      version,
+      isolateSettings,
+      async () => await ultraciteWorker(assets)
+    )
     .getEntrypoint<UltraciteLinter>();
 
 /** Ultracite's lint in a fresh isolate of its own, as `loadAppCompiler` the compiler. */

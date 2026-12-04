@@ -666,8 +666,8 @@ msgid "{each, plural, one {# hour a week} other {# hours a week}}"
 msgstr "{each, plural, one {# heure par semaine} other {# heures par semaine}}"
 
 #: src/workflows/trigger-description.ts
-msgid "{event}, at {account}"
-msgstr "{event}, sur {account}"
+msgid "{event}, at {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
+msgstr "{event}, sur {where, select, named {{account}} asker {le compte personnel appartenant à {person}} someone {le compte personnel de quelqu’un} disconnected {une connexion qui a été déconnectée} other {une connexion}}"
 
 #: src/settings/interviews.tsx
 msgid "{failed, plural, one {# email didn’t arrive} other {# emails didn’t arrive}}"
@@ -1586,6 +1586,14 @@ msgstr "{steps, plural, one {# étape, dessinée en flux. La version {live} est 
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject} : {actions} sur {object}"
+
+#: src/activity/pending.tsx
+msgid "{subject}: {actions} on {where, select, named {Connection {account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
+msgstr "{subject} : {actions} sur {where, select, named {Connexion {account}} asker {le compte personnel appartenant à {person}} someone {le compte personnel de quelqu’un} disconnected {une connexion qui a été déconnectée} other {une connexion}}"
+
+#: src/activity/pending.tsx
+msgid "{subject}: {actions} on {where, select, named {Connection {account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}, {resource}"
+msgstr "{subject} : {actions} sur {where, select, named {Connexion {account}} asker {le compte personnel appartenant à {person}} someone {le compte personnel de quelqu’un} disconnected {une connexion qui a été déconnectée} other {une connexion}}, {resource}"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "a system and a step taken in it"
@@ -5382,14 +5390,9 @@ msgctxt "inbox item kind"
 msgid "Connection"
 msgstr "Connexion"
 
-#: src/activity/pending.tsx
 #: src/apps/resource-bindings.tsx
 msgid "Connection {connectionId}"
 msgstr "Connexion {connectionId}"
-
-#: src/activity/pending.tsx
-msgid "Connection {connectionId}, {resource}"
-msgstr "Connexion {connectionId}, {resource}"
 
 #: src/chat/connection-requests.tsx
 msgid "Connection requests"
@@ -7977,6 +7980,10 @@ msgstr "Trouve ce qui est nouveau ou a changé depuis la dernière fois."
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Trouve ce qui a été convenu en dernier avec eux, et ce qui reste ouvert."
 
+#: src/connections/descriptions.ts
+msgid "Find, create and update issues and projects in Linear."
+msgstr "Recherchez, créez et mettez à jour des tickets et des projets dans Linear."
+
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
 msgstr "Trouve les factures en retard et rédige des rappels aimables."
@@ -8410,7 +8417,7 @@ msgstr "Donnez ceci à l’expéditeur"
 msgid "Given up {date}"
 msgstr "Abandonné le {date}"
 
-#: src/connections/native-descriptions.ts
+#: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar et fichiers dans Google Drive."
 
@@ -10949,6 +10956,10 @@ msgstr "Apparence"
 #: src/agents/agent-wakes.tsx
 msgid "Look for overdue invoices and say which."
 msgstr "Cherche les factures en retard et dis lesquelles."
+
+#: src/connections/descriptions.ts
+msgid "Look into the errors your software reports to Sentry."
+msgstr "Examinez les erreurs que votre logiciel signale à Sentry."
 
 #: src/activity/audit-words.ts
 msgid "Looked at the access to remove by hand"
@@ -13837,7 +13848,7 @@ msgstr "Sinon"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Notre premier échange est supprimé. Je termine d’effacer les données associées automatiquement."
 
-#: src/connections/native-descriptions.ts
+#: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "E-mails et agendas Outlook, et fichiers dans OneDrive et SharePoint."
 
@@ -16295,6 +16306,10 @@ msgstr "Rechercher un fuseau horaire"
 msgid "Search tools"
 msgstr "Rechercher des outils"
 
+#: src/connections/descriptions.ts
+msgid "Search, read and write pages and databases in Notion."
+msgstr "Recherchez, lisez et rédigez des pages et des bases de données dans Notion."
+
 #: src/apps/indexes-view.tsx
 msgid "Search, to find records by the words in them"
 msgstr "Une recherche, pour trouver des enregistrements par leurs mots"
@@ -18370,6 +18385,10 @@ msgstr "{role}"
 #: src/error-words.ts
 msgid "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again."
 msgstr "L’accès accordé ne correspond pas à ce que Grasp a demandé, rien n’a donc été connecté. Demandez à l’administrateur de ce service dans votre entreprise de l’approuver, puis reconnectez."
+
+#: src/error-words.ts
+msgid "The access given was less than Grasp needs, so it isn't connected yet. Connect again and allow all of it. If you can't, ask whoever manages that service at your company."
+msgstr "L’accès accordé était inférieur à ce dont Grasp a besoin, la connexion n’est donc pas encore établie. Reconnectez et autorisez tout. Si vous ne le pouvez pas, demandez à la personne qui gère ce service dans votre entreprise."
 
 #: src/connections/sync-places.tsx
 msgid "The account connected as {label} can't open any shared drives."
@@ -22410,8 +22429,8 @@ msgid "When"
 msgstr "Quand"
 
 #: src/workflows/trigger-description.ts
-msgid "When {account} reports an event"
-msgstr "Quand {account} signale un événement"
+msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
+msgstr "Quand {where, select, named {{account}} asker {le compte personnel appartenant à {person}} someone {le compte personnel de quelqu’un} disconnected {une connexion qui a été déconnectée} other {une connexion}} signale un événement"
 
 #: src/workflows/workflow-rows.tsx
 msgid "When an admin allows it"

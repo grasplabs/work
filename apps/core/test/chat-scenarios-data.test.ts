@@ -872,7 +872,8 @@ describe(
         // As a guest's page calls: core reads that they are one.
         { userId: guest.userId, role: "user", teams: [] },
         shared.app,
-        callOf(shared.release, "notes.create", { title })
+        callOf(shared.release, "notes.create", { title }),
+        "page"
       );
       // The engagement over: what they wrote stays in the App's store.
       await builder.api.apps.members.remove(shared.app, {
@@ -984,7 +985,8 @@ export const closed = query({
           env,
           asBuilder,
           app,
-          callOf(release, "mail.titles", {})
+          callOf(release, "mail.titles", {}),
+          "workflow"
         );
         return result.ok ? result.value : result.error.code;
       };
@@ -1012,7 +1014,8 @@ export const closed = query({
           env,
           asBuilder,
           app,
-          callOf(release, "mail.create", { title: "go" })
+          callOf(release, "mail.create", { title: "go" }),
+          "workflow"
         );
         await asked;
       }
@@ -1126,7 +1129,8 @@ export const closed = query({
         env,
         { userId: builder.userId, role: "builder" as const, teams: [] },
         notes.app,
-        callOf(notes.release, "notes.titles", {})
+        callOf(notes.release, "notes.titles", {}),
+        "workflow"
       );
       expect({
         step: readResult(step?.text),

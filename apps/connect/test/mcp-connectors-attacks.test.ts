@@ -11,6 +11,7 @@ import {
   auditEvents,
   callAs,
   choose,
+  classesNow,
   connectWith,
   outcome,
   someone,
@@ -437,6 +438,7 @@ describe("a connector's server", () => {
       });
       return await outcome(
         exports.default.finishConnection({
+          ...classesNow,
           person,
           state: consent.state,
           code: consent.code,
@@ -869,7 +871,7 @@ describe("a connector made from a URL, as core sends it", () => {
     });
   });
 
-  it("is checked by its source and the manifest its code makes, never by whether the code was built from that source: code written by hand that makes the generated manifest is kept, one with tools or hosts of its own is not", async () => {
+  it("is checked by its source and the manifest its code makes, never by whether the code was built from that source: code written by hand that makes the generated manifest is kept, one with tools, hosts or a catalog entry of its own is not", async () => {
     const asked = generatedConnector(admin(), {
       name: "Linear",
       url: linear.url,
@@ -898,13 +900,24 @@ describe("a connector made from a URL, as core sends it", () => {
       host: await outcome(
         exports.default.addConnector(answering({ hosts: ["api.linear.app"] }))
       ),
+      catalog: await outcome(
+        exports.default.addConnector(
+          answering({
+            catalog: { group: "Projects and tasks", products: ["Issues"] },
+          })
+        )
+      ),
     };
     // Kept, though not built from its source: connect loads stored code
     // only to read its manifest, in an isolate that reaches nothing, and
     // whatever runs it later must check it against its source first.
     const { id } = await exports.default.addConnector(answering({}));
     expect({ refused, added: id }).toStrictEqual({
-      refused: { tool: "connection.invalid", host: "connection.invalid" },
+      refused: {
+        tool: "connection.invalid",
+        host: "connection.invalid",
+        catalog: "connection.invalid",
+      },
       added: asked.id,
     });
   });

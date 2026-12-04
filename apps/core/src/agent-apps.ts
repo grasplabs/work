@@ -253,6 +253,7 @@ export class AppsApi extends RunApi {
                 person,
                 appId,
                 text,
+                "code_mode",
                 deadline,
                 async () => {
                   // The code run still open (not ended, cancelled or closed by a

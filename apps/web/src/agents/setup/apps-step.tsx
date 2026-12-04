@@ -12,7 +12,7 @@ import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
-import { descriptionOf } from "../../connections/native-descriptions.ts";
+import { descriptionOf } from "../../connections/descriptions.ts";
 import { ProviderMark } from "../../connections/provider-mark.tsx";
 import { SectionCard } from "../section-card.tsx";
 import { AppsPicker } from "./apps-picker.tsx";

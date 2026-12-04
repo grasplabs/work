@@ -68,7 +68,7 @@ export default defineConnector({
 
 A tool's name is its family and its action: `items.list`. The tools of one family make one contract, named after the connector and the family: `boards.items@1`, with the action `list`. That contract is what an App's connection permission names, with the actions it uses (see [Server functions](/guides/server-functions)).
 
-A suite's connector says how the catalog shows it with `catalog`: its `group`, one of Grasp's kinds of app, its `categories`, and the `products` it reaches, by their own names, which a routine naming one of them is matched to. The catalog names it by its `title`.
+A connector of the release says how the catalog shows it with `catalog`: its `group`, one of Grasp's kinds of app, its `categories`, and the `products` it reaches, by their own names, which a routine naming one of them is matched to. The catalog names it by its `title`.
 
 ## Tools
 
@@ -532,7 +532,7 @@ export const suiteSignIn = auth.oauth2({
 
 ## A vendor's MCP server
 
-Where the vendor runs its own MCP server, the connector serves it: `mcp` takes the server's URL (https, without credentials, query or fragment), how Grasp gets a client there, and optionally `network`. Every tool the server's `tools/list` names is offered under the server's name for it, classed by Grasp's rules, and connect signs in where the server says it does. Such a connector has no `hosts`, `auth` or `tools` of its own:
+Where the vendor runs its own MCP server, the connector serves it: `mcp` takes the server's URL (https, without credentials, query or fragment), how Grasp gets a client there, and optionally `network`. Every tool the server's `tools/list` names is offered under the server's name for it, classed by Grasp's rules, and connect signs in where the server says it does. Such a connector has no `hosts`, `auth` or `tools` of its own, and takes `catalog` as any connector of the release does:
 
 ```ts tracker.ts
 import { defineConnector } from "@grasp-os/sdk/connector";
@@ -540,6 +540,7 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export default defineConnector({
   name: "tracker",
   title: "Tracker",
+  catalog: { group: "Projects and tasks", categories: ["Issue tracking"] },
   mcp: { url: "https://mcp.tracker.example/mcp", registration: "dcr" },
 });
 ```
@@ -552,7 +553,7 @@ export default defineConnector({
 
 `network: "company"` says the server sits inside the company's own network: Grasp reaches it through the deployment's company network at the URL's origin alone, never over the internet, and its connections are shared ones only. Such a server may take plain `http`, and takes a key in a header (`registration: { header }`), as its sign-in can't be learned from outside. Only a connector made from a server's URL in Connectors takes it.
 
-An MCP server an admin adds by its URL in Connectors becomes this same one-line connector: Grasp generates it from the URL and the name the admin typed, builds it, and keeps that as the connector's version.
+An MCP server an admin adds by its URL in Connectors becomes this same one-line connector, without `catalog`: Grasp generates it from the URL and the name the admin typed, builds it, and keeps that as the connector's version. The catalog lists it by its name alone.
 
 ## Lists
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useCoreReach, useKeepAlive } from "../use-core-reach.ts";
+import { useTabShown } from "../use-tab-shown.ts";
 
 // Whether the chat says it is reconnecting: one quiet line under the box
 // (composer.tsx) while the tab's connection to core is gone, on the chat's
@@ -22,12 +23,15 @@ export const reconnectQuietMs = 2000;
 
 /**
  * Whether to say the chat is reconnecting: the connection gone for longer
- * than {@link reconnectQuietMs}. Keeps it checked while `depends`.
+ * than {@link reconnectQuietMs} of the tab shown. A hidden tab connects
+ * again only once it is shown (`CoreConnection`), so the wait counts from
+ * there: coming back to the tab flashes no line for a quick reconnect.
+ * Keeps it checked while `depends`.
  */
 export const useReconnecting = (depends: boolean): boolean => {
   useKeepAlive(depends);
   const reach = useCoreReach();
-  const lost = reach !== undefined && reach !== "reachable";
+  const lost = useTabShown() && reach !== undefined && reach !== "reachable";
   const [waited, setWaited] = useState(false);
   if (!lost && waited) {
     setWaited(false);

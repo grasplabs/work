@@ -214,6 +214,7 @@ export const callApp = async (
       idempotencyKey: `workflow:${await sha256Hex(effect.key)}`,
     },
     {
+      origin: "workflow",
       deadline: effect.deadline,
       stillAllowed: authorized,
       // Once the function is resolved, right before it runs.

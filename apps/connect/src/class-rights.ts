@@ -45,6 +45,7 @@ export const requireClassRights = async (
       id: connections.id,
       provider: connections.provider,
       granted: connectionTokens.grantedScopes,
+      generation: connectionTokens.generation,
     })
     .from(connections)
     .innerJoin(
@@ -68,8 +69,12 @@ export const requireClassRights = async (
   }
   const recorded = await Promise.all(
     batches.map(async (batch) => {
-      const [first, ...rest] = batch.map(({ id, provider }) => {
-        const stillActive = sql`${connections.id} = ${id} AND ${connections.status} = 'active'`;
+      const [first, ...rest] = batch.map(({ id, provider, generation }) => {
+        // Still active, with the tokens whose grant was read: a renewal or
+        // a reconnect since stored others, which this read says nothing
+        // of, and keeps.
+        const unchanged = sql`${connectionTokens.connectionId} = ${id} AND ${connectionTokens.generation} = ${generation}`;
+        const stillAsRead = sql`${connections.id} = ${id} AND ${connections.status} = 'active' AND EXISTS (SELECT 1 FROM ${connectionTokens} WHERE ${unchanged})`;
         return {
           entry: {
             actor: { type: "system" as const },
@@ -78,7 +83,7 @@ export const requireClassRights = async (
             detail: { provider, reason: "class_turned_on" },
           },
           from: connections,
-          where: stillActive,
+          where: stillAsRead,
           writes: [
             // Its grant is still valid: revoked as owed, with a copy of
             // the tokens, so it doesn't stay live with nothing to revoke
@@ -89,23 +94,20 @@ export const requireClassRights = async (
                     db,
                     id,
                     "needs_reauth",
-                    sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${stillActive})`
+                    sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${stillAsRead})`
                   ),
                 ]
               : []),
-            // Before the status changes: the same condition guards both.
-            db
-              .delete(connectionTokens)
-              .where(
-                and(
-                  eq(connectionTokens.connectionId, id),
-                  sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${stillActive})`
-                )
-              ),
+            // Before its tokens go: the same tokens guard both.
             db
               .update(connections)
               .set({ status: "needs_reauth", updatedAt: new Date() })
-              .where(stillActive),
+              .where(stillAsRead),
+            db
+              .delete(connectionTokens)
+              .where(
+                sql`${unchanged} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${id} AND ${connections.status} = 'needs_reauth')`
+              ),
           ],
         };
       });

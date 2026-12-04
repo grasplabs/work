@@ -36,6 +36,7 @@ import {
 } from "../src/db/schema.ts";
 import Connect from "../src/index.ts";
 import { keptTools } from "../src/mcp-connectors.ts";
+import { classesOnByDefault } from "../src/provider-rights.ts";
 import type { Account, fakeProviders } from "./oauth-provider.ts";
 import { acmeDomain, acmeTenant } from "./provider-config.ts";
 
@@ -147,6 +148,15 @@ export const originOf = (authority: Authority): CapabilityScope["origin"] =>
       }
     : chatOrigin;
 
+/**
+ * What core sends with a consent that comes back: the classes on now, as
+ * a company has them until an admin changes them, and no shared mailbox.
+ */
+export const classesNow = {
+  classes: [...classesOnByDefault],
+  sharedMailbox: false,
+};
+
 /** The capability core would sign for `call` by `authority`. */
 export const capabilityFor = async (
   authority: Authority,
@@ -157,7 +167,7 @@ export const capabilityFor = async (
   await signCapability(
     key,
     authority,
-    { origin: originOf(authority), ...call },
+    { origin: originOf(authority), classesOn: classesNow.classes, ...call },
     now
   );
 
@@ -184,6 +194,7 @@ export type Signed = Partial<
     | "chatApp"
     | "mailboxes"
     | "resources"
+    | "classesOn"
   >
 >;
 
@@ -203,6 +214,7 @@ export const callAsIs = async (
     ...call,
     capability: await signedAs(authority, {
       origin: originOf(authority),
+      classesOn: classesNow.classes,
       ...call,
       ...signed,
     }),
@@ -461,8 +473,11 @@ export const connectAccount = async (
   options: StartOptions = {}
 ): Promise<string> => {
   const url = await startAs(person, { provider: account.provider, ...options });
+  // As core sends them back: what the consent started with.
   const { connectionId } = await exports.default.finishConnection({
     person,
+    classes: options.classes ?? classesNow.classes,
+    sharedMailbox: options.sharedMailbox ?? false,
     state: stateOf(url),
     code: providers.authorize(url.href, account),
   });

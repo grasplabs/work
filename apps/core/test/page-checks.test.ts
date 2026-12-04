@@ -6,6 +6,7 @@ import {
 } from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { generatedPaths, symbolicModules } from "@grasp-os/runtime/host";
+import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -145,7 +146,9 @@ const withLine = (from: string, to: string): Record<string, string> => {
 const designLint = async (
   files: Record<string, string>
 ): Promise<{ ok: boolean; diagnostics: Diagnostic[] }> => {
-  const linted = await startUltracite(env.LOADER, env.ASSETS).lint(files);
+  const linted = await startUltracite(quietLoader(env.LOADER), env.ASSETS).lint(
+    files
+  );
   const diagnostics = Object.keys(linted)
     .toSorted()
     .flatMap((path) => linted[path] ?? [])
@@ -417,12 +420,12 @@ export const Route = createFileRoute("/writer")({ component: Writer });
       .object({ typeCheck: z.object({ requests: z.array(z.unknown()) }) })
       .parse(
         await callStub(
-          startAppCompiler(env.LOADER, env.ASSETS, "app-test"),
+          startAppCompiler(quietLoader(env.LOADER), env.ASSETS, "app-test"),
           "build",
           ["pages", typicalApp]
         )
       ).typeCheck;
-    const checker = startTypeChecker(env.LOADER, env.ASSETS);
+    const checker = startTypeChecker(quietLoader(env.LOADER), env.ASSETS);
     const checkAll = async () => {
       const found: unknown[] = [];
       for (const request of requests) {
@@ -869,7 +872,11 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
   });
 
   it("refuses a target it doesn't know, and an inspection of a target that has none", async () => {
-    const compiler = startAppCompiler(env.LOADER, env.ASSETS, "app-test");
+    const compiler = startAppCompiler(
+      quietLoader(env.LOADER),
+      env.ASSETS,
+      "app-test"
+    );
     // By name, as an RPC caller could send anything.
     const refusals = await Promise.all(
       [
@@ -898,7 +905,11 @@ describe("the App compiler's surface", { timeout: 60_000 }, () => {
   });
 
   it("answers only its own methods, build, buildIncrementally, transform and inspect: never a type check, which is the checker's", async () => {
-    const compiler = startAppCompiler(env.LOADER, env.ASSETS, "app-test");
+    const compiler = startAppCompiler(
+      quietLoader(env.LOADER),
+      env.ASSETS,
+      "app-test"
+    );
     const answers = await Promise.all(
       ["check", "buildWorkflows", "checkAppCode", "buildServer"].map(
         async (method) =>

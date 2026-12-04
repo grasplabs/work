@@ -101,7 +101,8 @@ export const releaseUrl = "https://ai-providers-control.test/release";
 /**
  * Where tests bridge a key (POST `{ key }`), take the requests that
  * carried it since they last looked, with those whose caller went away
- * (GET `?key=`), and answer one (POST `{ id, commands }`).
+ * (GET `?key=`), answer one (POST `{ id, commands }`), and stop bridging a
+ * key once nobody looks for its requests any more (POST `{ stop }`).
  */
 export const bridgeUrl = "https://ai-providers-control.test/bridge";
 
@@ -161,6 +162,8 @@ export const aiProvidersFake = () => {
   const seen: ProviderRequest[] = [];
   /** The keys bridged to the test. */
   const bridged = new Set<string>();
+  /** Keys whose bridge was stopped: nobody takes their requests any more. */
+  const stopped = new Set<string>();
   /** Each bridged request, by its ID: what it waits on and how it stands. */
   const bridge = new Map<
     string,
@@ -603,6 +606,22 @@ export const aiProvidersFake = () => {
       },
     });
   };
+  /**
+   * Nobody looks for `key`'s requests any more: each still waiting to be
+   * taken is refused now, as a provider answers every request, rather than
+   * held until its caller gives up; so is each sent with it from now on
+   * (`answerBridged`). One a test took is left to the test's commands.
+   */
+  const stopBridging = (key: string): void => {
+    bridged.delete(key);
+    stopped.add(key);
+    for (const one of bridge.values()) {
+      if (one.key === key && !one.taken) {
+        one.taken = true;
+        one.commands.push({ status: 500, body: refusal });
+      }
+    }
+  };
   /** Bridges a key, hands the test its requests, or takes its commands. */
   const bridgeControl = async (
     request: Request,
@@ -632,6 +651,10 @@ export const aiProvidersFake = () => {
       bridged.add(asked.key);
       return new Response(null, { status: 204 });
     }
+    if (isRecord(asked) && typeof asked.stop === "string") {
+      stopBridging(asked.stop);
+      return new Response(null, { status: 204 });
+    }
     if (
       isRecord(asked) &&
       typeof asked.id === "string" &&
@@ -659,6 +682,11 @@ export const aiProvidersFake = () => {
     key: string,
     body: string
   ): Promise<Response> => {
+    // Sent with a key whose bridge stopped, by work a test left going (an
+    // object's alarm, say): refused at once (`stopBridging`).
+    if (stopped.has(key)) {
+      return Response.json(refusal, { status: 500 });
+    }
     const id = crypto.randomUUID();
     const commands: BridgeCommand[] = [];
     const one = {
@@ -795,7 +823,7 @@ export const aiProvidersFake = () => {
       // A bridged key's speech and transcription answer as the provider
       // does: only its text requests wait for the test.
       const voiced = /^[/]v1[/](?:audio[/]|realtime$)/u.test(url.pathname);
-      if (key !== null && bridged.has(key) && !voiced) {
+      if (key !== null && (bridged.has(key) || stopped.has(key)) && !voiced) {
         return await answerBridged(request, url, key, body);
       }
       const reply = plannedFor(key, request, url);

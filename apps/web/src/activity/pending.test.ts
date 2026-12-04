@@ -16,11 +16,12 @@ import {
   requestWords,
   subjectOf,
 } from "./pending.tsx";
+import type { NotOnConnection } from "./pending.tsx";
 
 const app = "11111111-1111-4111-8111-111111111111";
 
 /** An agent's request to call `app`'s functions with `actions`. */
-const onApp = (actions: string[]): Permission => ({
+const onApp = (actions: string[]): NotOnConnection => ({
   id: permissionIdSchema.parse(crypto.randomUUID()),
   subject: { type: "agent", agentId: agentIdSchema.parse("agent") },
   object: { type: "app", appId: appIdSchema.parse(app) },
@@ -53,7 +54,7 @@ describe("a pending request on an App", () => {
   });
 
   it("names the one function a workflow asks to call by its path, and what it may do", () => {
-    const asked: Permission = {
+    const asked: NotOnConnection = {
       ...onApp(["call"]),
       subject: {
         type: "workflow",
@@ -98,7 +99,9 @@ const workflow = workflowResourceIdSchema.parse(
 );
 
 /** A trigger's request to start `workflow`, with the names core gave. */
-const startRequest = (workflowNames?: Record<string, string>): Permission => ({
+const startRequest = (
+  workflowNames?: Record<string, string>
+): NotOnConnection => ({
   ...onApp(["start"]),
   subject: {
     type: "trigger",

@@ -198,7 +198,8 @@ const call = async (
       reference: { name: path, kind: fn?.kind ?? "action" },
       args: input,
       ...(key === undefined ? {} : { idempotencyKey: key }),
-    })
+    }),
+    "workflow"
   );
   return answered.result;
 };

@@ -179,6 +179,80 @@ describe("a new chat's title", () => {
     });
   });
 
+  it("is seeded with its first line as the chat keeps it, never half a character, and replaced by the title all the same", async () => {
+    const ann = await person();
+    const start = "Which of these packages ships first? "
+      .repeat(3)
+      .slice(0, 78);
+    const cases = [
+      // The 79th unit is the first half of the parcel, so the seed keeps 78.
+      {
+        question: `${start}📦 and which crates go after it?`,
+        seed: `${start}…`,
+      },
+      // A space typed before the next line.
+      {
+        question: "Which packages ship first? \nThe crates go after them.",
+        seed: "Which packages ship first?",
+      },
+      // Lines ended as Windows ends them.
+      {
+        question: "Which crates ship first?\r\nThe packages go after them.",
+        seed: "Which crates ship first?",
+      },
+    ];
+    const provider = await fakeProvider(
+      ...cases.map(() => says("Here it is."))
+    );
+    titlesAnswer(
+      provider,
+      ...cases.map((_, at) => says(`Shipping order ${at + 1}`))
+    );
+    const list = await followList(ann);
+
+    const seeds = [];
+    for (const [at, { question }] of cases.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- each title its own reply, in order
+      const chat = await askNew(ann, question);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await until(async () => {
+        expect(provider.titles).toHaveLength(at + 1);
+        await expect(listedTitle(ann, chat)).resolves.toBe(
+          `Shipping order ${at + 1}`
+        );
+      });
+      seeds.push(list.firstTitle(chat));
+    }
+
+    expect(seeds).toStrictEqual(cases.map(({ seed }) => seed));
+  });
+
+  it("is seeded with the first line trimmed and well-formed, cut between whole code points", () => {
+    const start = "x".repeat(77);
+    const seeds = {
+      fits: seedTitleOf(`  ${start}abc  \nAnd more.`),
+      spaces: seedTitleOf("Where is the office?  \nAnd who runs it?"),
+      windows: seedTitleOf("Where is the office?\r\nAnd who runs it?"),
+      pairFits: seedTitleOf(`${start}📦 trip`),
+      pairAtCut: seedTitleOf(`${start}x📦 trip`),
+      half: seedTitleOf("Where is the \uD83D office?"),
+    };
+    // Named, not shown: a lone half can't be reported, a name can.
+    expect(
+      Object.entries(seeds)
+        .filter(([, seed]) => !seed.isWellFormed())
+        .map(([name]) => name)
+    ).toStrictEqual([]);
+    expect(seeds).toStrictEqual({
+      fits: `${start}abc`,
+      spaces: "Where is the office?",
+      windows: "Where is the office?",
+      pairFits: `${start}📦…`,
+      pairAtCut: `${start}x…`,
+      half: "Where is the \uFFFD office?",
+    });
+  });
+
   it("is asked of the question with every character nobody sees in it shown, as the chat's model reads it, and keeps none of their escapes", async () => {
     const ann = await person();
     const provider = await fakeProvider(says("Here it is."));

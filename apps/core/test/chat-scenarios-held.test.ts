@@ -21,7 +21,11 @@ import {
   writing,
 } from "./chat-scenarios.ts";
 import type { Chats, Person, Tab } from "./chat-scenarios.ts";
-import { consentCode, stephenGoogleUrl } from "./connect-providers.ts";
+import {
+  askedAnd,
+  consentCode,
+  stephenGoogleUrl,
+} from "./connect-providers.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { suiteToolsChosen } from "./mail-connection.ts";
@@ -469,7 +473,7 @@ const ownGmail = async (person: Person, messages: unknown[]) => {
       authorization,
       signInConfig.google.hostedDomain,
       subject,
-      gmailRights
+      askedAnd(authorization, gmailRights)
     ),
     state: authorization.searchParams.get("state") ?? "",
   });
@@ -562,7 +566,12 @@ const ownMicrosoft = async (person: Person) => {
   });
   const authorization = new URL(url);
   const query = new URLSearchParams({
-    code: consentCode(authorization, acmeTenant, subject, microsoftRights),
+    code: consentCode(
+      authorization,
+      acmeTenant,
+      subject,
+      askedAnd(authorization, microsoftRights)
+    ),
     state: authorization.searchParams.get("state") ?? "",
   });
   await routed(`/api/connections/callback?${query.toString()}`, {

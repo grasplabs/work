@@ -538,6 +538,20 @@ export const grantReviewSchema = z.strictObject({
 });
 export type GrantReview = z.infer<typeof grantReviewSchema>;
 
+/**
+ * A connection a permission names, as its reader may see it: by its
+ * account, else its provider (`named`), where connect lists it to them, a
+ * shared one or their own, as a workflow's Triggers tab names it; as
+ * another person's own (`personal`), never by its account, which is
+ * usually that person's address, and by its owner only where the request
+ * already shows them, as the one who asked; or as disconnected, or gone
+ * from connect (`disconnected`).
+ */
+export type ConnectionLabel =
+  | { kind: "named"; name: string }
+  | { kind: "personal"; ownerUserId: string | null }
+  | { kind: "disconnected" };
+
 /** One permission, as the API returns it. */
 export interface Permission {
   id: PermissionId;
@@ -579,6 +593,12 @@ export interface Permission {
    * is reached. Absent where it names none.
    */
   workflowNames?: Record<string, string>;
+  /**
+   * The connections it names, as its object or its trigger's connection,
+   * by ID, as the reader may see each (`ConnectionLabel`). Absent where it
+   * names none, or connect didn't answer.
+   */
+  connectionLabels?: Record<string, ConnectionLabel>;
   /**
    * For an independent workflow's permission on one of an App's functions
    * (an `app` object with its `function`), that function's path in the
