@@ -248,7 +248,10 @@ const StartDialog = ({
   start,
   onFiles,
   onOpenRun,
+  primary = false,
 }: {
+  /** Run as the main action where it stands (the canvas's toolbar). */
+  primary?: boolean;
   /** Opens a run beside the workflow's runs: "Open the run" once one started. */
   onOpenRun?: ((id: string) => void) | undefined;
   description: string;
@@ -333,7 +336,7 @@ const StartDialog = ({
       open={open}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline">
+        <Button size="sm" variant={primary ? "default" : "outline"}>
           <Icon icon={PlayIcon} />
           <span {...stylex.props(styles.barWords)}>
             {t({ message: "Run", context: "start a workflow's run by hand" })}
@@ -446,7 +449,10 @@ export const StartIndependentRun = ({
   live,
   onFiles,
   onOpenRun,
+  primary = false,
 }: {
+  /** Run as the main action where it stands (the canvas's toolbar). */
+  primary?: boolean;
   workflow: string;
   /** The version live now: what Run starts is read again for each, in place, so a Run dialog already open stays open. None live, there is nothing to start. */
   live: number | null;
@@ -507,6 +513,7 @@ export const StartIndependentRun = ({
       people={form?.people ?? null}
       onFiles={onFiles}
       onOpenRun={onOpenRun}
+      primary={primary}
       start={async (input, key) => {
         // Keyed (`key`, a new one per start): core starts it once
         // however often it is asked, so it is asked again on the next

@@ -585,6 +585,8 @@ export interface Tools {
   paletteOpen: boolean;
   handleTogglePalette: () => void;
   handleLayout: () => void;
+  /** A saved workflow's own Run, shown in the sample run's place; null where it has none. */
+  runControl?: ReactNode;
 }
 
 /** + : opens the step palette. */
@@ -971,7 +973,11 @@ const DockTools = ({ tools, dock }: { tools: Tools; dock: Dock }) => (
         <More tools={tools} />
       </div>
     )}
-    <RunButton tools={tools} />
+    {tools.runControl === undefined ? (
+      <RunButton tools={tools} />
+    ) : (
+      tools.runControl
+    )}
   </>
 );
 
@@ -1047,6 +1053,7 @@ const ChatPanel = ({
 
 /** The stage's chrome: the toolbar docked on the composer, or, with the chat open, floating. */
 export const Chrome = ({
+  ask = true,
   tools,
   beside,
   onComposer,
@@ -1055,6 +1062,8 @@ export const Chrome = ({
   onChat,
   onShelf,
 }: {
+  /** Whether it has its own composer: not where the page's chat stands beside it. */
+  ask?: boolean;
   dock: Dock;
   /** The chat stands open at the stage's end. */
   chat: boolean;
@@ -1081,7 +1090,7 @@ export const Chrome = ({
         chat && styles.footBesideChat
       )}
     >
-      {chat ? (
+      {chat || !ask ? (
         <div data-toolbar="dock" ref={onShelf} {...stylex.props(styles.bar)}>
           <DockTools dock={dock} tools={tools} />
         </div>

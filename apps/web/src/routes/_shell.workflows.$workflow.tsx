@@ -28,6 +28,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
 import { setActiveChat } from "../chat/active-chat.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
@@ -71,7 +72,7 @@ import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
 import { PublishedFlow } from "../workflows/workflow-flow.tsx";
 import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
-import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
+import { WorkflowStatus } from "../workflows/workflow-status.tsx";
 
 // One independent workflow (platform specification 13). It opens on its
 // canvas, its process mapped out (Ruben, 30 November: "the first screen
@@ -279,8 +280,8 @@ const useViewNames = () => {
 
 /**
  * Its bar: the trail to it, and past it to the view open; where it stands;
- * Runs, which shows its runs beside the canvas, Settings, Run, Pause, and,
- * for its builders, Share with your team.
+ * Run for those who use it; for its builders, Share with your team and
+ * Publish alone, as its sidebar holds the rest (workflow-section.tsx).
  */
 const WorkflowBar = ({
   resource,
@@ -289,13 +290,11 @@ const WorkflowBar = ({
   back,
   view,
   paused,
-  pauses,
   builder,
   draft,
   members,
   running,
   pending,
-  onChange,
   onFiles,
   onOpenRun,
   onShared,
@@ -308,8 +307,6 @@ const WorkflowBar = ({
   /** The view open; none on its page. */
   view: WorkflowView | undefined;
   paused: boolean;
-  /** Whether the reader may pause and resume it: a builder. */
-  pauses: boolean;
   builder: boolean;
   /** Its draft, for its builders, as read last. */
   draft: Draft | undefined;
@@ -319,7 +316,6 @@ const WorkflowBar = ({
   running: boolean;
   /** Whether it is shared and has changes only its builders see. */
   pending: boolean;
-  onChange: (changed: WorkflowResource) => void;
   /** Shows what it may reach, in its Settings' Files and apps. */
   onFiles: () => void;
   /** Opens the page of a run Run started. */
@@ -345,21 +341,16 @@ const WorkflowBar = ({
     <ItemBar
       actions={
         <>
-          <StartIndependentRun
-            live={live}
-            onFiles={onFiles}
-            onOpenRun={onOpenRun}
-            workflow={resource.id}
-          />
-          {pauses ? (
-            <PauseControl
+          {/* Its builders start a run from the canvas's toolbar and pause
+            it in its General settings: the bar keeps Share and Publish. */}
+          {builder ? null : (
+            <StartIndependentRun
               live={live}
-              name={label}
-              onChange={onChange}
-              paused={paused}
+              onFiles={onFiles}
+              onOpenRun={onOpenRun}
               workflow={resource.id}
             />
-          ) : null}
+          )}
           {builder ? (
             <ShareWithTeam
               draft={draft}
@@ -444,7 +435,10 @@ const BuilderViews = ({
   activity,
   names,
   trigger,
+  run,
 }: {
+  /** Run, as the canvas's toolbar offers it. */
+  run: ReactNode;
   view: WorkflowView | undefined;
   draft: Loaded<WorkflowDraft> | undefined;
   /** Its draft as written last, on this page. */
@@ -464,6 +458,7 @@ const BuilderViews = ({
         <div {...stylex.props(view === undefined ? styles.flow : styles.away)}>
           {draft.state === "ready" ? (
             <SavedCanvas
+              run={run}
               revision={(latest ?? draft.data).revision}
               source={(latest ?? draft.data).source}
               trigger={trigger}
@@ -583,7 +578,6 @@ const WorkflowResourceView = ({
           builder={builder}
           draft={shared}
           members={members}
-          onChange={onChange}
           onFiles={() => {
             open({ view: "settings", section: "files" });
           }}
@@ -596,7 +590,6 @@ const WorkflowResourceView = ({
           resource={resource}
           running={chat.busy}
           paused={paused}
-          pauses={pauses}
           view={view}
         />
       }
@@ -628,6 +621,17 @@ const WorkflowResourceView = ({
       {builder ? (
         <BuilderViews
           activity={activity}
+          run={
+            <StartIndependentRun
+              live={resource.currentVersion}
+              onFiles={() => {
+                open({ view: "settings", section: "files" });
+              }}
+              onOpenRun={openRun}
+              primary
+              workflow={resource.id}
+            />
+          }
           trigger={firstTrigger(read.triggers)}
           draft={draft}
           latest={latest}
@@ -644,6 +648,7 @@ const WorkflowResourceView = ({
             latest,
             onDraft,
             savedAt: shared?.updatedAt ?? null,
+            ...(pauses ? { pause: { paused, onChange } } : {}),
           }}
           section={section}
         />

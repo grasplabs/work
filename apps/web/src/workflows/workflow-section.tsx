@@ -108,7 +108,7 @@ export const useWorkflowSection = (): SidebarSection | undefined => {
               rows: [
                 {
                   id: "blocked",
-                  label: t`Its trigger waits to be allowed`,
+                  label: t`Allow its trigger`,
                   icon: CircleAlertIcon,
                   render: (
                     <Link
