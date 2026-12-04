@@ -125,6 +125,12 @@ export const compilerAssets = {
    * the host reads it.
    */
   callRuntime: "call-runtime.js",
+  /**
+   * The hardening module (the runtime's hardening.ts), one module, which
+   * every isolate of an App's server functions loads before the call
+   * runtime: it freezes JavaScript's built-ins once the App has loaded.
+   */
+  hardening: "hardening.js",
   /** The package builder's module (src/packages/worker.ts). */
   packageBuilder: "package-builder.js",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */
