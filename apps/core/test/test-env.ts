@@ -26,6 +26,38 @@ export const connectDb = (): D1Database => {
 };
 
 /**
+ * Deletes connection `connectionId` from connect's registry with
+ * everything connect keeps of it, as a release deletes every connection of
+ * a kind it removes: core's grants and bindings that name it stay.
+ */
+export const goneFromConnect = async (connectionId: string): Promise<void> => {
+  const children = [
+    "pending_actions",
+    "idempotent_calls",
+    "call_changes",
+    "connector_events",
+    "event_sources",
+    "connection_tools",
+    "connection_tool_choices",
+    "sync_picks",
+    "token_revocations",
+    "given_up_revocations",
+    "composio_tool_sends",
+    "connection_tokens",
+  ];
+  await connectDb().batch([
+    ...children.map((table) =>
+      connectDb()
+        .prepare(`DELETE FROM ${table} WHERE connection_id = ?`)
+        .bind(connectionId)
+    ),
+    connectDb()
+      .prepare("DELETE FROM connections WHERE id = ?")
+      .bind(connectionId),
+  ]);
+};
+
+/**
  * The secret the admin's calls are signed from, as vite.config.ts gives
  * core's test env (src/console-signed.ts, `adminSigned`).
  */

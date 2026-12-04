@@ -12,18 +12,18 @@ import {
   clientProvisions,
   clientResources,
   clients,
-} from "../src/db/schema.ts";
-import { failureKind } from "../src/failure-kind.ts";
-import { clientInventory } from "../src/hosting/inventory.ts";
+} from "../../deployer/src/db/schema.ts";
+import { failureKind } from "../../deployer/src/failure-kind.ts";
+import { clientInventory } from "../../deployer/src/hosting/inventory.ts";
 import {
   deletePlacedClient,
   offboardPlacedClient,
-} from "../src/hosting/offboarding.ts";
+} from "../../deployer/src/hosting/offboarding.ts";
 import {
   runClientProvision,
   startClientRelease,
-} from "../src/hosting/operation.ts";
-import { mockAccess } from "./access.ts";
+} from "../../deployer/src/hosting/operation.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
 import {
   token,
   cloudflare,
@@ -45,18 +45,18 @@ import {
   codeOf,
   offboardedDaysAgo,
   mappedRoute,
-} from "./client-provision-harness.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { clientScripts } from "./grasp-account.ts";
-import { db, staff } from "./hosting.ts";
-import { onPi } from "./releases.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
+} from "../../deployer/test/client-provision-harness.ts";
+import { clientScripts } from "../../deployer/test/grasp-account.ts";
+import { db, staff } from "../../deployer/test/hosting.ts";
+import { onPi } from "../../deployer/test/releases.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { setupPage } from "./setup-page.ts";
 
 // Here: releasing a live client, rolling it back, and offboarding it; the
 // rest in the other client-provision-*.test.ts files.
 
-mockCloudflareApi(token, cloudflare);
+mockCloudflare(token, cloudflare);
 mockAccess();
 
 /** Core with no Knowledge database: a release that no longer names it. */
@@ -408,7 +408,7 @@ describe("provisioning a placed client", () => {
   });
 
   it("never rolls a live client back, nor moves it, to a release whose core reads an older config than the admin sends", async () => {
-    // A release from before shapes were named: older than this admin's.
+    // A release from before shapes were named: older than the deployer's.
     const older = await importRelease({
       notes: "feat(core): before shapes",
       coreConfigShape: "unnamed",
@@ -650,7 +650,7 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  // Offboarding, then deleting its resources (src/hosting/offboarding.ts):
+  // Offboarding, then deleting its resources (apps/deployer/src/hosting/offboarding.ts):
   // the threat model is in its header.
 
   it("offboards a live client at once, unrouting it and deleting nothing, and no later release routes it again", async () => {

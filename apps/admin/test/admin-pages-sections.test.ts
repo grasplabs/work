@@ -2,18 +2,18 @@ import { exports } from "cloudflare:workers";
 import { ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { clients } from "../src/db/schema.ts";
-import { mockAccess } from "./access.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { cloudflare, token, db, liveClient } from "./admin-frame.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 
 // An organization's pages for a request Access doesn't vouch for. What its
 // sections show, its core answering or not, is in
 // src/admin/sections.test.tsx.
 
-mockCloudflareApi(token, cloudflare);
+mockCloudflare(token, cloudflare);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 

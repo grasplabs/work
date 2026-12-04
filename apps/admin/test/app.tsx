@@ -22,13 +22,16 @@ import { fromJSON, toCrossJSONAsync } from "seroval";
 import type { SerovalJSON } from "seroval";
 import { aroundEach, vi } from "vite-plus/test";
 
+import {
+  emptyAdminSnapshot,
+  emptyAdminSummary,
+} from "../../deployer/test/snapshots.ts";
 import type { AnsweredAdmin } from "../src/admin/org-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
 import type { ClientSummary } from "../src/clients/summary.ts";
 import { getRouter } from "../src/router.tsx";
 import { FakeLiveSocket } from "./live-socket.ts";
-import { emptyAdminSnapshot, emptyAdminSummary } from "./snapshots.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 

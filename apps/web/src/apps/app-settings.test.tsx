@@ -31,12 +31,12 @@ import type { AppSettingsSection } from "./settings-sections.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-/** An HTTP connection an admin approved. */
+/** A shared connection to a connector an admin added by its URL. */
 const billing: ListedConnection = {
   id: "connection-billing",
-  source: "http",
-  provider: "http",
-  name: "Billing API",
+  source: "connector",
+  provider: "mcp_779f118c28fe4d5abc44822751adce18",
+  name: "Billing tracker",
   scope: "shared",
   status: "active",
   ownerUserId: null,
@@ -44,13 +44,6 @@ const billing: ListedConnection = {
   connectedByName: "Admin",
   accountName: null,
   createdAt: "2026-11-01T09:00:00.000Z",
-  http: {
-    name: "Billing API",
-    origin: "https://billing.example.com",
-    pathPrefixes: ["/v1/invoices"],
-    methods: ["GET"],
-    credentialHeader: "x-api-key",
-  },
 };
 
 /** Core as an App's settings read it, for someone with `role` in the App. */
@@ -112,8 +105,8 @@ const fakeCore = (role: ViewedApp["role"]) => {
         },
       },
     },
-    // The App may use one HTTP connection, which no catalog entry lists,
-    // and asks for nothing more.
+    // The App may use one connection, which no catalog entry lists, and
+    // asks for nothing more.
     permissions: {
       list: async (_subject: unknown, status?: string) =>
         await Promise.resolve(
@@ -497,21 +490,14 @@ describe(AppSettings, () => {
     });
   });
 
-  it("lists an HTTP connection the App uses among its connections in use", async () => {
+  it("lists a connection the App uses among its connections in use, though no catalog entry lists it", async () => {
     await opened(fakeCore("builder"), "workspace", "connections", "builder");
 
     const used = document.querySelector('[aria-labelledby="app-used"]');
     expect({
-      listed: used?.querySelector("h4")?.textContent,
-      origin: used?.textContent.includes("https://billing.example.com"),
+      listed: used?.textContent.includes("Billing tracker"),
       none: used?.textContent.includes("doesn't use a connection yet"),
-      revoke: used?.querySelector("button"),
-    }).toStrictEqual({
-      listed: "Billing API",
-      origin: true,
-      none: false,
-      revoke: null,
-    });
+    }).toStrictEqual({ listed: true, none: false });
   });
 
   it("keeps what General showed, and what is typed in it, when a re-read can't reach core", async () => {

@@ -26,7 +26,7 @@ import { inJurisdiction } from "./durable-objects.ts";
 // EMBEDDER in the EU, running `shippedModel` from the MODEL_FILES bucket.
 // The model's files reach that bucket with each release: the admin's deploy
 // copies in the files the release names before core goes live
-// (apps/admin/src/deploy/model-files.ts); on-prem, the clock copies them
+// (apps/deployer/src/deploy/model-files.ts); on-prem, the clock copies them
 // from the install's release directory (`ensureModelFilesFrom`). The
 // embedder checks every file by its hash as it loads it, so neither copy
 // is trusted: that check is the last line, whatever is checked before it.

@@ -7,8 +7,12 @@
  */
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 
-import { buildRelease, putBlobs, recordImported } from "./releases.ts";
-import type { ReleaseSpec } from "./releases.ts";
+import {
+  buildRelease,
+  putBlobs,
+  recordImported,
+} from "../../deployer/test/releases.ts";
+import type { ReleaseSpec } from "../../deployer/test/releases.ts";
 
 /** The binding kinds Workers for Platforms documents for user Workers. */
 const documentedForUsers = new Set([

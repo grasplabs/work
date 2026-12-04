@@ -2,13 +2,14 @@
 # tests it on top of the latest main and squash-merges it. Checks run on pull
 # requests and in the merge queue; a push to main only deploys what those
 # checks already tested: it builds the release once and publishes those
-# bytes for the staging admin, which rolls them out to staging's clients.
-# A release staging accepted reaches production's admin only through the
-# Promote release workflow. Both stages share Grasp's one Cloudflare
-# account. A push to main also deploys staging's admin, router and connect
-# gateway (deploy-platform, below); production's are deployed only by hand
-# with the Deploy platform workflow. Jobs with secrets never run for pull
-# requests from forks. CI deploys no client: the admins roll releases out.
+# bytes for the staging deployer, which rolls them out to staging's
+# clients. A release staging accepted reaches production's deployer only
+# through the Promote release workflow. Both stages share Grasp's one
+# Cloudflare account. A push to main also deploys staging's router,
+# connect gateway, deployer and admin (deploy-platform, below);
+# production's are deployed only by hand with the Deploy platform
+# workflow. Jobs with secrets never run for pull requests from forks. CI
+# deploys no client: the deployers roll releases out.
 #
 # The full suite runs once per merge, in the merge queue: there it tests
 # the exact tree that lands (the pull request on top of main and the
@@ -95,7 +96,7 @@ jobs:
         part: [main, core, apps]
     env:
       CORE_PART: apps/core
-      APPS_PART: apps/web apps/admin apps/connect apps/docs apps/router
+      APPS_PART: apps/web apps/admin apps/deployer apps/connect apps/docs apps/router
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1073,9 +1074,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The admin isn't part of a release (see Deploy platform): check that it
-  # builds, for each stage, into a Worker cf would deploy
-  # (cloudflare.config.ts), and that its route tree is committed. Vite
+  # The admin and the deployer aren't part of a release (see Deploy
+  # platform): check that each builds, for each stage, into a Worker cf
+  # would deploy (cloudflare.config.ts), and that the admin's route tree is
+  # committed. Vite
   # records the stage as its mode, which the deploy names again. No
   # credentials needed. A job of its own, not beside release:build on
   # release's runner: there it took 4 CPUs' share from the frontend's and
@@ -1094,23 +1096,28 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - working-directory: apps/admin
-        run: |
+      - run: |
           set -euo pipefail
-          for stage in staging production; do
-            vp build --mode "$stage"
-            # No local dev bypass in a deployed admin (src/access.ts): it
-            # sits behind `import.meta.env.DEV`, which a build drops. The
-            # output must be there, or the grep finds nothing in nothing.
-            if ! test -d .cloudflare/output; then
-              echo "::error title=admin-build::the $stage build wrote no .cloudflare/output."
-              exit 1
-            fi
-            if grep -rq --include='*.js' DEV_ACCESS_EMAIL .cloudflare/output; then
-              echo "::error title=admin-build::the $stage build holds the local dev bypass (DEV_ACCESS_EMAIL, src/access.ts)."
-              exit 1
-            fi
-            vp exec cf deploy --prebuilt --mode "$stage" --dry-run
+          for app in admin deployer; do
+            for stage in staging production; do
+              (
+                cd "apps/$app"
+                vp build --mode "$stage"
+                # No local dev bypass in a deployed admin or deployer
+                # (src/access-token.ts): it sits behind
+                # `import.meta.env.DEV`, which a build drops. The output must
+                # be there, or the grep finds nothing in nothing.
+                if ! test -d .cloudflare/output; then
+                  echo "::error title=admin-build::the $app $stage build wrote no .cloudflare/output."
+                  exit 1
+                fi
+                if grep -rq --include='*.js' DEV_ACCESS_EMAIL .cloudflare/output; then
+                  echo "::error title=admin-build::the $app $stage build holds the local dev bypass (DEV_ACCESS_EMAIL, src/access-token.ts)."
+                  exit 1
+                fi
+                vp exec cf deploy --prebuilt --mode "$stage" --dry-run
+              )
+            done
           done
       - run: git diff --exit-code -- '*routeTree.gen.ts'
 
@@ -1135,16 +1142,17 @@ jobs:
         with:
           save: true
 
-  # Every push to main deploys staging's platform (the admin, router and
-  # connect gateway) with the Deploy platform workflow, the same steps a
-  # run by hand takes, in staging's GitHub and 1Password environments.
-  # Beside release, not after it: it uses nothing of the build, and each
-  # takes about 2 minutes (November 2026). Before publish-release, which
-  # waits for both: the staging admin imports a release from its bucket
-  # as soon as it's published, or by its cron within a minute
-  # (apps/admin/wrangler.jsonc), so the admin that imports and rolls out a
-  # release is always at least as new as the release, and a release that
-  # needs an admin change never meets the old admin. A deploy that fails
+  # Every push to main deploys staging's platform (the router, connect
+  # gateway, deployer and admin) with the Deploy platform workflow, the
+  # same steps a run by hand takes, in staging's GitHub and 1Password
+  # environments. Beside release, not after it: it uses nothing of the
+  # build, and each takes about 2 minutes (November 2026). Before
+  # publish-release, which waits for both: the staging deployer imports a
+  # release from its bucket as soon as it's published, or by its cron
+  # within a minute (apps/deployer/wrangler.jsonc), so the deployer that
+  # imports and rolls out a release is always at least as new as the
+  # release, and a release that needs a deployer change never meets the
+  # old deployer. A deploy that fails
   # holds the release back, and the run goes red. One staging platform
   # deploy at a time, by hand or from here: the job's own concurrency group
   # (deploy-platform-staging), apart from this run's, waits for one
@@ -1168,7 +1176,7 @@ jobs:
   # in the manifest by its hash, and the comparison covers all of it
   # (scripts/release/release-digest.ts). The manifest alone: that each
   # blob is the bytes its hash names is checked by publish-release
-  # (release:upload) and the admin's import, as before.
+  # (release:upload) and the deployer's import, as before.
   #
   # Nothing is published, the run fails and the alert (below) says why,
   # when the two builds differ (the log lists what differs, and what to

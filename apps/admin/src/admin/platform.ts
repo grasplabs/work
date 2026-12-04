@@ -3,7 +3,7 @@
  * how each stands, the ones that need a look first. Pure: it works from
  * the client grid's rows and what the grid read live of each account.
  * Where each stands against its channel is the channels' own
- * (src/rollout/progress.ts).
+ * (apps/deployer/src/rollout/progress.ts).
  */
 import type {
   AttentionReason,

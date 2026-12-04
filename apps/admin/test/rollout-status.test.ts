@@ -3,8 +3,7 @@ import { env } from "cloudflare:workers";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
-import { getClientSetup } from "../src/clients/setup.ts";
+import { getClientSetup } from "../../deployer/src/clients/setup.ts";
 import {
   alerts,
   channels,
@@ -14,23 +13,24 @@ import {
   releaseImportFailures,
   releases,
   rollouts,
-} from "../src/db/schema.ts";
-import { importFailures } from "../src/releases/queries.ts";
-import { setMaintenanceWindow } from "../src/rollout/channels.ts";
-import { channelsProgress } from "../src/rollout/progress.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { promote, releaseToEdge } from "./edge.ts";
-import { db, staff } from "./hosting.ts";
+} from "../../deployer/src/db/schema.ts";
+import { importFailures } from "../../deployer/src/releases/queries.ts";
+import { setMaintenanceWindow } from "../../deployer/src/rollout/channels.ts";
+import { channelsProgress } from "../../deployer/src/rollout/progress.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
+import { db, staff } from "../../deployer/test/hosting.ts";
 import {
   livePlacedClient,
   placedClientRecord,
   placedRelease,
-} from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
+} from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 
 // What the status screens say of a rollout and each organization
-// (src/rollout/progress.ts), as Platform reads it. How it can go wrong:
+// (apps/deployer/src/rollout/progress.ts), as Platform reads it. How it can go wrong:
 // - organizations listed by name, not in the order the rollout takes them,
 //   or with no place in line;
 // - a time promised, or how long a deploy takes said from too few;
@@ -45,7 +45,7 @@ import { useStoreSecrets } from "./secrets-store.ts";
 const now = new Date(Date.UTC(2026, 10, 30, 12, 0));
 
 const token = "test-deployer-token-rollout-status-3e9a1c";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 mockAccess();
 
 /** Active placed organizations on Stable that run nothing yet, each with as many people as `sizes` says, as its core last counted them. */

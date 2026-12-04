@@ -8,6 +8,7 @@
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import { toHex } from "@grasp-os/shared/encoding";
 import {
   onboardingSummaryPath,
@@ -16,8 +17,6 @@ import {
 } from "@grasp-os/shared/onboarding-summary";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-
-import type { CoreAddress } from "../core-address.ts";
 
 const encoder = new TextEncoder();
 

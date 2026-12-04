@@ -77,13 +77,11 @@ import {
   connectionTokens,
   connectionToolChoices,
   connectionTools,
-  httpConnections,
   oauthFlows,
   pendingActions,
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
-import { httpSummaries } from "./http-connections.ts";
 import { exchangeCode, maxAccountField } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
@@ -704,6 +702,7 @@ const signedInAgain = (
   // Read again, for the account it holds now (mcp-connectors.ts).
   toolListReadAt: null,
   toolListFreshUntil: null,
+  toolListProtocolVersion: null,
   toolListTriedAt: null,
   updatedAt: now,
 });
@@ -1122,12 +1121,10 @@ const stop = async (
   // whatever becomes of that deletion, and the clock retries it
   // (src/composio-connections.ts). An OAuth grant is revoked first, as ever.
   const composio = connection.serverKind === "composio";
-  // An HTTP connection's credential is the API's own: nothing to revoke
-  // at a provider, it is only deleted, below.
-  const http = connection.serverKind === "http";
   const cleanupId = crypto.randomUUID();
-  const revokeOutcome =
-    composio || http ? "nothing" : await revokeAtProvider(env, connection);
+  const revokeOutcome = composio
+    ? "nothing"
+    : await revokeAtProvider(env, connection);
   const revokedGrant = revokeOutcome === "revoked";
   const owed = revokeOutcome === "failed";
   // Recorded only by the disconnect that stops it, if two run at once.
@@ -1172,17 +1169,6 @@ const stop = async (
               "disconnected",
               sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
             ),
-          ]
-        : []),
-      // After the status: only a stopped connection's credential goes.
-      ...(http
-        ? [
-            db
-              .update(httpConnections)
-              .set({ sealed: null })
-              .where(
-                sql`${httpConnections.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
-              ),
           ]
         : []),
       // After the status: only a stopped connection's tokens go, and the
@@ -1590,6 +1576,7 @@ const replaceKey = async (
         .set({
           toolListReadAt: null,
           toolListFreshUntil: null,
+          toolListProtocolVersion: null,
           toolListTriedAt: null,
           accountName: account.name,
           accountEmail: account.email?.toLowerCase() ?? null,
@@ -1671,7 +1658,8 @@ const givesWhatItAsks = (
  * Signs in with what the person typed: a key, checked by the app's own
  * lookup, which names its account; or a login's fields, logged in with,
  * the account the one its record names, at the connection's hosts. What
- * is kept, or why nothing is: the app refused it, or couldn't answer.
+ * is kept, or why nothing is: the app refused it, couldn't answer, or
+ * speaks no protocol version connect does.
  */
 const typedSignIn = async (
   provider: TypedProviderConfig,
@@ -1684,14 +1672,23 @@ const typedSignIn = async (
   | {
       refused:
         | "connection.provider_refused"
-        | "connection.provider_unavailable";
+        | "connection.provider_unavailable"
+        | "connect.server_unsupported";
     }
 > => {
   if (provider.kind === "api_key") {
-    const account =
-      key === undefined
-        ? null
-        : await provider.account(key, owner, send, hosts);
+    let account: ProviderAccount | null = null;
+    try {
+      account =
+        key === undefined
+          ? null
+          : await provider.account(key, owner, send, hosts);
+    } catch (error) {
+      if (connectErrors.codeOf(error) === "connect.server_unsupported") {
+        return { refused: "connect.server_unsupported" };
+      }
+      throw error;
+    }
     return account === null || key === undefined
       ? { refused: "connection.provider_refused" }
       : { account, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } };
@@ -1715,6 +1712,17 @@ const typedSignIn = async (
     },
   };
 };
+
+/** The error a typed sign-in's refusal `code` is, of its own family. */
+const refusalOf = (
+  code: Extract<
+    Awaited<ReturnType<typeof typedSignIn>>,
+    { refused: string }
+  >["refused"]
+): Error =>
+  code === "connect.server_unsupported"
+    ? connectErrors.create(code)
+    : connectionErrors.create(code);
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
@@ -1823,7 +1831,7 @@ export const connectWithKey = async (
   );
   if (!("kept" in signedIn)) {
     await refuse(signedIn.refused, { outcome: "failed" });
-    throw connectionErrors.create(signedIn.refused);
+    throw refusalOf(signedIn.refused);
   }
   const { account } = signedIn;
   const kept: Kept = {
@@ -1889,19 +1897,13 @@ export const listConnections = async (
       )
     )
     .orderBy(desc(connections.createdAt));
-  const http = await httpSummaries(
-    env,
-    listed
-      .filter(({ row }) => row.serverKind === "http")
-      .map(({ row }) => row.id)
-  );
   return listed.map(({ row, connectorName }) => ({
     id: row.id,
     source: row.serverKind,
     provider: row.provider,
     ...(row.serverKind === "native" &&
       suiteRecord(row.provider) !== undefined && { suite: true }),
-    name: http.get(row.id)?.name ?? reachedName({ ...row, connectorName }),
+    name: reachedName({ ...row, connectorName }),
     scope: row.scope,
     status: row.status,
     ownerUserId: row.ownerUserId,
@@ -1916,7 +1918,6 @@ export const listConnections = async (
       readTools: readToolNames(row),
       toolResources: toolResourcesOf(row),
     }),
-    ...(http.has(row.id) && { http: http.get(row.id) }),
   }));
 };
 

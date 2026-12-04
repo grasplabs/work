@@ -2654,62 +2654,20 @@ interface BoundWorkflowDecision {
   readonly context: ValueDescriptor;
 }
 
-export declare const httpContract = "http.request@1";
-type HttpContract = typeof httpContract;
-
 interface ConnectorCatalog {}
 
 type ComposioContract = `composio.${string}@1`;
 
-type HttpHeaders = Readonly<Record<string, string>>;
+type ConnectorContract = Extract<keyof ConnectorCatalog, string> | ComposioContract;
 
-interface HttpAnswer {
-  readonly status: number;
-  readonly headers: HttpHeaders;
-
-  readonly body: string;
-}
-
-interface HttpActions {
-  readonly get: {
-    readonly input: {
-      readonly method?: "GET" | "HEAD";
-
-      readonly path: string;
-      readonly headers?: HttpHeaders;
-    };
-    readonly output: HttpAnswer;
-  };
-  readonly send: {
-    readonly input: {
-      readonly method: "POST" | "PUT" | "PATCH" | "DELETE";
-      readonly path: string;
-      readonly headers?: HttpHeaders;
-
-      readonly body?: string;
-    };
-    readonly output: HttpAnswer;
-  };
-}
-
-type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
-
-interface HttpRequestInit<Method extends HttpMethod = HttpMethod> {
-  readonly method?: Method;
-  readonly headers?: HttpHeaders;
-  readonly body?: string;
-}
-
-type ConnectorContract = Extract<keyof ConnectorCatalog, string> | ComposioContract | HttpContract;
-
-type ConnectorAction<Contract extends ConnectorContract> = Contract extends keyof ConnectorCatalog ? Extract<keyof ConnectorCatalog[Contract], string> : Contract extends HttpContract ? keyof HttpActions : string;
+type ConnectorAction<Contract extends ConnectorContract> = Contract extends keyof ConnectorCatalog ? Extract<keyof ConnectorCatalog[Contract], string> : string;
 
 interface ComposioCall {
   readonly input: Readonly<Record<string, JsonValue>>;
   readonly output: JsonValue;
 }
 
-type ContractAction<Contract, Action> = Contract extends keyof ConnectorCatalog ? Action extends keyof ConnectorCatalog[Contract] ? ConnectorCatalog[Contract][Action] : never : Contract extends HttpContract ? Action extends keyof HttpActions ? HttpActions[Action] : never : Contract extends ComposioContract ? ComposioCall : never;
+type ContractAction<Contract, Action> = Contract extends keyof ConnectorCatalog ? Action extends keyof ConnectorCatalog[Contract] ? ConnectorCatalog[Contract][Action] : never : Contract extends ComposioContract ? ComposioCall : never;
 
 type PermissionKind = "ai" | "connections" | "brain" | "grasp";
 
@@ -3151,14 +3109,6 @@ interface AiClient {
 
 type ConnectionClient<Contract extends string, Actions extends readonly string[]> = { readonly [Action in Actions[number] as MemberName<Action>]: (args: ContractAction<Contract, Action>["input"]) => Promise<ContractAction<Contract, Action>["output"]>; };
 
-type HttpMethodOf<Actions extends readonly string[]> = ("get" extends Actions[number] ? "GET" | "HEAD" : never) | ("send" extends Actions[number] ? "POST" | "PUT" | "PATCH" | "DELETE" : never);
-
-interface HttpClient<Actions extends readonly string[]> {
-  readonly fetch: "get" extends Actions[number] ? (path: string, init?: HttpRequestInit<HttpMethodOf<Actions>>) => Promise<Response> : (path: string, init: HttpRequestInit<HttpMethodOf<Actions>> & {
-    readonly method: HttpMethodOf<Actions>;
-  }) => Promise<Response>;
-}
-
 interface BrainCalls {
 
   readonly recall: (request: BrainRecall) => Promise<BrainPack>;
@@ -3198,7 +3148,7 @@ interface BrainCalls {
 }
 
 type BrainClient<Operations extends readonly BrainOperation[]> = BrainMembersOf<BrainCalls, Operations[number]>;
-export type { AccessMode, AiClient, AiPermission, AnyFunctionReference, AnyPermission, AnyWorkflowDecisionReference, AnyWorkflowReference, App, AppConfig, AppErrorPayload, AppPermission, AppPermissions, ArraySchema, BrainCard, BrainClient, BrainEntity, BrainFound, BrainMemory, BrainOperation, BrainPack, BrainPackItem, BrainPermission, BrainRecall, BrainRemember, BrainSkill, BrainSkillText, BrowserPermission, ComposioCall, ComposioContract, ConnectionClient, ConnectionPermission, ConnectorAction, ConnectorContract, DecisionContextOf, DecisionOutputOf, DecisionValueOf, ErrorCategory, EventDataOf, FileValue, FilesOperation, FilesPermission, FilesReference, FunctionArgs, FunctionReference, FunctionReferenceFromExport, FunctionReturn, GraspFunctions, GraspPermission, HttpAnswer, HttpClient, HttpContract, HttpRequestInit, Id, IndexDefinition, IndexField, Infer, InferInput, JsonValue, LinksPermission, LinksReference, Migration, MigrationContext, MigrationDefinition, MoneyValue, NumberSchema, ObjectInput, ObjectOutput, ObjectSchema, PageOptions, PeopleDirectory, PeoplePage, PermissionKind, Person, ProgressOf, ReferenceKind, ReferenceVisibility, RowRole, RowRule, RowRules, RunHandle, ScheduleValue, SchemaDefinition, SimpleSchema, StringSchema, TableAccess, TableDefinition, TeamRef, User, ValueDefinitionCode, ValueDescriptor, ValueIssue, ValueIssueCode, ValueResult, ValueSchema, ValueShape, WorkflowArgsOf, WorkflowConfig, WorkflowDecisionDetail, WorkflowDecisionInboxItem, WorkflowDecisionReference, WorkflowDecisionWait, WorkflowDecisionsOf, WorkflowEngineWait, WorkflowEventReference, WorkflowEventWait, WorkflowEventsOf, WorkflowPermission, WorkflowQueryPage, WorkflowReference, WorkflowReturnOf, WorkflowWait, WorkflowWaitOf };
+export type { AccessMode, AiClient, AiPermission, AnyFunctionReference, AnyPermission, AnyWorkflowDecisionReference, AnyWorkflowReference, App, AppConfig, AppErrorPayload, AppPermission, AppPermissions, ArraySchema, BrainCard, BrainClient, BrainEntity, BrainFound, BrainMemory, BrainOperation, BrainPack, BrainPackItem, BrainPermission, BrainRecall, BrainRemember, BrainSkill, BrainSkillText, BrowserPermission, ComposioCall, ComposioContract, ConnectionClient, ConnectionPermission, ConnectorAction, ConnectorContract, DecisionContextOf, DecisionOutputOf, DecisionValueOf, ErrorCategory, EventDataOf, FileValue, FilesOperation, FilesPermission, FilesReference, FunctionArgs, FunctionReference, FunctionReferenceFromExport, FunctionReturn, GraspFunctions, GraspPermission, Id, IndexDefinition, IndexField, Infer, InferInput, JsonValue, LinksPermission, LinksReference, Migration, MigrationContext, MigrationDefinition, MoneyValue, NumberSchema, ObjectInput, ObjectOutput, ObjectSchema, PageOptions, PeopleDirectory, PeoplePage, PermissionKind, Person, ProgressOf, ReferenceKind, ReferenceVisibility, RowRole, RowRule, RowRules, RunHandle, ScheduleValue, SchemaDefinition, SimpleSchema, StringSchema, TableAccess, TableDefinition, TeamRef, User, ValueDefinitionCode, ValueDescriptor, ValueIssue, ValueIssueCode, ValueResult, ValueSchema, ValueShape, WorkflowArgsOf, WorkflowConfig, WorkflowDecisionDetail, WorkflowDecisionInboxItem, WorkflowDecisionReference, WorkflowDecisionWait, WorkflowDecisionsOf, WorkflowEngineWait, WorkflowEventReference, WorkflowEventWait, WorkflowEventsOf, WorkflowPermission, WorkflowQueryPage, WorkflowReference, WorkflowReturnOf, WorkflowWait, WorkflowWaitOf };
 ```
 
 ## `@grasp-os/sdk/react` (`@grasp-os/sdk/src/react.d.ts`)

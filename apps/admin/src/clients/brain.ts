@@ -26,9 +26,9 @@ import type {
   BrainErasureAnswer,
   BrainReport,
 } from "@grasp-os/shared/brain-report";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { adminCallerOf } from "./admin-call.ts";
 import { askClientCore, signedCoreReport } from "./core-report.ts";
 

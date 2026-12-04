@@ -315,8 +315,8 @@ describe("a connector made from a URL", slow, () => {
 
   it("signs in past the relay on a hosted deployment: its server returns to the deployment's own callback", async () => {
     const id = await linear();
-    const hostedOrigin = "https://acme.ongrasp.app";
-    const relayOrigin = "https://auth.ongrasp.app";
+    const hostedOrigin = "https://acme.joingrasp.app";
+    const relayOrigin = "https://auth.joingrasp.app";
     const { session } = await signedInWithRole(idp, "user");
     const { core } = await openRpc(session, {
       origin: hostedOrigin,

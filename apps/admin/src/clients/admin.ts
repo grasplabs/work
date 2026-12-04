@@ -42,6 +42,13 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
+import { failureCode } from "@grasp-os/shared/deployer/failure-code";
+import {
+  defaultLiveReadLimits,
+  eachLimited,
+} from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
@@ -49,15 +56,11 @@ import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
 import type { Billing } from "../billing/billing.ts";
-import type { CoreAddress } from "../core-address.ts";
 import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
-import { failureCode } from "../failure-code.ts";
-import { defaultLiveReadLimits, eachLimited } from "../live-reads.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { answeredByCore } from "./core-address.ts";
 import { healthTimeoutMs } from "./org-live.ts";
@@ -292,7 +295,7 @@ export const clientAdmins = async (
   if (staff.email === "") {
     throw new Error("Reading clients' admin snapshots takes a staff member");
   }
-  const db = adminDatabase(env.DB);
+  const db = adminDatabase(env.ADMIN_DB);
   const known = rows.filter(({ status }) => status !== "offboarded");
   const [key, links, attio, companyLinks] = await Promise.all([
     stripeKey(env),

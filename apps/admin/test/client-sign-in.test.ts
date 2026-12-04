@@ -5,11 +5,11 @@ import {
 import { signInConfigSchema } from "@grasp-os/shared/deployment-config";
 import { describe, expect, it } from "vite-plus/test";
 
-import { signInProblem } from "../src/admin/sign-in-fields.tsx";
 import {
   derivedCoreConfig,
   signInSettingProblem,
-} from "../src/deploy/core-config.ts";
+} from "../../deployer/src/deploy/core-config.ts";
+import { signInProblem } from "../src/admin/sign-in-fields.tsx";
 
 const entra = {
   domains: ["acme.test", "acme-group.test"],

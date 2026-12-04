@@ -1,1 +1,0 @@
-ALTER TABLE `clients` ADD `teams_bot` text;

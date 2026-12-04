@@ -2649,12 +2649,6 @@ const buildAppCompiler = async (
   );
   const serverSdkModules = modulesOf(await buildSdkModules(serverSdkImports));
   const callRuntime = await buildCallRuntime();
-  // What a server instance is built with: its wrapper and the bundler.
-  const serverInstanceVersion = createHash("sha256")
-    .update(readFileSync(path.join(root, "src/server-instance.ts")))
-    .update(esbuild)
-    .digest("hex")
-    .slice(0, 16);
   // Everything a build depends on: the compiler, what it knows of the kit,
   // and the kit's and the SDK's modules the App's modules import.
   const version = createHash("sha256")
@@ -2687,7 +2681,6 @@ const buildAppCompiler = async (
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.callRuntime]: callRuntime,
-    [compilerAssets.serverInstanceVersion]: serverInstanceVersion,
     [compilerAssets.packageBuilder]: packageBuilder,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,

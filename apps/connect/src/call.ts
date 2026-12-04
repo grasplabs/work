@@ -24,6 +24,7 @@ import {
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
@@ -40,13 +41,6 @@ import {
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
 import { nativeAction, nativeRelease, nativeServer } from "./connectors.ts";
-import {
-  httpConfigOf,
-  httpServer,
-  httpTool,
-  requireHttpRequest,
-} from "./http-connections.ts";
-import type { HttpTrace } from "./http-connections.ts";
 import {
   effectKeyOf,
   hashCall,
@@ -77,7 +71,7 @@ import {
   uncertainFailure,
   withProvenance,
 } from "./policy.ts";
-import { markIfGrantLacks, pauseFor } from "./tokens.ts";
+import { markIfGrantLacks, pauseFor, requireUnpaused } from "./tokens.ts";
 import {
   asChosen,
   onlyReads,
@@ -95,11 +89,6 @@ const retryAfterSchema = z.object({
   }),
 });
 
-const httpRefusalSchema = z.object({
-  code: z.literal("connect.http_refused"),
-  reason: z.string().max(64),
-});
-
 /**
  * `connect.server_unavailable` for a call its tool says did nothing, with
  * the wait the tool passed on, if it did (`{ error: { retryAfterSeconds } }`,
@@ -109,9 +98,7 @@ const httpRefusalSchema = z.object({
  * rate limit) pauses the connection for the wait first, so every other
  * caller waits with it (`connect.rate_limited`), and names what the pause
  * has left: the egress already paused it for a 429 it saw, and told the
- * connector how long for. An HTTP connection's refusal
- * of what it was answered (a redirect off what the admin approved) is
- * `connect.http_refused`: trying again won't help.
+ * connector how long for.
  */
 const notPerformed = async (
   env: Env,
@@ -123,12 +110,6 @@ const notPerformed = async (
     parsed = JSON.parse(output);
   } catch {
     parsed = undefined;
-  }
-  const refusal = httpRefusalSchema.safeParse(parsed);
-  if (kind === "http" && refusal.success) {
-    return connectErrors.create("connect.http_refused", {
-      reason: refusal.data.reason,
-    });
   }
   const error = retryAfterSchema.safeParse(parsed).data?.error;
   // A vendor's 429 the egress saw is paused already; its time left comes
@@ -288,11 +269,6 @@ export interface CallProgress extends Repeat {
   recovery?: RecoveryMode;
   /** Set once its connection is found: its connector, as the catalog names it. */
   provider?: string;
-  /**
-   * An HTTP connection's request (GRA-1478): its method and path once it
-   * is checked, its status and size once answered, for the audit log.
-   */
-  http?: HttpTrace;
 }
 
 type Input = Record<string, Json>;
@@ -344,8 +320,7 @@ const actionFor = async (
   env: Env,
   connection: Connection,
   claims: CapabilityClaims,
-  action: string,
-  progress: CallProgress
+  action: string
 ): Promise<{
   tool: McpTool;
   recovery: RecoveryMode;
@@ -389,25 +364,6 @@ const actionFor = async (
           claims,
           native.declared.routes.filter(({ method }) => method === "GET")
         ),
-    };
-  }
-  if (connection.serverKind === "http") {
-    // Connect's own requests: what the admin allowed of the connection.
-    const config = await httpConfigOf(env, connection.id);
-    const tool = config === undefined ? undefined : httpTool(config, action);
-    if (tool === undefined) {
-      throw connectErrors.create("connect.action_not_found");
-    }
-    const server = httpServer(env, connection, progress);
-    // A request of unknown outcome is never recovered: nobody can know
-    // what the API does with a repeat.
-    return {
-      tool,
-      recovery: "none",
-      release: null,
-      takesFiles: false,
-      open: async () => await Promise.resolve(server),
-      openLookup: async () => await Promise.resolve(server),
     };
   }
   if (connection.serverKind === "connector") {
@@ -463,11 +419,10 @@ const actionFor = async (
  * chat: whoever an address names gets what the call sends, so an address
  * the agent wrote may carry anything the chat read, and the person
  * decides on the address itself. Only a read of a remote server visits: a
- * native connector's reads reach its own vendor's hosts, an HTTP
- * connection's its one origin, and a change waits for its person anyway
- * (R7). An App's or a workflow run's own calls aren't held for it: their
- * code is their builders', reviewed as such (an App's call made with a
- * chat's arguments is GRA-2220).
+ * native connector's reads reach its own vendor's hosts, and a change
+ * waits for its person anyway (R7). An App's or a workflow run's own
+ * calls aren't held for it: their code is their builders', reviewed as
+ * such (an App's call made with a chat's arguments is GRA-2220).
  */
 const visitsOf = (
   claims: CapabilityClaims,
@@ -720,10 +675,10 @@ const requireAllowedEffect = (
 
 /**
  * Whether core may keep what a read answered as sources in the Brain
- * (`ConnectResult.keep`). A native connector's or an HTTP connection's
- * only when its server named the items it read (a name `withProvenance`
- * makes up from the tool is no item); a toolkit's whatever it named, as
- * core keeps its whole answer as one source, keyed by the call (GRA-1845).
+ * (`ConnectResult.keep`). A native connector's only when its server named
+ * the items it read (a name `withProvenance` makes up from the tool is no
+ * item); a toolkit's whatever it named, as core keeps its whole answer as
+ * one source, keyed by the call (GRA-1845).
  * An error answer goes back as `connect.action_failed`, never as a result.
  */
 const keepOf = (
@@ -744,6 +699,27 @@ interface Refusable {
   classesOn: CapabilityClaims["classesOn"];
 }
 
+/**
+ * What a call whose session didn't start answers (`error`, mcp.ts
+ * `unsent`): an error of connect's own thrown as it started, as it is;
+ * after a 429, which paused the connection (mcp-connectors.ts), that
+ * pause's wait (`connect.rate_limited`); otherwise
+ * `connect.server_unavailable`.
+ */
+const unsentAnswer = async (
+  env: Env,
+  connection: Connection,
+  error: McpError
+): Promise<Error> => {
+  if (isExpectedError(error.cause)) {
+    return error.cause;
+  }
+  if (error.status === 429) {
+    await requireUnpaused(env.DB, connection.id);
+  }
+  return connectErrors.create("connect.server_unavailable");
+};
+
 /** One call of a read, its answer as the tool gave it. */
 const readOnce = async (
   called: Refusable,
@@ -760,6 +736,9 @@ const readOnce = async (
     // fields), not a server that is down.
     if (error instanceof McpError && error.answerTooLarge) {
       throw connectErrors.create("connect.answer_too_large");
+    }
+    if (error instanceof McpError && error.unsent) {
+      throw await unsentAnswer(env, connection, error);
     }
     throw error instanceof McpError
       ? connectErrors.create("connect.server_unavailable")
@@ -860,16 +839,26 @@ const sendClaimed = async (
   } catch (error) {
     // Refused by connect itself before anything went out (a tool an admin
     // blocked meanwhile, set to Never, or chosen otherwise than the call
-    // was prepared under: mcp-connectors.ts): nothing was sent, so the key
-    // is free, as for a call that did nothing (below).
+    // was prepared under, or a server whose handshake says it no longer
+    // speaks the version the tool was read in: mcp-connectors.ts): nothing
+    // was sent, so the key is free, as for a call that did nothing (below).
     const refusal = connectErrors.codeOf(error);
     if (
       refusal === "connect.tool_blocked" ||
       refusal === "connect.tool_off" ||
-      refusal === "connect.class_changed"
+      refusal === "connect.class_changed" ||
+      refusal === "connect.server_changed"
     ) {
       await (recovering ? store.spend() : store.release());
       throw error;
+    }
+    // ...or the session the call needed (an older revision's handshake, a
+    // native connector's isolate) didn't start, so its tool was never
+    // called (mcp.ts `unsent`). Never on a Composio call: its session
+    // started as its tool was looked up, before the key was claimed.
+    if (error instanceof McpError && error.unsent) {
+      await (recovering ? store.spend() : store.release());
+      throw await unsentAnswer(env, connection, error);
     }
     // However the request failed, it may have reached the tool, and the
     // tool may have acted (mcp.ts `McpError`): the key is spent. Only a
@@ -1163,7 +1152,7 @@ export const carryOut = async (
   }
 
   const { tool, recovery, release, takesFiles, open, openLookup } =
-    await actionFor(env, connection, claims, call.action, progress);
+    await actionFor(env, connection, claims, call.action);
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, visits.length > 0);
   progress.sideEffect = sideEffect;
@@ -1171,9 +1160,6 @@ export const carryOut = async (
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, connection, tool, input);
   requirePointedResource(claims, connection, call.action, input);
-  // Before it is held or its key claimed: an HTTP request the connection
-  // doesn't allow is refused unsent.
-  await requireHttpRequest(env, connection, call.action, input, progress);
   const files = await requireFiles(takesFiles, input, call.attachments);
   if (recovering !== undefined) {
     // Recovered only as the call itself would run now: every check above

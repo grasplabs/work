@@ -359,7 +359,7 @@ const patternProblem = ({
       code: "workflow.invalid_contract",
       message: "Not a contract of the catalog.",
       remedy:
-        "Name a contract of the catalog, e.g. `grasp/http`; never `local:`.",
+        "Name a contract of the catalog, e.g. `grasp/approval`; never `local:`.",
     };
   }
   if (parent.endsWith("/state")) {

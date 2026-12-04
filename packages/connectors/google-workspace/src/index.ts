@@ -6,15 +6,10 @@ import { calendarTools } from "./calendar.ts";
 import { draftTools } from "./drafts.ts";
 import { driveSync } from "./drive-sync.ts";
 import { driveTools } from "./drive.ts";
+import { googleErrors } from "./errors.ts";
 import { gmailSync } from "./gmail-sync.ts";
 import { gmailTools } from "./gmail.ts";
-import {
-  apisHost,
-  gmailHost,
-  googleErrors,
-  googleScope,
-  sheetsHost,
-} from "./google.ts";
+import { apisHost, gmailHost, googleScope, sheetsHost } from "./google.ts";
 import { sharedDriveSync } from "./shared-drive-sync.ts";
 import { sheetsTools } from "./sheets.ts";
 
