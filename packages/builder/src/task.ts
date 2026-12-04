@@ -59,20 +59,31 @@ export const childTaskSchema = z.discriminatedUnion("mode", [
 ]);
 export type ChildTask = z.infer<typeof childTaskSchema>;
 
+/** A fetch's downloads that came wrong (store.ts `downloads`), on each answer of a fetch. */
+const downloadsSchema = z
+  .strictObject({ refetched: z.number(), wrongLength: z.number() })
+  .optional();
+
 /** Why it couldn't answer now, which may pass (a full disk, too many open files): asked again later, never kept as a refusal. */
 const unavailableSchema = z.strictObject({
   ok: z.literal(false),
   unavailable: z.string(),
+  downloads: downloadsSchema,
 });
 
 /** Why it can't, the same every time: kept as a refusal. */
 const refusalSchema = z.strictObject({
   ok: z.literal(false),
   refusal: z.string(),
+  downloads: downloadsSchema,
 });
 
 export const childAnswerSchema = z.union([
-  z.strictObject({ ok: z.literal(true), appDir: z.string() }),
+  z.strictObject({
+    ok: z.literal(true),
+    appDir: z.string(),
+    downloads: downloadsSchema,
+  }),
   z.strictObject({ ok: z.literal(true), commonJs: z.array(z.string()) }),
   z.strictObject({ ok: z.literal(true), typesBytes: z.number() }),
   z.strictObject({

@@ -128,6 +128,13 @@ const registry = createServer((request, response) => {
 });
 let registryUrl = "";
 
+/** The `builder.fetched` lines a console spy took, each as its JSON. */
+const fetchedLines = (spy: { mock: { calls: unknown[][] } }): unknown[] =>
+  spy.mock.calls
+    .map(([line]) => (typeof line === "string" ? line : ""))
+    .filter((line) => line.includes('"event":"builder.fetched"'))
+    .map((line): unknown => JSON.parse(line));
+
 /** `value[key]` where `value` is an object, else undefined. */
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null
@@ -894,6 +901,7 @@ describe("the package builder", () => {
       const at = npmTarballPath("subject", "1.0.0");
       const before = asked.get(at) ?? 0;
       changedOnce.add(at);
+      const warned = vi.spyOn(console, "warn");
       const response = await ask(builder({}, storeDir), "/build", {
         lock,
         target: "browser",
@@ -904,6 +912,12 @@ describe("the package builder", () => {
         status: response.status,
         asked: (asked.get(at) ?? 0) - before,
       }).toStrictEqual({ status: 200, asked: 2 });
+      // The second download in the log, a warning, so the way in's faults
+      // stay counted though the build passed.
+      expect(fetchedLines(warned)).toStrictEqual([
+        expect.objectContaining({ ok: true, refetched: 1, wrongLength: 0 }),
+      ]);
+      warned.mockRestore();
     });
 
     it("refuses a lock that lists a version under another key, which would unpack it twice", async () => {
@@ -1298,6 +1312,7 @@ describe("the package builder", () => {
 
     it("answers a chunked download that ends short of its stated length unavailable, never a mismatch refused for good", async () => {
       cutChunked.add(npmTarballPath("subject", "1.0.0"));
+      const warned = vi.spyOn(console, "warn");
       const response = await build(
         await tarballOf([fileEntry("index.js", "export const value = 1;")]),
         {}
@@ -1308,6 +1323,10 @@ describe("the package builder", () => {
       await expect(response.json()).resolves.toStrictEqual({
         unavailable: true,
       });
+      expect(fetchedLines(warned)).toStrictEqual([
+        expect.objectContaining({ ok: false, refetched: 0, wrongLength: 1 }),
+      ]);
+      warned.mockRestore();
     });
 
     it("builds a large version from a slow mirror that never stalls, on the first request", async () => {

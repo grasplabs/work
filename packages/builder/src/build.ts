@@ -203,11 +203,14 @@ export const fetchStep = async (
     optional,
     budget,
     leftovers,
+    downloads,
   }: {
     layout: boolean;
     optional: readonly string[];
     budget: number;
     leftovers: (deleting: Promise<unknown>) => void;
+    /** Told the fetch's downloads that came wrong, once its process answers. */
+    downloads: (counts: { refetched: number; wrongLength: number }) => void;
   }
 ): Promise<{ appDir: string } | { limit: Limit }> => {
   const work = randomUUID();
@@ -243,6 +246,9 @@ export const fetchStep = async (
     throw new BuildError(ran.reason, "unavailable");
   }
   const { answer } = ran;
+  if ("downloads" in answer && answer.downloads !== undefined) {
+    downloads(answer.downloads);
+  }
   if ("refusal" in answer) {
     throw new BuildError(answer.refusal, "refused");
   }

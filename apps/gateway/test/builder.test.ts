@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -16,6 +17,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // 4. A failure of the bucket, which may pass, becomes a refusal kept for
 //    good; or a cold tarball reaches the builder only once it is saved,
 //    so the builder's progress rule cuts a large one.
+// 5. A container stops under a request longer than its inactivity
+//    timeout, or is kept awake while nothing is served.
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -427,6 +430,66 @@ describe("the gateway's package builder", () => {
         Array.from({ length: paths.length + 3 }, () => 403)
       );
       expect(fetched).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("its container", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps its container's timeout set through a request longer than it, and sets nothing while idle", async () => {
+      vi.useFakeTimers();
+      // A stand-in for the platform's container, running on the deploy's
+      // image, whose builder answers only when told to.
+      let set = 0;
+      const { promise: answered, resolve: answer } =
+        Promise.withResolvers<boolean>();
+      const container = {
+        running: true,
+        images: { builder: "image" },
+        setInactivityTimeout: async () => {
+          set += 1;
+          await Promise.resolve();
+        },
+        getTcpPort: () => ({
+          fetch: async () => {
+            await answered;
+            return new Response("built");
+          },
+        }),
+      };
+      // The pool's own object, its state given the stand-in (no container
+      // runs in the tests).
+      const builders = env.BUILDERS;
+      if (builders === undefined) {
+        throw new Error("No BUILDERS namespace in the tests");
+      }
+      const stub = builders.get(builders.idFromName("renewing"));
+      const asking = runInDurableObject(stub, async (instance, state) => {
+        Object.defineProperty(state, "container", { value: container });
+        await state.storage.put("image", "image");
+        const built = await instance.fetch(
+          new Request("http://builder/build", { method: "POST", body: "{}" })
+        );
+        return built.status;
+      });
+      await vi.waitFor(() => {
+        expect(set).toBe(1);
+      });
+      const atStart = set;
+      // Seven minutes of one request: past the five a timeout lasts.
+      await vi.advanceTimersByTimeAsync(7 * 60 * 1000);
+      const whileServing = set - atStart;
+      answer(true);
+      await expect(asking).resolves.toBe(200);
+      const atEnd = set;
+      await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+
+      expect({
+        whileServing,
+        afterIdle: set - atEnd,
+      }).toStrictEqual({ whileServing: 7, afterIdle: 0 });
     });
   });
 });

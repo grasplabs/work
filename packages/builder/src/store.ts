@@ -196,6 +196,13 @@ export const storeAt = (
   const work = path.join(root, "work", workName);
   let charged = 0;
   let block = 0;
+  /**
+   * This fetch's downloads that came wrong: second downloads after bytes
+   * that didn't match (`refetched`) and bodies short of or past their
+   * stated length (`wrongLength`), for the server's log. Each is a fault
+   * on the way in or at the registry, which staging should show is rare.
+   */
+  const downloads = { refetched: 0, wrongLength: 0 };
   /** `bytes` taken, against the budget: past it, refused. */
   const charge = (bytes: number): void => {
     charged += bytes;
@@ -478,6 +485,7 @@ export const storeAt = (
         // Short of or past what it said: may pass, never a mismatch kept
         // for good.
         if (sha === undefined) {
+          downloads.wrongLength += 1;
           throw unavailable();
         }
         return sha;
@@ -501,6 +509,7 @@ export const storeAt = (
           throw notApproved();
         }
         take(-took);
+        downloads.refetched += 1;
         // oxlint-disable-next-line no-await-in-loop -- the second only after the first
         await rm(tarball);
       }
@@ -560,6 +569,8 @@ export const storeAt = (
     );
   };
   return {
+    /** This fetch's downloads that came wrong, so far. */
+    downloads,
     /** Where version `locked` is kept, once fetched. */
     keptAt,
     /** Where version `locked`'s files are, once fetched. */

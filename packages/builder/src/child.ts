@@ -236,23 +236,49 @@ const bundle = async (
   }
 };
 
+/** A failure answered as a refusal (the store's, the same every time) or as unavailable (anything else: the disk, the registry, a bug). */
+const failed = (
+  error: unknown
+): { ok: false; refusal: string } | { ok: false; unavailable: string } => {
+  if (error instanceof StoreError) {
+    return error.kind === "refused"
+      ? { ok: false, refusal: error.message }
+      : { ok: false, unavailable: error.message };
+  }
+  return {
+    ok: false,
+    unavailable:
+      error instanceof Error
+        ? error.message.slice(0, 500)
+        : "The build stopped.",
+  };
+};
+
 /** `task` done, its failures answered as a refusal (the package's, or a limit's) or as unavailable (anything else: the disk, the registry, a bug). */
 const run = async (task: ChildTask): Promise<ChildAnswer> => {
+  if (task.mode === "store") {
+    const store = storeAt(
+      task.storeDir,
+      task.packagesUrl,
+      task.limits,
+      task.work
+    );
+    const { downloads } = store;
+    try {
+      if (!task.layout) {
+        await store.fetchedAll(task.lock, new Set(task.optional));
+        return { ok: true, appDir: "", downloads };
+      }
+      return { ok: true, appDir: await store.laidOut(task.lock), downloads };
+    } catch (error) {
+      return { ...failed(error), downloads };
+    }
+  }
   try {
     if (task.mode === "bundle") {
       return await bundle(task);
     }
-    const store =
-      task.mode === "store"
-        ? storeAt(task.storeDir, task.packagesUrl, task.limits, task.work)
-        : storeAt(task.storeDir, "", task.limits);
-    if (task.mode === "store") {
-      if (!task.layout) {
-        await store.fetchedAll(task.lock, new Set(task.optional));
-        return { ok: true, appDir: "" };
-      }
-      return { ok: true, appDir: await store.laidOut(task.lock) };
-    }
+    const store = storeAt(task.storeDir, "", task.limits);
     const types = await packageTypes(
       store,
       task.lock,
@@ -262,18 +288,7 @@ const run = async (task: ChildTask): Promise<ChildAnswer> => {
     await writeFile(task.outFile, types);
     return { ok: true, typesBytes: types.byteLength };
   } catch (error) {
-    if (error instanceof StoreError) {
-      return error.kind === "refused"
-        ? { ok: false, refusal: error.message }
-        : { ok: false, unavailable: error.message };
-    }
-    return {
-      ok: false,
-      unavailable:
-        error instanceof Error
-          ? error.message.slice(0, 500)
-          : "The build stopped.",
-    };
+    return failed(error);
   }
 };
 
