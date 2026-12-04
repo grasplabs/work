@@ -73,7 +73,11 @@ export interface ToolChange {
  * is the provider refusing the connection's access, which connecting
  * again may fix; `service_off` is the provider refusing a whole service
  * to the app Grasp connects with (an API not switched on for it), which
- * no connection fixes (`VendorErrors.isServiceOff`).
+ * no connection fixes (`VendorErrors.isServiceOff`). `restart` is a
+ * sync's read's alone (event.ts `sync`): its checkpoint can never be read
+ * again (the vendor expired its change token), so its caller starts a new
+ * listing from null. Anywhere else it says only that the call failed
+ * (`outsideSync`).
  */
 export type ToolErrorCode =
   | "invalid"
@@ -88,7 +92,8 @@ export type ToolErrorCode =
   | "too_large"
   | "not_text"
   | "not_a_file"
-  | "conflict";
+  | "conflict"
+  | "restart";
 
 /** What a caller may act on in a tool's error, besides its message. */
 export interface ToolErrorDetails {
@@ -97,6 +102,17 @@ export interface ToolErrorDetails {
   /** How long the provider asks callers to wait before trying again. */
   retryAfterSeconds?: number;
 }
+
+/**
+ * `details` as a failure passes them on where no listing can start over:
+ * a tool's call, an event's poll, the first page of a sync's listing,
+ * read from `null`. There `restart` (`ToolErrorCode`) says only that it
+ * failed.
+ */
+export const outsideSync = (
+  details: ToolErrorDetails | undefined
+): ToolErrorDetails | undefined =>
+  details?.code === "restart" ? { ...details, code: "failed" } : details;
 
 /** The code for a call that isn't valid: the tool or the provider refused its input. */
 export const invalidCode: ToolErrorCode = "invalid";
@@ -391,7 +407,7 @@ const kindOf = ({ notPerformed, outcomeUnknown }: ToolError): FailureKind => {
  */
 export const runFailure = (error: unknown, readOnly: boolean): CallResult => {
   if (error instanceof ToolError) {
-    return failure(error.message, error.details, kindOf(error));
+    return failure(error.message, outsideSync(error.details), kindOf(error));
   }
   return readOnly
     ? failure("The action failed")
