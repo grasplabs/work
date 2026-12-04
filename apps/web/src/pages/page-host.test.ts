@@ -726,6 +726,7 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
     person: async () => await Promise.resolve("ada"),
   };
   let problems = 0;
+  let answered = 0;
   // The revision the frame's reports are of, as its updates say.
   const reporting = { at: 1 };
   // SAFETY: a preview's calls, reports and live queries reach only these
@@ -741,6 +742,9 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
       problem: () => {
         problems += 1;
       },
+      called: () => {
+        answered += 1;
+      },
       followUpdates: () => {
         // The frame's receiver isn't handed over here.
       },
@@ -753,6 +757,7 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
     relays,
     reporting,
     problems: () => problems,
+    answered: () => answered,
   };
 };
 
@@ -862,6 +867,14 @@ describe("a preview's frame as its draft changes", () => {
     });
     await refused.target.callFunction("{}");
     expect([failed.problems(), refused.problems()]).toStrictEqual([1, 0]);
+  });
+
+  it("tells the page of each call answered, which may have written the test data, and of none it reports", async () => {
+    const preview = previewOver({ result: { ok: true, value: null } });
+    await preview.target.callFunction("{}");
+    await preview.target.callFunction("{}");
+    await preview.target.report({ kind: "error", message: "boom" });
+    expect(preview.answered()).toBe(2);
   });
 
   it("hands the frame every data change of a live query across page writes, each numbered past the last it was handed", async () => {

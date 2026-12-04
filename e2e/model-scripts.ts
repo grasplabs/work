@@ -17,7 +17,7 @@ import { z } from "zod";
 
 import { withoutDefinition } from "../apps/core/test/app-definitions.ts";
 import type { Answer } from "../apps/core/test/provider-streams.ts";
-import { contactsApp } from "./contacts-app.ts";
+import { contactsApp, contactsPage, contactsServer } from "./contacts-app.ts";
 import { invoiceApproval } from "./invoice-approval.ts";
 import { tallyFiles, tallyPage, tallyServer } from "./tally-app.ts";
 
@@ -126,6 +126,13 @@ export const appPlanned = "Sales contacts";
 
 /** What the agent says once it wrote the contact list (`buildsApp`). */
 export const appReady = "Your contact list is ready to try in the preview.";
+
+/** What the agent says once it made each change of `changesContacts`. */
+export const contactsChanged = {
+  page: "The button now says Add this contact.",
+  server: "The list now shows each name in capitals.",
+  model: "Each contact can have an email now.",
+} as const;
 
 /** What the agent says once it drew the approval (`drawsApproval`). */
 export const approvalDrawn =
@@ -529,6 +536,37 @@ export const modelScripts = {
           files: codeOf(contactsApp),
         }),
       says(appReady),
+    ],
+  },
+  /**
+   * A published contact list (contacts-app.ts) changed in its own chat,
+   * a turn for each kind of change: its page (the button's words), its
+   * server code (the names in capitals) and its data model (a field
+   * more), each of which its open preview takes in place.
+   */
+  changesContacts: {
+    opener: "Say Add this contact on the button.",
+    replies: [
+      (said) =>
+        calls("contactsp1", "writeFile", {
+          app: readIn(said, ownApp),
+          files: { "src/routes/index.tsx": contactsPage("Add this contact") },
+        }),
+      says(contactsChanged.page),
+      (said) =>
+        calls("contactss1", "writeFile", {
+          app: readIn(said, ownApp),
+          files: { "server/contacts.ts": contactsServer(true) },
+        }),
+      says(contactsChanged.server),
+      (said) =>
+        calls("contactsm1", "addField", {
+          app: readIn(said, ownApp),
+          table: "contacts",
+          name: "email",
+          type: "v.string().max(200).optional()",
+        }),
+      says(contactsChanged.model),
     ],
   },
   /**
