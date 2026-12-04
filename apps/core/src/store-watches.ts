@@ -12,6 +12,7 @@ import {
   watchEnds,
   watchersOf,
 } from "./socket-watchers.ts";
+import type { TableWriters } from "./store-host.ts";
 
 // The live queries a business store's object tells of its writes
 // (data-store.ts): each one core is keeping fresh for a page
@@ -101,9 +102,8 @@ const storeWatcherSchema = personWatcherSchema.extend({
  */
 export const storeToldSchema = z.object({
   tables: z.array(z.string()),
-  // None from a store on the release before (deploy, rollback): read again.
-  generations: z.record(z.string(), z.number()).default({}),
-  mine: z.boolean().default(false),
+  generations: z.record(z.string(), z.number()),
+  mine: z.boolean(),
 });
 
 /** The address core opens a watch of `storeId` at, for `principal`'s query that read `readSet`. */
@@ -244,24 +244,28 @@ export const acceptStoreWatch = (
 /**
  * Tells every watch whose query read one of the tables `moved` names at
  * an older generation (store-host.ts, `onTablesMoved`): only those tagged
- * by one of them, or as reading any; each of `writers`' own as `mine`.
+ * by one of them, or as reading any; as `mine` when its person wrote one
+ * of the tables it is told of (`writers`, by table).
  */
 export const tellStoreWatches = (
   ctx: DurableObjectState,
   moved: Readonly<Record<string, number>>,
-  writers: ReadonlySet<string>
+  writers: TableWriters
 ): void => {
   const seen = new Set<WebSocket>();
   for (const tag of [...Object.keys(moved).map(tableTag), anyTable]) {
     for (const { socket, state } of watchersOf(ctx, storeWatcherSchema, tag)) {
       if (!seen.has(socket)) {
         seen.add(socket);
+        const tables = movedPast(state.readSet, moved);
         tell(
           socket,
           state,
-          movedPast(state.readSet, moved),
+          tables,
           moved,
-          writers.has(state.personId)
+          tables.some(
+            (table) => writers.get(table)?.has(state.personId) === true
+          )
         );
       }
     }

@@ -801,12 +801,17 @@ const invokedCall = async (
       ...(refusalsKept === undefined ? {} : { refusalsKept }),
       sources,
     });
+    // Only a page waits for its commit to be read (client-optimistic.ts).
     let generations: Record<string, number> | undefined;
     const observed = {
       ...observedInvocation(invocation, release, observeReads),
-      observeCommit: (moved: Record<string, number>) => {
-        generations = moved;
-      },
+      ...(options.origin === "page"
+        ? {
+            observeCommit: (moved: Record<string, number>) => {
+              generations = moved;
+            },
+          }
+        : {}),
     };
     const hosted = hostedRelease(env, release, "live");
     const reference = { path, kind: call.reference.kind };

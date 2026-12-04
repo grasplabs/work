@@ -757,6 +757,15 @@ const pushOf = (
 };
 
 /**
+ * The generation of each table a read saw: none for a read of nothing a
+ * write moves (a workflow's runs, the people), which read every table it
+ * read, none, at any generation.
+ */
+const readGenerations = (
+  reads: { readonly readSet: Record<string, number> } | undefined
+): Record<string, number> => reads?.readSet ?? {};
+
+/**
  * What a result is compared by with the one pushed last: equal results
  * have equal canonical JSON, so equal digests.
  */
@@ -1209,7 +1218,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       evaluation.budgetWaitMs = 0;
       this.#publish(evaluation, result, await digestOf(result), {
         roles: before.roles,
-        generations: reads?.readSet,
+        generations: readGenerations(reads),
       });
     }
     // A store that won't take the watch now lets go of the query, which
@@ -1530,16 +1539,47 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // pushes nothing, and so never tells them the table was written.
     const same =
       shown !== undefined && shown.roles === roles && shown.digest === digest;
+    if (same && mine.length > 0 && generations !== undefined) {
+      // After a write of their own, which they know of: numbered as a push
+      // of its own, kept as the full result, and sent as its generations
+      // alone to whoever had the result already, so their page knows its
+      // optimistic update is in and renders nothing again; to whoever
+      // hadn't (or lost it past the connection's bound, `#catchUp`) whole.
+      const had = shown.seq;
+      evaluation.revision += 1;
+      const snapshot: Snapshot = {
+        ...pushOf(result, evaluation.revision, generations),
+        roles,
+        seq: evaluation.revision,
+      };
+      const push: QuerySnapshotPush = {
+        revision: evaluation.revision,
+        generations,
+      };
+      const told: Snapshot = {
+        push,
+        bytes: jsonBytes(push, pageLimits.answerBytes),
+        roles,
+        seq: evaluation.revision,
+      };
+      evaluation.latest = snapshot;
+      evaluation.shown = { roles, seq: snapshot.seq, digest };
+      for (const listener of evaluation.listeners) {
+        this.#offer(
+          evaluation,
+          listener,
+          listener.sent >= had ? told : snapshot
+        );
+      }
+      QuerySubscriptions.#forgetDelivered(evaluation);
+      return;
+    }
     if (same) {
-      // After a write of their own, which they know of, their page is told
-      // this read includes it (`Evaluation.mine`): a page that has the
-      // result already by its generations alone, so nothing renders again.
-      const confirming = mine.length > 0 && generations !== undefined;
       // Nothing new, but whoever hasn't had it yet gets it: as the push
       // still held for one, or else as this read, numbered as shown.
       const held = evaluation.latest;
       const again: Snapshot =
-        held?.seq === shown.seq && !confirming
+        held?.seq === shown.seq
           ? held
           : {
               ...pushOf(result, shown.seq, generations),
@@ -1547,26 +1587,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
               seq: shown.seq,
             };
       evaluation.latest = again;
-      let confirmed: Snapshot | undefined;
       for (const listener of evaluation.listeners) {
-        if (confirming && listener.sent >= shown.seq) {
-          if (confirmed === undefined) {
-            evaluation.revision += 1;
-            const push: QuerySnapshotPush = {
-              revision: evaluation.revision,
-              generations,
-            };
-            confirmed = {
-              push,
-              bytes: jsonBytes(push, pageLimits.answerBytes),
-              roles,
-              seq: evaluation.revision,
-            };
-          }
-          this.#offer(evaluation, listener, confirmed);
-        } else {
-          this.#offer(evaluation, listener, again);
-        }
+        this.#offer(evaluation, listener, again);
       }
       QuerySubscriptions.#forgetDelivered(evaluation);
       return;

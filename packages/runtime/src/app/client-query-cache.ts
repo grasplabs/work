@@ -1,12 +1,17 @@
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
-import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { AccessFence } from "./access-fence.ts";
 import { clientError } from "./client-error.ts";
 import type { GraspError } from "./client-error.ts";
 import { OptimisticLayers } from "./client-optimistic.ts";
-import { keepMs, loading, show, wanted } from "./client-query-entry.ts";
+import {
+  keepMs,
+  loading,
+  queryKey,
+  show,
+  wanted,
+} from "./client-query-entry.ts";
 import type { QueryEntry } from "./client-query-entry.ts";
 import {
   QueryFollower,
@@ -63,7 +68,7 @@ export class QueryCache {
         maxBytes: functionRequestMaxBytes,
       });
     }
-    const key = canonicalJson([read.name, input]);
+    const key = queryKey(read.name, input);
     const known = this.#queries.get(key);
     if (known !== undefined) {
       return known;
@@ -164,7 +169,7 @@ export class QueryCache {
   /** The queries part of a fence (`AccessFence.fence`). */
   fence(refusal: GraspError): void {
     // Nothing guessed outlives the access it was guessed under.
-    this.layers.drop();
+    this.layers.clear();
     for (const entry of this.#queries.values()) {
       unfollow(entry);
       entry.reading?.stop.abort();

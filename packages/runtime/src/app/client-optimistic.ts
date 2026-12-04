@@ -1,6 +1,5 @@
-import { canonicalJson } from "@grasp-os/shared/json";
-
 import type { QueryReference } from "./client-core.ts";
+import { queryKey } from "./client-query-entry.ts";
 import type { QueryEntry, QuerySnapshot } from "./client-query-entry.ts";
 import { inputOf, readReference } from "./client-request.ts";
 import type { FunctionArgs, FunctionReturn } from "./function-references.ts";
@@ -122,6 +121,10 @@ const includes = (
   generations: Readonly<Record<string, number>>
 ): boolean => {
   const read = base.generations;
+  // A commit that changed nothing is in every result.
+  if (Object.keys(generations).length === 0) {
+    return true;
+  }
   if (read === undefined) {
     return false;
   }
@@ -178,14 +181,16 @@ export class OptimisticLayers {
 
   /** Drops `layer`: its mutation failed, or its outcome is unknown. */
   failed(layer: Layer): void {
-    this.drop((held) => held === layer);
+    if (this.#layers.includes(layer)) {
+      this.#layers = this.#layers.filter((held) => held !== layer);
+      this.#repaint();
+    }
   }
 
-  /** Drops every layer `which` names (all of them after a fence). */
-  drop(which: (layer: Layer) => boolean = () => true): void {
-    const before = this.#layers.length;
-    this.#layers = this.#layers.filter((layer) => !which(layer));
-    if (this.#layers.length !== before) {
+  /** Drops every layer: access was lost (a fence). */
+  clear(): void {
+    if (this.#layers.length > 0) {
+      this.#layers = [];
       this.#repaint();
     }
   }
@@ -210,23 +215,22 @@ export class OptimisticLayers {
     }
   }
 
-  /** The result `entry`'s layers run over (see `#frozen`). */
+  /**
+   * The result `entry`'s layers run over (see `#frozen`): core's latest
+   * once that is a failure, which shows as it is, at once.
+   */
   #baseOf(entry: QueryEntry): Base {
-    return (
-      this.#frozen.get(entry) ?? {
-        snapshot: entry.snapshot,
-        generations: entry.generations,
-      }
-    );
+    const latest = { snapshot: entry.snapshot, generations: entry.generations };
+    return entry.snapshot.error === undefined
+      ? (this.#frozen.get(entry) ?? latest)
+      : latest;
   }
 
   /** The entry of `query` with `args` the page shows, if it shows it. */
   #shownEntry(query: unknown, args: unknown): QueryEntry | undefined {
-    const key = canonicalJson([
-      readReference(query, "query").name,
-      inputOf(args),
-    ]);
-    const entry = this.#entries.get(key);
+    const entry = this.#entries.get(
+      queryKey(readReference(query, "query").name, inputOf(args))
+    );
     return entry !== undefined && entry.listeners.size > 0 ? entry : undefined;
   }
 
@@ -241,7 +245,13 @@ export class OptimisticLayers {
     if (views.thawed) {
       views = this.#run();
     }
-    for (const each of this.#entries.values()) {
+    // `entry` too, though the cache let go of it (`#accessChanged`): what
+    // it shows is its own new result.
+    const entries = new Set(this.#entries.values());
+    if (entry !== undefined) {
+      entries.add(entry);
+    }
+    for (const each of entries) {
       const view = views.values.get(each) ?? this.#baseOf(each).snapshot;
       if (view !== each.view) {
         each.view = view;

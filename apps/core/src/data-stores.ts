@@ -17,6 +17,7 @@ import type {
   StagedWrites,
   StoredRecord,
 } from "@grasp-os/shared/stores";
+import { submissionErrors } from "@grasp-os/shared/submissions";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -613,10 +614,17 @@ const storeClient = (
         async () => await stubOf().get(storeId, table, recordId)
       ),
     claim: async (claim) => claimedOf(await stub.claim({ ...claim, storeId })),
-    commit: async (commit) =>
-      committedSchema.parse(
+    commit: async (commit) => {
+      const committed = committedSchema.safeParse(
         JSON.parse(await stub.commit({ ...commit, storeId }))
-      ),
+      );
+      // A store on the release before answered in its own form: the
+      // change is made, its answer this release's to read no more.
+      if (!committed.success) {
+        throw submissionErrors.create("submission.outdated");
+      }
+      return committed.data;
+    },
     read: async (scope, request, staged) =>
       readResultOf(
         await callObject(

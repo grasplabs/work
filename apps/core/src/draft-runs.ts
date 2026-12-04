@@ -788,8 +788,12 @@ export const callDraft = async (
         draftFailure: (message) => {
           thrown = message;
         },
+        // Only a page waits for its commit to be read
+        // (client-optimistic.ts), never the agent.
         observeCommit: (moved) => {
-          generations = moved;
+          if (options.origin === "page") {
+            generations = moved;
+          }
         },
       }),
       requestId

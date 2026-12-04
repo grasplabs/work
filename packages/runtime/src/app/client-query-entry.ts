@@ -1,4 +1,4 @@
-import { isPlainObject } from "@grasp-os/shared/json";
+import { canonicalJson, isPlainObject } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
 import { generationsOf, readAnswer } from "./call-answers.ts";
@@ -115,6 +115,10 @@ export const confirm = (
   entry.layers.confirmed();
 };
 
+/** The key of the query `name` names with `input`, in the client's cache. */
+export const queryKey = (name: string, input: Json): string =>
+  canonicalJson([name, input]);
+
 /** Whether anyone still waits on `entry`. */
 export const wanted = (entry: QueryEntry): boolean =>
   entry.listeners.size > 0 || entry.interest > 0;
@@ -126,14 +130,16 @@ export const worthRetrying = (settled: Settled): boolean =>
 
 /**
  * A push of core's, read: its revision, its result and the generations
- * its read saw, or none if malformed.
+ * its read saw, or none if malformed. One without a result (`settled`
+ * undefined) only says its query was read again at `generations` and
+ * found what the page has, after the person's own write.
  */
 export const readPush = (
   push: unknown
 ):
   | {
       revision: number;
-      settled: Settled;
+      settled: Settled | undefined;
       generations: Readonly<Record<string, number>> | undefined;
     }
   | undefined => {
@@ -145,39 +151,16 @@ export const readPush = (
   ) {
     return undefined;
   }
+  const generations = generationsOf(push.generations);
+  if (!("result" in push)) {
+    return generations === undefined
+      ? undefined
+      : { revision: push.revision, settled: undefined, generations };
+  }
   const settled = readAnswer({ result: push.result });
   return settled.kind === "lost"
     ? undefined
-    : {
-        revision: push.revision,
-        settled,
-        generations: generationsOf(push.generations),
-      };
-};
-
-/**
- * A push that only says its query was read again, finding what the page
- * has, after the person's own write (`QuerySnapshotPush` without a
- * result): its revision and the generations the read saw, or none.
- */
-export const readConfirmation = (
-  push: unknown
-):
-  | { revision: number; generations: Readonly<Record<string, number>> }
-  | undefined => {
-  if (
-    !isPlainObject(push) ||
-    "result" in push ||
-    typeof push.revision !== "number" ||
-    !Number.isSafeInteger(push.revision) ||
-    push.revision < 1
-  ) {
-    return undefined;
-  }
-  const generations = generationsOf(push.generations);
-  return generations === undefined
-    ? undefined
-    : { revision: push.revision, generations };
+    : { revision: push.revision, settled, generations };
 };
 
 /**

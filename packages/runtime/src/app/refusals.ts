@@ -115,10 +115,12 @@ export const fencingRefusalOf = (error: GraspError): GraspError | undefined => {
 
 /**
  * Refusals that withhold an outcome rather than tell it: the person or
- * the build lost access, the access changed, or the receipt expired.
- * After a lost answer, one of these leaves what the call did unknown.
+ * the build lost access, the access changed, or the receipt expired or
+ * is from a release before (`submission.outdated`). After a lost answer,
+ * one of these leaves what the call did unknown.
  */
 export const hidesOutcome = (code: string): boolean =>
   fences(code) ||
   code === "function.access_changed" ||
-  code === "submission.expired";
+  code === "submission.expired" ||
+  code === "submission.outdated";

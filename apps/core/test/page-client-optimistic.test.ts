@@ -1,12 +1,17 @@
-import type { Id } from "@grasp-os/runtime/app";
+import type { FunctionReference, Id } from "@grasp-os/runtime/app";
 import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
 import { GraspError } from "@grasp-os/runtime/page";
 import type { OptimisticLocalStore } from "@grasp-os/runtime/react";
+import { querySubscriptionLimits } from "@grasp-os/shared/pages";
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { apiOf } from "./notes-client-app.ts";
+import { definedWith, withFiles } from "./app-definitions.ts";
+import type { TestApp } from "./app-definitions.ts";
+import { pastAccessRecheck } from "./apps.ts";
+import { apiOf, notesFiles, referenceTo } from "./notes-client-app.ts";
 import type { Note } from "./notes-client-app.ts";
 import type { Opened } from "./page-client.ts";
 import {
@@ -17,11 +22,14 @@ import {
   openedApp,
   pageFollower,
   pageTransport,
+  personApi,
   reading,
   requestOf,
   shown,
+  storeObjectOf,
   titlesOf,
   until,
+  withSecrets,
 } from "./page-client.ts";
 
 // Optimistic updates (client-optimistic.ts): a mutation call's update
@@ -108,6 +116,33 @@ const slowNetwork = (transport: ClientTransport) => {
 
 const pageArgs = { pagination: { pageSize: 10 } };
 
+/**
+ * The Notes App with each note's audit in a table its members write but
+ * only its builders read, deleted with the note (`logged`).
+ */
+const withAudits = (): TestApp =>
+  withFiles(
+    definedWith(notesFiles, {
+      op: "addTable",
+      name: "audits",
+      fields: { note: 'v.id("notes", { onDelete: "cascade" })' },
+      access: { read: "appBuilders", write: "appMembers" },
+    }),
+    {
+      "server/notes.ts": `${notesFiles.files["server/notes.ts"] ?? ""}
+export const logged = mutation({
+  args: { title: v.string() },
+  returns: v.id("notes"),
+  handler: async (ctx, args) => {
+    const id = await ctx.db.insert("notes", { title: args.title });
+    await ctx.db.insert("audits", { note: id });
+    return id;
+  },
+});
+`,
+    }
+  );
+
 /** A note as an optimistic update guesses one, before core named it. */
 const guessed = (title: string): Note => ({
   // SAFETY: a placeholder the page alone shows; core's push replaces it.
@@ -142,6 +177,11 @@ const idsIn = (value: unknown): string[] =>
     .object({ items: z.array(z.object({ _id: z.string() })) })
     .parse(value)
     .items.map((note) => note._id);
+
+/** The generation of the notes a push's read saw. */
+const notesReadAt = (push: unknown): number =>
+  z.object({ generations: z.object({ notes: z.number() }) }).parse(push)
+    .generations.notes;
 
 /** The code a call was refused with. */
 const codeOf = (error: unknown): string | undefined =>
@@ -400,6 +440,11 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     await until(() => network.heldPushes() > 0);
     network.releasePushes();
     expect(titles()).toStrictEqual(["Final"]);
+    // The guess is gone: a change made elsewhere since shows as it is.
+    await writer.mutation(api.update, { id, title: "Later", body: "" });
+    await eventually(() => {
+      expect(titles()).toStrictEqual(["Later"]);
+    });
   });
 
   it("keeps a guess through a lost connection, and drops it with the first result of the subscription that follows again", async () => {
@@ -428,29 +473,286 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     );
   });
 
-  it("leaves a query nobody shows alone, and a page that stopped showing one reads core's result afresh", async () => {
+  it("leaves a query nobody shows alone: a page that shows it again sees core's result, never a guess", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
+    const { client: writer } = clientFor(opened);
+    const kept = await writer.mutation(api.create, { title: "Kept" });
+    const other = await writer.mutation(api.create, { title: "Other" });
     const network = slowNetwork(pageTransport(opened, opened.pages));
-    const { client, list } = await listedOver(opened, network);
+    const client = new GraspClient(network.transport);
+    const note = reading(client, api.get, { id: kept });
+    await eventually(() => {
+      expect(note.now().value).toMatchObject({ title: "Kept" });
+    });
+    // The page moves on, keeping the note cached for a while.
+    note.stop();
+    await scheduler.wait(0);
     network.holdAnswers();
 
     const saved = client.mutation(
-      api.create,
-      { title: "Tea" },
-      { optimisticUpdate: addFirst(api) }
+      api.update,
+      { id: other, title: "Renamed", body: "" },
+      {
+        // A guess of the note whatever the page shows of it.
+        optimisticUpdate: (localStore) => {
+          localStore.setQuery(
+            api.get,
+            { id: kept },
+            {
+              ...guessed("Guess"),
+              _id: kept,
+            }
+          );
+        },
+      }
     );
-    expect(shown(list.now())).toStrictEqual(["Tea"]);
-    // The page moves on before core answers.
-    list.stop();
     await until(() => network.heldAnswers() === 1);
     network.releaseAnswer(0);
-    const id = await saved;
+    await saved;
 
-    const again = reading(client, api.list, pageArgs);
+    const again = reading(client, api.get, { id: kept });
+    const firstShown = again.now().value;
     await eventually(() => {
-      expect(idsIn(again.now().value)).toStrictEqual([id]);
+      expect(again.now().value).toMatchObject({ title: "Kept" });
     });
+    expect({
+      firstShown,
+      guesses: again
+        .seen()
+        .filter((value) => JSON.stringify(value).includes("Guess")),
+    }).toStrictEqual({ firstShown: undefined, guesses: [] });
+  });
+
+  it("drops a guess once its mutation answers when the query it changed reads nothing a write moves", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    // Who calls: read from the organization, not the App's store.
+    const whoCalls: FunctionReference<
+      "query",
+      "public",
+      Record<never, never>,
+      { name: string }
+    > = { name: "people.user" };
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const client = new GraspClient(network.transport);
+    const user = reading(client, whoCalls, {});
+    await eventually(() => {
+      expect(user.now().value).toBeDefined();
+    });
+    const { name } = z.object({ name: z.string() }).parse(user.now().value);
+
+    const saved = client.mutation(
+      api.create,
+      { title: "New" },
+      {
+        optimisticUpdate: (localStore) => {
+          const shownUser = localStore.getQuery(whoCalls);
+          if (shownUser !== undefined) {
+            localStore.setQuery(whoCalls, {}, { ...shownUser, name: "Guess" });
+          }
+        },
+      }
+    );
+    expect(user.now().value).toMatchObject({ name: "Guess" });
+    await saved;
+
+    expect(user.now().value).toMatchObject({ name });
+  });
+
+  it("shows a query's refusal at once, though a guess over it waits for its answer", async () => {
+    const opened = await openedApp(withSecrets());
+    const member = await personApi("builder");
+    const them = { type: "person", id: member.userId } as const;
+    await opened.builder.api.apps.members.add(opened.app, {
+      ...them,
+      role: "builder",
+    });
+    const { lease } = await member.api.pages.open(opened.app);
+    const secrets = referenceTo<
+      Record<never, never>,
+      { text: string }[],
+      "query"
+    >(opened.release, "notes.secrets");
+    const tell = referenceTo<{ text: string }, string, "mutation">(
+      opened.release,
+      "notes.tell"
+    );
+    const network = slowNetwork(
+      pageTransport(
+        { ...opened, lease, cookie: member.session, userId: member.userId },
+        member.api.pages
+      )
+    );
+    const client = new GraspClient(network.transport);
+    const list = reading(client, secrets, {});
+    await eventually(() => {
+      expect(list.now().value).toStrictEqual([]);
+    });
+    network.holdAnswers();
+
+    const saved = Promise.allSettled([
+      client.mutation(
+        tell,
+        { text: "Mine" },
+        {
+          optimisticUpdate: (localStore) => {
+            const shownSecrets = localStore.getQuery(secrets);
+            if (shownSecrets !== undefined) {
+              localStore.setQuery(secrets, {}, [
+                ...shownSecrets,
+                { text: "Mine" },
+              ]);
+            }
+          },
+        }
+      ),
+    ]);
+    expect(list.now().value).toStrictEqual([{ text: "Mine" }]);
+    await until(() => network.heldAnswers() === 1);
+    // Only a user now: the secrets aren't theirs to read.
+    await opened.builder.api.apps.members.add(opened.app, {
+      ...them,
+      role: "user",
+    });
+    await pastAccessRecheck(async () => {
+      await eventually(() => {
+        expect(list.now().error).toBeDefined();
+      });
+    });
+    network.releaseAnswer(0);
+    await saved;
+  });
+
+  it("tells a page that fell behind its connection's bound that its own write was read, once it catches up", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const { client } = clientFor(opened);
+    const probe = await client.mutation(api.create, { title: "F0" });
+    const kept = await client.mutation(api.create, { title: "Kept" });
+    const frame = opened.pages.frame(opened.app, opened.lease);
+    const keptPushes: unknown[] = [];
+    await frame.watchQuery(
+      requestOf(api.get, { id: kept }),
+      (push: unknown) => {
+        keptPushes.push(push);
+      }
+    );
+    await eventually(() => {
+      expect(keptPushes).toHaveLength(1);
+    });
+    // The notes' generation once six more are saved, each a commit.
+    const read = notesReadAt(keptPushes[0]) + 6;
+    // A push of a note with an empty body read then, as JSON: a body of n
+    // more characters makes it n bytes longer.
+    const emptyBytes = JSON.stringify({
+      revision: 1,
+      result: { ok: true, value: await client.query(api.get, { id: probe }) },
+      generations: { notes: read },
+    }).length;
+    // Six notes whose pushes fill what a connection may have unsent but
+    // for a few bytes: less than a push of generations alone.
+    const room = querySubscriptionLimits.unsentBytes - 10;
+    const body = Math.floor(room / 6) - emptyBytes;
+    const fillers: string[] = [];
+    for (let note = 1; note <= 6; note += 1) {
+      const extra = note === 6 ? room - 6 * (body + emptyBytes) : 0;
+      fillers.push(
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await client.mutation(api.create, {
+          title: `F${note}`,
+          body: "x".repeat(body + extra),
+        })
+      );
+    }
+    // The kept note was read again after each, and the page told.
+    await eventually(() => {
+      expect(notesReadAt(keptPushes.at(-1))).toBe(read);
+    });
+    const told = keptPushes.length;
+    // Pages that take their first push only when let go.
+    const letGo = Promise.withResolvers<null>();
+    const sizes: number[] = [];
+    for (const id of fillers) {
+      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- core waits for what a page's callback answers
+      const holding: (push: unknown) => void = async (push) => {
+        sizes.push(JSON.stringify(push).length);
+        await letGo.promise;
+      };
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await frame.watchQuery(requestOf(api.get, { id }), holding);
+    }
+    await eventually(() => {
+      expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(room);
+    });
+
+    // The person's own write, which leaves the kept note as it was: told
+    // past the connection's bound, so held back.
+    await client.mutation(api.create, { title: "Mine" });
+    await scheduler.wait(1000);
+    letGo.resolve(null);
+
+    await eventually(() => {
+      expect(keptPushes.length).toBeGreaterThan(told);
+    });
+    expect(notesReadAt(keptPushes.at(-1))).toBe(read + 1);
+  });
+
+  it("names only the tables the writer may read in what a commit moved, never one it only writes or a cascade reached", async () => {
+    const opened = await openedApp(withAudits());
+    const { member, lease } = await memberOf(opened);
+    const transport = pageTransport(
+      { ...opened, lease, cookie: member.session, userId: member.userId },
+      member.api.pages
+    );
+    const call = async (name: string, args: unknown) => {
+      const answer = await transport.call(
+        JSON.stringify({
+          reference: { name, kind: "mutation" },
+          args,
+          idempotencyKey: crypto.randomUUID(),
+        })
+      );
+      return z
+        .object({
+          result: z.object({ value: z.unknown() }),
+          generations: z.record(z.string(), z.number()),
+        })
+        .parse(answer);
+    };
+
+    // A note, and its audit in a table only builders read.
+    const logged = await call("notes.logged", { title: "Logged" });
+    // Its deletion cascades into the audits.
+    const removed = await call("notes.remove", { id: logged.result.value });
+
+    expect({
+      logged: Object.keys(logged.generations),
+      removed: Object.keys(removed.generations),
+    }).toStrictEqual({ logged: ["notes"], removed: ["notes"] });
+  });
+
+  it("refuses a resend whose receipt is from a release before, saying the change may be saved", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const { client } = clientFor(opened);
+    await client.mutation(
+      api.create,
+      { title: "Once" },
+      { idempotencyKey: "once" }
+    );
+    // The receipt as a release before kept it, without what it moved.
+    await runInDurableObject(storeObjectOf(opened), (_store, state) => {
+      state.storage.sql.exec(
+        "UPDATE sdk_mutation_receipts SET outcome = json_remove(outcome, '$.generations') WHERE outcome IS NOT NULL"
+      );
+    });
+
+    const resent = await client
+      .mutation(api.create, { title: "Once" }, { idempotencyKey: "once" })
+      .catch((error: unknown) => error);
+
+    expect(codeOf(resent)).toBe("submission.outdated");
   });
 
   it("drops every guess when the person's access ends while the mutation is in flight", async () => {
