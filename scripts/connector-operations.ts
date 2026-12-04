@@ -34,13 +34,14 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isRecord } from "@grasp-os/shared/json";
 import { parse } from "yaml";
 import { z } from "zod";
 
+import { readConnector } from "../apps/connect/build.ts";
+import { connectorBuilder } from "../packages/compiler/build-connectors.ts";
 import {
   operationNamesFile,
   operationNamesSchema,
@@ -72,19 +73,16 @@ const kept =
     : undefined;
 const urls = kept === undefined ? given : kept.sources.map(({ url }) => url);
 
-const connectorSchema = z.object({
-  default: z.object({
-    declaration: z.object({
-      hosts: z.array(z.string()),
-      base: z.string().optional(),
-      tools: z.record(z.string(), z.object({ routes: z.array(z.string()) })),
-    }),
-  }),
-});
-
-const { declaration } = connectorSchema.parse(
-  await import(pathToFileURL(path.resolve(entry)).href)
-).default;
+// Read as connect's build reads it, in an isolate that reaches nothing,
+// never imported here: its hosts from its manifest, and its routes from
+// what it declares, as the build holds them to its manifest.
+const { manifest, declared } = await readConnector(
+  await connectorBuilder(),
+  path.resolve(entry)
+);
+if (declared === undefined) {
+  throw new Error(`${entry} declares no tools: it is on the old kit.`);
+}
 
 /** One operation of a spec: where it is, and the vendor's name for it. */
 interface Operation {
@@ -255,16 +253,16 @@ for (const url of urls) {
   }
 }
 
-const [onlyHost] = declaration.hosts;
+const [onlyHost] = manifest.hosts;
 const operations: Record<string, string | null> = {};
-for (const [tool, { routes }] of Object.entries(declaration.tools)) {
+for (const [tool, { routes }] of Object.entries(declared.tools)) {
   const text = primaryRoute(routes);
   const route = text === undefined ? undefined : readRoute(text);
   const host = route?.host ?? onlyHost;
   if (text === undefined || route === undefined || host === undefined) {
     throw new Error(`${tool} declares no route it is named from.`);
   }
-  const key = `${route.method} ${host}${shapeOf(`${declaration.base ?? ""}${route.path}`)}`;
+  const key = `${route.method} ${host}${shapeOf(`${declared.base ?? ""}${route.path}`)}`;
   const names = [...(byRoute.get(key) ?? [])];
   if (names.length > 1) {
     throw new Error(`The specs name ${text} ${names.join(" and ")}.`);

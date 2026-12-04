@@ -13,10 +13,13 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
 import {
@@ -34,7 +37,8 @@ import type {
 import { checkFixtures } from "@grasp-os/compiler/fixtures";
 import {
   checkMirror,
-  mirrorDescriptor,
+  declaredShapesSchema,
+  mirrorToolsOf,
   operationNamesFile,
   operationNamesSchema,
 } from "@grasp-os/compiler/mirror";
@@ -51,15 +55,25 @@ import {
   shadowingConnectors,
   sharedMcpServers,
 } from "@grasp-os/runtime/connector";
-import type { ConnectorManifest, Fixtures } from "@grasp-os/runtime/connector";
+import type {
+  ConnectorManifest,
+  DeclaredShapes,
+  Fixtures,
+} from "@grasp-os/runtime/connector";
 import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
 import { build, defaultClientConditions } from "vite-plus";
 import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
-import { callTimeoutMs, McpError, mcpServer } from "./src/mcp.ts";
+import {
+  callTimeoutMs,
+  McpError,
+  mcpServer,
+  nativeResponseBytes,
+} from "./src/mcp.ts";
 
 const root = import.meta.dirname;
 const packages = path.join(root, "../../packages/connectors");
@@ -69,7 +83,6 @@ export const connectorsFile = path.join(root, "dist/connectors.js");
 
 const packageSchema = z.object({
   exports: z.object({ ".": z.string() }),
-  dependencies: z.record(z.string(), z.string()).optional(),
 });
 
 /** A connector package's folder and its package.json. */
@@ -99,55 +112,13 @@ export const connectorEntries = (): string[] =>
   });
 
 /**
- * A descriptor a connector's isolate answered, read as one of unknown
- * origin is (`mirrorDescriptor`): refused unless it is one.
- */
-const descriptorSchema = z.unknown().transform((value, context) => {
-  try {
-    return mirrorDescriptor(value);
-  } catch (error) {
-    context.addIssue({
-      code: "custom",
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return z.NEVER;
-  }
-});
-
-/**
- * What a declared connector's isolate answers `declarationMethod` with
- * (the runtime's `DeclaredShapes`): what the mirror rule reads of it
- * besides its manifest.
- */
-const declaredSchema = z.strictObject({
-  base: z.string().optional(),
-  openapi: z
-    .strictObject({
-      url: z.string(),
-      sha256: z.string(),
-      scheme: z.string().optional(),
-    })
-    .optional(),
-  tools: z.record(
-    z.string(),
-    z.strictObject({
-      routes: z.array(z.string()),
-      args: z.record(z.string(), descriptorSchema),
-      returns: descriptorSchema,
-    })
-  ),
-});
-
-type Declared = z.infer<typeof declaredSchema>;
-
-/**
  * The spec a connector declares, from the file beside its entry
  * (`openapi.yaml` or `openapi.json`, as scripts/connector-openapi.ts writes
  * it), which must be the text its tools were generated from.
  */
 const specBeside = async (
   entry: string,
-  openapi: NonNullable<Declared["openapi"]>
+  openapi: NonNullable<DeclaredShapes["openapi"]>
 ): Promise<Spec> => {
   const file = ["openapi.yaml", "openapi.json"]
     .map((name) => path.join(path.dirname(entry), name))
@@ -191,7 +162,7 @@ const operationNamesBeside = (entry: string): OperationNames | undefined => {
  */
 const checkMirrorOf = async (
   entry: string,
-  declared: Declared,
+  declared: DeclaredShapes,
   manifest: ConnectorManifest
 ): Promise<void> => {
   const spec =
@@ -214,53 +185,12 @@ const checkMirrorOf = async (
       `${manifest.name} calls ${manifest.hosts.join(", ")}${declared.base ?? ""}, but its spec is of ${spec.host}${spec.base}`
     );
   }
-  // The shapes are what the connector's code answered: a tool its manifest
-  // serves that they leave out would escape the rule, so each is a problem,
-  // as is one they name that the manifest doesn't serve.
-  const unread = [
-    ...Object.keys(declared.tools)
-      .filter((name) => !Object.hasOwn(manifest.actions, name))
-      .map((tool) => ({ tool, message: "It isn't in its manifest." })),
-    ...Object.keys(manifest.actions)
-      .filter((name) => !Object.hasOwn(declared.tools, name))
-      .map((tool) => ({
-        tool,
-        message: "Its manifest has it, but it declares no such tool.",
-      })),
-  ];
-  const problems = [
-    ...unread,
-    ...checkMirror(
-      Object.entries(declared.tools).flatMap(([name, each]) => {
-        const action = Object.hasOwn(manifest.actions, name)
-          ? manifest.actions[name]
-          : undefined;
-        if (action === undefined) {
-          return [];
-        }
-        const { routes, mail, resource } = action;
-        return [
-          {
-            name,
-            routes: each.routes,
-            args: each.args,
-            returns: each.returns,
-            // What the tool rules read of it, as its manifest's check reads
-            // it (`declarationProblem`).
-            ruled: {
-              paths: routes.map((route) => route.path),
-              mail:
-                mail === undefined || resource === null
-                  ? undefined
-                  : { mailbox: resource, sortsOnly: mail === true },
-            },
-          },
-        ];
-      }),
-      spec,
-      names
-    ),
-  ];
+  // The shapes are what the connector's code answered, held to the
+  // manifest it made (`mirrorToolsOf`): each tool's routes and contract,
+  // and no tool the manifest serves that they leave out, nor one they name
+  // that it doesn't.
+  const { tools, problems: unread } = mirrorToolsOf(declared, manifest);
+  const problems = [...unread, ...checkMirror(tools, spec, names)];
   if (problems.length > 0) {
     const lines = problems.map(
       (problem) =>
@@ -285,38 +215,145 @@ const fixturesBeside = (entry: string): Fixtures | undefined => {
 };
 
 /**
+ * What a connector's isolate prints while the build reads it, as the build
+ * prints it: each line after the connector's entry, so no line of the
+ * connector's starts one of CI's, where a runner reads `::` as a workflow
+ * command (Miniflare's `handleStructuredLogs`, which otherwise prints
+ * each as the isolate wrote it).
+ */
+const isolateLogs =
+  (entry: string) =>
+  ({ level, message }: { level: string; message: string }): void => {
+    for (const line of message.split(/\r\n|\r|\n/u)) {
+      if (level === "error" || level === "warn") {
+        console.error(`${entry}: ${line}`);
+      } else {
+        console.info(`${entry}: ${line}`);
+      }
+    }
+  };
+
+/** The worker a connector's isolate sends anything to (`isolateOptions`). */
+const sealedName = "sealed";
+
+/**
+ * The isolate connector `code` from `entry` runs in while the build reads
+ * it: no Node.js, no env, no bindings (`isolateBase`), and no way out but
+ * a worker that has no `connect` handler, so a socket it opens is refused.
+ * A worker, not a function of the build's, which Miniflare hands only the
+ * isolate's `fetch`: a socket goes past a function to the internet. That
+ * worker refuses every request, or hands it to `answer` where the build
+ * gives one (the recorded vendor answers `checkFixturesOf` replays).
+ */
+const isolateOptions = (
+  entry: string,
+  code: string,
+  answer?: (request: MiniflareRequest) => Promise<Response>
+): MiniflareOptions =>
+  convertV4MiniflareOptions({
+    handleStructuredLogs: isolateLogs(entry),
+    workers: [
+      {
+        name: "connector",
+        modules: [{ type: "ESModule", path: "connector.js", contents: code }],
+        ...isolateBase,
+        outboundService: sealedName,
+      },
+      {
+        name: sealedName,
+        modules: [
+          {
+            type: "ESModule",
+            path: "sealed.js",
+            contents:
+              answer === undefined
+                ? 'export default { fetch: () => new Response("The build reaches nothing", { status: 502 }) };\n'
+                : "export default { fetch: (request, env) => env.ANSWER.fetch(request) };\n",
+          },
+        ],
+        compatibilityDate: isolateBase.compatibilityDate,
+        ...(answer === undefined
+          ? {}
+          : { serviceBindings: { ANSWER: answer } }),
+      },
+    ],
+  });
+
+/**
+ * What `work` settles as, failing once `timeoutMs` have passed without it:
+ * workerd has no bound on loading a module, and Miniflare waits for it to
+ * load before it honours a request's signal.
+ */
+const withinTime = async <Value>(
+  work: Promise<Value>,
+  timeoutMs: number
+): Promise<Value> => {
+  const timer = new AbortController();
+  try {
+    return await Promise.race([
+      work,
+      delay(timeoutMs, undefined, { signal: timer.signal }).then(() => {
+        throw new Error(
+          `It didn't load and answer within ${timeoutMs / 1000} s.`
+        );
+      }),
+    ]);
+  } finally {
+    timer.abort();
+  }
+};
+
+/**
+ * What `work` settled as, once `workerd` is disposed: its own failure
+ * wins, since disposing a runtime that failed to start throws why again,
+ * and so does one that fails as it is stopped.
+ */
+const disposedAfter = async <Value>(
+  workerd: Miniflare,
+  work: Promise<Value>
+): Promise<Value> => {
+  const [settled] = await Promise.allSettled([work]);
+  const [disposal] = await Promise.allSettled([workerd.dispose()]);
+  if (settled.status === "rejected") {
+    throw settled.reason;
+  }
+  if (disposal.status === "rejected") {
+    throw disposal.reason;
+  }
+  return settled.value;
+};
+
+/**
  * Holds a connector to its recorded vendor answers (GRA-2328): each case
  * replayed on workerd, in the bundle connect loads into an isolate, whose
- * only network answers as recorded. The build fails on output that
- * doesn't match the recordings, paging that never ends, or an error
- * mapped to the wrong kind (@grasp-os/compiler/fixtures).
+ * only network answers as recorded, in the isolate the build reads it in
+ * (`isolateOptions`). The build fails on output that doesn't match the
+ * recordings, paging that never ends, or an error mapped to the wrong kind
+ * (@grasp-os/compiler/fixtures).
  */
 const checkFixturesOf = async (
+  entry: string,
   name: string,
   code: string,
   fixtures: Fixtures
 ): Promise<void> => {
   let vendor = fixtureVendor([]);
   let unrecorded: string[] = [];
-  const options = convertV4MiniflareOptions({
-    modules: [{ type: "ESModule", path: "connector.js", contents: code }],
-    ...isolateBase,
-    outboundService: async (sent) => {
-      const request = new Request(sent.url, {
-        method: sent.method,
-        headers: [...sent.headers],
-        body:
-          sent.method === "GET" || sent.method === "HEAD"
-            ? null
-            : await sent.arrayBuffer(),
-      });
-      const answer = await vendor.answer(request);
-      if (answer !== undefined) {
-        return answer;
-      }
-      unrecorded.push(`${request.method} ${request.url}`);
-      return new Response("Not recorded", { status: 501 });
-    },
+  const options = isolateOptions(entry, code, async (sent) => {
+    const request = new Request(sent.url, {
+      method: sent.method,
+      headers: [...sent.headers],
+      body:
+        sent.method === "GET" || sent.method === "HEAD"
+          ? null
+          : await sent.arrayBuffer(),
+    });
+    const answer = await vendor.answer(request);
+    if (answer !== undefined) {
+      return answer;
+    }
+    unrecorded.push(`${request.method} ${request.url}`);
+    return new Response("Not recorded", { status: 501 });
   });
   const problems = await checkFixtures(
     fixtures,
@@ -330,22 +367,30 @@ const checkFixturesOf = async (
       try {
         // As long as connect waits for a connector's answer, so a
         // connector that never answers fails the build, not hangs it.
-        const response = await workerd.dispatchFetch("https://connector/", {
-          signal: AbortSignal.timeout(callTimeoutMs),
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: { name: tool, arguments: args },
-          }),
-        });
-        answer = await response.json();
+        answer = await disposedAfter(
+          workerd,
+          withinTime(
+            (async () => {
+              const response = await workerd.dispatchFetch(
+                "https://connector/",
+                {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: { name: tool, arguments: args },
+                  }),
+                }
+              );
+              return await response.json();
+            })(),
+            callTimeoutMs
+          )
+        );
       } catch (error) {
         answer = { error: { message: `it didn't answer: ${String(error)}` } };
-      } finally {
-        await workerd.dispose();
       }
       return {
         answer,
@@ -360,26 +405,6 @@ const checkFixturesOf = async (
       `${name} doesn't replay its recorded vendor answers:\n${problems.join("\n")}`
     );
   }
-};
-
-/**
- * What a connector's isolate sends anything to while the build reads it: a
- * worker that refuses every request and has no `connect` handler, so a
- * socket is refused too. A worker, not a function of the build's, which
- * Miniflare hands only the isolate's `fetch`: a socket it opens goes past
- * a function to the internet.
- */
-const sealedOutbound = {
-  name: "sealed",
-  modules: [
-    {
-      type: "ESModule" as const,
-      path: "sealed.js",
-      contents:
-        'export default { fetch: () => new Response("The build reaches nothing", { status: 502 }) };\n',
-    },
-  ],
-  compatibilityDate: isolateBase.compatibilityDate,
 };
 
 /** The URL the build's MCP client posts to; the isolate answers any. */
@@ -403,41 +428,63 @@ const reasonOf = (error: unknown): string => {
 };
 
 /**
+ * The first `maxBytes` of `body` as text, and `…` where it goes on: the
+ * body is cancelled once read that far.
+ */
+const textUpTo = async (
+  body: NodeReadableStream | null,
+  maxBytes: number
+): Promise<string> => {
+  const reader = body?.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let left = maxBytes;
+  try {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
+      const chunk = await reader?.read();
+      if (chunk === undefined || chunk.done) {
+        return `${text}${decoder.decode()}`;
+      }
+      const bytes: unknown = chunk.value;
+      if (!(bytes instanceof Uint8Array)) {
+        throw new TypeError("The answer isn't a byte stream");
+      }
+      if (bytes.byteLength > left) {
+        return `${text}${decoder.decode(bytes.subarray(0, left))}…`;
+      }
+      left -= bytes.byteLength;
+      text += decoder.decode(bytes, { stream: true });
+    }
+  } finally {
+    await reader?.cancel();
+  }
+};
+
+/**
  * What connector `code` says of itself, as its server answers it in an
- * isolate that reaches nothing, unchecked: its manifest
+ * isolate that reaches nothing (`isolateOptions`), unchecked: its manifest
  * (`manifestMethod`), as connect reads one from code in an isolate
  * (connectors.ts `manifestIn`), and what it declares besides
- * (`declarationMethod`), undefined if it declares nothing. The isolate has
- * no Node.js, no env, no bindings and no way out (`sealedOutbound`):
- * whatever its code does as it loads reaches nothing of the build's or
- * CI's, and code that throws as it loads, I/O at the top level included,
- * which workerd refuses there, fails the build. Connect's MCP client holds
- * the reading to the time connect waits for a connector (`callTimeoutMs`)
- * once the isolate has loaded; workerd has no bound on loading a module,
- * so code that never finishes loading is held only to the CI job's.
+ * (`declarationMethod`), undefined if it declares nothing. Whatever its
+ * code does as it loads reaches nothing of the build's or CI's, and code
+ * that throws as it loads, I/O at the top level included, which workerd
+ * refuses there, fails the build. So does code that hasn't loaded and
+ * answered within `timeoutMs`, the time connect waits for a connector:
+ * the isolate is then stopped. Answers are read up to what connect reads
+ * of a native connector (`nativeResponseBytes`).
  */
 const answeredBy = async (
   entry: string,
-  code: string
+  code: string,
+  timeoutMs: number
 ): Promise<{ manifest: unknown; declared: unknown }> => {
-  const read = async (): Promise<{ manifest: unknown; declared: unknown }> => {
-    const workerd = new Miniflare(
-      convertV4MiniflareOptions({
-        workers: [
-          {
-            name: "connector",
-            modules: [
-              { type: "ESModule", path: "connector.js", contents: code },
-            ],
-            ...isolateBase,
-            outboundService: sealedOutbound.name,
-          },
-          sealedOutbound,
-        ],
-      })
-    );
-    try {
-      const server = mcpServer(isolateEndpoint, async (request) => {
+  const read = async (
+    workerd: Miniflare
+  ): Promise<{ manifest: unknown; declared: unknown }> => {
+    const server = mcpServer(
+      isolateEndpoint,
+      async (request) => {
         const answer = await workerd.dispatchFetch(request.url, {
           method: request.method,
           headers: [...request.headers],
@@ -446,39 +493,37 @@ const answeredBy = async (
         });
         // What the isolate threw answering, as Miniflare answers it (a
         // tool that breaks the connector contract, which `defineConnector`
-        // throws for as the manifest is built): the refusal's reason. Read
-        // whole: a body that never ends only fails this build.
+        // throws for as the manifest is built): the refusal's reason.
         if (answer.status === 500) {
-          throw new Error(await answer.text());
+          throw new Error(await textUpTo(answer.body, nativeResponseBytes));
         }
-        // Unread: the client reads it up to its own cap.
+        // Unread: the client reads it up to its cap.
         return new Response(answer.body, {
           status: answer.status,
           headers: [...answer.headers],
         });
-      });
-      const manifest = await server.send(manifestMethod, {});
-      let declared: unknown;
-      try {
-        declared = await server.send(declarationMethod, {});
-      } catch (error) {
-        // A connector on the old kit that isn't declared doesn't have it.
-        if (
-          !(error instanceof McpError) ||
-          error.refusal?.code !== methodNotFound
-        ) {
-          throw error;
-        }
+      },
+      nativeResponseBytes,
+      timeoutMs
+    );
+    const manifest = await server.send(manifestMethod, {});
+    let declared: unknown;
+    try {
+      declared = await server.send(declarationMethod, {});
+    } catch (error) {
+      // A connector on the old kit that isn't declared doesn't have it.
+      if (
+        !(error instanceof McpError) ||
+        error.refusal?.code !== methodNotFound
+      ) {
+        throw error;
       }
-      return { manifest, declared };
-    } finally {
-      // Disposing a runtime that failed to start throws why again: the
-      // refusal below says it once, with the connector's name.
-      await workerd.dispose();
     }
+    return { manifest, declared };
   };
   try {
-    return await read();
+    const workerd = new Miniflare(isolateOptions(entry, code));
+    return await disposedAfter(workerd, withinTime(read(workerd), timeoutMs));
   } catch (error) {
     throw new Error(
       `${entry} didn't load and answer what it is in an isolate that reaches nothing, so the build can't read its manifest:\n${reasonOf(error)}`,
@@ -490,21 +535,29 @@ const answeredBy = async (
 const entryId = "\0connector-entry";
 
 /**
+ * The entries on the old kit that are declared connectors besides: Google
+ * Workspace's and Microsoft 365's, which serve their native syncs
+ * (`withNativeSyncs`) until they are declared syncs (GRA-2311). Each must
+ * answer what it declares, or its tools would escape the mirror rule.
+ */
+const declaredOnOldKit = new Set(
+  ["google-workspace", "microsoft-365"].map((name) =>
+    path.join(packages, name, "src/index.ts")
+  )
+);
+
+/**
  * The code still written with the old kit, Zod and the runtime, which may
- * import what it does until it moves to `sdkConnector` (GRA-2329): every
- * connector package that depends on the kit, the sample connectors of
- * connect's tests written with it, and Google Workspace's and Microsoft
- * 365's native syncs, with the entry that serves them (`withNativeSyncs`),
- * until they are declared syncs (GRA-2311). Only these import each other:
- * a declared tool's file imports none of them (`importRefusal`), so none
- * brings the runtime or Zod into it.
+ * import what it does until it moves to `sdkConnector` (GRA-2329), named
+ * file by file, as each file is where it really is (`realpathSync`): the
+ * sample connectors of connect's tests written with it, and Google
+ * Workspace's and Microsoft 365's native syncs, with the entry that serves
+ * them, until they are declared syncs (GRA-2311). Nothing a package says of
+ * itself adds to it. Only these import each other: a declared tool's file
+ * imports none of them (`importRefusal`), so none brings the runtime or
+ * Zod into it.
  */
 const oldKit = [
-  ...connectorPackages()
-    .filter(({ manifest }) =>
-      Object.hasOwn(manifest.dependencies ?? {}, "@grasp-os/connector-kit")
-    )
-    .map(({ dir }) => dir),
   ...[
     "index.ts",
     "calendar-sync.ts",
@@ -527,7 +580,13 @@ const oldKit = [
     "sample-oauth-connector.ts",
     "composio-named-connector.ts",
   ].map((file) => path.join(root, "test/fixtures", file)),
-];
+].map((file) => realpathSync(file));
+
+/**
+ * `id` as a path of this platform's: Vite's ids use forward slashes on
+ * Windows too, where a path's separator is a backslash.
+ */
+const pathOf = (id: string): string => path.resolve(id);
 
 /** Whether `file` is `folder` or inside it. */
 const isWithin = (folder: string, file: string): boolean =>
@@ -535,7 +594,7 @@ const isWithin = (folder: string, file: string): boolean =>
 
 /** Whether `file` is code of the old kit's (`oldKit`). */
 const onOldKit = (file: string): boolean =>
-  oldKit.some((each) => isWithin(each, file));
+  oldKit.some((each) => isWithin(each, pathOf(file)));
 
 /**
  * The folder of a connector's own files, from its `entry`: its package's,
@@ -557,13 +616,16 @@ const ownFolderOf = (entry: string): string => {
  * the old kit itself: Google Workspace's and Microsoft 365's declared
  * tools are held to what the `connector` target holds a connector to
  * while their native syncs keep them here (GRA-2311). Type-only imports
- * never get here: the transform erased them.
+ * never get here: the transform erased them. `importer` is a Vite id or a
+ * path, and `folder` where the folder really is (`realpathSync`), as
+ * Vite's ids are.
  */
 export const importRefusal = (
   folder: string,
   source: string,
-  importer: string
+  id: string
 ): string | undefined => {
+  const importer = pathOf(id);
   if (
     !isWithin(folder, importer) ||
     importer.split(path.sep).includes("node_modules") ||
@@ -584,22 +646,69 @@ export const importRefusal = (
     : importRefusalOf(importer, source);
 };
 
-/** Refuses, while bundling a connector on the old kit, what `importRefusal` does. */
-const connectorImports = (folder: string): Plugin => ({
-  name: "connector-imports",
-  // Before Vite's own resolver, which would resolve the import first.
-  enforce: "pre",
-  resolveId: (source, importer) => {
-    const refusal =
-      importer === undefined || source.startsWith("\0")
-        ? undefined
-        : importRefusal(folder, source, importer);
-    if (refusal !== undefined) {
-      throw new Error(refusal);
-    }
-    return null;
-  },
-});
+/**
+ * Refuses, while bundling a connector on the old kit whose own files are
+ * in `ownFolder`, what `importRefusal` does, by what an import names and
+ * by where the file it names really is, so a link inside the folder to a
+ * file outside it is refused too. From any module, the old kit's
+ * included, it refuses what has Vite read files rather than import
+ * modules: an import with a query (`?raw`, `?url`, `?inline`), which
+ * reads any file as text, and `import.meta.glob`, which reads files by
+ * a pattern.
+ */
+const connectorImports = (ownFolder: string): Plugin => {
+  const folder = realpathSync(ownFolder);
+  return {
+    name: "connector-imports",
+    // Before Vite's own resolver and its plugins, which would resolve the
+    // import or read the glob first.
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      if (importer === undefined || source.startsWith("\0")) {
+        return null;
+      }
+      if (source.includes("?")) {
+        throw new Error(
+          `${pathOf(importer)} imports "${source}": a connector imports modules, never a file read by a query.`
+        );
+      }
+      const refusal = importRefusal(folder, source, importer);
+      if (refusal !== undefined) {
+        throw new Error(refusal);
+      }
+      // One of its own files imports one of its own files, by where that
+      // really is: `importRefusal` read only what the import names.
+      if (
+        (source.startsWith("./") || source.startsWith("../")) &&
+        isWithin(folder, pathOf(importer)) &&
+        !onOldKit(importer)
+      ) {
+        const resolved = await this.resolve(source, importer, {
+          ...options,
+          skipSelf: true,
+        });
+        const file =
+          resolved === null || resolved.external !== false
+            ? undefined
+            : realpathSync(pathOf(resolved.id));
+        if (file === undefined || !isWithin(folder, file) || onOldKit(file)) {
+          throw new Error(
+            `${pathOf(importer)} imports "${source}", which is ${file ?? "nothing it may import"}: a connector imports only its own files.`
+          );
+        }
+      }
+      return null;
+    },
+    transform(code, id) {
+      if (code.includes("import.meta.glob")) {
+        throw new Error(
+          `${pathOf(id)} uses import.meta.glob: a connector imports modules by name, never files by a pattern.`
+        );
+      }
+      return null;
+    },
+  };
+};
 
 /**
  * The isolate's main module for a connector on the old kit: its MCP server
@@ -645,6 +754,9 @@ const oldKitBundle = async (entry: string): Promise<string> => {
         target: "es2022",
         modulePreload: false,
         copyPublicDir: false,
+        // A file named by `new URL(…, import.meta.url)` is never read
+        // into the module.
+        assetsInlineLimit: 0,
         rolldownOptions: {
           input: entryId,
           preserveEntrySignatures: "strict",
@@ -665,16 +777,22 @@ const oldKitBundle = async (entry: string): Promise<string> => {
 
 /**
  * The files of the connector at `entry`, as the `connector` target reads
- * them: by path within its own folder (`ownFolderOf`), and nothing else.
+ * them: by path within its own folder (`ownFolderOf`), where each really
+ * is, and nothing else.
  */
 const ownFiles = (entry: string): ConnectorFiles => {
   const folder = ownFolderOf(entry);
+  const real = realpathSync(folder);
   return {
     entry: path.relative(folder, entry).split(path.sep).join("/"),
     read: (file) => {
       const at = path.join(folder, ...file.split("/"));
-      return isWithin(folder, at) && existsSync(at) && statSync(at).isFile()
-        ? readFileSync(at, "utf-8")
+      // Where it really is: a link inside the folder may lead out of it.
+      const where = existsSync(at) ? realpathSync(at) : undefined;
+      return where !== undefined &&
+        isWithin(real, where) &&
+        statSync(where).isFile()
+        ? readFileSync(where, "utf-8")
         : undefined;
     },
   };
@@ -684,42 +802,78 @@ const ownFiles = (entry: string): ConnectorFiles => {
 interface ReadConnector {
   manifest: ConnectorManifest;
   /** What it declares besides, if it is declared (`declarationMethod`). */
-  declared: Declared | undefined;
+  declared: DeclaredShapes | undefined;
   /** The module connect loads into its isolate. */
   code: string;
 }
 
+/** `value` read by `schema`, or a refusal saying what of `entry` isn't valid. */
+const validOf = <Value>(
+  entry: string,
+  what: string,
+  schema: z.ZodType<Value>,
+  value: unknown
+): Value => {
+  const read = schema.safeParse(value);
+  if (!read.success) {
+    throw new Error(
+      `${entry}: ${what} isn't valid:\n${z.prettifyError(read.error)}`,
+      { cause: read.error }
+    );
+  }
+  return read.data;
+};
+
 /**
  * The connector bundled from `entry` into `code`, as it answers what it is
- * in an isolate that reaches nothing (`answeredBy`): its manifest, which
- * must be valid, and what it declares, which must be readable.
+ * in an isolate that reaches nothing (`answeredBy`) within `timeoutMs`:
+ * its manifest, which must be valid, and what it declares, which must be
+ * readable.
  */
 const readBundle = async (
   entry: string,
-  code: string
+  code: string,
+  timeoutMs: number
 ): Promise<ReadConnector> => {
-  const answered = await answeredBy(entry, code);
+  const answered = await answeredBy(entry, code, timeoutMs);
   return {
-    manifest: connectorManifestSchema.parse(answered.manifest),
+    manifest: validOf(
+      entry,
+      "its manifest",
+      connectorManifestSchema,
+      answered.manifest
+    ),
     declared:
       answered.declared === undefined
         ? undefined
-        : declaredSchema.parse(answered.declared),
+        : validOf(
+            entry,
+            "what it declares",
+            declaredShapesSchema,
+            answered.declared
+          ),
     code,
   };
 };
 
 /**
  * A connector on the old kit (`oldKit`), bundled by its rules
- * (`oldKitBundle`) and read as any is (`readBundle`). A declared one's
- * module may import nothing as it runs, as the `connector` target's may
- * not (`importsAsItRuns`): the runtime's `cloudflare:` modules the bundle
- * leaves out are the old kit's alone.
+ * (`oldKitBundle`) and read as any is (`readBundle`) within `timeoutMs`. A
+ * declared one's module may import nothing as it runs, as the `connector`
+ * target's may not (`importsAsItRuns`): the runtime's `cloudflare:`
+ * modules the bundle leaves out are the old kit's alone. One that is
+ * declared besides (`declaredOnOldKit`) must answer what it declares.
  */
 export const oldKitConnector = async (
-  entry: string
+  entry: string,
+  timeoutMs: number = callTimeoutMs
 ): Promise<ReadConnector> => {
-  const read = await readBundle(entry, await oldKitBundle(entry));
+  const read = await readBundle(entry, await oldKitBundle(entry), timeoutMs);
+  if (read.declared === undefined && declaredOnOldKit.has(entry)) {
+    throw new Error(
+      `${entry} doesn't answer what it declares (${declarationMethod}), so its tools can't be held to the mirror rule`
+    );
+  }
   if (read.declared !== undefined && importsAsItRuns(read.code)) {
     throw new Error(`${entry} doesn't build:\n${importsAsItRunsRefusal}`);
   }
@@ -728,25 +882,27 @@ export const oldKitConnector = async (
 
 /**
  * The connector at `entry`: bundled first, then asked what it is in an
- * isolate that reaches nothing, and nothing of it run in Node. One on the
- * old kit is read as `oldKitConnector` reads it; any other is built by
- * the `connector` target with `builder`, and must be declared.
+ * isolate that reaches nothing, and nothing of it run in Node, within
+ * `timeoutMs` (`answeredBy`). One on the old kit is read as
+ * `oldKitConnector` reads it; any other is built by the `connector` target
+ * with `builder`, and must be declared.
  */
 export const readConnector = async (
   builder: (files: ConnectorFiles) => Promise<ConnectorBuild>,
-  entry: string
+  entry: string,
+  timeoutMs: number = callTimeoutMs
 ): Promise<ReadConnector> => {
   if (onOldKit(entry)) {
     // Google Workspace's and Microsoft 365's declared ones too, whose
     // entries serve the old kit's native syncs besides
     // (`withNativeSyncs`) until GRA-2311.
-    return await oldKitConnector(entry);
+    return await oldKitConnector(entry, timeoutMs);
   }
   const built = await builder(ownFiles(entry));
   if (!built.ok) {
     throw new Error(`${entry} doesn't build:\n${built.refusals.join("\n")}`);
   }
-  const read = await readBundle(entry, built.code);
+  const read = await readBundle(entry, built.code, timeoutMs);
   if (read.declared === undefined) {
     throw new Error(
       `${entry} exports no connector made with defineConnector from ${sdkConnector}`
@@ -757,19 +913,18 @@ export const readConnector = async (
 
 /**
  * The manifest of each connector at `entries`, read as the build reads it
- * (`readConnector`), one at a time.
+ * (`readConnector`), all at once.
  */
 export const connectorManifests = async (
   entries: readonly string[]
 ): Promise<ConnectorManifest[]> => {
   const builder = await connectorBuilder();
-  const manifests: ConnectorManifest[] = [];
-  for (const entry of entries) {
-    // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-    const { manifest } = await readConnector(builder, entry);
-    manifests.push(manifest);
-  }
-  return manifests;
+  return await Promise.all(
+    entries.map(async (entry) => {
+      const { manifest } = await readConnector(builder, entry);
+      return manifest;
+    })
+  );
 };
 
 /**
@@ -779,20 +934,28 @@ export const connectorManifests = async (
  * apart and no connector's code runs with the build's access, and must be
  * valid; two connectors may not share a name. One with `fixtures.json`
  * beside its entry must replay it (`checkFixturesOf`), but for the one at
- * `recording`, whose cases a live run is recording. Returns the manifests
- * it wrote.
+ * `recording`, whose cases a live run is recording. Each is read within
+ * `timeoutMs`, the time connect waits for a connector unless a test says
+ * otherwise. Returns the manifests it wrote.
  */
 export const buildConnectors = async (
   entries: readonly string[],
   outFile: string,
-  recording?: string
+  {
+    recording,
+    timeoutMs = callTimeoutMs,
+  }: { recording?: string; timeoutMs?: number } = {}
 ): Promise<ConnectorManifest[]> => {
   const connectors: { manifest: ConnectorManifest; code: string }[] = [];
   const builder = await connectorBuilder();
-  for (const entry of entries) {
-    const { manifest, declared, code } =
-      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      await readConnector(builder, entry);
+  // Read together, each in an isolate of its own; checked one at a time.
+  const reads = await Promise.all(
+    entries.map(async (entry) => ({
+      entry,
+      ...(await readConnector(builder, entry, timeoutMs)),
+    }))
+  );
+  for (const { entry, manifest, declared, code } of reads) {
     // A connector made from a URL goes by its ID; one of the release, by a
     // name of its own, with a client nobody enters for it, and with a
     // server inside no one company's network.
@@ -830,7 +993,7 @@ export const buildConnectors = async (
     const fixtures = fixturesBeside(entry);
     if (fixtures !== undefined && entry !== recording) {
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      await checkFixturesOf(manifest.name, code, fixtures);
+      await checkFixturesOf(entry, manifest.name, code, fixtures);
     }
     connectors.push({ manifest, code });
   }

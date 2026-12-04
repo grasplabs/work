@@ -16,6 +16,7 @@ import { runFileLimits, runFileTypes } from "@grasp-os/shared/run-file-limits";
 import { builtOnce } from "#connector-manifest";
 
 import { jsonSchemaOf } from "../common/json-schema.ts";
+import { descriptorVersion } from "../common/value-descriptor.ts";
 import type { JsonValue, ValueDescriptor } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type {
@@ -29,6 +30,7 @@ import { apiFor, routeOf } from "./api.ts";
 import type { Api, ApiConnector, RouteText, VendorErrors } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
+import type { DeclaredShapes } from "./declared.ts";
 import type { ConnectorEvent } from "./event.ts";
 import type {
   ActionManifest,
@@ -979,6 +981,56 @@ const describeOf = (
   };
 };
 
+/** The descriptor of each argument in `shape`. */
+const descriptorsOf = (
+  shape: ValueShape
+): Readonly<Record<string, ValueDescriptor>> =>
+  Object.fromEntries(
+    Object.entries(shape).map(([name, schema]) => [name, schema.descriptor])
+  );
+
+/**
+ * A tool's contract in its manifest (`ActionManifest["contract"]`), from
+ * the descriptors of its arguments and its answer: the JSON Schemas they
+ * make. Whoever reads a connector's declared shapes holds them to its
+ * manifest by it (the compiler's `mirrorToolsOf`). What JSON Schema
+ * doesn't say of a descriptor (a string's trim, a default, the table an
+ * ID names) stays the descriptor's alone.
+ */
+export const toolContractOf = (
+  args: Readonly<Record<string, ValueDescriptor>>,
+  returns: ValueDescriptor,
+  takesFiles: boolean
+): ActionManifest["contract"] => {
+  const input = asJsonObject(
+    jsonSchemaOf({
+      descriptorVersion,
+      nullable: false,
+      presence: "required",
+      kind: "object",
+      fields: args,
+    })
+  );
+  return {
+    // A workflow's action names the files by run file ID, which core
+    // turns into the digests and bytes the tool itself takes.
+    input: contractSchemaOf(
+      takesFiles
+        ? {
+            ...input,
+            properties: {
+              ...(isRecord(input.properties) ? input.properties : {}),
+              [attachmentsProperty]: attachmentRefsJsonSchema,
+            },
+          }
+        : input
+    ),
+    output: contractSchemaOf(
+      asJsonObject(jsonSchemaOf(returns, { exact: true }))
+    ),
+  };
+};
+
 /** A declared tool as the runtime's server serves it, built whole. */
 const builtTool = <
   Args extends ValueShape,
@@ -1044,22 +1096,11 @@ const builtTool = <
     ...(takesFiles ? { takesFiles: true as const } : {}),
     ...mail,
     ...describeOf(name, declaration.describe, properties),
-    contract: {
-      // A workflow's action names the files by run file ID, which core
-      // turns into the digests and bytes the tool itself takes.
-      input: contractSchemaOf(
-        takesFiles
-          ? {
-              ...inputSchema,
-              properties: {
-                ...properties,
-                [attachmentsProperty]: attachmentRefsJsonSchema,
-              },
-            }
-          : inputSchema
-      ),
-      output: contractSchemaOf(outputSchema),
-    },
+    contract: toolContractOf(
+      descriptorsOf(declaration.args),
+      returns.descriptor,
+      takesFiles
+    ),
   };
   const reads = routes.filter(({ method }) => !isWriteMethod(method));
   const find =
@@ -1180,12 +1221,7 @@ export const tool = <
     resource: declaration.resource,
     scopes: declaration.scopes ?? [],
     routes: declaration.routes,
-    args: Object.fromEntries(
-      Object.entries(declaration.args).map(([name, schema]) => [
-        name,
-        schema.descriptor,
-      ])
-    ),
+    args: descriptorsOf(declaration.args),
     returns: declaration.returns.descriptor,
     serve: (name, connector) => builtTool(connector, name, declaration),
   };
@@ -1195,22 +1231,6 @@ export const tool = <
 export interface DefinedConnector extends Connector {
   /** What it declares, which `withNativeSyncs` serves again. */
   readonly declaration: ConnectorDeclaration;
-}
-
-/**
- * What a declared connector's server answers `declarationMethod` with:
- * what the mirror rule reads of it besides its manifest. The path its
- * routes are under, the vendor's spec its tools were generated from, and
- * each tool's routes as declared and the descriptors of its arguments and
- * its answer. Connect's build reads it from the connector's isolate and
- * checks it there, never trusting the code that answered it.
- */
-interface DeclaredShapes {
-  readonly base?: string;
-  readonly openapi?: ApiConnectorDeclaration["openapi"];
-  readonly tools: Readonly<
-    Record<string, Pick<ConnectorTool, "routes" | "args" | "returns">>
-  >;
 }
 
 /**

@@ -14,6 +14,7 @@ export {
   page,
   sync,
   tool,
+  toolContractOf,
   withNativeSyncs,
 } from "./define.ts";
 export { event } from "./event.ts";
@@ -135,11 +136,13 @@ export type {
   SyncManifest,
   SyncParams,
 } from "./manifest.ts";
+export type { DeclaredShapes, DeclaredToolShapes } from "./declared.ts";
 export {
   accountAddressesMethod,
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
+  declarationMethod,
   droppedEventsMetaKey,
   effectAbsentMetaKey,
   effectKeyMetaKey,
@@ -155,7 +158,6 @@ export {
   findMetaKey,
   httpMethods,
   isEventTimestamp,
-  declarationMethod,
   manifestMethod,
   maxChangeBytes,
   maxEventCursorBytes,

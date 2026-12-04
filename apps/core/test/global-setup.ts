@@ -97,11 +97,11 @@ const prepare = async (): Promise<void> => {
   if (key !== null && restorePrebuilt(key, files)) {
     return;
   }
-  // At once: the compiler's build and Wrangler's bundle of connect run in
-  // processes of their own, and each took over 10 s of a CI runner's
-  // start, one after the other.
-  // The connectors first: the compiler's catalog is made of their
-  // manifests, and connect's bundle carries them.
+  // The connectors first, each built and read once (their reads run
+  // together): the compiler's catalog is made of their manifests, and
+  // connect's bundle carries them. Then at once: the compiler's build and
+  // Wrangler's bundle of connect run in processes of their own, and each
+  // took over 10 s of a CI runner's start, one after the other.
   const connectors = await buildTestConnectors();
   await Promise.all([writeTestAssets(connectors), writeConnectBundle()]);
   if (key !== null) {

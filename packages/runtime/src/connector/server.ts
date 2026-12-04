@@ -4,6 +4,7 @@ import type { Json } from "@grasp-os/shared/json";
 
 import { checkedManifest } from "#connector-manifest";
 
+import type { DeclaredShapes } from "./declared.ts";
 import type {
   ActionManifest,
   ConnectorCatalogInput,
@@ -545,7 +546,7 @@ export const serveConnector = (
   syncList: readonly Sync[] = [],
   eventList: readonly ServedEvent[] = [],
   addresses?: AddressesReader,
-  shapes?: () => object
+  shapes?: () => DeclaredShapes
 ): Connector => {
   const tools = byName("tools", toolList);
   const syncs = byName("syncs", syncList);

@@ -45,9 +45,8 @@ const testConnectors = path.join(testRun, "connectors.js");
 
 /**
  * Builds the native connectors core's tests bundle (`testConnectorEntries`),
- * for `bundleConnect`: their manifests. Never beside another build of
- * connectors in this process, whose builders would share esbuild's one
- * service as it starts, and one fails.
+ * for `bundleConnect`, and returns their manifests: the test kit's catalog
+ * is made of them, so each connector is built and read once.
  */
 export const buildTestConnectors = async (): Promise<ConnectorManifest[]> =>
   await buildConnectors(testConnectorEntries(), testConnectors);

@@ -26,6 +26,16 @@ import { z } from "zod";
  */
 const maxResponseBytes = 1024 * 1024;
 
+/**
+ * Largest answer connect reads from a native connector, in bytes: a read
+ * of a file or an attachment carries its content, and runtime/connector
+ * keeps that to 8 MiB as JSON (4 MiB of file, in base64 or as escaped
+ * text; `contentAs`), with room to spare. Connect's build reads a
+ * connector's manifest and declaration up to it too: a suite's manifest
+ * is larger than a URL connector's.
+ */
+export const nativeResponseBytes = 16 * 1024 * 1024;
+
 /** How long one call may take, all its MCP requests together. */
 export const callTimeoutMs = 30_000;
 
