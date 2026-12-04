@@ -19,8 +19,9 @@ import type { McpTool } from "./mcp.ts";
 // the chat's agent on a company connection only while its one audience
 // holds the person (core's ungranted-reads.ts), as it does for every other
 // tool of it. Its own addresses are those the provider gives the account,
-// never ones it merely sends as (`accountSenders`): its sign-in's verified
-// address and name, and those its mailbox receives at (account-addresses.ts).
+// never ones it merely sends as (`accountSenders`): its sign-in's address
+// and name, as its checked ID token says them, and those its mailbox
+// receives at (account-addresses.ts).
 //
 // The ways it can fail, which the tests start from: a further mailbox the
 // account opens read without a pointer, or by someone it doesn't name;
@@ -77,18 +78,23 @@ export const requirePointedMailbox = (
   const mailbox = Object.hasOwn(input, resourceField)
     ? input[resourceField]
     : undefined;
-  // Only an address is ever the connection's own or pointed at, so an
-  // alias or an ID is told apart, for the agent to name the address.
-  const address = sharedMailboxSchema.safeParse(mailbox);
-  if (!address.success) {
+  if (typeof mailbox !== "string") {
     throw connectErrors.create("connect.mailbox_not_address");
   }
-  const wanted = address.data;
+  // Compared as given, in lower case, first: an address the provider gave
+  // the account is its own whatever the address grammar below takes.
+  const wanted = mailbox.toLowerCase();
   if (
     ownAddresses(connection).has(wanted) ||
     claims.mailboxes.includes(wanted)
   ) {
     return;
   }
-  throw connectErrors.create("connect.mailbox_not_pointed");
+  // Only an address is ever the connection's own or pointed at, so an
+  // alias or an ID is told apart, for the agent to name the address.
+  throw connectErrors.create(
+    sharedMailboxSchema.safeParse(mailbox).success
+      ? "connect.mailbox_not_pointed"
+      : "connect.mailbox_not_address"
+  );
 };

@@ -26,7 +26,7 @@ import {
   top,
 } from "./graph.ts";
 
-// Mail, in one mailbox per call: a person's own or a shared one (such as
+// Mail, in one mailbox per call: the connection's own or a shared one (such as
 // invoices@), always as `/users/{mailbox}`, so a call's permission binds
 // every request to its mailbox. Reading stays in the mailbox, but the
 // mailbox may be a shared one or a colleague's the connection may open
@@ -536,7 +536,7 @@ export const mailTools = {
     },
   }),
   "users.sendMail": tool({
-    description: `Sends a message from a mailbox (the person's own, or a shared one they may send as), keeping a copy in its Sent Items. The body is text unless its contentType is html. ${mailboxNamed}`,
+    description: `Sends a message from a mailbox (the connection's own, or a shared one it may send as), keeping a copy in its Sent Items. The body is text unless its contentType is html. ${mailboxNamed}`,
     readOnly: false,
     reach: "others",
     scopes: ["Mail.Send", "Mail.Send.Shared"],

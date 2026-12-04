@@ -71,7 +71,7 @@ export const mailbox = v.string().min(1).max(256).segment();
  * mailbox here.
  */
 export const mailboxNamed =
-  "mailbox is the mailbox's email address, such as name@company.com: me isn't taken.";
+  "Name the mailbox by its email address, such as name@company.com: me isn't taken.";
 
 /** A drive: a OneDrive's or a SharePoint document library's ID, `b!...`. */
 export const drive = v.string().min(3).max(256).segment();

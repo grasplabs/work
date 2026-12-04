@@ -58,7 +58,7 @@ const userIdArg = v.string().max(256).segment();
  * agent (its mailboxes.ts).
  */
 const mailboxNamed =
-  "userId is the mailbox's email address, such as name@company.com: Google's alias me isn't taken.";
+  "Name the mailbox in userId by its email address, such as name@company.com: Google's alias me isn't taken.";
 
 /** An ID Gmail gives a message. */
 const idArg = v.string().min(1).max(1024).segment();

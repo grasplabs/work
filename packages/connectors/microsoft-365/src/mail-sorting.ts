@@ -16,9 +16,9 @@ import { flagStatus, messageRoute } from "./mail.ts";
 // person presses. They sort only: they mail nobody, and change nothing but
 // where a message is and how it is marked, so they reach `own`. The
 // mailbox is the tool's resource, as mail.ts's are, and the platform's
-// mail rules hold it: a chat's agent sorts only its person's own mailbox,
-// or a shared one the company pointed it at (whose rights come with the
-// pointer, `Mail.ReadWrite.Shared`).
+// mail rules hold it: a chat's agent sorts only the connection's own
+// mailbox, or a shared one the company pointed it at (whose rights come
+// with the pointer, `Mail.ReadWrite.Shared`).
 //
 // A card shows a call's args, not the email it acts on, so these tools
 // take the email's sender and subject and check them against the email
@@ -234,7 +234,7 @@ const requireKnownCategories = async (
 };
 
 /**
- * Refuses a mailbox that isn't the person's own. Its categories are its
+ * Refuses a mailbox that isn't the connection's own. Its categories are its
  * mailbox settings, which a delegated token reads only for its own user
  * (`MailboxSettings.Read` has no shared form), so a shared mailbox's can't
  * be read, and none of them checked.
@@ -246,7 +246,7 @@ const requireOwnMailbox = async (
   const own = await ownNamesOf(api);
   if (!own.has(inMailbox.toLowerCase())) {
     throw new ToolError(
-      "Categories can be set only in the person's own mailbox: Microsoft doesn't let Grasp read a shared mailbox's categories. A flag, or clearing its categories, works",
+      "Categories can be set only in the connection's own mailbox: Microsoft doesn't let Grasp read a shared mailbox's categories. A flag, or clearing its categories, works",
       { code: "invalid" }
     );
   }
@@ -305,7 +305,7 @@ export const mailSortingTools = {
     },
   }),
   "users.messages.update": tool({
-    description: `Flags an email in a mailbox for follow-up, marks its flag complete or clears it (flag), and sets its categories to exactly these, from the categories the mailbox already uses (an empty list clears them); categories are set only in the person's own mailbox, never a shared one. Give the email's sender and subject as the person sees them: the email must match them. ${mailboxNamed}`,
+    description: `Flags an email in a mailbox for follow-up, marks its flag complete or clears it (flag), and sets its categories to exactly these, from the categories the mailbox already uses (an empty list clears them); categories are set only in the connection's own mailbox, never a shared one. Give the email's sender and subject as the person sees them: the email must match them. ${mailboxNamed}`,
     readOnly: false,
     reach: "own",
     resource: "mailbox",
