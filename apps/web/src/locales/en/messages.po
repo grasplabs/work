@@ -2805,6 +2805,10 @@ msgctxt "a change's new side"
 msgid "After"
 msgstr "After"
 
+#: src/drafts/share-with-team.tsx
+msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+msgstr "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "After step {position}, some go to {system}: {step}"
@@ -19962,6 +19966,10 @@ msgstr "This is no longer waiting for you: it was already answered, or it expire
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "This is no longer waiting for you: it was already confirmed or declined."
 
+#: src/apps/app-workspace.tsx
+msgid "This is the App's real data. What you change here is real."
+msgstr "This is the App's real data. What you change here is real."
+
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
@@ -23664,8 +23672,12 @@ msgid "Your version of the App"
 msgstr "Your version of the App"
 
 #: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data."
-msgstr "Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data."
+msgid "Your version runs on test data that only its builders see."
+msgstr "Your version runs on test data that only its builders see."
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
+msgstr "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
 
 #: src/apps/test-data.tsx
 msgid "Your version runs on test data, and there is none yet."

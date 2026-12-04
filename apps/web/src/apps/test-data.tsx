@@ -10,6 +10,7 @@ import { Icon, SparklesIcon } from "@grasp-os/ui/lib/icons";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
+import type { ReactElement } from "react";
 
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import { formatList } from "../format.ts";
@@ -131,34 +132,37 @@ const close = (app: string, id: string): void => {
  * and each time the test data may have changed besides (`reads`); until
  * closed, or test data was added again (core forgets it then). A band
  * across the top of where it stands (`style`), never over the App; Add
- * test data stands under the empty table.
+ * test data stands under the empty table. In its place, once read and
+ * not shown, `otherwise`: one band at a time.
  */
 export const TestDataEmptied = ({
   app,
   revision,
   reads = 0,
   style,
+  otherwise = null,
 }: {
   app: string;
   revision: number;
   reads?: number;
   style?: LayoutStyle;
+  otherwise?: ReactElement | null;
 }) => {
   const { t } = useLingui();
   const read = useCoreRead(
     `${app}/${revision}/${reads}`,
-    async (session) => await session.apps.preview.testDataEmptied(app)
+    async (session) => await session.apps.preview.testDataEmptied(app),
+    // The last read stays while the next is read: nothing blinks away.
+    app
   );
   const [closed, setClosed] = useState<string>();
   const emptied: Emptied | null | undefined =
     read?.state === "ready" ? read.data : undefined;
-  if (
-    emptied === undefined ||
-    emptied === null ||
-    closed === emptied.id ||
-    isClosed(app, emptied.id)
-  ) {
+  if (emptied === undefined) {
     return null;
+  }
+  if (emptied === null || closed === emptied.id || isClosed(app, emptied.id)) {
+    return otherwise;
   }
   const tables = formatList(emptied.tables);
   return (
@@ -184,13 +188,17 @@ export const TestDataEmptied = ({
  * empty, with Add test data: one band across the top of where it stands
  * (`style`), never over the App, while every table of the test data is
  * empty. Read again at each revision of the draft and each time the test
- * data may have changed besides (`reads`).
+ * data may have changed besides (`reads`), the last read kept meanwhile,
+ * so it never blinks away at a write. Only a first read landing before
+ * the preview shows (`shows`) lets it come: one landing later would push
+ * the page down under the person's pointer.
  */
 export const NoTestData = ({
   app,
   revision,
   reads,
   running,
+  shows,
   style,
 }: {
   app: string;
@@ -198,16 +206,29 @@ export const NoTestData = ({
   reads: number;
   /** Whether the chat's agent is at work: Add test data waits for it. */
   running: boolean;
+  /** Whether the preview shows already. */
+  shows: boolean;
   style?: LayoutStyle;
 }) => {
   const { t } = useLingui();
   const { onAsk, unavailable } = useAskForTestData();
   const read = useCoreRead(
     `${app}/${revision}/${reads}`,
-    async (session) => await session.apps.preview.tables(app)
+    async (session) => await session.apps.preview.tables(app),
+    app
   );
-  const tables = read?.state === "ready" ? read.data : [];
-  if (tables.length === 0 || tables.some(({ records }) => records !== 0)) {
+  const tables = read?.state === "ready" ? read.data : undefined;
+  const empty =
+    tables !== undefined &&
+    tables.length > 0 &&
+    tables.every(({ records }) => records === 0);
+  // Whether it may show at all, decided by the first read: before the
+  // preview shows, or never.
+  const [comes, setComes] = useState<boolean>();
+  if (comes === undefined && tables !== undefined) {
+    setComes(empty && !shows);
+  }
+  if (comes !== true || !empty) {
     return null;
   }
   return (

@@ -100,19 +100,6 @@ describe("an App's frame whose page failed", () => {
     expect(fixes.count).toBe(1);
   });
 
-  it("says a version published before a Grasp update can't open, offering no way of its own on", () => {
-    const { host } = shown({ status: "failed", reason: "outdated" }, false);
-    expect({
-      title: host.querySelector("h2")?.textContent,
-      buttons: [...host.querySelectorAll("button")]
-        .map(wordsOf)
-        .filter((words) => words !== ""),
-    }).toStrictEqual({
-      title: "This version can't open",
-      buttons: ["Try again", "Technical details"],
-    });
-  });
-
   it("offers no fix where the draft did not cause it", () => {
     const { host } = shown(
       { status: "failed", reason: "forbidden" },

@@ -526,11 +526,8 @@ test("a published App's preview takes its chat's first change in place, and each
     await api.apps.setPicture(app.id, 1, cardPicture);
     const page = await pageOf(builder);
     await page.goto(`/apps/${app.id}`);
-    // The App as the workspace shows it, whichever version that is: the
-    // frame it shows first is the one each change must come into.
-    const preview = page.getByRole("region", {
-      name: new RegExp(`^${name}, (?:your version|as your team sees it)$`, "u"),
-    });
+    // The builder's own version, the frame each change must come into.
+    const preview = page.getByRole("region", { name: `${name}, your version` });
     const frame = preview.frameLocator("iframe");
     const field = frame.getByLabel("Contact's name");
     await expect(field).toBeVisible({ timeout: 30_000 });

@@ -944,6 +944,15 @@ const appRegion = (name: string) => {
   };
 };
 
+/** The band over the preview that says it has no test data yet, if it shows. */
+const noTestDataBand = (): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[data-slot="alert"]')].find(
+    (each) =>
+      each.textContent.includes(
+        "Your version runs on test data, and there is none yet."
+      )
+  );
+
 /** The line in the workspace's bar that says what the preview is doing. */
 const barStatus = (): Element | null =>
   document.querySelector('[data-slot="app-shell-header"] output');
@@ -1253,12 +1262,15 @@ describe(AppWorkspace, () => {
       offered: offered.includes("See what your team sees"),
       link,
       back,
+      // Said where it shows: what is changed there is the App's own.
+      real: says("This is the App's real data. What you change here is real."),
     }).toStrictEqual({
       switch: null,
       nothingShared: false,
       offered: true,
       link: "/apps/invoice-desk?env=live",
       back: "/apps/invoice-desk",
+      real: true,
     });
   });
 
@@ -1355,7 +1367,13 @@ describe(AppWorkspace, () => {
       const confirm = [
         ...document.querySelectorAll('[role="dialog"] button'),
       ].find((element) => wordsOf(element) === "Publish");
-      seen[state] = confirm instanceof HTMLButtonElement && !confirm.disabled;
+      // On, and saying why: the team's version no longer opens.
+      seen[state] =
+        confirm instanceof HTMLButtonElement &&
+        !confirm.disabled &&
+        says(
+          "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+        );
       if (confirm instanceof HTMLButtonElement && !confirm.disabled) {
         // oxlint-disable-next-line no-await-in-loop -- one page at a time
         await press(confirm);
@@ -1894,6 +1912,67 @@ describe(AppWorkspace, () => {
       filled: { marked: true, band: null, add: false },
       teams: { marked: false, band: null, add: false },
     });
+  });
+
+  it("keeps the band that says there is no test data across the draft's writes, the same element, never blinking away", async () => {
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    let send: ((update: ChatUpdate) => void) | undefined;
+    let draft = draftOf("invoice-desk");
+    await opened(
+      fakeApps({ testRecords: 0 }).apps,
+      builder,
+      "chat-no-test-data",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => await Promise.resolve(draft)
+    );
+    await settled();
+    const before = noTestDataBand();
+    // Each write moves the draft's revision: its test data is read again.
+    const shown: boolean[] = [];
+    const write = async (revision: number): Promise<void> => {
+      draft = { ...draftOf("invoice-desk"), revision };
+      await act(async () => {
+        send?.({
+          messages: [],
+          partial: null,
+          running: true,
+          stopped: null,
+          cutOff: false,
+          worked: wrote(revision),
+        });
+        await Promise.resolve();
+      });
+      shown.push(noTestDataBand() === before);
+      await settled();
+      shown.push(noTestDataBand() === before);
+    };
+    await write(2);
+    await write(3);
+
+    expect({ band: before !== undefined, shown }).toStrictEqual({
+      band: true,
+      shown: [true, true, true, true],
+    });
+  });
+
+  it("logs a start the person asked for with Reload as started again", async () => {
+    const core = new PreviewingCore("page.not_found");
+    socketsTo(core);
+    await opened(fakeApps().apps);
+    await vi.waitFor(() => {
+      expect(core.startedFor).toHaveLength(1);
+    });
+    await press(button("Reload"));
+    await vi.waitFor(() => {
+      expect(core.startedFor).toHaveLength(2);
+    });
+
+    expect(core.startedFor).toStrictEqual(["opened", "retried"]);
   });
 
   it("takes the notice that the test data was emptied away once Grasp's turn that refilled it ends", async () => {

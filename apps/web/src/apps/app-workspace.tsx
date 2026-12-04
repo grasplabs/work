@@ -1,6 +1,7 @@
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft, DraftRead } from "@grasp-os/shared/drafts";
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
@@ -277,6 +278,7 @@ const MoreMenu = ({
                 search={(held) => ({
                   view: held.view,
                   project: held.project,
+                  width: held.width,
                   env: "live",
                 })}
                 to="/apps/$app"
@@ -388,7 +390,11 @@ const WorkspaceBar = ({
             {testData ? (
               <Badge
                 size="sm"
-                tooltip={t`Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data.`}
+                tooltip={
+                  app.currentVersion === null
+                    ? t`Your version runs on test data that only its builders see.`
+                    : t`Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data.`
+                }
                 variant="secondary"
               >
                 {t`Test data`}
@@ -609,6 +615,9 @@ const TeamViewBar = ({ app }: { app: string }) => {
   return (
     <Alert appearance="banner" icon={UsersIcon} style={styles.strip}>
       <AlertTitle>{t`What your team sees`}</AlertTitle>
+      <AlertDescription>
+        {t`This is the App's real data. What you change here is real.`}
+      </AlertDescription>
       <AlertAction>
         <Button size="xs" variant="ghost" asChild>
           <Link
@@ -618,6 +627,7 @@ const TeamViewBar = ({ app }: { app: string }) => {
             search={(held) => ({
               view: held.view,
               project: held.project,
+              width: held.width,
               env: undefined,
             })}
             to="/apps/$app"
@@ -699,6 +709,8 @@ const coverOf = ({
 const PreviewArea = ({
   app,
   at,
+  focused,
+  startWhy,
   width,
   draft,
   told,
@@ -712,6 +724,10 @@ const PreviewArea = ({
   app: App;
   /** The page it shows; its first while none was picked. */
   at: string | undefined;
+  /** Whether keyboard focus comes to it as it shows (`PreviewCanvas`). */
+  focused: boolean;
+  /** Why its frame starts (`PreviewStartReason`). */
+  startWhy: PreviewStartReason;
   width: PreviewWidth;
   /** The App's draft; none until it is read. */
   draft: Draft | undefined;
@@ -744,6 +760,8 @@ const PreviewArea = ({
   // draft changes nothing: a version of workflows alone, which asks what
   // the App should do instead, until the draft's next write.
   const [pagelessAt, setPagelessAt] = useState<number>();
+  // Whether its frame has shown the App yet: no band comes over it after.
+  const [shows, setShows] = useState(false);
   const { name } = app;
   // The draft is read first: the preview follows its revisions. The
   // frame's own cover, already, so what the person sees doesn't change
@@ -786,17 +804,18 @@ const PreviewArea = ({
       {shown === undefined && ready ? (
         <TestDataEmptied
           app={app.id}
+          otherwise={
+            <NoTestData
+              app={app.id}
+              reads={turnsEnded}
+              revision={revision}
+              running={running}
+              shows={shows}
+              style={styles.strip}
+            />
+          }
           reads={turnsEnded}
           revision={revision}
-          style={styles.strip}
-        />
-      ) : null}
-      {shown === undefined && ready ? (
-        <NoTestData
-          app={app.id}
-          reads={turnsEnded}
-          revision={revision}
-          running={running}
           style={styles.strip}
         />
       ) : null}
@@ -809,6 +828,8 @@ const PreviewArea = ({
         <DraftPreview
           app={app.id}
           at={at}
+          focused={focused}
+          startWhy={startWhy}
           told={told}
           width={width}
           name={name}
@@ -831,6 +852,7 @@ const PreviewArea = ({
           }}
           onRunning={() => {
             setStartFailed(false);
+            setShows(true);
             onFrame("running", revision);
           }}
           onStatus={onStatus}
@@ -1133,6 +1155,51 @@ const useChangesLine = ({
 };
 
 /**
+ * Why the builders' preview starts as it mounts (`PreviewStartReason`):
+ * opened, or started again by the person, with Reload (`reloads`) or a
+ * reset of its test data (`resets`); and whether they came back to it
+ * from what the team sees (`theirs` let go of), where keyboard focus
+ * then goes, as the strip they left it from is gone.
+ */
+const usePreviewStarts = ({
+  theirs,
+  reloads,
+  resets,
+}: {
+  theirs: boolean;
+  reloads: number;
+  resets: number;
+}): { startWhy: PreviewStartReason; cameBack: boolean } => {
+  const [seen, setSeen] = useState<{
+    theirs: boolean;
+    reloads: number;
+    resets: number;
+    startWhy: PreviewStartReason;
+    cameBack: boolean;
+  }>({ theirs, reloads, resets, startWhy: "opened", cameBack: false });
+  if (
+    seen.theirs !== theirs ||
+    seen.reloads !== reloads ||
+    seen.resets !== resets
+  ) {
+    let startWhy: PreviewStartReason = "opened";
+    if (seen.reloads !== reloads) {
+      startWhy = "retried";
+    } else if (seen.resets !== resets) {
+      startWhy = "reset";
+    }
+    setSeen({
+      theirs,
+      reloads,
+      resets,
+      startWhy,
+      cameBack: seen.theirs && !theirs,
+    });
+  }
+  return { startWhy: seen.startWhy, cameBack: seen.cameBack };
+};
+
+/**
  * The workspace with the App's chat (`chatId`, once found) beside it, and
  * the App's draft previewed.
  */
@@ -1166,7 +1233,6 @@ const Building = ({
     worked,
     { builds: true }
   );
-  const changing = hasChanges(draft);
   // Each reset of the test data in Data starts the preview afresh on it,
   // without the alert that it didn't fit.
   const [resets, setResets] = useState(0);
@@ -1198,6 +1264,7 @@ const Building = ({
     theirs,
     draft
   );
+  const { startWhy, cameBack } = usePreviewStarts({ theirs, reloads, resets });
   // What the preview's frame is doing besides showing the App, said in
   // the bar beside its controls.
   const [status, setStatus] = useState<FrameStatus>();
@@ -1230,7 +1297,7 @@ const Building = ({
       ) : null}
       <MainArea
         app={app}
-        building={changing ? draft : undefined}
+        building={theirs ? undefined : draft}
         env={showing}
         modelDraft={{
           revision: draft?.revision ?? 0,
@@ -1256,6 +1323,8 @@ const Building = ({
             <PreviewArea
               app={app}
               at={page}
+              focused={cameBack}
+              startWhy={startWhy}
               draft={previewed}
               told={told}
               key={`${shownKey(shown)}/${resets}/${reloads}`}

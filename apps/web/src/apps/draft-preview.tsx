@@ -1,3 +1,4 @@
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import { useLingui } from "@lingui/react/macro";
 
 import type { DraftHeard } from "../drafts/use-draft.ts";
@@ -53,6 +54,8 @@ export const DraftPreview = ({
   onReload,
   onFix,
   onStatus,
+  focused = false,
+  startWhy = "opened",
 }: {
   app: string;
   /** The page it shows; its first while none was picked. */
@@ -73,6 +76,10 @@ export const DraftPreview = ({
   onFix?: FrameFix;
   /** Told what the frame is doing besides showing the App (`PreviewFrame`). */
   onStatus?: (status?: FrameStatus) => void;
+  /** Whether keyboard focus comes to it as it shows (`PreviewCanvas`). */
+  focused?: boolean;
+  /** Why its frame starts (`PreviewStartReason`): what its start logs. */
+  startWhy?: PreviewStartReason;
 }) => {
   const { t } = useLingui();
   const point =
@@ -80,10 +87,15 @@ export const DraftPreview = ({
   const version =
     shown !== undefined && "version" in shown ? shown.version : undefined;
   return (
-    <PreviewCanvas label={t`${name}, your version`} width={width ?? "desktop"}>
+    <PreviewCanvas
+      focused={focused}
+      label={t`${name}, your version`}
+      width={width ?? "desktop"}
+    >
       <PreviewFrame
         app={app}
         at={at}
+        startWhy={startWhy}
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}

@@ -2805,6 +2805,10 @@ msgctxt "a change's new side"
 msgid "After"
 msgstr "Después"
 
+#: src/drafts/share-with-team.tsx
+msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+msgstr "Tras una actualización de Grasp, la versión de tu equipo ya no se abre. Si la vuelves a publicar tal como está, vuelve a funcionar."
+
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Tras el paso {position}, algunos pasan a {system}: {step}"
@@ -19962,6 +19966,10 @@ msgstr "Esto ya no está pendiente: ya se respondió o caducó."
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Esto ya no está esperando tu respuesta: ya se confirmó o se rechazó."
 
+#: src/apps/app-workspace.tsx
+msgid "This is the App's real data. What you change here is real."
+msgstr "Estos son los datos reales de la App. Lo que cambies aquí cambia de verdad."
+
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Este es el consentimiento tal como lo redacta Grasp ahora. El registro de auditoría guarda un hash del texto exacto que se mostró."
@@ -23664,8 +23672,12 @@ msgid "Your version of the App"
 msgstr "Tu versión de la App"
 
 #: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data."
-msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App. Lo que ve tu equipo, en …, funciona con los datos reales de la App."
+msgid "Your version runs on test data that only its builders see."
+msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App."
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
+msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App. Lo que ve tu equipo, en Más, funciona con los datos reales de la App."
 
 #: src/apps/test-data.tsx
 msgid "Your version runs on test data, and there is none yet."

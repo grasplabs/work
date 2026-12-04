@@ -653,7 +653,10 @@ const PublishDialog = ({
   const who = memberNames(members);
   const check = useCheckState({ publishable, running, asIs });
   let says = t`Nothing changed since the live version.`;
-  if (asIs) {
+  if (asIs && live !== null) {
+    // The version live, which a Grasp update left unable to open.
+    says = t`After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back.`;
+  } else if (asIs) {
     says = t`Everyone it is shared with can open it once it is published.`;
   } else if (publishable.changing) {
     says = t`Your changes go live for everyone it is shared with.`;

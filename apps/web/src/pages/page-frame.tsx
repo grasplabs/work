@@ -570,6 +570,7 @@ const startingCover = (state: PageState, preview: boolean): ReactNode =>
 const FramedPage = ({
   source,
   told,
+  startWhy = "opened",
   title,
   bar,
   embedded,
@@ -585,6 +586,8 @@ const FramedPage = ({
   source: FrameSource;
   /** The App's preview's: what the page heard of its draft (`FrameProps`). */
   told?: DraftHeard | undefined;
+  /** Why its first start starts (`PreviewStartReason`): opened, unless the person started it again. */
+  startWhy?: PreviewStartReason;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -646,7 +649,7 @@ const FramedPage = ({
   const [attempt, setAttempt] = useState<{
     count: number;
     why: PreviewStartReason;
-  }>({ count: 0, why: "opened" });
+  }>({ count: 0, why: startWhy });
   const [asked, setAsked] = useState<Asked<FrameQuestion> | null>(null);
   const question = asked?.review;
   // Whether a form of the page holds unsaved edits or an unknown
@@ -949,6 +952,7 @@ export const PreviewFrame = ({
   onReload,
   onFix,
   onStatus,
+  startWhy = "opened",
 }: {
   app: string;
   point?: number | undefined;
@@ -965,6 +969,8 @@ export const PreviewFrame = ({
   onFix?: FrameFix;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
+  /** Why its frame starts (`PreviewStartReason`): what its start logs. */
+  startWhy?: PreviewStartReason;
 }) => {
   const { t } = useLingui();
   const latest = point === undefined && version === undefined;
@@ -986,6 +992,7 @@ export const PreviewFrame = ({
         ...(version === undefined ? {} : { version }),
       }}
       title={t`Your version of the App`}
+      startWhy={startWhy}
       told={latest ? told : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}

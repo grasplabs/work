@@ -2805,6 +2805,10 @@ msgctxt "a change's new side"
 msgid "After"
 msgstr "Erna"
 
+#: src/drafts/share-with-team.tsx
+msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+msgstr "Na een Grasp-update opent de versie van je team niet meer. Publiceer je hem ongewijzigd opnieuw, dan werkt hij weer."
+
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Na stap {position} gaan sommigen naar {system}: {step}"
@@ -19962,6 +19966,10 @@ msgstr "Dit wacht niet meer op je: het is al beantwoord, of het is verlopen."
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Dit wacht niet meer op jou: het is al bevestigd of afgewezen."
 
+#: src/apps/app-workspace.tsx
+msgid "This is the App's real data. What you change here is real."
+msgstr "Dit zijn de echte gegevens van de App. Wat je hier verandert, verandert echt."
+
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Dit is de toestemming zoals Grasp die nu formuleert. Het auditlog bewaart een hash van de exacte tekst die werd getoond."
@@ -23664,8 +23672,12 @@ msgid "Your version of the App"
 msgstr "Jouw versie van de App"
 
 #: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see. What your team sees, under …, runs on the App's real data."
-msgstr "Jouw versie draait op testgegevens die alleen de bouwers van de App zien. Wat je team ziet, onder …, draait op de echte gegevens van de App."
+msgid "Your version runs on test data that only its builders see."
+msgstr "Jouw versie draait op testgegevens die alleen de bouwers van de App zien."
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
+msgstr "Jouw versie draait op testgegevens die alleen de bouwers van de App zien. Wat je team ziet, onder Meer, draait op de echte gegevens van de App."
 
 #: src/apps/test-data.tsx
 msgid "Your version runs on test data, and there is none yet."

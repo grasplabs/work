@@ -269,8 +269,9 @@ const startMs = z.int().min(0).max(startMsMax).optional();
  * it had couldn't take a build in place, as it was of another version of
  * the App (`version`), on a kit file its import map doesn't name (`kit`),
  * past what one frame takes (`full`), or the frame answered that it
- * can't go on (`frame`); the person started it again (`retried`); or the
- * start before failed and a newer write came (`failed`).
+ * can't go on (`frame`); the person started it again (`retried`) or
+ * reset its test data (`reset`); or the start before failed and a newer
+ * write came (`failed`).
  */
 export const previewStartReasons = [
   "opened",
@@ -279,6 +280,7 @@ export const previewStartReasons = [
   "full",
   "frame",
   "retried",
+  "reset",
   "failed",
 ] as const;
 export type PreviewStartReason = (typeof previewStartReasons)[number];
