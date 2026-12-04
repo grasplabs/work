@@ -17234,10 +17234,6 @@ msgid "Someone else changed this at the same time. Reload the page, then try aga
 msgstr "Otra persona cambió esto al mismo tiempo. Vuelve a cargar la página y luego inténtalo de nuevo."
 
 #: src/error-words.ts
-msgid "Someone else changed this connection's tools at the same time. Reload the page, then make your change again."
-msgstr "Otra persona cambió las herramientas de esta conexión al mismo tiempo. Vuelve a cargar la página y repite tu cambio."
-
-#: src/error-words.ts
 msgid "Someone else changed who can use this connection. Reload the page, then make your change."
 msgstr "Otra persona cambió quién puede usar esta conexión. Vuelve a cargar la página y haz tu cambio."
 
@@ -19756,6 +19752,10 @@ msgstr "Este paquete de código es demasiado grande para Grasp."
 #: src/error-words.ts
 msgid "This connection attempt can't be finished. Try connecting again."
 msgstr "Este intento de conexión no se puede terminar. Vuelve a intentar conectar."
+
+#: src/error-words.ts
+msgid "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again."
+msgstr "Esta conexión cambió mientras hacías tu cambio, así que no se guardó nada. Vuelve a cargar la página para ver cómo está ahora y luego inténtalo de nuevo."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "This connection has no events that can start a workflow. Choose another connection."
