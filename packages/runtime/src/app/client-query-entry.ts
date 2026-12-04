@@ -102,6 +102,19 @@ export const show = (
   entry.layers.shown(entry);
 };
 
+/**
+ * The read behind `entry`'s snapshot was made again at `generations` and
+ * found the same, after the person's own write: what an optimistic update
+ * waits for, and nothing for its readers to show again.
+ */
+export const confirm = (
+  entry: QueryEntry,
+  generations: Readonly<Record<string, number>>
+): void => {
+  entry.generations = generations;
+  entry.layers.confirmed();
+};
+
 /** Whether anyone still waits on `entry`. */
 export const wanted = (entry: QueryEntry): boolean =>
   entry.listeners.size > 0 || entry.interest > 0;
@@ -140,6 +153,31 @@ export const readPush = (
         settled,
         generations: generationsOf(push.generations),
       };
+};
+
+/**
+ * A push that only says its query was read again, finding what the page
+ * has, after the person's own write (`QuerySnapshotPush` without a
+ * result): its revision and the generations the read saw, or none.
+ */
+export const readConfirmation = (
+  push: unknown
+):
+  | { revision: number; generations: Readonly<Record<string, number>> }
+  | undefined => {
+  if (
+    !isPlainObject(push) ||
+    "result" in push ||
+    typeof push.revision !== "number" ||
+    !Number.isSafeInteger(push.revision) ||
+    push.revision < 1
+  ) {
+    return undefined;
+  }
+  const generations = generationsOf(push.generations);
+  return generations === undefined
+    ? undefined
+    : { revision: push.revision, generations };
 };
 
 /**

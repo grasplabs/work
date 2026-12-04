@@ -38,9 +38,10 @@ import type { FunctionArgs, FunctionReturn } from "./function-references.ts";
 //   never has the guess added a second time; core's newer result shows
 //   once the answer says which it is.
 // - A guess core doesn't agree with, which leaves the query's result as
-//   it was: core pushes a query its person's own write made it read again
-//   even when it reads the same (query-subscriptions.ts `Evaluation.mine`), so
-//   the layer still goes, and the guess with it.
+//   it was: core tells the page a query its person's own write made it
+//   read again was read at the commit's generations even when it reads the
+//   same (query-subscriptions.ts `Evaluation.mine`, `confirm`), so the
+//   layer still goes, and the guess with it.
 // - Several mutations in flight, answered in any order: each layer waits
 //   for its own commit; the later ones run over the earlier ones' result.
 // - Access lost (a fence): every layer goes with everything cached.
@@ -197,6 +198,16 @@ export class OptimisticLayers {
       return;
     }
     this.#repaint(entry);
+  }
+
+  /**
+   * An entry's result was read again at newer generations, the same
+   * (`confirm`): a layer waiting for that may go.
+   */
+  confirmed(): void {
+    if (this.#layers.length > 0 || this.#frozen.size > 0) {
+      this.#repaint();
+    }
   }
 
   /** The result `entry`'s layers run over (see `#frozen`). */

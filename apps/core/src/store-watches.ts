@@ -57,10 +57,11 @@ import {
 // - Telling leaks data: a telling carries table names only, to core,
 //   which reads the query again as its person before anything reaches a
 //   page. Whether the write was the watch's own person's (`mine`) is told
-//   to that person's watches alone, never whose it was: core pushes their
-//   query again even when it reads the same (query-subscriptions.ts
-//   `#publish`), so their page knows its optimistic update is in, while
-//   anyone else's page still never hears of a write it can't see.
+//   to that person's watches alone, never whose it was: core tells their
+//   page its query was read again even when it reads the same
+//   (query-subscriptions.ts `#publish`), so their page knows its
+//   optimistic update is in, while anyone else's page still never hears
+//   of a write it can't see.
 
 /** Most watches one store keeps at once, across everyone. */
 export const storeMaxWatches = 10_000;

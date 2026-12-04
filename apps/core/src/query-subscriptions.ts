@@ -350,10 +350,11 @@ interface Evaluation {
   /**
    * The writes of the connection's own person the store told of
    * (`StoreTold.mine`) that no push has included yet: the generation each
-   * moved its table to. A read that includes one is pushed even when it
-   * finds the same result, so the person's page knows its optimistic
-   * update is in (client-optimistic.ts). Anyone else's write that changed
-   * nothing they read still pushes nothing.
+   * moved its table to. A read that includes one and finds the same
+   * result still tells the person's page so, by a push of its generations
+   * alone, so the page knows its optimistic update is in
+   * (client-optimistic.ts). Anyone else's write that changed nothing they
+   * read still pushes nothing.
    */
   readonly mine: Map<string, number>;
   /** Whether the read under way pushed already (`#publish`). */
@@ -1526,20 +1527,19 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // Only one read under the same roles: one read under others is never
     // pushed under these (`#send`). The same by its content, so a write
     // that changed nothing the person reads (a row their rules hide, say)
-    // pushes nothing, and so never tells them the table was written; but
-    // after a write of their own, it is pushed: they know of it, and their
-    // page waits to see it read (`Evaluation.mine`).
+    // pushes nothing, and so never tells them the table was written.
     const same =
-      shown !== undefined &&
-      shown.roles === roles &&
-      shown.digest === digest &&
-      mine.length === 0;
+      shown !== undefined && shown.roles === roles && shown.digest === digest;
     if (same) {
+      // After a write of their own, which they know of, their page is told
+      // this read includes it (`Evaluation.mine`): a page that has the
+      // result already by its generations alone, so nothing renders again.
+      const confirming = mine.length > 0 && generations !== undefined;
       // Nothing new, but whoever hasn't had it yet gets it: as the push
       // still held for one, or else as this read, numbered as shown.
       const held = evaluation.latest;
       const again: Snapshot =
-        held?.seq === shown.seq
+        held?.seq === shown.seq && !confirming
           ? held
           : {
               ...pushOf(result, shown.seq, generations),
@@ -1547,8 +1547,26 @@ export class QuerySubscriptions<By extends Reader = Identity> {
               seq: shown.seq,
             };
       evaluation.latest = again;
+      let confirmed: Snapshot | undefined;
       for (const listener of evaluation.listeners) {
-        this.#offer(evaluation, listener, again);
+        if (confirming && listener.sent >= shown.seq) {
+          if (confirmed === undefined) {
+            evaluation.revision += 1;
+            const push: QuerySnapshotPush = {
+              revision: evaluation.revision,
+              generations,
+            };
+            confirmed = {
+              push,
+              bytes: jsonBytes(push, pageLimits.answerBytes),
+              roles,
+              seq: evaluation.revision,
+            };
+          }
+          this.#offer(evaluation, listener, confirmed);
+        } else {
+          this.#offer(evaluation, listener, again);
+        }
       }
       QuerySubscriptions.#forgetDelivered(evaluation);
       return;
