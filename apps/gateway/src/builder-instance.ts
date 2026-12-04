@@ -131,7 +131,7 @@ export class BuilderInstance extends DurableObject {
         ms: Date.now() - asked,
         organization,
       });
-      await destroyed(container);
+      void destroyed(container);
       return Response.json({ unavailable: true }, { status: 503 });
     }
   }

@@ -63,11 +63,13 @@ const statusOf = async (answer: Promise<Response>): Promise<number> => {
 /**
  * A stand-in for the platform's container, its builder answering a build
  * with `build`, each call it takes listed; `destroyed` settles when it is
- * first destroyed.
+ * first destroyed, which ends its answer where it is, as a destroyed
+ * container's does.
  */
 const standIn = (build: () => Promise<Response>) => {
   const calls: string[] = [];
   const { promise: destroyed, resolve } = Promise.withResolvers<boolean>();
+  const stopped = new AbortController();
   return {
     calls,
     destroyed,
@@ -81,6 +83,7 @@ const standIn = (build: () => Promise<Response>) => {
     },
     destroy: async () => {
       calls.push("destroy");
+      stopped.abort(new Error("The container was destroyed."));
       resolve(true);
       await Promise.resolve();
     },
@@ -88,7 +91,18 @@ const standIn = (build: () => Promise<Response>) => {
       fetch: async (url: string | Request) => {
         const { pathname } = new URL(url instanceof Request ? url.url : url);
         calls.push(pathname === "/health" ? "health" : "build");
-        return pathname === "/health" ? new Response("ok") : await build();
+        if (pathname === "/health") {
+          return new Response("ok");
+        }
+        const answer = await build();
+        const ended = new TransformStream<Uint8Array, Uint8Array>({
+          start: (controller) => {
+            stopped.signal.addEventListener("abort", () => {
+              controller.error(stopped.signal.reason);
+            });
+          },
+        });
+        return new Response(answer.body?.pipeThrough(ended) ?? null, answer);
       },
     }),
   };
@@ -125,6 +139,7 @@ const askedWith = async (
 describe("the gateway's package builder", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   describe("its way in", () => {
@@ -595,6 +610,8 @@ describe("the gateway's package builder", () => {
       const container = standIn(
         async () => await Promise.resolve(new Response(readable))
       );
+      // The gateway's timers, if it had any, from the request on.
+      vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
       const answer = await askedWith("slow", container, async (passed) => {
         const reader = passed.body
           ?.pipeThrough(new TextDecoderStream())
@@ -603,8 +620,9 @@ describe("the gateway's package builder", () => {
         const first = await reader?.read();
         let text = first?.value ?? "";
         await sent;
-        // Half read, the rest not yet sent: the container still runs.
-        const before = [...container.calls];
+        // Half read, the rest not yet sent, a minute passes: a destroy
+        // made now, or on a timer, would end the answer here.
+        await vi.advanceTimersByTimeAsync(60_000);
         await builder.write(new TextEncoder().encode("and the rest"));
         await builder.close();
         for (;;) {
@@ -615,14 +633,11 @@ describe("the gateway's package builder", () => {
           }
           text += next.value;
         }
-        return JSON.stringify([before, text]);
+        return text;
       });
       await container.destroyed;
 
-      expect(JSON.parse(answer.body)).toStrictEqual([
-        ["start", "health", "build"],
-        "half and the rest",
-      ]);
+      expect(answer.body).toBe("half and the rest");
       expect(container.calls).toStrictEqual([
         "start",
         "health",

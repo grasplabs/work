@@ -107,9 +107,9 @@ const isCommonJs = (file: string): boolean => {
  * as code.
  */
 const notImported = (file: string): string | undefined => {
-  const extension = /\.(?<extension>[A-Za-z0-9]+)$/u
-    .exec(path.basename(file))
-    ?.groups?.extension?.toLowerCase();
+  // As Rolldown tells them, by case: `UPPER.JSON` isn't JSON to it.
+  const extension = /\.(?<extension>[A-Za-z0-9]+)$/u.exec(path.basename(file))
+    ?.groups?.extension;
   if (
     extension === undefined ||
     /^(?:[cm]?[jt]sx?|json|txt)$/u.test(extension)
@@ -129,7 +129,7 @@ const notImported = (file: string): string | undefined => {
     avif: "an image",
     ico: "an image",
   };
-  return kinds[extension] ?? `a .${extension} file`;
+  return kinds[extension.toLowerCase()] ?? `a .${extension} file`;
 };
 
 /** `value[key]` where it is a string, else "". */
@@ -297,8 +297,17 @@ const bundleOnce = async (
       return { ok: false, missing };
     }
     const [first] = logs;
+    // A JSON entry built alone, which imports nothing: its own file.
+    const [only, ...others] = taken.keys();
+    const invalidJson =
+      field(first, "code") === "JSON_PARSE" &&
+      others.length === 0 &&
+      only?.endsWith(".json") === true
+        ? `${only} isn't valid JSON, so an App can't import it.`
+        : undefined;
     const why =
       refusals[0] ??
+      invalidJson ??
       plain(first instanceof Error ? first.message : textOf(first, "message"))
         .split("\n")[0]
         ?.replace(/^\[[A-Z_]+\] /u, "") ??

@@ -610,6 +610,24 @@ describe("the package builder", () => {
   });
 
   describe("its refusals", () => {
+    it("refuses a JSON entry that isn't valid JSON in a sentence of its own, building the package's other entries", async () => {
+      const answer = await built(
+        refusalApp(
+          { "index.js": "export const value = 1;", "data.json": "{ key: 1 }" },
+          { imports: { "subject/data.json": ["default"], subject: ["value"] } }
+        )
+      );
+
+      expect(answer.ok && answer.refused).toStrictEqual({
+        "subject/data.json": [
+          "subject/data.json isn't valid JSON, so an App can't import it.",
+        ],
+      });
+      expect(answer.ok && Object.keys(answer.modules)).toStrictEqual([
+        "subject",
+      ]);
+    });
+
     it.each([
       ["style.css", "a stylesheet"],
       ["module.wasm", "WebAssembly"],
@@ -617,6 +635,9 @@ describe("the package builder", () => {
       ["logo.png", "an image"],
       ["icon.svg", "an image"],
       ["data.yaml", "a .yaml file"],
+      // Rolldown tells a file's kind by its extension's case.
+      ["DATA.JSON", "a .JSON file"],
+      ["LOGO.PNG", "an image"],
     ])(
       "refuses an entry of a file it can't build, %s, saying what kind of file it is",
       async (file, kind) => {
