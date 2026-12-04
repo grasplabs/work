@@ -95,12 +95,9 @@ import {
   RunPill,
   RunSummary,
   fadedOf,
-  lineOf,
-  weightOf,
   runStyleOf,
   useRunClock,
 } from "./run-motion.tsx";
-import type { RunLine } from "./run-motion.tsx";
 import { cardAt, focusAt, scriptOf } from "./run-script.ts";
 import type { CardState } from "./run-script.ts";
 
@@ -183,16 +180,15 @@ const styles = stylex.create({
   },
   line: {
     fill: "none",
-    stroke: flowVars.flow,
-    // A hairline: a run's light, not the line's weight, says where it went.
-    strokeWidth: size.hairline,
+    // A light line, the same before, during and after a run: only the run's
+    // light passing through it says where it went.
+    stroke: `color-mix(in oklab, ${flowVars.flow} 45%, transparent)`,
+    strokeWidth: size.lineStrong,
     strokeLinecap: "round",
     transitionProperty: "opacity",
     transitionDuration: { default: "400ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: motion.easeOut,
   },
-  lineStrong: { strokeWidth: size.lineStrong },
-  lineDouble: { strokeWidth: `calc(2 * ${size.hairline})` },
   lineChosen: { stroke: colors.primary },
   lineDraft: { strokeDasharray: "4 6" },
   // A line a run skipped or has not reached yet.
@@ -770,7 +766,6 @@ const Lines = ({
   draft,
   board,
   faded,
-  weight,
 }: {
   drawn: Drawn[];
   chosen: string | null;
@@ -778,8 +773,6 @@ const Lines = ({
   board: Board;
   /** Lines a run fades back. */
   faded: Set<string>;
-  /** How heavy the lines are, for a run treatment that carries light inside them. */
-  weight: "hair" | "strong" | "double";
 }) => {
   let draftPath: string | null = null;
   if (draft !== null) {
@@ -803,8 +796,6 @@ const Lines = ({
             d={d}
             {...stylex.props(
               styles.line,
-              weight === "strong" && styles.lineStrong,
-              weight === "double" && styles.lineDouble,
               chosen === link.id && styles.lineChosen,
               faded.has(link.id) && styles.lineFaded
             )}
@@ -857,7 +848,6 @@ const Card = ({
   chosen,
   carried,
   runState,
-  line,
   flaw,
   note,
   room,
@@ -867,9 +857,8 @@ const Card = ({
   step: StageStep;
   chosen: boolean;
   carried: boolean;
-  /** How it stands in a run, while one shows, and how the run's light travels. */
+  /** How it stands in a run, while one shows. */
   runState: CardState | null;
-  line: RunLine;
   flaw: Flaw | undefined;
   /** What it does when it fails, when that isn't a line of its own. */
   note: string | undefined;
@@ -923,7 +912,7 @@ const Card = ({
         styles.card,
         place.box(CARD_W, CARD_H),
         flaw === "loose" && styles.cardLoose,
-        runState !== null && runStyleOf(runState, line),
+        runState !== null && runStyleOf(runState),
         chosen && styles.cardChosen,
         carried && styles.cardCarried,
         place.at(card.x, card.y)
@@ -1251,9 +1240,8 @@ const cameraOn = (
   return [pan[0], Math.min(pan[1], line - card.y * zoom)];
 };
 
-/** The run as the canvas shows it: its line treatment (?line=1..5), its script and clock, the step it is on, and the toolbar's view of it. */
+/** The run as the canvas shows it: its script and clock, the step it is on, and the toolbar's view of it. */
 const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
-  const treatment = lineOf(window.location.search);
   const script = scriptOf(board);
   const clock = useRunClock(script.end);
   const focus = clock.time === null ? null : focusAt(script, clock.time);
@@ -1271,7 +1259,7 @@ const useRunView = (board: Board, zoom: number, pan: [number, number]) => {
     following && run !== "done"
       ? cameraOn(cardOf(board, focus), zoom, pan)
       : pan;
-  return { treatment, script, clock, run, eye, following };
+  return { script, clock, run, eye, following };
 };
 
 /** The build canvas: a trigger, the steps a person adds, and the lines between them. */
@@ -1296,11 +1284,7 @@ export const BuildCanvas = () => {
   const [catching, setCatching] = useState(false);
   const [chat, setChat] = useState(false);
   const { drawing, flaws } = treeOf(board);
-  const { treatment, script, clock, run, eye, following } = useRunView(
-    board,
-    zoom,
-    pan
-  );
+  const { script, clock, run, eye, following } = useRunView(board, zoom, pan);
   const world = useRef<HTMLDivElement | null>(null);
   const press = useRef<Press | null>(null);
   const grab = useRef<[number, number] | null>(null);
@@ -1688,16 +1672,9 @@ export const BuildCanvas = () => {
             draft={draft}
             drawn={drawn}
             faded={fadedOf(shown.links, script, clock.time)}
-            weight={weightOf(treatment)}
           />
           {clock.time === null ? null : (
-            <RunLayer
-              cards={shown.cards}
-              drawn={drawn}
-              line={treatment}
-              script={script}
-              time={clock.time}
-            />
+            <RunLayer drawn={drawn} script={script} time={clock.time} />
           )}
           <WayNames drawn={drawn} />
           {slot === null ? null : (
@@ -1729,7 +1706,6 @@ export const BuildCanvas = () => {
               chosen={chosenCard === card.id}
               flaw={flaws.get(card.id)}
               key={card.id}
-              line={treatment}
               runState={
                 clock.time === null ? null : cardAt(script, card.id, clock.time)
               }
