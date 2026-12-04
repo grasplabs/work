@@ -893,6 +893,25 @@ describe("a connector's definition", () => {
     );
   });
 
+  it("makes accepting or declining an invitation reach its organiser, but not cancelling a job", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    for (const route of [
+      "POST /v1.0/me/events/{id}/accept",
+      "POST /v1.0/me/events/{id}/tentativelyAccept",
+      "POST /v1.0/me/events/{id}/decline",
+    ] as const) {
+      expect(
+        named("calendar.rsvp", declared({ ...write, routes: [route] }))
+      ).toThrow("calendar.rsvp: a route's path delivers to people");
+    }
+    expect(
+      named(
+        "jobs.cancel",
+        declared({ ...write, routes: ["POST /v1/jobs/{id}/cancel"] })
+      )
+    ).not.toThrow();
+  });
+
   it("lets a draft write its reply on the vendor's draft route, never on the route that sends it", () => {
     const write = { readOnly: false, reach: "own", args: {} } as const;
     expect(

@@ -341,6 +341,14 @@ const sendingStems: readonly string[] = [
  */
 const answeringWords: ReadonlySet<string> = new Set(["reply", "respond"]);
 
+/**
+ * Name words that answer an invitation, which tells its organiser
+ * (`events/{id}/accept`, `decline_event`): a change named with one
+ * reaches others, a draft too, as no draft is written by accepting. Not
+ * `cancel`, which stops a job as often as it calls a meeting off.
+ */
+const invitationWords: ReadonlySet<string> = new Set(["accept", "decline"]);
+
 /** The change words that write a draft rather than act on it. */
 const writingWords: ReadonlySet<string> = new Set([
   "add",
@@ -630,7 +638,9 @@ export const isNeverPath = (path: string): boolean =>
 
 /** Whether `word` sends something to people, or answers them. */
 const delivers = (word: string): boolean =>
-  isOneOf(sendingWords, word) || isOneOf(answeringWords, word);
+  isOneOf(sendingWords, word) ||
+  isOneOf(answeringWords, word) ||
+  isOneOf(invitationWords, word);
 
 /**
  * Name words for what is sent to people, named by its noun rather than a

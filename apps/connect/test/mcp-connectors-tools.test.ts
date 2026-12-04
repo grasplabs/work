@@ -635,6 +635,43 @@ describe("a connector's tools", () => {
     });
   });
 
+  it("reach others where a change accepts or declines, as it answers the one who asked, a draft named so too, but not where it cancels", async () => {
+    const text = { type: "string" };
+    linear.tools = [
+      ...linear.tools,
+      tool("accept_event", takes({ event_id: text })),
+      tool("tentativelyAcceptEvent", takes({ eventId: text })),
+      tool("decline_meeting", takes({ meeting_id: text })),
+      tool("cancel_job", takes({ job_id: text })),
+      tool("update_draft_accept", takes({ id: text, email: text })),
+      tool("accept_draft_update", takes({ id: text, email: text })),
+      tool("create_decline_draft", takes({ id: text, attendees: text })),
+      tool("save_draft_decline", takes({ id: text, to: text })),
+    ];
+    const { connectionId } = await connected();
+    const classes = await classesOf(connectionId);
+
+    expect({
+      accept_event: classes.accept_event,
+      tentativelyAcceptEvent: classes.tentativelyAcceptEvent,
+      decline_meeting: classes.decline_meeting,
+      cancel_job: classes.cancel_job,
+      update_draft_accept: classes.update_draft_accept,
+      accept_draft_update: classes.accept_draft_update,
+      create_decline_draft: classes.create_decline_draft,
+      save_draft_decline: classes.save_draft_decline,
+    }).toStrictEqual({
+      accept_event: "reach-others",
+      tentativelyAcceptEvent: "reach-others",
+      decline_meeting: "reach-others",
+      cancel_job: "change-own",
+      update_draft_accept: "reach-others",
+      accept_draft_update: "reach-others",
+      create_decline_draft: "reach-others",
+      save_draft_decline: "reach-others",
+    });
+  });
+
   it("are changes when a verb that reads is joined by one that changes, or by none the rules know", async () => {
     linear.tools = [
       ...linear.tools,
