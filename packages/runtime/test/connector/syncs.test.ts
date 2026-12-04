@@ -1114,7 +1114,7 @@ describe("a sync's page, never taken on the connector's word", () => {
     ]);
   });
 
-  it("passes restart on only where a listing can start over: never from a listing that began at null, an event's poll or a tool's call", async () => {
+  it("passes restart on only where a listing can start over: never from the first page of a listing, read from null, an event's poll or a tool's call", async () => {
     const polls = await Promise.all([
       pollOf(hostile, "items.restarting", "changes", "from"),
       pollOf(hostile, "items.restarting", "listing", "from"),

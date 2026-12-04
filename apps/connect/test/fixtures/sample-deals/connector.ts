@@ -218,9 +218,9 @@ const pollWon = async (
 const Probe = v.object({ id: v.string(), status: v.number().integer() });
 
 /**
- * A checkpoint of the pipeline's sync that names paths: connect's egress
- * test's, each fetched as it is, past the SDK's `api`, as code that
- * skips it could.
+ * A checkpoint of the pipeline's sync that names requests: connect's
+ * egress test's, each a path, fetched as it is, or `POST <path>`, sent
+ * past the SDK's `api`, as code that skips it could.
  */
 const Probes = v.object({ probe: v.array(v.string()) });
 
@@ -331,10 +331,16 @@ export default defineConnector({
           throw new Error("Not a probe");
         }
         const records = await Promise.all(
-          checked.value.probe.map(async (path) => {
-            const response = await fetch(`https://${sampleDealsHost}${path}`);
+          checked.value.probe.map(async (probe) => {
+            const [method, path] = probe.startsWith("POST ")
+              ? ["POST", probe.slice("POST ".length)]
+              : ["GET", probe];
+            const response = await fetch(
+              `https://${sampleDealsHost}${path}`,
+              method === "POST" ? { method, body: "{}" } : {}
+            );
             await response.body?.cancel();
-            return { id: path, status: response.status };
+            return { id: probe, status: response.status };
           })
         );
         return { records, checkpoint: "probed", hasMore: false };

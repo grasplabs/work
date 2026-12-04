@@ -649,8 +649,11 @@ export type SyncPollResult = z.infer<typeof syncPageSchema>;
 
 /**
  * Whether a sync's page, read in `mode`, said all it read, so its reader
- * need do nothing but apply it. One that didn't left records out
- * (`droppedEventsMetaKey`, `droppedIdsMetaKey`):
+ * need do nothing but apply it: keep its records, delete its deleted IDs,
+ * and in a listing count its records and the IDs it names as left out
+ * (`droppedIdsMetaKey`) as seen when the listing ends, so that end never
+ * deletes them. One that didn't left records out (`droppedEventsMetaKey`,
+ * `droppedIdsMetaKey`):
  *
  * - In a listing, a record named as left out is kept as the reader has
  *   it, never deleted, and that alone leaves the page whole. A page that

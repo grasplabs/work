@@ -306,7 +306,7 @@ describe("a declared sync", () => {
     expect(sent.slice(before)).toStrictEqual([]);
   });
 
-  it("holds a placed sync's own route to its place at the egress, refusing another place, a route it never declared and a plain fetch past its API", async () => {
+  it("holds a placed sync's own route to its place at the egress, refusing another place, a route it never declared and a write, sent past its API", async () => {
     const id = await crmConnected();
     const pipeline = {
       id,
@@ -331,6 +331,7 @@ describe("a declared sync", () => {
           "/api/v2/pipelines/8/changes",
           "/api/v2/pipelines/7/stages",
           "/api/v2/pipelines/7/deals",
+          "POST /api/v2/pipelines/7/changes",
         ],
       })
     );
@@ -338,9 +339,11 @@ describe("a declared sync", () => {
       read: read.records,
       probed: probed.records,
       sent: sent
-        .filter((request) => request.host === sampleDealsHost)
-        .map(({ path }) => path)
-        .filter((path) => path.startsWith("/api/v2/pipelines/"))
+        .filter(
+          ({ host: to, path }) =>
+            to === sampleDealsHost && path.startsWith("/api/v2/pipelines/")
+        )
+        .map(({ method, path }) => `${method} ${path}`)
         .toSorted(),
     }).toStrictEqual({
       read: [{ id: "/api/v2/pipelines/7/changes", status: 200 }],
@@ -353,11 +356,14 @@ describe("a declared sync", () => {
         { id: "/api/v2/pipelines/7/stages", status: 403 },
         // Its action's route, to its place.
         { id: "/api/v2/pipelines/7/deals", status: 200 },
+        // A write to its own route: it only reads.
+        { id: "POST /api/v2/pipelines/7/changes", status: 403 },
       ],
+      // Reads alone, to its place: no write left the egress.
       sent: [
-        "/api/v2/pipelines/7/changes",
-        "/api/v2/pipelines/7/changes",
-        "/api/v2/pipelines/7/deals",
+        "GET /api/v2/pipelines/7/changes",
+        "GET /api/v2/pipelines/7/changes",
+        "GET /api/v2/pipelines/7/deals",
       ],
     });
   });
