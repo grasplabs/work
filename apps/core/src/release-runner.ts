@@ -20,7 +20,6 @@ import {
   serverLogMaxLines,
   serverLogMaxMessage,
 } from "@grasp-os/shared/function-limits";
-import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import type { ServerLog } from "@grasp-os/shared/pages";
@@ -34,11 +33,9 @@ import {
 } from "@grasp-os/shared/stores";
 import { waitUntil } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { callTimeoutMs } from "./app-call-timeout.ts";
-import { requireNotRevokedIn, revokedRead } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { buildCachePrefix, inOrder, throughCache } from "./build-cache.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
@@ -967,12 +964,3 @@ export const noStore = (): OpenStore => ({
     await Promise.reject(fileErrors.create("file.unavailable"));
   },
 });
-
-/** Refuses with `version.revoked` once release `version` of `app` is revoked. */
-export const requireNotRevoked = async (
-  env: Env,
-  app: AppId,
-  version: number
-): Promise<void> => {
-  requireNotRevokedIn(await revokedRead(drizzle(env.DB), app, version));
-};

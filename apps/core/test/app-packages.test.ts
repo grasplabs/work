@@ -34,6 +34,7 @@ import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { countingRequests } from "./database-requests.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { makeLive } from "./live-version.ts";
 import {
@@ -2449,24 +2450,19 @@ export const add = mutation({
         { n: 1 }
       )
     ).resolves.toStrictEqual({ ok: true, value: 2 });
-    // Revoked once the call was admitted (its first batch) and before it
-    // reads anything again: while its handler runs, before its commit.
-    let batches = 0;
-    const db = new Proxy(env.DB, {
-      get: (target, name): unknown => {
-        const member: unknown = Reflect.get(target, name);
-        if (name !== "batch" || typeof member !== "function") {
-          return typeof member === "function" ? member.bind(target) : member;
-        }
-        return async (statements: D1PreparedStatement[]) => {
-          batches += 1;
-          if (batches === 2) {
-            await reportToOsv(server, "1.0.0", "MAL-2026-50004");
-            await rescannedUntil(request.id, rescanDue());
-          }
-          return await target.batch(statements);
-        };
-      },
+    // Revoked once the call was admitted and its handler ran: as the gate
+    // before its commit (the release, its packages and the roles in one
+    // batch) is sent.
+    let revoked = 0;
+    const { db } = countingRequests(async (statements) => {
+      if (
+        statements[0]?.startsWith('select "revoked_at"') === true &&
+        statements.some((text) => text.includes('"dependency_requests"'))
+      ) {
+        revoked += 1;
+        await reportToOsv(server, "1.0.0", "MAL-2026-50004");
+        await rescannedUntil(request.id, rescanDue());
+      }
     });
     const added = await callAppFunction(
       { ...env, DB: db },
@@ -2488,9 +2484,10 @@ export const add = mutation({
           .one().records
     );
 
-    expect({ added: added.result, written }).toMatchObject({
+    expect({ added: added.result, written, revoked }).toMatchObject({
       added: { ok: false, error: { code: "dependency.revoked" } },
       written: 0,
+      revoked: 1,
     });
   });
 

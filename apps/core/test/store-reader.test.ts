@@ -225,7 +225,7 @@ describe("a query's reads", () => {
     // One read is one transaction of the store: its answer stands, and a
     // live query of it is told of the commit after it by its watch.
     expect({ count, runs }).toStrictEqual({ count: 1, runs: 1 });
-    expect(calls).toBeLessThanOrEqual(1);
+    expect(calls).toBe(1);
   });
 
   it(`give up after ${queryMaxReruns} reruns under persistent contention, retryably`, async () => {

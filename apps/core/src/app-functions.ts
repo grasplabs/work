@@ -37,11 +37,7 @@ import {
   memberPeople,
   peopleReadOf,
 } from "./app-people.ts";
-import {
-  releaseGraphs,
-  requireNotRevokedIn,
-  revokedRead,
-} from "./app-releases.ts";
+import { requireNotRevokedIn, revokedRead } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import {
   formHeard,
@@ -52,16 +48,15 @@ import { releaseFunctionsOf } from "./apps.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
 import {
   admitCall,
-  admittedFrom,
   admittedRelease,
   requireAdmitted,
   rolesAdmitted,
 } from "./call-admission.ts";
-import type { AdmittedCall, CallRows } from "./call-admission.ts";
+import type { AdmittedCall } from "./call-admission.ts";
 import { listedStore } from "./data-stores.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, UseRefusal } from "./function-host.ts";
-import { graphsInForceRead, revokedAmong } from "./packages/approvals.ts";
+import { releaseGraphsRevokedRead } from "./packages/approvals.ts";
 import {
   answerWorkflowMutation,
   isWorkflowMutationPath,
@@ -211,15 +206,15 @@ const rolesNow = async (
   // SAFETY: a release's resource ID is the App it was sealed for.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const app = release.manifest.resourceId as AppId;
-  const graphs = releaseGraphs(release);
+  const version = release.manifest.resourceVersion;
   const db = drizzle(env.DB);
-  const [revoked, inForce, ...roles] = await db.batch([
-    revokedRead(db, app, release.manifest.resourceVersion),
-    graphsInForceRead(db, graphs),
+  const [revoked, revokedGraphs, ...roles] = await db.batch([
+    revokedRead(db, app, version),
+    releaseGraphsRevokedRead(db, app, version),
     ...functionRoleReads(env, db, by.userId, app),
   ]);
   requireNotRevokedIn(revoked);
-  if (revokedAmong(graphs, inForce)) {
+  if (revokedGraphs.length > 0) {
     throw dependencyErrors.create("dependency.revoked");
   }
   await stillAllowed?.();
@@ -466,23 +461,15 @@ export const refusalOf = (
  */
 export type CallOf =
   | { readonly admitted: AdmittedCall }
-  | { readonly app: unknown }
-  /** What it is admitted on, read already in the same request (`readCall`). */
-  | { readonly rows: CallRows };
+  | { readonly app: unknown };
 
 /** The admission of the call `of` names (`CallOf`). */
 const admissionOf = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "guest">,
+  by: Pick<Identity, "userId" | "role">,
   of: CallOf
-): Promise<AdmittedCall> => {
-  if ("admitted" in of) {
-    return of.admitted;
-  }
-  return "rows" in of
-    ? await admittedFrom(env, by, of.rows)
-    : await admitCall(env, by, of.app);
-};
+): Promise<AdmittedCall> =>
+  "admitted" in of ? of.admitted : await admitCall(env, by, of.app);
 
 /** How a call of an App's function is made, beyond who and what. */
 interface FunctionCallOptions {

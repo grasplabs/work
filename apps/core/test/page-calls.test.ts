@@ -409,7 +409,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     });
     // The look at the person's access the read is admitted on, then the
     // look again once it is done, before the push.
-    expect(asked.length).toBeLessThanOrEqual(2);
+    expect(asked).toHaveLength(2);
     await followed.release();
   });
 

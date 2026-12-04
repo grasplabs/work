@@ -1502,9 +1502,12 @@ export const sdkReleaseManifests = sqliteTable(
     sealId: text("seal_id"),
     /**
      * The hashes of the approved package graphs the release bundles, in
-     * its server modules and its pages alike: what keeps a replaced
-     * approval in force (packages/approvals.ts). Null for a release sealed
-     * before it was recorded, taken as keeping every graph of its App.
+     * its server modules and its pages alike: what it loads only while
+     * every one is in force, and what keeps a replaced approval in force
+     * (packages/approvals.ts). Null for a release sealed before it was
+     * recorded, which bundles none: it loads whatever is revoked, and is
+     * taken as keeping every graph of its App, so none is withdrawn under
+     * it.
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
