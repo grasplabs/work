@@ -599,32 +599,6 @@ describe(
       );
     });
 
-    it("start in live as the App did when it was sealed, whatever stack-trace hook a module put in place as it loaded", async () => {
-      // A hook that throws where the frames name the run module: only in
-      // the live isolate, were it to run as the built-ins freeze.
-      const sealed = await sealedApp(
-        withFiles(isolationFiles(), {
-          "server/stacks.ts": `/* oxlint-disable typescript/consistent-type-definitions -- as the test wrote it */
-import { v } from "@grasp-os/sdk";
-import { query } from "@server/_generated/server";
-
-type Frame = { getFileName: () => string | null };
-(Error as unknown as { prepareStackTrace?: unknown }).prepareStackTrace = (error: Error, frames: Frame[]) => {
-  if (frames.some((frame) => String(frame.getFileName()).includes("grasp-function"))) {
-    throw new Error("Not in the live isolate.");
-  }
-  return error.message;
-};
-
-export const started = query({ args: {}, returns: v.string(), handler: () => "started" });
-`,
-        })
-      );
-      expect(valueOf(await call(sealed, sealed.owner, "stacks.started"))).toBe(
-        "started"
-      );
-    });
-
     it("run code a module compiled from text as it loaded, and refuse a call's", async () => {
       const sealed = await sealedApp();
       expect(

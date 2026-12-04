@@ -37,8 +37,12 @@ import "ses/lockdown-shim.js";
 //   the App's to write, nor what a module put there or replaced there.
 //
 // What a module does as it loads can't keep any of that from freezing:
-// everything the freezing uses is taken before any App module loads, and
-// a stack-trace hook it installed doesn't run inside SES. A frozen object
+// everything the freezing uses is taken before any App module loads. It
+// can make the freezing fail, and with it the isolate's start (a
+// stack-trace hook that throws as SES reads an error's stack): in live
+// alone, should its code tell the live isolate from the sealed one, as
+// App code that sets out to can by other means too, harming only its own
+// App. A frozen object
 // can't be changed, so a call that changes one fails with a TypeError
 // ("Cannot add property sum, object is not extensible") and the next call
 // finds it as it was. What crosses calls is release-runner.ts's to say.
@@ -56,7 +60,6 @@ const {
   getOwnPropertyDescriptor,
   getPrototypeOf,
   ownKeys,
-  set,
   setPrototypeOf,
 } = Reflect;
 const { hasOwn } = Object;
@@ -190,10 +193,6 @@ if (!isHarden(sesHarden)) {
 }
 const harden = sesHarden;
 
-/** The `Error` every module sees, and its stack-trace hook as SES left it. */
-const errors = Error;
-const sesPrepareStackTrace: unknown = get(errors, "prepareStackTrace");
-
 /**
  * What freezes the built-ins (see the header), taken now: call it once
  * the call runtime has put its own in place, before any App module
@@ -251,16 +250,7 @@ export const builtInsHardener = (): (() => void) => {
   }
   frozen.push(...Object.values(asyncHooks));
   return () => {
-    // SES reads an error's stack as it hardens: a hook a module put on
-    // `Error.prepareStackTrace` as it loaded doesn't run there, so the
-    // isolate starts in live as it did when sealed.
-    const moduleHook: unknown = get(errors, "prepareStackTrace");
-    set(errors, "prepareStackTrace", sesPrepareStackTrace);
-    try {
-      hardenIntrinsicsOnce();
-    } finally {
-      set(errors, "prepareStackTrace", moduleHook);
-    }
+    hardenIntrinsicsOnce();
     // By index, never an iterator a module could have patched as it loaded.
     // oxlint-disable-next-line typescript/prefer-for-of -- see above
     for (let index = 0; index < frozen.length; index += 1) {

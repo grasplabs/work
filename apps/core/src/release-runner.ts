@@ -114,11 +114,13 @@ import { sessionHost } from "./sandboxed.ts";
 //   (`crypto.subtle`), the iterators only a Web API's instance makes (a
 //   `Headers`', a stream's), and `node:async_hooks`.
 //   The change fails that call with a TypeError, and every later call
-//   finds them as they were: a frozen object can't be changed, what
-//   freezes them is taken before any App module loads, and a stack-trace
-//   hook a module installed doesn't run while they freeze, so neither
-//   input nor a module turns it off, and an App starts in live as it did
-//   when it was sealed. A package that patches a built-in as its
+//   finds them as they were: a frozen object can't be changed, and what
+//   freezes them is taken before any App module loads, so neither input
+//   nor a module keeps them from freezing. A module can make the freezing
+//   fail, and its isolate's start with it (a stack-trace hook that
+//   throws): in live alone, should its code tell the live isolate from
+//   the sealed one, as App code that sets out to can by other means too,
+//   harming only its own App. A package that patches a built-in as its
 //   module loads keeps working, its patch frozen with the rest; a call's
 //   failed patch can leave the package's own setup half done, which is
 //   the package's. Not frozen: what crosses by design (above). Data
