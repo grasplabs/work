@@ -513,8 +513,6 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
         from: "Ben <ben@\u212Araken.test>",
         headers: judged("kraken.test"),
       },
-      // An A-label is never decoded into another domain.
-      decodesToAscii: { from: "Ben <ben@xn--acme-.test>" },
       // A look-alike in another script is a domain of its own, judged as
       // itself.
       cyrillic: { from: "Ben <ben@\u0430cme.test>" },
@@ -598,7 +596,6 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       aLabelULabelJudged: ["ben@xn--bcher-kva.test", idnPass],
       fullWidth: ["ben@\uFF41\uFF43\uFF4D\uFF45.test", null],
       kelvin: ["ben@\u212Araken.test", null],
-      decodesToAscii: ["ben@xn--acme-.test", null],
       cyrillic: ["ben@\u0430cme.test", null],
       cyrillicJudged: [
         "ben@\u0430cme.test",

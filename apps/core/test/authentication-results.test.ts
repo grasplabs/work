@@ -344,8 +344,9 @@ describe("a reply's authentication", () => {
       upperCase: of("B\u00DCCHER.test"),
       decomposed: of("bu\u0308cher.test"),
       mixedForms: of("bücher.xn--p1ai"),
-      // An A-label is taken as written, never decoded into another name.
-      decodesToAscii: of("xn--acme-.test"),
+      // An A-label is taken as written, never decoded: equal to itself
+      // alone, as in DNS, even one that decodes to nothing.
+      undecodable: of("xn--a.test"),
       // Characters IDNA reads two ways (UTS 46 6).
       sharpS: of("straße.test"),
       finalSigma: of("\u03C3\u03C2.test"),
@@ -368,7 +369,7 @@ describe("a reply's authentication", () => {
       upperCase: null,
       decomposed: null,
       mixedForms: null,
-      decodesToAscii: "xn--acme-.test",
+      undecodable: "xn--a.test",
       sharpS: null,
       finalSigma: null,
       joiner: null,
