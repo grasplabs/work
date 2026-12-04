@@ -26,7 +26,7 @@ import type { BuilderInstance } from "./builder-instance.ts";
 /** What the package builder binds. */
 interface BuilderEnv {
   BUILDERS: DurableObjectNamespace<BuilderInstance>;
-  /** Builds an organization may ask for a minute (wrangler.jsonc says how many). */
+  /** About how many builds an organization may ask for a minute (wrangler.jsonc): a backstop. */
   BUILD_LIMIT: RateLimit;
 }
 
@@ -109,12 +109,13 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     if (organization === undefined) {
       return refused(403, "Not a builder here.");
     }
-    // Two bounds, each for its own resource: this one, per organization
-    // per Cloudflare location, keeps one organization's flood off the
-    // gateway, the builder objects and the container (which it would keep
-    // awake), before any of them works for it; the builder's own admission
-    // (2 requests an organization, 32 in all) bounds what one container
-    // holds at once.
+    // A backstop only, against one organization's sudden burst: Cloudflare's
+    // rate limit counts on each machine and shares the counts in the
+    // background, per location, so it cuts a burst at about its limit but
+    // lets a steady flood through (measured on staging: 600 requests of
+    // one organization in 48 s all passed its 120 a minute). What bounds
+    // the container is the builder's own admission: 2 requests an
+    // organization and 32 in all, each further one answered busy.
     const { success } = await this.env.BUILD_LIMIT.limit({ key: organization });
     if (!success) {
       return refused(

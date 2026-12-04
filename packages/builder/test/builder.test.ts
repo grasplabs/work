@@ -69,6 +69,14 @@ const hanging = new Set<string>();
 const dripping = new Set<string>();
 /** Tarball paths the stand-in says are twice as long as what it sends. */
 const shortened = new Set<string>();
+/**
+ * Tarball paths the stand-in sends as the gateway's package store does,
+ * chunked with the length in `x-length`, but ends cleanly at half of it:
+ * a body cut short on its way into the container.
+ */
+const cutChunked = new Set<string>();
+/** Tarball paths the stand-in sends with their bytes changed the first time it is asked, whole after. */
+const changedOnce = new Set<string>();
 /** How often the stand-in was asked for each path. */
 const asked = new Map<string, number>();
 const registry = createServer((request, response) => {
@@ -81,6 +89,19 @@ const registry = createServer((request, response) => {
   const tarball = served.get(request.url ?? "");
   if (tarball === undefined) {
     response.writeHead(404).end();
+    return;
+  }
+  if (cutChunked.has(request.url ?? "")) {
+    response.writeHead(200, { "x-length": String(tarball.byteLength) });
+    response.end(tarball.subarray(0, Math.floor(tarball.byteLength / 2)));
+    return;
+  }
+  if (changedOnce.delete(request.url ?? "")) {
+    // As many bytes, the last one different.
+    const changed = new Uint8Array(tarball);
+    changed[changed.byteLength - 1] = (tarball.at(-1) ?? 0) === 0 ? 1 : 0;
+    response.writeHead(200, { "x-length": String(changed.byteLength) });
+    response.end(changed);
     return;
   }
   if (shortened.has(request.url ?? "")) {
@@ -841,12 +862,14 @@ describe("the package builder", () => {
       expect(answer.ok && Object.keys(answer.modules)).toStrictEqual(["fine"]);
     });
 
-    it("refuses a tarball that doesn't match the lock's integrity, unpacking none of it", async () => {
+    it("refuses a tarball that doesn't match the lock's integrity twice, unpacking none of it", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
       const lock = subjectLock(
         await tarballOf([fileEntry("index.js", "export const value = 1;")])
       );
-      served.set(npmTarballPath("subject", "1.0.0"), new Uint8Array([1, 2, 3]));
+      const at = npmTarballPath("subject", "1.0.0");
+      served.set(at, new Uint8Array([1, 2, 3]));
+      const before = asked.get(at) ?? 0;
       const response = await ask(builder({}, storeDir), "/build", {
         lock,
         target: "browser",
@@ -857,9 +880,30 @@ describe("the package builder", () => {
       await expect(response.json()).resolves.toStrictEqual({
         refusal: "subject@1.0.0 doesn't match its approved version.",
       });
+      expect((asked.get(at) ?? 0) - before).toBe(2);
       expect(
-        pathsUnder(storeDir).filter((at) => at.endsWith("index.js"))
+        pathsUnder(storeDir).filter((file) => file.endsWith("index.js"))
       ).toStrictEqual([]);
+    });
+
+    it("downloads a version once more when its bytes don't match, and builds it when they match the second time", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      const lock = subjectLock(
+        await tarballOf([fileEntry("index.js", "export const value = 2;")])
+      );
+      const at = npmTarballPath("subject", "1.0.0");
+      const before = asked.get(at) ?? 0;
+      changedOnce.add(at);
+      const response = await ask(builder({}, storeDir), "/build", {
+        lock,
+        target: "browser",
+        imports: { subject: ["value"] },
+      });
+
+      expect({
+        status: response.status,
+        asked: (asked.get(at) ?? 0) - before,
+      }).toStrictEqual({ status: 200, asked: 2 });
     });
 
     it("refuses a lock that lists a version under another key, which would unpack it twice", async () => {
@@ -1245,6 +1289,20 @@ describe("the package builder", () => {
         {}
       );
       shortened.clear();
+
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toStrictEqual({
+        unavailable: true,
+      });
+    });
+
+    it("answers a chunked download that ends short of its stated length unavailable, never a mismatch refused for good", async () => {
+      cutChunked.add(npmTarballPath("subject", "1.0.0"));
+      const response = await build(
+        await tarballOf([fileEntry("index.js", "export const value = 1;")]),
+        {}
+      );
+      cutChunked.clear();
 
       expect(response.status).toBe(503);
       await expect(response.json()).resolves.toStrictEqual({

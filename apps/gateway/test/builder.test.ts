@@ -122,7 +122,10 @@ describe("the gateway's package builder", () => {
         headers: { "x-integrity": integrity },
       });
 
-      expect(served.status).toBe(200);
+      expect({
+        status: served.status,
+        length: served.headers.get("x-length"),
+      }).toStrictEqual({ status: 200, length: String(bytes.byteLength) });
       await expect(served.text()).resolves.toBe("left-pad 1.3.0");
     });
 
@@ -216,8 +219,15 @@ describe("the gateway's package builder", () => {
         await expect(packages().head(key)).resolves.not.toBeNull();
       });
 
-      expect({ status: served.status, received }).toStrictEqual({
+      // Its length stated where the builder reads it, as the runtime
+      // sends a streamed body chunked.
+      expect({
+        status: served.status,
+        length: served.headers.get("x-length"),
+        received,
+      }).toStrictEqual({
         status: 200,
+        length: String(whole.byteLength),
         received: whole.byteLength,
       });
     });

@@ -8,6 +8,11 @@ import { packagesHost } from "./package-store.ts";
 // store. It keeps running five minutes after its last request, so an
 // editing session's builds find it warm, and starts again on a newer
 // image after a deploy, at a moment it serves nothing.
+//
+// The five minutes are set again as each request ends. Set only at its
+// start, a container stopped as if they ran from then, not from the
+// object's last request (measured on staging: one stopped 9 s after the
+// last of seven minutes of builds, others 2 to 4 minutes after theirs).
 
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
@@ -53,6 +58,11 @@ export class BuilderInstance extends DurableObject {
         .fetch(new Request(`http://container${pathname}`, request));
     } finally {
       this.#serving -= 1;
+      try {
+        await container.setInactivityTimeout(inactivityMs);
+      } catch {
+        // Stopped meanwhile: the next request starts it again.
+      }
     }
   }
 

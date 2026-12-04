@@ -34,6 +34,7 @@
  * stalled, the disk filled by other fetches, a disk error,
  * a process stopped by the host). Either is asked again later.
  */
+import { readdirSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -164,6 +165,19 @@ const typesOf = async (
   }
 };
 
+/** How many folders wait in `place`'s trash folders to be deleted. */
+const trashEntriesOf = (place: BuildPlace): number => {
+  let entries = 0;
+  for (const trash of Object.values(trashOf(place))) {
+    try {
+      entries += readdirSync(trash).length;
+    } catch {
+      // No trash there yet.
+    }
+  }
+  return entries;
+};
+
 /** The handler of the builder whose builds run at `place`. */
 export const builderServer = (place: BuildPlace) => {
   const fetches = laneOf(place.limits.fetchSlots, place.limits.waitMs);
@@ -277,7 +291,7 @@ export const builderServer = (place: BuildPlace) => {
       }
       const fetchStarted = Date.now();
       let left: Promise<unknown> = Promise.resolve();
-      let got: Awaited<ReturnType<typeof fetchStep>>;
+      let got: Awaited<ReturnType<typeof fetchStep>> | undefined;
       try {
         await roomMade();
         got = await fetchStep(place, lock, {
@@ -293,10 +307,21 @@ export const builderServer = (place: BuildPlace) => {
           fetches.release(organization);
         };
         void released();
+        // Each fetch, kept or refused, with the disk as it left it: what
+        // is free, what waits in the trash to be deleted, and a fetch's
+        // budget beside them. Nothing of whose request it was.
+        console.info(
+          JSON.stringify({
+            event: "builder.fetched",
+            ok: got !== undefined && !("limit" in got),
+            versions: Object.keys(lock.packages).length,
+            ms: Date.now() - fetchStarted,
+            freeBytes: await freeBytesOf(place.storeDir).catch(() => null),
+            trashEntries: trashEntriesOf(place),
+            budgetBytes: budget,
+          })
+        );
       }
-      console.info(
-        `builder.fetched: ${Object.keys(lock.packages).length} versions in ${Date.now() - fetchStarted} ms`
-      );
       if ("limit" in got) {
         return onLimit(got.limit);
       }
