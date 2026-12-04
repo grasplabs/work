@@ -3,8 +3,8 @@
  * in the builder uses, cleared. Each is checked against what is in use
  * and moved aside in one step (`inUse` is asked then, not before), so a
  * request that arrives meanwhile never builds from one being deleted;
- * then all of it is deleted as the store's user, the caller waiting
- * outside any build's turn.
+ * then deleted in the background as the store's user, `deleting` ending
+ * when it is.
  */
 import { readdirSync } from "node:fs";
 import path from "node:path";
@@ -29,10 +29,10 @@ const foldersUnder = (dir: string, depth: number): string[] => {
 };
 
 /** Every package `place`'s store keeps that `inUse` doesn't name, cleared. */
-export const cleared = async (
+export const cleared = (
   place: BuildPlace,
   inUse: () => ReadonlySet<string>
-): Promise<void> => {
+): { deleting: Promise<unknown> } => {
   const trash = trashOf(place).store;
   for (const at of [
     ...foldersUnder(path.join(place.storeDir, "locks"), 1),
@@ -42,5 +42,5 @@ export const cleared = async (
       movedAside(at, trash, place.storeUser);
     }
   }
-  await emptyTrash(trash, place.storeUser).deleting;
+  return emptyTrash(trash, place.storeUser);
 };

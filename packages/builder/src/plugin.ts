@@ -113,9 +113,10 @@ export const graspPlugin = (
   /**
    * The folders `source`, imported from `from` (or by the App's entries),
    * may resolve into: its own folder for a path; its own folder or any of
-   * its lock edges' for its own import map (`#`); for a name, only the
-   * folder its own lock edge for that name leads to (itself, for its own
-   * name), never through `..`.
+   * its lock edges' for its own import map (`#`); for a name, its own
+   * folder (its own name, or a browser field mapping a name to its own
+   * file) or the folder its own lock edge for that name leads to, never
+   * through `..`.
    */
   const allowedFor = (
     source: string,
@@ -132,11 +133,11 @@ export const graspPlugin = (
       return [];
     }
     const name = entryPackage(source);
-    if (from !== undefined && name === from.name) {
-      return [from.root];
-    }
-    const edge = edgeOf(modules, name);
-    return edge === undefined ? [] : [edge];
+    // Its own files, always (its own name, or a name its browser field
+    // maps to a file of its own); another package, only through its edge.
+    const own = from === undefined ? [] : [from.root];
+    const edge = name === from?.name ? undefined : edgeOf(modules, name);
+    return edge === undefined ? own : [...own, edge];
   };
   const manifests = new Map<string, unknown>();
   const manifestOf = (root: string): unknown => {

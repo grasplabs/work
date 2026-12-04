@@ -215,12 +215,21 @@ export const builderServer = (place: BuildPlace) => {
       resolve(true);
     };
     void deleting();
-    await waited;
+    const deleted = await waited;
     clearTimeout(timer);
-    if (await roomy()) {
+    // Still being deleted: the room comes back on its own, so nothing
+    // anyone keeps is cleared for it; a disk that does fill meanwhile
+    // answers unavailable.
+    if (!deleted || (await roomy())) {
       return;
     }
-    await cleared(place, inUse);
+    const { deleting: clearing } = cleared(place, inUse);
+    // A fetch goes on while what it cleared is deleted; idle, it waits, to
+    // tell whether the disk stays short.
+    if (inBuilder.size > 0) {
+      return;
+    }
+    await clearing;
     if (inBuilder.size === 0 && !(await roomy())) {
       exhausted = true;
       console.error(

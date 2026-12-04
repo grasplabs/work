@@ -362,13 +362,18 @@ const caseNamed = (name: string): FixtureApp => {
 };
 
 /**
- * One organization's package kept, 256 MB of leftovers still to delete,
- * and a budget the disk has only once they are; then another
+ * One organization's package kept, `leftovers` still to delete (256 MB in
+ * one file, 20,000 folders, which take seconds, or none), and a budget
+ * the disk has only once 256 MB more is free; then another
  * organization's request, waiting at most `leftoverWaitMs` for them, and
- * the first organization's again: both answers, and whether its package
- * had to be fetched again.
+ * the first organization's again: both answers, whether leftovers were
+ * still being deleted when the second answered, and whether the first
+ * organization's package had to be fetched again.
  */
-const leftoversScenario = async (leftoverWaitMs: number) => {
+const leftoversScenario = async (
+  leftoverWaitMs: number,
+  leftovers: "file" | "folders" | "none" = "file"
+) => {
   const storeDir = mkdtempSync(path.join(work, "store-"));
   const victim = refusalApp(
     { "index.js": "export const value = 1;" },
@@ -382,9 +387,19 @@ const leftoversScenario = async (leftoverWaitMs: number) => {
   await ask(builder({}, storeDir), "/build", victimBuild, "victim");
   const trash = path.join(storeDir, "trash");
   mkdirSync(path.join(trash, "left"), { recursive: true });
-  const chunk = Buffer.alloc(16 * 1024 * 1024, 1);
-  for (let at = 0; at < 16; at += 1) {
-    appendFileSync(path.join(trash, "left", "bomb"), chunk);
+  if (leftovers === "file") {
+    const chunk = Buffer.alloc(16 * 1024 * 1024, 1);
+    for (let at = 0; at < 16; at += 1) {
+      appendFileSync(path.join(trash, "left", "bomb"), chunk);
+    }
+  }
+  if (leftovers === "folders") {
+    for (let at = 0; at < 20_000; at += 1) {
+      mkdirSync(path.join(trash, "left", `f${at}`));
+    }
+  }
+  if (leftovers === "none") {
+    rmSync(trash, { recursive: true });
   }
   const disk = statfsSync(storeDir);
   const handle = builder(
@@ -413,10 +428,14 @@ const leftoversScenario = async (leftoverWaitMs: number) => {
     { lock: await lockOf(other), target: "browser", imports: other.imports },
     "other"
   );
+  const stillDeleting = readdirSync(storeDir).includes("trash")
+    ? readdirSync(trash).length > 0
+    : false;
   const before = asked.get(npmTarballPath("subject", "1.0.0")) ?? 0;
   const again = await ask(handle, "/build", victimBuild, "victim");
   return {
     statuses: [otherAnswer.status, again.status],
+    stillDeleting,
     refetched: (asked.get(npmTarballPath("subject", "1.0.0")) ?? 0) > before,
   };
 };
@@ -719,6 +738,33 @@ describe("the package builder", () => {
       expect(answer.ok && answer.refused.subject).toStrictEqual([
         "subject@1.0.0 imports b/../../../c@1.0.0/node_modules/c/index.js, which is outside its package and the packages it depends on.",
       ]);
+    });
+
+    it("lets a package's browser field map a dependency's name to its own file", async () => {
+      const answer = await built({
+        name: "shimmed",
+        packages: [
+          {
+            name: "subject",
+            version: "1.0.0",
+            files: {
+              "package.json": JSON.stringify({
+                name: "subject",
+                version: "1.0.0",
+                main: "index.js",
+                browser: { b: "./shim.js" },
+              }),
+              "index.js": 'module.exports = require("b");',
+              "shim.js": "module.exports = { value: 1 };",
+            },
+          },
+        ],
+        direct: { subject: "1.0.0" },
+        imports: { subject: ["value"] },
+        code: "",
+      });
+
+      expect(answer.ok && answer.refused).toStrictEqual({});
     });
 
     it("lets a package's own import map name one of its dependencies", async () => {
@@ -1059,7 +1105,8 @@ describe("the package builder", () => {
 
     it("clears nothing another organization keeps while leftovers being deleted will give the room back", async () => {
       const { statuses, refetched } = await leftoversScenario(
-        builderLimits.leftoverWaitMs
+        builderLimits.leftoverWaitMs,
+        "file"
       );
 
       expect({ statuses, refetched }).toStrictEqual({
@@ -1068,9 +1115,22 @@ describe("the package builder", () => {
       });
     });
 
-    it("waits only a few seconds for leftovers being deleted, then clears what no request uses and goes on", async () => {
-      // No wait at all: the room is still short, so it clears.
-      const { statuses, refetched } = await leftoversScenario(0);
+    it("waits only a few seconds for leftovers being deleted, then goes on, neither waiting for them nor clearing others' packages", async () => {
+      // No wait at all, and leftovers that take seconds to delete.
+      const { statuses, stillDeleting, refetched } = await leftoversScenario(
+        0,
+        "folders"
+      );
+
+      expect({ statuses, stillDeleting, refetched }).toStrictEqual({
+        statuses: [200, 200],
+        stillDeleting: true,
+        refetched: false,
+      });
+    });
+
+    it("clears what no request uses when the room is short and nothing is being deleted", async () => {
+      const { statuses, refetched } = await leftoversScenario(0, "none");
 
       expect({ statuses, refetched }).toStrictEqual({
         statuses: [200, 200],
