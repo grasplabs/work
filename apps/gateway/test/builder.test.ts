@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // container, which no test runs: the ways in it refuses, and the package
 // store its container fetches from. The ways it can fail, tried here:
 // 1. Something but a build or types request, or a caller the admin didn't
-//    bind (no organization), reaches the builder's container (the builder
-//    itself holds each organization to its share of requests).
+//    bind (no organization), reaches the builder's container; or one
+//    organization floods it past its rate.
 // 2. The store serves a tarball that isn't the version the build asked
 //    for: one whose bytes don't match the integrity named, one kept for
 //    another package under the same integrity, or one a path that isn't a
@@ -83,6 +83,33 @@ describe("the gateway's package builder", () => {
           statusOf(builder.fetch("http://builder/build", build)),
         ])
       ).resolves.toStrictEqual([403, 400]);
+    });
+
+    it("holds one organization to its rate while another passes, and refuses a body by its stated size", async () => {
+      const flood = exports.Builder({ props: { organization: "flood" } });
+      const other = exports.Builder({ props: { organization: "other" } });
+      const build = { method: "POST", body: "{}" };
+      // One after another, counted in order.
+      const statuses = [
+        await statusOf(flood.fetch("http://builder/build", build)),
+        await statusOf(flood.fetch("http://builder/build", build)),
+        await statusOf(flood.fetch("http://builder/build", build)),
+        await statusOf(other.fetch("http://builder/build", build)),
+      ];
+      // Its stated length past the limit: refused by that, not by reading.
+      const large = await other.fetch("http://builder/build", {
+        method: "POST",
+        headers: {
+          "content-length": String(5 * 1024 * 1024),
+          "x-grasp-app": "app",
+        },
+        body: "{}",
+      });
+
+      expect({ statuses, large: large.status }).toStrictEqual({
+        statuses: [400, 400, 429, 400],
+        large: 413,
+      });
     });
   });
 

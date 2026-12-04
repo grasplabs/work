@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
+  appendFileSync,
   lstatSync,
   mkdtempSync,
   readdirSync,
+  mkdirSync,
   rmSync,
   statfsSync,
   symlinkSync,
@@ -63,7 +65,10 @@ const served = new Map<string, Uint8Array>();
 const hanging = new Set<string>();
 /** Tarball paths the stand-in sends slowly: 64 KiB, then a pause of 50 ms, as a slow mirror does. */
 const dripping = new Set<string>();
+/** How often the stand-in was asked for each path. */
+const asked = new Map<string, number>();
 const registry = createServer((request, response) => {
+  asked.set(request.url ?? "", (asked.get(request.url ?? "") ?? 0) + 1);
   if (hanging.has(request.url ?? "")) {
     response.writeHead(200, { "content-length": "1000000" });
     response.write("x");
@@ -321,11 +326,18 @@ const started = (env: Record<string, string>, uid: number): unknown => {
   }
 };
 
-/** The disk share that gives a build `bytes` of the test's disk as it is now. */
-const shareOf = (bytes: number): number => {
-  const disk = statfsSync(tmpdir());
-  return bytes / (disk.bavail * disk.bsize);
-};
+/** Random text of about `bytes`, which compresses to about three quarters. */
+const randomText = (bytes: number): string =>
+  randomBytes((bytes * 3) / 4).toString("base64");
+
+/** An App of `packages`, importing `shared`. */
+const budgetApp = (packages: FixturePackage[]): FixtureApp => ({
+  name: "budget",
+  packages,
+  direct: Object.fromEntries(packages.map((each) => [each.name, each.version])),
+  imports: { shared: ["value"] },
+  code: "",
+});
 
 /** Every path under `dir`, by its path inside it. */
 const pathsUnder = (dir: string): string[] =>
@@ -693,7 +705,7 @@ describe("the package builder", () => {
         await tarballOf([
           fileEntry("index.js", new Uint8Array(64 * 1024 * 1024)),
         ]),
-        { diskShare: shareOf(8 * 1024 * 1024) }
+        { fetchBudgetBytes: 8 * 1024 * 1024 }
       );
 
       expect(deep.status).toBe(200);
@@ -705,7 +717,7 @@ describe("the package builder", () => {
     });
 
     it("charges what it reads past: zeros under a path it skips, and a flood of folder headers, refused at the budget", async () => {
-      const share = { diskShare: shareOf(8 * 1024 * 1024) };
+      const share = { fetchBudgetBytes: 8 * 1024 * 1024 };
       const skipped = await build(
         await tarballOf([
           fileEntry("index.js", "export const value = 1;"),
@@ -740,7 +752,7 @@ describe("the package builder", () => {
     it("stops a tarball of very many folders, or very many empty files, at its share of the disk", async () => {
       // Each file and folder takes at least a block of the disk, as an
       // inode would where the disk counts them: a share of 400 blocks.
-      const share = { diskShare: shareOf(400 * 4096) };
+      const share = { fetchBudgetBytes: 400 * 4096 };
       const folders = await build(
         await tarballOf(
           Array.from({ length: 50 }, (_, at) => fileEntry(nested(at, 20), ""))
@@ -788,7 +800,7 @@ describe("the package builder", () => {
       const kept = pathsUnder(path.join(storeDir, "files"));
       // 64 MB of zeros in a tarball of a few KB, from another organization.
       const bomb = await ask(
-        builder({ diskShare: shareOf(8 * 1024 * 1024) }, storeDir),
+        builder({ fetchBudgetBytes: 8 * 1024 * 1024 }, storeDir),
         "/build",
         {
           lock: subjectLock(
@@ -815,66 +827,120 @@ describe("the package builder", () => {
       ).toStrictEqual(kept);
     });
 
-    it("holds an organization's next request until what its own last fetch left is deleted, never another organization's", async () => {
+    it("gives a lock the same answer whatever the store holds: one over its budget refused cold and with its versions kept, one under it built both ways", async () => {
+      // Two packages of random text, 2 MB and 1 MB, which compresses to
+      // about three quarters: the first alone takes about 3.5 MB of the
+      // budget (its tarball and what it unpacks to), both about 5.3 MB;
+      // the budget, 4.5 MB.
+      const shared = {
+        name: "shared",
+        version: "1.0.0",
+        files: {
+          "index.js": "export const value = 1;",
+          "data.txt": randomText(2 * 1024 * 1024),
+        },
+      };
+      const extra = {
+        name: "extra",
+        version: "1.0.0",
+        files: {
+          "index.js": "export const more = 1;",
+          "data.txt": randomText(1024 * 1024),
+        },
+      };
+      const request = async (packages: FixturePackage[], storeDir: string) => {
+        const response = await ask(
+          builder({ fetchBudgetBytes: 4.5 * 1024 * 1024 }, storeDir),
+          "/build",
+          {
+            lock: await lockOf(budgetApp(packages)),
+            target: "browser",
+            imports: { shared: ["value"] },
+          }
+        );
+        return response.status;
+      };
+      const cold = mkdtempSync(path.join(work, "store-"));
+      const kept = mkdtempSync(path.join(work, "store-"));
+
+      expect({
+        overCold: await request([shared, extra], cold),
+        underCold: await request([shared], kept),
+        overKept: await request([shared, extra], kept),
+        underKept: await request([shared], kept),
+      }).toStrictEqual({
+        overCold: 422,
+        underCold: 200,
+        overKept: 422,
+        underKept: 200,
+      });
+    });
+
+    it("clears nothing another organization keeps while leftovers being deleted will give the room back", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
-      // A share of 20,000 blocks, which a tarball of very many folders
-      // fills, leaving them to delete; no wait beyond a millisecond.
+      const victim = refusalApp(
+        { "index.js": "export const value = 1;" },
+        { name: "kept" }
+      );
+      const victimLock = await lockOf(victim);
+      const victimBuild = {
+        lock: victimLock,
+        target: "browser",
+        imports: victim.imports,
+      };
+      await ask(builder({}, storeDir), "/build", victimBuild, "victim");
+      // What a refused fetch left, 256 MB, still to be deleted; a budget
+      // the disk has only once it is.
+      const trash = path.join(storeDir, "trash");
+      mkdirSync(path.join(trash, "left"), { recursive: true });
+      const chunk = Buffer.alloc(16 * 1024 * 1024, 1);
+      for (let at = 0; at < 16; at += 1) {
+        appendFileSync(path.join(trash, "left", "bomb"), chunk);
+      }
+      const disk = statfsSync(storeDir);
       const handle = builder(
-        { diskShare: shareOf(20_000 * 4096), waitMs: 1 },
+        { fetchBudgetBytes: disk.bavail * disk.bsize + 128 * 1024 * 1024 },
         storeDir
       );
-      const plainApp: FixtureApp = {
-        name: "plain",
-        packages: [
-          {
-            name: "plain",
-            version: "1.0.0",
-            files: { "index.js": "export const value = 1;" },
-          },
-        ],
-        direct: { plain: "1.0.0" },
-        imports: { plain: ["value"] },
-        code: "",
-      };
-      const plain = {
-        lock: await lockOf(plainApp),
-        target: "browser",
-        imports: plainApp.imports,
-      };
-      const bomb = await ask(
+      // Another organization's request finds the room short.
+      const other = refusalApp(
+        { "index.js": "export const value = 2;" },
+        {
+          name: "other",
+          packages: [
+            {
+              name: "other",
+              version: "1.0.0",
+              files: { "index.js": "export const value = 2;" },
+            },
+          ],
+          direct: { other: "1.0.0" },
+          imports: { other: ["value"] },
+        }
+      );
+      const otherAnswer = await ask(
         handle,
         "/build",
         {
-          lock: subjectLock(
-            await tarballOf(
-              Array.from({ length: 2000 }, (_, at) =>
-                fileEntry(nested(at, 20), "")
-              )
-            )
-          ),
+          lock: await lockOf(other),
           target: "browser",
-          imports: { subject: ["value"] },
+          imports: other.imports,
         },
-        "attacker"
+        "other"
       );
-      const attackerAgain = await ask(handle, "/build", plain, "attacker");
-      const other = await ask(handle, "/build", plain, "other");
-      await vi.waitFor(
-        () => {
-          expect(readdirSync(path.join(storeDir, "trash"))).toStrictEqual([]);
-        },
-        { timeout: 30_000 }
-      );
-      const attackerLater = await ask(handle, "/build", plain, "attacker");
+      const askedBefore = asked.get(npmTarballPath("subject", "1.0.0")) ?? 0;
+      const again = await ask(handle, "/build", victimBuild, "victim");
 
-      expect(
-        [bomb, attackerAgain, other, attackerLater].map(({ status }) => status)
-      ).toStrictEqual([422, 503, 200, 200]);
+      expect([otherAnswer.status, again.status]).toStrictEqual([200, 200]);
+      expect(asked.get(npmTarballPath("subject", "1.0.0")) ?? 0).toBe(
+        askedBefore
+      );
+      expect(readdirSync(trash)).toStrictEqual([]);
     });
 
-    it("starts an organization's next request, sent at once, only after its last fetch's leftovers are deleted", async () => {
+    it("starts an organization's next request, sent at once, only after its last fetch's leftovers are deleted, while another organization's builds", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
-      const handle = builder({ diskShare: shareOf(20_000 * 4096) }, storeDir);
+      const handle = builder({ fetchBudgetBytes: 20_000 * 4096 }, storeDir);
       const bomb = ask(
         handle,
         "/build",
@@ -909,21 +975,39 @@ describe("the package builder", () => {
       );
       const refused = await bomb;
       const leftovers = readdirSync(path.join(storeDir, "trash"));
+      const other = await ask(
+        handle,
+        "/build",
+        {
+          lock: await lockOf(
+            refusalApp({ "index.js": "export const value = 1;" }, { name: "y" })
+          ),
+          target: "browser",
+          imports: { subject: ["value"] },
+        },
+        "other"
+      );
       const later = await again;
       const stillThere = readdirSync(path.join(storeDir, "trash")).filter(
         (name) => leftovers.includes(name)
       );
 
-      expect([refused.status, later.status]).toStrictEqual([422, 200]);
+      expect([refused.status, other.status, later.status]).toStrictEqual([
+        422, 200, 200,
+      ]);
       expect(stillThere).toStrictEqual([]);
     });
 
     it("says so, while idle, when the disk stays low with nothing left to clear, for a fresh container", async () => {
       const storeDir = mkdtempSync(path.join(work, "store-"));
       const exhausted = vi.fn<() => undefined>();
-      // A fetch's budget past what the disk had: short of it whatever is
-      // cleared.
-      const handle = builder({ diskShare: 2 }, storeDir, exhausted);
+      // A fetch's budget past what the disk holds: short of it whatever
+      // is cleared.
+      const handle = builder(
+        { fetchBudgetBytes: Number.MAX_SAFE_INTEGER },
+        storeDir,
+        exhausted
+      );
       await built(
         refusalApp({ "index.js": "export const value = 1;" }),
         handle
@@ -961,7 +1045,7 @@ describe("the package builder", () => {
       });
     });
 
-    it("builds a large version from a slow mirror on the first request, its fetch not counted in the build's time", async () => {
+    it("builds a large version from a slow mirror that never stalls, on the first request", async () => {
       // 3 MB that doesn't compress, sent 64 KiB at a time with pauses,
       // each pause shorter than the progress window: slow, never stalled.
       const noise = new Uint8Array(3 * 1024 * 1024).map(

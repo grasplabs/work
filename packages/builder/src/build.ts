@@ -74,7 +74,7 @@ export interface BuildPlace {
 }
 
 /** `dir`, or its nearest folder that exists: where a store not made yet will be. */
-export const nearestExisting = (dir: string): string => {
+const nearestExisting = (dir: string): string => {
   let at = dir;
   while (!existsSync(at) && path.dirname(at) !== at) {
     at = path.dirname(at);

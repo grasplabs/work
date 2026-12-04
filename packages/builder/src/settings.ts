@@ -66,12 +66,16 @@ export interface BuilderLimits {
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
   /**
-   * The share of the room the builder started with (its disk's free
-   * bytes) that one fetch may take, the same for every fetch: a lock past
-   * it is refused, the same every time. Before a fetch, where less than
-   * that is free, everything no request uses is cleared.
+   * What one fetch may take of the disk, the same for every fetch and
+   * every instance, on-prem too, so a lock's answer depends on the lock
+   * alone: every byte downloaded and decompressed and every file, folder
+   * and link (a block each) counted (store.ts). 1.5 GiB: more than twice
+   * the largest lock measured (combo, 250 versions: about 580 MB counted;
+   * the MUI icons set, 73,247 files: about 420 MB), and two fetches at
+   * once fit the container's 4 GB disk (3.7 GB free).
+   * A disk that can't hold one says so as the builder starts.
    */
-  diskShare: number;
+  fetchBudgetBytes: number;
 }
 
 export const builderLimits: BuilderLimits = {
@@ -89,7 +93,7 @@ export const builderLimits: BuilderLimits = {
   requestsPerOrganization: 2,
   waitMs: 90_000,
   fetchesAtOnce: 8,
-  diskShare: 0.5,
+  fetchBudgetBytes: 1536 * 1024 * 1024,
 };
 
 /** What a build is for: a page, or an App's server (and its tests). */

@@ -26,6 +26,8 @@ import type { BuilderInstance } from "./builder-instance.ts";
 /** What the package builder binds. */
 interface BuilderEnv {
   BUILDERS: DurableObjectNamespace<BuilderInstance>;
+  /** Builds an organization may ask for a minute (wrangler.jsonc says how many). */
+  BUILD_LIMIT: RateLimit;
 }
 
 /** How many containers build, at most: the pool's only cap. */
@@ -67,10 +69,30 @@ const organizationOf = (props: unknown): string | undefined => {
 const refused = (status: number, error: string): Response =>
   Response.json({ error }, { status });
 
-/** `request`'s body, or undefined past `requestBytes`. */
-const bodyOf = async (request: Request): Promise<ArrayBuffer | undefined> => {
-  const body = await request.arrayBuffer();
-  return body.byteLength > requestBytes ? undefined : body;
+/** `request`'s body, or undefined past `requestBytes`, read only as far as that. */
+const bodyOf = async (request: Request): Promise<Uint8Array | undefined> => {
+  if (Number(request.headers.get("content-length") ?? 0) > requestBytes) {
+    await request.body?.cancel();
+    return undefined;
+  }
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of request.body ?? []) {
+    if (part instanceof Uint8Array) {
+      size += part.byteLength;
+      if (size > requestBytes) {
+        return undefined;
+      }
+      parts.push(part);
+    }
+  }
+  const body = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    body.set(part, at);
+    at += part.byteLength;
+  }
+  return body;
 };
 
 export class Builder extends WorkerEntrypoint<BuilderEnv> {
@@ -86,6 +108,19 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     const organization = organizationOf(Reflect.get(this.ctx, "props"));
     if (organization === undefined) {
       return refused(403, "Not a builder here.");
+    }
+    // Two bounds, each for its own resource: this one, per organization
+    // per Cloudflare location, keeps one organization's flood off the
+    // gateway, the builder objects and the container (which it would keep
+    // awake), before any of them works for it; the builder's own admission
+    // (2 requests an organization, 32 in all) bounds what one container
+    // holds at once.
+    const { success } = await this.env.BUILD_LIMIT.limit({ key: organization });
+    if (!success) {
+      return refused(
+        429,
+        "More builds than an organization asks for a minute."
+      );
     }
     const app = request.headers.get("x-grasp-app") ?? "";
     if (!clientIdPattern.test(app)) {

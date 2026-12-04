@@ -13,9 +13,10 @@
  * Each request goes through two phases (build.ts). First its lock is
  * fetched into the store, beside other organizations' fetches (at most
  * `fetchSlots`, one an organization), held to progress and a budget of
- * the disk that is the same for every fetch, never to a time; before it,
- * where less than that budget is free, everything no request uses is
- * cleared (cache.ts). An organization's fetch place comes free only once
+ * the disk that is the same for every fetch (`fetchBudgetBytes`), never
+ * to a time; before it, where less than that budget is free, what
+ * leftovers being deleted give back first, then everything no request
+ * uses is cleared (cache.ts). An organization's fetch place comes free only once
  * what its fetch left is deleted. Then, with the whole lock in the store,
  * it takes the build's turn, one build at a time, timed from its turn.
  * Both places go round the organizations waiting, first come within each,
@@ -33,7 +34,6 @@
  * stalled, the disk filled by other fetches, a disk error,
  * a process stopped by the host). Either is asked again later.
  */
-import { statfsSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -51,13 +51,14 @@ import {
   discardOwn,
   fetchStep,
   freeBytesOf,
-  nearestExisting,
   openWritten,
   ownFolder,
   refusedFor,
+  trashOf,
 } from "./build.ts";
 import type { BuildPlace } from "./build.ts";
 import { cleared } from "./cache.ts";
+import { emptyTrash } from "./discard.ts";
 import { laneOf } from "./lanes.ts";
 import { runChild } from "./run.ts";
 import { storeAt } from "./store.ts";
@@ -174,30 +175,36 @@ export const builderServer = (place: BuildPlace) => {
     new Set([...inBuilder.values()].flatMap((each) => [...each.uses]));
   /** Where the store keeps a lock's versions and layout. */
   const paths = storeAt(place.storeDir, "", childLimitsOf(place.limits));
-  /**
-   * What one fetch may take of the disk: `diskShare` of what was free as
-   * the builder started, the same for every fetch, so a lock gets the same
-   * answer whatever else the disk holds.
-   */
-  let budget = 0;
-  try {
-    const disk = statfsSync(nearestExisting(place.storeDir));
-    budget = Math.floor(disk.bavail * disk.bsize * place.limits.diskShare);
-  } catch {
-    // A store it can't read: every request answers unavailable.
-  }
+  const budget = place.limits.fetchBudgetBytes;
   /** Whether a fetch's budget is free on the disk now. */
-  const roomy = async (): Promise<boolean> =>
-    (await freeBytesOf(place.storeDir)) >= budget;
+  const roomy = async (): Promise<boolean> => {
+    try {
+      return (await freeBytesOf(place.storeDir)) >= budget;
+    } catch {
+      return false;
+    }
+  };
+  // A disk that can't hold one fetch: it says so (`/health` 503) from the
+  // start, and never starts again on its own (it would only find the same).
   let exhausted = false;
+  void (async () => {
+    if (!(await roomy())) {
+      exhausted = true;
+      console.error("builder.exhausted: the disk holds less than one fetch");
+    }
+  })();
   /**
-   * Where the disk has less free than a fetch's budget, everything no
-   * request uses cleared; idle and still short of it, the space is one
-   * the disk keeps after deleting (folder metadata, measured on
-   * Cloudflare): `/health` says so, and `onExhausted` starts it again on a
-   * fresh disk.
+   * Room for a fetch: first, what leftovers still being deleted give back;
+   * then, only if still short, everything no request uses cleared. Idle
+   * and still short, the space is one the disk keeps after deleting
+   * (folder metadata, measured on Cloudflare): `/health` says so, and
+   * `onExhausted` starts it again on a fresh disk.
    */
   const roomMade = async (): Promise<void> => {
+    if (await roomy()) {
+      return;
+    }
+    await emptyTrash(trashOf(place).store, place.storeUser).deleting;
     if (await roomy()) {
       return;
     }
