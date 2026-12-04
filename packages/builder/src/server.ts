@@ -165,18 +165,37 @@ const typesOf = async (
   }
 };
 
+/** One record of the builder's log: its level, its `event` and its fields. */
+export interface LogRecord {
+  level: "info" | "warn" | "error";
+  event: string;
+  [field: string]: string | number | boolean | null;
+}
+
+/**
+ * The header a request's answer carries its log records in, as JSON: the
+ * gateway's builder object logs them as its own and strips them
+ * (apps/gateway/src/builder-instance.ts), as a container's own output
+ * doesn't reach Workers Logs (measured on staging, logs switched on for
+ * the container). Elsewhere (on-prem) the builder's output is its log.
+ */
+export const logHeader = "x-builder-log";
+
 /**
  * One line of the builder's log: one JSON object with its `event`, as the
  * platform's Workers log (`@grasp-os/shared/log`), so each field can be
- * searched in Workers Logs. Never anything of whose request it was: no
- * organization, package name, path or child's output.
+ * searched. Kept in `records` too, where a request's answer carries it.
+ * Never anything of whose request it was: no organization, package name,
+ * path or child's output.
  */
 const logged = (
-  level: "info" | "warn" | "error",
+  level: LogRecord["level"],
   event: string,
-  fields: Readonly<Record<string, string | number | boolean | null>> = {}
+  fields: Readonly<Record<string, string | number | boolean | null>> = {},
+  records?: LogRecord[]
 ): void => {
   console[level](JSON.stringify({ event, ...fields }));
+  records?.push({ ...fields, level, event });
 };
 
 /** How many folders wait in `place`'s trash folders to be deleted. */
@@ -277,7 +296,8 @@ export const builderServer = (place: BuildPlace) => {
    * fetch left is deleted, so its next request waits for that, never
    * another organization's.
    */
-  const handled = async (
+  const answered = async (
+    records: LogRecord[],
     organization: string,
     lock: GraspLock,
     options: { layout: boolean; optional: readonly string[] },
@@ -343,7 +363,8 @@ export const builderServer = (place: BuildPlace) => {
             freeBytes: await freeBytesOf(place.storeDir).catch(() => null),
             trashEntries: trashEntriesOf(place),
             budgetBytes: budget,
-          }
+          },
+          records
         );
       }
       if ("limit" in got) {
@@ -357,7 +378,7 @@ export const builderServer = (place: BuildPlace) => {
         return await work(got.appDir, started);
       } finally {
         turns.release(organization);
-        logged("info", "builder.built", { ms: Date.now() - started });
+        logged("info", "builder.built", { ms: Date.now() - started }, records);
       }
     } catch (error) {
       if (error instanceof BuildError) {
@@ -366,10 +387,15 @@ export const builderServer = (place: BuildPlace) => {
         }
         // Which step, and how large a lock: its message may name packages,
         // store paths or a process's output, so it stays out.
-        logged("error", "builder.unavailable", {
-          step: got === undefined ? "fetch" : "build",
-          versions: Object.keys(lock.packages).length,
-        });
+        logged(
+          "error",
+          "builder.unavailable",
+          {
+            step: got === undefined ? "fetch" : "build",
+            versions: Object.keys(lock.packages).length,
+          },
+          records
+        );
         return json(503, { unavailable: true });
       }
       throw error;
@@ -382,6 +408,29 @@ export const builderServer = (place: BuildPlace) => {
         });
       }
     }
+  };
+
+  /** `answered`, its log records in the answer's `logHeader`. */
+  const handled = async (
+    organization: string,
+    lock: GraspLock,
+    options: { layout: boolean; optional: readonly string[] },
+    work: (appDir: string, started: number) => Promise<Response>,
+    onLimit: (limit: "time" | "memory" | "output") => Response
+  ): Promise<Response> => {
+    const records: LogRecord[] = [];
+    const response = await answered(
+      records,
+      organization,
+      lock,
+      options,
+      work,
+      onLimit
+    );
+    if (records.length > 0) {
+      response.headers.set(logHeader, JSON.stringify(records));
+    }
+    return response;
   };
 
   return async (request: Request): Promise<Response> => {

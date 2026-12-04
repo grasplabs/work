@@ -57,6 +57,27 @@ const statusOf = async (answer: Promise<Response>): Promise<number> => {
   return status;
 };
 
+/** `container` as pool object `name`'s, asked one build: its answer's status, body and log header. */
+const askedWith = async (name: string, container: object) => {
+  const builders = env.BUILDERS;
+  if (builders === undefined) {
+    throw new Error("No BUILDERS namespace in the tests");
+  }
+  const stub = builders.get(builders.idFromName(name));
+  return await runInDurableObject(stub, async (instance, state) => {
+    Object.defineProperty(state, "container", { value: container });
+    await state.storage.put("image", "image");
+    const answer = await instance.fetch(
+      new Request("http://builder/build", { method: "POST", body: "{}" })
+    );
+    return {
+      status: answer.status,
+      body: await answer.text(),
+      header: answer.headers.get("x-builder-log"),
+    };
+  });
+};
+
 describe("the gateway's package builder", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -490,6 +511,81 @@ describe("the gateway's package builder", () => {
         whileServing,
         afterIdle: set - atEnd,
       }).toStrictEqual({ whileServing: 7, afterIdle: 0 });
+    });
+
+    it("answers a container lost before it answers as the builder unavailable, logged once", async () => {
+      const logged = vi.spyOn(console, "error");
+      // Its port closed mid-request, as a container that stopped.
+      const answer = await askedWith("lost", {
+        running: true,
+        images: { builder: "image" },
+        setInactivityTimeout: async () => {
+          await Promise.resolve();
+        },
+        getTcpPort: () => ({
+          fetch: async () => {
+            await Promise.resolve();
+            throw new Error("Container port connection closed unexpectedly.");
+          },
+        }),
+      });
+
+      expect(answer).toStrictEqual({
+        status: 503,
+        body: JSON.stringify({ unavailable: true }),
+        header: null,
+      });
+      expect(logged.mock.calls).toStrictEqual([
+        [
+          expect.objectContaining({
+            event: "gateway.builder_lost",
+            step: "request",
+          }),
+        ],
+      ]);
+    });
+
+    it("logs the builder's records its answer carries as its own, and passes the answer on without them", async () => {
+      const info = vi.spyOn(console, "info");
+      const warned = vi.spyOn(console, "warn");
+      const records = [
+        {
+          level: "warn",
+          event: "builder.fetched",
+          ok: true,
+          freeBytes: 7,
+          refetched: 1,
+        },
+        { level: "info", event: "builder.built", ms: 12 },
+        // Not the builder's: never logged as the gateway's.
+        { level: "error", event: "gateway.other", note: "x" },
+      ];
+      const answer = await askedWith("logging", {
+        running: true,
+        images: { builder: "image" },
+        setInactivityTimeout: async () => {
+          await Promise.resolve();
+        },
+        getTcpPort: () => ({
+          fetch: async () =>
+            await Promise.resolve(
+              Response.json(
+                { ok: true },
+                { headers: { "x-builder-log": JSON.stringify(records) } }
+              )
+            ),
+        }),
+      });
+
+      expect(answer).toStrictEqual({
+        status: 200,
+        body: JSON.stringify({ ok: true }),
+        header: null,
+      });
+      expect([...warned.mock.calls, ...info.mock.calls]).toStrictEqual([
+        [{ event: "builder.fetched", ok: "true", freeBytes: 7, refetched: 1 }],
+        [{ event: "builder.built", ms: 12 }],
+      ]);
     });
   });
 });

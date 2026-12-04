@@ -124,9 +124,13 @@
           "name": "grasp-package-builder-staging",
           "class_name": "BuilderInstance",
           "scheduling_policy": "durable_object",
-          // Its own logs (the builder's `builder.*` lines) in Workers Logs:
-          // for a Durable Object's container, Wrangler applies only the
-          // container's own setting, never the Worker's above.
+          // Its own output in Workers Logs, as Cloudflare documents it (for
+          // a Durable Object's container, Wrangler applies only this
+          // setting, never the Worker's above). None arrived on staging
+          // with it on, so the builder's records come back with each
+          // answer and the gateway logs them (src/builder-instance.ts);
+          // this stays for what only the container sees (its exit, a
+          // crash's output) once the platform ships it.
           "observability": { "enabled": true },
           "images": {
             "builder": {

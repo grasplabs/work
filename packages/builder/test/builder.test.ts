@@ -1337,6 +1337,42 @@ describe("the package builder", () => {
       ).toStrictEqual([]);
     });
 
+    it("lets an organization's next request in once its own leftovers are gone, though another folder in the trash can't be deleted", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      // Another's folder in the trash that can't be deleted (a file in a
+      // folder no one may write), named to come first in a listing.
+      const stuck = path.join(storeDir, "trash", "0000-stuck");
+      mkdirSync(stuck, { recursive: true });
+      writeFileSync(path.join(stuck, "kept"), "");
+      chmodSync(stuck, 0o500);
+      const handle = builder({ progressMs: 200 }, storeDir);
+      const subjectBuild = async (text: string) =>
+        await ask(handle, "/build", {
+          lock: subjectLock(await tarballOf([fileEntry("index.js", text)])),
+          target: "browser",
+          imports: { subject: ["value"] },
+        });
+      hanging.add(npmTarballPath("subject", "1.0.0"));
+      const cut = await subjectBuild("export const value = 4;");
+      hanging.clear();
+      const leftovers = readdirSync(path.join(storeDir, "trash")).filter(
+        (name) => name !== "0000-stuck"
+      );
+      const next = await subjectBuild("export const value = 5;");
+      const stillThere = readdirSync(path.join(storeDir, "trash")).filter(
+        (name) => leftovers.includes(name)
+      );
+      chmodSync(stuck, 0o700);
+      rmSync(stuck, { recursive: true });
+
+      expect({
+        cut: cut.status,
+        next: next.status,
+        leftovers: leftovers.length,
+        stillThere,
+      }).toStrictEqual({ cut: 503, next: 200, leftovers: 1, stillThere: [] });
+    });
+
     it("answers a download shorter than it said unavailable, never a mismatch refused for good", async () => {
       shortened.add(npmTarballPath("subject", "1.0.0"));
       const response = await build(
@@ -1581,6 +1617,48 @@ describe("the package builder", () => {
   });
 
   describe("its way in", () => {
+    it("carries each request's log records in its answer, nothing of whose request it was", async () => {
+      const storeDir = mkdtempSync(path.join(work, "store-"));
+      const response = await ask(
+        builder({}, storeDir),
+        "/build",
+        {
+          lock: subjectLock(
+            await tarballOf([fileEntry("index.js", "export const value = 6;")])
+          ),
+          target: "browser",
+          imports: { subject: ["value"] },
+        },
+        "logged-organization"
+      );
+      const header = response.headers.get("x-builder-log") ?? "";
+      // Measures as what they are: a time or a size, never the same twice.
+      const records: unknown = JSON.parse(header, (key, value: unknown) =>
+        ["ms", "freeBytes", "trashEntries"].includes(key) &&
+        typeof value === "number"
+          ? "a number"
+          : value
+      );
+
+      expect(response.status).toBe(200);
+      expect(records).toStrictEqual([
+        {
+          level: "info",
+          event: "builder.fetched",
+          ok: true,
+          versions: 1,
+          ms: "a number",
+          refetched: 0,
+          wrongLength: 0,
+          freeBytes: "a number",
+          trashEntries: "a number",
+          budgetBytes: builderLimits.fetchBudgetBytes,
+        },
+        { level: "info", event: "builder.built", ms: "a number" },
+      ]);
+      expect(header).not.toMatch(/logged-organization|subject|store-/u);
+    });
+
     it("answers only its build, types and health requests", async () => {
       const handle = builder();
       const health = await askToRead(handle, "/health");
