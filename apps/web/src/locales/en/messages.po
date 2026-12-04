@@ -2755,10 +2755,6 @@ msgstr "Address saved."
 msgid "Address saved. Their link is on its way."
 msgstr "Address saved. Their link is on its way."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Address, the part before the @"
-msgstr "Address, the part before the @"
-
 #: src/apps/app-webhooks.tsx
 msgid "Addresses"
 msgstr "Addresses"
@@ -5612,6 +5608,10 @@ msgstr "Copy link"
 #: src/frame/ui-words.tsx
 msgid "Copy table"
 msgstr "Copy table"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Copy the address"
+msgstr "Copy the address"
 
 #: src/chat/thread.tsx
 msgid "Copy the answer"
@@ -9564,6 +9564,10 @@ msgstr "Inbox"
 msgid "Inbox sorter"
 msgstr "Inbox sorter"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Incoming email isn't set up for this organization, so no email reaches it."
+msgstr "Incoming email isn't set up for this organization, so no email reaches it."
+
 #: src/settings/sections.ts
 msgid "Incoming events"
 msgstr "Incoming events"
@@ -9723,6 +9727,10 @@ msgstr "Invited someone"
 #: src/agents/setup/name-step.tsx
 msgid "Invoice chaser"
 msgstr "Invoice chaser"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Invoices"
+msgstr "Invoices"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -10038,6 +10046,10 @@ msgstr "Its access ran out. Sign in again to keep it working."
 #: src/settings/ai-providers.tsx
 msgid "Its account is out of credit."
 msgstr "Its account is out of credit."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Its address is made when you add it: {address}, with a code nobody can guess."
+msgstr "Its address is made when you add it: {address}, with a code nobody can guess."
 
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
@@ -10991,10 +11003,6 @@ msgctxt "thinking effort"
 msgid "Low"
 msgstr "Low"
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess."
-msgstr "Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess."
-
 #: src/apps/app-own-link.tsx
 msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
 msgstr "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
@@ -11595,6 +11603,7 @@ msgstr "My version of the App didn't start. Find out why and fix it:"
 #: src/settings/teams.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -13237,8 +13246,8 @@ msgid "On each email"
 msgstr "On each email"
 
 #: src/workflows/workflow-rows.tsx
-msgid "On each email to {address}"
-msgstr "On each email to {address}"
+msgid "On each email to {name}"
+msgstr "On each email to {name}"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "what starts a workflow"
@@ -22096,6 +22105,10 @@ msgstr "What it starts with"
 msgid "What it takes now"
 msgstr "What it takes now"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "What it's called in Grasp, never part of its address."
+msgstr "What it's called in Grasp, never part of its address."
+
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "What its calls answer"
@@ -22412,10 +22425,6 @@ msgstr "When an agent reads for you through an account you connected yourself, t
 #: src/workflows/trigger-description.ts
 msgid "When an email arrives at its own address"
 msgstr "When an email arrives at its own address"
-
-#: src/workflows/trigger-description.ts
-msgid "When an email arrives for {localPart}"
-msgstr "When an email arrives for {localPart}"
 
 #: src/agents/agent-templates.ts
 msgid "When asked"

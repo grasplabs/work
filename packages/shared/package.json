@@ -144,6 +144,7 @@
     "./held-starts": "./src/held-starts.ts",
     "./identity-providers": "./src/identity-providers.ts",
     "./ids": "./src/ids.ts",
+    "./inbound-mail": "./src/inbound-mail.ts",
     "./instruction-files": "./src/instruction-files.ts",
     "./json": "./src/json.ts",
     "./lazy": "./src/lazy.ts",

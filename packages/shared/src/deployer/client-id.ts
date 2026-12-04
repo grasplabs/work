@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 
+import { maxInboxNameLength } from "../inbound-mail.ts";
 import { newClientIdSchema, reservedClientIds } from "../router.ts";
 
 /** An organization's id, as a change or read of the deployer's names it. */
@@ -13,8 +14,11 @@ export const clientIdSchema = z.string().min(1);
 /** A change or read of the deployer's naming one organization. */
 export const organizationSchema = z.object({ clientId: clientIdSchema });
 
-/** The longest an organization's web address may be. */
-export const maxClientIdLength = 50;
+/**
+ * The longest an organization's web address may be: also its inbox's
+ * name, which every address the platform makes there must fit beside.
+ */
+export const maxClientIdLength = maxInboxNameLength;
 
 const allowed = /^[a-z0-9-]*$/u;
 

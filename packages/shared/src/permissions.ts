@@ -308,8 +308,10 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // A lower live-read budget, which tests set (core's src/app.ts).
   "LIVE_READ_LIMITS",
   "LOADER",
-  // Who core's mail is from (core's src/mail.ts).
+  // Who core's mail is from, and the address it receives mail at (core's
+  // src/mail.ts).
   "MAIL_FROM",
+  "MAIL_INBOX",
   "MICROSOFT_CLIENT_ID",
   "MICROSOFT_CLIENT_SECRET",
   // The directory's Entra app (connect's providers.ts).

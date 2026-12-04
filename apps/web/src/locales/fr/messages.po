@@ -2755,10 +2755,6 @@ msgstr "Adresse enregistrée."
 msgid "Address saved. Their link is on its way."
 msgstr "Adresse enregistrée. Le lien est en route."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Address, the part before the @"
-msgstr "Adresse, la partie avant le @"
-
 #: src/apps/app-webhooks.tsx
 msgid "Addresses"
 msgstr "Adresses"
@@ -5612,6 +5608,10 @@ msgstr "Copier le lien"
 #: src/frame/ui-words.tsx
 msgid "Copy table"
 msgstr "Copier le tableau"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Copy the address"
+msgstr "Copier l’adresse"
 
 #: src/chat/thread.tsx
 msgid "Copy the answer"
@@ -9564,6 +9564,10 @@ msgstr "Boîte de réception"
 msgid "Inbox sorter"
 msgstr "Trieur de boîte"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Incoming email isn't set up for this organization, so no email reaches it."
+msgstr "Les e-mails entrants ne sont pas configurés pour cette organisation : aucun e-mail ne lui parvient."
+
 #: src/settings/sections.ts
 msgid "Incoming events"
 msgstr "Événements entrants"
@@ -9723,6 +9727,10 @@ msgstr "A invité quelqu’un"
 #: src/agents/setup/name-step.tsx
 msgid "Invoice chaser"
 msgstr "Relanceur de factures"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Invoices"
+msgstr "Factures"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -10038,6 +10046,10 @@ msgstr "Son accès a expiré. Reconnectez-vous pour qu’il continue de fonction
 #: src/settings/ai-providers.tsx
 msgid "Its account is out of credit."
 msgstr "Le compte n’a plus de crédit."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Its address is made when you add it: {address}, with a code nobody can guess."
+msgstr "Son adresse est créée quand vous l’ajoutez : {address}, avec un code que personne ne peut deviner."
 
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
@@ -10991,10 +11003,6 @@ msgctxt "thinking effort"
 msgid "Low"
 msgstr "Faible"
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess."
-msgstr "Lettres minuscules, chiffres, points, tirets, traits de soulignement et signes plus. Laissez vide pour une adresse aléatoire qui lui est propre, plus difficile à deviner."
-
 #: src/apps/app-own-link.tsx
 msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
 msgstr "Lettres minuscules et chiffres, séparés par de simples tirets ; pas le nom d'une des pages de l'espace de travail."
@@ -11595,6 +11603,7 @@ msgstr "Ma version de l’App n’a pas démarré. Trouve pourquoi et corrige-le
 #: src/settings/teams.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Name"
 msgstr "Nom"
 
@@ -13237,8 +13246,8 @@ msgid "On each email"
 msgstr "À chaque e-mail"
 
 #: src/workflows/workflow-rows.tsx
-msgid "On each email to {address}"
-msgstr "À chaque e-mail à {address}"
+msgid "On each email to {name}"
+msgstr "À chaque e-mail pour {name}"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "what starts a workflow"
@@ -22096,6 +22105,10 @@ msgstr "Ce avec quoi il démarre"
 msgid "What it takes now"
 msgstr "Ce que cela demande aujourd’hui"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "What it's called in Grasp, never part of its address."
+msgstr "Son nom dans Grasp, jamais dans son adresse."
+
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "Ce que répondent ses appels"
@@ -22412,10 +22425,6 @@ msgstr "Quand un agent lit pour vous via un compte que vous avez connecté vous-
 #: src/workflows/trigger-description.ts
 msgid "When an email arrives at its own address"
 msgstr "Quand un e-mail arrive à sa propre adresse"
-
-#: src/workflows/trigger-description.ts
-msgid "When an email arrives for {localPart}"
-msgstr "Quand un e-mail arrive pour {localPart}"
 
 #: src/agents/agent-templates.ts
 msgid "When asked"
