@@ -71,7 +71,7 @@ const writeTestAssets = async (): Promise<void> => {
 
 const writeConnectBundle = async (): Promise<void> => {
   mkdirSync(path.dirname(connectBundle), { recursive: true });
-  writeFileSync(connectBundle, await bundleConnect());
+  await bundleConnect(connectBundle);
 };
 
 const prepare = async (): Promise<void> => {

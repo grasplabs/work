@@ -335,6 +335,7 @@ const codeOf = (error: unknown): string | undefined =>
  * Every call goes into the audit log, refused ones too.
  */
 export { Clock } from "./clock.ts";
+export { SyncIndex } from "./sync-index.ts";
 
 export default class Connect
   extends WorkerEntrypoint<Env>
