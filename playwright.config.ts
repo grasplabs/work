@@ -332,7 +332,8 @@ export default defineConfig({
         // rewrites the headers that name the address it was asked at to
         // the one it passes on, scheme and all, so it is asked at the
         // origin's own, as the router's stand-in does
-        // (e2e/router-stand-in.ts).
+        // (e2e/router-stand-in.ts). Connect's config says so too
+        // (e2e/connect-config.ts): these reach core's config alone.
         '--local-protocol https --https-key-path "$E2E_CERTIFICATE_DIR/key.pem" --https-cert-path "$E2E_CERTIFICATE_DIR/cert.pem"',
         // Core as a release builds it, from its source too: none of the
         // local stack's shortcuts behind `import.meta.env.DEV`
