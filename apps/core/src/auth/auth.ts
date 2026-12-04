@@ -251,6 +251,16 @@ export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
     activeMember(env, invitations.inviterId, ["admin"])
   ) ?? sql`0`;
 
+/** That invitation `id` is open at `now`, as SQL on its own. */
+const isOpenInvitation = (
+  env: Pick<Env, "SIGN_IN">,
+  id: string,
+  now: number
+): SQL => sql`EXISTS (
+  SELECT 1 FROM ${invitations}
+  WHERE ${invitations.id} = ${id} AND ${openInvitationAt(env, now)}
+)`;
+
 /** The open invitation of `email`, if any: the newest. */
 const openInvitation = async (
   env: Env,
@@ -531,12 +541,15 @@ const joinedAs = (
 
 /**
  * The statements that take up `invitation` for `userId` in the sign-in
- * whose join made their membership `membershipId` as `joinedWith`, and raise
- * them to its role: each only while that membership still has the role
- * the join gave it, compared and set in the batch, so a change an admin
- * made since (a demotion among them) is never undone, and running them
- * again once they landed does nothing. A configured admin joined as admin
- * already: their invitation is only taken up.
+ * whose join made their membership `membershipId` as `joinedWith`: first
+ * the raise to its role, only while the membership still has the role the
+ * join gave it and the invitation is still open; then the take-up, only
+ * once the membership has the invited role. Each compares and sets in the
+ * batch, so a change an admin made since (a demotion among them) is never
+ * undone, and once the invitation is taken up running them again (a retry
+ * of a batch that landed though its answer was lost) does nothing. A
+ * configured admin joined as admin already: their invitation is only
+ * taken up.
  */
 const takenUp = (
   env: Pick<Env, "SIGN_IN">,
@@ -548,22 +561,25 @@ const takenUp = (
   now: number
 ): BatchItem<"sqlite">[] => {
   const asJoined = sql`${members.id} = ${membershipId} AND ${members.role} = ${joinedWith}`;
-  const { statements, taken } = takingUp(
+  const asInvited = sql`${members.id} = ${membershipId} AND ${members.role} = ${invitation.taken}`;
+  const { statements } = takingUp(
     env,
     db,
     invitation,
     userId,
     now,
-    sql`EXISTS (SELECT 1 FROM ${members} WHERE ${asJoined}) AND ${mayAct(userId)}`
+    sql`EXISTS (SELECT 1 FROM ${members} WHERE ${asInvited}) AND ${mayAct(userId)}`
   );
   return invitation.taken === joinedWith
     ? statements
     : [
-        ...statements,
         db
           .update(members)
           .set({ role: invitation.taken })
-          .where(and(asJoined, taken)),
+          .where(
+            sql`${asJoined} AND ${mayAct(userId)} AND ${isOpenInvitation(env, invitation.id, now)}`
+          ),
+        ...statements,
       ];
 };
 

@@ -215,6 +215,55 @@ describe("inviting someone", () => {
     });
   });
 
+  it("keeps someone demoted after their take-up landed demoted, though its answer was lost and it is tried again", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = newcomer();
+    const email = String(person.email).toLowerCase();
+    await admin.api.members.invite(email, "admin");
+    // The batch that takes the invitation up lands, D1's answer is lost,
+    // and an admin demotes them before it is tried again.
+    const lost = { once: false };
+    const losing = new Proxy(env.DB, {
+      get: (target, name): unknown => {
+        if (name === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            const results = await target.batch(statements);
+            const takingUp = statements.some((statement) =>
+              /^update "invitations"/iu.test(
+                String(Reflect.get(statement, "statement"))
+              )
+            );
+            if (takingUp && !lost.once) {
+              lost.once = true;
+              await target
+                .prepare(
+                  "UPDATE members SET role = 'user' WHERE user_id = (SELECT id FROM users WHERE email = ?)"
+                )
+                .bind(email)
+                .run();
+              throw new Error("Network connection lost.");
+            }
+            return results;
+          };
+        }
+        const member: unknown = Reflect.get(target, name);
+        return typeof member === "function"
+          ? (...given: unknown[]): unknown =>
+              Reflect.apply(member, target, given)
+          : member;
+      },
+    });
+    const session = await signedIn(idp, "microsoft", person, {
+      coreEnv: { ...env, DB: losing },
+    });
+
+    const { role } = await whoami(session);
+    expect({ lost: lost.once, role }).toStrictEqual({
+      lost: true,
+      role: "user",
+    });
+  });
+
   it("is taken up once: signing in again keeps the role an admin gave since", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = newcomer();
