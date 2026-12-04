@@ -581,9 +581,10 @@ export class SyncIndex extends DurableObject<Env> {
    * caller stops the source first: a sync that asks `checkpoint()` after
    * the erase starts the source over. The schema stays, and SQLite keeps
    * the freed pages for the rows that come next. The rows are gone for
-   * the object at once; Cloudflare keeps the object's storage history for
-   * its point-in-time recovery, back to 30 days (`getBookmarkForTime` in
-   * its SQLite storage API), so they are gone from Cloudflare only then.
+   * the object at once, but Cloudflare's point-in-time recovery can
+   * restore an object's SQLite database to any point in the past 30 days
+   * (its SQLite storage API, `getBookmarkForTime`): a restore to before
+   * the erase brings them back until then.
    */
   async erase(): Promise<void> {
     const db = await this.#open();
@@ -610,9 +611,11 @@ export class SyncIndex extends DurableObject<Env> {
 
 /**
  * The namespace to get an index from, in the EU unless turned off, as the
- * clock's (src/clock.ts).
+ * clock's (src/clock.ts): workerd and on-prem pass
+ * `DURABLE_OBJECT_JURISDICTION=none`. The provisioning probe asks it too
+ * (src/probe.ts).
  */
-const indexNamespace = (
+export const syncIndexNamespace = (
   env: Pick<Env, "SYNC_INDEX" | "DURABLE_OBJECT_JURISDICTION">
 ): DurableObjectNamespace<SyncIndex> =>
   env.DURABLE_OBJECT_JURISDICTION === "none"
@@ -624,6 +627,6 @@ export const syncIndex = (
   env: Pick<Env, "SYNC_INDEX" | "DURABLE_OBJECT_JURISDICTION">,
   source: IndexSource
 ): DurableObjectStub<SyncIndex> =>
-  indexNamespace(env).getByName(
+  syncIndexNamespace(env).getByName(
     JSON.stringify([source.connectionId, source.feed, source.place])
   );
