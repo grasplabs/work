@@ -34,8 +34,8 @@ import { stampedEventRun } from "./mail-stamps.ts";
 // (`stampedEventRun`).
 
 /**
- * Hands an event a connection reported to the runs waiting on a match it
- * has, then starts the runs it starts: how many workflows it started (or
+ * Starts the runs an event a connection reported starts, then hands it to
+ * the runs waiting on a match it has: how many workflows it started (or
  * had started, delivered before). A waiting run or a trigger that may
  * take it another time fails the delivery, after the rest are tried, so
  * connect delivers it again, the same event to each.
@@ -56,12 +56,25 @@ export const deliverConnectorEvent = async (
   // nothing of the event.
   const same = await sha256Hex(JSON.stringify([event.connection, event.id]));
   const stamped = await stampedEventRun(env, delivered);
+  // Triggers first: they never wait on a waiting run's owner's object
+  // (event-waits.ts `keyedIn`), nor on how many runs wait.
+  const triggered = await startConnectorTriggers(
+    env,
+    event,
+    same,
+    stamped
+  ).then(
+    (started) => ({ started }),
+    (error: unknown) => ({ error })
+  );
   const routed = await routeConnectorEvent(env, event, same, stamped?.runId);
-  const started = await startConnectorTriggers(env, event, same, stamped);
+  if ("error" in triggered) {
+    throw triggered.error;
+  }
   if (routed === "retry") {
     throw new Error(`Event ${event.type} didn't reach every waiting run`);
   }
-  return started;
+  return triggered.started;
 };
 
 /**

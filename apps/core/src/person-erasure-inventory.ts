@@ -330,17 +330,25 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // connection's events are its owner's (their mail, their files): their
   // data isn't here but in the owner's own Workspace object
   // (`workspace.kept_event_payloads`); here only each one's ID, type,
-  // read action, the run that sent it if any, and its owner (`owner_id`),
-  // with the hashes of its values (`kept_event_keys`), for up to a day.
-  // Their erasure deletes these by `owner_id`, in the batch that completes
-  // its `connect` area, with their keys and takes.
-  "core.kept_events": { erased: "connect" },
+  // read action, the run that sent it if any, its owner (`owner_id`), and
+  // its data's hash and its values' hashes (`kept_event_keys`) keyed by
+  // the owner's own key, which only their object holds. These also go
+  // once none of the owner's runs that may take them is live, and their
+  // erasure deletes them by `owner_id` before its `connect` area is
+  // complete. True of both kinds: each is gone within a day.
+  "core.kept_events": {
+    expires:
+      "outside events for waits, deleted within 24 hours; a personal connection's, which name their owner, also with their erasure",
+  },
   "core.kept_event_keys": {
     expires:
-      "hashes of a kept event's values; deleted with it, within 24 hours",
+      "hashes of a kept event's values (a personal connection's keyed by its owner's key); deleted with it, within 24 hours",
   },
   "core.kept_event_takes": {
     none: "which run took an outside event; deleted with it, or within 24 hours when it wasn't kept",
+  },
+  "core.stopped_connections": {
+    none: "the IDs of disconnected connections, so nothing of theirs is kept again",
   },
   "core.trigger_schedules": noPerson,
   "core.trigger_hour_slots": noPerson,

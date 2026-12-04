@@ -3781,7 +3781,9 @@ export const eventSourceCounts = sqliteTable(
  * engine step `step` of run `run_id` takes, through its binding, from
  * `origin` (an event source, `source:<id>`, or a connection and part of
  * it, `connection:` and the two as JSON), by `match_hash` (the SHA-256 of
- * the field it matches and the value its enter step recorded). Written as
+ * the field it matches and the value its enter step recorded; a personal
+ * connection's keyed by its owner's own key, workflows/event-waits.ts
+ * `keyedIn`, so nobody who reads D1 can guess it). Written as
  * the wait is reached, deleted as it ends, and past `expires_at` (its
  * deadline) taken by nothing.
  */
@@ -3817,8 +3819,9 @@ export const eventWaits = sqliteTable(
  * personal connection's names its owner (`owner_id`) and has no data
  * here: its payload is in the owner's own Workspace object
  * (`kept_event_payloads`), read only once a wait of theirs took it here.
- * A run's own mail names the run that sent it (`stamped_run`), which
- * never takes it. Each run takes one at most once (`kept_event_takes`),
+ * Its `data_hash` is the same key's hash of its data, by which the same
+ * ID delivered again with other data is told apart. A run's own mail
+ * names the run that sent it (`stamped_run`), which never takes it. Each run takes one at most once (`kept_event_takes`),
  * however many runs take it. Deleted on the clock past `expires_at`, its
  * data with it (a payload in a Workspace object too); once its source is
  * deleted, which no run takes it from; once its connection is
@@ -3837,6 +3840,8 @@ export const keptEvents = sqliteTable(
     action: text(),
     stampedRun: text("stamped_run"),
     ownerId: text("owner_id"),
+    /** A personal connection's: its data's hash, keyed as its keys are. */
+    dataHash: text("data_hash"),
   },
   (table) => [
     index("kept_events_origin").on(table.origin, table.receivedAt),
@@ -3849,7 +3854,9 @@ export const keptEvents = sqliteTable(
  * Which run took an outside event, and at which wait (workflows/event-
  * waits.ts): a run takes an event once (its primary key), and a wait
  * takes at most one (`run_id`, `step`), whether it was handed live or
- * taken kept. Deleted with its event, or past a day for one never kept.
+ * taken kept, and when it was handed to the run (`handed_at`), so a take
+ * that was handed is never let go for a later wait of the run. Deleted
+ * with its event, or past a day for one never kept.
  */
 export const keptEventTakes = sqliteTable(
   "kept_event_takes",
@@ -3858,6 +3865,7 @@ export const keptEventTakes = sqliteTable(
     runId: text("run_id").notNull(),
     step: text().notNull(),
     takenAt: timestamp("taken_at").notNull(),
+    handedAt: timestamp("handed_at"),
   },
   (table) => [
     primaryKey({ columns: [table.eventId, table.runId] }),
@@ -3868,7 +3876,8 @@ export const keptEventTakes = sqliteTable(
 /**
  * What a kept event may be matched by (workflows/event-waits.ts): the
  * SHA-256 of each JSON Pointer to a text, number or boolean in its data
- * and that value, within bounds. Deleted with its event.
+ * and that value, within bounds (a personal connection's keyed by its
+ * owner's key, as `event_waits.match_hash`). Deleted with its event.
  */
 export const keptEventKeys = sqliteTable(
   "kept_event_keys",
@@ -3881,6 +3890,20 @@ export const keptEventKeys = sqliteTable(
     index("kept_event_keys_match").on(table.matchHash),
   ]
 );
+
+/**
+ * The connections a disconnect stopped (workflows/event-waits.ts
+ * `deleteKeptOfConnections`), written in the batch that deletes their
+ * kept events, before connect's record of it leaves its outbox: nothing
+ * of theirs is kept or taken after (`kept`, `claimKept`), however late an
+ * event read before the disconnect is delivered. Connect never makes a
+ * disconnected connection active again (a reconnect mends only one that
+ * needs it, and a new connection has a new ID), so it stays.
+ */
+export const stoppedConnections = sqliteTable("stopped_connections", {
+  connectionId: text("connection_id").primaryKey(),
+  stoppedAt: timestamp("stopped_at").notNull(),
+});
 
 /**
  * When each schedule trigger next starts its run (workflows/schedule-

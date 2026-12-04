@@ -187,7 +187,7 @@ A run can wait the same way for an event a connection reports, such as the reply
 }
 ```
 
-A connection's events are kept for a day too, and each run whose wait matches one gets it once, while the workflow's permission to read the connection holds: once it is revoked, no run takes the connection's events, kept ones included. A personal connection's events reach only the runs of its owner. A run never gets the mail it sent itself as the event it waits for. A contract takes outside events from a webhook source or from a connection, not both.
+A connection's events are kept for a day too, and each run whose wait matches one gets it once, while the workflow's permission to read the connection holds: once it is revoked, no run takes the connection's events, kept ones included. A personal connection's events reach only the runs of its owner. Grasp listens to a personal connection, and keeps its events, only while a run of the workflow acting for its owner is going: from the run's start to its end, so a reply that comes between the run's send and its wait still reaches it. An admin's approval alone reads nothing of a person's connection, and once the owner's last such run ends, what was kept for it is deleted within a quarter of an hour. A run never gets the mail it sent itself as the event it waits for. A contract takes outside events from a webhook source or from a connection, not both.
 
 ## What a workflow is made of
 

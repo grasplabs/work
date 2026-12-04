@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "032fb904-221a-4e63-88cd-b86602d61be9",
+  "id": "27fde64b-ea6c-46d0-9881-67f41137616b",
   "prevId": "77f642c0-5fa1-4180-a7cb-e7100418908c",
   "tables": {
     "access_revocations": {
@@ -6514,6 +6514,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "handed_at": {
+          "name": "handed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -6600,6 +6607,13 @@
         },
         "owner_id": {
           "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "data_hash": {
+          "name": "data_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -10213,6 +10227,30 @@
           "isUnique": false
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "stopped_connections": {
+      "name": "stopped_connections",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stopped_at": {
+          "name": "stopped_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
