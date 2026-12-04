@@ -3,9 +3,10 @@ import type { FrameLocator } from "@playwright/test";
 
 import { testApp } from "../apps/core/test/app-definitions.ts";
 import {
+  accrualsCsv,
   boardCsv,
   boardFiles,
-  boardOperations,
+  boardTables,
   boards,
 } from "../scripts/seed/pages.ts";
 import { test } from "./csp.ts";
@@ -16,11 +17,13 @@ import type { Person } from "./people.ts";
 // records: a record moved to another stage shows there at once, with the
 // stage counts, before core has even had the change (an optimistic
 // update, packages/runtime's client-optimistic.ts), and stays there once
-// core's own results arrive. Every case of how an update goes is core's
-// test (apps/core/test/page-client-optimistic.test.ts).
+// core's own results arrive; an accrual added through the month-end
+// close's form shows in its list and total as it is sent, the form clear
+// and usable. Every case of how an update goes is core's test
+// (apps/core/test/page-client-optimistic.test.ts), and every case of the
+// form the kit's (packages/app-kit/test/form-instant.test.tsx).
 
 const name = "Opportunity-to-Cash";
-const board = boards[name];
 
 /** The count the board's card for `stage` shows. */
 const countOf = (appPage: FrameLocator, stage: string) =>
@@ -28,43 +31,35 @@ const countOf = (appPage: FrameLocator, stage: string) =>
     has: appPage.getByText(stage, { exact: true }),
   });
 
-/** The demo board App, released with the seed's records: its ID. */
-const boardApp = async (builder: Person): Promise<string> => {
+/** The demo App `called`, its board released with the seed's records: its ID. */
+const boardApp = async (builder: Person, called = name): Promise<string> => {
+  const board = boards[called];
   if (board === undefined) {
-    throw new Error(`The seed has no board for ${name}`);
+    throw new Error(`The seed has no board for ${called}`);
   }
   const { core, api } = apiOf(builder);
   let app: string;
   try {
-    const [table] = boardOperations(board);
-    if (table?.op !== "addTable") {
-      throw new Error(`${name} adds no table`);
-    }
     ({ id: app } = await api.apps.create({
-      name: `${name} ${crypto.randomUUID().slice(0, 8)}`,
+      name: `${called} ${crypto.randomUUID().slice(0, 8)}`,
     }));
     const { version } = await release(
       api,
       app,
-      testApp(
-        {
-          name,
-          tables: {
-            [board.table]: {
-              fields: table.fields ?? {},
-              indexes: { by_stage: ["stage"] },
-              access: { read: "appMembers", write: "appMembers" },
-            },
-          },
-        },
-        boardFiles(board)
-      )
+      testApp({ name: called, tables: boardTables(board) }, boardFiles(board))
     );
     const imported = await api.apps.data.import(app, board.table, {
       version,
       ...boardCsv(board),
     });
     expect(imported.ok).toBeTruthy();
+    if (board.accruals !== undefined) {
+      const accrued = await api.apps.data.import(app, "accruals", {
+        version,
+        ...accrualsCsv(board),
+      });
+      expect(accrued.ok).toBeTruthy();
+    }
   } finally {
     core[Symbol.dispose]();
   }
@@ -212,4 +207,65 @@ test("a record's counts stay right when a move fails and the next move from wher
   await expect(countOf(appPage, "Won")).toContainText("1");
   await expect(countOf(appPage, "Paid")).toContainText("3");
   await expect(cell).toHaveText("Paid");
+});
+
+test("an accrual added through the form shows in the list and the total as it is sent, the form clear and usable", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("optimisticBoard");
+  const app = await boardApp(builder, "Record-to-Report");
+  const page = await pageOf(builder);
+  // The accrual is held on its way to core until the test lets it go.
+  const { promise: letGo, resolve } = Promise.withResolvers<null>();
+  let held = 0;
+  await page.route("**/api/app-functions/**", async (route) => {
+    if ((route.request().postData() ?? "").includes("accruals.add")) {
+      held += 1;
+      await letGo;
+    }
+    await route.continue();
+  });
+  await page.goto(`/apps/${app}/full`);
+  const appPage = page.frameLocator('iframe[title="App"]');
+  const card = appPage.locator('[data-slot="card"]', {
+    has: appPage.getByText("Accruals", { exact: true }),
+  });
+  const entries = card.getByRole("listitem");
+  await expect(card).toContainText("€4,812.50", { timeout: 20_000 });
+  await expect(entries).toHaveCount(2);
+  await card
+    .getByRole("button", { name: "Add accrual" })
+    .scrollIntoViewIfNeeded();
+  await test.info().attach("before the add", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+
+  await card.getByLabel("Description").fill("Legal advice, December");
+  await card.getByLabel("Amount (€)").fill("1500");
+  await card.getByRole("button", { name: "Add accrual" }).click();
+  await expect.poll(() => held).toBe(1);
+
+  // Core hasn't had it yet: the entry and the total show all the same,
+  // the form is empty again and usable, and nothing says it is saving.
+  await expect(entries.first()).toContainText("Legal advice, December");
+  await expect(entries).toHaveCount(3);
+  await expect(card).toContainText("€6,312.50");
+  await expect(card.getByLabel("Description")).toHaveValue("");
+  await expect(card.getByLabel("Description")).toBeEnabled();
+  await expect(card.getByRole("button", { name: "Add accrual" })).toBeEnabled();
+  await expect(appPage.locator('[data-slot="spinner"]')).toHaveCount(0);
+  await test.info().attach("before core answers", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+
+  resolve(null);
+  await expect(entries).toHaveCount(3);
+  await expect(card).toContainText("€6,312.50");
+  await expect(entries.first()).toContainText("Legal advice, December");
+  await test.info().attach("after core answered", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
 });

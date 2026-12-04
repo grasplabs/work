@@ -11,6 +11,7 @@ import type {
   FormOptionsInput,
   GraspForm,
   FunctionFormOptions,
+  MutationFormOptions,
   SchemaFormOptions,
 } from "../form-types.ts";
 import type { FunctionArgs, FunctionReturn } from "../function-references.ts";
@@ -30,7 +31,10 @@ interface UseForm {
   ): GraspForm<DecisionAnswer<DecisionValueOf<Decision>>, Result>;
   <Reference extends MutationReference | ActionReference>(
     reference: Reference,
-    options: FunctionFormOptions<Reference>
+    // A mutation's call alone takes an optimistic update.
+    options: Reference extends MutationReference
+      ? MutationFormOptions<Reference>
+      : FunctionFormOptions<Reference>
   ): GraspForm<FunctionArgs<Reference>, FunctionReturn<Reference>>;
   // A form's values are named fields: an array or a single value has none
   // to render or edit, so a local form's schema takes an object.
@@ -43,15 +47,17 @@ interface UseForm {
 /**
  * A form, one hook with three ways in:
  *
- * - `useForm(ref, { defaultValues, onSuccess?, resetOnSuccess? })`: a
- *   public mutation or action, its input the fields, the argument
- *   descriptor its reference carries the validator (core checks again
- *   with its own). The form sends the fields its function requires, and
- *   of its optional fields only those the person changed. To edit a
- *   record, bind a mutation that takes its ID and its fields as optional
- *   (`.optional()`), start `defaultValues` from the record, and patch what
- *   the form sends: two people changing different fields both keep their
- *   changes.
+ * - `useForm(ref, { defaultValues, onSuccess?, resetOnSuccess?,
+ *   optimisticUpdate? })`: a public mutation or action, its input the
+ *   fields, the argument descriptor its reference carries the validator
+ *   (core checks again with its own). The form sends the fields its
+ *   function requires, and of its optional fields only those the person
+ *   changed. To edit a record, bind a mutation that takes its ID and its
+ *   fields as optional (`.optional()`), start `defaultValues` from the
+ *   record, and patch what the form sends: two people changing different
+ *   fields both keep their changes. A mutation's `optimisticUpdate` shows
+ *   the change at once, and the form doesn't wait for it
+ *   (`MutationFormOptions`).
  * - `useForm(schema, { defaultValues, onSubmit })`: a local form, checked
  *   by a native schema, `onSubmit` given its normalized output.
  * - `useForm(workflows.<wf>.decisions.<key>, { defaultValues, onSubmit })`:

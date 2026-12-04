@@ -68,7 +68,8 @@ import { QueryBoundary } from "./internal/query-boundary.tsx";
 // the form's own error, and the submit button. They own what every form
 // would otherwise write again: error IDs and `aria-invalid`, showing an
 // error only once a field was left or a submit tried, the lock while a
-// submission is in flight, focus on the first invalid field, and the
+// submission is in flight (none for a form whose mutation shows its change
+// at once, `optimisticUpdate`), focus on the first invalid field, and the
 // submission itself.
 //
 // An App's page runs in a frame sandboxed without forms, where the
@@ -1557,7 +1558,8 @@ const FormError = ({
 /**
  * `form`'s submit button: it submits on its own click (and so on Enter in
  * a field), shows when a submission is in flight, and takes no second
- * click while one is.
+ * click while one is; one shown at once (`optimisticUpdate`) is done as
+ * far as the person sees, so it shows nothing and takes the next.
  */
 const SubmitButton = ({
   form,

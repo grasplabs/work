@@ -1325,8 +1325,8 @@ export { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigg
 ```ts
 import { Button } from "./components/button.js";
 import { a as FunctionReference, h as FilesReference, i as FunctionArgs, s as FunctionReturn } from "../../runtime/src/app/query-reads.shared.js";
-import { t as Declaring } from "../../runtime/src/app/file-references.shared.js";
-import { l as TextFieldName, o as GraspForm } from "../../runtime/src/app/form-types.shared.js";
+import { v as Declaring } from "../../runtime/src/app/client-core.shared.js";
+import { o as GraspForm, u as TextFieldName } from "../../runtime/src/app/form-types.shared.js";
 import * as React from "react";
 import { DeepKeys, DeepValue } from "@tanstack/react-form";
 
@@ -1509,10 +1509,10 @@ import { cn } from "cn";
 export { cn };
 ```
 
-## Shared: `@grasp-os/runtime/src/app/file-references.shared.d.ts`
+## Shared: `@grasp-os/runtime/src/app/client-core.shared.d.ts`
 
 ```ts
-import { h as FilesReference, m as FilesOperation, n as ErrorCategory, v as FileValue } from "./query-reads.shared.js";
+import { a as FunctionReference, c as ProgressOf, d as Streaming, g as LinksReference, h as FilesReference, i as FunctionArgs, m as FilesOperation, n as ErrorCategory, s as FunctionReturn, v as FileValue } from "./query-reads.shared.js";
 import { StandardSchemaV1 } from "@standard-schema/spec";
 
 type Json = string | number | boolean | null | readonly Json[] | {
@@ -1538,18 +1538,242 @@ declare class GraspError extends Error {
   constructor(fields: ErrorFields);
 }
 
+declare const fileTypes: {
+  readonly "image/png": {
+    readonly preview: true;
+    readonly extensions: readonly ["png"];
+  };
+  readonly "image/jpeg": {
+    readonly preview: true;
+    readonly extensions: readonly ["jpg", "jpeg"];
+  };
+  readonly "image/gif": {
+    readonly preview: true;
+    readonly extensions: readonly ["gif"];
+  };
+  readonly "image/webp": {
+    readonly preview: true;
+    readonly extensions: readonly ["webp"];
+  };
+  readonly "application/pdf": {
+    readonly preview: false;
+    readonly extensions: readonly ["pdf"];
+  };
+  readonly "text/plain": {
+    readonly preview: false;
+    readonly extensions: readonly ["txt"];
+  };
+  readonly "text/csv": {
+    readonly preview: false;
+    readonly extensions: readonly ["csv"];
+  };
+};
+type FileType = keyof typeof fileTypes;
+
+interface FileDescription {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: FileType;
+  readonly size: number;
+}
+
 type FileRef = FileValue;
 
 type Declaring<Reference extends FilesReference, Operation extends FilesOperation> = Reference & (Operation extends Reference["operations"][number] ? unknown : {
   readonly "~undeclaredOperation": Operation;
 });
-export { FileRef as n, GraspError as r, Declaring as t };
+
+interface TransferProgress {
+  readonly phase: "uploading" | "verifying";
+  readonly bytesUploaded: number;
+  readonly bytesTotal: number;
+}
+
+interface FileTransport {
+
+  upload: (resource: string, file: Blob, name: string, options: {
+    readonly cancel: AbortSignal;
+    readonly onProgress: (progress: TransferProgress) => void;
+  }) => Promise<string>;
+
+  read: (resource: string, file: string, signal?: AbortSignal) => Promise<{
+    description: FileDescription;
+    preview: Blob | null;
+  }>;
+
+  download: (resource: string, file: string, signal?: AbortSignal) => Promise<void>;
+
+  delete: (resource: string, file: string, idempotencyKey?: string, signal?: AbortSignal) => Promise<void>;
+}
+
+interface DownloadOptions {
+
+  readonly signal?: AbortSignal;
+}
+
+interface DeleteOptions {
+
+  readonly signal?: AbortSignal;
+
+  readonly idempotencyKey?: string;
+}
+
+interface UploadOptions {
+
+  readonly signal?: AbortSignal;
+}
+
+declare class ClientFiles {
+  #private;
+
+  constructor(transport: FileTransport | undefined, refused: (error: GraspError, startedUnder: number) => void, generation: () => number, deleted: (id: string) => void);
+
+  download<Reference extends FilesReference>(resource: Declaring<Reference, "read">, file: FileRef, options?: DownloadOptions): Promise<void>;
+
+  delete<Reference extends FilesReference>(resource: Declaring<Reference, "delete">, file: FileRef, options?: DeleteOptions): Promise<void>;
+
+  read(resource: unknown, file: FileRef, signal: AbortSignal): Promise<{
+    description: FileDescription;
+    preview: Blob | null;
+  }>;
+
+  startUpload(resource: unknown, file: File, cancel: AbortSignal, onProgress: (progress: TransferProgress) => void): {
+    readonly done: Promise<FileRef>;
+  };
+}
+
+interface FileView {
+  readonly file: FileRef;
+  readonly name: string;
+  readonly mimeType: FileType;
+  readonly size: number;
+
+  readonly previewUrl: string | null;
+}
+
+interface OptimisticLocalStore {
+
+  readonly getQuery: <Reference extends QueryReference>(query: Reference, ...args: Record<never, never> extends FunctionArgs<Reference> ? [args?: FunctionArgs<Reference>] : [args: FunctionArgs<Reference>]) => FunctionReturn<Reference> | undefined;
+
+  readonly getAllQueries: <Reference extends QueryReference>(query: Reference) => {
+    args: FunctionArgs<Reference>;
+    value: FunctionReturn<Reference> | undefined;
+  }[];
+
+  readonly setQuery: <Reference extends QueryReference>(query: Reference, args: FunctionArgs<Reference>, value: FunctionReturn<Reference>) => void;
+}
+
+type OptimisticUpdate<Args> = (localStore: OptimisticLocalStore, args: Args) => void;
+
+interface LinkTransport {
+
+  open: (resource: string, url: string) => Promise<void>;
+}
+
+interface OpenLinkOptions {
+  readonly url: string;
+}
+
+declare class ClientLinks {
+  #private;
+  constructor(transport: LinkTransport | undefined);
+
+  open(resource: LinksReference, options: OpenLinkOptions): Promise<void>;
+}
+
+interface ClientTransport {
+  call: (request: string) => Promise<unknown>;
+
+  watch: (request: string, onSnapshot: (push: unknown) => void, onLost: () => void) => Promise<{
+    release: () => void;
+  }>;
+
+  stream?: (what: "stream" | "attach", request: string, onFrame: (frame: unknown) => void) => Promise<StreamLink>;
+
+  cancelStream?: (request: string) => Promise<unknown>;
+
+  files?: FileTransport;
+
+  links?: LinkTransport;
+
+  leaveGuard?: (guarded: boolean) => void;
+
+  decisions?: DecisionTransport;
+}
+
+interface DecisionTransport {
+
+  readonly respond: (run: string, decision: string, answer: {
+    readonly approved: boolean;
+    readonly payload: unknown;
+  }) => Promise<unknown>;
+}
+
+interface StreamLink {
+
+  readonly release: () => unknown;
+}
+
+interface QueryOptions {
+
+  readonly signal?: AbortSignal;
+}
+
+interface SubmitOptions {
+
+  readonly signal?: AbortSignal;
+
+  readonly idempotencyKey?: string;
+}
+
+interface MutationOptions<Args = Record<string, unknown>> extends SubmitOptions {
+
+  readonly optimisticUpdate?: OptimisticUpdate<Args>;
+}
+
+type QueryReference = FunctionReference<"query">;
+
+type MutationReference = FunctionReference<"mutation">;
+
+type ActionReference = FunctionReference<"action">;
+
+type StreamReference = FunctionReference<"action", "public", unknown, unknown, unknown>;
+
+interface StreamOptions<Progress> extends SubmitOptions {
+
+  readonly onProgress: (progress: Progress) => void;
+}
+
+type StreamArguments<Reference> = [args: FunctionArgs<Reference>, options: StreamOptions<ProgressOf<Reference>>];
+
+type CallArguments<Reference, Options> = Record<never, never> extends FunctionArgs<Reference> ? [args?: FunctionArgs<Reference>, options?: Options] : [args: FunctionArgs<Reference>, options?: Options];
+
+declare class GraspClient {
+  #private;
+
+  readonly files: ClientFiles;
+
+  readonly links: ClientLinks;
+
+  guardLeave(holder: object, guarded: boolean): void;
+
+  constructor(transport: ClientTransport, functions?: unknown);
+
+  query<Reference extends QueryReference>(reference: Reference, ...[args, options]: CallArguments<Reference, QueryOptions>): Promise<FunctionReturn<Reference>>;
+
+  mutation<Reference extends MutationReference>(reference: Reference, ...[args, options]: CallArguments<Reference, MutationOptions<FunctionArgs<Reference>>>): Promise<FunctionReturn<Reference>>;
+
+  action<Reference extends ActionReference>(reference: Reference, ...[args, options]: CallArguments<Reference, SubmitOptions>): Promise<FunctionReturn<Reference>>;
+
+  stream<Reference extends StreamReference>(reference: Streaming<Reference>, ...[args, options]: StreamArguments<Reference>): Promise<FunctionReturn<Reference>>;
+}
+export { UploadOptions as _, MutationReference as a, GraspError as b, StreamOptions as c, OpenLinkOptions as d, OptimisticLocalStore as f, FileView as g, DownloadOptions as h, MutationOptions as i, StreamReference as l, DeleteOptions as m, CallArguments as n, QueryOptions as o, OptimisticUpdate as p, GraspClient as r, QueryReference as s, ActionReference as t, SubmitOptions as u, Declaring as v, FileRef as y };
 ```
 
 ## Shared: `@grasp-os/runtime/src/app/form-types.shared.d.ts`
 
 ```ts
-import { r as GraspError } from "./file-references.shared.js";
+import { b as GraspError, p as OptimisticUpdate } from "./client-core.shared.js";
 import { i as FunctionArgs, s as FunctionReturn } from "./query-reads.shared.js";
 import { i as DecisionValueOf, r as DecisionOutputOf } from "./workflow-decisions.shared.js";
 import { StandardSchemaV1 } from "@standard-schema/spec";
@@ -1611,6 +1835,11 @@ interface FunctionFormOptions<Reference> {
   readonly resetOnSuccess?: boolean;
 }
 
+interface MutationFormOptions<Reference> extends FunctionFormOptions<Reference> {
+
+  readonly optimisticUpdate?: OptimisticUpdate<FunctionArgs<Reference>>;
+}
+
 interface SchemaFormOptions<Schema extends StandardSchemaV1, Result> {
   readonly defaultValues: StandardSchemaV1.InferInput<Schema>;
 
@@ -1629,7 +1858,7 @@ interface DecisionFormOptions<Decision, Result> {
 }
 
 type TextFieldName<Values> = { [Name in DeepKeys<Values>]: DeepValue<Values, Name> extends string | undefined ? Name : never; }[DeepKeys<Values>];
-export { FunctionFormOptions as a, SubmitPhase as c, FormStatus as i, TextFieldName as l, DecisionFormOptions as n, GraspForm as o, FormFailure as r, SchemaFormOptions as s, DecisionAnswer as t };
+export { FunctionFormOptions as a, SchemaFormOptions as c, FormStatus as i, SubmitPhase as l, DecisionFormOptions as n, GraspForm as o, FormFailure as r, MutationFormOptions as s, DecisionAnswer as t, TextFieldName as u };
 ```
 
 ## Shared: `@grasp-os/runtime/src/app/people.shared.d.ts`
@@ -2102,178 +2331,8 @@ export { ValueShape as A, NumberSchema as C, ScheduleValue as D, ObjectSchema as
 ## Shared: `@grasp-os/runtime/src/app/react/queries.shared.d.ts`
 
 ```ts
-import { n as FileRef, r as GraspError, t as Declaring } from "../file-references.shared.js";
-import { a as FunctionReference, c as ProgressOf, d as Streaming, g as LinksReference, h as FilesReference, i as FunctionArgs, s as FunctionReturn, t as PaginationResult } from "../query-reads.shared.js";
-
-declare const fileTypes: {
-  readonly "image/png": {
-    readonly preview: true;
-    readonly extensions: readonly ["png"];
-  };
-  readonly "image/jpeg": {
-    readonly preview: true;
-    readonly extensions: readonly ["jpg", "jpeg"];
-  };
-  readonly "image/gif": {
-    readonly preview: true;
-    readonly extensions: readonly ["gif"];
-  };
-  readonly "image/webp": {
-    readonly preview: true;
-    readonly extensions: readonly ["webp"];
-  };
-  readonly "application/pdf": {
-    readonly preview: false;
-    readonly extensions: readonly ["pdf"];
-  };
-  readonly "text/plain": {
-    readonly preview: false;
-    readonly extensions: readonly ["txt"];
-  };
-  readonly "text/csv": {
-    readonly preview: false;
-    readonly extensions: readonly ["csv"];
-  };
-};
-type FileType = keyof typeof fileTypes;
-
-interface FileDescription {
-  readonly id: string;
-  readonly name: string;
-  readonly mimeType: FileType;
-  readonly size: number;
-}
-
-interface TransferProgress {
-  readonly phase: "uploading" | "verifying";
-  readonly bytesUploaded: number;
-  readonly bytesTotal: number;
-}
-
-interface FileTransport {
-
-  upload: (resource: string, file: Blob, name: string, options: {
-    readonly cancel: AbortSignal;
-    readonly onProgress: (progress: TransferProgress) => void;
-  }) => Promise<string>;
-
-  read: (resource: string, file: string, signal?: AbortSignal) => Promise<{
-    description: FileDescription;
-    preview: Blob | null;
-  }>;
-
-  download: (resource: string, file: string, signal?: AbortSignal) => Promise<void>;
-
-  delete: (resource: string, file: string, idempotencyKey?: string, signal?: AbortSignal) => Promise<void>;
-}
-
-interface DownloadOptions {
-
-  readonly signal?: AbortSignal;
-}
-
-interface DeleteOptions {
-
-  readonly signal?: AbortSignal;
-
-  readonly idempotencyKey?: string;
-}
-
-interface UploadOptions {
-
-  readonly signal?: AbortSignal;
-}
-
-declare class ClientFiles {
-  #private;
-
-  constructor(transport: FileTransport | undefined, refused: (error: GraspError, startedUnder: number) => void, generation: () => number, deleted: (id: string) => void);
-
-  download<Reference extends FilesReference>(resource: Declaring<Reference, "read">, file: FileRef, options?: DownloadOptions): Promise<void>;
-
-  delete<Reference extends FilesReference>(resource: Declaring<Reference, "delete">, file: FileRef, options?: DeleteOptions): Promise<void>;
-
-  read(resource: unknown, file: FileRef, signal: AbortSignal): Promise<{
-    description: FileDescription;
-    preview: Blob | null;
-  }>;
-
-  startUpload(resource: unknown, file: File, cancel: AbortSignal, onProgress: (progress: TransferProgress) => void): {
-    readonly done: Promise<FileRef>;
-  };
-}
-
-interface FileView {
-  readonly file: FileRef;
-  readonly name: string;
-  readonly mimeType: FileType;
-  readonly size: number;
-
-  readonly previewUrl: string | null;
-}
-
-interface OptimisticLocalStore {
-
-  readonly getQuery: <Reference extends QueryReference>(query: Reference, ...args: Record<never, never> extends FunctionArgs<Reference> ? [args?: FunctionArgs<Reference>] : [args: FunctionArgs<Reference>]) => FunctionReturn<Reference> | undefined;
-
-  readonly getAllQueries: <Reference extends QueryReference>(query: Reference) => {
-    args: FunctionArgs<Reference>;
-    value: FunctionReturn<Reference> | undefined;
-  }[];
-
-  readonly setQuery: <Reference extends QueryReference>(query: Reference, args: FunctionArgs<Reference>, value: FunctionReturn<Reference>) => void;
-}
-
-type OptimisticUpdate<Args> = (localStore: OptimisticLocalStore, args: Args) => void;
-
-interface LinkTransport {
-
-  open: (resource: string, url: string) => Promise<void>;
-}
-
-interface OpenLinkOptions {
-  readonly url: string;
-}
-
-declare class ClientLinks {
-  #private;
-  constructor(transport: LinkTransport | undefined);
-
-  open(resource: LinksReference, options: OpenLinkOptions): Promise<void>;
-}
-
-interface ClientTransport {
-  call: (request: string) => Promise<unknown>;
-
-  watch: (request: string, onSnapshot: (push: unknown) => void, onLost: () => void) => Promise<{
-    release: () => void;
-  }>;
-
-  stream?: (what: "stream" | "attach", request: string, onFrame: (frame: unknown) => void) => Promise<StreamLink>;
-
-  cancelStream?: (request: string) => Promise<unknown>;
-
-  files?: FileTransport;
-
-  links?: LinkTransport;
-
-  leaveGuard?: (guarded: boolean) => void;
-
-  decisions?: DecisionTransport;
-}
-
-interface DecisionTransport {
-
-  readonly respond: (run: string, decision: string, answer: {
-    readonly approved: boolean;
-    readonly payload: unknown;
-  }) => Promise<unknown>;
-}
-
-interface StreamLink {
-
-  readonly release: () => unknown;
-}
+import { s as QueryReference } from "../client-core.shared.js";
+import { i as FunctionArgs, s as FunctionReturn, t as PaginationResult } from "../query-reads.shared.js";
 
 interface PaginatedQueryView<Item = unknown> {
   readonly items: Item[];
@@ -2281,60 +2340,6 @@ interface PaginatedQueryView<Item = unknown> {
   readonly isLoading: boolean;
 
   readonly loadMore: (pageSize?: number) => Promise<void>;
-}
-
-interface QueryOptions {
-
-  readonly signal?: AbortSignal;
-}
-
-interface SubmitOptions {
-
-  readonly signal?: AbortSignal;
-
-  readonly idempotencyKey?: string;
-}
-
-interface MutationOptions<Args = Record<string, unknown>> extends SubmitOptions {
-
-  readonly optimisticUpdate?: OptimisticUpdate<Args>;
-}
-
-type QueryReference = FunctionReference<"query">;
-
-type MutationReference = FunctionReference<"mutation">;
-
-type ActionReference = FunctionReference<"action">;
-
-type StreamReference = FunctionReference<"action", "public", unknown, unknown, unknown>;
-
-interface StreamOptions<Progress> extends SubmitOptions {
-
-  readonly onProgress: (progress: Progress) => void;
-}
-
-type StreamArguments<Reference> = [args: FunctionArgs<Reference>, options: StreamOptions<ProgressOf<Reference>>];
-
-type CallArguments<Reference, Options> = Record<never, never> extends FunctionArgs<Reference> ? [args?: FunctionArgs<Reference>, options?: Options] : [args: FunctionArgs<Reference>, options?: Options];
-
-declare class GraspClient {
-  #private;
-
-  readonly files: ClientFiles;
-
-  readonly links: ClientLinks;
-
-  guardLeave(holder: object, guarded: boolean): void;
-
-  constructor(transport: ClientTransport, functions?: unknown);
-
-  query<Reference extends QueryReference>(reference: Reference, ...[args, options]: CallArguments<Reference, QueryOptions>): Promise<FunctionReturn<Reference>>;
-
-  mutation<Reference extends MutationReference>(reference: Reference, ...[args, options]: CallArguments<Reference, MutationOptions<FunctionArgs<Reference>>>): Promise<FunctionReturn<Reference>>;
-
-  action<Reference extends ActionReference>(reference: Reference, ...[args, options]: CallArguments<Reference, SubmitOptions>): Promise<FunctionReturn<Reference>>;
-
-  stream<Reference extends StreamReference>(reference: Streaming<Reference>, ...[args, options]: StreamArguments<Reference>): Promise<FunctionReturn<Reference>>;
 }
 
 type QueryArgsOrSkip<Reference> = Record<never, never> extends FunctionArgs<Reference> ? [args?: FunctionArgs<Reference> | "skip"] : [args: FunctionArgs<Reference> | "skip"];
@@ -2355,7 +2360,7 @@ interface PaginatedQueryOptions {
 declare const usePaginatedQuery: <Reference extends QueryReference>(reference: Reference, args: PaginatedArgsOf<Reference> | "skip", options: PaginatedQueryOptions) => PaginatedQueryView<PageItemOf<Reference>>;
 
 declare const useRetryFailed: () => (() => void);
-export { UploadOptions as C, FileView as S, OpenLinkOptions as _, useQuery as a, DeleteOptions as b, CallArguments as c, MutationReference as d, QueryOptions as f, PaginatedQueryView as g, SubmitOptions as h, usePaginatedQuery as i, GraspClient as l, StreamReference as m, PaginatedArgsOf as n, useRetryFailed as o, StreamOptions as p, QueryArgsOrSkip as r, ActionReference as s, PageItemOf as t, MutationOptions as u, OptimisticLocalStore as v, DownloadOptions as x, OptimisticUpdate as y };
+export { useQuery as a, usePaginatedQuery as i, PaginatedArgsOf as n, useRetryFailed as o, QueryArgsOrSkip as r, PaginatedQueryView as s, PageItemOf as t };
 ```
 
 ## Shared: `@grasp-os/runtime/src/app/workflow-decisions.shared.d.ts`
@@ -3173,11 +3178,11 @@ export type { AccessMode, AiClient, AiPermission, AnyFunctionReference, AnyPermi
 ## `@grasp-os/sdk/react` (`@grasp-os/sdk/src/react.d.ts`)
 
 ```ts
-import { n as FileRef, r as GraspError, t as Declaring } from "../../runtime/src/app/file-references.shared.js";
-import { C as UploadOptions, S as FileView, _ as OpenLinkOptions, a as useQuery, b as DeleteOptions, c as CallArguments, d as MutationReference, f as QueryOptions, g as PaginatedQueryView, h as SubmitOptions, i as usePaginatedQuery, l as GraspClient, m as StreamReference, n as PaginatedArgsOf, o as useRetryFailed, p as StreamOptions, r as QueryArgsOrSkip, s as ActionReference, t as PageItemOf, u as MutationOptions, v as OptimisticLocalStore, x as DownloadOptions, y as OptimisticUpdate } from "../../runtime/src/app/react/queries.shared.js";
+import { _ as UploadOptions, a as MutationReference, b as GraspError, c as StreamOptions, d as OpenLinkOptions, f as OptimisticLocalStore, g as FileView, h as DownloadOptions, i as MutationOptions, l as StreamReference, m as DeleteOptions, n as CallArguments, o as QueryOptions, p as OptimisticUpdate, r as GraspClient, t as ActionReference, u as SubmitOptions, v as Declaring, y as FileRef } from "../../runtime/src/app/client-core.shared.js";
 import { c as ProgressOf, d as Streaming, h as FilesReference, i as FunctionArgs, n as ErrorCategory, s as FunctionReturn } from "../../runtime/src/app/query-reads.shared.js";
-import { a as FunctionFormOptions, c as SubmitPhase, i as FormStatus, l as TextFieldName, n as DecisionFormOptions, o as GraspForm, r as FormFailure, s as SchemaFormOptions, t as DecisionAnswer } from "../../runtime/src/app/form-types.shared.js";
+import { a as FunctionFormOptions, c as SchemaFormOptions, i as FormStatus, l as SubmitPhase, n as DecisionFormOptions, o as GraspForm, r as FormFailure, s as MutationFormOptions, t as DecisionAnswer, u as TextFieldName } from "../../runtime/src/app/form-types.shared.js";
 import { g as WorkflowEventReference, h as EventDataOf, i as DecisionValueOf, m as WorkflowWait, o as AppErrorPayload, s as RunHandle, t as AnyWorkflowDecisionReference } from "../../runtime/src/app/workflow-decisions.shared.js";
+import { a as useQuery, i as usePaginatedQuery, n as PaginatedArgsOf, o as useRetryFailed, r as QueryArgsOrSkip, s as PaginatedQueryView, t as PageItemOf } from "../../runtime/src/app/react/queries.shared.js";
 import { a as TeamRef, c as WorkflowArgsOf, d as WorkflowReference, f as WorkflowReturnOf, i as Person, n as PeopleDirectory, o as User, p as WorkflowWaitOf, r as PeoplePage, s as AnyWorkflowReference, t as PageOptions, u as WorkflowEventsOf } from "../../runtime/src/app/people.shared.js";
 import { ReactNode } from "react";
 import { StandardSchemaV1 } from "@standard-schema/spec";
@@ -3217,7 +3222,7 @@ export declare const useFile: <Reference extends FilesReference>(resource: Decla
 
 interface UseForm {
   <Decision extends AnyWorkflowDecisionReference, Result>(decision: Decision, options: DecisionFormOptions<Decision, Result>): GraspForm<DecisionAnswer<DecisionValueOf<Decision>>, Result>;
-  <Reference extends MutationReference | ActionReference>(reference: Reference, options: FunctionFormOptions<Reference>): GraspForm<FunctionArgs<Reference>, FunctionReturn<Reference>>;
+  <Reference extends MutationReference | ActionReference>(reference: Reference, options: Reference extends MutationReference ? MutationFormOptions<Reference> : FunctionFormOptions<Reference>): GraspForm<FunctionArgs<Reference>, FunctionReturn<Reference>>;
   <Schema extends StandardSchemaV1<Readonly<Record<string, unknown>>>, Result>(schema: Schema, options: SchemaFormOptions<Schema, Result>): GraspForm<StandardSchemaV1.InferInput<Schema>, Result>;
 }
 
@@ -3338,5 +3343,5 @@ type WorkflowViewOf<Reference> = WorkflowView<WorkflowArgsOf<Reference>, Workflo
 export declare const useWorkflow: <Reference extends AnyWorkflowReference>(reference: Reference, options?: {
   readonly runId: string;
 }) => WorkflowViewOf<Reference>;
-export { type AppErrorPayload, type DecisionAnswer, type DecisionFormOptions, type Declaring, type DeleteOptions, type DownloadOptions, type ErrorCategory, type FileRef, type FileView, type FormFailure, type FormStatus, type FunctionFormOptions, GraspError, type GraspForm, type MutationOptions, type ObservedRun, type OpenLinkOptions, type OptimisticLocalStore, type OptimisticUpdate, type PageItemOf, type PageOptions, type PaginatedArgsOf, type PaginatedQueryView, type PendingControl, type PeopleDirectory, type PeoplePage, type Person, type QueryArgsOrSkip, type QueryOptions, type RunHandle, type SchemaFormOptions, type StreamOptions, type SubmitOptions, type SubmitPhase, type TeamRef, type TextFieldName, type UploadOptions, type UploadView, type User, type WorkflowCommands, type WorkflowEventReference, type WorkflowReference, type WorkflowRunView, type WorkflowView, type WorkflowViewOf, type WorkflowWait, usePaginatedQuery, useQuery, useRetryFailed };
+export { type AppErrorPayload, type DecisionAnswer, type DecisionFormOptions, type Declaring, type DeleteOptions, type DownloadOptions, type ErrorCategory, type FileRef, type FileView, type FormFailure, type FormStatus, type FunctionFormOptions, GraspError, type GraspForm, type MutationFormOptions, type MutationOptions, type ObservedRun, type OpenLinkOptions, type OptimisticLocalStore, type OptimisticUpdate, type PageItemOf, type PageOptions, type PaginatedArgsOf, type PaginatedQueryView, type PendingControl, type PeopleDirectory, type PeoplePage, type Person, type QueryArgsOrSkip, type QueryOptions, type RunHandle, type SchemaFormOptions, type StreamOptions, type SubmitOptions, type SubmitPhase, type TeamRef, type TextFieldName, type UploadOptions, type UploadView, type User, type WorkflowCommands, type WorkflowEventReference, type WorkflowReference, type WorkflowRunView, type WorkflowView, type WorkflowViewOf, type WorkflowWait, usePaginatedQuery, useQuery, useRetryFailed };
 ```

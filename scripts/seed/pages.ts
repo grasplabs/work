@@ -2,9 +2,13 @@
  * The demo Apps' pages: each App keeps one table of the work its process
  * moves through four stages, and its page (`src/routes/index.tsx`) counts
  * the records in each stage and lists them, a record's stage changed in
- * place and shown at once, before Grasp answers (an optimistic update). Written as an App's builder would, with the public SDK and
- * `@grasp-os/app-kit` only. The seed adds each table's records through the
- * App's data import.
+ * place and shown at once, before Grasp answers (an optimistic update).
+ * The month-end close also keeps its accruals: a form that adds one, and
+ * one query answering them with their total, each add and delete shown at
+ * once, total and all. Written as an App's builder would, with the public
+ * SDK and `@grasp-os/app-kit` only, every add, edit and delete with an
+ * optimistic update, as the Pages guide has it. The seed adds each
+ * table's records through the App's data import.
  */
 import type { DefinitionOperation } from "@grasp-os/runtime/definition";
 
@@ -24,6 +28,8 @@ export interface Board {
   money: boolean;
   /** Title, party, stage and, with `money`, euros. */
   records: readonly (readonly [string, string, string, number?])[];
+  /** The accruals its page keeps beside the board, each a description and euros. */
+  accruals?: readonly (readonly [string, number])[];
 }
 
 /** The board of each App, by the App's name. */
@@ -130,6 +136,10 @@ export const boards: Readonly<Record<string, Board>> = {
       ["Intercompany balances", "Daan", "todo"],
       ["Management report", "Eva", "todo"],
     ],
+    accruals: [
+      ["Audit fee, Q4", 4200],
+      ["Office cleaning, November", 612.5],
+    ],
   },
   "Hire-to-Retire": {
     title: "Hiring",
@@ -154,24 +164,246 @@ export const boards: Readonly<Record<string, Board>> = {
   },
 };
 
-/** The definition operations that add `board`'s table. */
+/** Who reads and writes every table of a board: everyone in the App. */
+const membersAccess = { read: "appMembers", write: "appMembers" } as const;
+
+/** The accruals' table: what each is for, and its euros. */
+const accrualFields = {
+  description: "v.string().trim().min(1).max(200)",
+  amount: "v.number().min(0).max(10000000)",
+};
+
+/** The fields of `board`'s own table, each as code writes its type. */
+const boardFields = (board: Board): Record<string, string> => ({
+  title: "v.string().trim().min(1).max(200)",
+  [board.party]: "v.string().trim().max(200)",
+  stage: `v.enum(${JSON.stringify(Object.keys(board.stages))})`,
+  ...(board.money ? { amount: "v.money()" } : {}),
+});
+
+/** The definition operations that add `board`'s tables. */
 export const boardOperations = (board: Board): DefinitionOperation[] => [
   {
     op: "addTable",
     name: board.table,
-    fields: {
-      title: "v.string().trim().min(1).max(200)",
-      [board.party]: "v.string().trim().max(200)",
-      stage: `v.enum(${JSON.stringify(Object.keys(board.stages))})`,
-      ...(board.money ? { amount: "v.money()" } : {}),
-    },
-    access: { read: "appMembers", write: "appMembers" },
+    fields: boardFields(board),
+    access: membersAccess,
   },
   { op: "addIndex", table: board.table, name: "by_stage", fields: ["stage"] },
+  ...(board.accruals === undefined
+    ? []
+    : [
+        {
+          op: "addTable",
+          name: "accruals",
+          fields: accrualFields,
+          access: membersAccess,
+        } as const,
+      ]),
 ];
+
+/**
+ * `board`'s tables as a test's App declares them (core's
+ * `app-definitions.ts`): its fields, indexes and access, by name.
+ */
+export const boardTables = (
+  board: Board
+): Record<
+  string,
+  {
+    fields: Readonly<Record<string, string>>;
+    indexes: Record<string, string[]>;
+    access: typeof membersAccess;
+  }
+> => ({
+  [board.table]: {
+    fields: boardFields(board),
+    indexes: { by_stage: ["stage"] },
+    access: membersAccess,
+  },
+  ...(board.accruals === undefined
+    ? {}
+    : {
+        accruals: { fields: accrualFields, indexes: {}, access: membersAccess },
+      }),
+});
 
 /** `text` as JSX text: its apostrophes as entities, as the App lint asks. */
 const jsxText = (text: string): string => text.replaceAll("'", "&apos;");
+
+/**
+ * The accruals' server functions: one query answers them, newest first,
+ * with their total, worked out from the same records.
+ */
+const accrualsServer = `import { v } from "@grasp-os/sdk";
+import { doc, mutation, query } from "@server/_generated/server";
+
+export const overview = query({
+  args: {},
+  returns: v.object({
+    entries: v.array(doc("accruals")).max(200),
+    total: v.number(),
+  }),
+  handler: async (ctx) => {
+    const entries = await ctx.db.query("accruals").order("desc").take(200);
+    return {
+      entries,
+      total: entries.reduce((sum, entry) => sum + entry.amount, 0),
+    };
+  },
+});
+
+export const add = mutation({
+  args: {
+    description: v.string().trim().min(1).max(200),
+    amount: v.number().min(0).max(10000000),
+  },
+  returns: v.id("accruals"),
+  handler: async (ctx, args) => await ctx.db.insert("accruals", args),
+});
+
+export const remove = mutation({
+  args: { id: v.id("accruals") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await ctx.db.delete("accruals", args.id);
+    return null;
+  },
+});
+`;
+
+/**
+ * The accruals' card: a form that adds one, their total and their list,
+ * from one query. An add and a delete each show at once, the total worked
+ * out again from the entries shown, as the server works it out.
+ */
+const accrualsCard = `import { useForm, useMutation, useQuery } from "@grasp-os/sdk/react";
+import type { OptimisticLocalStore } from "@grasp-os/sdk/react";
+import { Button } from "@grasp-os/app-kit/components/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@grasp-os/app-kit/components/card";
+import {
+  Form,
+  FormError,
+  NumberField,
+  SubmitButton,
+  TextField,
+} from "@grasp-os/app-kit/form";
+import { api } from "@server/_generated/api";
+import type { Doc, Id } from "@server/_generated/dataModel";
+import { useState } from "react";
+
+const euros = new Intl.NumberFormat("en", {
+  style: "currency",
+  currency: "EUR",
+});
+
+/**
+ * Shows the accruals as \`change\` makes them, with their total worked out
+ * again from them, as the server works it out.
+ */
+const showEntries = (
+  localStore: OptimisticLocalStore,
+  change: (entries: Doc<"accruals">[]) => Doc<"accruals">[]
+) => {
+  const shown = localStore.getQuery(api.accruals.overview);
+  if (shown !== undefined) {
+    const entries = change(shown.entries);
+    localStore.setQuery(api.accruals.overview, {}, {
+      entries,
+      total: entries.reduce((sum, entry) => sum + entry.amount, 0),
+    });
+  }
+};
+
+export const Accruals = () => {
+  const shown = useQuery(api.accruals.overview);
+  const remove = useMutation(api.accruals.remove);
+  const [failure, setFailure] = useState<string>();
+  const form = useForm(api.accruals.add, {
+    defaultValues: { description: "", amount: 0 },
+    resetOnSuccess: true,
+    // A new accrual on top, where the query puts it, newest first.
+    optimisticUpdate: (localStore, args) =>
+      showEntries(localStore, (entries) => [
+        {
+          _id: crypto.randomUUID() as Id<"accruals">,
+          _ownerId: "",
+          _createdAt: Date.now(),
+          _updatedAt: Date.now(),
+          ...args,
+        },
+        ...entries,
+      ]),
+  });
+  /** Deletes \`entry\`, and says why if that failed: it is back in the list. */
+  const removeEntry = async (entry: Doc<"accruals">) => {
+    setFailure(undefined);
+    try {
+      await remove(
+        { id: entry._id },
+        {
+          optimisticUpdate: (localStore, { id }) =>
+            showEntries(localStore, (entries) =>
+              entries.filter((each) => each._id !== id)
+            ),
+        }
+      );
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : "That didn't delete.");
+    }
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Accruals</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-col gap-4">
+          <p className="text-2xl font-semibold tabular-nums">
+            {shown === undefined ? "–" : euros.format(shown.total)}
+          </p>
+          <Form form={form}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <TextField form={form} label="Description" name="description" />
+              <NumberField form={form} label="Amount (€)" name="amount" />
+            </div>
+            <FormError form={form} />
+            <SubmitButton className="self-start" form={form}>
+              Add accrual
+            </SubmitButton>
+          </Form>
+          {failure === undefined ? null : (
+            <p className="text-destructive text-sm" role="alert">
+              {failure}
+            </p>
+          )}
+          <ul className="flex flex-col gap-2">
+            {shown?.entries.map((entry) => (
+              <li className="flex items-center gap-4" key={entry._id}>
+                <span className="flex-1">{entry.description}</span>
+                <span className="tabular-nums">{euros.format(entry.amount)}</span>
+                <Button
+                  aria-label={\`Delete \${entry.description}\`}
+                  onClick={() => removeEntry(entry)}
+                  size="sm"
+                  variant="outline"
+                >
+                  Delete
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </CardContent>
+    </Card>
+  );
+};
+`;
 
 /** `board`'s server functions and page, by path. */
 export const boardFiles = ({
@@ -182,6 +414,7 @@ export const boardFiles = ({
   party,
   stages,
   money,
+  accruals,
 }: Board): Record<string, string> => {
   const columns = [
     `{ field: "title", label: ${JSON.stringify(noun)} }`,
@@ -237,6 +470,12 @@ export const boardFiles = ({
           }`,
   ];
   return {
+    ...(accruals === undefined
+      ? {}
+      : {
+          "server/accruals.ts": accrualsServer,
+          "src/components/accruals.tsx": accrualsCard,
+        }),
     "server/board.ts": `import {
   paginationOptionsValidator,
   paginationResultValidator,
@@ -289,7 +528,7 @@ import {
 import { DataTable } from "@grasp-os/app-kit/components/data-table";
 import { api } from "@server/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
-
+${accruals === undefined ? "" : 'import { Accruals } from "../components/accruals.tsx";\n'}
 const stages = ${JSON.stringify(stages)} as const;
 
 const Board = () => {
@@ -324,7 +563,7 @@ const Board = () => {
         ]}
         label="${title}"
         query={api.board.list}
-      />
+      />${accruals === undefined ? "" : "\n      <Accruals />"}
     </main>
   );
 };
@@ -336,6 +575,16 @@ export const Route = createFileRoute("/")({ component: Board });
 
 /** A CSV cell: quoted, its quotes doubled. */
 const cell = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+
+/** `board`'s accruals as the CSV the App's data import reads, and its columns' fields. */
+export const accrualsCsv = ({
+  accruals,
+}: Board): { csv: string; mapping: Record<string, string> } => ({
+  csv: `description,amount\n${(accruals ?? [])
+    .map(([description, amount]) => `${cell(description)},${amount}`)
+    .join("\n")}\n`,
+  mapping: { description: "description", amount: "amount" },
+});
 
 /** `board`'s records as the CSV the App's data import reads, and its columns' fields. */
 export const boardCsv = ({

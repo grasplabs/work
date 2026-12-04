@@ -33,6 +33,7 @@ export type {
   FormStatus,
   FunctionFormOptions,
   GraspForm,
+  MutationFormOptions,
   MutationOptions,
   ObservedRun,
   OpenLinkOptions,

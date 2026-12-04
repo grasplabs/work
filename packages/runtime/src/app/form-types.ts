@@ -7,6 +7,10 @@ import type {
 } from "@tanstack/react-form";
 
 import type { GraspError } from "./client-error.ts";
+import type {
+  OptimisticLocalStore,
+  OptimisticUpdate,
+} from "./client-optimistic.ts";
 import type { FunctionArgs, FunctionReturn } from "./function-references.ts";
 import type {
   DecisionOutputOf,
@@ -107,8 +111,26 @@ export interface FunctionFormOptions<Reference> {
   readonly onSuccess?: (
     result: FunctionReturn<Reference>
   ) => void | Promise<void>;
-  /** Back to `defaultValues` after a confirmed outcome. Off by default. */
+  /**
+   * Back to `defaultValues` after a confirmed outcome, or as it is sent
+   * with an `optimisticUpdate`. Off by default.
+   */
   readonly resetOnSuccess?: boolean;
+}
+
+/** A mutation-bound form's options: a function's, and its optimistic update. */
+export interface MutationFormOptions<
+  Reference,
+> extends FunctionFormOptions<Reference> {
+  /**
+   * Shows each submission's expected result at once, as a mutation call's
+   * does (`MutationOptions`), given the arguments as sent. With one, the
+   * form takes its submission as done: it neither locks nor shows it is
+   * saving, it resets at once (`resetOnSuccess`), and the next submit is
+   * a new submission, sent after this one. If it fails, the change goes
+   * back, what was typed comes back, and the form shows why.
+   */
+  readonly optimisticUpdate?: OptimisticUpdate<FunctionArgs<Reference>>;
 }
 
 /** A local form's options. */
@@ -151,10 +173,17 @@ type AnyCallback<Result> = {
   call(value: unknown): Result;
 }["call"];
 
+/** An optimistic update of any mutation's arguments, bivariant as above. */
+type AnyUpdate = {
+  // oxlint-disable-next-line typescript/method-signature-style -- bivariant on purpose, see above
+  call(localStore: OptimisticLocalStore, args: unknown): void;
+}["call"];
+
 /** The options of either way in, as the hook reads them. */
 export interface FormOptionsInput {
   readonly defaultValues?: unknown;
   readonly resetOnSuccess?: boolean;
   readonly onSuccess?: AnyCallback<void | Promise<void>>;
   readonly onSubmit?: AnyCallback<unknown>;
+  readonly optimisticUpdate?: AnyUpdate;
 }

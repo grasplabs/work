@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   boardFiles,
-  boardOperations,
+  boardTables,
   boards,
 } from "../../../scripts/seed/pages.ts";
 import { testApp, writeApp } from "./app-definitions.ts";
@@ -21,21 +21,8 @@ describe("the seed's board pages", { timeout: 300_000 }, () => {
     const builder = await personApi("builder");
     const problems: Record<string, string[]> = {};
     for (const [name, board] of Object.entries(boards)) {
-      const [table] = boardOperations(board);
-      if (table?.op !== "addTable") {
-        throw new Error(`${name} adds no table`);
-      }
       const app = testApp(
-        {
-          name,
-          tables: {
-            [board.table]: {
-              fields: table.fields ?? {},
-              indexes: { by_stage: ["stage"] },
-              access: { read: "appMembers", write: "appMembers" },
-            },
-          },
-        },
+        { name, tables: boardTables(board) },
         boardFiles(board)
       );
       // oxlint-disable-next-line no-await-in-loop -- one App at a time

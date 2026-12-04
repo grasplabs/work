@@ -55,6 +55,19 @@ export const useChecks = (): void => {
     defaultValues: { title: "" },
     onSubmit: () => {},
   });
+  // A mutation's form shows its change at once, given the arguments sent.
+  void useForm(api.notes.create, {
+    defaultValues: { title: "", body: "" },
+    optimisticUpdate: (localStore, args) => {
+      expectTypeOf(args).toEqualTypeOf<{ body?: string; title: string }>();
+      expectTypeOf(localStore.getQuery(api.notes.titles)).not.toBeAny();
+    },
+  });
+  // @ts-expect-error -- an action's form takes no optimistic update
+  void useForm(api.notes.tally, {
+    defaultValues: {},
+    optimisticUpdate: () => {},
+  });
   // @ts-expect-error -- a query isn't a submission target
   void useForm(api.notes.get, { defaultValues: { id: note._id } });
   // @ts-expect-error -- an internal reference doesn't bind

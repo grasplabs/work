@@ -500,6 +500,61 @@ describe("a form editing a record", () => {
     ]);
   });
 
+  it("sends again what a save shown at once sent, once it failed", async () => {
+    const { client, sent } = host(() =>
+      sent.length === 1 ? { failed: "note.locked" } : { value: record }
+    );
+    const { binding, form } = formOf(client, api.notes.update, {
+      defaultValues: { id: record._id, title: record.title, body: record.body },
+      optimisticUpdate: () => {
+        // What the page shows is the kit's test; this is what is sent.
+      },
+    });
+    form.setFieldValue("title", "Edited");
+    const failed = await settle(binding.submit());
+    form.setFieldValue("body", "More notes");
+    await binding.submit();
+    expect({
+      failed,
+      sent: sent.map(({ input }) => input),
+    }).toMatchObject({
+      failed: { rejected: { code: "note.locked" } },
+      sent: [
+        { id: record._id, title: "Edited" },
+        { id: record._id, title: "Edited", body: "More notes" },
+      ],
+    });
+  });
+
+  it("is confirmed by the host while a save shown at once is in flight, and no longer once it is in", async () => {
+    const { promise: answered, resolve } = Promise.withResolvers<null>();
+    const { client, guards } = host(async () => {
+      await answered;
+      return { value: record };
+    });
+    const { binding, form } = formOf(client, api.notes.update, {
+      defaultValues: { id: record._id, title: record.title, body: record.body },
+      optimisticUpdate: () => {
+        // What the page shows is the kit's test; this is the leave guard.
+      },
+    });
+    binding.setMounted(true);
+    form.setFieldValue("title", "Edited");
+    binding.fieldChanged("title");
+    const saving = binding.submit();
+    await turns();
+    const inFlight = { guards: [...guards], status: binding.status() };
+    resolve(null);
+    await saving;
+    expect({ inFlight, guards }).toMatchObject({
+      inFlight: {
+        guards: [true],
+        status: { phase: "idle", locked: false },
+      },
+      guards: [true, false],
+    });
+  });
+
   it("shows a save of a record that is gone as the form's own data.conflict, keeping the person's values", async () => {
     const { client } = host(() => ({
       failed: "data.conflict",

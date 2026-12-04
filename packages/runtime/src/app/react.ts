@@ -106,6 +106,7 @@ export type {
   FormStatus,
   GraspForm,
   FunctionFormOptions,
+  MutationFormOptions,
   SchemaFormOptions,
   SubmitPhase,
   TextFieldName,

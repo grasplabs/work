@@ -28,8 +28,9 @@ import { settlesSubmission } from "./refusals.ts";
 
 // Forms: one `useForm`, two ways in.
 //
-// - `useForm(ref, { defaultValues, onSuccess?, resetOnSuccess? })` binds a
-//   public mutation or action: its fields are its input, checked by the
+// - `useForm(ref, { defaultValues, onSuccess?, resetOnSuccess?,
+//   optimisticUpdate? })` binds a public mutation or action (only a
+//   mutation's takes the update): its fields are its input, checked by the
 //   argument descriptor its reference carries, built with the App's server
 //   code. Core checks the submission again with the function's own
 //   validator, and what it refuses shows by the fields it names. It sends
@@ -76,6 +77,16 @@ import { settlesSubmission } from "./refusals.ts";
 //   saved, or a submission is in flight or unknown, the form tells the
 //   session client (`GraspClient.guardLeave`), and the host asks before
 //   leaving the page.
+// - A form that makes the person wait for a save its page already shows:
+//   a mutation's form with an optimistic update (`MutationFormOptions`)
+//   takes a submission as done once it is sent. It sends it with the
+//   update through the same client call as any mutation, which applies
+//   the update at once and sends the page's optimistic mutations in the
+//   order made; the form neither locks nor says it is saving, resets at
+//   once with `resetOnSuccess`, and the next submit is a new submission.
+//   Its failure takes the change back (the client drops the update), puts
+//   back what was typed unless the person typed anew since, sends the
+//   fields again on the next submit, and shows why, as any failure shows.
 
 /**
  * Whether a resend that failed with `error` may not have run (a sign-out,
@@ -137,6 +148,22 @@ const same = (a: unknown, b: unknown): boolean => {
   return canonicalText(a) === canonicalText(b);
 };
 
+/**
+ * What a submission's failure rejects with: a structured error as it is,
+ * anything else (a local callback's own failure) as `form.failed`, with
+ * its message.
+ */
+const asFormError = (error: unknown): GraspError =>
+  error instanceof GraspError
+    ? error
+    : clientError(
+        "form.failed",
+        undefined,
+        error instanceof Error && error.message !== ""
+          ? error.message
+          : undefined
+      );
+
 /** A structured error's code, message and category, as a form shows them. */
 const failureOf = (error: GraspError): FormFailure => ({
   code: error.code,
@@ -183,7 +210,12 @@ export class FormBinding {
   #status: FormStatus = initialStatus;
   #form: FormApiOf<Record<string, unknown>> | undefined;
   #options: FormOptionsInput;
+  /** The submission being prepared or in flight, which a submit joins. */
   #pending: Promise<unknown> | undefined;
+  /** How many submits made a submission of their own: which one `#pending` is. */
+  #turns = 0;
+  /** Submissions sent with an optimistic update and not settled yet. */
+  #unsettled = 0;
   /** How many submissions started: a callback speaks only for the latest. */
   #started = 0;
   /** A submission whose outcome is unknown, asked again as it was until discarded. */
@@ -314,7 +346,7 @@ export class FormBinding {
     const guarded =
       this.#mounted &&
       this.#form !== undefined &&
-      (this.#status.phase !== "idle" || this.#unsaved());
+      (this.#status.phase !== "idle" || this.#unsettled > 0 || this.#unsaved());
     if (guarded !== this.#guarded) {
       this.#guarded = guarded;
       this.#leaveGuard?.(this.#owner, guarded);
@@ -463,16 +495,37 @@ export class FormBinding {
     if (this.#uploads.size > 0) {
       throw clientError("form.uploading");
     }
-    this.#pending ??= this.#run();
+    if (this.#pending === undefined) {
+      this.#turns += 1;
+      const turn = this.#turns;
+      // Joined until it settles, or, sent with an optimistic update, once
+      // it is sent: the next submit is then a submission of its own.
+      const release = (): void => {
+        if (this.#turns === turn) {
+          this.#pending = undefined;
+        }
+      };
+      this.#pending = this.#run(release);
+    }
     return await this.#pending;
   }
 
-  async #run(): Promise<unknown> {
+  async #run(release: () => void): Promise<unknown> {
     try {
-      return await this.#submitOnce();
+      return await this.#submitOnce(release);
     } finally {
-      this.#pending = undefined;
+      release();
     }
+  }
+
+  /** Whether a submission is sent with an optimistic update, and so taken as done at once. */
+  #instant(): boolean {
+    return (
+      this.#options.optimisticUpdate !== undefined &&
+      this.#target.kind === "function" &&
+      this.#target.mutation &&
+      this.#uncertain === undefined
+    );
   }
 
   /**
@@ -538,13 +591,18 @@ export class FormBinding {
     );
   }
 
-  async #submitOnce(): Promise<unknown> {
+  async #submitOnce(release: () => void): Promise<unknown> {
     this.#started += 1;
+    const instant = this.#instant();
     const submission = await this.#prepare();
     if ("issues" in submission) {
       throw clientError("contract.invalid_args", {
         issues: submission.issues,
       });
+    }
+    if (instant) {
+      release();
+      return await this.#submitInstantly(submission, this.#started);
     }
     this.#set({
       phase: "submitting",
@@ -564,6 +622,58 @@ export class FormBinding {
     return result;
   }
 
+  /**
+   * Sends `submission` with the form's optimistic update, taken as done
+   * as it goes (see the header): the values saved, or the form reset,
+   * before it is sent; on its failure, what was typed back, unless the
+   * person typed anew since, and the failure shown.
+   */
+  async #submitInstantly(
+    submission: Submission,
+    started: number
+  ): Promise<unknown> {
+    const form = this.#formOf();
+    const typed = form.state.values;
+    const saved = this.#savedValues;
+    const sent = this.#lastSent;
+    const reset = this.#options.resetOnSuccess === true;
+    this.#savedValues = reset ? undefined : typed;
+    this.#lastSent = this.#savedValues;
+    this.#unsettled += 1;
+    if (reset) {
+      form.reset(this.initialValues, { keepDefaultValues: true });
+    }
+    this.#set({
+      attempted: false,
+      failure: undefined,
+      fieldIssues: {},
+      applicationError: undefined,
+    });
+    let result: unknown;
+    try {
+      result = await this.#send(submission);
+    } catch (error) {
+      this.#unsettled -= 1;
+      if (reset && same(form.state.values, this.initialValues)) {
+        form.reset(typed, { keepDefaultValues: true });
+      }
+      // Not saved: the next submit sends these fields again.
+      this.#savedValues = saved;
+      this.#lastSent = sent;
+      // Another submission's outcome is unknown, which the form shows
+      // and waits on: this one's change went back, and only that one is said.
+      if (this.#uncertain !== undefined) {
+        this.#tellGuard();
+        throw asFormError(error);
+      }
+      throw this.#failed(error, submission);
+    }
+    this.#unsettled -= 1;
+    this.#tellGuard();
+    void this.#notify(result, started);
+    return result;
+  }
+
   /** Sends `submission` through the session client, or the local callback. */
   async #send(submission: Submission): Promise<unknown> {
     const target = this.#target;
@@ -572,10 +682,13 @@ export class FormBinding {
         ? this.#options.onSubmit?.(submission.input)
         : submission.again());
     }
-    return await target.send(
-      submission.input,
-      submission.key === undefined ? {} : { idempotencyKey: submission.key }
-    );
+    const { optimisticUpdate } = this.#options;
+    return await target.send(submission.input, {
+      ...(submission.key === undefined
+        ? {}
+        : { idempotencyKey: submission.key }),
+      ...(optimisticUpdate === undefined ? {} : { optimisticUpdate }),
+    });
   }
 
   /**
@@ -585,13 +698,7 @@ export class FormBinding {
    */
   #failed(error: unknown, submission: Submission): GraspError {
     if (!(error instanceof GraspError)) {
-      const failed = clientError(
-        "form.failed",
-        undefined,
-        error instanceof Error && error.message !== ""
-          ? error.message
-          : undefined
-      );
+      const failed = asFormError(error);
       this.#set({ phase: "idle", failure: failureOf(failed) });
       return failed;
     }

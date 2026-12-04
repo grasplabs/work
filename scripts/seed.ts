@@ -52,7 +52,7 @@ import {
   signInAs,
 } from "./seed/local.ts";
 import type { Session } from "./seed/local.ts";
-import { boardCsv, boards } from "./seed/pages.ts";
+import { accrualsCsv, boardCsv, boards } from "./seed/pages.ts";
 import type { Board } from "./seed/pages.ts";
 import { projects } from "./seed/projects.ts";
 import { seedRuns } from "./seed/runs.ts";
@@ -228,8 +228,8 @@ const publishSeeded = async (
 };
 
 /**
- * The records of an App's board, imported by its owner while its table
- * has none.
+ * The records of an App's board, and its accruals if it keeps them,
+ * imported by its owner while its board's table has none.
  */
 const seedBoardRecords = async (
   owner: Session,
@@ -249,14 +249,24 @@ const seedBoardRecords = async (
   if (records.length > 0) {
     return;
   }
-  const result = await owner.api.apps.data.import(app, board.table, {
-    version: currentVersion,
-    ...boardCsv(board),
-  });
-  if (!result.ok) {
-    throw new Error(
-      `${board.table} didn't import: ${result.errors.map(({ message }) => message).join("; ")}`
-    );
+  const imports = [
+    { table: board.table, ...boardCsv(board) },
+    ...(board.accruals === undefined
+      ? []
+      : [{ table: "accruals", ...accrualsCsv(board) }]),
+  ];
+  for (const { table, csv, mapping } of imports) {
+    // oxlint-disable-next-line no-await-in-loop -- one table at a time
+    const result = await owner.api.apps.data.import(app, table, {
+      version: currentVersion,
+      csv,
+      mapping,
+    });
+    if (!result.ok) {
+      throw new Error(
+        `${table} didn't import: ${result.errors.map(({ message }) => message).join("; ")}`
+      );
+    }
   }
 };
 
