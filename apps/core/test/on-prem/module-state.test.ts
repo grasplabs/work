@@ -7,14 +7,15 @@ import { makeLive } from "../live-version.ts";
 import { appWith, seal } from "../sealed-apps.ts";
 
 // What an App's code keeps in module state on-prem, where each call runs
-// in a sandbox session of its own (release-runner.ts): nothing for the
-// next call, as in core's Loader on Cloudflare, where calls share one
-// isolate and each runs on a fresh copy of the code
-// (app-invocation-isolation.test.ts). `SANDBOX_HOST` is bound to the
+// in a sandbox session, a process of its own, which imports the code for
+// that call alone (release-runner.ts): the next call doesn't find it. In
+// core's Loader on Cloudflare calls of one kind share one isolate, and
+// with it module state (app-invocation-isolation.test.ts); the guide
+// tells builders to count on neither. `SANDBOX_HOST` is bound to the
 // sandbox supervisor this project starts.
 
 describe("an App's module state on-prem", { timeout: 180_000 }, () => {
-  it("keeps nothing for the next call, as on Cloudflare", async () => {
+  it("starts afresh for each call, each in a process of its own", async () => {
     const fixture = await appWith(isolationFiles());
     await seal(fixture);
     await makeLive(env, fixture.owner, fixture.app, 1);
