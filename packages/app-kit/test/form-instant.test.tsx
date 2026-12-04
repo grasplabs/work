@@ -11,7 +11,8 @@ import {
 import { v } from "@grasp-os/runtime/app";
 import type { InferInput } from "@grasp-os/runtime/app";
 import type { OptimisticLocalStore } from "@grasp-os/runtime/react";
-import { newId, useForm, useMutation, useQuery } from "@grasp-os/runtime/react";
+import { useForm, useMutation, useQuery } from "@grasp-os/runtime/react";
+import { act } from "react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -31,8 +32,8 @@ import type { Answer } from "./test-host.tsx";
 // as the person submits, the form clears and stays usable while core has
 // it, a second entry goes after the first, and a failure takes the change
 // back, puts back what was typed and says why. As the Pages guide has
-// it, each new entry is made under its own record ID (`newId`), so it is
-// a whole row at once: deleting it goes after it is added.
+// it, a new entry stands in under an `_id` starting with `new-` until
+// core's row arrives, its own Delete disabled until then.
 
 const entry = v.object({
   _id: v.string(),
@@ -53,7 +54,6 @@ const addExpense = reference(
   "mutation",
   "expenses.add",
   v.object({
-    id: v.id("expenses"),
     description: v.string().trim().min(1),
     amount: v.number().min(0),
   }),
@@ -68,10 +68,7 @@ const removeExpense = reference(
 );
 
 /** What core holds before anything is added. */
-const held = {
-  entries: [{ _id: "e1", description: "Train", amount: 100 }],
-  total: 100,
-};
+const train: Entry = { _id: "e1", description: "Train", amount: 100 };
 
 /** Shows the entries as `change` makes them, with their total. */
 const showEntries = (
@@ -90,15 +87,11 @@ const Expenses = () => {
   const shown = useQuery(overview, {});
   const remove = useMutation(removeExpense);
   const form = useForm(addExpense, {
-    defaultValues: () => ({
-      id: newId("expenses"),
-      description: "",
-      amount: 0,
-    }),
+    defaultValues: { description: "", amount: 0 },
     resetOnSuccess: true,
-    optimisticUpdate: (localStore, { id, ...fields }) => {
+    optimisticUpdate: (localStore, args) => {
       showEntries(localStore, (entries) => [
-        { _id: id, ...fields },
+        { _id: `new-${crypto.randomUUID()}`, ...args },
         ...entries,
       ]);
     },
@@ -118,6 +111,7 @@ const Expenses = () => {
             <span>{description}</span>
             <Button
               aria-label={`Delete ${description}`}
+              disabled={_id.startsWith("new-")}
               onClick={() => {
                 void remove(
                   { id: _id },
@@ -146,13 +140,28 @@ const Expenses = () => {
  */
 const heldSaves = () => {
   const waiting: ((answer: Answer) => void)[] = [];
+  // What core holds: an add that answers adds its entry under core's ID.
+  const entries = [train];
   const host = testHost(async (sent) => {
     if (sent.contractId === "expenses.overview") {
-      return { value: held };
+      const total = entries.reduce((sum, { amount }) => sum + amount, 0);
+      return { value: { entries: [...entries], total } };
     }
     const { promise, resolve } = Promise.withResolvers<Answer>();
     waiting.push(resolve);
-    return await promise;
+    const answer = await promise;
+    if (
+      sent.contractId === "expenses.add" &&
+      answer !== "pending" &&
+      "value" in answer
+    ) {
+      entries.unshift({
+        _id: `e${entries.length + 1}`,
+        description: String(sent.input.description),
+        amount: Number(sent.input.amount),
+      });
+    }
+    return answer;
   });
   return {
     ...host,
@@ -161,8 +170,19 @@ const heldSaves = () => {
       waiting.shift()?.(answer ?? { value: "e2" });
       await settle();
     },
+    /** Core's newer result, pushed as it would be after a commit. */
+    pushed: async () => {
+      await act(async () => {
+        await host.pushAgain();
+      });
+      await settle();
+    },
   };
 };
+
+/** Whether the Delete of the entry `description` takes a click. */
+const deletable = (description: string): boolean =>
+  !find(`[aria-label="Delete ${description}"]`).hasAttribute("disabled");
 
 /** The field labelled `label`. */
 const field = (label: string) =>
@@ -193,49 +213,26 @@ const screen = () => {
 };
 
 describe("a form with an optimistic update", () => {
-  it("makes a new entry a whole row at once: deleting it goes after it is added, under the same ID", async () => {
-    const { client, calls, release } = heldSaves();
+  it("keeps a new entry's own Delete off until core's row arrives, then deletes it", async () => {
+    const { client, calls, release, pushed } = heldSaves();
     await rendered(client, <Expenses />);
     await add("Taxi", "12");
+    const whileHeld = deletable("Taxi");
+    await release();
+    await pushed();
+    const arrived = deletable("Taxi");
     await click(find('[aria-label="Delete Taxi"]'));
-    const deleted = {
-      ...screen(),
-      sent: calls.map(({ contractId }) => contractId),
-    };
-    await release();
-    await release({ value: null });
-    const [added, removed] = calls;
+    const removed = calls.at(-1);
 
-    expect({
-      deleted,
-      sent: calls.map(({ contractId }) => contractId),
-      sameId: added?.input.id === removed?.input.id,
-    }).toStrictEqual({
-      deleted: {
-        entries: ["Train"],
-        total: "100",
-        typed: ["", "0"],
-        locked: false,
-        saving: false,
-        error: "",
-        // The delete waits for the add to answer.
-        sent: ["expenses.add"],
+    expect({ whileHeld, arrived, removed }).toStrictEqual({
+      whileHeld: false,
+      arrived: true,
+      removed: {
+        contractId: "expenses.remove",
+        input: { id: "e2" },
+        pagination: undefined,
       },
-      sent: ["expenses.add", "expenses.remove"],
-      sameId: true,
     });
-  });
-
-  it("gives each new entry an ID of its own", async () => {
-    const { client, calls, release } = heldSaves();
-    await rendered(client, <Expenses />);
-    await add("Taxi", "12");
-    await release();
-    await add("Lunch", "8");
-    await release();
-    const [first, second] = calls.map(({ input }) => input.id);
-
-    expect(first !== second && typeof second === "string").toBeTruthy();
   });
 
   it("shows the entry and the total it moves at once, clears itself and stays usable while core has it", async () => {
@@ -257,7 +254,7 @@ describe("a form with an optimistic update", () => {
         saving: false,
         error: "",
       },
-      calls: [{ id: calls[0]?.input.id, description: "Taxi", amount: 12 }],
+      calls: [{ description: "Taxi", amount: 12 }],
     });
   });
 

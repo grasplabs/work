@@ -85,7 +85,7 @@ Pass `"skip"` instead of the arguments to read nothing yet. A query that fails t
 
 Every add, edit and delete a Page makes shows its result at once: pass `optimisticUpdate` with the mutation's call, or to `useForm`. It changes what the Page's queries show right away; Grasp's own result replaces it once it includes the change, and a failure takes it back. Leave it out only where the Page can't tell the result (a value the server assigns that the Page shows), and from a form that closes or moves on once saved, such as a dialog's: it waits for Grasp's answer, its button showing it saves. Actions take none.
 
-A new record gets its ID on the Page, from `newId`, so it is a whole record at once: the Page shows it under that ID, and a change to it made before Grasp answers is sent after the add. Here one query answers the tasks and how many are done:
+A new row stands in under an `_id` starting with `new-` until Grasp's row takes its place: keep that row's own controls and links disabled while it does, as there is no record to act on yet. The control the person used stays enabled. Here one query answers the tasks and how many are done:
 
 ```ts server/board.ts
 import { v } from "@grasp-os/sdk";
@@ -103,13 +103,6 @@ export const overview = query({
   },
 });
 
-export const add = mutation({
-  args: { id: v.id("tasks"), title: v.string().trim().min(1).max(200) },
-  returns: v.id("tasks"),
-  handler: async (ctx, { id, title }) =>
-    await ctx.db.insert("tasks", { title }, { id }),
-});
-
 export const remove = mutation({
   args: { id: v.id("tasks") },
   returns: v.null(),
@@ -121,7 +114,7 @@ export const remove = mutation({
 ```
 
 ```tsx src/routes/board.tsx
-import { newId, useForm, useMutation, useQuery } from "@grasp-os/sdk/react";
+import { useForm, useMutation, useQuery } from "@grasp-os/sdk/react";
 import type { OptimisticLocalStore } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import {
@@ -131,7 +124,7 @@ import {
   TextField,
 } from "@grasp-os/app-kit/form";
 import { api } from "@server/_generated/api";
-import type { Doc } from "@server/_generated/dataModel";
+import type { Doc, Id } from "@server/_generated/dataModel";
 import { createFileRoute } from "@tanstack/react-router";
 
 /** Shows the tasks as `change` makes them, the count worked out again from them. */
@@ -150,14 +143,13 @@ const showTasks = (
 const Board = () => {
   const board = useQuery(api.board.overview);
   const remove = useMutation(api.board.remove);
-  const form = useForm(api.board.add, {
-    // A function: each entry gets a new ID as the form clears.
-    defaultValues: () => ({ id: newId("tasks"), title: "" }),
+  const form = useForm(api.tasks.add, {
+    defaultValues: { title: "" },
     resetOnSuccess: true,
-    optimisticUpdate: (localStore, { id, title }) =>
+    optimisticUpdate: (localStore, { title }) =>
       showTasks(localStore, (tasks) => [
         {
-          _id: id,
+          _id: `new-${crypto.randomUUID()}` as Id<"tasks">,
           _ownerId: "",
           _createdAt: Date.now(),
           _updatedAt: Date.now(),
@@ -179,6 +171,7 @@ const Board = () => {
         <div className="flex items-center gap-2" key={task._id}>
           <span className="flex-1">{task.title}</span>
           <Button
+            disabled={task._id.startsWith("new-")}
             onClick={async () =>
               await remove(
                 { id: task._id },
@@ -204,7 +197,7 @@ export const Route = createFileRoute("/board")({ component: Board });
 ```
 
 - **Read what you change from `localStore` each time the update runs**: it runs again over newer results. `getQuery` reads a result as the Page shows it, `setQuery` shows another, and `getAllQueries` gives one query's results for every argument (a `usePaginatedQuery` list's pages). Only queries the Page shows change. Return new values; never change what you read.
-- **Add** the record under its `newId` where the query would put it: on top of a list newest first, in the first page of a paginated one, and only in results whose arguments it matches. **Edit**: change the field in each result that holds the record. **Delete**: take it out of each.
+- **Add** the row where the query would put it: on top of a list newest first, in the first page of a paginated one, and only in results whose arguments it matches. **Edit**: change the field in each result that holds the record. **Delete**: take it out of each.
 - **Totals**: when one query answers a list and totals worked out from it, change both in the same `setQuery`, working them out again from the rows the update holds. A total over more rows than the Page loads moves by the row's amount.
 - **With an update** the control the person used stays enabled, a form clears at once (`resetOnSuccess`), and nothing shows a spinner. A Page's mutations with an update are sent in the order made. If one fails, its change goes back and the App's message shows: a form shows it, with what was typed back in its fields; a call rejects with it. `DataTable` does the same for a cell whose `edit` passes an update.
 

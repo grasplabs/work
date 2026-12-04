@@ -247,12 +247,13 @@ test("an accrual added through the form shows in the list and the total as it is
   await expect.poll(() => held).toBe(1);
 
   // Core hasn't had it yet: the entry and the total show all the same,
-  // the form is empty again and usable, nothing says it is saving, and
-  // the new entry is a whole row, its own Delete usable.
+  // the form is empty again and usable, and nothing says it is saving.
+  // The new entry stands in for core's row, so its own Delete waits.
+  const remove = card.getByRole("button", {
+    name: "Delete Legal advice, December",
+  });
   await expect(entries.first()).toContainText("Legal advice, December");
-  await expect(
-    card.getByRole("button", { name: "Delete Legal advice, December" })
-  ).toBeEnabled();
+  await expect(remove).toBeDisabled();
   await expect(entries).toHaveCount(3);
   await expect(card).toContainText("€6,312.50");
   await expect(card.getByLabel("Description")).toHaveValue("");
@@ -275,6 +276,8 @@ test("an accrual added through the form shows in the list and the total as it is
   await expect(entries).toHaveCount(3);
   await expect(card).toContainText("€6,312.50");
   await expect(entries.first()).toContainText("Legal advice, December");
+  // Core's row has taken its place: its Delete works.
+  await expect(remove).toBeEnabled();
   await test.info().attach("after core answered", {
     body: await page.screenshot(),
     contentType: "image/png",

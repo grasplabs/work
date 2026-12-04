@@ -1580,9 +1580,7 @@ const stagingFor = (
       });
     }
     if (write.kind === "insert") {
-      // The caller's own ID for it, shaped as a record ID; the store
-      // refuses one already in use (`data.conflict`).
-      const id = write.id ?? mintRecordId(stagedAt);
+      const id = mintRecordId(stagedAt);
       push({
         op: "insert",
         table: write.table,

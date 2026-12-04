@@ -119,6 +119,12 @@ export const testHost = (
   const uploads: { resource: string; name: string }[] = [];
   /** Each link opened: through which resource, and its address. */
   const links: { resource: string; url: string }[] = [];
+  /** Each read followed, to push again once what it answers changed. */
+  const followed: {
+    sent: Sent;
+    onSnapshot: Parameters<Transport["watch"]>[1];
+  }[] = [];
+  let revision = 1;
   const transport: Transport = {
     call: async (body) => {
       const sent = sentOf(body);
@@ -137,13 +143,14 @@ export const testHost = (
       const sent = sentOf(body);
       reads.push(sent);
       await Promise.resolve();
+      followed.push({ sent, onSnapshot });
       const answered = await answer(sent);
       if (answered !== "pending") {
-        onSnapshot({ revision: 1, result: resultOf(answered) });
+        onSnapshot({ revision, result: resultOf(answered) });
       }
       return {
         release: () => {
-          // Nothing to let go of: the host pushes once.
+          // Nothing to let go of: the host pushes when the test says.
         },
       };
     },
@@ -192,6 +199,17 @@ export const testHost = (
     calls,
     uploads,
     links,
+    /** Reads every followed query again and pushes what it answers now. */
+    pushAgain: async (): Promise<void> => {
+      revision += 1;
+      for (const { sent, onSnapshot } of followed) {
+        // oxlint-disable-next-line no-await-in-loop -- one read after another
+        const answered = await answer(sent);
+        if (answered !== "pending") {
+          onSnapshot({ revision, result: resultOf(answered) });
+        }
+      }
+    },
   };
 };
 

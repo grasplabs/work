@@ -166,17 +166,6 @@ const asFormError = (error: unknown): GraspError =>
           : undefined
       );
 
-/** The values `defaultValues` starts a form with: its own, or its function's. */
-const startValues = (
-  defaultValues: FormOptionsInput["defaultValues"]
-): Record<string, unknown> => {
-  const values: unknown =
-    typeof defaultValues === "function"
-      ? Reflect.apply(defaultValues, undefined, [])
-      : defaultValues;
-  return isPlainObject(values) ? values : {};
-};
-
 /** A structured error's code, message and category, as a form shows them. */
 const failureOf = (error: GraspError): FormFailure => ({
   code: error.code,
@@ -240,11 +229,8 @@ export class FormBinding {
   #checked:
     | { readonly values: Record<string, unknown>; readonly checked: Checked }
     | undefined;
-  /**
-   * The values the form starts from, and starts over from (`#startOver`):
-   * a `defaultValues` function's, asked anew each time.
-   */
-  initialValues: Record<string, unknown>;
+  /** The values TanStack starts from: never changed after. */
+  readonly initialValues: Record<string, unknown>;
 
   /**
    * Tells the session client whether this form holds unsaved edits or a
@@ -452,22 +438,13 @@ export class FormBinding {
     }
     this.#savedValues = undefined;
     this.#cancelUploads();
-    this.#startOver();
+    this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
     this.#set({
       attempted: false,
       failure: undefined,
       fieldIssues: {},
       applicationError: undefined,
     });
-  }
-
-  /**
-   * Puts the fields back to where the form starts: a `defaultValues`
-   * function's values anew (an add form's fresh `newId` for each entry).
-   */
-  #startOver(): void {
-    this.initialValues = startValues(this.#options.defaultValues);
-    this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
   }
 
   /** See `GraspForm.discard`. */
@@ -663,7 +640,7 @@ export class FormBinding {
     const reset = this.#options.resetOnSuccess === true;
     this.#unsettled += 1;
     if (reset) {
-      this.#startOver();
+      this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
     }
     this.#set({
       attempted: false,
@@ -800,7 +777,7 @@ export class FormBinding {
     this.#lastSent = this.#savedValues;
     this.#set({ phase: "idle", attempted: false });
     if (this.#options.resetOnSuccess === true) {
-      this.#startOver();
+      this.#formOf().reset(this.initialValues, { keepDefaultValues: true });
       this.#tellGuard();
     }
     void this.#notify(result, this.#started);
@@ -854,7 +831,7 @@ export const bindForm = (
 ): FormBinding =>
   new FormBinding(
     targetOf(client, target),
-    startValues(options.defaultValues),
+    isPlainObject(options.defaultValues) ? options.defaultValues : {},
     options,
     (holder, guarded) => {
       client.guardLeave(holder, guarded);

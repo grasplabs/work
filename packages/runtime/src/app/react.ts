@@ -40,7 +40,6 @@
 export { useAction, useMutation } from "./react/mutations.ts";
 export { useFile, useUpload } from "./react/files.ts";
 export { useForm } from "./react/form.ts";
-export { newId } from "./new-id.ts";
 export { usePeople, useUser } from "./react/people.ts";
 export { GraspProvider, useClient } from "./react/provider.ts";
 export {

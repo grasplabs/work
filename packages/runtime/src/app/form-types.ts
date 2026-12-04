@@ -105,14 +105,8 @@ export interface GraspForm<Values, Result> {
 
 /** A function-bound form's options. */
 export interface FunctionFormOptions<Reference> {
-  /**
-   * The editable input, as the function takes it; or a function that
-   * gives it, asked again each time the form starts over (`reset`,
-   * `resetOnSuccess`): an add form's own `newId` for each new record.
-   */
-  readonly defaultValues:
-    | FunctionArgs<Reference>
-    | (() => FunctionArgs<Reference>);
+  /** The editable input, as the function takes it. */
+  readonly defaultValues: FunctionArgs<Reference>;
   /** After a confirmed outcome, with the function's declared result. */
   readonly onSuccess?: (
     result: FunctionReturn<Reference>

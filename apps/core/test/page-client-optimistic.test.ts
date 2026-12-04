@@ -2,7 +2,6 @@ import type { FunctionReference, Id } from "@grasp-os/runtime/app";
 import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
 import { GraspError } from "@grasp-os/runtime/page";
-import { newId } from "@grasp-os/runtime/react";
 import type { OptimisticLocalStore } from "@grasp-os/runtime/react";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import { querySubscriptionLimits } from "@grasp-os/shared/pages";
@@ -178,33 +177,6 @@ export const logged = mutation({
 `,
     }
   );
-
-/**
- * The Notes App with notes added under the ID the page made for each
- * (`newId`): `made.add`, as the Pages guide writes an add, and
- * `made.under`, which hands `insert` any text as the ID.
- */
-const withMadeIds = (): TestApp =>
-  withFiles(notesFiles, {
-    "server/made.ts": `import { v } from "@grasp-os/sdk";
-import { mutation } from "@server/_generated/server";
-import type { Id } from "@server/_generated/dataModel";
-
-export const add = mutation({
-  args: { id: v.id("notes"), title: v.string() },
-  returns: v.id("notes"),
-  handler: async (ctx, { id, title }) =>
-    await ctx.db.insert("notes", { title }, { id }),
-});
-
-export const under = mutation({
-  args: { id: v.string() },
-  returns: v.id("notes"),
-  handler: async (ctx, args) =>
-    await ctx.db.insert("notes", { title: "Odd" }, { id: args.id as Id<"notes"> }),
-});
-`,
-  });
 
 /** A note as an optimistic update guesses one, before core named it. */
 const guessed = (title: string): Note => ({
@@ -1190,102 +1162,5 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
         { optimisticUpdate: () => null }
       )
     ).rejects.toThrow(TypeError);
-  });
-
-  it("adds a note under the ID the page made, so a delete made at once lands after it", async () => {
-    const opened = await openedApp(withMadeIds());
-    const api = apiOf(opened.release);
-    const add = referenceTo<
-      { id: Id<"notes">; title: string },
-      Id<"notes">,
-      "mutation"
-    >(opened.release, "made.add");
-    const network = slowNetwork(pageTransport(opened, opened.pages));
-    const { client, list } = await listedOver(opened, network);
-    const id = newId("notes");
-
-    const added = client.mutation(
-      add,
-      { id, title: "Milk" },
-      {
-        optimisticUpdate: (localStore, args) => {
-          const page = localStore.getQuery(api.list, pageArgs);
-          if (page !== undefined) {
-            localStore.setQuery(api.list, pageArgs, {
-              ...page,
-              items: [{ ...guessed(args.title), _id: args.id }, ...page.items],
-            });
-          }
-        },
-      }
-    );
-    const shownAdded = shown(list.now());
-    const removed = client.mutation(
-      api.remove,
-      { id },
-      {
-        optimisticUpdate: (localStore) => {
-          const page = localStore.getQuery(api.list, pageArgs);
-          if (page !== undefined) {
-            localStore.setQuery(api.list, pageArgs, {
-              ...page,
-              items: page.items.filter((note) => note._id !== id),
-            });
-          }
-        },
-      }
-    );
-    const shownRemoved = shown(list.now());
-    const outcome = { added: await added, removed: await removed };
-    await eventually(() => {
-      expect(shown(list.now())).toStrictEqual([]);
-    });
-
-    expect({
-      shownAdded,
-      shownRemoved,
-      outcome,
-      held: await client.query(api.get, { id }),
-    }).toStrictEqual({
-      shownAdded: ["Milk"],
-      shownRemoved: [],
-      outcome: { added: id, removed: null },
-      held: null,
-    });
-  });
-
-  it("refuses a note under an ID a record holds already, or one not shaped as a record's, keeping the first", async () => {
-    const opened = await openedApp(withMadeIds());
-    const api = apiOf(opened.release);
-    const add = referenceTo<
-      { id: Id<"notes">; title: string },
-      Id<"notes">,
-      "mutation"
-    >(opened.release, "made.add");
-    const under = referenceTo<{ id: string }, Id<"notes">, "mutation">(
-      opened.release,
-      "made.under"
-    );
-    const { client } = clientFor(opened);
-    const id = newId("notes");
-    await client.mutation(add, { id, title: "First" });
-    const again = await client
-      .mutation(add, { id, title: "Second" })
-      .catch((error: unknown) => error);
-    // A UUID, but not a record's (version 4, where core's are 7).
-    const odd = await client
-      .mutation(under, { id: crypto.randomUUID() })
-      .catch((error: unknown) => error);
-
-    const kept = await client.query(api.get, { id });
-    expect({
-      again: codeOf(again),
-      odd: codeOf(odd),
-      kept: kept?.title,
-    }).toStrictEqual({
-      again: "data.conflict",
-      odd: "contract.invalid_write",
-      kept: "First",
-    });
   });
 });

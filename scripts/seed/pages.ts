@@ -255,13 +255,11 @@ export const overview = query({
 
 export const add = mutation({
   args: {
-    id: v.id("accruals"),
     description: v.string().trim().min(1).max(200),
     amount: v.number().min(0).max(10000000),
   },
   returns: v.id("accruals"),
-  handler: async (ctx, { id, ...fields }) =>
-    await ctx.db.insert("accruals", fields, { id }),
+  handler: async (ctx, args) => await ctx.db.insert("accruals", args),
 });
 
 export const remove = mutation({
@@ -279,7 +277,7 @@ export const remove = mutation({
  * from one query. An add and a delete each show at once, the total worked
  * out again from the entries shown, as the server works it out.
  */
-const accrualsCard = `import { newId, useForm, useMutation, useQuery } from "@grasp-os/sdk/react";
+const accrualsCard = `import { useForm, useMutation, useQuery } from "@grasp-os/sdk/react";
 import type { OptimisticLocalStore } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import {
@@ -296,7 +294,7 @@ import {
   TextField,
 } from "@grasp-os/app-kit/form";
 import { api } from "@server/_generated/api";
-import type { Doc } from "@server/_generated/dataModel";
+import type { Doc, Id } from "@server/_generated/dataModel";
 import { useState } from "react";
 
 const euros = new Intl.NumberFormat("en", {
@@ -327,23 +325,18 @@ export const Accruals = () => {
   const remove = useMutation(api.accruals.remove);
   const [failure, setFailure] = useState<string>();
   const form = useForm(api.accruals.add, {
-    // Each new accrual under its own record ID, made here: a whole row
-    // at once, which the person can delete before Grasp has answered.
-    defaultValues: () => ({
-      id: newId("accruals"),
-      description: "",
-      amount: 0,
-    }),
+    defaultValues: { description: "", amount: 0 },
     resetOnSuccess: true,
-    // On top, where the query puts it, newest first.
-    optimisticUpdate: (localStore, { id, ...fields }) =>
+    // On top, where the query puts it, newest first, standing in until
+    // Grasp's row takes its place.
+    optimisticUpdate: (localStore, args) =>
       showEntries(localStore, (entries) => [
         {
-          _id: id,
+          _id: \`new-\${crypto.randomUUID()}\` as Id<"accruals">,
           _ownerId: "",
           _createdAt: Date.now(),
           _updatedAt: Date.now(),
-          ...fields,
+          ...args,
         },
         ...entries,
       ]),
@@ -397,6 +390,8 @@ export const Accruals = () => {
                 <span className="tabular-nums">{euros.format(entry.amount)}</span>
                 <Button
                   aria-label={\`Delete \${entry.description}\`}
+                // Not a record yet: nothing to delete until Grasp's row arrives.
+                disabled={entry._id.startsWith("new-")}
                   onClick={() => removeEntry(entry)}
                   size="sm"
                   variant="outline"
