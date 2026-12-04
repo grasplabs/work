@@ -135,7 +135,7 @@ export interface RecallCaller {
    * chat's reads. Run before the recall is audited as answered, so a pack
    * that couldn't be kept is audited as refused, and nobody gets it.
    */
-  readonly keep?: (pack: BrainPack) => Promise<void>;
+  readonly keep?: (pack: BrainPack) => Promise<void> | void;
 }
 
 /**
@@ -644,7 +644,7 @@ export interface EntitiesCaller extends Omit<RecallCaller, "keep"> {
    * What the caller keeps of what it is handed rests on (`CodeRestsOn`),
    * before it gets it: a run's pins, a chat's reads, as a recall's.
    */
-  readonly keep?: (restsOn: CodeRestsOn) => Promise<void>;
+  readonly keep?: (restsOn: CodeRestsOn) => Promise<void> | void;
   /**
    * For an App's code alone (resource-brain.ts): the App whose own
    * memories it reads too, decided as it reads (brain-app-writes.ts
