@@ -254,6 +254,12 @@ export const deals = defineConnector({
     header: "x-api-token",
     account: { url: `https://${dealsHost}/api/v2/users/me`, id: "/data/id" },
   }),
+  // The vendor answers a 403 `api_disabled` when its API is switched off
+  // for the app.
+  errors: {
+    isServiceOff: (answered, code) =>
+      answered === 403 && code === "api_disabled",
+  },
   tools: { "deals.list": listDeals, "deals.update": updateDeal },
   events: { "deal.won": dealWon },
 });
