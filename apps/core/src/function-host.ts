@@ -599,8 +599,9 @@ export type Runner = (
    */
   call?: RunnerCall,
   /**
-   * A mutation's: when it started and the seed of its randomness, from
-   * its receipt, which its time and randomness answer from inside it
+   * A mutation's: when its attempt started and the seed of its
+   * randomness, from its claim, which its time and randomness answer from
+   * inside it
    * (the runtime's call-runtime.ts). None for a query or an action.
    */
   start?: MutationStart
@@ -660,9 +661,9 @@ export interface CallOptions {
   readonly onEffect?: () => void;
   /**
    * For a mutation the caller named, an intent its commit carries with its
-   * writes, if any, made from when its receipt was made
-   * (`Claimed.startedAt`: the same for every attempt of one submission,
-   * new for a fresh one under the key): kept with the commit or not at
+   * writes, if any, made from when its attempt started
+   * (`Claimed.startedAt`, the same in every run of the attempt): kept
+   * with the commit or not at
    * all. Never for what it calls. `full` is carried when it fits what the
    * mutation stages; `lean`, a small one, otherwise, so the mutation never
    * fails on it.
@@ -3646,8 +3647,8 @@ const runMutation = async (
         },
         // A failure torn reads may have caused is a stale run too.
         async () => !(await trusted(async () => await reader.isCurrent())),
-        // The same for every run of it, and every attempt of its
-        // submission: it computes what it did the first time.
+        // The same for every run of this attempt: a run again for stale
+        // reads computes what the first did.
         { startedAt: claimed.startedAt, seed: claimed.seed }
       );
     } catch (error) {

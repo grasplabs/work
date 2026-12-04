@@ -239,10 +239,11 @@ export type ReceiptScope = z.infer<typeof receiptScopeSchema>;
 const receiptKeySchema = z.array(identifierSchema).min(1).max(4);
 
 /**
- * An attempt's claim of a mutation's receipt, made before its handler
- * runs: what it is scoped to, its key, the hash of its normalized input,
- * the workflow run it is made in (whose life keeps the receipt) and when
- * its call must end, in milliseconds since the epoch.
+ * An attempt's claim of a mutation's receipt, looked up before its handler
+ * runs and carried to its commit, which writes the receipt: what it is
+ * scoped to, its key, the hash of its normalized input, the workflow run
+ * it is made in (whose life keeps the receipt) and when its call must
+ * end, in milliseconds since the epoch.
  */
 export const claimSchema = z.strictObject({
   storeId: storeIdSchema,
@@ -255,21 +256,19 @@ export const claimSchema = z.strictObject({
 export type ClaimInput = z.infer<typeof claimSchema>;
 
 /**
- * The attempt holding a receipt, as its commit names it. The deadline it
- * claimed with stays with the store, which checks it.
+ * An attempt's claim, as its commit names it: the store writes nothing
+ * before the commit, which writes the receipt from it, deadline included.
  */
-export interface Held {
-  receiptId: string;
-  fence: number;
-}
+export const heldSchema = claimSchema.omit({ storeId: true });
+export type Held = z.infer<typeof heldSchema>;
 
 /**
- * What a claim answers: the attempt now holds the receipt, or its
- * mutation committed already, and this was its outcome. `startedAt` is
- * when the receipt was made: the same for every attempt of one
- * submission, and new for a fresh one under the key once it is gone.
- * So is `seed`, the receipt's random seed (64 hex digits), which the
- * mutation's randomness answers from.
+ * What a claim answers: the attempt may run and commit under the receipt
+ * (`held`), or its mutation committed already, and this was its outcome.
+ * `startedAt` is when the attempt started, and `seed` its random seed (64
+ * hex digits): what the mutation's clock and randomness answer from in
+ * every run of the attempt. With an outcome, `startedAt` is when the
+ * receipt was written.
  */
 export type Claimed =
   | { held: Held; startedAt: number; seed: string }
@@ -363,8 +362,8 @@ export type StagedWrites = z.input<typeof stagedWritesSchema>;
  * One commit: the writes a mutation staged (at `stagedAt`) and what it
  * read (its read set), for whom (`principal`, who owns what it
  * inserts, with the `roles` core resolved for them just before), under
- * which schema, whose access the store enforces on every write, by the
- * attempt holding its receipt (`receipt`), with what it returned
+ * which schema, whose access the store enforces on every write, under the
+ * attempt's claim (`receipt`), with what it returned
  * (`result`, kept for a retry of the same submission) and what it stages
  * for its outbox (`intents`). All of it commits, its receipt's outcome
  * and outbox entries included, or none of it.
@@ -382,10 +381,7 @@ export const commitSchema = z
     actor: auditActorSchema,
     roles: writerRolesSchema,
     schemaHash: schemaHashSchema,
-    receipt: z.strictObject({
-      receiptId: sha256Schema,
-      fence: z.number().int().min(1),
-    }),
+    receipt: heldSchema,
     stagedAt: z.number().int().min(0),
     readSet: readSetSchema.default({}),
     writes: z.array(storeWriteSchema).max(commitMaxWrites),

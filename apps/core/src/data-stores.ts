@@ -8,7 +8,11 @@ import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
 import type { ReadRequest } from "@grasp-os/shared/store-reads";
-import { committedSchema, dataErrors } from "@grasp-os/shared/stores";
+import {
+  committedSchema,
+  dataErrors,
+  heldSchema,
+} from "@grasp-os/shared/stores";
 import type {
   ClaimInput,
   Claimed,
@@ -79,11 +83,11 @@ import type {
 //   its records are never stuck (erasure, GRA-335).
 // - A store is deleted while something still relies on it: the store's
 //   own object refuses (`data.store_in_use`) while any receipt not yet
-//   expired refers to it, which an attempt in flight, a retry to come, a
-//   live workflow run or an outbox entry still owed keeps. The check and
-//   the deletion mark are one transaction in the object, so no claim lands
-//   in between, and every call after the mark is refused there, whatever
-//   core's inventory says.
+//   expired refers to it, which a retry to come, a live workflow run or an
+//   outbox entry still owed keeps. The check and the deletion mark are one
+//   transaction in the object, so no commit lands in between, and every
+//   call after the mark is refused there, whatever core's inventory says:
+//   an attempt still running commits nothing.
 // - A store is deleted under a sealed release that may still run on it (a
 //   current version, one of its last kept releases, a pinned run, an open
 //   page's lease): refused (`data.store_bound`) while any release its App
@@ -177,7 +181,7 @@ const readResultSchema = z.strictObject({
 /** A claim's answer, as JSON text over RPC (data-store.ts). */
 const claimedSchema = z.union([
   z.strictObject({
-    held: z.strictObject({ receiptId: z.string(), fence: z.number().int() }),
+    held: heldSchema,
     startedAt: z.number().int(),
     seed: z.string(),
   }),

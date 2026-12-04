@@ -230,10 +230,11 @@ export const recordRefs = sqliteTable(
 
 /**
  * A mutation's receipt (data-store.ts), under the hash of its scope and
- * key: the hash of its input, the fence the attempt holding it claimed
- * last, and, once its mutation committed, the outcome, committed in the
- * same transaction as its records. Kept until `retain_until`, which each
- * claim and its commit set, and while the workflow run it names is live;
+ * key: the hash of its input and the outcome, written by its commit in
+ * the same transaction as its records. A release before also wrote one,
+ * without an outcome, as an attempt began, and moved its fence on with
+ * each; a commit takes such a row over. Kept until `retain_until`, which
+ * its commit sets, and while the workflow run it names is live;
  * then its outcome goes and it stays a tombstone (`expired_at`), so its
  * key reused is refused as expired, until the tombstone goes too.
  */
@@ -247,14 +248,13 @@ export const receipts = sqliteTable(
     runId: text("run_id"),
     inputHash: text("input_hash").notNull(),
     fence: integer().notNull(),
-    /** When the attempt holding it must commit by, as it claimed. */
+    /** When the attempt that committed had to commit by. */
     deadline: integer().notNull(),
     createdAt: integer("created_at").notNull(),
     /**
-     * The random seed (64 hex digits) the mutation's randomness answers
-     * from in every attempt (function-host.ts), made with the receipt. The
-     * default is only there for SQLite to add the column: its migration
-     * gives every receipt made before it a seed of its own.
+     * The random seed (64 hex digits) a release before kept for every
+     * attempt of a mutation not yet committed. A commit writes none: each
+     * attempt has its own (function-host.ts).
      */
     seed: text().notNull().default(""),
     retainUntil: integer("retain_until").notNull(),

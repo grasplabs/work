@@ -50,7 +50,6 @@ import {
   recordIdSchema,
   stagedWritesSchema,
   storeIntentSchema,
-  receiptScopeSchema,
   schemaAnswerSchema,
   schemaAnswersMax,
   storedFieldsSchema,
@@ -62,6 +61,7 @@ import type {
   Claimed,
   Commit,
   Committed,
+  Held,
   StagedWrites,
   StoreFields,
   StoredRecord,
@@ -202,34 +202,39 @@ import {
 // leaves its revision and update time as they were.
 //
 // Every commit is made under a receipt (`sdk_mutation_receipts`), which
-// the attempt claims before its handler runs, and the commit writes its
-// outcome and its outbox entries in the same transaction as its records.
+// the commit writes, with its outcome and its outbox entries, in the same
+// transaction as its records. Before its handler runs, an attempt only
+// looks its receipt up (`claim`), writing nothing: a mutation leaves
+// nothing outside the store before its commit (what it starts or sends
+// is an intent, in the outbox), so there is nothing to hold, and an
+// attempt the object never hears from again leaves nothing behind. As
+// Convex records a mutation's request in the mutation's own transaction.
 // One object's transaction is all the fencing they need. Threat model, and
 // how each is closed:
 //
-// - A stale attempt commits after a newer one began: every claim moves
-//   the receipt's fence on, and a commit is refused
-//   (`submission.superseded`) unless it holds the current fence, checked
-//   in its transaction. Every attempt under a receipt has the same input
-//   (other input is refused at the claim), so an attempt that finds its
-//   mutation committed by another answers that outcome.
+// - Two attempts of one submission run at once (a resend while the first
+//   still runs, or after the object restarted under it): both may run,
+//   one commits. The commit looks the receipt up in its transaction, and
+//   an attempt that finds its mutation committed by another answers that
+//   outcome, writing nothing.
 // - A call is killed, or times out, after its handler staged its writes:
 //   nothing is written before the commit, and the commit checks the
-//   attempt's deadline by this object's clock, in its transaction
-//   (`submission.deadline_passed`). A killed attempt's claim only holds
-//   the key; the next attempt claims again and commits once.
+//   attempt's own deadline by this object's clock, in its transaction
+//   (`submission.deadline_passed`). The next attempt commits once.
 // - A commit's answer is lost, then retried: the retry's claim finds the
 //   outcome and answers it, writing nothing.
-// - A key is reused with other input: `submission.key_conflict`; a key
-//   whose receipt expired is `submission.expired` while its tombstone is
-//   kept.
+// - A key is reused with other input: `submission.key_conflict`, at the
+//   claim once a receipt is written, and at the commit for attempts that
+//   ran at once; a key whose receipt expired is `submission.expired` while
+//   its tombstone is kept.
 // - A key crosses callers or functions: a receipt's ID hashes the store,
 //   the whole scope (person, resource, binding, contract and its version,
-//   function kind) and the key, and a commit is refused unless its
-//   principal is the receipt's.
-// - A receipt expires under a commit: every claim keeps it a retention
-//   from then, and the commit another from the commit; a receipt whose
-//   outbox still owes an entry, or whose run is live, is never expired.
+//   function kind) and the key, which the commit hashes again from the
+//   claim it carries, and a commit is refused unless its principal is the
+//   claim's, and so the receipt's.
+// - A receipt expires under a commit: the commit keeps it a retention
+//   from the commit; a receipt whose outbox still owes an entry, or whose
+//   run is live, is never expired.
 // - An outbox entry is lost or handed over twice: it commits with its
 //   records, stays until settled, is leased before each hand-over and
 //   settled only by the lease holder, and keeps one ID however often it is
@@ -402,7 +407,7 @@ const encoder = new TextEncoder();
 
 const dayMs = 24 * 60 * 60 * 1000;
 
-/** How long a receipt is kept from each claim, and from its commit. */
+/** How long a receipt is kept from its commit. */
 const retentionMs = submissionRetentionDays * dayMs;
 
 /** How long a tombstone is kept, so a key reused late is refused as expired. */
@@ -534,18 +539,16 @@ const outcomeOf = (stored: string): Committed => {
 };
 
 /**
- * The resource a receipt's scope names (stored as JSON): what a commit
- * made under it came through, for its cascade job's audit events.
+ * A receipt's ID: the hash of its store, its whole scope and its key, so
+ * the same key under another store or scope is another receipt.
  */
-const resourceOfScope = (scope: string): string | null => {
-  try {
-    return (
-      receiptScopeSchema.safeParse(JSON.parse(scope)).data?.resource ?? null
-    );
-  } catch {
-    return null;
-  }
-};
+const receiptIdOf = async (
+  storeId: StoreId,
+  { scope, key }: Pick<Held, "scope" | "key">
+): Promise<string> =>
+  await sha256Hex(
+    canonicalJson({ storeId, scope: { ...scope }, key: [...key] })
+  );
 
 /** Whether a receipt's outbox owes no entry, which the sweep requires. */
 const nothingOwed = sql`NOT EXISTS (SELECT 1 FROM ${outbox} WHERE ${outbox.receiptId} = ${receipts.receiptId} AND ${outbox.settledAt} IS NULL)`;
@@ -1146,9 +1149,6 @@ const lacks = (
   { field, absent, nulls }: PlannedFill
 ): boolean =>
   Object.hasOwn(fields, field) ? nulls && fields[field] === null : absent;
-
-/** A receipt's seed: 32 bytes, as hex. */
-const seedPattern = /^[0-9a-f]{64}$/u;
 
 export class StoreHost {
   readonly ctx: DurableObjectState;
@@ -3035,100 +3035,78 @@ export class StoreHost {
   }
 
   /**
-   * Claims a mutation's receipt for a new attempt, before its handler
-   * runs: a new receipt, or the fence of the one it has moved on, keeping
-   * it at least a retention from now. Answers the outcome instead when
-   * the mutation committed already, writing nothing;
+   * Looks a mutation's receipt up for a new attempt, before its handler
+   * runs, writing nothing of it: the attempt may run and commit under it
+   * (`held`), with a start time and a random seed of its own. Answers the
+   * outcome instead when the mutation committed already;
    * `submission.key_conflict` when the key was used for other input, and
    * `submission.expired` when its receipt expired. Call it only once the
    * caller is authorized in full.
    */
   async claim(input: ClaimInput): Promise<Claimed> {
-    const { storeId, scope, key, inputHash, runId, deadline } =
-      dataErrors.parse("data.invalid", claimSchema, input);
-    const receiptId = await sha256Hex(
-      canonicalJson({ storeId, scope: { ...scope }, key: [...key] })
+    const { storeId, ...held } = dataErrors.parse(
+      "data.invalid",
+      claimSchema,
+      input
     );
-    // A new receipt's, kept with it: every attempt answers from the same.
-    const seed = toHex(crypto.getRandomValues(new Uint8Array(32)));
-    const claimed = this.ctx.storage.transactionSync((): Claimed => {
-      this.#bind(storeId);
-      const now = Date.now();
-      const receipt = this.#db
-        .select()
-        .from(receipts)
-        .where(eq(receipts.receiptId, receiptId))
-        .get();
-      if (receipt === undefined) {
-        this.#db
-          .insert(receipts)
-          .values({
-            receiptId,
-            scope: canonicalJson({ ...scope }),
-            principal: scope.principal,
-            runId,
-            inputHash,
-            fence: 1,
-            deadline,
-            createdAt: now,
-            retainUntil: now + retentionMs,
-            seed,
-          })
-          .run();
-        return { held: { receiptId, fence: 1 }, startedAt: now, seed };
+    const receiptId = await receiptIdOf(storeId, held);
+    // A store nothing used yet is bound, once; after that a claim writes
+    // nothing at all.
+    this.#bind(storeId);
+    return (
+      this.#committedAs(receiptId, held.inputHash) ?? {
+        held,
+        startedAt: Date.now(),
+        seed: toHex(crypto.getRandomValues(new Uint8Array(32))),
       }
-      if (receipt.expiredAt !== null) {
-        throw submissionErrors.create("submission.expired");
-      }
-      if (receipt.inputHash !== inputHash) {
-        throw submissionErrors.create("submission.key_conflict");
-      }
-      if (receipt.outcome !== null) {
-        return {
-          outcome: outcomeOf(receipt.outcome),
-          startedAt: receipt.createdAt,
-        };
-      }
-      const fence = receipt.fence + 1;
-      // One without a seed of its own (written by a release from before
-      // receipts kept one, after a rollback) is given one now, kept for
-      // its later attempts.
-      const kept = seedPattern.test(receipt.seed) ? receipt.seed : seed;
-      this.#db
-        .update(receipts)
-        .set({
-          fence,
-          deadline,
-          retainUntil: Math.max(receipt.retainUntil, now + retentionMs),
-          seed: kept,
-        })
-        .where(eq(receipts.receiptId, receiptId))
-        .run();
-      return {
-        held: { receiptId, fence },
-        startedAt: receipt.createdAt,
-        seed: kept,
-      };
-    });
-    await this.schedule();
-    return claimed;
+    );
+  }
+
+  /**
+   * What a mutation committed under `receiptId` with input `inputHash`,
+   * and when (call it inside a transaction for a commit): none when
+   * nothing committed, a receipt a release before wrote as an attempt
+   * began included; `submission.expired` when its receipt expired, and
+   * `submission.key_conflict` when it is another input's.
+   */
+  #committedAs(
+    receiptId: string,
+    inputHash: string
+  ): { outcome: Committed; startedAt: number } | undefined {
+    const receipt = this.#db
+      .select()
+      .from(receipts)
+      .where(eq(receipts.receiptId, receiptId))
+      .get();
+    if (receipt === undefined) {
+      return undefined;
+    }
+    if (receipt.expiredAt !== null) {
+      throw submissionErrors.create("submission.expired");
+    }
+    if (receipt.inputHash !== inputHash) {
+      throw submissionErrors.create("submission.key_conflict");
+    }
+    return receipt.outcome === null
+      ? undefined
+      : { outcome: outcomeOf(receipt.outcome), startedAt: receipt.createdAt };
   }
 
   /**
    * Commits a mutation's staged writes in one transaction, with its
-   * receipt's outcome (its inserted IDs and what it returned) and its
-   * outbox entries, or nothing: the attempt must hold the receipt's
-   * current fence (`submission.superseded`) before its deadline
-   * (`submission.deadline_passed`); every table it read must still be at
-   * the generation it read (`data.reads_changed`); each record a patch,
-   * replacement or deletion changes must still be there, and the
-   * principal's under `owner` access, otherwise `data.conflict`. Every
-   * write is checked against the access of the
-   * schema it is pinned to, for the principal and the roles core resolved
-   * just before (`#apply`). An attempt whose mutation another attempt
-   * committed meanwhile answers that outcome. Inserted records are owned
-   * by the principal, under the IDs core minted. An intent whose kind
-   * nothing in `consumers` takes is refused
+   * receipt, written from the attempt's claim with the outcome (its
+   * inserted IDs and what it returned), and its outbox entries, or
+   * nothing: before the attempt's deadline (`submission.deadline_passed`);
+   * every table it read must still be at the generation it read
+   * (`data.reads_changed`); each record a patch, replacement or deletion
+   * changes must still be there, and the principal's under `owner`
+   * access, otherwise `data.conflict`. Every write is checked against the
+   * access of the schema it is pinned to, for the principal and the roles
+   * core resolved just before (`#apply`). An attempt whose mutation
+   * another attempt committed meanwhile answers that outcome; one with
+   * other input under the key is refused (`submission.key_conflict`).
+   * Inserted records are owned by the principal, under the IDs core
+   * minted. An intent whose kind nothing in `consumers` takes is refused
    * (`submission.intent_unsupported`).
    */
   async commit(input: Commit, consumers: OutboxConsumers): Promise<Committed> {
@@ -3146,30 +3124,21 @@ export class StoreHost {
       attachable,
       result,
     } = dataErrors.parse("data.invalid", commitSchema, input);
+    // Its receipt's ID hashes the scope, so this is the receipt's too.
+    if (held.scope.principal !== principal.userId) {
+      throw dataErrors.create("data.receipt_invalid");
+    }
+    const receiptId = await receiptIdOf(storeId, held);
     const pinned = await this.#pinned(storeId, schemaHash);
     const committed = this.ctx.storage.transactionSync((): Committed => {
       this.#bind(storeId);
       const now = Date.now();
-      const receipt = this.#db
-        .select()
-        .from(receipts)
-        .where(eq(receipts.receiptId, held.receiptId))
-        .get();
-      if (receipt === undefined || receipt.principal !== principal.userId) {
-        throw dataErrors.create("data.receipt_invalid");
+      // Another attempt of the submission committed first.
+      const before = this.#committedAs(receiptId, held.inputHash);
+      if (before !== undefined) {
+        return before.outcome;
       }
-      if (receipt.expiredAt !== null) {
-        throw submissionErrors.create("submission.expired");
-      }
-      if (receipt.outcome !== null) {
-        return outcomeOf(receipt.outcome);
-      }
-      if (receipt.fence !== held.fence) {
-        throw submissionErrors.create("submission.superseded");
-      }
-      // The deadline its attempt claimed with: the fence says this
-      // attempt made the last claim.
-      if (now >= receipt.deadline) {
+      if (now >= held.deadline) {
         throw submissionErrors.create("submission.deadline_passed");
       }
       if (stagedAt > now + stagedAheadMs) {
@@ -3219,10 +3188,10 @@ export class StoreHost {
           ? undefined
           : {
               job: this.#startCascadeJob(cascadeJob, {
-                receiptId: held.receiptId,
+                receiptId,
                 principal: principal.userId,
-                resourceId: resourceOfScope(receipt.scope),
-                runId: receipt.runId,
+                resourceId: held.scope.resource,
+                runId: held.runId,
                 actor,
                 now,
               }),
@@ -3302,15 +3271,25 @@ export class StoreHost {
         ...(cascaded.length === 0 ? {} : { cascaded }),
         ...(cascadePending === undefined ? {} : { cascadePending }),
       };
+      // Its columns a release before reads too: one fence, the
+      // attempt's deadline.
+      const written = {
+        scope: canonicalJson({ ...held.scope }),
+        principal: principal.userId,
+        runId: held.runId,
+        inputHash: held.inputHash,
+        fence: 1,
+        deadline: held.deadline,
+        createdAt: now,
+        retainUntil: now + retentionMs,
+        outcome: JSON.stringify(outcome),
+        committedAt: now,
+        commit: counted.commits,
+      };
       this.#db
-        .update(receipts)
-        .set({
-          outcome: JSON.stringify(outcome),
-          committedAt: now,
-          commit: counted.commits,
-          retainUntil: Math.max(receipt.retainUntil, now + retentionMs),
-        })
-        .where(eq(receipts.receiptId, held.receiptId))
+        .insert(receipts)
+        .values({ receiptId, ...written })
+        .onConflictDoUpdate({ target: receipts.receiptId, set: written })
         .run();
       for (const [position, intent] of intents.entries()) {
         this.#db
@@ -3319,8 +3298,8 @@ export class StoreHost {
             // The commit's number makes it unique: a key whose tombstone
             // went can commit again under the same receipt ID, and its
             // entries must not pass for the ones a consumer already took.
-            id: `${held.receiptId}:${counted.commits}:${position}`,
-            receiptId: held.receiptId,
+            id: `${receiptId}:${counted.commits}:${position}`,
+            receiptId,
             position,
             kind: intent.kind,
             intent: JSON.stringify(intent),
@@ -4704,7 +4683,7 @@ export class StoreHost {
    * entry is not due; one whose run is live is looked at again a day
    * later; the others lose their outcome and settled entries and stay as
    * tombstones. Each page's transaction checks again that each receipt is
-   * still due, so a claim or commit landing while the runs were looked up
+   * still due, so a commit landing while the runs were looked up
    * keeps its receipt. Goes on a page at a time until nothing is due or
    * its budget is spent; the next alarm continues. Run by the alarm.
    */
@@ -4966,11 +4945,12 @@ export class StoreHost {
 
   /**
    * Deletes the store for `actor`, unless a receipt still refers to it:
-   * one not yet expired (`data.store_in_use`), which a mutation in flight,
-   * a retry still to come, a live workflow run or an outbox entry still
-   * owed keeps. Checked in the transaction that marks the store deleted
-   * (with who and when), so no claim can land between the check and the
-   * mark; every call after it is refused (`#bind`). Answers when it was
+   * one not yet expired (`data.store_in_use`), which a retry still to
+   * come, a live workflow run or an outbox entry still owed keeps.
+   * Checked in the transaction that marks the store deleted (with who and
+   * when), so no commit can land between the check and the mark; every
+   * call after it is refused (`#bind`), so a mutation still running
+   * commits nothing. Answers when it was
    * deleted. Deleting a deleted store changes nothing and answers the
    * first deletion, so core can repeat one its inventory didn't record.
    * The alarm records it in core, then purges the records.

@@ -226,7 +226,6 @@ const retryableCodes: ReadonlySet<string> = new Set([
   "query.concurrent_change",
   "mutation.concurrent_change",
   "data.reads_changed",
-  "submission.superseded",
   "submission.deadline_passed",
   // Nothing was sent; room comes back as requests under way settle.
   "permission.budget_busy",

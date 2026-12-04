@@ -974,7 +974,6 @@ describe("the session client and lost access", () => {
     "function.sandbox_busy",
     "function.sandbox_unavailable",
     "mutation.concurrent_change",
-    "submission.superseded",
     // Answered while the first call's receipt has no outcome yet.
     "submission.key_conflict",
     "submission.expired",
