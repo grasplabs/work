@@ -1,10 +1,10 @@
-// What core, the package builder and the spec reader share of checking a
-// connector's source and generating its tools: what a connector's files
-// may be, and what their connector entries answer (packages/worker.ts,
-// spec-reader.ts). How its files are type-checked is type-check.ts's
-// (`connectorCheckRequest`). The spec is read in the spec reader alone
-// (connector-spec.ts), never in core: core hands it over as bytes and
-// reads none of it.
+// What core and the spec reader share of checking a connector's source and
+// generating its tools: what a connector's files may be, what the
+// `connector` target's refusals say, how large a spec and the tools made
+// from it may be, and what the spec reader answers (spec-reader.ts). How
+// its files are type-checked is type-check.ts's (`connectorCheckRequest`).
+// The spec is read in the spec reader alone (connector-spec.ts), never in
+// core: core hands it over as bytes and reads none of it.
 
 import type { Diagnostic } from "./diagnostic.ts";
 import type { SkippedOperation } from "./openapi.ts";
@@ -45,6 +45,12 @@ export const connectorFileProblems = (
 /** What the `connector` target refused, as diagnostics. */
 export const buildDiagnostics = (refusals: readonly string[]): Diagnostic[] =>
   refusals.map((message) => ({ rule: "build", severity: "error", message }));
+
+/** The largest spec read: the largest public ones are about 7 MB. */
+export const specMaxBytes = 16 * 1024 * 1024;
+
+/** What a spec larger than `specMaxBytes` is told. */
+export const specTooLarge = `The spec is larger than ${specMaxBytes / 1024 / 1024} MiB. Use a smaller spec, or one with only the operations the connector needs.`;
 
 /** The name the spec goes by as core hands it over a chunk at a time (`inOrderReader`). */
 export const specPart = "spec";

@@ -11,14 +11,15 @@ import type { DeclaredShapes } from "@grasp-os/runtime/connector/declared";
 import { descriptorFromText } from "@grasp-os/runtime/host";
 import { readWhole } from "@grasp-os/shared/chunks";
 import type { ChunkRead } from "@grasp-os/shared/chunks";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connect";
 import { z } from "zod";
 
-import { specPart } from "./connector-check.ts";
+import { specMaxBytes, specPart, specTooLarge } from "./connector-check.ts";
 import type { ConnectorToolsAnswer } from "./connector-check.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { checkMirror, mirrorToolsOf } from "./mirror.ts";
 import type { MirrorProblem } from "./mirror.ts";
-import { SpecError, specMaxBytes } from "./openapi-document.ts";
+import { SpecError } from "./openapi-document.ts";
 import { generateConnector } from "./openapi-source.ts";
 import type { GenerateOptions } from "./openapi-source.ts";
 import { readSpec } from "./openapi.ts";
@@ -64,9 +65,6 @@ const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
 const specRefusal = (message: string): Diagnostic[] => [
   { rule: "openapi", severity: "error", message },
 ];
-
-/** What a spec that is larger than `specMaxBytes` is told. */
-export const specTooLarge = `The spec is larger than ${specMaxBytes / 1024 / 1024} MiB. Use a smaller spec, or one with only the operations the connector needs.`;
 
 /**
  * What reading a spec threw, said as the spec's refusal: what the reader
@@ -121,6 +119,21 @@ export const connectorToolsOf = async (
   }
   try {
     const { source, spec } = await generateConnector(text, url, options);
+    // A spec's shared schemas are typed again in each operation that
+    // answers them, so a spec well within `specMaxBytes` can make source
+    // larger than a connector's code may be: refused here, not handed on.
+    if (source.length > connectorCodeMaxLength) {
+      return {
+        ok: false,
+        diagnostics: [
+          {
+            rule: "limits",
+            severity: "error",
+            message: `The tools made from the spec come to more than ${connectorCodeMaxLength / 1024 / 1024} MiB of code, more than a connector may have. Use a spec with only the operations the connector needs.`,
+          },
+        ],
+      };
+    }
     return {
       ok: true,
       source,
@@ -193,11 +206,14 @@ export const connectorMirrorOf = async (
         `The spec given isn't the one its tools were generated from: its SHA-256 is ${spec.sha256}, and the connector records ${openapi.sha256}. Generate its tools again from this spec, or give the spec they were generated from.`
       );
     }
-    // Held to a spec, it calls the API the spec describes, nowhere else.
+    // Held to a spec, it calls the API the spec describes, nowhere else:
+    // its one host is the spec's, so every route of its manifest is on it
+    // (the manifest's own rule), and its base is the spec's.
     const base = shapes.data.base ?? "";
-    if (base !== spec.base || !made.data.hosts.includes(spec.host)) {
+    const { hosts } = made.data;
+    if (base !== spec.base || hosts.length !== 1 || hosts[0] !== spec.host) {
       return mirrorError(
-        `It calls ${made.data.hosts.join(", ")}${base}, but its spec is of ${spec.host}${spec.base}.`
+        `It calls ${hosts.map((host) => `${host}${base}`).join(", ")}, and its spec is of ${spec.host}${spec.base} alone: a connector held to a spec calls that API and no other.`
       );
     }
   }

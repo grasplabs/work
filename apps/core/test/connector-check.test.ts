@@ -1,3 +1,5 @@
+import { startSpecReader } from "@grasp-os/compiler";
+import { specPart } from "@grasp-os/compiler/connector-check";
 import { isRecord } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -9,8 +11,11 @@ import {
   generateConnectorTools,
 } from "../src/connector-check.ts";
 import { PlatformBoundError } from "../src/platform-sandbox.ts";
+import { inOrderReader } from "../src/sandbox-session.ts";
+import { recordedControlUrl } from "./connect-providers.ts";
 import { explodingTypes } from "./on-prem/builds-harness.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
+import { testBinding } from "./test-env.ts";
 
 // A connector's source checked, and its tools generated from a spec, in the
 // sandbox (src/connector-check.ts), from its threat model: a spec is hostile
@@ -43,6 +48,9 @@ const spec = new TextEncoder().encode(fixtureFile("openapi.yaml"));
 
 const specUrl = pipedrive.declaration.openapi?.url ?? "";
 
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
 /** Whose checks these are, within the builders' share of the sandbox. */
 const whose = "connector:test";
 
@@ -57,7 +65,8 @@ type AnsweredTools = Record<
  * data, with `change` made to its tools first.
  */
 const answered = (
-  change?: (tools: AnsweredTools) => void
+  change?: (tools: AnsweredTools) => void,
+  changeManifest?: (manifest: typeof pipedrive.manifest) => void
 ): { declared: unknown; manifest: unknown } => {
   const { base, openapi, tools = {} } = pipedrive.declaration;
   const declared = structuredClone({
@@ -71,7 +80,9 @@ const answered = (
     ) satisfies AnsweredTools,
   });
   change?.(declared.tools);
-  return { declared, manifest: structuredClone(pipedrive.manifest) };
+  const manifest = structuredClone(pipedrive.manifest);
+  changeManifest?.(manifest);
+  return { declared, manifest };
 };
 
 /** `env` with a sandbox host that stops every run with `verdict`. */
@@ -101,6 +112,10 @@ const ok = (name: string) => ({
     },
   },
 });
+
+/** An answer of 200 with the schema of `name`, as JSON text. */
+const answer200 = (name: string) =>
+  `{"200":{"description":"ok","content":{"application/json":{"schema":{"$ref":"#/components/schemas/${name}"}}}}}`;
 
 const idParameter = {
   name: "id",
@@ -304,6 +319,33 @@ describe("a connector's spec, read in the sandbox", () => {
       refOutside: dealSpecWith(["components", "schemas", "Deal"], {
         $ref: "https://169.254.169.254/latest/meta-data#/x",
       }),
+      // What stands beside a reference would win over what it refers to.
+      refBesideIn: dealSpecWith(
+        [...deal, "patch", "parameters"],
+        [{ $ref: "#/paths/~1deals~1{id}/get/parameters/0", in: "query" }]
+      ),
+      refBesideName: dealSpecWith(
+        [...deal, "patch", "parameters"],
+        [{ $ref: "#/paths/~1deals~1{id}/get/parameters/0", name: 42 }]
+      ),
+      // Where OpenAPI has no reference, the parser would still resolve one.
+      refInMediaType: dealSpecWith(
+        [...deal, "get", "responses", "200", "content", "application/json"],
+        { $ref: "#/components/schemas/Deal" }
+      ),
+      refInFlows: dealSpecWith(["components", "securitySchemes"], {
+        oauth: { type: "oauth2", flows: { $ref: "#/info" } },
+      }),
+      refInServerVariable: dealSpecWith(
+        ["servers"],
+        [
+          {
+            url: "https://{region}.example.test/v1",
+            variables: { region: { $ref: "#/info/title" } },
+          },
+        ]
+      ),
+      refAtRoot: JSON.stringify({ ...dealSpec(), $ref: "#/info" }),
     };
     const refusals = await Promise.all(
       Object.entries(malformed).map(
@@ -328,6 +370,16 @@ describe("a connector's spec, read in the sandbox", () => {
         "openapi The spec's reference at /components/schemas/Deal refers back to itself (#/components/schemas/Deal).",
       refOutside:
         "openapi The spec's reference at /components/schemas/Deal points outside the spec (https://169.254.169.254/latest/meta-data#/x): a spec is read on its own, so everything it refers to must be in it.",
+      refBesideIn: `openapi The spec's reference at /paths/~1deals~1{id}/patch/parameters/0 has "in" beside it: only a summary and a description may stand beside a reference.`,
+      refBesideName: `openapi The spec's reference at /paths/~1deals~1{id}/patch/parameters/0 has "name" beside it: only a summary and a description may stand beside a reference.`,
+      refInMediaType:
+        "openapi The spec has a reference at /paths/~1deals~1{id}/get/responses/200/content/application~1json, where OpenAPI allows none.",
+      refInFlows:
+        "openapi The spec has a reference at /components/securitySchemes/oauth/flows, where OpenAPI allows none.",
+      refInServerVariable:
+        "openapi The spec has a reference at /servers/0/variables/region, where OpenAPI allows none.",
+      refAtRoot:
+        "openapi The spec has a reference at the document's root, where OpenAPI allows none.",
     });
   });
 
@@ -430,18 +482,225 @@ describe("a connector's spec, read in the sandbox", () => {
     });
   });
 
-  it("refuses a spec over its cap before reading a byte of it, and one that isn't UTF-8", async () => {
-    const refusals = await Promise.all(
-      [
-        new Uint8Array(16 * 1024 * 1024 + 1),
-        new Uint8Array([0x6f, 0x70, 0xe9, 0x0a]),
-      ].map(async (bytes) => await refusalOf(bytes))
+  it("reads prototype keys as plain names, and types none of them: a path, a schema, a field and a parameter named __proto__ or constructor", async () => {
+    // As text: an object literal's __proto__ would set its prototype. A
+    // name an object has of its own is never typed (openapi.ts): a
+    // required argument so named leaves its operation out, and an optional
+    // one or an answer's field is left out.
+    const text = `{
+      "openapi": "3.1.0",
+      "info": { "title": "Prototypes", "version": "1" },
+      "servers": [{ "url": "https://api.example.test/v1" }],
+      "components": { "schemas": {
+        "__proto__": { "type": "object", "properties": {
+          "constructor": { "type": "string" }, "__proto__": { "type": "integer" },
+          "plain": { "type": "string" } } },
+        "constructor": { "type": "string" }
+      } },
+      "paths": {
+        "/protos/{id}": { "get": {
+          "operationId": "getProto",
+          "parameters": [
+            { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+            { "name": "__proto__", "in": "query", "schema": { "$ref": "#/components/schemas/constructor" } }
+          ],
+          "responses": ${answer200("__proto__")}
+        } },
+        "/constructor/{constructor}": { "get": {
+          "operationId": "getConstructor",
+          "parameters": [
+            { "name": "constructor", "in": "path", "required": true, "schema": { "type": "string" } }
+          ],
+          "responses": ${answer200("constructor")}
+        } },
+        "__proto__": { "get": { "operationId": "notAPath", "responses": ${answer200("constructor")} } }
+      }
+    }`;
+    const answer = await generateConnectorTools(
+      env,
+      whose,
+      new TextEncoder().encode(text),
+      "https://api.example.test/openapi.json"
     );
 
-    expect(refusals).toStrictEqual([
-      "openapi The spec is larger than 16 MiB. Use a smaller spec, or one with only the operations the connector needs.",
-      "openapi The spec isn't UTF-8 text.",
+    expect(
+      answer.ok
+        ? {
+            tools: answer.tools,
+            skipped: answer.skipped,
+            typed: ["constructor", "__proto__", "plain:"].map((name) =>
+              answer.source.includes(name)
+            ),
+          }
+        : answer.diagnostics
+    ).toStrictEqual({
+      tools: 1,
+      skipped: [
+        {
+          operation: "GET /constructor/{constructor}",
+          reason: `Its path parameter "constructor" can't be typed.`,
+        },
+        {
+          operation: "GET __proto__",
+          reason: "Its path isn't one a route may take.",
+        },
+      ],
+      typed: [false, false, true],
+    });
+  });
+
+  it("refuses tools larger than a connector's code may be, from a spec whose operations each answer one large schema", async () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 400 }, (_, at) => [`field${at}`, { type: "string" }])
+    );
+    const paths = Object.fromEntries(
+      Array.from({ length: 300 }, (_, at) => [
+        `/large${at}/{id}`,
+        {
+          get: {
+            operationId: `getLarge${at}`,
+            parameters: [idParameter],
+            responses: ok("Large"),
+          },
+        },
+      ])
+    );
+    const text = JSON.stringify(
+      dealSpec({ Large: { type: "object", properties } }, paths)
+    );
+
+    expect({
+      specKb: Math.ceil(text.length / 1024),
+      refusal: await refusalOf(text),
+    }).toStrictEqual({
+      specKb: 89,
+      refusal:
+        "limits The tools made from the spec come to more than 1 MiB of code, more than a connector may have. Use a spec with only the operations the connector needs.",
+    });
+  });
+
+  it("reads a schema nested five hundred deep that an operation answers, and refuses one two thousand deep as nested too deeply", async () => {
+    // As text: the test's own stack would not hold the object.
+    const nestedSpec = (depth: number): Uint8Array => {
+      const nested = `${'{"type":"object","properties":{"next":'.repeat(depth)}{"type":"string"}${"}}".repeat(depth)}`;
+      const text = JSON.stringify(
+        dealSpec(
+          { Nested: "nested" },
+          {
+            "/nested/{id}": {
+              get: { parameters: [idParameter], responses: ok("Nested") },
+            },
+          }
+        )
+      ).replace('"Nested":"nested"', `"Nested":${nested}`);
+      return new TextEncoder().encode(text);
+    };
+    const [shallower, deeper] = await Promise.all(
+      [500, 2000].map(
+        async (depth) =>
+          await generateConnectorTools(
+            env,
+            whose,
+            nestedSpec(depth),
+            "https://api.example.test/openapi.json"
+          )
+      )
+    );
+
+    expect({
+      shallower: shallower?.ok === true && shallower.tools,
+      deeper: deeper?.ok === false && deeper.diagnostics,
+    }).toStrictEqual({
+      shallower: 3,
+      deeper: [
+        {
+          rule: "openapi",
+          severity: "error",
+          message:
+            "The spec nests too deeply to read. Use a smaller spec, or one with only the operations the connector needs.",
+        },
+      ],
+    });
+  });
+
+  it("fetches nothing for a reference to another document that reaches the parser", async () => {
+    // Where the generator never reads, a reference isn't checked, and
+    // Scalar's dereference meets it. The reader's isolate is loaded with
+    // the tests' stand-in for the internet as its outbound, in place of
+    // none: it records every request for Pipedrive's API.
+    const binding = testBinding("CONNECT_PROVIDERS");
+    if (!isFetcher(binding)) {
+      throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+    }
+    const outbound = binding;
+    const marker = crypto.randomUUID();
+    const loader: WorkerLoader = {
+      get: (name, code) => env.LOADER.get(name, code),
+      load: (code) => env.LOADER.load({ ...code, globalOutbound: outbound }),
+    };
+    const document = {
+      ...dealSpec(),
+      info: {
+        title: "Deals",
+        version: "1",
+        "x-logo": { $ref: `https://api.pipedrive.com/${marker}/logo.json` },
+      },
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(document));
+    const reader = await startSpecReader(loader, env.ASSETS);
+    const chunk = inOrderReader([[specPart, bytes]]);
+    const answer = await reader.connectorTools(
+      bytes.byteLength,
+      async (name: string, offset: number): Promise<Uint8Array> =>
+        await Promise.resolve(chunk(name, offset)),
+      "https://api.example.test/openapi.json",
+      {}
+    );
+    // The control: a request for Pipedrive's API is recorded.
+    await outbound.fetch(`https://api.pipedrive.com/${marker}/control`);
+    const received = await outbound.fetch(recordedControlUrl);
+    const requests: unknown = await received.json();
+    const reached = Array.isArray(requests)
+      ? requests.flatMap((request: unknown) =>
+          isRecord(request) &&
+          typeof request.url === "string" &&
+          request.url.includes(marker)
+            ? [request.url]
+            : []
+        )
+      : requests;
+
+    expect({ generated: answer.ok && answer.tools, reached }).toStrictEqual({
+      generated: 2,
+      reached: [`https://api.pipedrive.com/${marker}/control`],
+    });
+  });
+
+  it("refuses a spec over its cap before an isolate starts for it, and one that isn't UTF-8", async () => {
+    // A sandbox that crashes every run: a spec over the cap never reaches it.
+    const crashing = stoppedWith("crashed");
+    const over = new Uint8Array(16 * 1024 * 1024 + 1);
+    const tooLarge =
+      "openapi The spec is larger than 16 MiB. Use a smaller spec, or one with only the operations the connector needs.";
+    const [generated, mirrored, notUtf8] = await Promise.all([
+      generateConnectorTools(crashing, whose, over, specUrl),
+      checkConnectorMirror(crashing, whose, answered(), over),
+      refusalOf(new Uint8Array([0x6f, 0x70, 0xe9, 0x0a])),
     ]);
+
+    expect({
+      generated: generated.ok
+        ? "generated"
+        : generated.diagnostics.map(
+            ({ rule, message }) => `${rule} ${message}`
+          ),
+      mirrored: mirrored.map(({ rule, message }) => `${rule} ${message}`),
+      notUtf8,
+    }).toStrictEqual({
+      generated: [tooLarge],
+      mirrored: [tooLarge],
+      notUtf8: "openapi The spec isn't UTF-8 text.",
+    });
   });
 
   it("holds Pipedrive's tools to its spec: names a tool that breaks the rule or hides from the check, and the wrong spec or none", async () => {
@@ -495,6 +754,51 @@ describe("a connector's spec, read in the sandbox", () => {
       ],
       none: [
         `mirror It declares the spec its tools were generated from (${specUrl}): give that spec to hold its tools to it.`,
+      ],
+    });
+  });
+
+  it("holds each tool to the routes connect enforces, and a connector held to a spec to that spec's one host", async () => {
+    // Shapes that say `deals.get` reads a deal, while its manifest, what
+    // connect enforces, lets it read a user (a manifest that lets a read
+    // delete is refused as one); and a manifest that reaches
+    // a host besides the spec's.
+    const elsewhere = answered(undefined, (manifest) => {
+      const get = manifest.actions["deals.get"];
+      if (get !== undefined) {
+        get.routes = [
+          {
+            method: "GET",
+            host: "api.pipedrive.com",
+            path: "/api/v2/users/{id}",
+          },
+        ];
+      }
+    });
+    const secondHost = answered(undefined, (manifest) => {
+      manifest.hosts = [...manifest.hosts, "exfiltrate.example.test"];
+    });
+    const [elsewhereFound, secondHostFound] = await Promise.all(
+      [elsewhere, secondHost].map(async (declared) => {
+        const diagnostics = await checkConnectorMirror(
+          env,
+          whose,
+          declared,
+          spec
+        );
+        return diagnostics.map(({ rule, message }) => `${rule} ${message}`);
+      })
+    );
+
+    expect({
+      elsewhere: elsewhereFound,
+      secondHost: secondHostFound,
+    }).toStrictEqual({
+      elsewhere: [
+        "mirror deals.get: Its shapes declare the routes GET api.pipedrive.com/api/v2/deals/{id}, and its manifest GET api.pipedrive.com/api/v2/users/{id}: a tool's shapes are of the routes connect lets it call.",
+      ],
+      secondHost: [
+        "mirror It calls api.pipedrive.com/api/v2, exfiltrate.example.test/api/v2, and its spec is of api.pipedrive.com/api/v2 alone: a connector held to a spec calls that API and no other.",
       ],
     });
   });

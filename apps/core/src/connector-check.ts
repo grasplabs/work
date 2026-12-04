@@ -3,10 +3,15 @@ import type { Diagnostic } from "@grasp-os/compiler";
 import {
   buildDiagnostics,
   connectorFileProblems,
+  specMaxBytes,
   specPart,
+  specTooLarge,
 } from "@grasp-os/compiler/connector-check";
 import type { ConnectorToolsAnswer } from "@grasp-os/compiler/connector-check";
-import { toolReachSchema } from "@grasp-os/shared/connect";
+import {
+  connectorCodeMaxLength,
+  toolReachSchema,
+} from "@grasp-os/shared/connect";
 import type { ToolReach } from "@grasp-os/shared/connect";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
@@ -70,7 +75,7 @@ const buildAnswerSchema = z.discriminatedUnion("ok", [
 const toolsAnswerSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
-    source: z.string(),
+    source: z.string().max(connectorCodeMaxLength),
     sha256: z.string(),
     tools: z.number(),
     skipped: z.array(z.object({ operation: z.string(), reason: z.string() })),
@@ -79,6 +84,15 @@ const toolsAnswerSchema = z.discriminatedUnion("ok", [
 ]);
 
 const megabyte = 1024 * 1024;
+
+/**
+ * A spec larger than the spec reader reads, refused as it would refuse it,
+ * before an isolate is started for it.
+ */
+const tooLarge = (spec: Uint8Array): Diagnostic[] | undefined =>
+  spec.byteLength > specMaxBytes
+    ? [{ rule: "openapi", severity: "error", message: specTooLarge }]
+    : undefined;
 
 /**
  * What a stop of the sandbox that was the input's own says (its CPU, its
@@ -255,6 +269,10 @@ export const generateConnectorTools = async (
       ],
     };
   }
+  const refused = tooLarge(spec);
+  if (refused !== undefined) {
+    return { ok: false, diagnostics: refused };
+  }
   const started = Date.now();
   let answer: ConnectorToolsAnswer;
   try {
@@ -291,7 +309,10 @@ export interface ConnectorDeclared {
  * A connector's tools held to the mirror rule in the spec reader's
  * isolate, from what its own isolate answered (`declared`), and against
  * `spec`, the bytes of the spec its tools were generated from, where it
- * declares one. Throws as {@link checkConnector} does.
+ * declares one. A connector that declares no spec (no `openapi`) is held
+ * to the naming rule alone: whether a connector made in the product must
+ * declare one is its caller's decision, not made here. Throws as
+ * {@link checkConnector} does.
  */
 export const checkConnectorMirror = async (
   env: PlatformEnv,
@@ -299,6 +320,10 @@ export const checkConnectorMirror = async (
   { declared, manifest }: ConnectorDeclared,
   spec?: Uint8Array
 ): Promise<Diagnostic[]> => {
+  const refused = spec === undefined ? undefined : tooLarge(spec);
+  if (refused !== undefined) {
+    return refused;
+  }
   try {
     return z
       .array(diagnosticSchema)
