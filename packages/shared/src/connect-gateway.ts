@@ -3,7 +3,7 @@
 // refuses a service binding from one user Worker to another (10143,
 // GRA-430). One ordinary platform Worker, holding the binding to the
 // clients' dispatch namespace, is what each placed core's `CONNECT`
-// binds, with `props: { script }` the admin sets from the client's
+// binds, with `props: { script }` the deployer sets from the client's
 // inventory as it uploads core. The gateway forwards every method core
 // calls to that script alone. Account-per-client deployments and on-prem
 // keep their direct `CONNECT` service binding. Each stage has its own
@@ -13,14 +13,14 @@ import { clientConnectScriptPattern } from "./names.ts";
 
 /**
  * The service a release's package builder binding names
- * (`PACKAGE_BUILDER`): in a Workers for Platforms namespace, the admin
+ * (`PACKAGE_BUILDER`): in a Workers for Platforms namespace, the deployer
  * binds it to the gateway's `Builder` entrypoint, its props naming the
  * organization (apps/gateway's src/builder.ts), as it binds the mail to
  * `Mail`.
  */
 export const packageBuilderService = "grasp-package-builder";
 
-/** What the admin sets on a placed core's binding to the gateway. */
+/** What the deployer sets on a placed core's binding to the gateway. */
 export interface ConnectGatewayProps {
   /** The client's connect script in the namespace: `grasp-<deployment id>-connect`. */
   readonly script: string;

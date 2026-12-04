@@ -6,8 +6,8 @@ import type { BuilderInstance } from "./builder-instance.ts";
 // The gateway's package builder: the one program that bundles an App's
 // approved npm packages (packages/builder), in a container. A hosted
 // organization's core reaches it through its `PACKAGE_BUILDER` binding,
-// which the admin binds to the `Builder` entrypoint with props naming the
-// organization (apps/admin's src/hosting/inventory.ts). Nothing else
+// which the deployer binds to the `Builder` entrypoint with props naming the
+// organization (apps/deployer's src/hosting/inventory.ts). Nothing else
 // reaches it: the gateway has no address, and the container is reached
 // only through the Durable Object that owns it.
 //
