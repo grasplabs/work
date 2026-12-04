@@ -272,8 +272,8 @@ const openInvitation = async (
 /**
  * What joining gives someone signing in with `email` at `now`: admin for
  * a configured admin; otherwise the role of their open invitation, only
- * while it is still open as the statement that gives it runs (`joinedAs`),
- * or `user`. `taken` is the role the invitation is taken up with;
+ * while it is still open as the statement that gives it runs (`takenUp`,
+ * `joinedAs`), or `user`. `taken` is the role the invitation is taken up with;
  * `configuredAdmin` whether they are one.
  * The one rule for a new member (`ensureMember`) and for a member the
  * directory made before they signed in (`adoptDirectoryMember`).
@@ -455,13 +455,9 @@ const interviewInvites = async (
 };
 
 /**
- * The statements that take up someone's open invitation as they join, and
- * raise their role from the one they joined with: for someone new, in the
- * sign-in whose join made their membership (`ensureMember`, `moved` that
- * membership being there), and for a
- * member the directory made before they signed in, at their first sign-in
- * (`adoptDirectoryMember`), in its batch after `moved` (the account moved
- * to them there).
+ * The statements that make a member the directory made before they signed
+ * in join, at their first sign-in (`adoptDirectoryMember`), in its batch
+ * after `moved` (the account moved to them there).
  */
 const joinedAs = (
   env: Pick<Env, "SIGN_IN">,
@@ -533,6 +529,44 @@ const joinedAs = (
   ];
 };
 
+/**
+ * The statements that take up `invitation` for `userId` in the sign-in
+ * whose join made their membership `membershipId` as `joinedWith`, and raise
+ * them to its role: each only while that membership still has the role
+ * the join gave it, compared and set in the batch, so a change an admin
+ * made since (a demotion among them) is never undone, and running them
+ * again once they landed does nothing. A configured admin joined as admin
+ * already: their invitation is only taken up.
+ */
+const takenUp = (
+  env: Pick<Env, "SIGN_IN">,
+  db: DrizzleD1Database,
+  invitation: { id: string; taken: string },
+  userId: string,
+  membershipId: string,
+  joinedWith: Role,
+  now: number
+): BatchItem<"sqlite">[] => {
+  const asJoined = sql`${members.id} = ${membershipId} AND ${members.role} = ${joinedWith}`;
+  const { statements, taken } = takingUp(
+    env,
+    db,
+    invitation,
+    userId,
+    now,
+    sql`EXISTS (SELECT 1 FROM ${members} WHERE ${asJoined}) AND ${mayAct(userId)}`
+  );
+  return invitation.taken === joinedWith
+    ? statements
+    : [
+        ...statements,
+        db
+          .update(members)
+          .set({ role: invitation.taken })
+          .where(and(asJoined, taken)),
+      ];
+};
+
 /** The id of `userId`'s membership of the organization, if they have one. */
 const membershipIdOf = async (
   env: Env,
@@ -566,9 +600,9 @@ type Join = (userId: string, role: Role) => Promise<string>;
  *
  * A configured admin joins as admin, anyone else as a user. Someone with
  * an open invitation (`members.ts`) takes it up in one batch after the
- * join (`joinedAs`), and only the sign-in whose join made the membership
- * does, for that membership: a role an admin gave them since is never
- * undone by a later sign-in. The invited role is given only while the
+ * join (`takenUp`), and only the sign-in whose join made the membership
+ * does, for that membership and while it has the role the join gave it: a
+ * role an admin gave them since, in between or later, is never undone. The invited role is given only while the
  * invitation is still open as the batch runs, so one withdrawn, lapsed or
  * orphaned since it was read gives nothing, and it is taken up, audited,
  * once. On D1 nothing of Better Auth's rolls back: should that batch fail
@@ -625,10 +659,11 @@ const ensureMember = async (
   }
   const now = Date.now();
   const joining = await joiningOf(env, config.admins, email, now);
+  const joinedWith: Role = joining.configuredAdmin ? "admin" : "user";
   let joined: string | undefined;
   if ((await membershipIdOf(env, userId)) === undefined) {
     try {
-      joined = await join(userId, joining.configuredAdmin ? "admin" : "user");
+      joined = await join(userId, joinedWith);
     } catch (error) {
       // Removed since the check above: refused as anyone removed is.
       if (isRemovedRefusal(error)) {
@@ -641,13 +676,13 @@ const ensureMember = async (
     }
   }
   if (joining.invitation !== undefined && joined !== undefined) {
-    const [first, ...rest] = joinedAs(
+    const [first, ...rest] = takenUp(
       env,
       db,
-      joining,
+      joining.invitation,
       userId,
       joined,
-      sql`EXISTS (SELECT 1 FROM ${members} WHERE ${members.id} = ${joined})`,
+      joinedWith,
       now
     );
     // Safe to run again: the take-up holds only while the invitation is

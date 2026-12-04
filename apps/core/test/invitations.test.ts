@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { adoptDirectoryMember } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { mockIdp } from "./idp.ts";
-import { racingDb } from "./racing-db.ts";
+import { membershipWritten, racingDb, steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -36,6 +36,12 @@ const joins = async (claims: Record<string, unknown>) => {
   const { role } = await whoami(session);
   return role;
 };
+
+/** Whether invitation `id` is still open. */
+const isPending = async (id: string) =>
+  (await env.DB.prepare("SELECT status FROM invitations WHERE id = ?")
+    .bind(id)
+    .first<string>("status")) === "pending";
 
 describe("inviting someone", () => {
   it("gives them the role on their first sign-in, and takes the invitation off the list", async () => {
@@ -175,6 +181,38 @@ describe("inviting someone", () => {
         detail: { userId, role: "admin" },
       }),
     ]);
+  });
+
+  it("keeps a configured admin demoted between their join and its take-up demoted, the invitation still open", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = newcomer();
+    const email = String(person.email);
+    const { id } = await admin.api.members.invite(email, "admin");
+    // Another admin's demotion of them lands just after their membership
+    // is written, before the batch that takes the invitation up.
+    const demoting = steppedDb([
+      [
+        membershipWritten,
+        async (run) => {
+          const written = await run();
+          await env.DB.prepare(
+            "UPDATE members SET role = 'user' WHERE user_id = (SELECT id FROM users WHERE email = ?)"
+          )
+            .bind(email.toLowerCase())
+            .run();
+          return written;
+        },
+      ],
+    ]);
+    const session = await signedIn(idp, "microsoft", person, {
+      coreEnv: { ...withSignIn({ admins: [email] }), DB: demoting },
+    });
+
+    const { role } = await whoami(session);
+    expect({ role, pending: await isPending(id) }).toStrictEqual({
+      role: "user",
+      pending: true,
+    });
   });
 
   it("is taken up once: signing in again keeps the role an admin gave since", async () => {
@@ -336,12 +374,6 @@ const madeByDirectory = async (person: Record<string, unknown>) => {
   }
   return userId;
 };
-
-/** Whether invitation `id` is still open. */
-const isPending = async (id: string) =>
-  (await env.DB.prepare("SELECT status FROM invitations WHERE id = ?")
-    .bind(id)
-    .first<string>("status")) === "pending";
 
 /** `userId`'s role. */
 const roleOf = async (userId: string) =>
