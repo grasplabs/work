@@ -2853,7 +2853,7 @@ export const probe = action({ args: {}, returns: v.null(), handler: async () => 
       )
     );
     const release = await seal(fixture);
-    const hosted = hostedRelease(env, release, "release");
+    const hosted = hostedRelease(env, release);
     // Code that goes around its SDK: it asks the host for a function the
     // App doesn't register, swallowing the refusal, and answers all the
     // same.

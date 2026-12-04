@@ -1,8 +1,3 @@
-import {
-  appModuleName,
-  kitModuleName,
-  serverEntryPath,
-} from "@grasp-os/compiler";
 import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
@@ -55,17 +50,18 @@ const { manifest } = inspectApp(
     migrations: [],
   })
 );
-const release = {
-  manifestHash: "jobs-stand-in",
-  modules: {
-    [appModuleName(serverEntryPath)]:
-      'export default { "jobs.echo": async (channel, args) => ({ n: args.n + 1 }) };',
-  },
-  sdk: {
-    [kitModuleName("@grasp-os/runtime/host")]:
-      "export const runFunction = async (registered, path, args, channel) => await registered[path](channel, args);",
-  },
-};
+/**
+ * Its server code as core's runner takes it (release-runner.ts
+ * `ServerCode`): one action, and a runner of its own.
+ */
+const server = async () =>
+  await Promise.resolve({
+    hash: "jobs-stand-in",
+    instance: `const registered = { "jobs.echo": async (channel, args) => ({ n: args.n + 1 }) };
+const runFunction = async (registered, path, args, channel) => await registered[path](channel, args);
+export const instantiate = async () => ({ registered, runFunction });
+`,
+  });
 
 /** An action has no store: any use of it is a fault. */
 const noStore = new Proxy(
@@ -112,9 +108,8 @@ class Caps {
         manifest,
         run: releaseRunner(
           { ...this.#env, ASSETS: callRuntimeStandIn },
-          release,
-          "app-jobs",
-          "release"
+          server,
+          "app-jobs"
         ),
       },
       {

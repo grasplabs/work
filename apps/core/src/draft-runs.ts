@@ -527,7 +527,7 @@ export const draftTestDataEmptied = async (
  * the next check of this revision (app-preview.ts), as data.
  */
 const hosted = (env: Env, run: DraftRun): ReturnType<typeof hostedRelease> =>
-  hostedRelease(env, run.release, "draft", async (_path, lines) => {
+  hostedRelease(env, run.release, async (_path, lines) => {
     await appPreview(env, run.app).logs(run.revision, lines);
   });
 

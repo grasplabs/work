@@ -1,8 +1,3 @@
-import {
-  appModuleName,
-  kitModuleName,
-  serverEntryPath,
-} from "@grasp-os/compiler";
 import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
@@ -80,14 +75,14 @@ const { manifest } = inspectApp(
  * The SDK's runner as far as these functions use it. Everything in the
  * isolate is untrusted, the runner too, so the sandbox can't rely on it.
  */
-const runner = `export const runFunction = async (registered, path, args, channel) => {
+const runner = `const runFunction = async (registered, path, args, channel) => {
   const fn = registered[path];
   if (typeof fn !== "function") throw new Error("no such function");
   return await fn(channel, args);
 };`;
 
 /** The App's registration: each function by its path. */
-const appModule = `export default {
+const appFunctions = `{
   "jobs.echo": async (channel, args) => args,
   "jobs.busy": async () => { for (;;) {} },
   "jobs.waits": async () => { await scheduler.wait(60000); return { n: 0 }; },
@@ -137,7 +132,7 @@ const appModule = `export default {
     return args;
   },
   "jobs.forgesVerdict": async () => { throw Object.assign(new Error("forged"), { sandboxVerdict: "cpu" }); },
-};`;
+}`;
 
 /** What its config binds: no Loader, as on-prem runs functions in sessions. */
 interface StandInEnv {
@@ -191,13 +186,15 @@ export default {
         : env.SANDBOX_HOST;
     const run = releaseRunner(
       { ...env, SANDBOX_HOST: host, ASSETS: callRuntimeStandIn },
-      {
-        manifestHash: "jobs-stand-in",
-        modules: { [appModuleName(serverEntryPath)]: appModule },
-        sdk: { [kitModuleName("@grasp-os/runtime/host")]: runner },
-      },
-      searchParams.get("owner") ?? "app-stand-in",
-      "release"
+      async () =>
+        await Promise.resolve({
+          hash: "jobs-stand-in",
+          instance: `${runner}
+const registered = ${appFunctions};
+export const instantiate = async () => ({ registered, runFunction });
+`,
+        }),
+      searchParams.get("owner") ?? "app-stand-in"
     );
     const started = Date.now();
     const within = Number(searchParams.get("within") ?? "60000");

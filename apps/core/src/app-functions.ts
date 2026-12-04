@@ -766,7 +766,7 @@ const invokedCall = async (
       sources,
     });
     const observed = observedInvocation(invocation, release, observeReads);
-    const hosted = hostedRelease(env, release, "release");
+    const hosted = hostedRelease(env, release);
     const reference = { path, kind: call.reference.kind };
     // A page's keyed mutation: its form, committed with its writes.
     const submittedCall = call;
@@ -1261,7 +1261,7 @@ export const invokeAppAction = async (
     });
     reached = true;
     const result = await hostFunctionCall(
-      hostedRelease(env, release, "release"),
+      hostedRelease(env, release),
       invocation,
       { path, kind: call.reference.kind },
       call.args,

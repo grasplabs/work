@@ -42,6 +42,7 @@ export type {
   TypedExpression,
 } from "./expression-types.ts";
 export type { IndexRead } from "./index-uses.ts";
+export type { ServerInstanceBuild } from "./server-instance.ts";
 export type {
   AppCodeBuild,
   CompileTarget,

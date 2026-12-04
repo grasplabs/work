@@ -592,7 +592,7 @@ describe("revocation", { timeout: 120_000 }, () => {
     const start = new Date();
     const { app, owner, second } = await twoVersions(start);
     const admin = await person("admin");
-    const hosted = hostedRelease(env, second, "release");
+    const hosted = hostedRelease(env, second);
     let revoked = false;
     // Revoked while the action's first mutation runs, before it commits.
     const run: Runner = async (path, args, channel) => {

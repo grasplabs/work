@@ -1047,7 +1047,7 @@ class FixtureSession extends TestTarget {
         // On-prem, in the suite's session's process: a child of it.
         const parentSession = this.#parent();
         const result = await hostFunctionCall(
-          hostedRelease(this.#env, this.#release, "tests"),
+          hostedRelease(this.#env, this.#release),
           invocation,
           { path, kind: call.reference.kind },
           call.args,

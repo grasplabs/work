@@ -1596,12 +1596,14 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
     expect([before, after]).toStrictEqual(["unmarked", "sealed"]);
   });
 
-  it("needs nothing of its runner but what its protocol pins", async () => {
+  it("runs a release sealed before, its runner as it sealed it, each call on a fresh copy of its code", async () => {
     const notes = await sealedNotes();
-    // The runtime's host module exporting only what the host's modules
-    // import of it (runFunction, manifestOfApp) and what an App's entry
-    // does (registerApp): the host brings the rest itself, each call's own
-    // clock and randomness among it, whatever SDK a release sealed.
+    // The runtime's host module as releases sealed before had it: what
+    // the host's modules import of it (runFunction, manifestOfApp) and
+    // what an App's entry does (registerApp), and a mutation runtime of
+    // its own, which nothing calls now. The host brings the rest itself,
+    // each call's own clock and randomness and copy of the code among it,
+    // whatever SDK a release sealed: no release is built again for it.
     await rewriteSdk(notes, "sdk/@grasp-os~runtime~host.js", (text) => {
       const pinned = exportsOnly(text, [
         "runFunction",
@@ -1611,7 +1613,7 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
       if (!finalExports.test(pinned)) {
         throw new Error("The runner has no export list to rewrite");
       }
-      return pinned;
+      return `${pinned}\nexport const installMutationRuntime = () => () => {\n  throw new Error("Not called any more");\n};\n`;
     });
     const created = valueOf(
       await call(notes, notes.owner, "notes.create", {
@@ -1622,7 +1624,9 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
     expect([
       typeof created,
       codeOf(await call(notes, notes.owner, "notes.notANumber", {})),
-    ]).toStrictEqual(["string", "contract.invalid_return"]);
+      valueOf(await call(notes, notes.owner, "notes.bump", {})),
+      valueOf(await call(notes, notes.owner, "notes.bump", {})),
+    ]).toStrictEqual(["string", "contract.invalid_return", 1, 1]);
   });
 });
 

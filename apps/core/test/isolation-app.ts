@@ -1,16 +1,19 @@
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 
-// An App of spec 8's layout whose functions show what one call of a build
-// has of its own in the isolate every call of that build shares
+// An App of spec 8's layout whose functions show what one call has of
+// its own in the isolate every call of its server code shares
 // (release-runner.ts): who calls and what of theirs it reads (`tell`,
-// `hold`), its errors (`fail`), what it writes with `console` (`say`), its host calls (`spend`), its writes
-// (`writeHeld`), a mutation's time (`clockHeld`, `letGo`). Others try
-// to carry one call's authority into another (`hold` keeps its channel in
-// module state, `useKept` writes through it, while `hold` runs and after), break the isolate for the next call (`crash`,
-// `strew`), or leave something for the next caller (`poison`, `probe`,
-// `count`). `build` names the build. Shared by every path that calls an
-// App's functions (app-invocation-isolation.test.ts).
+// `hold`), its errors (`fail`), what it writes with `console` (`say`), its
+// host calls (`spend`), its writes (`writeHeld`), a mutation's time
+// (`clockHeld`, `letGo`), its module state (`count`, `remember`, a pool of
+// randomness: `drawPooled`, `drawPooledHeld`). Others try to carry one
+// call's authority into another (`hold` keeps its channel in a global,
+// `useKept` writes through it, while `hold` runs and after), break the
+// isolate for the next call (`crash`, `strew`), or leave something in
+// globals for the next caller (`poison`, `probe`). `build` names the
+// build. Shared by every path that calls an App's functions
+// (app-invocation-isolation.test.ts, on-prem/module-state.test.ts).
 
 /** The App's files, labelled `label`, which its `build` answers. */
 export const isolationFiles = (label = "one"): TestApp =>
@@ -43,11 +46,19 @@ const shared = globalThis as unknown as {
   poisoned?: string;
   letGo?: boolean;
   clockStarted?: boolean;
+  firstDraw?: number[];
+  drawHeld?: boolean;
 };
 const loose = (value: object) => value as Record<string, unknown>;
 
-/** Calls of this build's isolate so far, as its module state counts them. */
+/** Calls so far, as module state counts them. */
 let calls = 0;
+
+/** What \`remember\` was last told, as module state keeps it. */
+const remembered = new Map<string, string>();
+
+/** Bytes drawn ahead, as a library that pools its randomness keeps them. */
+let pool: number[] = [];
 
 export const build = query({
   args: {},
@@ -55,7 +66,7 @@ export const build = query({
   handler: () => ${JSON.stringify(label)},
 });
 
-/** Counts the calls this build's isolate served, by anyone. */
+/** Counts calls in module state. */
 export const count = query({
   args: {},
   returns: v.number(),
@@ -70,6 +81,68 @@ export const countNested = action({
   args: {},
   returns: v.number(),
   handler: async (ctx) => await ctx.runQuery(count, {}),
+});
+
+/** Keeps \`secret\` in module state, answering what it held before. */
+export const remember = query({
+  args: { secret: v.string() },
+  returns: v.string(),
+  handler: (_ctx, args) => {
+    const before = remembered.get("last") ?? "";
+    remembered.set("last", args.secret);
+    return before;
+  },
+});
+
+/** A random byte from the pool, filled 32 at a time as a library fills its own. */
+const pooled = (): number => {
+  if (pool.length === 0) {
+    pool = [...crypto.getRandomValues(new Uint8Array(32))];
+  }
+  return pool.shift() ?? 0;
+};
+
+/** Whether \`drawPooledHeld\` holds. */
+export const drawHeld = query({
+  args: {},
+  returns: v.boolean(),
+  handler: () => shared.drawHeld === true,
+});
+
+/** Fills the pool, as a query using the library would. */
+export const drawPooled = query({
+  args: {},
+  returns: v.number(),
+  handler: () => pooled(),
+});
+
+/**
+ * Draws from the pool and holds until a "go" note appears, which the test
+ * writes meanwhile, so its reads go stale and it runs again: what it drew
+ * in the run before it finds in a global (\`firstDraw\`), and writes both.
+ */
+export const drawPooledHeld = mutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const drawn = [pooled(), pooled(), pooled(), pooled()];
+    const before = shared.firstDraw;
+    shared.firstDraw ??= drawn;
+    // Read before saying it holds: a "go" written after makes it stale.
+    await ctx.db.query("notes").take(100);
+    shared.drawHeld = true;
+    for (let polls = 0; polls < 40; polls += 1) {
+      const seen = await ctx.db.query("notes").take(100);
+      if (seen.some((note) => note.title === "go")) {
+        await ctx.db.insert("mine", {
+          title: JSON.stringify({ drawn, before: before ?? null }),
+        });
+        return null;
+      }
+      await wait(100);
+    }
+    throw new AppError("hold.not_released", "Nobody released the draw.");
+  },
 });
 
 export const create = mutation({
@@ -286,7 +359,12 @@ export const poison = query({
   returns: v.null(),
   handler: () => {
     shared.poisoned = "by the first caller";
-    loose(Object.prototype).polluted = "by the first caller";
+    // Not enumerable: one that is breaks the App's own next calls, whose
+    // bundled code enumerates objects' keys (release-runner.ts).
+    Object.defineProperty(Object.getPrototypeOf({}), "polluted", {
+      configurable: true,
+      value: "by the first caller",
+    });
     loose(AppError.prototype).leaked = "by the first caller";
     return null;
   },

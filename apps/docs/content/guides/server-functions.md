@@ -89,6 +89,8 @@ Throw `AppError` for a failure the caller should see: a stable, dotted `code` to
 
 A mutation may run more than once: again when what it read changed before it committed, and again when its caller retries it. Each run computes the same thing. Inside a mutation, `Date.now()` and `new Date()` give the time the mutation started, and `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` give the same values in every run of it. Queries and actions use the real clock and randomness.
 
+Variables outside a function do not persist between calls: every call of any function starts with your server code as it was written, so keep anything that must last in the App's data.
+
 ## Actions
 
 An action has no `ctx.db`. It composes the App's queries and mutations, each its own call, and reaches outside the App only through the permissions your App declares in `grasp.config.ts`, such as a connection or a workflow it starts.
