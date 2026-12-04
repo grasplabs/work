@@ -4,14 +4,14 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { jsonOf } from "@grasp-os/shared/functions";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { log } from "@grasp-os/shared/log";
 import { storeIntentSchema } from "@grasp-os/shared/stores";
 import type { SubmissionIntent } from "@grasp-os/shared/submissions";
 import {
   submissionRetentionDays,
   submissionTombstoneDays,
 } from "@grasp-os/shared/submissions";
-import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -48,7 +48,9 @@ const roomFor = (webhook: SQL | string): SQL =>
 
 /** That webhook row `webhook` takes `event`, as SQL. */
 const takes = (event: AppWebhookEvent): SQL =>
-  sql`EXISTS (SELECT 1 FROM json_each(${appWebhooks.events}) WHERE value = ${event})`;
+  // A row whose events aren't JSON takes none, rather than failing every
+  // statement that reads the App's webhooks.
+  sql`(CASE WHEN json_valid(${appWebhooks.events}) THEN EXISTS (SELECT 1 FROM json_each(${appWebhooks.events}) WHERE value = ${event}) ELSE 0 END)`;
 
 /**
  * Counts a delivery dropped for each webhook `which` selects that has no
@@ -307,37 +309,30 @@ export const queueFormSent = async (
 };
 
 /**
- * Whether App `app` has a webhook a form sent in a run started at
- * `startedAt` would be told to: one that takes `form_sent` and was there
- * by then, as `queueFormSent` chooses. A form nobody would hear is
- * committed with nothing to tell, so its receipt keeps to its own time.
- * True when it can't be read: then it is committed to tell, and told to
- * whoever is there.
+ * The first of App `app`'s webhooks that takes `form_sent`, by when it
+ * was added, as a statement to batch with others: what `formHeard`
+ * decides from.
  */
-export const formHeardBy = async (
-  env: Env,
-  app: string,
-  startedAt: number
-): Promise<boolean> => {
-  try {
-    const found = await drizzle(env.DB)
-      .select({ id: appWebhooks.id })
-      .from(appWebhooks)
-      .where(
-        and(
-          eq(appWebhooks.appId, app),
-          takes("form_sent"),
-          lte(appWebhooks.createdAt, new Date(startedAt))
-        )
-      )
-      .limit(1)
-      .get();
-    return found !== undefined;
-  } catch (error) {
-    log.warn("app.webhook.listeners_unread", { app, ...errorFields(error) });
-    return true;
-  }
-};
+export const formListenersRead = (db: DrizzleD1Database, app: string) =>
+  db
+    .select({ createdAt: appWebhooks.createdAt })
+    .from(appWebhooks)
+    .where(and(eq(appWebhooks.appId, app), takes("form_sent")))
+    .orderBy(asc(appWebhooks.createdAt))
+    .limit(1);
+
+/**
+ * Whether a form sent in a run started at `startedAt` would be told to
+ * one of its App's webhooks, from when the first that takes `form_sent`
+ * was added (`formListenersRead`, read as the call was admitted): one
+ * that was there by then, as `queueFormSent` chooses. A form nobody would
+ * hear is committed with nothing to tell, so its receipt keeps to its own
+ * time. A webhook added between the call's admission and its run's start
+ * isn't told this form; one removed meanwhile only makes the commit carry
+ * it, and it is told to whoever is there.
+ */
+export const formHeard = (since: Date | null, startedAt: number): boolean =>
+  since !== null && since.getTime() <= startedAt;
 
 /**
  * Hands a committed mutation's form over to its App's webhooks

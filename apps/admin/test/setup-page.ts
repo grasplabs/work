@@ -3,6 +3,7 @@ import { createElement } from "react";
 import {
   fetchClientSetup,
   fetchClientHosting,
+  fetchClientMail,
   fetchProvisioningProgress,
 } from "../src/admin/deployer-reads.ts";
 import { OrgReadScope } from "../src/admin/organization.tsx";
@@ -34,6 +35,7 @@ export const setupPage = async (
     return null;
   }
   const hosting = await callServerFn(fetchClientHosting, client, caller);
+  const mail = await callServerFn(fetchClientMail, client, caller);
   const progress = await callServerFn(
     fetchProvisioningProgress,
     client,
@@ -55,6 +57,7 @@ export const setupPage = async (
         tab,
         aiStatus: Promise.resolve(aiStatus),
         hosting: readPart(hosting),
+        mail: readPart(mail),
         progress: readPart(progress),
       })
     )

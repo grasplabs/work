@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // A Node program: in the builder's container, and as a process on-prem.
+    "lib": ["es2024", "dom"],
+    "types": ["node"]
+  },
+  "include": ["src", "test", "image.ts", "vite.config.ts"]
+}

@@ -16,6 +16,7 @@
  * comes first.
  */
 import "@tanstack/react-start/server-only";
+import { packageBuilderService } from "@grasp-os/shared/connect-gateway";
 import type { ConnectGatewayProps } from "@grasp-os/shared/connect-gateway";
 import type { InventoryErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import {
@@ -638,6 +639,23 @@ export const renderClientWorker = (
         break;
       }
       case "service": {
+        // The package builder: the gateway's `Builder`, its props naming
+        // the client, as the mail's do.
+        if (binding.service === packageBuilderService) {
+          if (binding.entrypoint !== undefined) {
+            throw new InventoryError(
+              "unsupported_binding",
+              `${worker.name}'s ${binding.name} names an entrypoint of the package builder`
+            );
+          }
+          return {
+            type: "service",
+            name: binding.name,
+            service: connectGateway,
+            entrypoint: "Builder",
+            props: { organization: placement.clientId },
+          };
+        }
         const script = resource(
           binding.name,
           `worker:${String(binding.service)}`,

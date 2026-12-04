@@ -102,13 +102,15 @@ export const readWaiting = async (
       item.kind === "workflowChanged" ||
       item.kind === "packageNotice" ||
       item.kind === "stoppedEvents" ||
+      item.kind === "droppedEvents" ||
       item.kind === "appMessage"
         ? [item.notification]
         : []
     );
     const accounts = new Map(
       read.items.flatMap((item) =>
-        item.kind === "stoppedEvents" && item.account !== null
+        (item.kind === "stoppedEvents" || item.kind === "droppedEvents") &&
+        item.account !== null
           ? [[item.notification.connection, item.account] as const]
           : []
       )

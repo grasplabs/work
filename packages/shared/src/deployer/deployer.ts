@@ -10,6 +10,8 @@
 import { z } from "zod";
 
 import type { TrailEntry } from "../admin/trail.ts";
+import { mailCapSchema } from "../mail-limits.ts";
+import type { MailLimits } from "../mail-limits.ts";
 import { releaseIdSchema } from "../release-id.ts";
 import { changeSchema } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
@@ -118,6 +120,8 @@ export const readQuerySchemas = {
   alertChannels: noFields,
   readiness: noFields,
   trail: organizationSchema,
+  /** Its mail: its daily limit, whether it is stopped, and today's count. */
+  mail: organizationSchema,
   /** Any id as staff typed it: its answer says what's wrong with it. */
   clientIdAvailable: z.object({ clientId: z.string().max(100) }),
 } as const;
@@ -140,6 +144,8 @@ export interface ReadAnswers {
   /** By client id; a client whose reads failed or ran out of time, unknown throughout. */
   live: Record<string, DeployedLive>;
   setup: ClientSetup | null;
+  /** Null for no such client. */
+  mail: MailLimits | null;
   hosting: ClientHostingView | null;
   provisioning: ProvisioningProgress | null;
   offboarded: OffboardedClient[];
@@ -203,6 +209,10 @@ export const actCommandSchemas = {
   setTeamsBot: teamsBotInputSchema,
   /** Rotates its derived secrets; changed false while the last rotation isn't live, or went live too recently. */
   rotateSecrets: organizationSchema,
+  /** Sets the most mail it sends in a day (UTC), at once. */
+  setMailCap: organizationSchema.extend({ cap: mailCapSchema }),
+  /** Stops its mail, or starts it again, at once. */
+  setMailStopped: organizationSchema.extend({ stopped: z.boolean() }),
   promoteRelease: promoteSchema,
   resumeRollout: resumeSchema,
   /** Retries its failed deploy. */
@@ -235,6 +245,8 @@ export interface ActAnswers {
   setSealedSecret: SettingsChange;
   setTeamsBot: SettingsChange;
   rotateSecrets: SettingsChange;
+  setMailCap: SettingsChange;
+  setMailStopped: SettingsChange;
   promoteRelease: RolloutChange;
   resumeRollout: RolloutChange;
   retryClient: RolloutChange;

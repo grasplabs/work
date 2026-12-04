@@ -29,6 +29,7 @@ import { requestGranted } from "./apps.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import {
+  askedAnd,
   consentCode,
   stephenGoogleUrl,
   stephenGraphUrl,
@@ -109,7 +110,12 @@ const ownConnection = async (
   const tenant =
     provider === "google" ? signInConfig.google.hostedDomain : acmeTenant;
   const query = new URLSearchParams({
-    code: consentCode(authorization, tenant, subject, rights),
+    code: consentCode(
+      authorization,
+      tenant,
+      subject,
+      askedAnd(authorization, rights)
+    ),
     state: authorization.searchParams.get("state") ?? "",
   });
   await routed(`/api/connections/callback?${query.toString()}`, {

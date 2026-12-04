@@ -1,6 +1,6 @@
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { adoptDirectoryMember } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
@@ -8,6 +8,7 @@ import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { openLinkAs, signedInAs } from "./interview-link.ts";
+import { membershipRead, membershipWritten, steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -185,6 +186,29 @@ describe("signing in for an interview while the gate is closed", () => {
     });
   });
 
+  it("ends an interview's session twelve hours after it starts", async () => {
+    const { address } = await invited();
+    // Held, the sign-in's start is one instant (sessions.test.ts).
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      await signedInAs(address);
+    } finally {
+      vi.useRealTimers();
+    }
+    const session = await env.DB.prepare(
+      "SELECT sessions.created_at AS createdAt, sessions.expires_at AS expiresAt, sessions.interview AS interview FROM sessions JOIN users ON users.id = sessions.user_id WHERE users.email = ?"
+    )
+      .bind(address)
+      .first<{ createdAt: number; expiresAt: number; interview: number }>();
+
+    expect(session).toStrictEqual({
+      createdAt: start,
+      expiresAt: start + 12 * 60 * 60 * 1000,
+      interview: 1,
+    });
+  });
+
   it("still refuses anyone no link went to, before a user is made for them", async () => {
     const { secret } = await invited();
     const stranger = entraPerson(acmeTenant);
@@ -253,6 +277,92 @@ describe("signing in for an interview while the gate is closed", () => {
       member: true,
       memberships: 1,
     });
+  });
+
+  it("makes nobody a member whose removal lands between the sign-in's check and its join", async () => {
+    const { address } = await invited();
+    await signedInAs(address);
+    await adminCommands().open();
+    const userId = await env.DB.prepare(
+      "SELECT id FROM users WHERE lower(email) = lower(?)"
+    )
+      .bind(address)
+      .first<string>("id");
+    // Core's database, with an admin's removal of them landing just
+    // before their membership is written.
+    const removal = env.DB.prepare(
+      "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?) ON CONFLICT DO NOTHING"
+    ).bind(userId, Date.now());
+    const racing = steppedDb([
+      [
+        membershipWritten,
+        async (run) => {
+          await removal.run();
+          return await run();
+        },
+      ],
+    ]);
+
+    const signingIn = await outcome(
+      signedInAs(address, { ...env, DB: racing })
+    );
+    // Sent back as anyone removed is.
+    const refusedWith = new URL(
+      signingIn.split("Sign-in refused: ")[1] ?? "",
+      "https://x.test"
+    ).searchParams.get("error");
+    expect({
+      refusedWith,
+      memberships: await membershipsOf(address),
+    }).toStrictEqual({
+      refusedWith: "unable to create session",
+      memberships: 0,
+    });
+  });
+
+  it("makes them one member when they sign in from two tabs at once as the gate opens", async () => {
+    const { address } = await invited();
+    await signedInAs(address);
+    await adminCommands().open();
+    // Both tabs past the read that finds them no member before either
+    // join is written: the first join waits at the database until the
+    // second tab has read.
+    const read = { count: 0, twice: Promise.withResolvers<boolean>() };
+    const joined = { count: 0 };
+    const crossing = steppedDb([
+      [
+        membershipRead,
+        async (run) => {
+          const result = await run();
+          read.count += 1;
+          if (read.count === 2) {
+            read.twice.resolve(true);
+          }
+          return result;
+        },
+      ],
+      [
+        membershipWritten,
+        async (run) => {
+          joined.count += 1;
+          if (joined.count === 1) {
+            await read.twice.promise;
+          }
+          return await run();
+        },
+      ],
+    ]);
+    const coreEnv = { ...env, DB: crossing };
+    const tabs = await Promise.all([
+      signedInAs(address, coreEnv),
+      signedInAs(address, coreEnv),
+    ]);
+    const who = await Promise.all(tabs.map(async (tab) => await whoami(tab)));
+    expect({
+      memberships: await membershipsOf(address),
+      people: new Set(who.map(({ userId }) => userId)).size,
+      roles: who.map(({ role }) => role),
+    }).toStrictEqual({ memberships: 1, people: 1, roles: ["user", "user"] });
   });
 
   it("adopts no member the directory made when they sign in for their interview, and records nothing of it; once the gate opens they are that member, and their interview is theirs", async () => {

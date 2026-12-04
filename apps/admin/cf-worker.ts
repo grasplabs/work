@@ -181,6 +181,10 @@ const storageBindings = (config: Json, inputs: DeployInputs): Env => {
   for (const service of list(config.services)) {
     env[text(service.binding)] = bindings.worker({
       worker: text(service.service),
+      // A named entrypoint (the gateway's `MailControl`), or the default.
+      ...(service.entrypoint === undefined
+        ? {}
+        : { exportName: text(service.entrypoint) }),
     });
   }
   return env;

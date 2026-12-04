@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import {
+  companyNameOf,
   organizationErrors,
   organizationLogoPath,
   organizationNameSchema,
@@ -59,14 +60,19 @@ const storedOrganization = async (
   };
 };
 
-/** The organization as stored, with what the deployment says about it. */
+/**
+ * The organization as stored, with what the deployment says about it: its
+ * name, or while it has only the placeholder migration 0318 seeded it
+ * with, the one its first sign-in domain spells (`companyNameOf`).
+ */
 export const readOrganization = async (env: Env): Promise<Organization> => {
   const { name, timeZone, logo } = await storedOrganization(env.DB);
+  const signInDomains = signInConfig(env)?.domains ?? [];
   return {
-    name,
+    name: companyNameOf(name, signInDomains) ?? name,
     timeZone,
     dataRegion: "eu",
-    signInDomains: signInConfig(env)?.domains ?? [],
+    signInDomains,
     logo: logo === null ? null : organizationLogoPath(logo),
   };
 };

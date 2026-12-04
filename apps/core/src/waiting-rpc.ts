@@ -18,6 +18,7 @@ import {
   waitingVerdictSchema,
 } from "@grasp-os/shared/waiting";
 import type {
+  StoppedEventsItem,
   WaitingApi,
   WaitingFeed,
   WaitingItem,
@@ -159,18 +160,35 @@ const requestItems = async (
   };
 };
 
-/** The latest page of the person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing for their triggers, what core found of their approved packages, and what Apps told them. */
+/** The latest page of the person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing or began leaving out for their triggers, what core found of their approved packages, and what Apps told them. */
 const notificationItems = async (
   { notifications, connections }: WaitingSources,
   { forMe }: Reader
 ): Promise<PartRead> => {
   const page = await notifications.list();
   // Named by their accounts as the person may see them: read only when a
-  // source connect stopped hearing is among them.
-  const named = page.notifications.some(({ type }) => type === "events_stopped")
+  // source connect stopped hearing or began leaving out is among them.
+  const named = page.notifications.some(
+    ({ type }) => type === "events_stopped" || type === "events_dropped"
+  )
     ? await connections.list()
     : [];
   const connectionsById = new Map(named.map((listed) => [listed.id, listed]));
+  /** The account `connection` is of, while the person may see it. */
+  const accountOf = (connection: string): StoppedEventsItem["account"] => {
+    const listed = connectionsById.get(connection);
+    // An HTTP connection, or one to a connector made from a URL, listens
+    // for no events: never one of these.
+    return listed === undefined ||
+      listed.source === "http" ||
+      listed.source === "connector"
+      ? null
+      : {
+          name: listed.accountName,
+          source: listed.source,
+          provider: listed.provider,
+        };
+  };
   return {
     items: page.notifications.map((notification): WaitingItem => {
       const base = { at: notification.at, urgent: false, waitsOn: forMe };
@@ -203,25 +221,23 @@ const notificationItems = async (
           };
         }
         case "events_stopped": {
-          const connection = connectionsById.get(notification.connection);
           return {
             ...base,
             kind: "stoppedEvents",
             id: `stoppedEvents:${notification.id}`,
             verdicts: [],
             notification,
-            // An HTTP connection, or one to a connector made from a URL,
-            // listens for no events: never one of these.
-            account:
-              connection === undefined ||
-              connection.source === "http" ||
-              connection.source === "connector"
-                ? null
-                : {
-                    name: connection.accountName,
-                    source: connection.source,
-                    provider: connection.provider,
-                  },
+            account: accountOf(notification.connection),
+          };
+        }
+        case "events_dropped": {
+          return {
+            ...base,
+            kind: "droppedEvents",
+            id: `droppedEvents:${notification.id}`,
+            verdicts: [],
+            notification,
+            account: accountOf(notification.connection),
           };
         }
         case "package_revoked":

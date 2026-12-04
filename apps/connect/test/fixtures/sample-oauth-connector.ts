@@ -61,6 +61,11 @@ export default defineConnector({
         const response = await fetch(
           `${api}/v1/boards/${encodeURIComponent(board)}/items`
         );
+        if (response.status === 403) {
+          throw new ToolError("The app refused access", {
+            code: "access_denied",
+          });
+        }
         if (!response.ok) {
           throw new ToolError(`The app answered ${response.status}`, {
             notPerformed: response.status >= 500,

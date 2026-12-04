@@ -549,14 +549,20 @@ export const googlePerson = (claims: Claims = {}): Claims => {
   };
 };
 
-/** Someone signed in with `role`, as the configured admins or made so by one. */
+/**
+ * Someone signed in with `role`: an admin as the configured admins join,
+ * anyone else as a user, made a builder as an admin would.
+ */
 export const signedInWithRole = async (idp: Idp, role: Role) => {
   const person = entraPerson(acmeTenant);
-  const session = await signedIn(idp, "microsoft", person, {
-    coreEnv: withSignIn({ admins: [person.email] }),
-  });
+  const session = await signedIn(
+    idp,
+    "microsoft",
+    person,
+    role === "admin" ? { coreEnv: withSignIn({ admins: [person.email] }) } : {}
+  );
   const { userId } = await whoami(session);
-  if (role !== "admin") {
+  if (role === "builder") {
     await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
       .bind(role, userId)
       .run();

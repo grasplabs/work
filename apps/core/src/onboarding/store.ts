@@ -73,6 +73,7 @@ import type {
   FailedMail,
   LinkToSend,
   OnboardingReview,
+  MailHeld,
   OnboardingView,
   Plan,
   Roster,
@@ -212,11 +213,13 @@ import {
   dropMailAbout,
   mailAbout,
   mailState,
+  mailWaitsForLimit,
+  releaseHeld,
   queueAgain,
   queueMail,
 } from "../mail-outbox.ts";
 import type { MailState, MailToQueue } from "../mail-outbox.ts";
-import { mailDomain, mailSends, sendMail } from "../mail.ts";
+import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
 import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
@@ -374,6 +377,19 @@ const deckOwedKey = "opportunity_deck_owed";
 const deckHeldKey = "opportunity_deck_held";
 const deckSourcesKey = "opportunity_deck_sources";
 const deckAsksKey = "opportunity_deck_asks";
+
+/**
+ * The day's mail limit the gateway last said it held the outbox's mail to
+ * (mail.ts, `capped`), for the admin's notice; absent while it said none.
+ */
+const mailLimitKey = "mail_limit";
+
+/**
+ * Set while the last send, of the outbox's or a guest's code, was refused
+ * because staff stopped the organization's mail; gone once one is sent
+ * (`noteMailFlow`): the admin's paused notice.
+ */
+const mailStoppedKey = "mail_stopped";
 
 /** The deck's ask, as the alarm owes it (`deckOwedKey`). */
 const deckOwedSchema = z.strictObject({
@@ -1672,7 +1688,36 @@ export class Onboarding extends CoreObject {
       waiting: roster === null ? 0 : this.#waiting(roster),
       mailSends: mailSends(this.env),
       mailDomain: mailDomain(this.env),
+      mailHeld: this.#mailHeld(Date.parse(now)),
     };
+  }
+
+  /**
+   * What holds the deployment's mail back: staff stopped it, before all
+   * else; or a day's limit, with the limit when the gateway said it.
+   */
+  #mailHeld(now: number): MailHeld | null {
+    if (this.ctx.storage.kv.get(mailStoppedKey) === true) {
+      return { kind: "stopped" };
+    }
+    if (!mailWaitsForLimit(this.ctx.storage.sql, now)) {
+      return null;
+    }
+    const limit: unknown = this.ctx.storage.kv.get(mailLimitKey);
+    return { kind: "limit", limit: typeof limit === "number" ? limit : null };
+  }
+
+  /**
+   * Notes whether the deployment's mail goes out, as a send just said
+   * (mail.ts, `mailFlowOf`): the outbox's, and a guest's sign-in code,
+   * which core sends at once.
+   */
+  noteMailFlow(flowing: boolean): void {
+    if (flowing) {
+      this.ctx.storage.kv.delete(mailStoppedKey);
+    } else {
+      this.ctx.storage.kv.put(mailStoppedKey, true);
+    }
   }
 
   /** How many who take part have no link out and wait for the admin to confirm the organization. */
@@ -7645,6 +7690,15 @@ export class Onboarding extends CoreObject {
     return queued;
   }
 
+  /**
+   * Sends now the mail a day's limit holds, as the admin asks once staff
+   * changed the organization's limit or started its mail again.
+   */
+  async deliverHeldMail(now: number = Date.now()): Promise<void> {
+    releaseHeld(this.ctx.storage.sql, now);
+    await this.deliverMail(now);
+  }
+
   /** What became of the mail `key`; null for none queued. */
   mailOf(key: string): MailState | null {
     return mailState(this.ctx.storage.sql, key);
@@ -7668,7 +7722,21 @@ export class Onboarding extends CoreObject {
         return null;
       }
       return await deliverMail(this.ctx.storage.sql, {
-        send: async (mail) => await sendMail(this.env, mail),
+        send: async (mail) => {
+          const sent = await sendMail(this.env, mail);
+          const flowing = mailFlowOf(sent);
+          if (flowing !== undefined) {
+            this.noteMailFlow(flowing);
+          }
+          if (sent.outcome === "capped") {
+            if (sent.limit === null) {
+              this.ctx.storage.kv.delete(mailLimitKey);
+            } else {
+              this.ctx.storage.kv.put(mailLimitKey, sent.limit);
+            }
+          }
+          return sent;
+        },
         fill: async (person) => await this.#linkFill(person),
         wanted: (mail) => this.#mailWanted(mail),
         settled: (state) => {

@@ -17,6 +17,7 @@ import {
   auditEvents,
   callAs,
   chatOrigin,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -355,6 +356,7 @@ const confirm = async (
         action: held.action,
         idempotencyKey: held.idempotencyKey,
         origin: chatOrigin,
+        classesOn: classesNow.classes,
         decision: { kind: "confirm", pendingActionId: held.id },
       }
     ),

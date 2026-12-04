@@ -90,6 +90,11 @@ describe("the admin's Worker for cf", () => {
         bindingOf(production, "ROUTER")?.worker,
         bindingOf(staging, "ROUTER")?.worker,
       ],
+      // The gateway's named entrypoint, not its default (connect's door).
+      mailControls: [production, staging].map((worker) => {
+        const binding = bindingOf(worker, "MAIL_CONTROL");
+        return [binding?.worker, binding?.exportName];
+      }),
       routerKeys: [
         bindingOf(production, "ROUTER_KEY")?.secretName,
         bindingOf(staging, "ROUTER_KEY")?.secretName,
@@ -126,6 +131,10 @@ describe("the admin's Worker for cf", () => {
       ],
       namespaces: ["grasp-clients", "grasp-clients-staging"],
       routers: ["grasp-router", "grasp-router-staging"],
+      mailControls: [
+        ["grasp-connect-gateway", "MailControl"],
+        ["grasp-connect-gateway-staging", "MailControl"],
+      ],
       routerKeys: ["ROUTER_KEY", "ROUTER_KEY_STAGING"],
       deployers: ["DEPLOYER_API_TOKEN", "DEPLOYER_API_TOKEN_STAGING"],
       runs: ["grasp-admin", "grasp-admin-staging"],

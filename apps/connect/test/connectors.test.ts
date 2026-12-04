@@ -16,6 +16,7 @@ import {
   agentFor,
   callAs,
   chatOrigin,
+  classesNow,
   connectWith,
   outcome,
   whilePaused,
@@ -486,6 +487,7 @@ describe("a native connector", () => {
         capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
           ...keyed,
           origin: chatOrigin,
+          classesOn: classesNow.classes,
           decision: { kind: "confirm", pendingActionId: held.id },
         }),
       });
@@ -501,6 +503,7 @@ describe("a native connector", () => {
       capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
         ...keyed,
         origin: chatOrigin,
+        classesOn: classesNow.classes,
       }),
     });
     const answer: unknown =
@@ -518,6 +521,7 @@ describe("a native connector", () => {
           capability: await signCapability(env.CAPABILITY_SIGNING_KEY, chat, {
             ...whole,
             origin: chatOrigin,
+            classesOn: classesNow.classes,
           }),
         })
       )

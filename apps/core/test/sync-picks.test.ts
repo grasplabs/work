@@ -6,7 +6,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { personOf } from "../src/connections.ts";
 import { readSyncPlaces } from "../src/sync-picks.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { consentCode, stephenGoogleUrl } from "./connect-providers.ts";
+import {
+  askedAnd,
+  consentCode,
+  stephenGoogleUrl,
+} from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { signInConfig } from "./sign-in-config.ts";
 import {
@@ -63,7 +67,10 @@ const sharedGoogle = async (
       authorization,
       signInConfig.google.hostedDomain,
       subject,
-      "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
+      askedAnd(
+        authorization,
+        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
+      )
     ),
     state: authorization.searchParams.get("state") ?? "",
   });

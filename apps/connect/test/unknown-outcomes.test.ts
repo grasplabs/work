@@ -14,6 +14,7 @@ import {
   appFor,
   auditEvents,
   callAs,
+  classesNow,
   connectAccount,
   originOf,
   outcome,
@@ -122,6 +123,7 @@ const resolutionCapability = async (
   const { claim = await claimOf(key), ...signed } = extra;
   return await signCapability(env.CAPABILITY_SIGNING_KEY, authority, {
     origin: originOf(authority),
+    classesOn: classesNow.classes,
     connectionId: key.connectionId,
     resource: invoices,
     action: key.action,

@@ -6,12 +6,13 @@
  * shares with the deployment's logs: whatever App code logs (a record, a
  * caller's input, another owner's data handed to it) would land there,
  * unbounded and read by whoever reads those logs. On Cloudflare the same
- * output never reaches the deployment's logs either: it is dropped, or,
- * where core names `AppTail` as the isolate's tail (server-logs.ts), it
- * goes bounded to a builder-visible log, never the platform's. So on-prem
- * drops it too (GRA-776), for every isolate the host loads, App and
- * platform code alike: what an isolate needs to say comes back in its
- * answer, and core logs what it decides itself.
+ * output never reaches the deployment's logs either: it is dropped. So
+ * on-prem drops it too (GRA-776), for every isolate the host loads, App
+ * and platform code alike: what an isolate needs to say comes back in its
+ * answer, and core logs what it decides itself. What an App's server code
+ * writes comes back so too: each call's first lines, recorded by the
+ * isolate's call runtime in place of the silenced methods and handed back
+ * with the call's answer (the runtime's call-runtime.ts, GRA-689).
  *
  * How: the isolate's main module imports `quietModule` first, from beside
  * itself under a name no module of the isolate has (an import resolves
@@ -45,26 +46,6 @@
  * (scripts/workerd-sandbox.ts); core loading isolates itself under
  * `SANDBOX_IN_PROCESS=unbounded` can't tell how its process was served, so
  * there not serving it `--verbose` is the operator's rule (GRA-939).
- *
- * An isolate with a tail keeps its console, and plain workerd prints what
- * it writes to the process's stdout as the tail receives it, served
- * `--verbose` or not (quiet-loader.ts). So only Cloudflare loads one; off
- * it, core captures that code's lines instead (below).
- *
- * One kind of call keeps what it writes, bounded, for whom core says: a
- * draft's sealed preview, whose lines go to the agent's next check of
- * that draft, as `AppTail` hands them over on Cloudflare
- * (server-logs.ts, GRA-689). Core loading one in its own Loader off
- * Cloudflare (SANDBOX_IN_PROCESS=unbounded) captures it the same way
- * (quiet-loader.ts, `capturedCode`, GRA-919). The only other isolate core
- * gives a tail is a v1 App server's (app.ts), on Cloudflare alone: off it,
- * it is silenced, and it is being removed (GRA-789). A sealed preview's
- * isolate is loaded with the quiet module
- * recording instead (`capturedModules`): the first `maxCapturedLines`
- * lines of the call, each held to `maxCapturedMessage` characters, with
- * their level and time, still printing nothing. A module of the host's
- * own runs the call's entrypoint and, once it settled, answered or
- * thrown, hands those lines to the sink core passed with it.
  */
 
 /** The quiet module's name: none an App's or the platform's module has. */
@@ -76,12 +57,6 @@ export const quietModule = "grasp-sandbox-quiet.js";
  */
 export interface QuietOptions {
   readonly nodejsCompat?: boolean;
-  /**
-   * Leave the console as it is: for an isolate with a tail, whose console
-   * is how its builder sees what it wrote (the module still keeps what the
-   * code leaves uncaught from being reported).
-   */
-  readonly keepConsole?: boolean;
 }
 
 /** The compatibility date from which workerd gives isolates `node:` modules. */
@@ -266,17 +241,13 @@ quietApply(quietListen, globalThis, ["error", quietUnhandled]);
 /** Every console method silenced, and nothing else left for workerd to report. */
 const quietSource = (options: QuietOptions): string => {
   const errors = quietErrors(options);
-  const silencing =
-    options.keepConsole === true
-      ? ""
-      : `const silent = () => undefined;
+  return `${errors.imports}const silent = () => undefined;
 for (const name of Object.getOwnPropertyNames(console)) {
   if (typeof console[name] === "function") {
     console[name] = silent;
   }
 }
-`;
-  return `${errors.imports}${silencing}${errors.source}`;
+${errors.source}`;
 };
 
 /** Where a hashbang's line ends: at any line terminator JavaScript has. */
@@ -340,133 +311,5 @@ export const quietModules = <Module>(
     ...modules,
     [mainModule]: `${hashbang}import ${JSON.stringify(`./${quiet}`)};\n${rest}`,
     [`${dir}${quiet}`]: quietSource(options),
-  };
-};
-
-/** Most lines a captured call keeps, as a tail keeps of one (server-logs.ts). */
-export const maxCapturedLines = 20;
-
-/** Most characters of one captured line, as a tail keeps (server-logs.ts). */
-export const maxCapturedMessage = 2000;
-
-/** The levels a captured line has: those a tail keeps. */
-const capturedLevels = ["debug", "info", "log", "warn", "error"];
-
-/**
- * The quiet module recording: the levels a tail keeps go to `lines`,
- * bounded; every other console method does nothing, as does everything
- * when quiet.
- */
-const capturingSource = (
-  options: QuietOptions
-): string => `${quietErrors(options).imports}const silent = () => undefined;
-// The platform's clock, taken as this module loads, first: a mutation's
-// isolate fixes Date.now after (the SDK's mutation runtime), and its
-// lines keep when they were written.
-const capturedNow = Date.now.bind(Date);
-const lines = [];
-const partOf = (part) => {
-  if (typeof part === "string") {
-    return part;
-  }
-  // An error's own properties aren't enumerable: JSON would say "{}".
-  if (part instanceof Error) {
-    return part.stack ?? \`\${part.name}: \${part.message}\`;
-  }
-  try {
-    return JSON.stringify(part) ?? String(part);
-  } catch {
-    return String(part);
-  }
-};
-const recording = (level) => (...parts) => {
-  if (lines.length >= ${maxCapturedLines}) {
-    return;
-  }
-  // Logging never throws into the App's code, as on Cloudflare: a value
-  // that can't be printed (its toString throws) is a placeholder.
-  let message;
-  try {
-    message = parts.map(partOf).join(" ").slice(0, ${maxCapturedMessage});
-  } catch {
-    message = "[unprintable]";
-  }
-  // Printing a value may log too (its toJSON): those lines may have
-  // filled the call's lines meanwhile.
-  if (lines.length < ${maxCapturedLines}) {
-    lines.push({ at: capturedNow(), level, message });
-  }
-};
-const levels = new Set(${JSON.stringify(capturedLevels)});
-for (const name of Object.getOwnPropertyNames(console)) {
-  if (typeof console[name] === "function") {
-    console[name] = levels.has(name) ? recording(name) : silent;
-  }
-}
-${quietErrors(options).source}export const takeLines = () => lines.splice(0);
-`;
-
-/** The host's module that runs a captured call's entrypoint. */
-const captureModule = "grasp-sandbox-capture.js";
-
-/** The entrypoint of `captureModule`, and its method. */
-export const captureEntrypoint = "GraspCaptured";
-export const captureMethod = "call";
-
-/**
- * Runs `entrypoint`'s `method` of the call's main module with `args`, then
- * hands what it wrote to `sink`, answered or thrown. A class entrypoint is
- * made as workerd makes one, with this isolate's context and env.
- */
-const captureSource = (
-  mainModule: string,
-  quiet: string
-): string => `import { WorkerEntrypoint } from "cloudflare:workers";
-import { takeLines } from ${JSON.stringify(`./${quiet}`)};
-import * as main from ${JSON.stringify(mainModule)};
-export class ${captureEntrypoint} extends WorkerEntrypoint {
-  async ${captureMethod}(entrypoint, method, args, sink) {
-    try {
-      const exported = main[entrypoint];
-      const target =
-        typeof exported === "function"
-          ? new exported(this.ctx, this.env)
-          : exported;
-      return await target[method](...args);
-    } finally {
-      try {
-        await sink(takeLines());
-      } catch {
-        // The lines are for a check of the draft: never the call's failure.
-      }
-    }
-  }
-}
-`;
-
-/**
- * `modules` as a captured call's isolate loads them (see the header): the
- * quiet module recording, imported first by `captureModule`, the main
- * module, which then runs the call. A main module that isn't JavaScript
- * text, or isn't there, is left as it is: the Loader refuses it.
- */
-export const capturedModules = <Module>(
-  mainModule: string,
-  modules: Readonly<Record<string, Module | string>>,
-  options: QuietOptions = {}
-): { mainModule: string; modules: Record<string, Module | string> } => {
-  if (typeof modules[mainModule] !== "string") {
-    return { mainModule, modules: { ...modules } };
-  }
-  // At the top, under names none of the isolate's modules has.
-  const quiet = freeName(modules, "", quietModule);
-  const capture = freeName({ ...modules, [quiet]: "" }, "", captureModule);
-  return {
-    mainModule: capture,
-    modules: {
-      ...modules,
-      [quiet]: capturingSource(options),
-      [capture]: `import ${JSON.stringify(`./${quiet}`)};\n${captureSource(mainModule, quiet)}`,
-    },
   };
 };

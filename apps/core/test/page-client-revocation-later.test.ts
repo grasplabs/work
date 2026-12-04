@@ -22,6 +22,7 @@ import {
   memberOf,
   titlesOf,
   withSecrets,
+  until,
 } from "./page-client.ts";
 import {
   appLookup,
@@ -56,20 +57,6 @@ import { openRpc, outcome } from "./sign-in.ts";
 // database is away, and a person who becomes only a user. The rest is
 // in page-client-revocation.test.ts and
 // page-client-revocation-every-app.test.ts.
-
-/**
- * Once the test's clock holds at least `count` timers: looked at without
- * moving it on, which `vi.waitFor` would (it advances a fake clock).
- */
-const untilTimers = async (count: number): Promise<void> => {
-  for (let look = 0; vi.getTimerCount() < count; look += 1) {
-    if (look > 1000) {
-      throw new Error(`Still ${vi.getTimerCount()} timers, not ${count}`);
-    }
-    // oxlint-disable-next-line no-await-in-loop -- one look after the other
-    await scheduler.wait(10);
-  }
-};
 
 mockSessionIdp();
 
@@ -232,29 +219,26 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       ).toBeTruthy();
     }, deliveryWait);
     const host = await hostAway(opened);
-    // The test's clock drives every gathering window and the wait for the
-    // host: nothing is read again until the test moves it on.
+    // The test's clock drives the wait for the host: the App's queries are
+    // let go of only once the test moves it on.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      await host.reset();
       const before = vi.getTimerCount();
+      await host.reset();
+      // The connection saw the host go, and waits for it.
+      await until(() => vi.getTimerCount() > before);
       // A write to the App the connection waits on: its four queries each
-      // gather it, first.
+      // wait for the host to read it, first.
       await client.mutation(apiOf(opened.release).create, { title: "Unseen" });
-      await untilTimers(before + away.length);
-      // Then one to the other App, gathered after them.
+      // Then one to the other App, read with the clock still where it was.
       await otherClient.mutation(apiOf(other.release).create, {
         title: "Elsewhere",
       });
-      await untilTimers(before + away.length + 1);
-      // Every window ends, in the order they began: the four reads of the
-      // App away come first.
-      await vi.advanceTimersByTimeAsync(querySubscriptionLimits.maxCoalesceMs);
-      await vi.waitFor(() => {
-        expect(titlesOf(elsewhere.received.at(-1))).toStrictEqual([
-          "Elsewhere",
-        ]);
-      }, deliveryWait);
+      await until(
+        () =>
+          JSON.stringify(titlesOf(elsewhere.received.at(-1))) ===
+          JSON.stringify(["Elsewhere"])
+      );
 
       await vi.advanceTimersByTimeAsync(appFollowWaitMs);
 

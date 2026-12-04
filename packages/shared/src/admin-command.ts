@@ -79,6 +79,8 @@ const commandPayloads = {
   "onboarding.ask_in": z.strictObject({ team: rosterTeamSchema.shape.id }),
   /** Sends someone's failed mail again. */
   "onboarding.send_mail_again": z.strictObject({ person: personId }),
+  /** Sends now the mail a day's limit holds: staff changed its limit, or started its mail again. */
+  "onboarding.deliver_mail": none,
   /** Gives someone who lost their device a new start: what they said goes. */
   "onboarding.new_start": z.strictObject({ person: personId }),
   /** Grasp's go: opens the company's Grasp to everyone. */
@@ -127,6 +129,7 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
   commandOf("onboarding.remind"),
   commandOf("onboarding.ask_in"),
   commandOf("onboarding.send_mail_again"),
+  commandOf("onboarding.deliver_mail"),
   commandOf("onboarding.new_start"),
   commandOf("onboarding.gate.open"),
   commandOf("onboarding.gate.close"),
@@ -165,6 +168,7 @@ export const adminCommandEnvelopeSchema = z.discriminatedUnion("type", [
   envelopeOf("onboarding.remind"),
   envelopeOf("onboarding.ask_in"),
   envelopeOf("onboarding.send_mail_again"),
+  envelopeOf("onboarding.deliver_mail"),
   envelopeOf("onboarding.new_start"),
   envelopeOf("onboarding.gate.open"),
   envelopeOf("onboarding.gate.close"),

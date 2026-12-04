@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { actionWords } from "./audit-words.ts";
+import { actionWords, detailWords } from "./audit-words.ts";
 
 /** What `action` reads as, in English. */
 const said = (action: string): string | undefined =>
@@ -47,6 +47,31 @@ describe("an audit entry's words", () => {
     }).toStrictEqual({
       get: "Read entities from the Brain",
       find: "Read entities from the Brain",
+    });
+  });
+
+  it("say how many events a poll left out, and why connect dropped events, by what each entry records", () => {
+    // As the trail reads an entry: its detail's words, else its action's.
+    const reads = (action: string, detail: Record<string, string | number>) =>
+      detailWords({ action, detail }) ?? said(action);
+    const dropped = "connection.events.dropped";
+    const read = "connection.events.read";
+    expect({
+      readLeftOut: reads(read, { type: "a/b", count: 3, dropped: 1 }),
+      readAll: reads(read, { type: "a/b", count: 3 }),
+      leftOut: reads(dropped, { reason: "not_declared", count: 100 }),
+      disconnected: reads(dropped, { reason: "disconnected", count: 1 }),
+      attempts: reads(dropped, { type: "a/b", attempts: 48 }),
+      refused: reads(dropped, { type: "a/b", reason: "invalid" }),
+    }).toStrictEqual({
+      readLeftOut:
+        "Read what changed at a connection, and left out 1 event that didn't fit the connection's connector",
+      readAll: "Read what changed at a connection",
+      leftOut: "Left out 100 events that didn't fit the connection's connector",
+      disconnected:
+        "Dropped 1 event of a connection disconnected before a workflow took it",
+      attempts: "Dropped an event after delivering it kept failing",
+      refused: "Dropped an event no workflow could take",
     });
   });
 });

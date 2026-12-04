@@ -54,10 +54,6 @@ const ranSchema = z.object({
     nested: z.string(),
     carriage: z.string(),
     thrown: z.string(),
-    captured: z.string(),
-    capturedThrown: z.string(),
-    thrownMessage: z.string(),
-    forged: z.string(),
     control: z.string(),
   }),
 });
@@ -69,12 +65,6 @@ const nestedOf = (levels: number): unknown => {
     value = { value };
   }
   return value;
-};
-
-/** What a tailed App class's console wrote, on `on`'s stand-in core. */
-const consoleValue = async (on: Served): Promise<string> => {
-  const response = await fetch(new URL("/do/console/quiet", on.url));
-  return z.object({ value: z.string() }).parse(await response.json()).value;
 };
 
 /** The stand-in core on a workerd of its own, served with `flags`. */
@@ -114,14 +104,11 @@ const core :Workerd.Worker = (
 
 describe("isolates core loads itself off Cloudflare, on a workerd served --verbose", () => {
   let served: Served;
-  // The same, not served `--verbose`.
-  let plain: Served;
 
   beforeAll(async () => {
     // The loader is experimental in workerd; an isolate's uncaught error
     // is printed at info level only.
     served = await serveCore(["--experimental", "--verbose"]);
-    plain = await serveCore(["--experimental"]);
     // The first isolate a workerd loads costs seconds on a loaded runner,
     // more than the calls after it: loaded here, so the first test doesn't
     // count it. A silenced one, whose value the first test reads as never
@@ -416,86 +403,6 @@ describe("isolates core loads itself off Cloudflare, on a workerd served --verbo
     }
   );
 
-  // A tailed preview function, as core loads one here (GRA-919): what it
-  // writes reaches the sink core passes, bounded, and never workerd's
-  // output; what its code forges in place of its lines reaches neither.
-  it("hands a captured call's lines to core's sink alone, and takes nothing its code forged", async () => {
-    const capturedSchema = z.object({
-      answered: z.object({
-        answer: z.string(),
-        lines: z.array(z.object({ level: z.string(), message: z.string() })),
-      }),
-      values: ranSchema.shape.values,
-    });
-    const run = async (route: string) => {
-      const response = await fetch(new URL(route, served.url));
-      return capturedSchema.parse(await response.json());
-    };
-    const captured = await run("/captured");
-    const forged = await run("/forged");
-    const { values } = captured;
-    await sleep(SETTLE_MS);
-
-    expect({
-      answers: [captured.answered.answer, forged.answered.answer],
-      captured: captured.answered.lines.map(
-        ({ level, message }) => `${level} ${message}`
-      ),
-      forged: forged.answered.lines,
-      printed: [
-        served.logs().includes(values.captured),
-        served.logs().includes(values.forged),
-      ],
-    }).toStrictEqual({
-      answers: [values.captured, values.forged],
-      // The levels a tail keeps, `trace` left out; `node:console` and the
-      // console method the code put back write through them.
-      captured: [
-        `log ${values.captured}`,
-        `log ${values.captured}`,
-        `info ${values.captured}`,
-        `warn ${values.captured}`,
-        `error ${values.captured}`,
-        `debug ${values.captured}`,
-        `log ${values.captured}`,
-        `error ${values.captured}`,
-      ],
-      forged: [],
-      printed: [false, false],
-    });
-  });
-
-  // A captured call that throws after it wrote: its lines still reach the
-  // sink, and never workerd's output. What it threw crosses as a value
-  // through the wrapper around the capture module's entrypoint, as any
-  // entrypoint's throw does, so workerd served `--verbose` reports none of
-  // it either (GRA-939).
-  it("hands a captured call's lines to core's sink when it throws, printing none of them or its throw", async () => {
-    const response = await fetch(new URL("/captured-thrown", served.url));
-    const { answered, values } = z
-      .object({
-        answered: z.object({
-          answer: z.string(),
-          lines: z.array(z.object({ level: z.string(), message: z.string() })),
-        }),
-        values: ranSchema.shape.values,
-      })
-      .parse(await response.json());
-    await sleep(SETTLE_MS);
-
-    expect({
-      answer: answered.answer,
-      lines: answered.lines.map(({ level, message }) => `${level} ${message}`),
-      printed: served.logs().includes(values.capturedThrown),
-      thrownReported: served.logs().includes(values.thrownMessage),
-    }).toStrictEqual({
-      answer: "threw",
-      lines: [`log ${values.capturedThrown}`],
-      printed: false,
-      thrownReported: false,
-    });
-  });
-
   it("refuses to load a main module that can't be silenced first", async () => {
     const response = await fetch(new URL("/cjs", served.url));
     const { answered } = ranSchema.parse(await response.json());
@@ -608,28 +515,12 @@ describe("isolates core loads itself off Cloudflare, on a workerd served --verbo
     }
   );
 
-  // A tailed class's console reaches the tail through the runtime's own
-  // console, which plain workerd prints to its own stdout, served
-  // \`--verbose\` or not. So only Cloudflare loads a class with a tail
-  // (apps/core/src/app.ts); pinned so a change is seen (quiet-loader.ts,
-  // GRA-919).
-  it("still prints a tailed App class's console on workerd, served --verbose or not", async () => {
-    const verbose = await consoleValue(served);
-    const quiet = await consoleValue(plain);
-    await sleep(SETTLE_MS);
-
-    expect({
-      verbose: served.logs().includes(verbose),
-      plain: plain.logs().includes(quiet),
-    }).toStrictEqual({ verbose: true, plain: true });
-  });
-
-  // Core's v1 server off Cloudflare (apps/core/src/app.ts): no tail, so
-  // its console is silenced like any isolate's, and its throw still
-  // crosses as it was thrown.
-  it("silences an App class without a tail, its throws still crossing", async () => {
+  // Core's v1 server off Cloudflare (apps/core/src/app.ts): its console
+  // is silenced like any isolate's, and its throw still crosses as it was
+  // thrown.
+  it("silences an App class, its throws still crossing", async () => {
     const run = async (name: string) => {
-      const response = await fetch(new URL(`/do/${name}/untailed`, served.url));
+      const response = await fetch(new URL(`/do/${name}/quiet`, served.url));
       return z
         .object({ value: z.string(), thrown: z.unknown().optional() })
         .parse(await response.json());
