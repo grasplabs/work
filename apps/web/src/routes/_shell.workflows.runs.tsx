@@ -7,9 +7,12 @@ import type {
 } from "@grasp-os/shared/workflows";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
+import { Badge } from "@grasp-os/ui/components/badge";
+import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import {
   Select,
   SelectContent,
+  SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
@@ -38,6 +41,7 @@ import {
   readWorkflowNames,
 } from "../workflows/reads.ts";
 import { runFiguresOf } from "../workflows/run-figures.ts";
+import { runToneOf } from "../workflows/run-status.ts";
 import { RunsLog } from "../workflows/runs.tsx";
 import { TodayLanes } from "../workflows/today-lanes.tsx";
 import type { LaneProcesses } from "../workflows/today-lanes.tsx";
@@ -50,8 +54,8 @@ import type { LaneProcesses } from "../workflows/today-lanes.tsx";
 const styles = stylex.create({
   // A filter: what it filters, then the choice.
   filter: { display: "inline-flex", alignItems: "center", gap: space["2"] },
-  // "Status is" on one line before its choice.
-  filterLabel: { whiteSpace: "nowrap" },
+  // "Status is" on one line before its choice, never squeezed under it.
+  filterLabel: { whiteSpace: "nowrap", flexShrink: 0 },
   filters: { display: "flex", flexWrap: "wrap", gap: space["2"] },
   log: { display: "grid", gap: space["4"] },
 });
@@ -62,6 +66,14 @@ const filterLabels: Readonly<Record<RunFilterStatus, MessageDescriptor>> = {
   running: msg`Running`,
   failed: msg`Failed`,
   done: msg`Done`,
+};
+
+/** Each status's dot in the filter's list, in the tone a run of it has everywhere. */
+const filterTones: Readonly<Record<RunFilterStatus, BadgeVariant>> = {
+  waiting: runToneOf("waiting"),
+  running: runToneOf("running"),
+  failed: runToneOf("failed"),
+  done: runToneOf("completed"),
 };
 
 /** The value of a filter that filters nothing. */
@@ -76,13 +88,11 @@ const StatusFilter = () => {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/workflows/runs" });
   const label = t`Status`;
-  const items = [
-    { value: all, label: t`All` },
-    ...runFilterStatuses.map((status) => ({
-      value: status,
-      label: i18n._(filterLabels[status]),
-    })),
-  ];
+  const statuses = runFilterStatuses.map((status) => ({
+    value: status,
+    label: i18n._(filterLabels[status]),
+  }));
+  const items = [{ value: all, label: t`All` }, ...statuses];
   return (
     <div {...stylex.props(styles.filters)}>
       <span {...stylex.props(styles.filter)}>
@@ -105,7 +115,17 @@ const StatusFilter = () => {
           <SelectTrigger aria-label={label} size="sm">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent />
+          <SelectContent>
+            <SelectItem value={all}>{t`All`}</SelectItem>
+            {statuses.map(({ value, label: words }) => (
+              // Each status with its dot, as a run of it shows elsewhere.
+              <SelectItem key={value} label={words} value={value}>
+                <Badge dot variant={filterTones[value]}>
+                  {words}
+                </Badge>
+              </SelectItem>
+            ))}
+          </SelectContent>
         </Select>
       </span>
     </div>
