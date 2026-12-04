@@ -500,9 +500,21 @@ const checker = (document: Node, upgraded: boolean) => {
   };
 };
 
-/** What a spec nested deeper than the stack is told. */
-const tooDeep =
-  "The spec nests too deeply to read. Use a smaller spec, or one with only the operations the connector needs.";
+/**
+ * What a spec that outgrew a bound of the runtime itself is told: nested
+ * deeper than the stack, or grown past the longest string or list it
+ * holds (an alias expanded, a text joined). Undefined for any other error.
+ */
+const outgrown = (error: unknown): SpecError | undefined => {
+  if (!(error instanceof RangeError)) {
+    return undefined;
+  }
+  return new SpecError(
+    error.message.includes("call stack")
+      ? "The spec nests too deeply to read. Use a smaller spec, or one with only the operations the connector needs."
+      : "The spec grows too large to read. Use a smaller spec, or one with only the operations the connector needs."
+  );
+};
 
 /**
  * What stopped the parser or the upgrade, as the spec's refusal: both take
@@ -515,8 +527,9 @@ const unreadable = (error: unknown, failed: string): SpecError => {
   if (error instanceof SpecError) {
     return error;
   }
-  if (error instanceof RangeError) {
-    return new SpecError(tooDeep);
+  const bound = outgrown(error);
+  if (bound !== undefined) {
+    return bound;
   }
   const said = (error instanceof Error ? error.message : String(error))
     .split("\n")[0]
@@ -562,8 +575,9 @@ export const documentOf = (input: string, methods: readonly string[]): Node => {
     throw new SpecError("The spec's OpenAPI version isn't one read here.");
   }
   // Checked, the document holds what the generator reads as it reads it:
-  // past here only the check's refusal and a stack nested too deep are the
-  // spec's. Anything else thrown is a fault of the reader, and is thrown on.
+  // past here only the check's refusal and a bound of the runtime outgrown
+  // (`outgrown`) are the spec's. Anything else thrown is a fault of the reader,
+  // and is thrown on.
   try {
     checker(specification, fromTwo)(methods);
     const { schema } = dereference(specification);
@@ -572,9 +586,6 @@ export const documentOf = (input: string, methods: readonly string[]): Node => {
     }
     return schema;
   } catch (error) {
-    if (error instanceof RangeError) {
-      throw new SpecError(tooDeep);
-    }
-    throw error;
+    throw outgrown(error) ?? error;
   }
 };

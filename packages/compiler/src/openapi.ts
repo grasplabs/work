@@ -130,8 +130,16 @@ export interface SpecOperation {
 }
 
 /** An operation that became no tool, and why. */
+/** A method OpenAPI names an operation by. */
+export type SpecMethod = (typeof specMethods)[number];
+
+/**
+ * An operation the spec has and no tool is made from: its method and its
+ * path as the spec keys it, in full, and why.
+ */
 export interface SkippedOperation {
-  readonly operation: string;
+  readonly method: SpecMethod;
+  readonly path: string;
   readonly reason: string;
 }
 
@@ -621,8 +629,6 @@ const descriptionOf = (operation: Node, fallback: string): string => {
 interface Candidate {
   /** Unnamed until every operation's standard name is known. */
   readonly operation: SpecOperation;
-  /** The operation as the spec keys it: its method and path. */
-  readonly label: string;
   readonly operationId: string | undefined;
   readonly family: string;
   readonly action: string | undefined;
@@ -739,7 +745,6 @@ const candidateOf = (from: Source): Candidate => {
       args: args.descriptor,
       ...answered,
     },
-    label: `${method} ${shortened(from.key)}`,
     // A vendor's name that is a standard action would name the route as
     // one it isn't (a POST named `delete`): no name, as the mirror rule has it.
     operationId:
@@ -785,7 +790,8 @@ const named = (
       action === undefined ? undefined : toolName(candidate.family, action);
     if (name === undefined || taken.has(name)) {
       skipped.push({
-        operation: candidate.label,
+        method: candidate.operation.method,
+        path: candidate.operation.path,
         reason:
           name === undefined
             ? "It needs a plain operation name for its tool's name, and has none."
@@ -795,14 +801,16 @@ const named = (
     }
     if (isNeverTool(name)) {
       skipped.push({
-        operation: candidate.label,
+        method: candidate.operation.method,
+        path: candidate.operation.path,
         reason: `Its tool, ${name}, is named for what Grasp never does.`,
       });
       continue;
     }
     if (isNeverPath(`${base}${candidate.operation.path}`)) {
       skipped.push({
-        operation: candidate.label,
+        method: candidate.operation.method,
+        path: candidate.operation.path,
         reason: "Its path names what Grasp never does.",
       });
       continue;
@@ -873,10 +881,10 @@ export const readSpec = async (
       if (!isRecord(operation)) {
         continue;
       }
-      const label = `${method} ${shortened(key)}`;
       if (!isRouteMethod(method)) {
         skipped.push({
-          operation: label,
+          method,
+          path: key,
           reason: "Its method isn't one a connector may call.",
         });
       } else if (
@@ -885,7 +893,8 @@ export const readSpec = async (
         operations.push({ key, method, item: record(item), operation });
       } else {
         skipped.push({
-          operation: label,
+          method,
+          path: key,
           reason: "Its path isn't one a route may take.",
         });
       }
@@ -916,10 +925,7 @@ export const readSpec = async (
       if (!(error instanceof OperationError)) {
         throw error;
       }
-      skipped.push({
-        operation: `${method} ${shortened(key)}`,
-        reason: error.message,
-      });
+      skipped.push({ method, path: key, reason: error.message });
     }
   }
   const tools = named(candidates, base, skipped);

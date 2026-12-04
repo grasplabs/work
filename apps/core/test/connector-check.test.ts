@@ -685,6 +685,63 @@ describe("a connector's spec, read in the sandbox", () => {
     });
   });
 
+  it("measures the tools made from a spec in bytes: names of three bytes a character pass the cap that the same names in ASCII don't reach", async () => {
+    // One schema of 100 fields, each named by 40 of `letter`, answered by
+    // 100 operations: about 800,000 characters of source either way, and
+    // with "€" (three bytes in UTF-8) about 1.6 MB.
+    const specOf = (letter: string): Uint8Array => {
+      const properties = Object.fromEntries(
+        Array.from({ length: 100 }, (_, at) => [
+          `${letter.repeat(40)}${at}`,
+          { type: "string" },
+        ])
+      );
+      const paths = Object.fromEntries(
+        Array.from({ length: 100 }, (_, at) => [
+          `/things${at}/{id}`,
+          {
+            get: {
+              operationId: `getThing${at}`,
+              parameters: [idParameter],
+              responses: ok("Shared"),
+            },
+          },
+        ])
+      );
+      return new TextEncoder().encode(
+        JSON.stringify(
+          dealSpec({ Shared: { type: "object", properties } }, paths)
+        )
+      );
+    };
+    const generated = async (letter: string) =>
+      await generateConnectorTools(
+        env,
+        whose,
+        specOf(letter),
+        "https://api.example.test/openapi.json"
+      );
+    const [ascii, euro] = await Promise.all([generated("e"), generated("€")]);
+
+    expect({
+      ascii: ascii.ok && {
+        tools: ascii.tools,
+        underCap: ascii.source.length < 1024 * 1024,
+      },
+      euro: euro.ok ? "generated" : euro.diagnostics,
+    }).toStrictEqual({
+      ascii: { tools: 102, underCap: true },
+      euro: [
+        {
+          rule: "limits",
+          severity: "error",
+          message:
+            "The tools made from the spec come to more than 1 MiB of code, more than a connector may have. Use a spec with only the operations the connector needs.",
+        },
+      ],
+    });
+  });
+
   it("answers within its bounds whatever the spec: long paths under every method list the first operations left out and count the rest", async () => {
     // Each of 200 paths, 600 characters long, under each of OpenAPI's 8
     // methods: 1,600 operations left out, each labelled by its path.

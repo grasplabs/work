@@ -198,8 +198,8 @@ export const connectorToolsOf = async (
     tools: spec.operations.length,
     skipped: spec.skipped
       .slice(0, answerListMax)
-      .map(({ operation, reason }) => ({
-        operation: shortened(operation, answerTextMaxLength),
+      .map(({ method, path, reason }) => ({
+        operation: `${method} ${shortened(path)}`,
         reason: shortened(reason, answerTextMaxLength),
       })),
     moreSkipped: Math.max(0, spec.skipped.length - answerListMax),

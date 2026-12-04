@@ -7,7 +7,6 @@
 // core: core hands it over as bytes and reads none of it.
 
 import type { Diagnostic } from "./diagnostic.ts";
-import type { SkippedOperation } from "./openapi.ts";
 
 /**
  * A connector's file: TypeScript, not a declaration file, by a path of
@@ -69,6 +68,13 @@ export const answerTextMaxLength = 2000;
 /** The name the spec goes by as core hands it over a chunk at a time (`inOrderReader`). */
 export const specPart = "spec";
 
+/** An operation a spec has and no tool is made from, as an answer names it. */
+export interface AnsweredSkip {
+  /** Its method and path, the path cut where it is long (shortened.ts). */
+  readonly operation: string;
+  readonly reason: string;
+}
+
 /** What the spec reader's `connectorTools` answers. */
 export type ConnectorToolsAnswer =
   | {
@@ -80,7 +86,7 @@ export type ConnectorToolsAnswer =
       /** How many tools it made. */
       readonly tools: number;
       /** The first of the operations it left out (`answerListMax`), and why. */
-      readonly skipped: readonly SkippedOperation[];
+      readonly skipped: readonly AnsweredSkip[];
       /** How many more it left out than `skipped` lists. */
       readonly moreSkipped: number;
     }

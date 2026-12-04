@@ -217,7 +217,8 @@ describe("a spec as tools", () => {
     ]);
     expect(spec.skipped).toStrictEqual([
       {
-        operation: "DELETE /deals/{id}",
+        method: "DELETE",
+        path: "/deals/{id}",
         reason: "Its method isn't one a connector may call.",
       },
     ]);
@@ -264,7 +265,8 @@ describe("a spec as tools", () => {
       tools: ["deals.followers.create"],
       skipped: [
         {
-          operation: "POST /deals/{id}/share",
+          method: "POST",
+          path: "/deals/{id}/share",
           reason:
             "Its tool, deals.share.create, is named for what Grasp never does.",
         },
@@ -294,7 +296,8 @@ describe("a spec as tools", () => {
     }).toStrictEqual({
       skipped: [
         {
-          operation: "POST /deals",
+          method: "POST",
+          path: "/deals",
           reason: "Its path names what Grasp never does.",
         },
       ],
@@ -457,10 +460,9 @@ describe("a spec as tools", () => {
       }),
       url
     );
-    expect(spec.skipped.map((skipped) => skipped.operation)).toStrictEqual([
-      "POST /labels",
-      "POST /notes",
-    ]);
+    expect(
+      spec.skipped.map(({ method, path }) => `${method} ${path}`)
+    ).toStrictEqual(["POST /labels", "POST /notes"]);
   });
 
   it("makes no tool of an operation a connector can't call or send as the spec has it", async () => {
@@ -499,30 +501,36 @@ describe("a spec as tools", () => {
     expect(spec.operations).toStrictEqual([]);
     expect(spec.skipped).toStrictEqual([
       {
-        operation: "OPTIONS /deals",
+        method: "OPTIONS",
+        path: "/deals",
         reason: "Its method isn't one a connector may call.",
       },
       {
-        operation: "TRACE /deals",
+        method: "TRACE",
+        path: "/deals",
         reason: "Its method isn't one a connector may call.",
       },
       {
-        operation: "GET /deals/{deal-id}",
+        method: "GET",
+        path: "/deals/{deal-id}",
         reason: "Its path isn't one a route may take.",
       },
       {
-        operation: "POST /things/batch",
+        method: "POST",
+        path: "/things/batch",
         reason: "Its path isn't one a route may take.",
       },
       {
-        operation: "POST /notes",
+        method: "POST",
+        path: "/notes",
         reason: "Its body can't be typed as an object.",
       },
       {
-        operation: "POST /labels",
+        method: "POST",
+        path: "/labels",
         reason: "Its body can't be typed as an object.",
       },
-      { operation: "GET /stages", reason: "Its answer isn't an object." },
+      { method: "GET", path: "/stages", reason: "Its answer isn't an object." },
     ]);
   });
 
@@ -725,7 +733,7 @@ describe("a spec as tools", () => {
     );
     expect({
       tools: spec.operations,
-      skipped: spec.skipped.map((each) => each.operation),
+      skipped: spec.skipped.map(({ method, path }) => `${method} ${path}`),
     }).toStrictEqual({ tools: [], skipped: ["PUT /deals/{id}/merge"] });
   });
 
@@ -966,7 +974,8 @@ describe("a hostile spec", () => {
     ).toStrictEqual(["limit"]);
     expect(spec.skipped).toStrictEqual([
       {
-        operation: "POST /deals",
+        method: "POST",
+        path: "/deals",
         reason: "Its body can't be typed as an object.",
       },
     ]);

@@ -462,13 +462,10 @@ export const checkMirror = (
     ])
   );
   const skipped = new Map(
-    (spec?.skipped ?? []).map(({ operation, reason }) => {
-      const space = operation.indexOf(" ");
-      return [
-        key(operation.slice(0, space), operation.slice(space + 1)),
-        reason,
-      ];
-    })
+    (spec?.skipped ?? []).map(({ method, path, reason }) => [
+      key(method, path),
+      reason,
+    ])
   );
   /** Why a route of a tool held to the spec is none of its operations. */
   const missing = (route: DeclaredRoute): string => {
