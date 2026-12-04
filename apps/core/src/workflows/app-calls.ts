@@ -1,5 +1,4 @@
 import type { FunctionManifest } from "@grasp-os/runtime/host";
-import { appErrors } from "@grasp-os/shared/apps";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { categoryOf } from "@grasp-os/shared/functions";
@@ -12,7 +11,6 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { callAppFunctionById, functionById } from "../app-functions.ts";
-import { usableApp } from "../apps.ts";
 import { memberOf } from "../auth/identity.ts";
 import { teamBrainOfAppSql } from "../permissions.ts";
 import { requireAppCallAuthority } from "./resource-authority.ts";
@@ -191,15 +189,6 @@ export const callApp = async (
   const person = await memberOf(env, run.principal);
   if (person === undefined) {
     throw workflowResourceErrors.create("workflow.call_denied");
-  }
-  // Only someone with a role in the App reaches it at all.
-  try {
-    await usableApp(env, person, appId);
-  } catch (error) {
-    if (appErrors.codeOf(error) === "app.not_found") {
-      throw workflowResourceErrors.create("workflow.app_function_unavailable");
-    }
-    throw error;
   }
   const answer = await callAppFunctionById(
     env,

@@ -48,7 +48,7 @@ import {
   admitCall,
   admittedRelease,
   requireAdmitted,
-  rolesAtStart,
+  rolesAdmitted,
 } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
 import { listedStore } from "./data-stores.ts";
@@ -228,15 +228,15 @@ export const invocationFor = (
   // Whether any admission so far let them in as a builder.
   let built = false;
   const authorize = async () => {
-    const start = starting;
+    const fromAdmission = starting
+      ? rolesAdmitted(admission, release, stillAllowed)
+      : undefined;
     starting = false;
-    if (start) {
-      admitted = await rolesAtStart(env, admission, by, release, stillAllowed);
-    } else {
+    if (fromAdmission === undefined) {
       await requireNotRevoked(env, app, release.manifest.resourceVersion);
       await stillAllowed?.();
-      admitted = await functionRoles(env, by, app);
     }
+    admitted = fromAdmission ?? (await functionRoles(env, by, app));
     built ||= admitted.appBuilder;
     return admitted;
   };
@@ -422,27 +422,23 @@ export const refusalOf = (
 };
 
 /**
- * `admitted`, the admission a caller made of App `app`, if it made one:
- * throws if it is another App's, as no call runs on another's admission.
+ * Which App a call is of: the admission its caller made of it (a page's,
+ * page-calls.ts), or the App it names, which the call admits itself
+ * (`admitCall`).
  */
-const admittedFor = (
-  app: unknown,
-  admitted: AdmittedCall | undefined
-): AdmittedCall | undefined => {
-  if (admitted !== undefined && admitted.app.id !== app) {
-    throw new Error("A call named another App than it was admitted for");
-  }
-  return admitted;
-};
+type CallOf = { readonly admitted: AdmittedCall } | { readonly app: unknown };
+
+/** The admission of the call `of` names (`CallOf`). */
+const admissionOf = async (
+  env: Env,
+  by: Pick<Identity, "userId" | "role">,
+  of: CallOf
+): Promise<AdmittedCall> =>
+  "admitted" in of ? of.admitted : await admitCall(env, by, of.app);
 
 /** How a call of an App's function is made, beyond who and what. */
 interface FunctionCallOptions {
   readonly deadline: number;
-  /**
-   * The call as its caller admitted it (a page's, page-calls.ts): what
-   * the call's lookups are answered from. A call admits itself otherwise.
-   */
-  readonly admitted?: AdmittedCall;
   /**
    * Whether a keyed mutation's call is a page's form, told to the App's
    * webhooks: its commit carries it (`CallOptions.commitIntent`), so it is
@@ -518,9 +514,10 @@ const referenceIn = (
 
 /**
  * The gate a call core answers itself passes before it reads, its start:
- * the caller's own check (an agent's permission, say), then the release
- * not revoked and the person's role in the App (`rolesAtStart`), and the
- * call's deadline, as its invocation would hold it. Answers their roles.
+ * the person's role in the App as the call was admitted (`rolesAdmitted`),
+ * or else the caller's own check (an agent's permission, say), then the
+ * release not revoked and that role read again; and the call's deadline,
+ * as its invocation would hold it. Answers their roles.
  */
 const coreAnsweredGate = async (
   env: Env,
@@ -539,7 +536,16 @@ const coreAnsweredGate = async (
   }
 ): Promise<FunctionRoles> => {
   requireAdmitted(admitted, by, release);
-  const roles = await rolesAtStart(env, admitted, by, release, stillAllowed);
+  let roles = rolesAdmitted(admitted, release, stillAllowed);
+  if (roles === undefined) {
+    await stillAllowed?.();
+    await requireNotRevoked(
+      env,
+      admitted.app.id,
+      release.manifest.resourceVersion
+    );
+    roles = await functionRoles(env, by, admitted.app.id);
+  }
   if (Date.now() >= deadline) {
     throw functionErrors.create("function.deadline_exceeded");
   }
@@ -601,8 +607,7 @@ const answeredPeople = async (
   env: Env,
   {
     by,
-    app: named,
-    admitted: given,
+    of,
     call,
     refused,
     stillAllowed,
@@ -612,9 +617,7 @@ const answeredPeople = async (
   }: {
     by: Pick<Identity, "userId" | "role" | "teams"> &
       Partial<Pick<Identity, "staff">>;
-    app: unknown;
-    /** The call as its caller admitted it, if it did (`FunctionCallOptions`). */
-    admitted: AdmittedCall | undefined;
+    of: CallOf;
     call: FunctionRequest;
     refused: (error: unknown) => FunctionAnswer;
     stillAllowed: FunctionCallOptions["stillAllowed"];
@@ -627,8 +630,7 @@ const answeredPeople = async (
   try {
     const read = peopleReadOf(call.reference);
     // Anyone without a role in the App learns nothing of it.
-    const admitted =
-      admittedFor(named, given) ?? (await admitCall(env, by, named));
+    const admitted = await admissionOf(env, by, of);
     const app = admitted.app.id;
     const release = await admittedRelease(env, admitted);
     const roles = await coreAnsweredGate(env, {
@@ -823,7 +825,7 @@ const callFunction = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams"> &
     Partial<Pick<Identity, "staff">>,
-  app: unknown,
+  of: CallOf,
   request: unknown,
   options: FunctionCallOptions
 ): Promise<FunctionAnswer> => {
@@ -845,8 +847,7 @@ const callFunction = async (
   if (isPeoplePath(call.reference.name)) {
     return await answeredPeople(env, {
       by,
-      app,
-      admitted: options.admitted,
+      of,
       call,
       refused,
       stillAllowed,
@@ -859,7 +860,7 @@ const callFunction = async (
   try {
     resolved = await currentResolution(
       env,
-      admittedFor(app, options.admitted) ?? (await admitCall(env, by, app)),
+      await admissionOf(env, by, of),
       call
     );
   } catch (error) {
@@ -1044,7 +1045,7 @@ export const callAppFunction = async (
   /** The agent whose call this is (`FunctionCaller.agent`). */
   agent?: CallingAgent
 ): Promise<FunctionAnswer> =>
-  await callFunction(env, by, app, request, {
+  await callFunction(env, by, { app }, request, {
     deadline,
     origin,
     ...(stillAllowed === undefined ? {} : { stillAllowed }),
@@ -1074,17 +1075,15 @@ const workflowMutationAnswer = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams"> &
     Partial<Pick<Identity, "staff">>,
-  app: unknown,
-  call: FunctionRequest,
-  /** The call as its caller admitted it, if it did (`FunctionCallOptions`). */
-  admitted: AdmittedCall | undefined
+  admitted: AdmittedCall,
+  call: FunctionRequest
 ): Promise<FunctionAnswer> => {
   const requestId = crypto.randomUUID();
   try {
     const { value, manifestHash } = await answerWorkflowMutation(
       env,
       { ...by, staff: by.staff === true },
-      admittedFor(app, admitted) ?? (await admitCall(env, by, app)),
+      admitted,
       call
     );
     return {
@@ -1102,27 +1101,27 @@ const workflowMutationAnswer = async (
 };
 
 /**
- * Calls a public function of App `app` for a page of `by`'s, as
- * `callAppFunction` calls it, or one of a workflow reference's mutations,
- * which only a page calls. Never throws.
+ * Calls a public function of the App `admitted` let `by` into, for a page
+ * of theirs, as `callAppFunction` calls it, or one of a workflow
+ * reference's mutations, which only a page calls. Never throws.
  */
 export const callPageFunction = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams"> &
     Partial<Pick<Identity, "staff">>,
-  app: unknown,
+  admitted: AdmittedCall,
   request: unknown,
   deadline: number,
-  options: Pick<FunctionCallOptions, "tellsForm" | "admitted"> = {}
+  options: Pick<FunctionCallOptions, "tellsForm"> = {}
 ): Promise<FunctionAnswer> => {
   const mutation = workflowMutationOf(request);
   return mutation === undefined
-    ? await callFunction(env, by, app, request, {
+    ? await callFunction(env, by, { admitted }, request, {
         deadline,
         origin: "page",
         ...options,
       })
-    : await workflowMutationAnswer(env, by, app, mutation, options.admitted);
+    : await workflowMutationAnswer(env, by, admitted, mutation);
 };
 
 /**
@@ -1184,7 +1183,7 @@ export const evaluateAppQuery = async (
   refusalsKept?: Set<string>
 ): Promise<EvaluatedQuery> => {
   let reads: EvaluatedQuery["reads"];
-  const answer = await callFunction(env, by, app, request, {
+  const answer = await callFunction(env, by, { app }, request, {
     deadline,
     kind: "query",
     origin: "page",

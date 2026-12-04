@@ -5,13 +5,14 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 
-import {
-  appRoleReads,
-  decidedFunctionRoles,
-  functionRoles,
-} from "./app-access.ts";
+import { appRoleReads, decidedFunctionRoles } from "./app-access.ts";
 import type { FunctionRoles } from "./app-access.ts";
-import { boundStoreSql, manifestReads, releaseFrom } from "./app-releases.ts";
+import {
+  boundStoreSql,
+  manifestReads,
+  releaseFrom,
+  verifiedNow,
+} from "./app-releases.ts";
 import type { ManifestRows, Release } from "./app-releases.ts";
 import { formListenersRead } from "./app-webhook-queue.ts";
 import { appRead, currentVersionSql, toApp } from "./apps.ts";
@@ -21,7 +22,6 @@ import type { Member } from "./auth/identity.ts";
 import { listedStoreRead } from "./data-stores.ts";
 import { standingFrom, standingRead } from "./page-delivery.ts";
 import type { LeasedBuild, Standing } from "./page-delivery.ts";
-import { requireNotRevoked } from "./release-runner.ts";
 
 // How a call of an App's functions is let in: everything it is admitted
 // on, read in one batch, and so as one snapshot of the database in one
@@ -40,16 +40,12 @@ import { requireNotRevoked } from "./release-runner.ts";
 // resource request (`authorize`), the build's delivery before the answer
 // (`delivering`), and every check of a call that outlives its request (a
 // stream's relay, a keyed action's answer). The snapshot is the call's
-// alone, never kept past the request that read it, and answers the
-// call's first gate only while it is fresh (`admissionFreshMs`): a call
-// whose release took long to load reads that gate again.
-
-/**
- * How long after its admission was read a call's first gate is still
- * decided on it: well past the milliseconds between the two, short of
- * a release loaded cold, which may take seconds.
- */
-const admissionFreshMs = 1000;
+// alone, never kept past the request that read it. A page's call reads it
+// once its body has arrived (page-calls.ts), so between it and the call's
+// first gate lies only core's own work, of milliseconds, unless the
+// release had to be verified from storage, which can take seconds: then
+// that gate reads again (`rolesAdmitted`), as does one after a caller's
+// own check (an agent's permission).
 
 /** A call of an App's functions as core admitted it, from one snapshot. */
 export interface AdmittedCall {
@@ -67,8 +63,6 @@ export interface AdmittedCall {
   readonly storeListed: boolean;
   /** When the first of the App's webhooks to hear forms was added. */
   readonly formsHeardSince: Date | null;
-  /** When it was read (`Date.now()`). */
-  readonly readAt: number;
 }
 
 /**
@@ -88,7 +82,6 @@ export const readCall = async (
   const [membershipRead, teamsRead] = memberReads(env, db, userId);
   const [sharesRead, grantsRead] = appRoleReads(db, userId, app);
   const [manifestRead, bindingRead] = manifestReads(db, app, current);
-  const readAt = Date.now();
   const [
     membership,
     guest,
@@ -117,7 +110,6 @@ export const readCall = async (
   return {
     userId,
     build,
-    readAt,
     membership,
     guest,
     appRows,
@@ -186,7 +178,6 @@ export const admittedFrom = async (
     release: rows.release,
     storeListed: rows.stores.length > 0,
     formsHeardSince: rows.formListeners[0]?.createdAt ?? null,
-    readAt: rows.readAt,
   };
 };
 
@@ -246,30 +237,18 @@ export const requireAdmitted = (
 };
 
 /**
- * What `by` may do through the functions of `release` at the call's
- * start, its first gate: what `admitted` read, while fresh and with
- * nothing of the caller's own run since; otherwise, after the caller's
- * own check (`stillAllowed`, an agent's permission), read again as every
- * later gate reads it.
+ * What `by` may do through the functions of `release`, the one `admitted`
+ * read, as the call's start, its first gate, is decided: what the
+ * admission read, unless the release had to be verified from storage in
+ * this call (`verifiedNow`), which may take seconds, or the caller has a
+ * check of its own to make first (`stillAllowed`); undefined then, and
+ * the gate reads again, as every later gate does.
  */
-export const rolesAtStart = async (
-  env: Env,
+export const rolesAdmitted = (
   admitted: AdmittedCall,
-  by: Pick<Identity, "userId" | "role" | "guest">,
   release: Release,
-  stillAllowed?: () => Promise<void>
-): Promise<FunctionRoles> => {
-  if (
-    stillAllowed === undefined &&
-    Date.now() - admitted.readAt < admissionFreshMs
-  ) {
-    return admitted.roles;
-  }
-  await stillAllowed?.();
-  await requireNotRevoked(
-    env,
-    admitted.app.id,
-    release.manifest.resourceVersion
-  );
-  return await functionRoles(env, by, admitted.app.id);
-};
+  stillAllowed: (() => Promise<void>) | undefined
+): FunctionRoles | undefined =>
+  stillAllowed === undefined && !verifiedNow(release)
+    ? admitted.roles
+    : undefined;

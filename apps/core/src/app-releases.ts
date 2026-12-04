@@ -669,6 +669,22 @@ const checkedManifest = async (
   );
 
 /**
+ * The releases a load had to verify from storage, or wait on another's
+ * verifying, rather than find verified in this isolate: each is the load's
+ * own object, so it marks that load alone (`verifiedNow`).
+ */
+const verifiedCold = new WeakSet<Release>();
+
+/**
+ * Whether the load that answered `release` had to verify it (or wait on
+ * its verifying) rather than find it verified: one that may have taken
+ * seconds, which a call admitted before it checks its start again for
+ * (call-admission.ts `rolesAtStart`).
+ */
+export const verifiedNow = (release: Release): boolean =>
+  verifiedCold.has(release);
+
+/**
  * The sealed release of `app`'s `version`, verified, from what
  * `manifestReads` read of it: its manifest's text against its hash, then
  * every artifact's bytes against theirs, the contracts against the
@@ -686,8 +702,9 @@ export const releaseFrom = async (
   pinned?: string
 ): Promise<Release> => {
   const { manifest, hash } = await manifestFrom(key, rows, pinned);
+  const warm = verified.get(hash);
   const kept =
-    verified.get(hash) ??
+    warm ??
     (await sharedRun(
       verifying,
       hash,
@@ -720,7 +737,11 @@ export const releaseFrom = async (
   if (await bundlesRevoked(env, graphsOfModules(Object.keys(kept.modules)))) {
     throw dependencyErrors.create("dependency.revoked");
   }
-  return { ...kept, manifestHash: hash };
+  const release = { ...kept, manifestHash: hash };
+  if (warm === undefined) {
+    verifiedCold.add(release);
+  }
+  return release;
 };
 
 /** `releaseFrom`, of what `manifestReads` reads now. */

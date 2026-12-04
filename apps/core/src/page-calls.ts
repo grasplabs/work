@@ -266,10 +266,11 @@ const admittedHere = new Set<string>();
  * What every member's call passes (see the header): a session, the person
  * the page names, the body bounded, then, from one snapshot read after the
  * body (call-admission.ts), who its person is, their role in the App, and
- * the person's rate. Read after the body, so a client that sends its body
- * slowly is decided on the database as it is once it has, never as it
- * was when it began. A refusal as the response to answer; one that is
- * thrown is the caller's to answer.
+ * the person's rate, refused in that order, before a body that couldn't
+ * be read is. Read after the body, so a client that sends its body slowly
+ * is decided on the database as it is once it has, never as it was when
+ * it began. A refusal as the response to answer; one that is thrown is
+ * the caller's to answer.
  */
 const admitMember = async (
   request: Request,
@@ -299,17 +300,22 @@ const admitMember = async (
   // Someone other than the person the frame is for has nothing read or
   // counted. Anyone else's request is counted while its body is read, for
   // an App this isolate admitted before, which is known to be one; for
-  // any other once it is known.
+  // any other once it is known. A body that can't be read (too large, or
+  // cut off) is refused only once everything before it was decided, as
+  // when it was read last: a staff member's ask is audited all the same.
   const refusal = personRefusal(request.headers, read.userId);
   const ahead =
     refusal === undefined
       ? await Promise.all([
-          boundedBody(request),
+          boundedBody(request).then(
+            (body) => ({ body }),
+            (error: unknown) => ({ unread: error })
+          ),
           named.success && !read.interview && admittedHere.has(named.data)
             ? appHost(env, named.data).admitRequest(read.userId)
             : undefined,
         ])
-      : undefined;
+      : { refused: refusal };
   const rows = await readCall(env, read.userId, app, buildOf(lease));
   const { member, guest } = callerIn(rows);
   // A staff member's ask is in the client's audit log, refused or
@@ -329,24 +335,31 @@ const admitMember = async (
       requestId
     );
   }
-  if (refusal !== undefined || ahead === undefined) {
-    const refused = refusal ?? authErrors.create("auth.principal_changed");
+  if ("refused" in ahead) {
     // Who was named and who is signed in stay out of the log: only why,
     // and for which App.
     log.info("app_function.person_refused", {
       requestId,
       app: app.slice(0, loggedAppMaxLength),
-      reason: refused.code,
+      reason: ahead.refused.code,
     });
-    return errorResponse(statusOf(refused.code), refused, requestId);
+    return errorResponse(
+      statusOf(ahead.refused.code),
+      ahead.refused,
+      requestId
+    );
   }
-  const [body, counted] = ahead;
+  const [sent, counted] = ahead;
   const admitted = await admittedFrom(env, person, rows);
   const { id } = admitted.app;
+  admittedHere.add(id);
   if (!(counted ?? (await appHost(env, id).admitRequest(person.userId)))) {
     throw rateLimited();
   }
-  admittedHere.add(id);
+  if ("unread" in sent) {
+    throw sent.unread;
+  }
+  const { body } = sent;
   return {
     ...admitted,
     person,
@@ -650,8 +663,7 @@ const memberCall = async (
     "call",
     async () =>
       withinFrame(
-        await callPageFunction(env, person, id, body, deadline, {
-          admitted: admittedCall,
+        await callPageFunction(env, person, admittedCall, body, deadline, {
           // A page's keyed mutation commits its form with its writes.
           tellsForm: true,
         })

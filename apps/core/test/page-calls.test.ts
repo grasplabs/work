@@ -27,6 +27,7 @@ import { chatWithDraft, previewLease } from "./previews.ts";
 import { person } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
+  callAuth,
   outcome,
   routed,
   signedIn,
@@ -248,6 +249,69 @@ const resultOf = async (response: Response): Promise<unknown> => {
     : undefined;
 };
 
+/**
+ * The code a call was refused with: before it ran (an error response), or
+ * as its answer (an `ok: false` result, or a stream's `refused` line).
+ */
+const refusedCodeOf = async (response: Response): Promise<string> => {
+  const text = await response.text();
+  if (response.status !== 200) {
+    return errorPayloadSchema.parse(JSON.parse(text)).code;
+  }
+  const [answer] = text
+    .trim()
+    .split("\n")
+    .map((line) =>
+      z
+        .union([
+          z.object({
+            result: z.object({ error: z.object({ code: z.string() }) }),
+          }),
+          z.object({ error: z.object({ code: z.string() }) }),
+        ])
+        .parse(JSON.parse(line))
+    )
+    .slice(-1);
+  if (answer === undefined) {
+    throw new Error("The call answered nothing");
+  }
+  return "result" in answer ? answer.result.error.code : answer.error.code;
+};
+
+/**
+ * A call's body sent slowly: its first byte once it is read (`reading`),
+ * the rest only once `finish` is called.
+ */
+const slowBody = (text: string) => {
+  const bytes = new TextEncoder().encode(text);
+  const reading = Promise.withResolvers<null>();
+  const rest = Promise.withResolvers<null>();
+  let pulls = 0;
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull: async (controller) => {
+        pulls += 1;
+        if (pulls === 1) {
+          controller.enqueue(bytes.slice(0, 1));
+          reading.resolve(null);
+          return;
+        }
+        await rest.promise;
+        controller.enqueue(bytes.slice(1));
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 }
+  );
+  return {
+    stream,
+    reading: reading.promise,
+    finish: () => {
+      rest.resolve(null);
+    },
+  };
+};
+
 /** The notes the App holds, as its builder's page reads them. */
 const titlesOf = async (served: Served): Promise<unknown> =>
   await resultOf(
@@ -290,20 +354,13 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       );
     // The release verified once in this isolate, as on any later click.
     await write("First");
-    // The clock stopped, so the call's admission is as fresh at its first
-    // gate as it is in the milliseconds between them.
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
-    try {
-      const { db, asked } = countingRequests();
-      await expect(write("Second", { ...env, DB: db })).resolves.toMatchObject({
-        ok: true,
-      });
-      // The session and its person, the admission, then again before the
-      // commit (the release and the role) and before the answer (the build).
-      expect(asked.length).toBeLessThanOrEqual(6);
-    } finally {
-      vi.useRealTimers();
-    }
+    const { db, asked } = countingRequests();
+    await expect(write("Second", { ...env, DB: db })).resolves.toMatchObject({
+      ok: true,
+    });
+    // The session and its person, the admission, then again before the
+    // commit (the release and the role) and before the answer (the build).
+    expect(asked.length).toBeLessThanOrEqual(6);
     await expect(titlesOf(served)).resolves.toStrictEqual({
       ok: true,
       value: ["First", "Second"],
@@ -319,31 +376,27 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       role: "user",
     });
     const { lease } = await reader.api.pages.open(served.app);
-    const body = new TextEncoder().encode(
-      requestFor(served, "notes.titles", {})
-    );
-    const reading = Promise.withResolvers<null>();
-    const rest = Promise.withResolvers<null>();
-    let pulls = 0;
-    // One byte, then the rest only once the App is no longer theirs.
-    const slow = new ReadableStream<Uint8Array>(
+    // A query on the call path, and a streaming action's start on its own.
+    const asks = [
+      { path: served.app, call: requestFor(served, "notes.titles", {}) },
       {
-        pull: async (controller) => {
-          pulls += 1;
-          if (pulls === 1) {
-            controller.enqueue(body.slice(0, 1));
-            reading.resolve(null);
-            return;
-          }
-          await rest.promise;
-          controller.enqueue(body.slice(1));
-          controller.close();
-        },
+        path: `${served.app}/stream`,
+        call: requestFor(
+          served,
+          "notes.slow",
+          { title: "Streamed", pauseMs: 0 },
+          crypto.randomUUID()
+        ),
       },
-      { highWaterMark: 0 }
-    );
-    const answered = post(served.app, slow, { as: reader, lease });
-    await reading.promise;
+    ];
+    const sending = asks.map(({ path, call }) => {
+      const sent = slowBody(call);
+      return {
+        ...sent,
+        answered: post(path, sent.stream, { as: reader, lease }),
+      };
+    });
+    await Promise.all(sending.map(async ({ reading }) => await reading));
     await served.builder.api.apps.members.remove(served.app, {
       type: "person",
       id: reader.userId,
@@ -360,23 +413,65 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
         { as: served.builder, lease: served.lease }
       )
     );
-    rest.resolve(null);
-    // Refused before the call (403), or as its answer: either way nothing
-    // of the App, read as it was once the App was still theirs.
-    const response = await answered;
-    const payload: unknown = await response.json();
-    const refused =
-      response.status === 200
-        ? z
-            .object({
-              result: z.object({
-                ok: z.literal(false),
-                error: z.object({ code: z.string() }),
-              }),
-            })
-            .parse(payload).result.error.code
-        : errorPayloadSchema.parse(payload).code;
-    expect(refused).toBe("app.not_found");
+    const refused: string[] = [];
+    for (const { finish, answered } of sending) {
+      finish();
+      // oxlint-disable-next-line no-await-in-loop -- each answer in turn
+      refused.push(await refusedCodeOf(await answered));
+    }
+    expect(refused).toStrictEqual(["app.not_found", "app.not_found"]);
+    await expect(titlesOf(served)).resolves.toStrictEqual({
+      ok: true,
+      value: ["After"],
+    });
+  });
+
+  it("checks the role again at a call's start once its release had to be verified from storage, which takes long", async () => {
+    // A release nothing in this isolate has verified yet: the reader's
+    // call is the first to load it.
+    const builder = await personApi("builder");
+    const { id: app } = await builder.api.apps.create({ name: "Notes" });
+    const { version } = await commitApp(builder.api, app, files);
+    await makeLive(env, await builder.api.whoami(), app, version);
+    const reader = await personApi("builder");
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: reader.userId,
+      role: "user",
+    });
+    const { lease } = await reader.api.pages.open(app);
+    // The App is no longer theirs while its release's files are read.
+    let unshared = false;
+    const files_ = new Proxy(env.FILES, {
+      get: (target, name): unknown => {
+        const member: unknown = Reflect.get(target, name);
+        if (name !== "get" || typeof member !== "function") {
+          return typeof member === "function" ? member.bind(target) : member;
+        }
+        return async (...args: Parameters<R2Bucket["get"]>) => {
+          if (!unshared) {
+            unshared = true;
+            await builder.api.apps.members.remove(app, {
+              type: "person",
+              id: reader.userId,
+            });
+          }
+          return await target.get(...args);
+        };
+      },
+    });
+    const response = await post(
+      app,
+      JSON.stringify({
+        reference: { name: "notes.titles", kind: "query" },
+        args: {},
+      }),
+      { as: reader, lease, coreEnv: { ...env, FILES: files_ } }
+    );
+    expect({ unshared, refused: await refusedCodeOf(response) }).toStrictEqual({
+      unshared: true,
+      refused: "app.not_found",
+    });
   });
 
   it("refuses the next query once the person's team is no longer theirs, the App is no longer shared with them, or they build it no more", async () => {
@@ -419,11 +514,12 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       shared: await resultOf(await ask(shared, "notes.titles")),
       builder: await resultOf(await ask(builder, "notes.memoCount")),
     };
-    await env.DB.prepare(
-      "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
-    )
-      .bind(team, inTeam.userId)
-      .run();
+    const left = await callAuth(
+      "/organization/remove-team-member",
+      admin.session,
+      { teamId: team, userId: inTeam.userId }
+    );
+    expect(left.ok).toBeTruthy();
     await served.builder.api.apps.members.remove(served.app, {
       type: "person",
       id: shared.userId,

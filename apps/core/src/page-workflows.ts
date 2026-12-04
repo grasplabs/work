@@ -45,7 +45,7 @@ import type { Release } from "./app-releases.ts";
 import { appStartFiles } from "./app-start-files.ts";
 import { bindingNamesSql, startAppBinding } from "./app-workflow-bindings.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
-import { admittedRelease } from "./call-admission.ts";
+import { admittedRelease, requireAdmitted } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
 import {
   workflowDecisions,
@@ -238,6 +238,7 @@ const askingOf = async (
   admitted: AdmittedCall
 ): Promise<Asking> => {
   const release = await admittedRelease(env, admitted);
+  requireAdmitted(admitted, by, release);
   return {
     by,
     app: admitted.app.id,
