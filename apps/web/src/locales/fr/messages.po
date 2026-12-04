@@ -514,6 +514,10 @@ msgstr "{count, plural, one {a modifié # fichier} other {a modifié # fichiers}
 msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
 msgstr "{count, plural, one {Company Brain, en lecture seule. Cette App peut retrouver ce que tout le monde dans l’entreprise peut lire et ce que l’équipe {teamNames} peut lire, dans la mesure où la personne pour qui elle travaille fait partie de cette équipe, et consulter les entités et les souvenirs que tout le monde dans l’entreprise peut lire. Seules les personnes de cette équipe peuvent l’utiliser, son propriétaire et les administrateurs aussi. Elle ne peut jamais écrire dans le Brain. Chaque lecture est enregistrée} other {Company Brain, en lecture seule. Cette App peut retrouver ce que tout le monde dans l’entreprise peut lire et ce que les équipes {teamNames} peuvent lire, dans la mesure où la personne pour qui elle travaille en fait partie, et consulter les entités et les souvenirs que tout le monde dans l’entreprise peut lire. Seules les personnes qui font partie de toutes ces équipes peuvent l’utiliser, son propriétaire et les administrateurs aussi. Elle ne peut jamais écrire dans le Brain. Chaque lecture est enregistrée}}"
 
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Dropped # event of a connection disconnected before a workflow took it} other {Dropped # events of a connection disconnected before a workflow took them}}"
+msgstr "{count, plural, one {A abandonné # événement d’une connexion déconnectée avant qu’un workflow ne le reçoive} other {A abandonné # événements d’une connexion déconnectée avant qu’un workflow ne les reçoive}}"
+
 #: src/brain/skills-page.tsx
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {D'après votre dernière exécution de {workflow}, version {version}, réussie le {ended}.} other {D'après vos # dernières exécutions de {workflow}, version {version}, toutes réussies, la dernière le {ended}.}}"
@@ -521,6 +525,10 @@ msgstr "{count, plural, one {D'après votre dernière exécution de {workflow}, 
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {Elle ne peut pas encore être publiée : # problème} other {Elle ne peut pas encore être publiée : # problèmes}}"
+
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Left out # event that didn't fit the connection's connector} other {Left out # events that didn't fit the connection's connector}}"
+msgstr "{count, plural, one {A omis # événement qui ne correspondait pas au connecteur de la connexion} other {A omis # événements qui ne correspondaient pas au connecteur de la connexion}}"
 
 #: src/chat/approvals.tsx
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
@@ -660,6 +668,10 @@ msgstr "{done} sur {total}"
 #: src/apps/app-webhooks.tsx
 msgid "{dropped, plural, one {# event wasn't sent: too many were waiting for this address.} other {# events weren't sent: too many were waiting for this address.}}"
 msgstr "{dropped, plural, one {# événement n’a pas été envoyé : trop attendaient pour cette adresse.} other {# événements n’ont pas été envoyés : trop attendaient pour cette adresse.}}"
+
+#: src/activity/audit-words.ts
+msgid "{dropped, plural, one {Read what changed at a connection, and left out # event that didn't fit the connection's connector} other {Read what changed at a connection, and left out # events that didn't fit the connection's connector}}"
+msgstr "{dropped, plural, one {A lu ce qui a changé sur une connexion et omis # événement qui ne correspondait pas au connecteur de la connexion} other {A lu ce qui a changé sur une connexion et omis # événements qui ne correspondaient pas au connecteur de la connexion}}"
 
 #: src/brain/thinking/work-hours.tsx
 msgid "{each, plural, one {# hour a week} other {# hours a week}}"
@@ -6862,6 +6874,10 @@ msgid "Dropped a reply to a run's email"
 msgstr "A abandonné une réponse à l’e-mail d’une exécution"
 
 #: src/activity/audit-words.ts
+msgid "Dropped an event after delivering it kept failing"
+msgstr "A abandonné un événement après des échecs de livraison répétés"
+
+#: src/activity/audit-words.ts
 msgid "Dropped an event no workflow could take"
 msgstr "A abandonné un événement qu’aucun workflow n’a pu recevoir"
 
@@ -7303,6 +7319,7 @@ msgid "European Union"
 msgstr "Union européenne"
 
 #: src/activity/audit-log.tsx
+#: src/inbox/items.ts
 #: src/workflows/workflow-triggers.tsx
 msgid "Event"
 msgstr "Événement"
@@ -10561,6 +10578,11 @@ msgstr "Quitter cette page ?"
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Quitte cette liste"
+
+#: src/inbox/inbox-kind.tsx
+msgctxt "inbox item kind: events at a connection that didn't fit and were left out"
+msgid "Left out"
+msgstr "Omis"
 
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
@@ -17131,6 +17153,7 @@ msgctxt "kind of app"
 msgid "Signing"
 msgstr "Signature électronique"
 
+#: src/inbox/items.ts
 #: src/routes/_shell.settings.members.tsx
 msgid "Since"
 msgstr "Depuis"
@@ -17231,6 +17254,10 @@ msgstr "Voilà, c'est à peu près tout. Il n'y a vraiment pas de mauvaise répo
 #: src/routes/_shell.connectors.index.tsx
 msgid "Some connectors can't be loaded right now. Try again in a few minutes."
 msgstr "Certains connecteurs ne peuvent pas être chargés pour le moment. Réessayez dans quelques minutes."
+
+#: src/inbox/items.ts
+msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
+msgstr "Certains événements n’y correspondaient pas à ce qu’attend le connecteur de la connexion, Grasp les a donc omis et vos déclencheurs n’ont rien lancé pour eux. Grasp continue de lire les nouveaux événements, mais ne reviendra pas sur ceux-ci : vérifiez dans le compte ce que vos déclencheurs ont manqué et traitez-le à la main."
 
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -22508,6 +22535,7 @@ msgstr "Quand vous publiez"
 msgid "When, as a cron expression"
 msgstr "Quand, en expression cron"
 
+#: src/inbox/items.ts
 #: src/interview/words.ts
 msgid "Where"
 msgstr "Où"
@@ -23716,6 +23744,14 @@ msgstr "Skills de vos équipes"
 #: src/onboarding/send-plan-form.tsx
 msgid "Your time ({zone})"
 msgstr "Votre heure ({zone})"
+
+#: src/inbox/items.ts
+msgid "Your triggers missed events at {name}"
+msgstr "Vos déclencheurs ont manqué des événements de {name}"
+
+#: src/inbox/items.ts
+msgid "Your triggers missed events at a connection"
+msgstr "Vos déclencheurs ont manqué des événements d’une connexion"
 
 #: src/inbox/items.ts
 msgid "Your triggers start a new version of {workflowName}"

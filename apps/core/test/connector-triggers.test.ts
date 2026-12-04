@@ -15,9 +15,12 @@ import { z } from "zod";
 
 import {
   drainAuditOutboxesNoticing,
-  noticeStoppedSources,
+  noticeSources,
 } from "../src/connector-source-notices.ts";
-import { listNotifications } from "../src/notifications.ts";
+import {
+  listNotifications,
+  markNotificationsRead,
+} from "../src/notifications.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -328,6 +331,28 @@ const stopsToldTo = async (who: Identity) => {
   );
 };
 
+/** The sources whose records connect began leaving out that `who` is told of, as listed. */
+const dropsToldTo = async (who: Identity) => {
+  const { notifications } = await listNotifications(env, who);
+  return notifications.flatMap((notification) =>
+    notification.type === "events_dropped"
+      ? [{ ...notification, id: "", at: "" }]
+      : []
+  );
+};
+
+/** In connect's outbox, as the clock drains it into the log. */
+const inConnectOutbox = async (
+  event: ReturnType<typeof createAuditEvent>
+): Promise<void> => {
+  await connectDb()
+    .prepare(
+      "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
+    )
+    .bind(event.id, JSON.stringify(event), Date.now())
+    .run();
+};
+
 describe("connector triggers", { timeout: 120_000 }, () => {
   it("start one run per event with the mapped input, however often it is delivered, and never again once cancelled", async () => {
     const admin = await person("admin");
@@ -449,18 +474,12 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       },
       "connect"
     );
-    // In connect's outbox, as the clock drains it into the log.
-    await connectDb()
-      .prepare(
-        "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
-      )
-      .bind(stopped.id, JSON.stringify(stopped), Date.now())
-      .run();
+    await inConnectOutbox(stopped);
     await drainAuditOutboxesNoticing(env);
     // A drain cut short hands the same event over again.
-    await noticeStoppedSources(env, [stopped]);
+    await noticeSources(env, [stopped]);
     // The same action recorded by anyone but connect tells nobody.
-    await noticeStoppedSources(env, [
+    await noticeSources(env, [
       createAuditEvent(
         {
           actor: { type: "system" },
@@ -491,6 +510,110 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           read: false,
         },
       ],
+      other: [],
+    });
+  });
+
+  it("tell their owners once each time connect begins leaving out records where they listen, however many polls go on leaving them out, even once they read it until a read notice is dropped a month on, and not again while that notice is unread", async () => {
+    const admin = await person("admin");
+    const other = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    await connectorTrigger(admin, workflow.id, shared, {
+      resource: "mailbox-ben",
+    });
+    const othersWorkflow = await filing(other);
+    await connectorTrigger(other, othersWorkflow.id, shared, {
+      resource: "mailbox-ann",
+    });
+    // A poll's one audit event, as connect records it (events.ts
+    // `keepRead`): since when the source has been leaving records out.
+    const poll = (droppingSince: number, kept = 0, source = "connect") =>
+      createAuditEvent(
+        {
+          actor: { type: "system" },
+          action:
+            kept > 0 ? "connection.events.read" : "connection.events.dropped",
+          target: { type: "connection", id: shared },
+          detail: {
+            type: "m365.mail.received",
+            resource: "mailbox-ben",
+            ...(kept > 0
+              ? { count: kept, dropped: 2 }
+              : { reason: "not_declared", count: 2 }),
+            droppingSince,
+          },
+        },
+        source === "connect" ? "connect" : "core"
+      );
+    const [first, second, third] = [
+      Date.parse("2026-12-02T09:00:00Z"),
+      Date.parse("2026-12-02T10:00:00Z"),
+      Date.parse("2026-12-02T11:00:00Z"),
+    ];
+    const began = poll(first, 1);
+    await inConnectOutbox(began);
+    await inConnectOutbox(poll(first));
+    await drainAuditOutboxesNoticing(env);
+    // A source whose records fit and don't by turns begins again while it
+    // is unread.
+    await noticeSources(env, [poll(second)]);
+    const unread = await dropsToldTo(admin);
+    /** The admin reads what their list shows. */
+    const readAll = async () => {
+      const { notifications: shown } = await listNotifications(env, admin);
+      await markNotificationsRead(
+        env,
+        admin,
+        shown.map(({ id }) => id),
+        new Date().toISOString()
+      );
+    };
+    await readAll();
+    // Once they read it, a drain cut short hands the same event over
+    // again, another poll goes on leaving records out since then, and a
+    // beginning is recorded by anyone but connect, none telling them
+    // again; the next beginning does.
+    await noticeSources(env, [began, poll(first), poll(third, 0, "core")]);
+    const afterRepeat = await dropsToldTo(admin);
+    await noticeSources(env, [poll(third)]);
+    const afterRead = await dropsToldTo(admin);
+    // They read it, and the third goes on past the 30 days a read notice
+    // is kept: it is dropped as they read again, and the same episode
+    // then tells them once more, the polls after it no more.
+    await readAll();
+    await env.DB.prepare(
+      "UPDATE notifications SET read_at = read_at - ? WHERE person_id = ?"
+    )
+      .bind(31 * 24 * 60 * 60 * 1000, admin.userId)
+      .run();
+    await readAll();
+    await noticeSources(env, [poll(third)]);
+    await noticeSources(env, [poll(third)]);
+    const told = {
+      id: "",
+      type: "events_dropped",
+      connection: shared,
+      event: "m365.mail.received",
+      description: "New mail arrives in a mailbox",
+      resource: "mailbox-ben",
+      at: "",
+    };
+
+    expect({
+      unread,
+      afterRepeat,
+      afterRead,
+      reminded: await dropsToldTo(admin),
+      other: await dropsToldTo(other),
+    }).toStrictEqual({
+      unread: [{ ...told, read: false }],
+      afterRepeat: [{ ...told, read: true }],
+      afterRead: [
+        { ...told, read: false },
+        { ...told, read: true },
+      ],
+      reminded: [{ ...told, read: false }],
       other: [],
     });
   });

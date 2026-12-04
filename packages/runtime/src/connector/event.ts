@@ -259,7 +259,8 @@ const occurrenceOf = (
  * one that doesn't fit, failing the whole answer, would hold its cursor
  * there for good, every poll answering it again. The answer is built
  * here, field by field, so nothing of the handler's own reaches it but
- * what is checked, and the count is this server's alone.
+ * what is checked. The count is this server's: the vendor can't set it,
+ * only send records that don't fit, and connect bounds it either way.
  */
 const answerOf = (
   name: string,
