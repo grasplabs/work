@@ -47,10 +47,7 @@ import type { ReactNode } from "react";
 
 import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
-import {
-  ConnectedDialog,
-  returnedOf,
-} from "../connections/connected-dialog.tsx";
+import { ConnectedToast, returnedOf } from "../connections/connected-toast.tsx";
 import { groupLabel } from "../connections/groups.ts";
 import {
   HttpConnections,
@@ -431,7 +428,7 @@ const Others = ({
 };
 
 /**
- * The success dialog for the connection a flow just made, once core sent
+ * The success toast for the connection a flow just made, once core sent
  * the browser back here with it. Only a connection the page lists: anyone
  * can put an ID in a link.
  */
@@ -452,11 +449,11 @@ const Returned = ({
   // Only one that works, and "again" where it took a stopped one's place.
   const returned = returnedOf(connectedTo?.connections ?? [], connection);
   return (
-    <ConnectedDialog
+    <ConnectedToast
       again={returned.again}
       app={connectedTo?.name ?? ""}
       connection={returned.connection}
-      onClose={() => {
+      onShown={() => {
         void navigate({
           replace: true,
           search: (last) => ({ ...last, connection: undefined }),

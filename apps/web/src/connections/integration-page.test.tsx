@@ -9,6 +9,7 @@ import type {
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -30,7 +31,7 @@ import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
 // sign-in, through their routes, against core faked: they never disconnect
 // anything by themselves. Back with the new connection beside a stopped one, back from a
 // sign-in refused or cancelled, or opened from a crafted link, nothing is
-// disconnected; the success page says "again" where a stopped connection
+// disconnected; the success toast says "again" where a stopped connection
 // stands beside the new one, read from what the page lists; and the
 // stopped row says it can be disconnected now, to an admin alone, whose
 // press opens the Disconnect question, which says what goes with it. A
@@ -481,6 +482,8 @@ const shown = async (
         <SidebarProvider>
           <RouterProvider router={router} />
         </SidebarProvider>
+        {/* The frame's too: where the page says a connection is made. */}
+        <Toaster />
       </I18nProvider>
     );
     await router.load();
@@ -515,9 +518,17 @@ const rows = (): string[] =>
 const notice =
   "A connection that works has taken its place, so this one can be disconnected now.";
 
+/** What the toast in front says first: a flow's success, say. */
+const toastTitle = (): string | undefined =>
+  document.querySelector(
+    '[data-slot="toast"]:not([inert]) [data-slot="toast-title"]'
+  )?.textContent ?? undefined;
+
 /** Unmounts what a test drew, for it to draw the page anew. */
 const unmounted = (): void => {
   act(() => {
+    // Damsko's toasts are the app's one queue: none carried to the next test.
+    toast.dismiss();
     root?.unmount();
   });
   root = undefined;
@@ -699,7 +710,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       [made, stopped]
     );
     const page = {
-      title: document.querySelector('[role="dialog"] h2')?.textContent,
+      title: toastTitle(),
       stoppedRow: rows()
         .find((each) => each.includes("Stopped working"))
         ?.includes(notice),
@@ -712,7 +723,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       disconnected,
       page,
       listed,
-      listTitle: document.querySelector('[role="dialog"] h2')?.textContent,
+      listTitle: toastTitle(),
     }).toStrictEqual({
       disconnected: [],
       page: {
@@ -796,7 +807,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       [made, stopped]
     );
     unmounted();
-    // The stopped one's own ID: no success page for a connection that doesn't work.
+    // The stopped one's own ID: no success toast for a connection that doesn't work.
     const stoppedId = await shown(
       "/connectors/composio:hubspot?connection=c-stopped",
       [made, stopped]
@@ -805,8 +816,8 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({
       named,
       stoppedId,
-      dialog: document.querySelector('[role="dialog"]'),
-    }).toStrictEqual({ named: [], stoppedId: [], dialog: null });
+      toast: toastTitle(),
+    }).toStrictEqual({ named: [], stoppedId: [], toast: undefined });
   });
 
   it("says a stopped row can go only beside a connection that works, and only to whoever may disconnect it", async () => {

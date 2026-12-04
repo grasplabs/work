@@ -148,11 +148,11 @@ msgstr "{allTaking} von {all} nehmen teil"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} von {questions} Fragen"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} ist verbunden"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected again"
 msgstr "{app} ist wieder verbunden"
 
@@ -4999,7 +4999,6 @@ msgstr "Klippen"
 
 #: src/brain/forget.tsx
 #: src/connections/app/words.ts
-#: src/connections/connected-dialog.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/frame/panels/head.tsx
@@ -8183,9 +8182,12 @@ msgid "For schedules and the times Grasp shows"
 msgstr "Für Zeitpläne und die Uhrzeiten, die Grasp anzeigt"
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "For the company"
 msgstr "Für die Firma"
+
+#: src/connections/connected-toast.tsx
+msgid "For the company. You choose who may use it."
+msgstr "Für die Firma. Sie wählen, wer es nutzen darf."
 
 #: src/brain/skills-page.tsx
 msgid "For the team {team}"
@@ -8822,14 +8824,6 @@ msgstr "Grasp weiß über diese Arbeit noch nichts in eigenen Worten."
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
 msgstr "Grasp lässt es noch einmal senden, genau wie zuvor, und ein Lauf, der darauf wartet, sendet es jetzt erneut. Nichts wird rückgängig gemacht: Wenn es auf {connection} doch wirksam wurde, wird es zweimal wirksam."
 
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may read and write in {app}, only for what you allow."
-msgstr "Grasp darf in {app} lesen und schreiben, nur für das, was Sie erlauben."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may use {app} only through the tools you allowed."
-msgstr "Grasp darf {app} nur über die Werkzeuge nutzen, die Sie erlaubt haben."
-
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp löscht, teilt und leitet nie etwas weiter, ändert nie Regeln oder Einstellungen und tätigt nie Zahlungen, deshalb wurde das nicht ausgeführt."
@@ -8857,10 +8851,6 @@ msgstr "Grasp trägt sie in die Mitarbeiterliste ein und schickt den Link dorthi
 #: src/settings/interview-links.tsx
 msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
 msgstr "Grasp trägt sie in die Mitarbeiterliste ein. Grasp versendet hier keine E-Mails, den Link bekommen sie also von Ihnen."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp reaches it at {address}, inside your network."
-msgstr "Grasp erreicht es unter {address}, in Ihrem Netzwerk."
 
 #. {address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.
 #: src/connections/connect-dialog.tsx
@@ -10252,7 +10242,6 @@ msgstr "Nur für mich"
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Just for you"
 msgstr "Nur für Sie"
 
@@ -12475,7 +12464,6 @@ msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Niemand sieht die Datensätze in {table}, auch Sam nicht."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Nobody uses it in chat until you choose who may, and Apps and workflows only through the permissions you grant."
 msgstr "Niemand nutzt es im Chat, bis Sie wählen, wer es darf, und Apps und Workflows nur über die Berechtigungen, die Sie erteilen."
 
@@ -13539,7 +13527,7 @@ msgid "Only you can read this upload."
 msgstr "Nur du kannst diesen Upload lesen."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "Only you can use it."
 msgstr "Nur Sie können es nutzen."
 
@@ -14726,7 +14714,6 @@ msgid "Reach others"
 msgstr "Andere erreichen"
 
 #: src/connections/add-connector.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Reached through your company network"
 msgstr "Über das Netzwerk Ihres Unternehmens erreicht"
 
@@ -22412,10 +22399,6 @@ msgstr "Was du freigegeben hast, ist gespeichert. Die 7 Tage, um etwas hinzuzuf�
 #: src/brain/skills-page.tsx
 msgid "What you asked to share"
 msgstr "Was du teilen wolltest"
-
-#: src/connections/connected-dialog.tsx
-msgid "What you chose"
-msgstr "Was Sie gewählt haben"
 
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
