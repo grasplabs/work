@@ -1,7 +1,6 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
-import { ButtonGroup } from "@grasp-os/ui/components/button-group";
 import {
   Empty,
   EmptyDescription,
@@ -42,15 +41,13 @@ import type { AppSettingsSection } from "./settings-sections.ts";
 // with nothing that builds it: the whole canvas under the one bar every
 // App has (frame/item-shell.tsx), edge to edge as the workspace draws it
 // (preview-canvas.tsx), the bar naming it and saying what its frame is
-// doing. In the bar's middle, as one group, Reload and the open page at
-// full size; at its end its settings, for everyone who opens it, each section as they may
-// see it (app-settings.tsx). An archived App opens nothing for them, as
+// doing. At its end, as plain icons, Reload, the open page at full size
+// and its settings, for everyone who opens it, each section as they may
+// see it (app-settings.tsx): someone who uses an App needs no toolbar in
+// the bar's middle, as one who builds it does for its preview. An archived App opens nothing for them, as
 // nobody uses one until it is restored.
 
 const styles = stylex.create({
-  // As wide as its controls, in the bar's middle: the name before it is
-  // cut instead.
-  controls: { maxWidth: "none", flexShrink: 0 },
   // The App under its bar: the whole canvas, nothing round it.
   canvas: {
     display: "flex",
@@ -68,7 +65,7 @@ const styles = stylex.create({
   },
 });
 
-/** While a page is open, Reload and the page at full size (its address, `full`), as one group. */
+/** While a page is open, Reload and the page at full size (its address, `full`), beside its settings. */
 const AppControls = ({
   full,
   onReload,
@@ -78,7 +75,7 @@ const AppControls = ({
 }) => {
   const { t } = useLingui();
   return (
-    <ButtonGroup aria-label={t`App`} style={styles.controls}>
+    <>
       <Button
         aria-label={t`Reload`}
         onClick={onReload}
@@ -98,7 +95,7 @@ const AppControls = ({
           <Icon icon={Maximize2Icon} />
         </a>
       </Button>
-    </ButtonGroup>
+    </>
   );
 };
 
@@ -173,24 +170,25 @@ const LiveApp = ({
     <ItemShell
       bar={
         <ItemBar
-          actions={<AppSettingsLink app={id} />}
-          // Where it is, in the bar's middle, as the workspace's preview's.
-          middle={
-            opens ? (
-              <AppControls
-                // Where the App is, its search and hash as the App wrote
-                // them, full page.
-                full={pageHref(
-                  { root: `/apps/${id}/full`, sub: `/apps/${id}/full` },
-                  address.at ?? "/"
-                )}
-                onReload={() => {
-                  setReloads((before) => before + 1);
-                  // Its current version is read again too.
-                  void router.invalidate();
-                }}
-              />
-            ) : undefined
+          actions={
+            <>
+              {opens ? (
+                <AppControls
+                  // Where the App is, its search and hash as the App wrote
+                  // them, full page.
+                  full={pageHref(
+                    { root: `/apps/${id}/full`, sub: `/apps/${id}/full` },
+                    address.at ?? "/"
+                  )}
+                  onReload={() => {
+                    setReloads((before) => before + 1);
+                    // Its current version is read again too.
+                    void router.invalidate();
+                  }}
+                />
+              ) : null}
+              <AppSettingsLink app={id} />
+            </>
           }
           back={back}
           name={name}

@@ -3348,7 +3348,6 @@ msgid "Anything it should always know?"
 msgstr "Doit-il toujours savoir quelque chose ?"
 
 #: src/activity/audit-event.tsx
-#: src/apps/app-page.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/inbox/items.ts
 #: src/pages/page-frame.tsx
