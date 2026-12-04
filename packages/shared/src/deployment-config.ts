@@ -53,8 +53,14 @@ const googleWorkspaceSchema = z.object({
  * is on the channel. packages/shared/test/core-config-shape.test.ts fails
  * when the schema's structure changes and this number doesn't (see there
  * for what it can't see).
+ *
+ * 3: the platform's domain moved to joingrasp.app. A core built before
+ * accepts only the old domain's relay origin and deployment origins
+ * (`relayedClientOf`, in the relay refine below), so it can't parse a
+ * `SIGN_IN` the deployer now writes: such a release is refused before
+ * upload, as any release at an older shape is.
  */
-export const coreConfigShape = 2;
+export const coreConfigShape = 3;
 
 /**
  * How people sign in to a deployment: the `SIGN_IN` var. Its shape is
