@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   aloneSeconds,
   concurrentFiles,
+  filesPerShard,
   installsOffline,
   projectStartSeconds,
   shardSeconds,
@@ -108,6 +109,25 @@ const generatedSuite = (seed: number): ShardFile[] => {
     });
   });
 };
+
+/** The project with a cap of files per shard, and its cap. */
+const pages = "@grasp-os/core:pages";
+const pagesCap = filesPerShard.get(pages) ?? 0;
+
+/**
+ * Six shards' worth of page files (one past five), two long enough to run
+ * alone, beside a group of other projects.
+ */
+const cappedSuite: ShardFile[] = [
+  ...Array.from({ length: pagesCap * 5 + 1 }, (_, index) =>
+    file(
+      `${pages} test/f${index}.test.ts`,
+      index < 2 ? aloneSeconds + 30 : 5 + (index % 40),
+      { group: 1 }
+    )
+  ),
+  ...generatedSuite(3).filter(({ group }) => group === 0),
+];
 
 describe("splitting the test files between shards", () => {
   it("runs every file in exactly one shard", () => {
@@ -455,5 +475,78 @@ describe("splitting the test files between shards", () => {
         shard.includes("small long")
       )
     ).toStrictEqual([["small long"]]);
+  });
+
+  it(
+    "puts no more of a capped project's files in a shard than its cap, each file in exactly one shard, the same in whatever order they come",
+    { timeout: 120_000 },
+    () => {
+      for (const [files, count] of [
+        // Six shards' worth of page files, two long enough to run alone,
+        // beside a group of other projects: on the fewest shards the cap
+        // allows, and on CI's count.
+        [cappedSuite, 7],
+        [cappedSuite, 42],
+        // Little enough work to go to one shard whole, were it not capped.
+        [
+          Array.from({ length: pagesCap + 5 }, (_, index) =>
+            file(`${pages} test/small-${index}.test.ts`, 1, { group: 1 })
+          ),
+          3,
+        ],
+      ] as const) {
+        const plan = splitIntoShards(files, count);
+        expect({
+          over: plan
+            .map(
+              (shard) => shard.filter(({ project }) => project === pages).length
+            )
+            .filter((held) => held > pagesCap),
+          keys: keysOf(plan).flat().toSorted(),
+        }).toStrictEqual({ over: [], keys: sortedKeys(files) });
+        for (let seed = 1; seed <= 6; seed += 1) {
+          expect(
+            keysOf(splitIntoShards(shuffled(files, seed), count))
+          ).toStrictEqual(keysOf(plan));
+        }
+      }
+    }
+  );
+
+  it("refuses fewer shards than a capped project's files need", () => {
+    expect(() => splitIntoShards(cappedSuite, 6)).toThrow(
+      "6 shards can't hold each project's files within its cap per shard: run at least 7."
+    );
+  });
+
+  it("splits files of projects without a cap as it did before there were caps", () => {
+    const fixed = [
+      file("core agent", 150),
+      file("core chat", 60),
+      file("core brain", 45),
+      file("core mail", 30),
+      file("core roles", 12),
+      file("core audit", 4),
+      file("shared a", 2),
+      file("shared b", 1),
+      file("router a", 9),
+      file("router b", 7),
+      file("pages client", 70, { group: 1 }),
+      file("pages stream", 40, { group: 1 }),
+      file("pages checks", 25, { group: 1 }),
+      file("on-prem runs", 60, { group: 2, serial: true }),
+      file("on-prem calls", 20, { group: 2, serial: true }),
+    ];
+
+    // The split of these files before `filesPerShard` (December 2026).
+    expect(keysOf(splitIntoShards(fixed, 7))).toStrictEqual([
+      ["core agent"],
+      ["core audit", "core brain", "core chat", "core mail", "core roles"],
+      ["router a", "router b", "shared a", "shared b"],
+      ["pages checks", "pages client", "pages stream"],
+      ["on-prem runs"],
+      ["on-prem calls"],
+      [],
+    ]);
   });
 });
