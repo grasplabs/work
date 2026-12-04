@@ -161,6 +161,58 @@ const batchFailingOnce = (db: D1Database): D1Database => {
   });
 };
 
+/** The read of whether someone is a member, as signing in asks it (auth.ts `membershipIdOf`). */
+const membershipRead = /^select "id" from "members" where/iu;
+
+/** A membership being written. */
+const membershipWritten = /^insert into "members"/iu;
+
+/** `statement`, run through `step` (`steppedDb`). */
+const stepped = (
+  statement: D1PreparedStatement,
+  step: (run: () => Promise<unknown>) => Promise<unknown>
+): D1PreparedStatement =>
+  new Proxy(statement, {
+    get: (target, name): unknown => {
+      const member: unknown = Reflect.get(target, name);
+      if (typeof member !== "function") {
+        return member;
+      }
+      if (name === "bind") {
+        return (...given: unknown[]) => stepped(target.bind(...given), step);
+      }
+      return async (...given: unknown[]): Promise<unknown> =>
+        await step(async () => {
+          const result: unknown = await Reflect.apply(member, target, given);
+          return result;
+        });
+    },
+  });
+
+/**
+ * Core's database, each statement whose SQL one of `steps` matches run
+ * through that step's function, which runs it (`run`) when it chooses:
+ * what happens at the database between a check and the write it allowed.
+ */
+const steppedDb = (
+  steps: [RegExp, (run: () => Promise<unknown>) => Promise<unknown>][]
+): D1Database =>
+  new Proxy(env.DB, {
+    get: (target, name): unknown => {
+      const member: unknown = Reflect.get(target, name);
+      if (name === "prepare") {
+        return (query: string): D1PreparedStatement => {
+          const prepared = target.prepare(query);
+          const step = steps.find(([matches]) => matches.test(query))?.[1];
+          return step === undefined ? prepared : stepped(prepared, step);
+        };
+      }
+      return typeof member === "function"
+        ? (...given: unknown[]): unknown => Reflect.apply(member, target, given)
+        : member;
+    },
+  });
+
 describe("signing in for an interview while the gate is closed", () => {
   // Every test leaves the deployment open, as it found it.
   afterEach(async () => {
@@ -278,11 +330,76 @@ describe("signing in for an interview while the gate is closed", () => {
     });
   });
 
+  it("makes nobody a member whose removal lands between the sign-in's check and its join", async () => {
+    const { address } = await invited();
+    await signedInAs(address);
+    await adminCommands().open();
+    const userId = await env.DB.prepare(
+      "SELECT id FROM users WHERE lower(email) = lower(?)"
+    )
+      .bind(address)
+      .first<string>("id");
+    // Core's database, with an admin's removal of them landing just
+    // before their membership is written.
+    const removal = env.DB.prepare(
+      "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?) ON CONFLICT DO NOTHING"
+    ).bind(userId, Date.now());
+    const racing = steppedDb([
+      [
+        membershipWritten,
+        async (run) => {
+          await removal.run();
+          return await run();
+        },
+      ],
+    ]);
+
+    const signingIn = await outcome(
+      signedInAs(address, { ...env, DB: racing })
+    );
+    expect({
+      signedIn: signingIn === "ok",
+      memberships: await membershipsOf(address),
+    }).toStrictEqual({ signedIn: false, memberships: 0 });
+  });
+
   it("makes them one member when they sign in from two tabs at once as the gate opens", async () => {
     const { address } = await invited();
     await signedInAs(address);
     await adminCommands().open();
-    const tabs = await Promise.all([signedInAs(address), signedInAs(address)]);
+    // Both tabs past the read that finds them no member before either
+    // join is written: the first join waits at the database until the
+    // second tab has read.
+    const read = { count: 0, twice: Promise.withResolvers<boolean>() };
+    const joined = { count: 0 };
+    const crossing = steppedDb([
+      [
+        membershipRead,
+        async (run) => {
+          const result = await run();
+          read.count += 1;
+          if (read.count === 2) {
+            read.twice.resolve(true);
+          }
+          return result;
+        },
+      ],
+      [
+        membershipWritten,
+        async (run) => {
+          joined.count += 1;
+          if (joined.count === 1) {
+            await read.twice.promise;
+          }
+          return await run();
+        },
+      ],
+    ]);
+    const coreEnv = { ...env, DB: crossing };
+    const tabs = await Promise.all([
+      signedInAs(address, coreEnv),
+      signedInAs(address, coreEnv),
+    ]);
     const who = await Promise.all(tabs.map(async (tab) => await whoami(tab)));
     expect({
       memberships: await membershipsOf(address),

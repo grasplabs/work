@@ -8,31 +8,18 @@ INSERT INTO `organizations` (`id`, `name`, `slug`, `created_at`)
 VALUES ('organization', 'Organization', 'organization', CAST(unixepoch('subsec') * 1000 AS INTEGER))
 ON CONFLICT DO NOTHING;
 --> statement-breakpoint
--- An organization whose people joined has an admin who may act before the
--- rule below starts to hold it to one: refused loudly otherwise, so the
--- deploy stops and someone is made an admin by hand first.
-CREATE TABLE `organization_admin_check` (
-	`has_an_admin` integer NOT NULL CONSTRAINT `organization_has_members_but_no_admin` CHECK (`has_an_admin` = 1)
-);
---> statement-breakpoint
-INSERT INTO `organization_admin_check` (`has_an_admin`)
-SELECT NOT EXISTS (
-	SELECT 1 FROM `members` WHERE `organization_id` = 'organization'
-) OR EXISTS (
-	SELECT 1 FROM `members`
-	WHERE `organization_id` = 'organization' AND `role` = 'admin' AND `suspended_at` IS NULL
-);
---> statement-breakpoint
-DROP TABLE `organization_admin_check`;
---> statement-breakpoint
--- The organization always keeps an admin who may act (an admin who isn't
--- suspended), whatever writes and however writes race: core's own role
--- changes and removals (members.ts), the directory's suspensions
+-- The organization always keeps an admin who may act (an admin neither
+-- suspended nor removed: membership-sql.ts `mayAct`) once it has one,
+-- whatever writes and however writes race: core's own role changes and
+-- removals (members.ts), the directory's suspensions
 -- (directory-suspensions.ts), and Better Auth's member routes once they
 -- are on, which read, then write. D1 runs one write at a time, so a
 -- demotion, suspension or removal of the last one is refused as it runs;
--- `auditedBatch` answers it as `member.last_admin`. Grasp's staff are
--- never members, so they never count as one.
+-- members.ts answers it as `member.last_admin`. Grasp's staff are
+-- never members, so they never count as one. Nothing writes `members`
+-- with REPLACE, which deletes without the delete trigger; a migration
+-- that rebuilds the table, or drops a column these name, drops or makes
+-- them again.
 CREATE TRIGGER `members_keep_an_admin_on_update` BEFORE UPDATE OF `role`, `suspended_at` ON `members`
 WHEN OLD.`role` = 'admin' AND OLD.`suspended_at` IS NULL
 	AND (NEW.`role` <> 'admin' OR NEW.`suspended_at` IS NOT NULL)
@@ -42,6 +29,11 @@ WHEN OLD.`role` = 'admin' AND OLD.`suspended_at` IS NULL
 			AND `other`.`id` <> OLD.`id`
 			AND `other`.`role` = 'admin'
 			AND `other`.`suspended_at` IS NULL
+			AND NOT EXISTS (
+				SELECT 1 FROM `member_removals` AS `removal`
+				WHERE `removal`.`organization_id` = `other`.`organization_id`
+					AND `removal`.`user_id` = `other`.`user_id`
+			)
 	)
 BEGIN
 	SELECT RAISE(ABORT, 'members: the organization keeps an admin');
@@ -55,7 +47,27 @@ WHEN OLD.`role` = 'admin' AND OLD.`suspended_at` IS NULL
 			AND `other`.`id` <> OLD.`id`
 			AND `other`.`role` = 'admin'
 			AND `other`.`suspended_at` IS NULL
+			AND NOT EXISTS (
+				SELECT 1 FROM `member_removals` AS `removal`
+				WHERE `removal`.`organization_id` = `other`.`organization_id`
+					AND `removal`.`user_id` = `other`.`user_id`
+			)
 	)
 BEGIN
 	SELECT RAISE(ABORT, 'members: the organization keeps an admin');
+END;
+--> statement-breakpoint
+-- Someone an admin removed is never made a member again, whatever writes
+-- it and whenever it read them: Better Auth's `addMember` reads, then
+-- writes, so a removal landing in between is refused here, as the insert
+-- itself once checked it (members.ts records the removal before it
+-- deletes the membership).
+CREATE TRIGGER `members_removed_stay_out` BEFORE INSERT ON `members`
+WHEN EXISTS (
+	SELECT 1 FROM `member_removals` AS `removal`
+	WHERE `removal`.`organization_id` = NEW.`organization_id`
+		AND `removal`.`user_id` = NEW.`user_id`
+)
+BEGIN
+	SELECT RAISE(ABORT, 'members: someone removed stays out');
 END;

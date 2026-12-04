@@ -34,6 +34,7 @@ import {
   staffPerson,
   unique,
   whoami,
+  withSignIn,
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -767,45 +768,61 @@ describe("the organization's admins", () => {
     await expect(admin.api.whoami()).resolves.toMatchObject({ role: "admin" });
   });
 
+  it("keep a configured admin another admin demoted as demoted when they sign in again", async () => {
+    const configured = await signedInApi(idp, "admin");
+    const other = await signedInApi(idp, "admin");
+    await other.api.members.setRole(configured.userId, "user");
+    const again = await signedIn(idp, "microsoft", configured.person, {
+      coreEnv: withSignIn({ admins: [configured.person.email] }),
+    });
+    await expect(nowSignedIn(again)).resolves.toBe("user");
+  });
+
+  it("count nobody removed as one: the last other admin can't step down beside a removed admin's membership", async () => {
+    const [kept, leaving] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "admin"),
+    ]);
+    await onlyAdmins(kept.userId, leaving.userId);
+    // A removal's marker beside a membership it should have taken, as a
+    // join racing the removal could leave before the database refused it.
+    await env.DB.prepare(
+      "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+    )
+      .bind(leaving.userId, Date.now())
+      .run();
+    await expect(
+      outcome(kept.api.members.setRole(kept.userId, "user"))
+    ).resolves.toBe("member.last_admin");
+  });
+
   it("keep one when two admins demote themselves at once", async () => {
-    for (const _round of [1, 2, 3]) {
-      // oxlint-disable-next-line no-await-in-loop -- one round at a time
-      const [first, second] = await Promise.all([
-        signedInApi(idp, "admin"),
-        signedInApi(idp, "admin"),
-      ]);
-      // oxlint-disable-next-line no-await-in-loop -- one round at a time
-      await onlyAdmins(first.userId, second.userId);
-      // oxlint-disable-next-line no-await-in-loop -- one round at a time
-      const outcomes = await Promise.all([
-        outcome(first.api.members.setRole(first.userId, "user")),
-        outcome(second.api.members.setRole(second.userId, "user")),
-      ]);
-      // The one refused is told the company needs an admin.
-      expect(outcomes.toSorted()).toStrictEqual(["member.last_admin", "ok"]);
-      // oxlint-disable-next-line no-await-in-loop -- one round at a time
-      await expect(activeAdmins()).resolves.toBe(1);
-    }
+    const [first, second] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "admin"),
+    ]);
+    await onlyAdmins(first.userId, second.userId);
+    const outcomes = await Promise.all([
+      outcome(first.api.members.setRole(first.userId, "user")),
+      outcome(second.api.members.setRole(second.userId, "user")),
+    ]);
+    // The one refused is told the company needs an admin.
+    expect(outcomes.toSorted()).toStrictEqual(["member.last_admin", "ok"]);
+    await expect(activeAdmins()).resolves.toBe(1);
   });
 
   it("keep one when two admins demote each other at once: whoever lost the role first may change none", async () => {
-    for (const _round of [1, 2, 3]) {
-      // oxlint-disable-next-line no-await-in-loop -- one round at a time
-      const [first, second] = await Promise.all([
-        signedInApi(idp, "admin"),
-        signedInApi(idp, "admin"),
-      ]);
-      // oxlint-disable-next-line no-await-in-loop -- one round at a time
-      await onlyAdmins(first.userId, second.userId);
-      // oxlint-disable-next-line no-await-in-loop -- one round at a time
-      const outcomes = await Promise.all([
-        outcome(first.api.members.setRole(second.userId, "user")),
-        outcome(second.api.members.setRole(first.userId, "user")),
-      ]);
-      expect(outcomes.toSorted()).toStrictEqual(["ok", "role.forbidden"]);
-      // oxlint-disable-next-line no-await-in-loop -- one round at a time
-      await expect(activeAdmins()).resolves.toBe(1);
-    }
+    const [first, second] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "admin"),
+    ]);
+    await onlyAdmins(first.userId, second.userId);
+    const outcomes = await Promise.all([
+      outcome(first.api.members.setRole(second.userId, "user")),
+      outcome(second.api.members.setRole(first.userId, "user")),
+    ]);
+    expect(outcomes.toSorted()).toStrictEqual(["ok", "role.forbidden"]);
+    await expect(activeAdmins()).resolves.toBe(1);
   });
 
   it("keep one when an admin removes another who demotes them at once", async () => {

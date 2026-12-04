@@ -11,8 +11,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { authFor } from "../src/auth/auth.ts";
-import { signInConfig as signInConfigOf } from "../src/auth/config.ts";
 import worker from "../src/index.ts";
 import { neverAnswered } from "./app-files.ts";
 import { createIdp } from "./fake-idp.ts";
@@ -135,25 +133,24 @@ describe("signing in", () => {
     await expect(whoami(session)).resolves.toMatchObject({ role: "admin" });
   });
 
-  it("makes each first sign-in a member of Better Auth's organization as the role they join with", async () => {
-    const admin = entraPerson(acmeTenant);
-    const member = googlePerson();
-    const asAdmin = await signedIn(idp, "microsoft", admin, {
-      coreEnv: withSignIn({ admins: [admin.email] }),
-    });
-    const asMember = await signedIn(idp, "google", member);
-    const auth = await authFor(env, signInConfigOf(env));
-    // Better Auth's own read of the session's active organization.
-    const roleOf = async (cookie: string) => {
-      const active = await auth?.api.getActiveMember({
-        headers: new Headers({ cookie }),
-      });
-      return active?.role;
-    };
-    expect({
-      admin: await roleOf(asAdmin),
-      member: await roleOf(asMember),
-    }).toStrictEqual({ admin: "admin", member: "user" });
+  it("lets a company of more than a hundred people join", async () => {
+    // A hundred members already, more than Better Auth lets in unless told.
+    const now = Date.now();
+    await env.DB.batch(
+      Array.from({ length: 100 }, (_, index) => {
+        const id = `hundred-${index}-${crypto.randomUUID()}`;
+        return [
+          env.DB.prepare(
+            "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
+          ).bind(id, `Person ${index}`, `${id}@acme.test`, now, now),
+          env.DB.prepare(
+            "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'user', ?)"
+          ).bind(crypto.randomUUID(), id, now),
+        ];
+      }).flat()
+    );
+    const session = await signedIn(idp, "google", googlePerson());
+    await expect(whoami(session)).resolves.toMatchObject({ role: "user" });
   });
 
   it("never links an account at the other IdP by its email", async () => {

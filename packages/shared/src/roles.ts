@@ -20,15 +20,23 @@ export type Role = z.infer<typeof roleSchema>;
  */
 export const guestRole = "guest";
 
+// Roles and what each may do, as Better Auth's organization plugin defines
+// them (its "Custom Permissions": https://www.better-auth.com/docs/plugins/organization):
+// one access control over its own statements and Grasp's, the roles made
+// of it, passed to the plugin (core's auth.ts) and, once the web has
+// Better Auth's client, to its client plugin.
+
 /**
- * What a role may do: Better Auth's own statements, which its organization
- * plugin checks on its routes (the organization, members, invitations,
- * teams), and building Apps, which Grasp checks (`canBuild`).
+ * What a role may be allowed: Better Auth's own statements, which its
+ * organization plugin checks on its routes (the organization, members,
+ * invitations, teams), and building Apps, which Grasp checks (`canBuild`).
  */
 const statements = { ...defaultStatements, app: ["build"] } as const;
-const accessControl = createAccessControl(statements);
 
-/** A role as `accessControl` makes it. */
+/** The access control the roles are made of. */
+export const ac = createAccessControl(statements);
+
+/** A role as `ac` makes it. */
 type RoleAccess = AccessRole<Statements, typeof statements>;
 
 /**
@@ -41,15 +49,15 @@ type RoleAccess = AccessRole<Statements, typeof statements>;
  * as one a membership row holds by mistake, may do nothing.
  */
 export const roles: Record<Role | typeof guestRole, RoleAccess> = {
-  admin: accessControl.newRole({
+  admin: ac.newRole({
     member: ["update", "delete"],
     team: ["create", "update", "delete"],
     app: ["build"],
   }),
-  builder: accessControl.newRole({ app: ["build"] }),
-  user: accessControl.newRole({}),
+  builder: ac.newRole({ app: ["build"] }),
+  user: ac.newRole({}),
   // Someone outside the company: nothing here, as nowhere else (`mayAct`).
-  [guestRole]: accessControl.newRole({}),
+  [guestRole]: ac.newRole({}),
 };
 
 /** `roles` by name, for a role read from a membership row. */
@@ -57,7 +65,12 @@ const rolesByName: ReadonlyMap<string, RoleAccess> = new Map(
   Object.entries(roles)
 );
 
-/** Whether `role` may do all of `permissions` (`roles`). */
+/**
+ * Whether `role` may do all of `permissions`: the role's own `authorize`,
+ * the check Better Auth's `hasPermission` makes for each of a member's
+ * roles, asked of a role core already read (identity.ts) rather than of a
+ * session, so no request goes back to the database for it.
+ */
 const allows = (
   role: string,
   permissions: Parameters<RoleAccess["authorize"]>[0]

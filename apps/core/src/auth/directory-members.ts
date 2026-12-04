@@ -6,11 +6,6 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch } from "../audit-outbox.ts";
-import {
-  insertedAccounts,
-  insertedMembers,
-  insertedUsers,
-} from "../db/core/auth-inserts.ts";
 import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { entraSubject, isErasedSubject } from "../erased-people.ts";
@@ -79,7 +74,7 @@ const madeNow = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = value ->>
  * account of the directory's own (`directoryProviderId`) carrying the
  * provider's ID as `oid` and `tenant` as the tenant it was read in, and a
  * membership as `user`. Each holds only for a user the first made, by the
- * new ID the entry gives it. Each names its columns (auth-inserts.ts).
+ * new ID the entry gives it.
  */
 export const madeMemberStatements = (
   db: DrizzleD1Database,
@@ -90,23 +85,25 @@ export const madeMemberStatements = (
 ) =>
   [
     db
-      .insert(insertedUsers)
+      .insert(users)
       .select(
-        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, ${now}, ${now}
+        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, NULL, ${now}, ${now}
           FROM json_each(${made}) WHERE ${makeable}`
       )
       .onConflictDoNothing(),
     db
-      .insert(insertedAccounts)
+      .insert(accounts)
       .select(
-        sql`SELECT ${uuidSql}, value ->> 0, ${directoryProviderId}, value ->> 1, value ->> 0, ${tenant}, ${now}, ${now}
+        sql`SELECT ${uuidSql}, value ->> 0, ${directoryProviderId}, value ->> 1,
+          NULL, NULL, NULL, NULL, NULL, NULL, NULL, value ->> 0, NULL, NULL, ${tenant},
+          ${now}, ${now}
           FROM json_each(${made}) WHERE ${madeNow}`
       )
       .onConflictDoNothing(),
     db
-      .insert(insertedMembers)
+      .insert(members)
       .select(
-        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}
+        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}, NULL, NULL
           FROM json_each(${made}) WHERE ${madeNow} AND ${mayAct(sql`value ->> 1`)}`
       )
       .onConflictDoNothing(),

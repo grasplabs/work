@@ -55,7 +55,6 @@ import { signInConfig } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { personOf } from "./connections.ts";
-import { insertedInvitations } from "./db/core/auth-inserts.ts";
 import {
   channelAccounts,
   directoryPeople,
@@ -72,7 +71,7 @@ import {
   users,
   verifications,
 } from "./db/core/schema.ts";
-import { inList } from "./db/d1.ts";
+import { inList, isLastAdminRefusal } from "./db/d1.ts";
 import { directoryPlacementOf } from "./directory-placement.ts";
 import { directoryKinds } from "./directory-ties.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
@@ -101,8 +100,8 @@ import type { SessionCheck } from "./session-check.ts";
 //
 // The organization always keeps an admin of its own: the database refuses
 // any demotion, suspension or removal of its last admin who may act,
-// whoever writes it and however it races (migration 0318; `auditedBatch`
-// answers it as `member.last_admin`), and Grasp's staff, who are never
+// whoever writes it and however it races (migration 0318, answered as
+// `member.last_admin`: `keepingAnAdmin`), and Grasp's staff, who are never
 // members, never count as one. Every change of a membership or a role is
 // one conditional statement here that also requires the admin making it
 // still to be one. Better Auth's member routes are off (`routes.ts`).
@@ -111,6 +110,25 @@ import type { SessionCheck } from "./session-check.ts";
 const refusal = (by: Identity, error: CodedError): CodedError => {
   log.warn("member.refused", { actor: by.userId, reason: error.code });
   return error;
+};
+
+/**
+ * `write`, a change of a membership or a role by `by`, with the database's
+ * refusal to leave the company without an admin (migration 0318) answered
+ * as `member.last_admin`.
+ */
+const keepingAnAdmin = async <T>(
+  by: Identity,
+  write: Promise<T>
+): Promise<T> => {
+  try {
+    return await write;
+  } catch (error) {
+    if (isLastAdminRefusal(error)) {
+      throw refusal(by, memberErrors.create("member.last_admin"));
+    }
+    throw error;
+  }
 };
 
 /**
@@ -326,77 +344,85 @@ const recordRemoval = async (
   const removed = sql`NOT ${notRemoved(userId)}`;
   // Whether or not they may act now: a suspended member is removed too.
   const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(env, by.userId)}`;
-  const [keptForAll, keptForSome, inserted] = await auditedBatch(env, db, [
-    // First, under the marker's own condition, while their membership and
-    // teams are still there to say what they reached, in the role they
-    // have as these statements run, so a role changed since it was read
-    // before can't narrow it: every App for an admin, as one row however
-    // many Apps there are (access-revocations.ts); otherwise the Apps
-    // they own or are shared with.
-    revocationsOf(
-      db,
-      undefined,
-      [userId],
-      sql`${removing} AND ${isActiveAdmin(env, userId)}`
-    ),
-    revocationsOf(
-      db,
-      appsOwnedOrSharedNow(userId),
-      [userId],
-      sql`${removing} AND NOT ${isActiveAdmin(env, userId)}`
-    ),
-    db
-      .insert(memberRemovals)
-      .select(
-        sql`SELECT ${organizationId}, ${userId}, ${Date.now()}, NULL
+  const [keptForAll, keptForSome, inserted] = await keepingAnAdmin(
+    by,
+    auditedBatch(env, db, [
+      // First, under the marker's own condition, while their membership and
+      // teams are still there to say what they reached, in the role they
+      // have as these statements run, so a role changed since it was read
+      // before can't narrow it: every App for an admin, as one row however
+      // many Apps there are (access-revocations.ts); otherwise the Apps
+      // they own or are shared with.
+      revocationsOf(
+        db,
+        undefined,
+        [userId],
+        sql`${removing} AND ${isActiveAdmin(env, userId)}`
+      ),
+      revocationsOf(
+        db,
+        appsOwnedOrSharedNow(userId),
+        [userId],
+        sql`${removing} AND NOT ${isActiveAdmin(env, userId)}`
+      ),
+      db
+        .insert(memberRemovals)
+        .select(
+          sql`SELECT ${organizationId}, ${userId}, ${Date.now()}, NULL
           WHERE ${removing}`
-      )
-      .onConflictDoNothing()
-      .returning({ userId: memberRemovals.userId }),
-    outboxedIfChanged(db, memberEntry(by, "member.removed", memberId, userId)),
-    db.delete(teamMembers).where(and(eq(teamMembers.userId, userId), removed)),
-    // What an admin pinned of their teams: no use for someone removed.
-    db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
-    db
-      .delete(members)
-      .where(
-        and(
-          eq(members.organizationId, organizationId),
-          eq(members.userId, userId),
-          removed
         )
+        .onConflictDoNothing()
+        .returning({ userId: memberRemovals.userId }),
+      outboxedIfChanged(
+        db,
+        memberEntry(by, "member.removed", memberId, userId)
       ),
-    db.delete(sessions).where(and(eq(sessions.userId, userId), removed)),
-    // A sign-in code a guest still holds (auth/guest-codes.ts): its row
-    // names their address.
-    db
-      .delete(verifications)
-      .where(
-        and(
-          signInCodeOf(
-            sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
-          ),
-          removed
-        )
-      ),
-    // Their chat accounts too: the agent no longer knows them on any platform.
-    db
-      .delete(channelAccounts)
-      .where(and(eq(channelAccounts.userId, userId), removed)),
-    db
-      .delete(notifications)
-      .where(and(eq(notifications.personId, userId), removed)),
-    // The asks of theirs that wait: nobody decides a removed person's ask.
-    db
-      .delete(skillShares)
-      .where(
-        and(
-          eq(skillShares.requestedBy, userId),
-          eq(skillShares.status, "pending"),
-          removed
-        )
-      ),
-  ]);
+      db
+        .delete(teamMembers)
+        .where(and(eq(teamMembers.userId, userId), removed)),
+      // What an admin pinned of their teams: no use for someone removed.
+      db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
+      db
+        .delete(members)
+        .where(
+          and(
+            eq(members.organizationId, organizationId),
+            eq(members.userId, userId),
+            removed
+          )
+        ),
+      db.delete(sessions).where(and(eq(sessions.userId, userId), removed)),
+      // A sign-in code a guest still holds (auth/guest-codes.ts): its row
+      // names their address.
+      db
+        .delete(verifications)
+        .where(
+          and(
+            signInCodeOf(
+              sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
+            ),
+            removed
+          )
+        ),
+      // Their chat accounts too: the agent no longer knows them on any platform.
+      db
+        .delete(channelAccounts)
+        .where(and(eq(channelAccounts.userId, userId), removed)),
+      db
+        .delete(notifications)
+        .where(and(eq(notifications.personId, userId), removed)),
+      // The asks of theirs that wait: nobody decides a removed person's ask.
+      db
+        .delete(skillShares)
+        .where(
+          and(
+            eq(skillShares.requestedBy, userId),
+            eq(skillShares.status, "pending"),
+            removed
+          )
+        ),
+    ])
+  );
   return {
     removed: inserted.length > 0,
     kept: [...keptForAll, ...keptForSome],
@@ -653,23 +679,26 @@ const setMemberRole = async (
   const reached = lowers(membership.role, newRole)
     ? reachedAs(target.data, membership.role)
     : sql`0`;
-  const [[changed], , kept] = await auditedBatch(env, db, [
-    db
-      .update(members)
-      .set({ role: newRole })
-      .where(
-        and(
-          eq(members.organizationId, organizationId),
-          eq(members.userId, target.data),
-          notRemoved(target.data),
-          eq(members.role, membership.role),
-          isActiveAdmin(env, by.userId)
+  const [[changed], , kept] = await keepingAnAdmin(
+    by,
+    auditedBatch(env, db, [
+      db
+        .update(members)
+        .set({ role: newRole })
+        .where(
+          and(
+            eq(members.organizationId, organizationId),
+            eq(members.userId, target.data),
+            notRemoved(target.data),
+            eq(members.role, membership.role),
+            isActiveAdmin(env, by.userId)
+          )
         )
-      )
-      .returning({ id: members.id }),
-    outboxedEventWhere(db, event, sql`changes() > 0`),
-    revocationsOf(db, reached, [target.data], storedEvent(event.id)),
-  ]);
+        .returning({ id: members.id }),
+      outboxedEventWhere(db, event, sql`changes() > 0`),
+      revocationsOf(db, reached, [target.data], storedEvent(event.id)),
+    ])
+  );
   if (changed) {
     identityChanged(env, [target.data]);
     await tellKept(env, kept);
@@ -917,17 +946,17 @@ const inviteMember = async (
   const expiresAt = new Date(now.getTime() + invitationLifetimeMs);
   const [inserted] = await auditedBatch(env, db, [
     db
-      .insert(insertedInvitations)
+      .insert(invitations)
       .select(
         sql`SELECT ${id}, ${organizationId}, ${address.data}, ${parsedRole.data},
-          'pending', ${expiresAt.getTime()}, ${now.getTime()}, ${by.userId}
+          NULL, 'pending', ${expiresAt.getTime()}, ${now.getTime()}, ${by.userId}
           WHERE NOT ${isMemberEmail(address.data)}
             AND NOT ${isRemovedEmail(address.data)}
             AND NOT ${erased}
             AND NOT ${isInvitedEmail(env, address.data, now)}
             AND ${isActiveAdmin(env, by.userId)}`
       )
-      .returning({ id: insertedInvitations.id }),
+      .returning({ id: invitations.id }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
       action: "member.invited",

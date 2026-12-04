@@ -19,7 +19,6 @@ import {
 } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { guestNow } from "./auth/membership-sql.ts";
-import { insertedMembers, insertedUsers } from "./db/core/auth-inserts.ts";
 import {
   invitations,
   memberRemovals,
@@ -168,9 +167,9 @@ export const inviteGuest = async (
     // (`email`), and a name is kept after an erasure, so it never holds
     // the address.
     db
-      .insert(insertedUsers)
+      .insert(users)
       .select(
-        sql`SELECT ${userId}, '', ${address.data}, 0, ${now}, ${now}
+        sql`SELECT ${userId}, '', ${address.data}, 0, NULL, ${now}, ${now}
           WHERE NOT ${isUserEmail(address.data)}
             AND NOT ${erased}
             AND NOT EXISTS (
@@ -182,9 +181,9 @@ export const inviteGuest = async (
       )
       .onConflictDoNothing(),
     db
-      .insert(insertedMembers)
+      .insert(members)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}
+        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}, NULL, NULL
           WHERE ${madeNow} AND ${notRemoved(userId)}`
       )
       .onConflictDoNothing(),

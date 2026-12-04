@@ -9,7 +9,7 @@ import {
   staffListTeamRefusals,
   teamNameKey,
 } from "@grasp-os/shared/onboarding";
-import { roleSchema, roles } from "@grasp-os/shared/roles";
+import { ac, roleSchema, roles } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import { routerClientIpHeader } from "@grasp-os/shared/router";
 import type { SignInRefusal } from "@grasp-os/shared/sign-in";
@@ -455,8 +455,9 @@ const interviewInvites = async (
 
 /**
  * The statements that take up someone's open invitation as they join, and
- * raise their role from the one they joined with: for someone new, once
- * Better Auth made them a member (`ensureMember`, `moved` true), and for a
+ * raise their role from the one they joined with: for someone new, in the
+ * sign-in whose join made their membership (`ensureMember`, `moved` that
+ * membership being there), and for a
  * member the directory made before they signed in, at their first sign-in
  * (`adoptDirectoryMember`), in its batch after `moved` (the account moved
  * to them there).
@@ -548,8 +549,11 @@ const membershipIdOf = async (
   return membership?.id;
 };
 
-/** Makes `userId` a member as `role`: Better Auth's own `addMember`. */
-type Join = (userId: string, role: Role) => Promise<void>;
+/**
+ * Makes `userId` a member as `role`: Better Auth's own `addMember`.
+ * Answers the id of the membership it made.
+ */
+type Join = (userId: string, role: Role) => Promise<string>;
 
 /**
  * Makes someone signing in from the client's IdP a member of the
@@ -561,19 +565,21 @@ type Join = (userId: string, role: Role) => Promise<void>;
  *
  * A configured admin joins as admin, anyone else as a user. Someone with
  * an open invitation (`members.ts`) takes it up in one batch after the
- * join (`joinedAs`): the invited role is given only while the invitation
- * is still open as the batch runs, so one withdrawn, lapsed or orphaned
- * since it was read gives nothing, and it is taken up, audited, once. On
- * D1 nothing of Better Auth's rolls back, so each step holds when run
- * again: a sign-in whose take-up failed after the join takes it up the
- * next time (nobody is invited who is a member already, `inviteMember`).
+ * join (`joinedAs`), and only the sign-in whose join made the membership
+ * does, for that membership: a role an admin gave them since is never
+ * undone by a later sign-in. The invited role is given only while the
+ * invitation is still open as the batch runs, so one withdrawn, lapsed or
+ * orphaned since it was read gives nothing, and it is taken up, audited,
+ * once. On D1 nothing of Better Auth's rolls back: should that batch fail
+ * after the join, they stay a user and the invitation stays open, for an
+ * admin to give the role by hand.
  *
  * The plugin reads, then writes: two first sign-ins of one person at once
  * both ask, and the second write meets the unique membership
  * (`members_organization_user_idx`); that sign-in goes on as the member
- * the first made. Someone removed is not joined; a removal that lands
- * between the check and the join leaves a membership nobody can act
- * through (`mayAct` reads the removal), which this sign-in then refuses.
+ * the first made. Someone removed is not joined: a removal that lands
+ * between the check here and the join is refused by the database as the
+ * membership is written (migration 0318), whoever writes it.
  */
 const ensureMember = async (
   env: Env,
@@ -618,9 +624,10 @@ const ensureMember = async (
   }
   const now = Date.now();
   const joining = await joiningOf(env, config.admins, email, now);
+  let joined: string | undefined;
   if ((await membershipIdOf(env, userId)) === undefined) {
     try {
-      await join(userId, joining.configuredAdmin ? "admin" : "user");
+      joined = await join(userId, joining.configuredAdmin ? "admin" : "user");
     } catch (error) {
       // Another sign-in of theirs made them a member first.
       if ((await membershipIdOf(env, userId)) === undefined) {
@@ -628,14 +635,14 @@ const ensureMember = async (
       }
     }
   }
-  if (joining.invitation !== undefined) {
+  if (joining.invitation !== undefined && joined !== undefined) {
     const [first, ...rest] = joinedAs(
       env,
       db,
       joining,
       userId,
-      await membershipIdOf(env, userId),
-      sql`1`,
+      joined,
+      sql`EXISTS (SELECT 1 FROM ${members} WHERE ${members.id} = ${joined})`,
       now
     );
     if (first !== undefined) {
@@ -1237,10 +1244,16 @@ const createAuth = (
   const library: {
     addMember?: (input: {
       body: { userId: string; organizationId: string; role: Role };
-    }) => Promise<unknown>;
+    }) => Promise<{ id: string }>;
   } = {};
   const join: Join = async (userId, role) => {
-    await library.addMember?.({ body: { userId, organizationId, role } });
+    if (library.addMember === undefined) {
+      throw new Error("Better Auth isn't made yet.");
+    }
+    const { id } = await library.addMember({
+      body: { userId, organizationId, role },
+    });
+    return id;
   };
   const auth = betterAuth({
     appName: "Grasp",
@@ -1475,11 +1488,15 @@ const createAuth = (
     plugins: [
       codes,
       organization({
+        // Its access control and roles (@grasp-os/shared/roles). Admin is
+        // its creator role, which its last-owner checks read.
+        ac,
         roles,
         creatorRole: "admin",
         // Everyone in the company may be a member: the plugin counts the
         // members against this on every `addMember`, 100 unless told.
-        membershipLimit: Number.POSITIVE_INFINITY,
+        // It is also the row limit of its member lists.
+        membershipLimit: Number.MAX_SAFE_INTEGER,
         // A member's suspension (directory-suspensions.ts): kept on their
         // membership, never written through Better Auth (`input: false`),
         // and none of its member routes is on (routes.ts).

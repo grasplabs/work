@@ -502,6 +502,33 @@ describe("inviting someone the directory made a member before they signed in", (
     await expect(isPending(id)).resolves.toBeTruthy();
   });
 
+  it("never takes their invitation up at a later sign-in: a demotion since stays, however they sign in", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = newcomer();
+    const member = await madeByDirectory(person);
+    await admin.api.members.setRole(member, "builder");
+    const { id } = await admin.api.members.invite(
+      String(person.email),
+      "admin"
+    );
+    await signedIn(idp, "microsoft", person);
+    await admin.api.members.setRole(member, "user");
+    const plain = await signedIn(idp, "microsoft", person);
+    const configured = await signedIn(idp, "microsoft", person, {
+      coreEnv: withSignIn({ admins: [String(person.email)] }),
+    });
+
+    const [asPlain, asConfigured] = await Promise.all([
+      whoami(plain),
+      whoami(configured),
+    ]);
+    expect({
+      plain: asPlain.role,
+      configured: asConfigured.role,
+      pending: await isPending(id),
+    }).toStrictEqual({ plain: "user", configured: "user", pending: true });
+  });
+
   it("records no role change for a configured admin an admin gave another role before they signed in, whose role stays", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = newcomer();

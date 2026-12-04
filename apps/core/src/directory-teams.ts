@@ -14,7 +14,6 @@ import type { KeptRevocation } from "./access-revocations.ts";
 import { auditedBatch } from "./audit-outbox.ts";
 import type { Made } from "./auth/directory-members.ts";
 import { activeMember, organizationId } from "./auth/membership-sql.ts";
-import { insertedTeamMembers } from "./db/core/auth-inserts.ts";
 import {
   accounts,
   auditOutbox,
@@ -514,7 +513,7 @@ export const placementStatements = (
           FROM (SELECT ${uuidSql} AS id, value FROM json_each(${value}) WHERE ${joinable})`
       ),
       db
-        .insert(insertedTeamMembers)
+        .insert(teamMembers)
         .select(
           sql`SELECT value ->> 3, value ->> 1, value ->> 0, value ->> 2, ${now}
             FROM json_each(${value}) WHERE ${joinable}`

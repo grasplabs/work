@@ -8,7 +8,6 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import { keepAuditEvent } from "../audit-outbox.ts";
-import { insertedVerifications } from "../db/core/auth-inserts.ts";
 import { users, verifications } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { mailFlowOf, sendMail } from "../mail.ts";
@@ -189,7 +188,7 @@ const sendGuestCode = async (
   // lasts the window. Better Auth deletes these rows once they expire, as all
   // of its own.
   const counted = await db
-    .insert(insertedVerifications)
+    .insert(verifications)
     .select(
       sql`SELECT ${uuidSql}, ${sendsOf(users.id)}, ${users.id}, ${now + guestCodeWindowMs}, ${now}, ${now}
         FROM ${users}
@@ -198,7 +197,7 @@ const sendGuestCode = async (
             WHERE ${verifications.identifier} = ${sendsOf(users.id)}
               AND ${verifications.expiresAt} > ${now}) < ${guestCodesPerWindow}`
     )
-    .returning({ userId: insertedVerifications.value });
+    .returning({ userId: verifications.value });
   const guest = counted[0]?.userId;
   if (guest === undefined) {
     return;
