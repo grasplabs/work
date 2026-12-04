@@ -9,8 +9,8 @@ import {
   staffListTeamRefusals,
   teamNameKey,
 } from "@grasp-os/shared/onboarding";
-import { newOrganizationName } from "@grasp-os/shared/organization";
-import { guestRole, roleSchema } from "@grasp-os/shared/roles";
+import { ac, roleSchema, roles } from "@grasp-os/shared/roles";
+import type { Role } from "@grasp-os/shared/roles";
 import { routerClientIpHeader } from "@grasp-os/shared/router";
 import type { SignInRefusal } from "@grasp-os/shared/sign-in";
 import type { AuthContext } from "better-auth";
@@ -23,7 +23,6 @@ import {
 import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { organization } from "better-auth/plugins/organization";
-import { defaultAc } from "better-auth/plugins/organization/access";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -56,6 +55,7 @@ import {
   users,
   verifications,
 } from "../db/core/schema.ts";
+import { isRemovedRefusal, retriedBatch } from "../db/d1.ts";
 import { pinTeamMember, placeMember } from "../directory-teams.ts";
 import { directoryKinds, tieSignedIn } from "../directory-ties.ts";
 import {
@@ -134,28 +134,6 @@ const longestSessionMs = Math.max(...Object.values(sessionLifetimeMs));
 const endOf = (kind: keyof typeof sessionLifetimeMs): Date =>
   new Date(Date.now() + sessionLifetimeMs[kind]);
 
-/**
- * Roles as the organization plugin checks them. Admins manage teams (the
- * plugin asks for `member: update` and `member: delete` to put someone on
- * a team or take them off); builders and users manage nothing here.
- * Memberships and roles aren't the plugin's: core changes them
- * (`members.ts`), each in one statement that keeps the organization an
- * admin, which the plugin's read-then-write routes can't, so those routes
- * are off. Admin is also the plugin's creator role, which the plugin
- * allows everything it offers; the route allowlist (`routes.ts`) decides
- * what that is.
- */
-const roles = {
-  admin: defaultAc.newRole({
-    member: ["update", "delete"],
-    team: ["create", "update", "delete"],
-  }),
-  builder: defaultAc.newRole({}),
-  user: defaultAc.newRole({}),
-  // Someone outside the company: nothing here, as nowhere else (`mayAct`).
-  [guestRole]: defaultAc.newRole({}),
-};
-
 const schema = {
   users,
   sessions,
@@ -205,18 +183,6 @@ export const mayNotAct = async (env: Env, userId: string): Promise<boolean> => {
 };
 
 /**
- * That the organization has an admin now, other than `except` when given,
- * as a SQL condition.
- */
-export const activeAdminExists = (except?: string): SQL => sql`EXISTS (
-  SELECT 1 FROM ${members}
-  WHERE ${members.organizationId} = ${organizationId}
-    AND ${members.role} = 'admin'
-    AND ${mayAct(members.userId)}
-    ${except === undefined ? sql`` : sql`AND ${members.userId} <> ${except}`}
-)`;
-
-/**
  * Records a change Better Auth has made. Better Auth commits the change
  * itself, so its event can't join the change's batch; a failed request
  * wouldn't undo the change, so recording it never fails the request.
@@ -227,9 +193,13 @@ const record = async (env: Env, entry: AuditEntry): Promise<void> => {
 
 /**
  * Makes a configured admin (deployment config, from Grasp's admin) an admin
- * again when the organization has none left, so a deployment can always
- * be recovered by signing in. Never someone removed. The change and its
- * audit event are one batch: both are kept, or neither.
+ * when the organization has none, so a deployment can always be recovered
+ * by signing in. Once it has one it always keeps one (the database's rule,
+ * migration 0318), so this is for an organization whose people joined
+ * before any admin did, and whose config then named one of them: the
+ * configured admin is a member already, whom joining no longer makes an
+ * admin. Never someone removed. The change and its audit event are one
+ * batch: both are kept, or neither.
  */
 const restoreAdmin = async (env: Env, userId: string): Promise<void> => {
   const db = drizzle(env.DB);
@@ -248,7 +218,12 @@ const restoreAdmin = async (env: Env, userId: string): Promise<void> => {
         and(
           eq(members.id, membership.id),
           mayAct(userId),
-          sql`NOT ${activeAdminExists()}`
+          sql`NOT EXISTS (
+            SELECT 1 FROM ${members}
+            WHERE ${members.organizationId} = ${organizationId}
+              AND ${members.role} = 'admin'
+              AND ${mayAct(members.userId)}
+          )`
         )
       ),
     outboxedIfChanged(db, {
@@ -307,8 +282,8 @@ const openInvitation = async (
 /**
  * What joining gives someone signing in with `email` at `now`: admin for
  * a configured admin; otherwise the role of their open invitation, only
- * while it is still open as the statement that gives it runs (`role`, as
- * SQL), or `user`. `taken` is the role the invitation is taken up with;
+ * while it is still open as the statement that gives it runs (`takenUp`,
+ * `joinedAs`), or `user`. `taken` is the role the invitation is taken up with;
  * `configuredAdmin` whether they are one.
  * The one rule for a new member (`ensureMember`) and for a member the
  * directory made before they signed in (`adoptDirectoryMember`).
@@ -319,30 +294,22 @@ const joiningOf = async (
   email: string | undefined,
   now: number
 ): Promise<{
-  role: SQL;
   invitation: { id: string; taken: string } | undefined;
   configuredAdmin: boolean;
 }> => {
   const configuredAdmin = email !== undefined && admins.includes(email);
   const invitation =
     email === undefined ? undefined : await openInvitation(env, email, now);
-  if (configuredAdmin) {
-    return {
-      configuredAdmin,
-      role: sql`'admin'`,
-      invitation:
-        invitation === undefined
-          ? undefined
-          : { id: invitation.id, taken: "admin" },
-    };
-  }
-  return invitation === undefined
-    ? { configuredAdmin, role: sql`'user'`, invitation: undefined }
-    : {
-        configuredAdmin,
-        role: sql`CASE WHEN ${isOpenInvitation(env, invitation.id, now)} THEN ${invitation.role} ELSE 'user' END`,
-        invitation: { id: invitation.id, taken: invitation.role },
-      };
+  return {
+    configuredAdmin,
+    invitation:
+      invitation === undefined
+        ? undefined
+        : {
+            id: invitation.id,
+            taken: configuredAdmin ? "admin" : invitation.role,
+          },
+  };
 };
 
 /**
@@ -384,105 +351,6 @@ const takingUp = (
     ],
     taken: storedEvent(accepted.id),
   };
-};
-
-/**
- * Makes someone signing in from the client's IdP a member of the deployment's
- * organization, creating it on the first sign-in, unless an admin removed
- * them. Runs on every sign-in, so a membership whose creation failed is
- * created next time; an existing one, and its role, is kept, except that a
- * configured admin is made admin again when nobody else is one.
- *
- * Someone joining takes up their open invitation (`members.ts`), in one
- * batch with the membership: the membership gets the invited role only if
- * the invitation is still open as the insert runs, so one withdrawn, lapsed
- * or orphaned since it was read gives nothing; and it is taken up, audited,
- * only by the insert that made them a member, this one. A configured admin
- * joins as admin, and takes up an invitation too.
- *
- * The removal check is part of the insert itself, one statement: a removal
- * records its marker before it deletes the membership (`members.ts`), so
- * an insert racing it either lands first and is deleted, or sees the
- * marker and inserts nothing.
- */
-const ensureMember = async (
-  env: Env,
-  config: SignInConfig,
-  userId: string
-): Promise<boolean> => {
-  const db = drizzle(env.DB);
-  const [user] = await db
-    .select({ email: users.email })
-    .from(users)
-    .where(eq(users.id, userId));
-  // Config emails are lowercased when parsed; Better Auth lowercases the IdP's.
-  const email = user?.email.toLowerCase();
-  // Someone an admin removed and then erased signs in again under the email
-  // that was theirs: a new user to Better Auth, but kept out all the same
-  // (person-erasure.ts).
-  if (email !== undefined && (await isErasedEmail(env, email))) {
-    return false;
-  }
-  // And under an identity that was theirs, whatever address it brings now:
-  // the subject their IdP verified, or the Entra object id their ID token
-  // names, which the directory knew them by before they ever signed in.
-  const held = await db
-    .select({
-      providerId: accounts.providerId,
-      accountId: accounts.accountId,
-      oid: accounts.oid,
-    })
-    .from(accounts)
-    .where(eq(accounts.userId, userId));
-  if (
-    await isErasedSubject(
-      env,
-      held.flatMap((account) => subjectsOf(account, directoryProviderId))
-    )
-  ) {
-    return false;
-  }
-  const now = new Date();
-  const { role, invitation, configuredAdmin } = await joiningOf(
-    env,
-    config.admins,
-    email,
-    now.getTime()
-  );
-  await db
-    .insert(organizations)
-    .values({
-      id: organizationId,
-      name: newOrganizationName(config.domains),
-      slug: organizationId,
-      createdAt: now,
-    })
-    .onConflictDoNothing();
-  const memberId = crypto.randomUUID();
-  const join = db
-    .insert(members)
-    .select(
-      sql`SELECT ${memberId}, ${organizationId}, ${userId}, ${role}, ${now.getTime()}, NULL, NULL
-        WHERE ${notRemoved(userId)}`
-    )
-    .onConflictDoNothing();
-  await (invitation === undefined
-    ? join
-    : auditedBatch(env, db, [
-        join,
-        ...takingUp(
-          env,
-          db,
-          invitation,
-          userId,
-          now.getTime(),
-          sql`EXISTS (SELECT 1 FROM ${members} WHERE ${members.id} = ${memberId})`
-        ).statements,
-      ]));
-  if (configuredAdmin) {
-    await restoreAdmin(env, userId);
-  }
-  return !(await mayNotAct(env, userId));
 };
 
 /** `userId`'s address, as their sign-in gave it. */
@@ -669,6 +537,192 @@ const joinedAs = (
         )
       ),
   ];
+};
+
+/**
+ * The statements that take up `invitation` for `userId` in the sign-in
+ * whose join made their membership `membershipId` as `joinedWith`: first
+ * the raise to its role, only while the membership still has the role the
+ * join gave it and the invitation is still open; then the take-up, only
+ * once the membership has the invited role. Each compares and sets in the
+ * batch, so a change an admin made since (a demotion among them) is never
+ * undone, and once the invitation is taken up running them again (a retry
+ * of a batch that landed though its answer was lost) does nothing. A
+ * configured admin joined as admin already: their invitation is only
+ * taken up.
+ */
+const takenUp = (
+  env: Pick<Env, "SIGN_IN">,
+  db: DrizzleD1Database,
+  invitation: { id: string; taken: string },
+  userId: string,
+  membershipId: string,
+  joinedWith: Role,
+  now: number
+): BatchItem<"sqlite">[] => {
+  const asJoined = sql`${members.id} = ${membershipId} AND ${members.role} = ${joinedWith}`;
+  const asInvited = sql`${members.id} = ${membershipId} AND ${members.role} = ${invitation.taken}`;
+  const { statements } = takingUp(
+    env,
+    db,
+    invitation,
+    userId,
+    now,
+    sql`EXISTS (SELECT 1 FROM ${members} WHERE ${asInvited}) AND ${mayAct(userId)}`
+  );
+  return invitation.taken === joinedWith
+    ? statements
+    : [
+        db
+          .update(members)
+          .set({ role: invitation.taken })
+          .where(
+            sql`${asJoined} AND ${mayAct(userId)} AND ${isOpenInvitation(env, invitation.id, now)}`
+          ),
+        ...statements,
+      ];
+};
+
+/** The id of `userId`'s membership of the organization, if they have one. */
+const membershipIdOf = async (
+  env: Env,
+  userId: string
+): Promise<string | undefined> => {
+  const [membership] = await drizzle(env.DB)
+    .select({ id: members.id })
+    .from(members)
+    .where(
+      and(
+        eq(members.organizationId, organizationId),
+        eq(members.userId, userId)
+      )
+    );
+  return membership?.id;
+};
+
+/**
+ * Makes `userId` a member as `role`: Better Auth's own `addMember`.
+ * Answers the id of the membership it made.
+ */
+type Join = (userId: string, role: Role) => Promise<string>;
+
+/**
+ * Makes someone signing in from the client's IdP a member of the
+ * deployment's organization (seeded by migration 0318), through Better
+ * Auth's `addMember` (`join`), unless an admin removed them. Runs on every
+ * sign-in, so a membership whose creation failed is created next time; an
+ * existing one, and its role, is kept, except that a configured admin is
+ * made admin when nobody is one (`restoreAdmin`).
+ *
+ * A configured admin joins as admin, anyone else as a user. Someone with
+ * an open invitation (`members.ts`) takes it up in one batch after the
+ * join (`takenUp`), and only the sign-in whose join made the membership
+ * does, for that membership and while it has the role the join gave it: a
+ * role an admin gave them since, in between or later, is never undone. The invited role is given only while the
+ * invitation is still open as the batch runs, so one withdrawn, lapsed or
+ * orphaned since it was read gives nothing, and it is taken up, audited,
+ * once. On D1 nothing of Better Auth's rolls back: should that batch fail
+ * after the join, they stay a user and the invitation stays open, for an
+ * admin to give the role by hand.
+ *
+ * The plugin reads, then writes: two first sign-ins of one person at once
+ * both ask, and the second write meets the unique membership
+ * (`members_organization_user_idx`); that sign-in goes on as the member
+ * the first made. Someone removed is not joined: a removal that lands
+ * between the check here and the join is refused by the database as the
+ * membership is written (migration 0318), whoever writes it.
+ */
+const ensureMember = async (
+  env: Env,
+  config: SignInConfig,
+  userId: string,
+  join: Join
+): Promise<boolean> => {
+  const db = drizzle(env.DB);
+  const [user] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, userId));
+  // Config emails are lowercased when parsed; Better Auth lowercases the IdP's.
+  const email = user?.email.toLowerCase();
+  // Someone an admin removed and then erased signs in again under the email
+  // that was theirs: a new user to Better Auth, but kept out all the same
+  // (person-erasure.ts).
+  if (email !== undefined && (await isErasedEmail(env, email))) {
+    return false;
+  }
+  // And under an identity that was theirs, whatever address it brings now:
+  // the subject their IdP verified, or the Entra object id their ID token
+  // names, which the directory knew them by before they ever signed in.
+  const held = await db
+    .select({
+      providerId: accounts.providerId,
+      accountId: accounts.accountId,
+      oid: accounts.oid,
+    })
+    .from(accounts)
+    .where(eq(accounts.userId, userId));
+  if (
+    await isErasedSubject(
+      env,
+      held.flatMap((account) => subjectsOf(account, directoryProviderId))
+    )
+  ) {
+    return false;
+  }
+  if (await isRemoved(env, userId)) {
+    return false;
+  }
+  const now = Date.now();
+  const joining = await joiningOf(env, config.admins, email, now);
+  const joinedWith: Role = joining.configuredAdmin ? "admin" : "user";
+  let joined: string | undefined;
+  if ((await membershipIdOf(env, userId)) === undefined) {
+    try {
+      joined = await join(userId, joinedWith);
+    } catch (error) {
+      // Removed since the check above: refused as anyone removed is.
+      if (isRemovedRefusal(error)) {
+        return false;
+      }
+      // Another sign-in of theirs made them a member first.
+      if ((await membershipIdOf(env, userId)) === undefined) {
+        throw error;
+      }
+    }
+  }
+  if (joining.invitation !== undefined && joined !== undefined) {
+    const [first, ...rest] = takenUp(
+      env,
+      db,
+      joining.invitation,
+      userId,
+      joined,
+      joinedWith,
+      now
+    );
+    // Safe to run again: the take-up holds only while the invitation is
+    // open. Should it still fail, they stay a user, its admin told by the
+    // log which invitation is left open.
+    if (first !== undefined) {
+      try {
+        await retriedBatch(
+          async () => await auditedBatch(env, db, [first, ...rest])
+        );
+      } catch (error) {
+        log.error("member.invitation_not_taken_up", {
+          userId,
+          membershipId: joined,
+          invitationId: joining.invitation.id,
+          ...errorFields(error),
+        });
+      }
+    }
+  }
+  if (joining.configuredAdmin) {
+    await restoreAdmin(env, userId);
+  }
+  return !(await mayNotAct(env, userId));
 };
 
 /**
@@ -937,7 +991,8 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
   config: SignInConfig,
   session: T,
   providerId: string | undefined,
-  path: string | undefined
+  path: string | undefined,
+  join: Join
 ) => {
   if (path === guestSignInPath) {
     // A guest, by a code mailed to them (guest-codes.ts): only someone who
@@ -988,7 +1043,7 @@ const startSession = async <T extends { expiresAt: Date; userId: string }>(
           })
         : session.userId;
     // For members.
-    if (!(await ensureMember(env, config, userId))) {
+    if (!(await ensureMember(env, config, userId, join))) {
       return false;
     }
     // Asked again of the member they now are: an invitation that let them
@@ -1253,7 +1308,24 @@ const createAuth = (
       await mailGuestCode(env, data);
     },
   });
-  return betterAuth({
+  // Better Auth's own `addMember` joins people as they sign in
+  // (`ensureMember`): the instance it is part of is made below, before
+  // anyone can sign in.
+  const library: {
+    addMember?: (input: {
+      body: { userId: string; organizationId: string; role: Role };
+    }) => Promise<{ id: string }>;
+  } = {};
+  const join: Join = async (userId, role) => {
+    if (library.addMember === undefined) {
+      throw new Error("Better Auth isn't made yet.");
+    }
+    const { id } = await library.addMember({
+      body: { userId, organizationId, role },
+    });
+    return id;
+  };
+  const auth = betterAuth({
     appName: "Grasp",
     // The deployment's own address from its config, never the request's:
     // core is reached on its workers.dev address through the router.
@@ -1380,7 +1452,8 @@ const createAuth = (
               config,
               session,
               context?.params?.providerId,
-              context?.path
+              context?.path,
+              join
             ),
           after: async (session) => {
             if (session.staff === true) {
@@ -1485,8 +1558,15 @@ const createAuth = (
     plugins: [
       codes,
       organization({
+        // Its access control and roles (@grasp-os/shared/roles). Admin is
+        // its creator role, which its last-owner checks read.
+        ac,
         roles,
         creatorRole: "admin",
+        // Everyone in the company may be a member: the plugin counts the
+        // members against this on every `addMember`, 100 unless told.
+        // It is also the row limit of its member lists.
+        membershipLimit: Number.MAX_SAFE_INTEGER,
         // A member's suspension (directory-suspensions.ts): kept on their
         // membership, never written through Better Auth (`input: false`),
         // and none of its member routes is on (routes.ts).
@@ -1632,6 +1712,8 @@ const createAuth = (
       }),
     ],
   });
+  library.addMember = auth.api.addMember;
+  return auth;
 };
 
 export type Auth = ReturnType<typeof createAuth>;

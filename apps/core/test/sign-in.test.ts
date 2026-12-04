@@ -133,6 +133,26 @@ describe("signing in", () => {
     await expect(whoami(session)).resolves.toMatchObject({ role: "admin" });
   });
 
+  it("lets a company of more than a hundred people join", async () => {
+    // A hundred members already, more than Better Auth lets in unless told.
+    const now = Date.now();
+    await env.DB.batch(
+      Array.from({ length: 100 }, (_, index) => {
+        const id = `hundred-${index}-${crypto.randomUUID()}`;
+        return [
+          env.DB.prepare(
+            "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
+          ).bind(id, `Person ${index}`, `${id}@acme.test`, now, now),
+          env.DB.prepare(
+            "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'user', ?)"
+          ).bind(crypto.randomUUID(), id, now),
+        ];
+      }).flat()
+    );
+    const session = await signedIn(idp, "google", googlePerson());
+    await expect(whoami(session)).resolves.toMatchObject({ role: "user" });
+  });
+
   it("never links an account at the other IdP by its email", async () => {
     const person = entraPerson(acmeTenant);
     await signedIn(idp, "microsoft", person);
