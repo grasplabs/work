@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { redact, redactJson } from "../src/redact.ts";
+import { jsonMaxDepth, redact, redactJson } from "../src/redact.ts";
 import { redact as redactBefore } from "./redact-before.ts";
 
 // Credentials in what an outside system or code wrote, redacted before it
@@ -14,6 +14,10 @@ import { redact as redactBefore } from "./redact-before.ts";
  */
 const withLogin = (host: string, rest: string): string =>
   `https://${["user", "secret"].join(":")}@${host}${rest}`;
+
+/** `inner` inside `depth` lists. */
+const inLists = (depth: number, inner: string): string =>
+  `${"[".repeat(depth)}${inner}${"]".repeat(depth)}`;
 
 describe("redacting credentials", () => {
   it("redacts a signed URL's signature, and nothing else of the URL", () => {
@@ -505,6 +509,21 @@ describe("redacting JSON text by its values", () => {
       "[1, 2,]",
       '"',
       "[redacted]",
+    ]);
+  });
+
+  it("reads JSON by its values as deep as its bound, redacts one level deeper whole, and counts no bracket inside a string", () => {
+    // Brackets, braces and escaped quotes in a string, and an escaped
+    // backslash before its closing quote: none of them nests.
+    const noisy = `"${String.raw`[{\"`.repeat(jsonMaxDepth)}${String.raw`\\"`}`;
+    expect([
+      redact(inLists(jsonMaxDepth, '"password: x"')),
+      redact(inLists(jsonMaxDepth + 1, '"password: x"')),
+      redact(inLists(jsonMaxDepth, `"password: x",${noisy}`)),
+    ]).toStrictEqual([
+      inLists(jsonMaxDepth, '"password: [redacted]"'),
+      "[redacted]",
+      inLists(jsonMaxDepth, `"password: [redacted]",${noisy}`),
     ]);
   });
 

@@ -325,9 +325,13 @@ const redactText = (text: string): string => {
 // written. So does JSON that holds a member's name twice: `JSON.parse`
 // keeps only the last, so writing it back would drop the others unread.
 // And so does JSON in which nothing is redacted by its values, so what is
-// redacted is never less than the rules over text remove. A text that is
-// JSON but too deep for the platform's stack to revive or write back is
-// redacted whole, never passed on.
+// redacted is never less than the rules over text remove. A text that
+// opens arrays and objects more than `jsonMaxDepth` deep is redacted whole,
+// never passed on, counted before anything reads it by its values: past
+// the stack the platform has left, reviving or writing it back throws, and
+// how deep that is depends on what ran before. Counted the same way, a
+// text that only looks like JSON (it opens with `[`, `{` or `"`) and opens
+// that deep is redacted whole too, rather than by the rules over text.
 //
 // Not caught: a credential split across values (`["password:",
 // "hunter2"]`) or named by a sibling's value (`{"type":"bearer",
@@ -337,6 +341,16 @@ const redactText = (text: string): string => {
 
 /** What a redacted JSON value, or a text too deep to read, becomes. */
 const redactedValue = "[redacted]";
+
+/**
+ * How many arrays and objects deep a JSON text is read by its values: one
+ * nested deeper is redacted whole. Fixed, so the outcome never depends on
+ * how much stack a caller has left: reviving it, writing it back and the
+ * walks readers make after (code-mode.ts `returnedValue`) are recursive,
+ * and gave out between 2,000 and 3,000 levels on workerd, sooner or later
+ * with what ran before them in the same runtime (December 2026).
+ */
+export const jsonMaxDepth = 512;
 
 /**
  * Where a JSON text may hold a string: one opening with `{`, `[` or `"`,
@@ -371,6 +385,38 @@ const membersWritten = (json: string): number => {
 };
 
 /**
+ * Whether `json` opens more than `depth` arrays and objects inside one
+ * another, read as {@link membersWritten} reads it: outside its strings
+ * every `[` and `{` opens one and every `]` and `}` closes one (RFC 8259
+ * §2), and inside one a `"` ends it unless a `\\` escapes it (§7). One
+ * pass that doesn't recurse, before anything that does: a text that isn't
+ * JSON at all is counted the same way.
+ */
+const nestsPast = (json: string, depth: number): boolean => {
+  let open = 0;
+  let inString = false;
+  let escaped = false;
+  for (const char of json) {
+    if (escaped) {
+      escaped = false;
+    } else if (inString) {
+      escaped = char === "\\";
+      inString = char !== '"';
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === "[" || char === "{") {
+      open += 1;
+      if (open > depth) {
+        return true;
+      }
+    } else if (char === "]" || char === "}") {
+      open -= 1;
+    }
+  }
+  return false;
+};
+
+/**
  * `value` (an object JSON.parse revived) with each member's name passed
  * through `redactName`; `value` itself when none changes.
  */
@@ -400,6 +446,11 @@ const redactedJson = (text: string): string | undefined => {
   // `JSON.parse` refuses a byte order mark: read past it, and keep it.
   const mark = text.startsWith("\uFEFF") ? "\uFEFF" : "";
   const json = text.slice(mark.length);
+  // Too deep to read by its values on any stack: redacted whole, never
+  // passed on, whatever stack is left.
+  if (nestsPast(json, jsonMaxDepth)) {
+    return redactedValue;
+  }
   /** A string in it, JSON held as text in it read the same way in turn. */
   const redactString = (each: string): string =>
     redactedJson(each) ?? redactText(each);
@@ -444,8 +495,8 @@ const redactedJson = (text: string): string | undefined => {
     if (error instanceof SyntaxError) {
       return undefined;
     }
-    // Anything else, such as JSON too deep for the platform's stack to
-    // revive or write back: redacted whole, never passed on.
+    // Anything else, such as a stack that runs out all the same: redacted
+    // whole, never passed on.
     return redactedValue;
   }
 };
