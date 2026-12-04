@@ -1,5 +1,4 @@
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -7,13 +6,13 @@ import {
   boardOperations,
   boards,
 } from "../../../scripts/seed/pages.ts";
-import { withDraftReferences } from "../src/draft-references.ts";
-import { buildPages } from "../src/pages.ts";
 import { testApp, writeApp } from "./app-definitions.ts";
+import { gateVerdict } from "./draft-verdicts.ts";
 import { mockSessionIdp, personApi } from "./page-client.ts";
 
-// The demo company's board pages (scripts/seed/pages.ts), built as a
-// draft's pages are: a seed whose page fails its checks stops halfway.
+// The demo company's board pages (scripts/seed/pages.ts), built as the
+// App's gate builds a draft's pages once a builder saved them: a seed
+// whose page fails its checks stops halfway.
 
 mockSessionIdp();
 
@@ -42,17 +41,10 @@ describe("the seed's board pages", { timeout: 300_000 }, () => {
       // oxlint-disable-next-line no-await-in-loop -- one App at a time
       const { id } = await builder.api.apps.create({ name });
       // oxlint-disable-next-line no-await-in-loop -- one App at a time
-      await writeApp(builder.api, id, app);
+      const revision = await writeApp(builder.api, id, app);
       // oxlint-disable-next-line no-await-in-loop -- one App at a time
-      const drafted = await withDraftReferences(
-        env,
-        appIdSchema.parse(id),
-        // oxlint-disable-next-line no-await-in-loop -- one App at a time
-        await builder.api.drafts.files({ kind: "app", id })
-      );
-      // oxlint-disable-next-line no-await-in-loop -- one App at a time
-      const built = await buildPages(env, drafted.files, "app-test");
-      problems[name] = built.diagnostics.map(
+      const { builds } = await gateVerdict(appIdSchema.parse(id), revision);
+      problems[name] = builds.pages.diagnostics.map(
         ({ file, line, rule, message }) => `${file}:${line} ${rule} ${message}`
       );
     }

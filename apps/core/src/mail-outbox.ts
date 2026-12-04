@@ -1,6 +1,7 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
+import { dailyLimited } from "./mail.ts";
 import type { OutgoingMail, SendOutcome } from "./mail.ts";
 
 // Mail a Durable Object means to send, exactly once each: queued in its
@@ -13,9 +14,30 @@ import type { OutgoingMail, SendOutcome } from "./mail.ts";
 //   nothing; a mail is claimed for `claimMs` before it is sent, so a second
 //   delivery running at once passes it by. Only a delivery cut off between
 //   Email Sending's answer and the row's update can send one again, once
-//   the claim runs out.
+//   the claim runs out; and hosted, a reply the gateway sent that never
+//   came back reads as unreachable and is tried again: at least once,
+//   never lost.
 // - A quota or a passing failure losing it: tried again with a backoff,
 //   `mailAttemptsMax` times over a day, then ended failed.
+// - A burst running into a rate limit: a delivery sends at most
+//   `deliveryMax` mails, and the rest wait `paceMs`: about 100 a minute,
+//   half what the gateway lets one organization send
+//   (apps/gateway/wrangler.jsonc). A roster of 2,000 goes out in about 20
+//   minutes with none refused, and a mail sent at once beside it (a
+//   guest's sign-in code) still goes. Once a rate limit refuses one all
+//   the same, it and the rest wait `busyMs`, and that isn't counted as a
+//   try.
+// - A day's limit, the organization's at the gateway or the mail
+//   service's own, dropping what is over it: the mail it refused, and the
+//   rest, wait for the next day (UTC), not counted as a try and marked as
+//   waiting for it (its reason), or until staff change the limit
+//   (`releaseHeld`). So what is over it goes out on the following days, as
+//   many as it takes at the limit a day; the company's admin is told
+//   meanwhile (`mailHeld`).
+// - A mail going out late, or held back for ever: one queued longer than
+//   `mailMaxAgeMs` ago ends failed (`mail.expired`) instead of going,
+//   whatever held it back, unless a day's limit ever did: that only lets
+//   it go later, its tries still counted.
 // - A mail that can never go (a suppressed recipient, a sender not
 //   verified, no sender at all) retried for nothing: ended failed at once,
 //   with the reason, for the object to log and staff to send again.
@@ -30,11 +52,37 @@ const claimMs = 10 * 60 * 1000;
 /** How long before a mail is tried again: first, and at most. */
 const retryMs = { first: 5 * 60 * 1000, most: 4 * 60 * 60 * 1000 };
 
-/** Tries before a mail ends failed: over a day, a daily quota's reset. */
+/** Tries before a mail ends failed: over a day, for a passing failure. */
 export const mailAttemptsMax = 12;
+
+/** How long a mail may wait queued before it ends failed: a day. */
+const mailMaxAgeMs = 24 * 60 * 60 * 1000;
 
 /** Most mails one delivery sends; the next delivery sends the rest. */
 const deliveryMax = 50;
+
+/** How long the rest of a full delivery wait: about 100 mails a minute. */
+const paceMs = 30 * 1000;
+
+/** How long a mail held back by a rate limit waits: the limit's window. */
+const busyMs = 60 * 1000;
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+/** The start of the UTC day after `now`'s, when a day's limit counts again. */
+const nextDayOf = (now: number): number =>
+  (Math.floor(now / dayMs) + 1) * dayMs;
+
+/**
+ * When a mail `sent` held back may be tried again: a minute on after a
+ * rate limit, the next day after a day's limit; null for one not held.
+ */
+const heldUntil = (sent: SendOutcome, now: number): number | null => {
+  if (sent.outcome === "busy") {
+    return now + busyMs;
+  }
+  return sent.outcome === "capped" ? nextDayOf(now) : null;
+};
 
 /** A mail as queued: its words, with slots for what `fill` gives. */
 export const queuedMailSchema = z.strictObject({
@@ -79,6 +127,10 @@ interface MailRow {
   mail: string;
   fill: string | null;
   attempts: number;
+  /** When it was queued, or queued again (ISO). */
+  queuedAt: string;
+  /** Why its last try didn't send it, or a day's limit holds it. */
+  reason: string | null;
 }
 
 /** What one delivery needs from the object it runs in. */
@@ -174,8 +226,9 @@ export const queueAgain = (
 ): boolean =>
   storage
     .exec(
-      "UPDATE mail_outbox SET state = 'queued', attempts = 0, next_at = ?, settled_at = NULL, reason = NULL, to_address = ? WHERE key = ? AND state = 'failed' RETURNING key",
+      "UPDATE mail_outbox SET state = 'queued', attempts = 0, next_at = ?, queued_at = ?, settled_at = NULL, reason = NULL, to_address = ? WHERE key = ? AND state = 'failed' RETURNING key",
       now,
+      new Date(now).toISOString(),
       to,
       key
     )
@@ -189,6 +242,35 @@ export const dropMailAbout = (storage: SqlStorage, about: string): void => {
   storage.exec(
     "DELETE FROM mail_outbox WHERE about = ? AND state = 'queued'",
     about
+  );
+};
+
+/**
+ * Whether a mail waits for the next day for a day's limit at `now`: held
+ * to a day's start, still to come. One marked so that a later refusal
+ * holds for a while doesn't.
+ */
+export const mailWaitsForLimit = (storage: SqlStorage, now: number): boolean =>
+  storage
+    .exec(
+      "SELECT 1 AS waiting FROM mail_outbox WHERE state = 'queued' AND reason = ? AND next_at > ? AND next_at % ? = 0 LIMIT 1",
+      dailyLimited,
+      now,
+      dayMs
+    )
+    .toArray().length > 0;
+
+/**
+ * Makes every mail a day's limit holds due at `now`: staff changed the
+ * limit, or started the organization's mail again (the admin's
+ * `onboarding.deliver_mail`). A limit still reached holds them again.
+ */
+export const releaseHeld = (storage: SqlStorage, now: number): void => {
+  storage.exec(
+    "UPDATE mail_outbox SET next_at = ? WHERE state = 'queued' AND reason = ? AND next_at > ?",
+    now,
+    dailyLimited,
+    now
   );
 };
 
@@ -238,14 +320,23 @@ const settle = (
   sent: SendOutcome,
   { now, settled }: Pick<Delivery, "now" | "settled">
 ): void => {
-  const { attempts } = row;
   const at = new Date(now).toISOString();
-  if (sent.outcome === "retry" && attempts < mailAttemptsMax) {
-    const nextAt = now + backoffMs(attempts);
+  const held = heldUntil(sent, now);
+  if (
+    sent.outcome !== "sent" &&
+    (held !== null ||
+      (sent.outcome === "retry" && row.attempts < mailAttemptsMax))
+  ) {
+    // Held back by a limit: no try, so the claim's count goes back. A
+    // mail a day's limit held keeps that mark through later refusals: the
+    // days it waited for the limit never count towards its one-day age.
+    const attempts = held === null ? row.attempts : row.attempts - 1;
+    const nextAt = held ?? now + backoffMs(attempts);
     storage.exec(
-      "UPDATE mail_outbox SET next_at = ?, reason = ? WHERE key = ?",
+      "UPDATE mail_outbox SET attempts = ?, next_at = ?, reason = ? WHERE key = ?",
+      attempts,
       nextAt,
-      sent.reason,
+      row.reason === dailyLimited ? dailyLimited : sent.reason,
       row.key
     );
     log.warn("mail.retry", {
@@ -263,7 +354,7 @@ const settle = (
       sent.messageId,
       row.key
     );
-    log.info("mail.sent", { key: row.key, attempts });
+    log.info("mail.sent", { key: row.key, attempts: row.attempts });
   } else {
     storage.exec(
       "UPDATE mail_outbox SET state = 'failed', settled_at = ?, reason = ? WHERE key = ?",
@@ -271,7 +362,11 @@ const settle = (
       sent.reason,
       row.key
     );
-    log.error("mail.failed", { key: row.key, reason: sent.reason, attempts });
+    log.error("mail.failed", {
+      key: row.key,
+      reason: sent.reason,
+      attempts: row.attempts,
+    });
   }
   const state = mailState(storage, row.key);
   if (state !== null) {
@@ -315,9 +410,29 @@ const sendOne = async (
 };
 
 /**
+ * Holds every queued mail due before `until` back to then: the rest of a
+ * full delivery, or of one a limit stopped, marked waiting for that limit
+ * (`reason`) when one is given. A mail tried again later than that keeps
+ * its own time.
+ */
+const holdQueued = (
+  storage: SqlStorage,
+  until: number,
+  reason: string | null
+): void => {
+  storage.exec(
+    "UPDATE mail_outbox SET next_at = ?1, reason = coalesce(?2, reason) WHERE state = 'queued' AND next_at < ?1",
+    until,
+    reason
+  );
+};
+
+/**
  * Sends every queued mail due by `now`, at most `deliveryMax`, one after
- * another, each claimed first, and settles each. Returns when the next
- * queued mail is due, for the object's alarm; null for none.
+ * another, each claimed first, and settles each. The rest then wait: for
+ * `paceMs` after a full delivery, for as long as a limit held one back
+ * (`heldUntil`). Returns when the next queued mail is due, for the object's alarm;
+ * null for none.
  */
 export const deliverMail = async (
   storage: SqlStorage,
@@ -337,7 +452,7 @@ export const deliverMail = async (
     // after this one is cut off, leaves it until the claim runs out.
     const [claimed] = storage
       .exec<MailRow & Record<string, SqlStorageValue>>(
-        "UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE key = ? AND state = 'queued' AND next_at <= ? RETURNING key, about, to_address AS 'to', mail, fill, attempts",
+        "UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE key = ? AND state = 'queued' AND next_at <= ? RETURNING key, about, to_address AS 'to', mail, fill, attempts, queued_at AS queuedAt, reason",
         now + claimMs,
         key,
         now
@@ -354,10 +469,30 @@ export const deliverMail = async (
       log.info("mail.dropped", { kind });
       continue;
     }
+    if (
+      claimed.reason !== dailyLimited &&
+      now - Date.parse(claimed.queuedAt) > mailMaxAgeMs
+    ) {
+      settle(
+        storage,
+        claimed,
+        { outcome: "failed", reason: "mail.expired" },
+        delivery
+      );
+      continue;
+    }
     // One at a time: a burst would only run into the quota sooner.
     // oxlint-disable-next-line no-await-in-loop
     const sent = await sendOne(claimed, delivery);
     settle(storage, claimed, sent, delivery);
+    const held = heldUntil(sent, now);
+    if (held !== null) {
+      holdQueued(storage, held, sent.outcome === "capped" ? sent.reason : null);
+      return nextMailAt(storage);
+    }
+  }
+  if (due.length === deliveryMax) {
+    holdQueued(storage, now + paceMs, null);
   }
   return nextMailAt(storage);
 };

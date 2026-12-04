@@ -1393,7 +1393,10 @@ describe("the Memories page's paged lists, read again", () => {
     await press(buttons("Share…")[0]);
     expect({
       ...(await dialogState()),
-      said: document.body.textContent.includes("The connection dropped"),
+      // A failure nobody planned for: its title alone, never the error's words.
+      said:
+        document.body.textContent.includes("This didn't load") &&
+        !document.body.textContent.includes("The connection dropped"),
       asked,
     }).toStrictEqual({
       options: [],

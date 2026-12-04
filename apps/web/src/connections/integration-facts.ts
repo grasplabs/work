@@ -3,8 +3,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { useLingui } from "@lingui/react/macro";
 
 import { canConnect } from "./connect-dialog.tsx";
+import { descriptionOf } from "./descriptions.ts";
 import type { Integration } from "./integrations.ts";
-import { descriptionOf } from "./native-descriptions.ts";
 
 // What the Integrations pages say about one app, in the same words
 // wherever they say it: what it is for, and why this person can't connect
@@ -15,7 +15,7 @@ export const aboutOf = (integration: Integration): string | undefined =>
   descriptionOf(integration) ?? integration.categories[0];
 
 /**
- * Why this person can't connect it, where they can't: staff, an entry not
+ * Why this person can't connect it, where they can't: an entry not
  * offered, one that needs the organization's own sign-in app, or a toolkit
  * only admins connect.
  */
@@ -25,18 +25,15 @@ export const useWhyNoConnect = () => {
     if (canConnect(integration, identity)) {
       return undefined;
     }
-    if (identity.staff) {
-      return t`Grasp staff can't connect accounts or change what is offered here: that is for the organization's own people.`;
-    }
     if (integration.auth === "own") {
-      return t`Connecting it needs your organization's own sign-in app, which Grasp can't use yet.`;
+      return t`This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.`;
     }
     // An app the catalog doesn't list can't be offered: its own notice says so.
     if (!integration.offered && integration.listed) {
       if (integration.connections.length === 0) {
         return isAdmin(identity.role)
-          ? t`It isn't offered to your organization yet: offer it before connecting it.`
-          : t`It isn't offered to your organization.`;
+          ? t`It isn't offered to your company yet: offer it before connecting it.`
+          : t`It isn't offered to your company.`;
       }
       return t`It isn't offered any more, so no one can connect it again.`;
     }

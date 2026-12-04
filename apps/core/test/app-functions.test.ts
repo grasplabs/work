@@ -1,6 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import type { FunctionResult } from "@grasp-os/shared/functions";
+import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
@@ -12,6 +13,7 @@ import { z } from "zod";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import type { FunctionAnswer } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
+import { admitCall } from "../src/call-admission.ts";
 import {
   appMembers,
   sdkReleaseManifests,
@@ -23,6 +25,7 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { deepFiles, fieldDepth } from "./deep-records.ts";
+import { functionRuns, timesLogged } from "./function-runs.ts";
 import { makeLive } from "./live-version.ts";
 import {
   appWith,
@@ -33,12 +36,13 @@ import {
 } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 
-// An App's functions run from its sealed release, each invocation in an
-// isolate of its own, through core's function host (spec 6, 8, 16,
-// 32.6): the complete Notes functions end to end against a real store,
-// then the ways a caller, App code or storage could try to reach
-// another App's data, run another contract or keep something of one
-// caller's for another.
+// An App's functions run from its sealed release, every invocation of a
+// build in the one isolate core keeps for it, through core's function
+// host (spec 6, 8, 16, 32.6): the complete Notes functions end to end
+// against a real store, then the ways a caller, App code or storage could
+// try to reach another App's data or run another contract. What one
+// caller's call could leave for another's in that isolate is
+// app-invocation-isolation.test.ts's.
 
 const notesFiles = (label = "Notes"): TestApp =>
   testApp(
@@ -141,27 +145,15 @@ export const tally = action({
   handler: async (ctx) => await ctx.runQuery(internal.notes.count, {}),
 });
 
-let kept = "";
 let calls = 0;
 
-/** Counts its calls in module state: a fresh isolate counts from 0. */
+/** Counts its calls in module state. */
 export const bump = query({
   args: {},
   returns: v.number(),
   handler: () => {
     calls += 1;
     return calls;
-  },
-});
-
-/** Keeps a caller's secret in module state, for the next call to find. */
-export const remember = query({
-  args: { secret: v.string() },
-  returns: v.string(),
-  handler: (_ctx, args) => {
-    const before = kept;
-    kept = args.secret;
-    return before;
   },
 });
 
@@ -340,7 +332,8 @@ const call = async (
     JSON.stringify({
       reference: { ...referenceTo(release, path), ...reference },
       args: input,
-    })
+    }),
+    "workflow"
   );
 
 /** Shares the fixture's App with `by`, in `role`. */
@@ -386,6 +379,53 @@ const titlesOn = (page: Json): (Json | undefined)[] => {
 };
 
 describe("an App's functions", { timeout: 120_000 }, () => {
+  it("log each run with where it came from, its kind and depth, and nothing of the App or the person", async () => {
+    const notes = await sealedNotes();
+    const requestOf = (path: string, args: Json) =>
+      JSON.stringify({ reference: referenceTo(notes.release, path), args });
+    const deadline = Date.now() + 30_000;
+
+    const ran = await functionRuns(async () => {
+      await callPageFunction(
+        env,
+        notes.owner,
+        await admitCall(env, notes.owner, notes.app),
+        requestOf("notes.list", { pagination: {} }),
+        deadline
+      );
+      await callAppFunction(
+        env,
+        notes.owner,
+        notes.app,
+        requestOf("notes.list", { pagination: {} }),
+        "agent",
+        deadline,
+        undefined,
+        undefined,
+        {
+          agentId: "agent-stand-in",
+          workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+          chatId: chatIdSchema.parse(crypto.randomUUID()),
+        }
+      );
+      // An action that runs a query of the App's: nested in it.
+      await callPageFunction(
+        env,
+        notes.owner,
+        await admitCall(env, notes.owner, notes.app),
+        requestOf("notes.tally", {}),
+        deadline
+      );
+    });
+
+    expect(ran).toStrictEqual([
+      { origin: "page", kind: "query", depth: 0 },
+      { origin: "agent", kind: "query", depth: 0 },
+      { origin: "page", kind: "action", depth: 0 },
+      { origin: "page", kind: "query", depth: 1 },
+    ]);
+  });
+
   it("run the complete Notes functions from the sealed release, in its sandbox", async () => {
     const notes = await sealedNotes();
     const id = valueOf(
@@ -467,19 +507,6 @@ describe("an App's functions", { timeout: 120_000 }, () => {
     await call(notes, notes.owner, "notes.create", { title: "One" });
     await call(notes, notes.owner, "notes.create", { title: "Two" });
     expect(valueOf(await call(notes, notes.owner, "notes.tally", {}))).toBe(2);
-  });
-
-  it("keep nothing of one invocation for the next: each runs in a fresh isolate", async () => {
-    const notes = await sealedNotes();
-    expect(valueOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(1);
-    expect(valueOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(1);
-    // One person's secret, kept in module state, never reaches another's call.
-    const other = await person("builder");
-    await share(notes, other);
-    await call(notes, notes.owner, "notes.remember", { secret: "owner's" });
-    expect(
-      valueOf(await call(notes, other, "notes.remember", { secret: "other's" }))
-    ).toBe("");
   });
 
   it("call only what the sealed App registers, of the kind asked, whatever a reference names at run time", async () => {
@@ -574,7 +601,8 @@ describe("another App's store", { timeout: 120_000 }, () => {
         reference: referenceTo(first.release, "notes.get"),
         args: { id: "0" },
         store: first.store,
-      })
+      }),
+      "workflow"
     );
     expect(codeOf(answer)).toBe("contract.invalid_request");
   });
@@ -621,7 +649,8 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
                 ...forged,
               },
               args: { id: 1 },
-            })
+            }),
+            "workflow"
           )
         )
       ).toBe(code);
@@ -665,7 +694,8 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
         env,
         notes.owner,
         notes.app,
-        JSON.stringify({ reference: { name, kind: "query" }, args: {} })
+        JSON.stringify({ reference: { name, kind: "query" }, args: {} }),
+        "workflow"
       );
       codes.set(name, codeOf(answer));
     }
@@ -717,7 +747,8 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
           reference: { name: "notes.create", kind: "mutation" },
           args: { title: "Kept" },
           idempotencyKey: "save-once",
-        })
+        }),
+        "workflow"
       );
       return answered.result.ok ? answered.result.value : codeOf(answered);
     };
@@ -794,7 +825,7 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
         await callPageFunction(
           env,
           notes.owner,
-          notes.app,
+          await admitCall(env, notes.owner, notes.app),
           JSON.stringify({ reference, args: input }),
           Date.now() + 30_000
         )
@@ -1232,7 +1263,8 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
           reference: { name: "dice.roll", kind: "mutation" },
           args: {},
           idempotencyKey: key,
-        })
+        }),
+        "workflow"
       );
       if (answered.result.ok) {
         throw new Error("Expected the roll to fail");
@@ -1434,6 +1466,7 @@ describe("a call past its deadline", { timeout: 120_000 }, () => {
         reference: referenceTo(notes.release, "notes.lateWrite"),
         args: {},
       }),
+      "workflow",
       started + 1000
     );
     const took = Date.now() - started;
@@ -1563,23 +1596,26 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
     expect([before, after]).toStrictEqual(["unmarked", "sealed"]);
   });
 
-  it("needs nothing of its runner but what its protocol pins", async () => {
+  it("runs a release sealed before, its runner as it sealed it, each call on a fresh copy of its code", async () => {
     const notes = await sealedNotes();
-    // The runtime's host module exporting only what the host's modules
-    // import of it (runFunction, installMutationRuntime, manifestOfApp)
-    // and what an App's entry does (registerApp): the host brings the
-    // rest itself.
+    // The runtime's host module cut down to what releases sealed before
+    // had in common with today's: what the host's modules import of it
+    // (runFunction, manifestOfApp) and what an App's entry does
+    // (registerApp), and a mutation runtime of its own, which nothing
+    // calls now. That shows the host needs no more of a sealed runner than
+    // that, and builds each call's copy of a release that was sealed with
+    // other code; it doesn't run an SDK of an earlier platform release,
+    // which this test doesn't have.
     await rewriteSdk(notes, "sdk/@grasp-os~runtime~host.js", (text) => {
       const pinned = exportsOnly(text, [
         "runFunction",
-        "installMutationRuntime",
         "manifestOfApp",
         "registerApp",
       ]);
       if (!finalExports.test(pinned)) {
         throw new Error("The runner has no export list to rewrite");
       }
-      return pinned;
+      return `${pinned}\nexport const installMutationRuntime = () => () => {\n  throw new Error("Not called any more");\n};\n`;
     });
     const created = valueOf(
       await call(notes, notes.owner, "notes.create", {
@@ -1590,9 +1626,43 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
     expect([
       typeof created,
       codeOf(await call(notes, notes.owner, "notes.notANumber", {})),
-    ]).toStrictEqual(["string", "contract.invalid_return"]);
+      valueOf(await call(notes, notes.owner, "notes.bump", {})),
+      valueOf(await call(notes, notes.owner, "notes.bump", {})),
+    ]).toStrictEqual(["string", "contract.invalid_return", 1, 1]);
   });
 });
+
+describe(
+  "a release whose server code doesn't build into its copy",
+  { timeout: 120_000 },
+  () => {
+    it("fails its calls plainly, building it once, not on every call", async () => {
+      const notes = await sealedNotes();
+      // A module the release doesn't hold, which sealing never lets server
+      // code import (the compiler's app-code.ts, `appCodeImport`).
+      await rewriteSdk(
+        notes,
+        "sdk/@grasp-os~runtime~host.js",
+        (text) => `import "cloudflare:workers";\n${text}`
+      );
+      const codes: string[] = [];
+      const refusals = await timesLogged(
+        "app.server_instance_refused",
+        async () => {
+          // One call after the other.
+          codes.push(
+            codeOf(await call(notes, notes.owner, "notes.bump", {})),
+            codeOf(await call(notes, notes.owner, "notes.bump", {}))
+          );
+        }
+      );
+      expect({ codes, refusals }).toStrictEqual({
+        codes: ["internal.unexpected", "internal.unexpected"],
+        refusals: 1,
+      });
+    });
+  }
+);
 
 describe("a release changed since it was sealed", { timeout: 120_000 }, () => {
   it("doesn't run when an artifact's bytes changed", async () => {
@@ -1636,12 +1706,22 @@ describe("a request", { timeout: 120_000 }, () => {
     // Not even JSON: it is refused for its size before it is parsed.
     const oversized = "x".repeat(functionRequestMaxBytes + 1);
     expect(
-      codeOf(await callAppFunction(env, notes.owner, notes.app, oversized))
+      codeOf(
+        await callAppFunction(
+          env,
+          notes.owner,
+          notes.app,
+          oversized,
+          "workflow"
+        )
+      )
     ).toBe("contract.input_too_large");
     // Multi-byte characters count as their bytes.
     const wide = "é".repeat(Math.ceil(functionRequestMaxBytes / 2) + 1);
     expect(
-      codeOf(await callAppFunction(env, notes.owner, notes.app, wide))
+      codeOf(
+        await callAppFunction(env, notes.owner, notes.app, wide, "workflow")
+      )
     ).toBe("contract.input_too_large");
   });
 
@@ -1656,7 +1736,9 @@ describe("a request", { timeout: 120_000 }, () => {
   ])("is refused when it %s", async (_case, request) => {
     const notes = await sealedNotes();
     expect(
-      codeOf(await callAppFunction(env, notes.owner, notes.app, request))
+      codeOf(
+        await callAppFunction(env, notes.owner, notes.app, request, "workflow")
+      )
     ).toBe("contract.invalid_request");
   });
 
@@ -1668,7 +1750,9 @@ describe("a request", { timeout: 120_000 }, () => {
       frameGeneration: "1",
     });
     expect(
-      codeOf(await callAppFunction(env, notes.owner, notes.app, request))
+      codeOf(
+        await callAppFunction(env, notes.owner, notes.app, request, "workflow")
+      )
     ).toBe("contract.invalid_request");
   });
 

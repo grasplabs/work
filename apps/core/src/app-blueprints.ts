@@ -172,22 +172,9 @@ import {
 // nothing it didn't before.
 //
 // Marking, unmarking, installing, creating and accepting an update are
-// audited, each in the same batch as its change. Grasp staff neither
-// mark, unmark, create from blueprints nor take their updates: which Apps
-// get copied, and what code they run, is the client's decision, and
-// creating asks for permissions, which staff never do for a client.
+// audited, each in the same batch as its change.
 
 type Row = typeof blueprints.$inferSelect;
-
-/**
- * Refuses Grasp staff: which of a client's Apps others copy, and copying
- * one (which asks for permissions), is the client's to decide.
- */
-const requireNotStaff = (by: Pick<Acting, "staff">): void => {
-  if (by.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
 
 /** Random hex characters a shipped workflow's name ends with. */
 const workflowSuffixLength = 8;
@@ -371,7 +358,6 @@ export const markBlueprint = async (
   version: unknown
 ): Promise<Blueprint> => {
   const found = await editableApp(env, by, app);
-  requireNotStaff(by);
   const row = await findVersion(env, found.id, version);
   // Without the workflow versions it binds: each App created from it
   // binds workflows of its own (`BlueprintWorkflow`), never this App's.
@@ -406,8 +392,6 @@ export const markBlueprint = async (
         definition: definitionText(definition),
         appId: found.id,
         version: row.version,
-        // Unused (schema.ts): what an admin grants is the access.
-        approved: false,
         permissions: await declarableOf(env, found.id),
         markedBy: by.userId,
         markedAt: new Date(),
@@ -448,7 +432,6 @@ export const unmarkBlueprint = async (
     throw roleErrors.create("role.forbidden");
   }
   const found = await editableApp(env, by, row.appId);
-  requireNotStaff(by);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     db.delete(blueprints).where(eq(blueprints.id, row.id)),
@@ -507,7 +490,6 @@ export const createFromBlueprint = async (
   admit?: () => Promise<void>
 ): Promise<CreatedFromBlueprint> => {
   requireBuilder(by);
-  requireNotStaff(by);
   const parsed = blueprintIdSchema.safeParse(id);
   const blueprint = parsed.success
     ? await blueprintRow(env, parsed.data)
@@ -600,10 +582,6 @@ export const createFromBlueprint = async (
     liveLabel: null,
     archivedAt: null,
     archivedBy: null,
-    pendingVersion: null,
-    status: "draft",
-    statusChangedAt: null,
-    statusChangedBy: null,
     createdAt: now,
     link: null,
     removedAt: null,
@@ -619,19 +597,12 @@ export const createFromBlueprint = async (
     version: 1,
     parent: null,
     tree: tree.tree,
-    // The blueprint's code, which is the copy's whole.
-    code: takenCode.tree,
     definition: tree.definition.text,
     definitionHash: tree.definition.hash,
     files: files.size,
     authorId: by.userId,
-    // Unused (schema.ts).
-    message: "",
     createdAt: now,
-    // Unused (schema.ts): what an admin grants is the access.
-    approved: null,
     pages: hasPages(files),
-    proposedBy: null,
     label: null,
     status: null,
     publishedManifestHash: null,
@@ -662,12 +633,6 @@ export const createFromBlueprint = async (
       liveLabel: sql<string | null>`NULL`.as("live_label"),
       archivedAt: sql<Date | null>`NULL`.as("archived_at"),
       archivedBy: sql<null>`NULL`.as("archived_by"),
-      pendingVersion: sql<number | null>`${appRow.pendingVersion}`.as(
-        "pending_version"
-      ),
-      status: sql<"draft">`${appRow.status}`.as("status"),
-      statusChangedAt: sql<Date | null>`NULL`.as("status_changed_at"),
-      statusChangedBy: sql<null>`NULL`.as("status_changed_by"),
       createdAt: sql<Date>`${appRow.createdAt.getTime()}`.as("created_at"),
       link: sql<string | null>`NULL`.as("link"),
       removedAt: sql<Date | null>`NULL`.as("removed_at"),
@@ -935,7 +900,6 @@ const pendingUpdate = async (
   app: unknown
 ): Promise<PendingUpdate | undefined> => {
   const found = await appFor(env, by, app, "builder");
-  requireNotStaff(by);
   const origin = await drizzle(env.DB)
     .select()
     .from(appOrigins)
@@ -1132,17 +1096,12 @@ export const acceptBlueprintUpdate = async (
     version: latest.version + 1,
     parent: latest.version,
     tree: tree.tree,
-    code: tree.tree,
     definition: tree.definition.text,
     definitionHash: tree.definition.hash,
     files: files.size,
     authorId: by.userId,
-    // Unused (schema.ts).
-    message: "",
     createdAt: new Date(),
-    approved: null,
     pages: hasPages(files),
-    proposedBy: null,
     label: null,
     status: null,
     publishedManifestHash: null,
@@ -1278,7 +1237,6 @@ export const installBuiltinBlueprint = async (
               definition: definition.text,
               appId: null,
               version: null,
-              approved: false,
               permissions: declared,
               workflows: shipped,
               markedBy: null,

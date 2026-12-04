@@ -1,5 +1,4 @@
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
-import { DurableObject } from "cloudflare:workers";
 
 import { wakeFor } from "./alarms.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
@@ -16,6 +15,7 @@ import type {
   Who,
   Writer,
 } from "./draft-store.ts";
+import { CoreObject } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 import { workflowKind } from "./workflow-resources.ts";
 
@@ -26,7 +26,7 @@ import { workflowKind } from "./workflow-resources.ts";
 // App's draft and its followers are the App's own object's
 // (app-preview.ts).
 
-export class DraftWatch extends DurableObject<Env> {
+export class DraftWatch extends CoreObject {
   #draft: DraftStore | undefined;
   readonly #followers = new DraftFollowers(this.ctx);
 
@@ -156,15 +156,6 @@ export class DraftWatch extends DurableObject<Env> {
    * build it (drafts-rpc.ts).
    */
   override fetch(request: Request): Response {
-    // RELEASE WINDOW (contract: the release after this one): an App's
-    // page a Worker of the release before still follows here is held,
-    // told nothing, so its follow neither fails, logging, nor ends to
-    // start again; nothing tells it, and what this object kept of the
-    // App's draft is never sent. An App's pages follow the App's own
-    // object (app-preview.ts).
-    if (!(this.ctx.id.name ?? "").startsWith("workflow:")) {
-      return this.#followers.follow(request, { told: false });
-    }
     return this.#followers.follow(request);
   }
 

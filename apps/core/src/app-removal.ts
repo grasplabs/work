@@ -20,13 +20,10 @@ import {
   appWebhookDeliveries,
   appWorkflowBindings,
   apps,
-  centralDraftTables,
   permissions,
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import { withdrawnWith } from "./packages/approvals.ts";
-import { deletePreviewModules } from "./page-frame.ts";
-import { requireNotStaff } from "./sharing.ts";
 import {
   stopsUnsettled,
   stopsUnsettledSql,
@@ -47,10 +44,9 @@ import {
 // Threat model, and how each is closed:
 //
 // - Removing without the right: only the App's owner, while they build it,
-//   or one of the organization's admins, and never Grasp staff (whether a
-//   client's App is destroyed is the client's decision), read for this
-//   call. A builder who isn't its owner: `role.forbidden`; anyone without
-//   a role in it: `app.not_found`.
+//   or one of the organization's admins, read for this call. A builder
+//   who isn't its owner: `role.forbidden`; anyone without a role in it:
+//   `app.not_found`.
 // - Running work outliving it: it must be archived first (its triggers
 //   stopped, its unfinished runs cancelled, app-status.ts), and is refused
 //   while the stops of runs it started are still settling
@@ -86,9 +82,8 @@ import {
 //   writes only over an App not removed (app-status.ts), so it is refused
 //   in turn, never undoing the removal.
 // - Its default store's records stuck: a removed App has no builders, so
-//   the organization's own admins, never Grasp staff, read, export and
-//   delete its default store (data-stores.ts, `managedBy`); the store's
-//   owner claim stays.
+//   the organization's admins read, export and delete its default store
+//   (data-stores.ts, `managedBy`); the store's owner claim stays.
 // - Its versions' pictures outliving it (app-pictures.ts): deleted once
 //   it is removed, best effort; nobody may open it to read them anyway.
 // - Held actions waiting for ever: those it made in connect, which nobody
@@ -114,15 +109,6 @@ const endedWith = (
 ) => {
   const gone = removedSql(appId);
   return [
-    // RELEASE WINDOW (contract: the release that drops these tables): a
-    // draft a Worker of a release before kept here goes with the App.
-    ...centralDraftTables.map((table) =>
-      db
-        .delete(table)
-        .where(
-          and(eq(table.subjectKind, "app"), eq(table.subjectId, appId), gone)
-        )
-    ),
     db
       .update(permissions)
       .set({ status: "revoked", revokedBy: revoker, revokedAt: now })
@@ -201,23 +187,15 @@ const afterRemoval = async (env: Env, appId: AppId): Promise<void> => {
     log.warn("app.pictures_delete_failed", { appId, ...errorFields(error) });
   }
   // Its draft, its preview's test data, which nobody builds any more, and
-  // what the preview kept (app-preview.ts `discard`); the clock's when this
-  // fails (draft-erasures.ts).
+  // what the preview kept, its builds' code staged for its builders' frames
+  // among it (app-preview.ts `discard`); the clock's when this fails
+  // (draft-erasures.ts).
   try {
     await eraseDraft(env, "app", appId);
   } catch (error) {
     log.warn("draft.unerased", {
       kind: "app",
       id: appId,
-      ...errorFields(error),
-    });
-  }
-  // Its preview's code, staged for its builders' frames (page-frame.ts).
-  try {
-    await deletePreviewModules(env, appId);
-  } catch (error) {
-    log.warn("app.preview_modules_delete_failed", {
-      appId,
       ...errorFields(error),
     });
   }
@@ -233,14 +211,13 @@ const afterRemoval = async (env: Env, appId: AppId): Promise<void> => {
 
 /**
  * Removes the archived App `input` names, for its owner or an admin of
- * the organization, never Grasp staff (see the header). Answers nothing.
+ * the organization (see the header). Answers nothing.
  */
 export const removeApp = async (
   env: Env,
   by: Identity,
   input: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   // Removing it reads none of its data.
   const found = await appFor(env, by, input, "builder", { managing: true });
   if (found.owner !== by.userId && !isAdmin(by.role)) {

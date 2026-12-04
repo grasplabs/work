@@ -1,7 +1,7 @@
 /**
  * The deployment config every deploy derives for a client's core:
- * `SIGN_IN`, from the client's record, `MAIL_FROM`, Grasp's onboarding
- * sender at the client's sending domain (`onboardingSender`), and
+ * `SIGN_IN`, from the client's record, `MAIL_FROM`, the stage's one mail
+ * sender (@grasp-os/shared/names, `platformMailSender`), and
  * `RUNTIME_PROFILE`, `cloudflare`: every client runs on Cloudflare, which
  * enforces Code Mode's CPU limit, so its run records say so (core's
  * src/code-mode.ts). Derived on every deploy, so each one keeps them. And
@@ -10,24 +10,19 @@
  */
 import "@tanstack/react-start/server-only";
 import {
-  signInConfigSchema,
-  staffWindowMaxMs,
-  unreachableAdmins,
-} from "@grasp-os/shared/deployment-config";
-import type {
-  MailFrom,
-  SignInConfig,
-} from "@grasp-os/shared/deployment-config";
-import { clientDomain } from "@grasp-os/shared/names";
-import type { Stage } from "@grasp-os/shared/names";
-import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
-import { z } from "zod";
-
-import {
   adminUnreachable,
   clientSignInSchema,
-} from "../clients/sign-in-schema.ts";
-import type { ClientSignInRecord } from "../clients/sign-in-schema.ts";
+} from "@grasp-os/shared/deployer/sign-in";
+import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
+import {
+  signInConfigSchema,
+  unreachableAdmins,
+} from "@grasp-os/shared/deployment-config";
+import type { SignInConfig } from "@grasp-os/shared/deployment-config";
+import { clientDomain, platformMailSender } from "@grasp-os/shared/names";
+import type { Stage } from "@grasp-os/shared/names";
+import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
+
 import { DeployError } from "./errors.ts";
 
 /**
@@ -38,30 +33,6 @@ import { DeployError } from "./errors.ts";
 export const clientRuntimeProfile = "cloudflare";
 
 /**
- * The client's sending domain: `mail.<id>.<domain>`, a zone of its own in
- * the client's account, below the client's hostname (`<id>.<domain>`)
- * rather than at it, so delegating it never takes the hostname the router
- * serves away from the router (src/hosting/operation.ts ensures it).
- */
-export const clientMailDomain = (clientId: string, domain: string): string =>
-  `mail.${clientId}.${domain}`;
-
-/**
- * Who a client's onboarding mail is from: Grasp's onboarding sender at
- * the client's sending domain, by the product's name. Core's `MAIL_FROM`,
- * which is also where replies go unless a mail names another address, and
- * the only address the `EMAIL` binding may send from
- * (`allowed_sender_addresses`, src/deploy/upload.ts).
- */
-export const onboardingSender = (
-  clientId: string,
-  domain: string
-): MailFrom => ({
-  name: "Grasp",
-  address: `onboarding@${clientMailDomain(clientId, domain)}`,
-});
-
-/**
  * Grasp's multi-tenant OAuth apps' client ids (not secret: their secrets
  * are shared secrets, src/deploy/context.ts). Unset while the admin has
  * none for that IdP.
@@ -69,96 +40,25 @@ export const onboardingSender = (
 export interface SignInApps {
   entraClientId?: string;
   googleClientId?: string;
-  /**
-   * Grasp's own staff as core's `SIGN_IN.staff` names them: Grasp's Entra
-   * tenant, the email domains its staff sign in with and the Entra object
-   * ids of the staff who may sign in to a client's site. Unset while the
-   * admin has none: a staff window then lets the admin act, and nobody
-   * sign in as staff.
-   */
-  staff?: GraspStaff;
 }
 
-/** Grasp's own staff, as a client's staff window lets them in. */
-export interface GraspStaff {
-  tenantId: string;
-  domains: string[];
-  oids: string[];
-}
-
-/** The longest window staff may open, in days: core closes a longer one. */
-export const staffWindowMaxDays = Math.floor(
-  staffWindowMaxMs / (24 * 60 * 60 * 1000)
-);
+/**
+ * Grasp's own Google Workspace, by its primary domain: its people sign in
+ * as Grasp's staff wherever the organization lets them (core's
+ * src/staff-access.ts, a setting of its own, not this config), as core
+ * checks the `hd` of their Google ID token against it.
+ */
+const graspWorkspace = "joingrasp.com";
 
 /**
- * A client's staff window as its record keeps it (`clients.staffWindow`,
- * JSON): when staff opened it, until when, and what Grasp's staff reach
- * in it (`onboarding`: the onboarding alone). Every deploy makes core's
- * `SIGN_IN.staff` from it and the admin's `GraspStaff`.
+ * Core's `SIGN_IN.staff`: Grasp's Google app and Workspace, so Grasp's
+ * staff can sign in to the client's site; undefined while the admin has
+ * no Google app, and then nobody does.
  */
-export const staffWindowSchema = z
-  .object({
-    opened: z.iso.datetime({ offset: true }),
-    until: z.iso.datetime({ offset: true }),
-    scope: z.enum(["full", "onboarding"]),
-  })
-  .refine(
-    ({ opened, until }) => {
-      const span = Date.parse(until) - Date.parse(opened);
-      return span > 0 && span <= staffWindowMaxMs;
-    },
-    { message: "A window of at most seven days", path: ["until"] }
-  );
-export type StaffWindow = z.output<typeof staffWindowSchema>;
-
-/** The staff window `value` (a record's JSON) keeps, or null for none or one that doesn't parse. */
-export const staffWindowOf = (value: string | null): StaffWindow | null => {
-  if (value === null) {
-    return null;
-  }
-  try {
-    const parsed = staffWindowSchema.safeParse(JSON.parse(value));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * Core's `SIGN_IN.staff` for a client whose record keeps `staffWindow`:
- * while it is open, Grasp's admin may act in its core (its kickoff and
- * commands, signed with the client's key), as admins of what the scope
- * reaches. When the admin knows Grasp's staff (`apps.staff`) and Entra
- * app, it also names them, so the listed staff can sign in to the
- * client's site through Grasp's own tenant; without them nobody does.
- * Undefined while no window is kept.
- */
-const staffSignInOf = (
-  staffWindow: string | null,
-  apps: SignInApps
-): SignInConfig["staff"] => {
-  const opened = staffWindowOf(staffWindow);
-  if (opened === null) {
-    return undefined;
-  }
-  const window = {
-    role: "admin" as const,
-    scope: opened.scope,
-    opened: opened.opened,
-    until: opened.until,
-  };
-  if (apps.staff === undefined || apps.entraClientId === undefined) {
-    return window;
-  }
-  return {
-    tenantId: apps.staff.tenantId,
-    clientId: apps.entraClientId,
-    domains: apps.staff.domains,
-    oids: apps.staff.oids,
-    ...window,
-  };
-};
+const staffSignInOf = (apps: SignInApps): SignInConfig["staff"] =>
+  apps.googleClientId === undefined
+    ? undefined
+    : { clientId: apps.googleClientId, hostedDomain: graspWorkspace };
 
 /**
  * Client `clientId`'s `SIGN_IN`, from its record's `signIn` (JSON), at
@@ -173,8 +73,7 @@ const signInOf = (
   signIn: string | null,
   domain: string,
   apps: SignInApps,
-  oauthRelay: Stage | undefined,
-  staffWindow: string | null
+  oauthRelay: Stage | undefined
 ): SignInConfig | undefined => {
   if (signIn === null) {
     return undefined;
@@ -213,7 +112,7 @@ const signInOf = (
       `the OAuth relay serves clients under ${clientDomain(oauthRelay)}, not ${domain}`
     );
   }
-  const staff = staffSignInOf(staffWindow, apps);
+  const staff = staffSignInOf(apps);
   const config = signInConfigSchema.safeParse({
     origin: `https://${clientId}.${domain}`,
     // Relay mode: the client's IdPs send people back through the stage's
@@ -318,10 +217,10 @@ export const missingSignInApp = (
 /** What a client's derived core config is made from. */
 export interface CoreConfigInputs {
   clientId: string;
+  /** The stage it runs in, whose one mail sender its mail is from. */
+  stage: Stage;
   /** Its record's sign-in, JSON; null when it has none. */
   signIn: string | null;
-  /** Its record's staff window, JSON (`staffWindowSchema`); null or absent when none was opened. */
-  staffWindow?: string | null;
   /** The domain clients are served under. */
   domain: string;
   apps: SignInApps;
@@ -346,7 +245,7 @@ export interface CoreConfigInputs {
 
 /**
  * The deployment config vars a deploy derives for a client's core:
- * `RUNTIME_PROFILE`, `CLIENT_ID` and `MAIL_FROM` (`onboardingSender`)
+ * `RUNTIME_PROFILE`, `CLIENT_ID` and `MAIL_FROM` (`platformMailSender`)
  * always, `SIGN_IN` when its record has sign-in, `ONBOARDING_START` when
  * its record names the onboarding it starts with (core reads it once, as
  * its onboarding is first kept), `ONBOARDING_CLOSED_FROM` when it was
@@ -355,26 +254,19 @@ export interface CoreConfigInputs {
  */
 export const derivedCoreConfig = ({
   clientId,
+  stage,
   signIn,
   domain,
   apps,
   oauthRelay,
-  staffWindow = null,
   startingFlow = null,
   closedFrom = null,
 }: CoreConfigInputs): Record<string, unknown> => {
-  const config = signInOf(
-    clientId,
-    signIn,
-    domain,
-    apps,
-    oauthRelay,
-    staffWindow
-  );
+  const config = signInOf(clientId, signIn, domain, apps, oauthRelay);
   return {
     RUNTIME_PROFILE: clientRuntimeProfile,
     CLIENT_ID: clientId,
-    MAIL_FROM: onboardingSender(clientId, domain),
+    MAIL_FROM: platformMailSender(stage),
     ...(config === undefined ? {} : { SIGN_IN: config }),
     ...(startingFlow === null ? {} : { ONBOARDING_START: startingFlow }),
     ...(closedFrom === null

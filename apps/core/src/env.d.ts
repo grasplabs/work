@@ -105,8 +105,8 @@ interface __BaseEnv_Env {
    * `SANDBOX_HOST` off Cloudflare, accepting that nothing bounds their CPU:
    * tests and local development only, never on-prem (src/sandboxed.ts).
    * No isolate core loads prints anything (@grasp-os/shared/quiet-loader):
-   * what a draft's preview writes goes to its tail's report, recorded in
-   * the isolate rather than printed (GRA-919). That holds as long as the
+   * what a draft's preview writes is recorded in the isolate and handed
+   * back with each call's answer rather than printed (GRA-919). That holds as long as the
    * process isn't served `--verbose`, which core can't detect: served so,
    * a timer imported by name from `node:timers` in core's own Node code
    * (the compiler, extraction) still has its throw reported. An operator
@@ -121,8 +121,8 @@ interface __BaseEnv_Env {
    */
   WORKFLOW_BUILD_READ_MS?: string;
   /**
-   * Tests only: a shorter wait between a run's checks of a held side
-   * effect (src/workflows/host.ts).
+   * Tests only: a shorter first wait before a run tries a step again
+   * (src/workflows/host.ts).
    */
   WORKFLOW_OFF_WAIT_MS?: string;
   /**
@@ -130,11 +130,6 @@ interface __BaseEnv_Env {
    * one cheaply (src/workflows/quotas.ts, `quotaLimits`): JSON, partial.
    */
   TEST_QUOTA_LIMITS?: unknown;
-  /**
-   * Tests only: a shorter deadline for a run waiting on an unknown outcome
-   * its person hasn't resolved (src/workflows/host.ts).
-   */
-  WORKFLOW_UNKNOWN_HOLD_MS?: string;
   /**
    * Tests only: a shorter hold for a run waiting for a working AI provider
    * key (src/workflows/host.ts).
@@ -204,8 +199,28 @@ interface __BaseEnv_Env {
   LIVE_READ_LIMITS?: string;
   /** The router secret before the current one, while rotating (src/router-secret.ts). */
   ROUTER_SECRET_PREVIOUS?: string;
+  /** What the admin's calls are signed from; unset on premises, where core refuses them (src/console-signed.ts). */
+  ADMIN_CALL_SECRET?: string;
+  /** The admin's call secret before the current one, while rotating (src/console-signed.ts). */
+  ADMIN_CALL_SECRET_PREVIOUS?: string;
   /** Local dev only (src/router-secret.ts). */
   DEV_SKIP_ROUTER_SECRET?: string;
   /** Local dev and e2e only: a stand-in for Entra (src/auth/config.ts). */
   DEV_IDP_ORIGIN?: string;
+}
+
+/**
+ * Set when core is bundled, never read at run time: `true` in the tests'
+ * Vite and in `vp run dev` (`--define` in package.json's `dev:start`),
+ * `false` in wrangler.jsonc's `define`, which every release bundles with.
+ * Code behind it is gone from a release (esbuild drops the dead branch;
+ * apps/core/dev-shortcuts.bundle.test.ts checks it), so a local stack's
+ * shortcuts can't be switched on in a deployment by setting a variable.
+ */
+interface ImportMetaEnv {
+  readonly DEV: boolean;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
 }

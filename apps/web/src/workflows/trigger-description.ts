@@ -8,13 +8,17 @@ import type {
 } from "@grasp-os/shared/workflow-triggers";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, select } from "@lingui/core/macro";
 
 // What starts a trigger's runs, in words: one wording for the workflow's
 // Triggers tab and for an admin deciding what a trigger asked for
 // (activity/pending.tsx), from what the trigger is (`TriggerSummary`).
 
-/** Every event type a connection reports. */
+/**
+ * Connect's own event types, which the trigger picker lists until it lists
+ * a connection's events (`ConnectApi.connectionEvents`): GRA-2400 makes
+ * that change and removes `connectorEventActions`.
+ */
 export const eventTypes = Object.keys(connectorEventActions).filter(
   (type): type is ConnectorEventType =>
     Object.hasOwn(connectorEventActions, type)
@@ -54,6 +58,8 @@ export const summaryOf = ({
   kind,
   config,
   source,
+  eventAction,
+  eventDescription,
 }: WorkflowTrigger): TriggerSummary => {
   const cron = textAt(config, "schedule", "cron");
   const timeZone = textAt(config, "schedule", "timeZone");
@@ -71,22 +77,50 @@ export const summaryOf = ({
             resource: textAt(config, "connection", "resource") ?? null,
           },
     source,
+    eventAction,
+    eventDescription,
   };
 };
 
 /**
- * What starts a run of the trigger `summary` says, in words: `accountName`
- * names its connection (its ID otherwise), and `address` an email
- * trigger's address, for whoever may see it.
+ * Where a connection trigger listens, as its reader may see it (core's
+ * `ConnectionLabel`): by its account (`named`); as the asker's own, by
+ * that person (`asker`), or as someone's own (`someone`), never by the
+ * account; as disconnected; or `unknown`, where core gave no label
+ * (connect didn't answer). Never by its ID, which means nothing to whoever
+ * decides.
+ */
+export type ConnectionPlace =
+  | { where: "named"; account: string }
+  | { where: "asker"; person: string }
+  | { where: "someone" | "disconnected" | "unknown" };
+
+/**
+ * A place's values for a message that words each kind with a `select` on
+ * `where`: each host sentence is one whole message, so each language picks
+ * the form that fits it (German's dative after "bei", for one).
+ */
+export const placeValues = (
+  place: ConnectionPlace
+): { where: ConnectionPlace["where"]; account: string; person: string } => ({
+  where: place.where,
+  account: place.where === "named" ? place.account : "",
+  person: place.where === "asker" ? place.person : "",
+});
+
+/**
+ * What starts a run of the trigger `summary` says, in words: `connection`
+ * is where a connection trigger listens (`unknown` otherwise), and
+ * `address` an email trigger's address, for whoever may see it.
  */
 export const triggerDescription = (
   summary: TriggerSummary,
   {
-    accountName,
+    connection = { where: "unknown" },
     address,
-  }: { accountName?: string; address?: string | null } = {}
+  }: { connection?: ConnectionPlace; address?: string | null } = {}
 ): string => {
-  const { kind, schedule, connection } = summary;
+  const { kind, schedule } = summary;
   if (kind === "schedule") {
     const cron = schedule?.cron ?? "";
     const zone = schedule?.timeZone ?? "";
@@ -94,12 +128,28 @@ export const triggerDescription = (
   }
   if (kind === "connector") {
     const type = eventTypeOf(summary.event);
-    const account = accountName ?? connection?.connectionId ?? "";
+    const { where, account, person } = placeValues(connection);
     if (type === undefined) {
-      return i18n._(msg`When ${account} reports an event`);
+      return i18n._(
+        msg`When ${select(where, {
+          named: account,
+          asker: `${person}'s own account`,
+          someone: "someone's own account",
+          disconnected: "a connection that was disconnected",
+          other: "a connection",
+        })} reports an event`
+      );
     }
     const event = i18n._(eventLabels[type]);
-    return i18n._(msg`${event}, at ${account}`);
+    return i18n._(
+      msg`${event}, at ${select(where, {
+        named: account,
+        asker: `${person}'s own account`,
+        someone: "someone's own account",
+        disconnected: "a connection that was disconnected",
+        other: "a connection",
+      })}`
+    );
   }
   if (kind === "email") {
     if (address === undefined || address === null) {

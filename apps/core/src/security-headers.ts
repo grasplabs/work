@@ -1,9 +1,12 @@
+import type { AiProviderId } from "@grasp-os/shared/ai-providers";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { appPicturesPrefix } from "@grasp-os/shared/apps";
 import { chatFilesPrefix } from "@grasp-os/shared/chat";
 import { catalogLogoPath } from "@grasp-os/shared/connect";
 import {
   frontendDirectives,
+  interviewDirectives,
+  isInterviewPagePath,
   policy,
 } from "@grasp-os/shared/content-security-policy";
 import { strictTransportSecurity } from "@grasp-os/shared/http";
@@ -12,12 +15,22 @@ import { pageFramePath, pageModulePath } from "@grasp-os/shared/pages";
 import { runFilesPath } from "@grasp-os/shared/run-files";
 
 /**
- * The Content Security Policy of everything core serves but the page
- * frame, on a deployment people reach at `origin` (`frontendDirectives`
- * says what each directive is for).
+ * The Content Security Policy of everything core serves at `pathname` but
+ * the page frame, on a deployment people reach at `origin`
+ * (`frontendDirectives` says what each directive is for); the interview
+ * page's also lets it reach its voice conversation's hosts, for the
+ * deployment's `usual` providers (`interviewDirectives`).
  */
-const contentSecurityPolicy = (origin: string): string =>
-  policy(frontendDirectives(origin));
+const contentSecurityPolicy = (
+  origin: string,
+  pathname: string,
+  usual: readonly AiProviderId[]
+): string =>
+  policy(
+    isInterviewPagePath(pathname)
+      ? interviewDirectives(origin, usual)
+      : frontendDirectives(origin)
+  );
 
 /** Where core serves the SDK docs (docs.ts), among the frontend's files. */
 export const docsPath = "/docs";
@@ -92,28 +105,51 @@ export const isRefusedToProductPage = (request: Request): boolean =>
 /**
  * The policy of the document pages run in (page-frame.ts), for one
  * build: App code nobody reviewed line by line, so no network at all, and
- * no script but `scripts`, the hash sources of the document's own inline
- * scripts, the directory of the build's App modules and the kit's
- * directory: a source ending in `/` matches every path under it, the
+ * no script but `inline`, the hash sources of the document's own inline
+ * scripts, and `directories`, the directory of the build's App modules
+ * and the kit's: a source ending in `/` matches every path under it, the
  * App's directory holds one build's modules alone and never changes, and
  * the kit's holds the platform's own public code alone (page-frame.ts
  * says how), so the policy stays a few hundred bytes however many modules
- * and kit files a page loads.
+ * and kit files a page loads. A document with neither runs no script.
  *
  * - `sandbox allow-scripts` gives it an opaque origin even when it is
  *   opened on its own, not framed: no cookies, storage or DOM of this
- *   origin, no popups, no top-level navigation, no forms.
- * - Scripts only from `scripts`: no `'unsafe-inline'` (so no inline
- *   script or event handler the page writes into its page), no `data:`
- *   or `blob:` module, no eval, no WebAssembly. A page that renders HTML
- *   it was sent, or imports from a string, runs none of it.
+ *   origin, no popups, no top-level navigation, no forms. It follows no
+ *   link either (page-frame.ts): WebKit connected to the host of a
+ *   clicked link to a new tab it then refused.
+ * - Scripts only from those: no `'unsafe-inline'` (so no inline script
+ *   or event handler the page writes into its page), no `data:` or
+ *   `blob:` module, no eval. A page that renders HTML it was sent, or
+ *   imports from a string, runs none of it.
+ * - WebAssembly compiles (`'wasm-unsafe-eval'`, which permits WebAssembly
+ *   and nothing of JavaScript: eval and `new Function` stay refused), and
+ *   workers start from `blob:` and `data:` addresses. A module worker
+ *   imports, statically or not, from `blob:` and `data:` addresses and
+ *   the same two directories (`worker-src`; its imports are fetched as a
+ *   worker's). An opaque origin starts no worker from any other address,
+ *   whatever this says. Either runs code put together as the page runs,
+ *   which the build's hash doesn't pin: code a worker or a WebAssembly
+ *   module runs may come from data the page was sent. Neither reaches
+ *   further than the page: a worker inherits this whole policy (no
+ *   network, no eval) and an opaque origin, which no store of the
+ *   browser's lets it share with another document, has no WebRTC and no
+ *   document, and talks only to the frame that started it; a WebAssembly
+ *   module calls only what it is handed, and its network is the page's.
+ *   That holds for storage only where a worker has no Cache Storage:
+ *   WebKit gives every sandboxed frame's workers one, shared by every
+ *   App's frame on this origin and kept on disk, so a worker there could
+ *   hand another App's page what it read. The bootstrap therefore starts
+ *   workers only once two workers of its own, from `data:` and `blob:`,
+ *   have found Cache Storage refused (page-frame.ts); in WebKit a page starts none, and a package falls
+ *   back to its way without one, or doesn't run.
  * - Styles inline and from `data:` URLs, images and fonts from `data:`:
  *   how a page's CSS and assets come. Images from `blob:` too: a
  *   file's preview (spec 10.7.5), which the page hands the frame as a
  *   `Blob` and the frame shows through a URL of its own opaque origin,
  *   that no other document can load. Nothing to connect to (fetch,
- *   WebSocket, beacons, EventSource), no workers, no frames, no form
- *   targets and no `<base>`.
+ *   WebSocket, beacons, EventSource), no frames, no form targets and no
+ *   `<base>`.
  * - Only the product page may frame it.
  *
  * A sandboxed frame may still load another address in its own place. This
@@ -129,13 +165,16 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  * (page-frame.ts): its WebRTC interfaces are taken away, and the page
  * can make no document of its own, the only place WebRTC (or a network
  * this policy doesn't govern) could come back from. That rests on this
- * policy: with Trusted Types and no policy allowed, every sink of the
- * HTML parser refuses a string, so no markup becomes a nested document,
- * and the bootstrap closes the ways that don't parse markup. A browser
- * that doesn't enforce Trusted Types is told so, and runs no page. The
- * pages' lint rules against WebRTC (@grasp-os/compiler's page-rules.ts)
- * only tell an author early; nothing relies on them. The
- * browser tests try every way, in every engine (e2e/page-attacks.e2e.ts).
+ * policy: Trusted Types with one policy allowed, `default`, which the
+ * bootstrap makes before any of the page's code runs, so the page can
+ * make no other. Every sink of the HTML parser hands it the string, and
+ * it refuses markup that names a nested document or a link (page-frame.ts
+ * says exactly what), so no markup becomes a nested document, and the
+ * bootstrap closes the ways that don't parse markup. A browser that
+ * doesn't enforce Trusted Types is told so, and runs no page. The pages'
+ * lint rules against WebRTC (@grasp-os/compiler's page-rules.ts) only
+ * tell an author early; nothing relies on them. The browser tests try
+ * every way, in every engine (e2e/page-attacks.e2e.ts).
  *
  * What a page is handed stays bounded besides: only what its person may
  * already read through that App's functions, which reach only the
@@ -144,28 +183,38 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  * is the build core leased, and that nothing it writes leaves the frame
  * but through its App (a declared link opens as app-link-route.ts says).
  */
-export const pageFramePolicy = (scripts: readonly string[]): string =>
-  policy({
+export const pageFramePolicy = (
+  inline: readonly string[] = [],
+  directories: readonly string[] = []
+): string => {
+  const runs = inline.length + directories.length > 0;
+  return policy({
     sandbox: "allow-scripts",
     "default-src": "'none'",
-    "script-src": scripts.length === 0 ? "'none'" : scripts.join(" "),
+    "script-src": runs
+      ? [...inline, ...directories, "'wasm-unsafe-eval'"].join(" ")
+      : "'none'",
     "style-src": "data: 'unsafe-inline'",
     "img-src": "data: blob:",
     "font-src": "data:",
     "connect-src": "'none'",
-    "worker-src": "'none'",
+    "worker-src": runs
+      ? ["blob:", "data:", ...directories].join(" ")
+      : "'none'",
     "frame-src": "'none'",
     "form-action": "'none'",
     "base-uri": "'none'",
     "frame-ancestors": "'self'",
-    // Every sink of the HTML parser refuses a string, and no policy may
-    // make one it takes: a page can't write markup into a nested
-    // document (page-frame.ts). `webrtc 'block'` is the standard's
-    // word on WebRTC, which no browser we test enforces yet.
+    // Every sink of the HTML parser takes a string only through the
+    // bootstrap's `default` policy, and the page may make no other: it
+    // can't write markup into a nested document (page-frame.ts).
+    // `webrtc 'block'` is the standard's word on WebRTC, which no browser
+    // we test enforces yet.
     "require-trusted-types-for": "'script'",
-    "trusted-types": "'none'",
+    "trusted-types": "default",
     webrtc: "'block'",
   });
+};
 
 /**
  * The policy of every answer on the path of catalog logos (connections.ts):
@@ -210,7 +259,8 @@ const isFileContentPath = (pathname: string): boolean =>
 export const setSecurityHeaders = (
   headers: Headers,
   url: URL,
-  origin: string
+  origin: string,
+  usual: readonly AiProviderId[]
 ): void => {
   if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
     headers.set("content-security-policy", catalogLogoPolicy);
@@ -227,7 +277,10 @@ export const setSecurityHeaders = (
   } else if (url.pathname !== pageFramePath) {
     // The docs' answers carry their own, naming their inline code (docs.ts).
     if (!(isDocsPath(url.pathname) && headers.has("content-security-policy"))) {
-      headers.set("content-security-policy", contentSecurityPolicy(origin));
+      headers.set(
+        "content-security-policy",
+        contentSecurityPolicy(origin, url.pathname, usual)
+      );
     }
     // A page opened from another site keeps no handle on its opener, and
     // that site none on it: a page's frame could otherwise post what it
@@ -235,7 +288,7 @@ export const setSecurityHeaders = (
     // page opens itself (a provider's sign-in) keep theirs.
     headers.set("cross-origin-opener-policy", "same-origin-allow-popups");
   } else if (!headers.has("content-security-policy")) {
-    headers.set("content-security-policy", pageFramePolicy([]));
+    headers.set("content-security-policy", pageFramePolicy());
   }
   headers.set("x-content-type-options", "nosniff");
   if (headers.get("referrer-policy") !== "no-referrer") {

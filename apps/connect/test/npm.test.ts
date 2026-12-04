@@ -138,7 +138,7 @@ const leftPad = {
 };
 
 describe("a package's metadata", () => {
-  it("passes on each version's ranges, integrity, licence and publication, and none of its text", async () => {
+  it("passes on each version's ranges, integrity, licence, publication and whether it names its types, and none of its text", async () => {
     await registry.publish(leftPad);
     await registry.publish({
       name: "left-pad",
@@ -150,6 +150,7 @@ describe("a package's metadata", () => {
         peerDependenciesMeta: { "react-dom": { optional: true } },
         scripts: { postinstall: "node steal.js", test: "jest" },
         deprecated: "Use String.prototype.padStart",
+        exports: { ".": { types: "./index.d.ts", default: "./index.js" } },
       },
       publishedAt: "2026-10-01T10:00:00.000Z",
     });
@@ -171,6 +172,7 @@ describe("a package's metadata", () => {
         os: [],
         cpu: [],
         deprecated: false,
+        typed: false,
       },
       {
         version: "1.4.0",
@@ -187,10 +189,27 @@ describe("a package's metadata", () => {
         os: [],
         cpu: [],
         deprecated: true,
+        typed: true,
       },
     ]);
     expect(JSON.stringify(metadata)).not.toContain("instructed");
     expect(JSON.stringify(metadata)).not.toContain("steal");
+  });
+
+  it("passes on the version the latest tag names, and none for a tag that names no version", async () => {
+    await registry.publish(leftPad);
+    await registry.publish({ ...leftPad, version: "2.0.0-rc.1", tag: "next" });
+    const tagged = await connect.npmMetadata("left-pad");
+    registry.override("/left-pad", () =>
+      Response.json({
+        name: "left-pad",
+        "dist-tags": { latest: "the newest" },
+        versions: {},
+      })
+    );
+    const untagged = await connect.npmMetadata("left-pad");
+
+    expect([tagged.latest, untagged.latest]).toStrictEqual(["1.3.0", null]);
   });
 
   it("asks the registry alone, at the package's own path, with no credentials", async () => {

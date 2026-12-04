@@ -1,7 +1,11 @@
 import { z } from "zod";
 
-import { toolClasses } from "./connect.ts";
-import type { ToolClass } from "./connect.ts";
+import {
+  companyToolClassSchema,
+  companyToolClasses,
+  toolClasses,
+} from "./connect.ts";
+import type { CompanyToolClass, ToolClass } from "./connect.ts";
 import { fromBase64Url, toBase64Url } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -112,29 +116,11 @@ export const capabilityClaimsSchema = z.strictObject({
   /** A side effect's key; connect stores its result under it. */
   idempotencyKey: identifierSchema.nullable(),
   /**
-   * RELEASE WINDOW (contract #2926: remove the field, and connect's holding by
-   * it). The retired restricted mode (GRA-1940): a core a release behind
-   * still signs it for up to 15 minutes after a deploy, and an unknown
-   * field would make its capability invalid; connect holds such a call's
-   * side effects as that release expects (call.ts `mustHold`). This
-   * release's core never signs it, and a connect a release behind reads
-   * it as false when it is left out.
-   */
-  restricted: z.boolean().optional(),
-  /**
    * The call comes from work that may only read (an App call through an
    * export marked `read`): connect refuses every side effect of it, before
    * holding or running one. Only the capability says it.
    */
   readOnly: z.boolean().default(false),
-  /**
-   * The call comes from a turn nobody asked for there and then: an agent
-   * woken by a schedule or an event, with no person in the chat. Connect
-   * holds every side effect of it for its person, whatever else the
-   * capability says, and only with an end (`heldUntil`), so what nobody
-   * answers ends with the company's day. Only the capability says it.
-   */
-  unattended: z.boolean().default(false),
   /**
    * The call's input holds a value core keeps from people: a workflow's
    * sensitive parameter, put in as a binding argument. Connect keeps none
@@ -200,6 +186,15 @@ export const capabilityClaimsSchema = z.strictObject({
    * tool's class is the one core read.
    */
   toolClass: z.enum(toolClasses).optional(),
+  /**
+   * The classes on for anyone in the company (core's tool-classes.ts),
+   * whose rights a suite's consent asks for now, for every caller: connect
+   * marks a connection for reconnecting at a refusal only when its grant
+   * lacks a right of the call's class among these, which connecting again
+   * gives (tokens.ts `markIfGrantLacks`). Only core says it, so no caller
+   * can make a refusal disconnect someone.
+   */
+  classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
 });
 export type CapabilityClaims = z.infer<typeof capabilityClaimsSchema>;
 
@@ -221,7 +216,6 @@ export interface CapabilityCall {
 export interface CapabilityScope extends CapabilityCall {
   /** The caller may only read: signed, not compared. */
   readOnly?: boolean | undefined;
-  unattended?: boolean | undefined;
   /** The call's input holds a sensitive value: signed, not compared. */
   sensitive?: boolean | undefined;
   /** What core checks again when a held call is confirmed: signed. */
@@ -240,6 +234,8 @@ export interface CapabilityScope extends CapabilityCall {
   resources?: readonly string[] | undefined;
   /** Only for a chat's agent: `CapabilityClaims.toolClass`. */
   toolClass?: ToolClass | undefined;
+  /** The classes on for anyone: `CapabilityClaims.classesOn`. */
+  classesOn: readonly CompanyToolClass[];
 }
 
 /** Why connect refuses a call before looking at it any further. */
@@ -297,7 +293,6 @@ export const signCapability = async (
     action: scope.action,
     idempotencyKey: scope.idempotencyKey ?? null,
     readOnly: scope.readOnly === true,
-    ...(scope.unattended === true ? { unattended: true } : {}),
     sensitive: scope.sensitive === true,
     origin: scope.origin,
     ...(scope.context === undefined ? {} : { context: scope.context }),
@@ -311,6 +306,7 @@ export const signCapability = async (
       ? {}
       : { resources: [...scope.resources] }),
     ...(scope.toolClass === undefined ? {} : { toolClass: scope.toolClass }),
+    classesOn: [...scope.classesOn],
   };
   capabilityClaimsSchema.parse(claims);
   const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
@@ -486,6 +482,7 @@ export const modelGrantClaimsSchema = z.strictObject({
     "mistral",
     "openrouter",
     "openai-compatible",
+    "elevenlabs",
   ]),
   /** The host the request goes to, lowercase. */
   host: z.string().min(1).max(253),
@@ -498,11 +495,11 @@ export const modelGrantClaimsSchema = z.strictObject({
    */
   body: z.string().regex(/^[\da-f]{64}$/u),
   /**
-   * The request's method where it isn't POST: reading (GET) or closing
-   * (DELETE) a live voice session, whose body is empty. Absent for every
+   * The request's method where it isn't POST: the GET that asks for an
+   * agent's conversation token, whose body is empty. Absent for every
    * other request, which is a POST.
    */
-  method: z.enum(["GET", "DELETE"]).optional(),
+  method: z.literal("GET").optional(),
 });
 export type ModelGrantClaims = z.infer<typeof modelGrantClaimsSchema>;
 

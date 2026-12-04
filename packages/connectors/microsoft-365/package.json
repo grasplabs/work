@@ -10,11 +10,8 @@
     "./mail-sync": "./src/mail-sync.ts"
   },
   "dependencies": {
-    "@grasp-os/connector-kit": "workspace:*",
     "@grasp-os/runtime": "workspace:*",
-    "fflate": "catalog:",
-    "parse5": "catalog:",
-    "saxes": "catalog:",
+    "@grasp-os/sdk": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

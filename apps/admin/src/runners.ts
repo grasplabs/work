@@ -2,8 +2,7 @@
  * A client's runner: the one thing that may change what its account runs,
  * as `client_runs` names it: one of the admin's runs (src/workflow-runs.ts).
  * A provisioning attempt (a run per attempt, `<clientId>-p<random>`,
- * src/hosting/workflow.ts), a deploy by the reconciler (its run,
- * src/rollout/deploy.ts), an organization's rollout (its run,
+ * src/hosting/workflow.ts), an organization's rollout (its run,
  * src/rollout/org-rollout.ts), or applying its settings (its
  * run, src/clients/apply.ts). Runs are never reused.
  *
@@ -25,8 +24,8 @@
  * statement, so one that lost the client changes nothing.
  */
 import "@tanstack/react-start/server-only";
+import type { RunStatus } from "@grasp-os/shared/deployer/hosting";
 import type { Workflow } from "@grasp-os/workerflow/binding";
-import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
 import type { WorkflowInstance } from "@grasp-os/workerflow/instance";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -38,14 +37,6 @@ import { adminWorkflow, adminWorkflows } from "./workflow-runs.ts";
 
 /** Which of the admin's workflows a runner is a run of. */
 export type RunKind = (typeof clientRuns.kind.enumValues)[number];
-
-/**
- * Where a client's current run is: the engine's status, `starting` for a
- * run claimed a moment ago that the engine doesn't have yet (its creation
- * is under way), or `gone` for one the engine doesn't have after that
- * (its retention passed, or its creation failed).
- */
-export type RunStatus = InstanceStatus["status"] | "starting" | "gone";
 
 /** A client's current run. */
 export interface CurrentRun {
@@ -92,7 +83,6 @@ const isMissingInstance = (error: unknown): boolean =>
 
 /** The workflow a runner of `kind` is a run of. */
 const workflows: Readonly<Record<RunKind, (env: Env) => Workflow>> = {
-  deploy: (env) => adminWorkflow(env, adminWorkflows.deploy),
   rollout: (env) => adminWorkflow(env, adminWorkflows.orgRollout),
   apply: (env) => adminWorkflow(env, adminWorkflows.applyClient),
   provision_placed: (env) =>

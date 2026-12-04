@@ -69,9 +69,9 @@ import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useAsk, usePaged } from "./memories-asks.ts";
-import { PartNotLoaded } from "./part-not-loaded.tsx";
 
 // The Brain's memories, from the new Brain (GRA-1746): the facts sources
 // disagree on, each with its sides and a way to confirm one; the entities
@@ -386,6 +386,7 @@ const MemoryOrigin = ({ memory }: { memory: BrainMemoryShown }) => {
   const label = {
     upload: <Trans>From an upload, version {version}</Trans>,
     chat: <Trans>From a chat, version {version}</Trans>,
+    channel: <Trans>From a chat app, version {version}</Trans>,
     run: <Trans>From a workflow run, version {version}</Trans>,
     capture: <Trans>Fetched from a connection, version {version}</Trans>,
     interview: <Trans>From your interview, version {version}</Trans>,

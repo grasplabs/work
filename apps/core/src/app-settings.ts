@@ -14,6 +14,7 @@ import { openToUsersSql } from "./app-access.ts";
 import { appFor, toApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
+import { memberMayAct } from "./auth/membership-sql.ts";
 import {
   appMembers,
   apps,
@@ -24,7 +25,6 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { viaProjectSql } from "./project-sql.ts";
-import { requireNotStaff } from "./sharing.ts";
 
 // An App's settings besides its code: its name and description, who
 // answers for it, whom it is made for, and the business process it serves
@@ -39,8 +39,7 @@ import { requireNotStaff } from "./sharing.ts";
 // the App's reach to someone else; that never changes here. Who answers
 // for it only says whom to ask: a current member of the organization who
 // can open the App when named. Whom it is made for grants nothing either: whom it is open to is
-// its members (app-members.ts). Naming either is the client's decision,
-// so Grasp staff don't, as they don't share Apps.
+// its members (app-members.ts).
 
 /** That the column holds `value`, null included, as SQL. */
 const holds = (column: SQLiteColumn, value: string | null): SQL =>
@@ -59,8 +58,12 @@ const inTeam = alias(teamMembers, "open_to_team");
  * `appsFoundBy` decides it; what the App read (app-provenance.ts) can't be
  * decided in SQL, and isn't part of it.
  */
-export const openTo = (userId: string | SQLiteColumn, app: string): SQL => sql`(
-  ${activeMember(userId, ["admin"])}
+export const openTo = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string | SQLiteColumn,
+  app: string
+): SQL => sql`(
+  ${activeMember(env, userId, ["admin"])}
   OR EXISTS (SELECT 1 FROM ${apps} AS ${ownedApp} WHERE ${ownedApp.id} = ${app} AND ${ownedApp.ownerId} = ${userId})
   OR EXISTS (
     SELECT 1 FROM ${appMembers} AS ${sharedWith}
@@ -73,11 +76,14 @@ export const openTo = (userId: string | SQLiteColumn, app: string): SQL => sql`(
   )
 )`;
 
-/** That `audience` is a member or a team of the organization now, as SQL. */
-const ofOrganization = (audience: AppAudience): SQL =>
+/** That `audience` is a member (never Grasp's staff) or a team of the organization now, as SQL. */
+const ofOrganization = (
+  env: Pick<Env, "SIGN_IN">,
+  audience: AppAudience
+): SQL =>
   audience.type === "team"
     ? sql`EXISTS (SELECT 1 FROM ${teams} WHERE ${teams.id} = ${audience.id} AND ${teams.organizationId} = ${organizationId})`
-    : activeMember(audience.id);
+    : memberMayAct(audience.id);
 
 /** `app.audience_invalid` unless `audience` is of the organization now. */
 const requireAudience = async (
@@ -85,7 +91,7 @@ const requireAudience = async (
   audience: AppAudience
 ): Promise<void> => {
   const found = await drizzle(env.DB).get<{ ok: number } | undefined>(
-    sql`SELECT 1 AS ok WHERE ${ofOrganization(audience)}`
+    sql`SELECT 1 AS ok WHERE ${ofOrganization(env, audience)}`
   );
   if (found === undefined) {
     throw appErrors.create("app.audience_invalid");
@@ -94,19 +100,24 @@ const requireAudience = async (
 
 /**
  * That `userId` (an ID, or a column holding one) may answer for `app` now,
- * as SQL: a current member of the
- * organization who can open it (`openTo`) as whether it is live lets them
+ * as SQL: a current member of the organization, never one of Grasp's
+ * staff, who are named for nothing (identity.ts `nameableRole`, of which
+ * `memberMayAct` is the SQL), who can open it (`openTo`) as whether it is live lets them
  * (app-access.ts). An App not live yet, or archived, is open only to whoever
  * builds it: an admin, or a builder by role in the organization who owns
  * it or with whom it is shared as a builder, as a person, through a
  * team or through a project.
  */
-const mayAnswer = (userId: string | SQLiteColumn, app: string): SQL => sql`(
-  ${activeMember(userId)} AND ${openTo(userId, app)}
+const mayAnswer = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string | SQLiteColumn,
+  app: string
+): SQL => sql`(
+  ${memberMayAct(userId)} AND ${openTo(env, userId, app)}
   AND (
     EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${openToUsersSql})
-    OR ${activeMember(userId, ["admin"])}
-    OR (${activeMember(userId, ["builder"])} AND (
+    OR ${activeMember(env, userId, ["admin"])}
+    OR (${activeMember(env, userId, ["builder"])} AND (
       EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${apps.ownerId} = ${userId})
       OR EXISTS (
         SELECT 1 FROM ${appMembers}
@@ -123,8 +134,8 @@ const mayAnswer = (userId: string | SQLiteColumn, app: string): SQL => sql`(
 
 /**
  * Who may answer for App `app` now (`mayAnswer`), by ID and name, never
- * an email, for one of its builders who may name them (never Grasp
- * staff). Anyone removed or erased is no member any more, and isn't one.
+ * an email, for one of its builders who may name them. Anyone removed
+ * or erased is no member any more, and isn't one.
  */
 export const appAnswerers = async (
   env: Env,
@@ -132,7 +143,6 @@ export const appAnswerers = async (
   app: unknown
 ): Promise<AppAnswerer[]> => {
   const found = await appFor(env, by, app, "builder");
-  requireNotStaff(by);
   // Aliased: `mayAnswer`'s own reads of `members` must not take its
   // column for theirs.
   const candidate = alias(members, "candidate");
@@ -143,7 +153,7 @@ export const appAnswerers = async (
     .where(
       and(
         eq(candidate.organizationId, organizationId),
-        mayAnswer(candidate.userId, found.id),
+        mayAnswer(env, candidate.userId, found.id),
         sql`NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${candidate.userId})`
       )
     )
@@ -161,7 +171,7 @@ const requireResponsible = async (
   userId: string
 ): Promise<void> => {
   const found = await drizzle(env.DB).get<{ ok: number } | undefined>(
-    sql`SELECT 1 AS ok WHERE ${mayAnswer(userId, app)}`
+    sql`SELECT 1 AS ok WHERE ${mayAnswer(env, userId, app)}`
   );
   if (found === undefined) {
     throw appErrors.create("app.responsible_invalid");
@@ -212,7 +222,7 @@ const planResponsible = async (
     return;
   }
   await requireResponsible(env, row.id, responsible);
-  plan.guards.push(mayAnswer(responsible, row.id));
+  plan.guards.push(mayAnswer(env, responsible, row.id));
   plan.set.responsibleId = responsibleId;
   plan.guards.push(holds(apps.responsibleId, row.responsibleId));
   plan.detail.responsible = responsible;
@@ -235,7 +245,7 @@ const planAudience = async (
   }
   if (audience !== null) {
     await requireAudience(env, audience);
-    plan.guards.push(ofOrganization(audience));
+    plan.guards.push(ofOrganization(env, audience));
   }
   plan.set.audienceType = audience?.type ?? null;
   plan.set.audienceId = audience?.id ?? null;
@@ -250,9 +260,8 @@ const planAudience = async (
 };
 
 /**
- * The business process it serves, where that changes. Grasp's staff may
- * set it too: it names nobody and grants nothing, and Grasp assigns it as
- * it maps a client's work.
+ * The business process it serves, where that changes: it names nobody
+ * and grants nothing, and Grasp assigns it as it maps a client's work.
  */
 const planProcess = (
   plan: Plan,
@@ -287,10 +296,6 @@ export const updateApp = async (
   const row = await db.select().from(apps).where(eq(apps.id, found.id)).get();
   if (row === undefined) {
     throw appErrors.create("app.not_found");
-  }
-  // Naming people is the client's decision.
-  if (changes.responsible !== undefined || changes.audience !== undefined) {
-    requireNotStaff(by);
   }
   const plan: Plan = { set: {}, guards: [], detail: {} };
   planText(plan, row, changes);

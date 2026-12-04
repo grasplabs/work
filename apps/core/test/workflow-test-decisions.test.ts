@@ -335,9 +335,9 @@ const decisionCount = async (runId: string): Promise<number> => {
 /** The organization's own decisions of run `runId`. */
 const organizationDecisionsOf = async (runId: string): Promise<number> => {
   const row = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM workflow_decisions WHERE resource_run_id = ? OR run_id = ?"
+    "SELECT COUNT(*) AS n FROM workflow_decisions WHERE resource_run_id = ?"
   )
-    .bind(runId, runId)
+    .bind(runId)
     .first<{ n: number }>();
   return row?.n ?? -1;
 };

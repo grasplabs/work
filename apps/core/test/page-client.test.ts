@@ -9,16 +9,16 @@ import { z } from "zod";
 
 import { actionInvocation, invocationName } from "../src/action-invocation.ts";
 import { readFunctionRequest } from "../src/app-functions.ts";
+import { versionManifest } from "../src/app-releases.ts";
 import { versionFiles } from "../src/apps.ts";
 import { actionInvocations } from "../src/db/core/schema.ts";
-import { withDraftReferences } from "../src/draft-references.ts";
-import { withPageReferences } from "../src/page-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { publishApp, testApp, withFiles, writeApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { gateVerdict } from "./draft-verdicts.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles as files } from "./notes-client-app.ts";
 import {
@@ -28,6 +28,8 @@ import {
   titles,
   mockSessionIdp,
 } from "./page-client.ts";
+import { withReferencesFrom } from "./page-references.ts";
+import { withSandbox } from "./sandbox-holds.ts";
 import { person as sealedPerson } from "./sealed-apps.ts";
 import { outcome } from "./sign-in.ts";
 
@@ -296,7 +298,12 @@ describe("the session client", { timeout: 120_000 }, () => {
       { streaming: false }
     );
     const frames = await actionInvocation(env, name).open({
-      by: { userId: opened.admin.userId, role: "admin", teams: [] },
+      by: {
+        userId: opened.admin.userId,
+        role: "admin",
+        teams: [],
+        staff: false,
+      },
       access: "the admin's",
       app,
       name,
@@ -639,33 +646,25 @@ ${body}
 export const Route = createFileRoute("/")({ component: Notes });
 `;
 
-/** How many inspected manifests core keeps. */
-const inspections = async (): Promise<number> => {
-  const { objects } = await env.FILES.list({ prefix: "build-cache/" });
-  return objects.filter(({ key }) => key.includes("/inspection/")).length;
-};
 /**
- * The diagnostics of the pages of a new App's draft holding `appFiles`,
- * as its check builds them: with the references its own code generates.
+ * The errors of the pages of a new App's draft holding `appFiles`, as its
+ * gate builds them once a builder saved them: with the references the
+ * release the draft seals to generates.
  */
 const diagnosticsOf = async (appFiles: TestSource): Promise<string[]> => {
   const builder = await personApi("builder");
   const { id } = await builder.api.apps.create({ name: "Notes" });
-  await writeApp(builder.api, id, appFiles);
-  const drafted = await withDraftReferences(
-    env,
-    appIdSchema.parse(id),
-    await builder.api.drafts.files({ kind: "app", id })
-  );
-  const build = await buildPages(env, drafted.files, "app-test");
-  return build.diagnostics
+  const revision = await writeApp(builder.api, id, appFiles);
+  const { builds } = await gateVerdict(appIdSchema.parse(id), revision);
+  return builds.pages.diagnostics
     .filter(({ severity }) => severity === "error")
     .map(({ message }) => message);
 };
 
 describe("a page's build", { timeout: 120_000 }, () => {
   it("checks a draft's pages with the references its own code generates, publishing none that doesn't build", async () => {
-    // Nothing of a draft is sealed yet: the references come from its files.
+    // The references come from the release the draft seals to, its own
+    // code's.
     const builder = await personApi("builder");
     const { id } = await builder.api.apps.create({ name: "Notes" });
     const built = await outcome(publishApp(builder.api, id, files));
@@ -693,45 +692,46 @@ describe("a page's build", { timeout: 120_000 }, () => {
     const own = withFiles(files, {
       "server/notes.ts": serverCode,
     });
-    const before = await inspections();
     const { id } = await builder.api.apps.create({ name: "Notes" });
-    await publishApp(builder.api, id, own);
-    // A page changed, the server code not: what was inspected is kept.
-    await publishApp(
-      builder.api,
-      id,
-      withFiles(own, {
-        "src/routes/index.tsx": `${own.files["src/routes/index.tsx"] ?? ""}// A page changed.\n`,
-      })
-    );
-    await expect(inspections()).resolves.toBe(before + 1);
-    // Other server code is inspected for itself.
-    await publishApp(
-      builder.api,
-      id,
-      withFiles(own, {
-        "server/notes.ts": serverCode.replace(
-          '.default("hello")',
-          '.default("hi")'
-        ),
-      })
-    );
-    await expect(inspections()).resolves.toBe(before + 2);
+    const app = appIdSchema.parse(id);
+    /** `source` saved, its gate's verdict waited for. */
+    const saved = async (source: TestSource): Promise<void> => {
+      await gateVerdict(app, await writeApp(builder.api, id, source));
+    };
+    const counted = await withSandbox({}, async (sandbox) => {
+      await saved(own);
+      const first = sandbox.inspections();
+      // A page changed, the server code not: what was inspected is kept.
+      await saved(
+        withFiles(own, {
+          "src/routes/index.tsx": `${own.files["src/routes/index.tsx"] ?? ""}// A page changed.\n`,
+        })
+      );
+      const paged = sandbox.inspections() - first;
+      // Other server code is inspected for itself, once.
+      await saved(
+        withFiles(own, {
+          "server/notes.ts": serverCode.replace(
+            '.default("hello")',
+            '.default("hi")'
+          ),
+        })
+      );
+      return { paged, other: sandbox.inspections() - first - paged };
+    });
+    expect(counted).toStrictEqual({ paged: 0, other: 1 });
   });
 
   it("loads the App's references and the React SDK into the page", async () => {
     const opened = await openedApp();
+    const app = appIdSchema.parse(opened.app);
+    const version = opened.release.manifest.resourceVersion;
+    const sources = await versionFiles(env, app, version);
     const build = await buildPages(
       env,
-      await withPageReferences(
-        env,
-        appIdSchema.parse(opened.app),
-        opened.release.manifest.resourceVersion,
-        await versionFiles(
-          env,
-          appIdSchema.parse(opened.app),
-          opened.release.manifest.resourceVersion
-        )
+      await withReferencesFrom(
+        sources,
+        async () => await versionManifest(env, app, version, sources)
       ),
       "app-test"
     );

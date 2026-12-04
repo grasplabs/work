@@ -106,7 +106,7 @@ describe("the time zone's row", () => {
         text.split(
           "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again."
         ).length - 1,
-      didNotSave: text.includes("Could not save"),
+      didNotSave: text.includes("Couldn't save"),
     }).toStrictEqual({ mayHaveGone: 1, didNotSave: false });
   });
 
@@ -122,8 +122,8 @@ describe("the time zone's row", () => {
 
     const text = document.body.textContent;
     expect({
-      ownWords: text.includes("Could not save. Your change is kept."),
-      reason: text.includes("Only admins change the time zone."),
+      ownWords: text.includes("Couldn't save. Your change is kept."),
+      reason: text.includes("You don't have permission to do this."),
     }).toStrictEqual({ ownWords: true, reason: true });
   });
 });

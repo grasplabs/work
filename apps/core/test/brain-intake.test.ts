@@ -50,8 +50,8 @@ import {
 // - What a record rests on lost, so deleting an interview can't find it.
 // - Someone else adding, or squatting on, the onboarding's own records.
 // - What someone said, approved or not, on their team's interviews'
-//   source: it has no transcript, for members and admins alike, and
-//   Grasp's staff read no brain at all.
+//   source: it has no transcript, for members, admins and Grasp's staff
+//   alike.
 
 const idp = mockIdp();
 
@@ -181,7 +181,10 @@ describe(
           minutes: { quickest: 4, normal: 4, longest: 4, basis: "estimated" },
           counted: false,
           // Each gave a count of their own: never shown.
-          volumes: [],
+          // Five gave their own counts: the middle of them, never one person's (no one's own).
+          volumes: [
+            { of: "me", per: "week", low: 32, high: 52, basis: "estimated" },
+          ],
           takes: {
             unit: "minutes",
             quickest: 3,
@@ -352,23 +355,39 @@ describe(
       await agree(ids.ada, [fact("a1", "step", "Answers the chat.")]);
       // Six finished in the week of 5 October, the other three the week
       // after.
-      await runInDurableObject(store, (_instance, state) => {
-        state.storage.sql.exec(
-          "UPDATE interview_states SET completed_at = CASE WHEN person IN (?, ?, ?) THEN '2026-10-13T09:00:00.000Z' ELSE '2026-10-06T09:00:00.000Z' END WHERE completed_at IS NOT NULL",
-          ids.rik,
-          ids.sam,
-          ids.ada
-        );
-      });
+      const dated = async () => {
+        await runInDurableObject(store, (_instance, state) => {
+          state.storage.sql.exec(
+            "UPDATE interview_states SET completed_at = CASE WHEN person IN (?, ?, ?) THEN '2026-10-13T09:00:00.000Z' ELSE '2026-10-06T09:00:00.000Z' END WHERE completed_at IS NOT NULL",
+            ids.rik,
+            ids.sam,
+            ids.ada
+          );
+        });
+      };
+      await dated();
       const member = await signedInApi(idp, "user");
       const weeks = async () => {
         const brain = await member.api.brain.read();
         return brain.interviewWeeks;
       };
       const before = await weeks();
-      await onLink({ action: "withdraw", ...(await openLink(ids.pim)) });
+      // Withdrawn within the 7 days a link still takes it (DELETE_DAYS):
+      // finished just now as they go, then back in their week.
+      const withdrawn = async (person: string) => {
+        await runInDurableObject(store, (_instance, state) => {
+          state.storage.sql.exec(
+            "UPDATE interview_states SET completed_at = ? WHERE person = ?",
+            new Date().toISOString(),
+            person
+          );
+        });
+        await onLink({ action: "withdraw", ...(await openLink(person)) });
+        await dated();
+      };
+      await withdrawn(ids.pim);
       const oneWithdrew = await weeks();
-      await onLink({ action: "withdraw", ...(await openLink(ids.lea)) });
+      await withdrawn(ids.lea);
       const twoWithdrew = await weeks();
       expect({ before, oneWithdrew, twoWithdrew }).toStrictEqual({
         before: [{ week: "2026-10-05", interviews: 6 }],
@@ -509,7 +528,7 @@ describe(
       });
     });
 
-    it("gives its interviews' source no transcript and no statement, for members and admins alike, and nothing to staff or anyone outside", async () => {
+    it("gives its interviews' source no transcript and no statement, for members, admins and Grasp's staff alike, and nothing to anyone outside", async () => {
       const store = onboardingStore(env);
       // Seven tell their own work, as a team needs to have claims.
       const ids = await sevenTeam();
@@ -533,15 +552,15 @@ describe(
       await answering([ticketsReply(ids)], async () => await store.drawNext());
       await intake(ids);
       // Nick (GRA-529): members and admins see only what five or more
-      // people said, put together, and staff only numbers. Nothing core
-      // holds is that yet, so the source has no turns for anyone: only how
-      // many people it rests on.
+      // people said, put together. Nothing core holds is that yet, so the
+      // source has no turns for anyone: only how many people it rests on.
       const member = await signedInApi(idp, "user");
       const admin = await signedInApi(idp, "admin");
       const { core: staffCore } = await openRpc(
         await signedIn(idp, "grasp-staff", staffPerson())
       );
       const staff = staffCore.authenticate();
+      await staff.whoami();
       const { core: nobodyCore } = await openRpc();
       const teamId = ids.team;
       const records = await kept(ids);
@@ -575,14 +594,14 @@ describe(
       };
       expect({
         said: said.length > 2,
-        // Staff read no brain at all (staff-scope.test.ts).
-        staff: await outcome(staff.brain.read()),
+        // Grasp's staff read what an admin reads.
+        staff: await shownTo(staff),
         admin: await shownTo(admin.api),
         member: await shownTo(member.api),
         nobody: await outcome(nobodyCore.authenticate().brain.read()),
       }).toStrictEqual({
         said: true,
-        staff: "role.forbidden",
+        staff: safe,
         admin: safe,
         member: safe,
         nobody: "auth.unauthenticated",

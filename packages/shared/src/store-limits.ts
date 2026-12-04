@@ -38,8 +38,8 @@ export const indexMaxFields = 16;
 
 /**
  * The most tables a store may define. Every live query's read set names
- * the tables it read with their generations, and a store keeps up to
- * `storeMaxWatches` of them in memory (store-watches.ts): this bounds each.
+ * the tables it read with their generations, which its socket to the store
+ * carries in its 16 KiB attachment (store-watches.ts): this bounds each.
  */
 export const storeMaxTables = 64;
 
@@ -140,3 +140,12 @@ export const searchMaxTerms = 8;
  * sends is a few words, so this bounds that work whatever the words.
  */
 export const searchTextMaxLength = 256;
+
+/**
+ * The most records one deletion's cascade may reach in all, the deleted
+ * records included: past it, the deletion is refused.
+ */
+export const cascadeJobMaxRecords = 10_000;
+
+/** Most records one CSV export of an App's table holds. */
+export const appDataExportMaxRecords = 50_000;

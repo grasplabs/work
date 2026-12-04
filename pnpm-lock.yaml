@@ -34,6 +34,9 @@ catalogs:
     '@chat-adapter/teams':
       specifier: 4.43.0
       version: 4.43.0
+    '@cloudflare/unenv-preset':
+      specifier: 2.16.2
+      version: 2.16.2
     '@cloudflare/vitest-plugin':
       specifier: 1.8.2
       version: 1.8.2
@@ -58,6 +61,9 @@ catalogs:
     '@earendil-works/pi-schema':
       specifier: 1.6.1
       version: 1.6.1
+    '@elevenlabs/client':
+      specifier: 1.37.1
+      version: 1.37.1
     '@fontsource-variable/geist':
       specifier: 5.2.8
       version: 5.2.8
@@ -100,13 +106,13 @@ catalogs:
     '@messageformat/parser':
       specifier: 5.1.1
       version: 5.1.1
-    '@mistralai/mistralai':
-      specifier: 3.5.0
-      version: 3.5.0
     '@modelcontextprotocol/sdk':
       specifier: 1.32.2
       version: 1.32.2
     '@noble/ciphers':
+      specifier: 2.4.0
+      version: 2.4.0
+    '@noble/hashes':
       specifier: 2.4.0
       version: 2.4.0
     '@orama/orama':
@@ -223,9 +229,6 @@ catalogs:
     chat:
       specifier: 4.43.0
       version: 4.43.0
-    cjs-module-lexer:
-      specifier: 2.3.0
-      version: 2.3.0
     class-variance-authority:
       specifier: 0.7.1
       version: 0.7.1
@@ -262,6 +265,9 @@ catalogs:
     es-module-lexer:
       specifier: 3.0.4
       version: 3.0.4
+    esbuild:
+      specifier: 0.28.2
+      version: 0.28.2
     esbuild-wasm:
       specifier: 0.28.2
       version: 0.28.2
@@ -271,6 +277,9 @@ catalogs:
     happy-dom:
       specifier: 21.0.4
       version: 21.0.4
+    html-to-image:
+      specifier: 1.11.13
+      version: 1.11.13
     input-otp:
       specifier: 1.5.0
       version: 1.5.0
@@ -283,9 +292,6 @@ catalogs:
     lightningcss:
       specifier: 1.33.0
       version: 1.33.0
-    livekit-client:
-      specifier: 2.25.0
-      version: 2.25.0
     lucide-react:
       specifier: 1.47.0
       version: 1.47.0
@@ -313,6 +319,9 @@ catalogs:
     modern-tar:
       specifier: 0.8.6
       version: 0.8.6
+    oauth4webapi:
+      specifier: 3.8.9
+      version: 3.8.9
     oxfmt:
       specifier: 0.68.0
       version: 0.68.0
@@ -415,6 +424,9 @@ catalogs:
     ultracite:
       specifier: 7.12.0
       version: 7.12.0
+    unenv:
+      specifier: 2.0.0-rc.24
+      version: 2.0.0-rc.24
     unpdf:
       specifier: 1.8.1
       version: 1.8.1
@@ -456,6 +468,8 @@ overrides:
   vitest: 4.1.11
 
 patchedDependencies:
+  '@better-auth/sso@1.7.14': 2f4a6640f0324bb2a4436c1ca6474eeeb40f06015f4f753a21ff48f94941960c
+  esbuild-wasm@0.28.2: 0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89
   miniflare@5.20261113.0-beta: 97e8c42aed95b5053bf8704f0a49e85c250f4d15d12298618ad0bdd5b31c0ed1
 
 importers:
@@ -468,6 +482,15 @@ importers:
       '@commitlint/config-conventional':
         specifier: 'catalog:'
         version: 21.2.3
+      '@earendil-works/chord':
+        specifier: 'catalog:'
+        version: 1.6.1(esbuild@0.28.2)(react@19.3.0)(ws@8.21.3)
+      '@earendil-works/pi-ai':
+        specifier: 'catalog:'
+        version: 1.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.13.1)(ws@8.21.3)(zod@4.6.7)
+      '@earendil-works/pi-durable':
+        specifier: 'catalog:'
+        version: 1.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(undici@8.13.1)(ws@8.21.3)(zod@4.6.7)
       '@grasp-os/embed':
         specifier: workspace:*
         version: link:packages/embed
@@ -510,6 +533,9 @@ importers:
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.12
       lightningcss:
         specifier: 'catalog:'
         version: 1.33.0
@@ -567,9 +593,6 @@ importers:
       '@grasp-os/workerflow':
         specifier: workspace:*
         version: link:../../packages/workerflow
-      '@mistralai/mistralai':
-        specifier: 'catalog:'
-        version: 3.5.0(@cfworker/json-schema@4.1.1)(@opentelemetry/api@1.9.1)(livekit-client@2.25.0(@types/dom-mediacapture-record@1.0.22))(supports-color@10.2.2)
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
@@ -594,9 +617,6 @@ importers:
       jose:
         specifier: 'catalog:'
         version: 6.2.12
-      livekit-client:
-        specifier: 'catalog:'
-        version: 2.25.0(@types/dom-mediacapture-record@1.0.22)
       mime:
         specifier: 'catalog:'
         version: 4.1.2
@@ -664,6 +684,9 @@ importers:
 
   apps/connect:
     dependencies:
+      '@grasp-os/compiler':
+        specifier: workspace:*
+        version: link:../../packages/compiler
       '@grasp-os/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -686,9 +709,6 @@ importers:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20261113.1
-      '@grasp-os/compiler':
-        specifier: workspace:*
-        version: link:../../packages/compiler
       '@grasp-os/connector-google-workspace':
         specifier: workspace:*
         version: link:../../packages/connectors/google-workspace
@@ -724,7 +744,7 @@ importers:
     dependencies:
       '@better-auth/sso':
         specifier: 'catalog:'
-        version: 1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.4(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.169.4(@voidzero-dev/vite-plus-core@0.3.3(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2))(drizzle-kit@0.31.11)(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20261113.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@4.1.11))(better-call@1.4.4(zod@4.6.7))
+        version: 1.7.14(patch_hash=2f4a6640f0324bb2a4436c1ca6474eeeb40f06015f4f753a21ff48f94941960c)(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.4(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.169.4(@voidzero-dev/vite-plus-core@0.3.3(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2))(drizzle-kit@0.31.11)(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20261113.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@4.1.11))(better-call@1.4.4(zod@4.6.7))
       '@chat-adapter/slack':
         specifier: 'catalog:'
         version: 4.43.0(ai@7.0.162(zod@4.6.7))(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(zod@4.6.7)
@@ -825,6 +845,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@cloudflare/unenv-preset':
+        specifier: 'catalog:'
+        version: 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261113.1)
       '@cloudflare/vitest-plugin':
         specifier: 'catalog:'
         version: 1.8.2(@cloudflare/workers-types@5.20261113.1)(@types/node@26.6.2)(vitest@4.1.11)
@@ -855,6 +878,9 @@ importers:
       drizzle-kit:
         specifier: 'catalog:'
         version: 0.31.11
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
       oxc-parser:
         specifier: catalog:oxc
         version: 0.156.0
@@ -864,6 +890,9 @@ importers:
       standardwebhooks:
         specifier: 'catalog:'
         version: 1.1.1
+      unenv:
+        specifier: 'catalog:'
+        version: 2.0.0-rc.24
       vite-plus:
         specifier: 'catalog:'
         version: 0.3.3(@opentelemetry/api@1.9.1)(@types/node@26.6.2)(@vitest/browser-playwright@4.1.11)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
@@ -936,9 +965,15 @@ importers:
 
   apps/gateway:
     dependencies:
+      '@grasp-os/mail':
+        specifier: workspace:*
+        version: link:../../packages/mail
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: 'catalog:'
@@ -958,6 +993,15 @@ importers:
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.12
+      oauth4webapi:
+        specifier: 'catalog:'
+        version: 3.8.9
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: 'catalog:'
@@ -971,6 +1015,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@elevenlabs/client':
+        specifier: 'catalog:'
+        version: 1.37.1(@types/dom-mediacapture-record@1.0.22)
       '@grasp-os/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1215,6 +1262,25 @@ importers:
         specifier: 'catalog:'
         version: 4.162.0(@cloudflare/workers-types@5.20261113.1)(@types/node@26.6.2)
 
+  packages/builder:
+    dependencies:
+      '@grasp-os/shared':
+        specifier: workspace:*
+        version: link:../shared
+      modern-tar:
+        specifier: 'catalog:'
+        version: 0.8.6
+      rolldown:
+        specifier: 'catalog:'
+        version: 1.2.16
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.2
+
   packages/chat:
     dependencies:
       chat:
@@ -1269,15 +1335,15 @@ importers:
       '@tybys/wasm-util':
         specifier: 'catalog:'
         version: 0.10.4
-      cjs-module-lexer:
-        specifier: 'catalog:'
-        version: 2.3.0
       es-module-lexer:
         specifier: 'catalog:'
         version: 3.0.4
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.2
+        version: 0.28.2(patch_hash=0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89)
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       lucide-react:
         specifier: 'catalog:'
         version: 1.47.0(react@19.3.0)
@@ -1351,12 +1417,12 @@ importers:
 
   packages/connectors/google-workspace:
     dependencies:
-      '@grasp-os/connector-kit':
-        specifier: workspace:*
-        version: link:../../connector-kit
       '@grasp-os/runtime':
         specifier: workspace:*
         version: link:../../runtime
+      '@grasp-os/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1377,21 +1443,12 @@ importers:
 
   packages/connectors/microsoft-365:
     dependencies:
-      '@grasp-os/connector-kit':
-        specifier: workspace:*
-        version: link:../../connector-kit
       '@grasp-os/runtime':
         specifier: workspace:*
         version: link:../../runtime
-      fflate:
-        specifier: 'catalog:'
-        version: 0.8.3
-      parse5:
-        specifier: 'catalog:'
-        version: 8.1.0
-      saxes:
-        specifier: 'catalog:'
-        version: 6.0.0
+      '@grasp-os/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1401,6 +1458,16 @@ importers:
         version: 5.20261113.1
 
   packages/connectors/notion:
+    dependencies:
+      '@grasp-os/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261113.1
+
+  packages/connectors/sentry:
     dependencies:
       '@grasp-os/sdk':
         specifier: workspace:*
@@ -1435,6 +1502,16 @@ importers:
         specifier: 'catalog:'
         version: 4.162.0(@cloudflare/workers-types@5.20261113.1)(@types/node@26.6.2)
 
+  packages/mail:
+    dependencies:
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261113.1
+
   packages/runtime:
     dependencies:
       '@grasp-os/shared':
@@ -1461,9 +1538,24 @@ importers:
       capnweb:
         specifier: 'catalog:'
         version: 0.12.0
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
+      html-to-image:
+        specifier: 'catalog:'
+        version: 1.11.13
+      parse5:
+        specifier: 'catalog:'
+        version: 8.1.0
+      postal-mime:
+        specifier: 'catalog:'
+        version: 4.2.0
       react-refresh:
         specifier: 'catalog:'
         version: 0.19.0
+      saxes:
+        specifier: 'catalog:'
+        version: 6.0.0
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1501,6 +1593,12 @@ importers:
 
   packages/shared:
     dependencies:
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
+      better-auth:
+        specifier: 'catalog:'
+        version: 1.7.14(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.169.4(@voidzero-dev/vite-plus-core@0.3.3(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2))(drizzle-kit@0.31.11)(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20261113.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@4.1.11)
       capnweb:
         specifier: 'catalog:'
         version: 0.12.0
@@ -2504,6 +2602,12 @@ packages:
     resolution: {integrity: sha512-3gyjVQlVrPwEq7ZCea8++prMwUkuNXM3v/mzTJ9knJAhqrYLxSVAjYzA1iC3KLq8ismmSQIcnFp++qTwQwNToA==}
     engines: {node: '>=22.19.0'}
 
+  '@elevenlabs/client@1.37.1':
+    resolution: {integrity: sha512-4WvfsriJq9pj+nedoseL/bivAhgeXqE1aqvujbNH2+uz04Qi1+oGetsr+49shNSupcauN1nIUdEa21+wg+U/Og==}
+
+  '@elevenlabs/types@0.30.0':
+    resolution: {integrity: sha512-fOfe5aXbLemU59YnHiDBQ7sq5u7OuQXW/YtZizk8U+RHLFcaHIrPERFlM6qIKzLu7bG/01MW7YemSH1M2zWk2g==}
+
   '@emmetio/abbreviation@2.3.3':
     resolution: {integrity: sha512-mgv58UrU3rh4YgbE/TzgLQwJ3pFsHHhCLqY20aJq+9comytTXUDNGG/SMtSeMJdkpxgXSXunBGLD8Boka3JyVA==}
 
@@ -3431,47 +3535,6 @@ packages:
     resolution: {integrity: sha512-oBSvhsUoBx1EPNIK0/UfmipSSYyojVJ5/yvQlO/nQcUV8ZAUQ99KC/QSQY7NLacMplZ+5N4nVO9DuhWvS3/ZpQ==}
     engines: {node: '>=22.12.0'}
 
-  '@mistralai/mistralai@3.5.0':
-    resolution: {integrity: sha512-8nwJc1lySdkEWETw1Y4jOCAfFkzWQecZ12L3DYs+87G0/KcG+k/+r/CWLHPj8zL2vNigj8SCZQDRM9/ZoUaD0g==}
-    peerDependencies:
-      '@aws-sdk/client-s3': ^3.300.0
-      '@azure/identity': ^4.0.0
-      '@azure/storage-blob': ^12.24.0
-      '@google-cloud/storage': ^7.0.0 || ^8.0.0
-      '@hpcc-js/wasm-zstd': ^1.16.0
-      '@livekit/rtc-node': ^0.13.28
-      '@msgpack/msgpack': ^3.0.0
-      '@opentelemetry/api': ^1.9.0
-      '@opentelemetry/exporter-trace-otlp-http': ^0.220.0
-      '@opentelemetry/resources': ^2.9.0
-      '@opentelemetry/sdk-trace-base': ^2.9.0
-      livekit-client: ^2.19.0
-    peerDependenciesMeta:
-      '@aws-sdk/client-s3':
-        optional: true
-      '@azure/identity':
-        optional: true
-      '@azure/storage-blob':
-        optional: true
-      '@google-cloud/storage':
-        optional: true
-      '@hpcc-js/wasm-zstd':
-        optional: true
-      '@livekit/rtc-node':
-        optional: true
-      '@msgpack/msgpack':
-        optional: true
-      '@opentelemetry/api':
-        optional: true
-      '@opentelemetry/exporter-trace-otlp-http':
-        optional: true
-      '@opentelemetry/resources':
-        optional: true
-      '@opentelemetry/sdk-trace-base':
-        optional: true
-      livekit-client:
-        optional: true
-
   '@modelcontextprotocol/core@2.4.0':
     resolution: {integrity: sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==}
     engines: {node: '>=20'}
@@ -3546,10 +3609,6 @@ packages:
   '@opentelemetry/api@1.9.1':
     resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
     engines: {node: '>=8.0.0'}
-
-  '@opentelemetry/semantic-conventions@1.45.0':
-    resolution: {integrity: sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==}
-    engines: {node: '>=14'}
 
   '@orama/orama@3.1.18':
     resolution: {integrity: sha512-a61ljmRVVyG5MC/698C8/FfFDw5a8LOIvyOLW5fztgUXqUpc1jOfQzOitSCbge657OgXXThmY3Tk8fpiDb4UcA==}
@@ -6959,9 +7018,6 @@ packages:
   cjs-module-lexer@1.2.3:
     resolution: {integrity: sha512-0TNiGstbQmCFwt4akjjBg5pLRTSyj/PkWQ1ZoO2zntmg9yLqSRxwEa4iCfQLGjqhiqBfOJa7W/E8wfGrTDmlZQ==}
 
-  cjs-module-lexer@2.3.0:
-    resolution: {integrity: sha512-lmNyBzi6iYiqyrExTctfmjd8tInx+dHu9PBomTfH5RXS53c27JMFJgzNv5TyAnm3PgGf+MLy0+Ws41/HlVxdKQ==}
-
   class-variance-authority@0.7.1:
     resolution: {integrity: sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==}
 
@@ -8235,6 +8291,9 @@ packages:
   html-escaper@3.0.3:
     resolution: {integrity: sha512-RuMffC89BOWQoY0WKGpIhn5gX3iI54O6nRA0yC124NYVtzjmFWBIiFd8M0x+ZdX0P9R4lADg1mgP8C7PxGOWuQ==}
 
+  html-to-image@1.11.13:
+    resolution: {integrity: sha512-cuOPoI7WApyhBElTTb9oqsawRvZ0rHhaHwghRLlTuffoD1B2aDemlCruLeZrUIIdvG7gs9xeELEPm6PhuASqrg==}
+
   html-url-attributes@3.0.1:
     resolution: {integrity: sha512-ol6UPyBWqsrO6EJySPz2O7ZSr856WDrEzM5zMqp+FJJLGMW35cLYmmZnl0vztAZxRUoNZJFTCohfjuIJ8I4QBQ==}
 
@@ -9319,6 +9378,9 @@ packages:
     resolution: {integrity: sha512-W72Hrj1petq+b3Hk2aAC+9zswetlIFTnDW4s5djseZh2nYqBbyQLOtj472HwcbcWykPBUW1WpWpjOd4nK6gMRw==}
     engines: {node: '>=18'}
     hasBin: true
+
+  oauth4webapi@3.8.9:
+    resolution: {integrity: sha512-gyn4jpaxyYFm1epl3mwqc1sFShLjT9eq/63JW+Nvk286Lz6FC72pVv/SyhJHxo+sQiHEcjIHs4TtFKX/+Md07A==}
 
   object-assign@4.1.1:
     resolution: {integrity: sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==}
@@ -12050,7 +12112,7 @@ snapshots:
       '@better-auth/core': 1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.4(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3)
       '@better-auth/utils': 0.5.1
 
-  '@better-auth/sso@1.7.14(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.4(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.169.4(@voidzero-dev/vite-plus-core@0.3.3(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2))(drizzle-kit@0.31.11)(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20261113.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@4.1.11))(better-call@1.4.4(zod@4.6.7))':
+  '@better-auth/sso@1.7.14(patch_hash=2f4a6640f0324bb2a4436c1ca6474eeeb40f06015f4f753a21ff48f94941960c)(@better-auth/core@1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.4(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-auth@1.7.14(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.169.4(@voidzero-dev/vite-plus-core@0.3.3(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@10.2.2))(drizzle-kit@0.31.11)(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20261113.1)(@opentelemetry/api@1.9.1)(kysely@0.29.6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@4.1.11))(better-call@1.4.4(zod@4.6.7))':
     dependencies:
       '@better-auth/core': 1.7.14(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.4(zod@4.6.7))(jose@6.2.12)(kysely@0.29.6)(nanostores@1.5.3)
       '@better-auth/utils': 0.5.1
@@ -12511,6 +12573,15 @@ snapshots:
   '@earendil-works/pi-schema@1.6.1': {}
 
   '@earendil-works/pi-telemetry@1.6.1': {}
+
+  '@elevenlabs/client@1.37.1(@types/dom-mediacapture-record@1.0.22)':
+    dependencies:
+      '@elevenlabs/types': 0.30.0
+      livekit-client: 2.25.0(@types/dom-mediacapture-record@1.0.22)
+    transitivePeerDependencies:
+      - '@types/dom-mediacapture-record'
+
+  '@elevenlabs/types@0.30.0': {}
 
   '@emmetio/abbreviation@2.3.3':
     dependencies:
@@ -13249,22 +13320,6 @@ snapshots:
       - debug
       - supports-color
 
-  '@mistralai/mistralai@3.5.0(@cfworker/json-schema@4.1.1)(@opentelemetry/api@1.9.1)(livekit-client@2.25.0(@types/dom-mediacapture-record@1.0.22))(supports-color@10.2.2)':
-    dependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7)
-      '@opentelemetry/semantic-conventions': 1.45.0
-      ws: 8.21.3
-      zod: 4.6.7
-      zod-to-json-schema: 3.25.2(zod@4.6.7)
-    optionalDependencies:
-      '@opentelemetry/api': 1.9.1
-      livekit-client: 2.25.0(@types/dom-mediacapture-record@1.0.22)
-    transitivePeerDependencies:
-      - '@cfworker/json-schema'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
   '@modelcontextprotocol/core@2.4.0':
     dependencies:
       zod: 4.6.7
@@ -13354,8 +13409,6 @@ snapshots:
   '@oozcitak/util@10.0.0': {}
 
   '@opentelemetry/api@1.9.1': {}
-
-  '@opentelemetry/semantic-conventions@1.45.0': {}
 
   '@orama/orama@3.1.18': {}
 
@@ -16368,8 +16421,6 @@ snapshots:
 
   cjs-module-lexer@1.2.3: {}
 
-  cjs-module-lexer@2.3.0: {}
-
   class-variance-authority@0.7.1:
     dependencies:
       clsx: 2.1.1
@@ -17031,7 +17082,7 @@ snapshots:
 
   es-toolkit@1.52.0: {}
 
-  esbuild-wasm@0.28.2: {}
+  esbuild-wasm@0.28.2(patch_hash=0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89): {}
 
   esbuild@0.18.20:
     optionalDependencies:
@@ -17775,6 +17826,8 @@ snapshots:
       lru-cache: 11.5.3
 
   html-escaper@3.0.3: {}
+
+  html-to-image@1.11.13: {}
 
   html-url-attributes@3.0.1: {}
 
@@ -18978,6 +19031,8 @@ snapshots:
       citty: 0.2.2
       pathe: 2.0.3
       tinyexec: 1.3.1
+
+  oauth4webapi@3.8.9: {}
 
   object-assign@4.1.1: {}
 

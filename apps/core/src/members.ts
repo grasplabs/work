@@ -23,6 +23,7 @@ import type {
 import {
   canBuild,
   isAdmin,
+  requireAdmin,
   roleErrors,
   roleSchema,
 } from "@grasp-os/shared/roles";
@@ -43,7 +44,6 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import {
-  activeAdminExists,
   activeMember,
   isRemoved,
   memberNotRemoved,
@@ -71,7 +71,7 @@ import {
   users,
   verifications,
 } from "./db/core/schema.ts";
-import { inList } from "./db/d1.ts";
+import { inList, isLastAdminRefusal } from "./db/d1.ts";
 import { directoryPlacementOf } from "./directory-placement.ts";
 import { directoryKinds } from "./directory-ties.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
@@ -98,13 +98,13 @@ import type { SessionCheck } from "./session-check.ts";
 // decision Q10) fail with `permission.person_inactive`, since each call
 // checks the person is still a member.
 //
-// Only the client's own admins offboard: Grasp staff are no members, and
-// who works for the client is the client's decision.
-//
-// The organization always keeps an admin: every change of a membership or
-// a role is one conditional statement here that also requires the admin
-// making it still to be one. Better Auth's member routes are off
-// (`routes.ts`), since they read, then write.
+// The organization always keeps an admin of its own: the database refuses
+// any demotion, suspension or removal of its last admin who may act,
+// whoever writes it and however it races (migration 0318, answered as
+// `member.last_admin`: `keepingAnAdmin`), and Grasp's staff, who are never
+// members, never count as one. Every change of a membership or a role is
+// one conditional statement here that also requires the admin making it
+// still to be one. Better Auth's member routes are off (`routes.ts`).
 
 /** Logs a refusal, IDs only, and hands back the error to throw. */
 const refusal = (by: Identity, error: CodedError): CodedError => {
@@ -113,12 +113,21 @@ const refusal = (by: Identity, error: CodedError): CodedError => {
 };
 
 /**
- * Refuses anyone but a member who is an admin: `requireAdmin`
- * (@grasp-os/shared/roles), but also refusing Grasp staff, and logged.
+ * `write`, a change of a membership or a role by `by`, with the database's
+ * refusal to leave the company without an admin (migration 0318) answered
+ * as `member.last_admin`.
  */
-const requireMemberAdmin = (by: Identity): void => {
-  if (by.staff || !isAdmin(by.role)) {
-    throw refusal(by, roleErrors.create("role.forbidden"));
+const keepingAnAdmin = async <T>(
+  by: Identity,
+  write: Promise<T>
+): Promise<T> => {
+  try {
+    return await write;
+  } catch (error) {
+    if (isLastAdminRefusal(error)) {
+      throw refusal(by, memberErrors.create("member.last_admin"));
+    }
+    throw error;
   }
 };
 
@@ -181,12 +190,13 @@ const lowers = (from: string, to: Role): boolean =>
   (isAdmin(from) && !isAdmin(to)) || (canBuild(from) && !canBuild(to));
 
 /** That `userId` is an admin of the organization now, as a SQL condition. */
-const isActiveAdmin = (userId: string): SQL => activeMember(userId, ["admin"]);
+const isActiveAdmin = (env: Pick<Env, "SIGN_IN">, userId: string): SQL =>
+  activeMember(env, userId, ["admin"]);
 
 /** Whether `userId` is an admin of the organization now. */
 const stillAdmin = async (env: Env, userId: string): Promise<boolean> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${isActiveAdmin(userId)} AS admin`
+    sql`SELECT ${isActiveAdmin(env, userId)} AS admin`
   );
   return row.admin === 1;
 };
@@ -272,7 +282,7 @@ export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
 
 /** The organization's members, by name. For admins. */
 const listMembers = async (env: Env, by: Identity): Promise<Member[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await membersOf(env);
 };
 
@@ -281,7 +291,7 @@ const listTeams = async (
   env: Env,
   by: Identity
 ): ReturnType<MembersApi["teams"]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await teamsWithMembers(env);
 };
 
@@ -294,7 +304,7 @@ const listDirectoryReads = async (
   env: Env,
   by: Identity
 ): Promise<DirectoryRead[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const rows = await drizzle(env.DB)
     .select()
     .from(directoryReads)
@@ -317,10 +327,9 @@ const listDirectoryReads = async (
  * memberships, every session and notification they have, with the audit
  * event, in one
  * batch. The marker goes in only while they are a member and the admin
- * still is one, checked in the same statement, so a removal racing any
- * other change of membership or role (see `setMemberRole`) never leaves
- * the organization without an admin: the admin making it is never the one
- * removed. Everything after it runs only once the marker is there. Before
+ * still is one, checked in the same statement; the database refuses the
+ * whole batch should it take the company's last admin (migration 0318).
+ * Everything after it runs only once the marker is there. Before
  * it, under the same condition, a revocation is kept for every App they
  * reached, in the role and through the teams they had then.
  * Returns whether this call removed them, and the revocations it kept.
@@ -334,78 +343,86 @@ const recordRemoval = async (
   const db = drizzle(env.DB);
   const removed = sql`NOT ${notRemoved(userId)}`;
   // Whether or not they may act now: a suspended member is removed too.
-  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(by.userId)}`;
-  const [keptForAll, keptForSome, inserted] = await auditedBatch(env, db, [
-    // First, under the marker's own condition, while their membership and
-    // teams are still there to say what they reached, in the role they
-    // have as these statements run, so a role changed since it was read
-    // before can't narrow it: every App for an admin, as one row however
-    // many Apps there are (access-revocations.ts); otherwise the Apps
-    // they own or are shared with.
-    revocationsOf(
-      db,
-      undefined,
-      [userId],
-      sql`${removing} AND ${isActiveAdmin(userId)}`
-    ),
-    revocationsOf(
-      db,
-      appsOwnedOrSharedNow(userId),
-      [userId],
-      sql`${removing} AND NOT ${isActiveAdmin(userId)}`
-    ),
-    db
-      .insert(memberRemovals)
-      .select(
-        sql`SELECT ${organizationId}, ${userId}, ${Date.now()}, NULL
+  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(env, by.userId)}`;
+  const [keptForAll, keptForSome, inserted] = await keepingAnAdmin(
+    by,
+    auditedBatch(env, db, [
+      // First, under the marker's own condition, while their membership and
+      // teams are still there to say what they reached, in the role they
+      // have as these statements run, so a role changed since it was read
+      // before can't narrow it: every App for an admin, as one row however
+      // many Apps there are (access-revocations.ts); otherwise the Apps
+      // they own or are shared with.
+      revocationsOf(
+        db,
+        undefined,
+        [userId],
+        sql`${removing} AND ${isActiveAdmin(env, userId)}`
+      ),
+      revocationsOf(
+        db,
+        appsOwnedOrSharedNow(userId),
+        [userId],
+        sql`${removing} AND NOT ${isActiveAdmin(env, userId)}`
+      ),
+      db
+        .insert(memberRemovals)
+        .select(
+          sql`SELECT ${organizationId}, ${userId}, ${Date.now()}, NULL
           WHERE ${removing}`
-      )
-      .onConflictDoNothing()
-      .returning({ userId: memberRemovals.userId }),
-    outboxedIfChanged(db, memberEntry(by, "member.removed", memberId, userId)),
-    db.delete(teamMembers).where(and(eq(teamMembers.userId, userId), removed)),
-    // What an admin pinned of their teams: no use for someone removed.
-    db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
-    db
-      .delete(members)
-      .where(
-        and(
-          eq(members.organizationId, organizationId),
-          eq(members.userId, userId),
-          removed
         )
+        .onConflictDoNothing()
+        .returning({ userId: memberRemovals.userId }),
+      outboxedIfChanged(
+        db,
+        memberEntry(by, "member.removed", memberId, userId)
       ),
-    db.delete(sessions).where(and(eq(sessions.userId, userId), removed)),
-    // A sign-in code a guest still holds (auth/guest-codes.ts): its row
-    // names their address.
-    db
-      .delete(verifications)
-      .where(
-        and(
-          signInCodeOf(
-            sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
-          ),
-          removed
-        )
-      ),
-    // Their chat accounts too: the agent no longer knows them on any platform.
-    db
-      .delete(channelAccounts)
-      .where(and(eq(channelAccounts.userId, userId), removed)),
-    db
-      .delete(notifications)
-      .where(and(eq(notifications.personId, userId), removed)),
-    // The asks of theirs that wait: nobody decides a removed person's ask.
-    db
-      .delete(skillShares)
-      .where(
-        and(
-          eq(skillShares.requestedBy, userId),
-          eq(skillShares.status, "pending"),
-          removed
-        )
-      ),
-  ]);
+      db
+        .delete(teamMembers)
+        .where(and(eq(teamMembers.userId, userId), removed)),
+      // What an admin pinned of their teams: no use for someone removed.
+      db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
+      db
+        .delete(members)
+        .where(
+          and(
+            eq(members.organizationId, organizationId),
+            eq(members.userId, userId),
+            removed
+          )
+        ),
+      db.delete(sessions).where(and(eq(sessions.userId, userId), removed)),
+      // A sign-in code a guest still holds (auth/guest-codes.ts): its row
+      // names their address.
+      db
+        .delete(verifications)
+        .where(
+          and(
+            signInCodeOf(
+              sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
+            ),
+            removed
+          )
+        ),
+      // Their chat accounts too: the agent no longer knows them on any platform.
+      db
+        .delete(channelAccounts)
+        .where(and(eq(channelAccounts.userId, userId), removed)),
+      db
+        .delete(notifications)
+        .where(and(eq(notifications.personId, userId), removed)),
+      // The asks of theirs that wait: nobody decides a removed person's ask.
+      db
+        .delete(skillShares)
+        .where(
+          and(
+            eq(skillShares.requestedBy, userId),
+            eq(skillShares.status, "pending"),
+            removed
+          )
+        ),
+    ])
+  );
   return {
     removed: inserted.length > 0,
     kept: [...keptForAll, ...keptForSome],
@@ -481,7 +498,7 @@ const removeMember = async (
   by: Identity,
   userId: unknown
 ): Promise<{ connectionsDisconnected: number }> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = targetOf(by, userId);
   const membership = await membershipOf(env, target);
   if (membership) {
@@ -520,7 +537,7 @@ const revokeMemberSessions = async (
   by: Identity,
   userId: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = targetOf(by, userId);
   const membership = await membershipOf(env, target);
   if (!membership) {
@@ -530,7 +547,7 @@ const revokeMemberSessions = async (
   const [ended] = await auditedBatch(env, db, [
     db
       .delete(sessions)
-      .where(and(eq(sessions.userId, target), isActiveAdmin(by.userId)))
+      .where(and(eq(sessions.userId, target), isActiveAdmin(env, by.userId)))
       .returning({ id: sessions.id }),
     outboxedIfChanged(
       db,
@@ -560,7 +577,7 @@ const releaseTeamPin = async (
   userId: unknown,
   teamId: unknown
 ): Promise<{ released: boolean }> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const person = identifierSchema.safeParse(userId);
   const team = identifierSchema.safeParse(teamId);
   if (!(person.success && team.success)) {
@@ -574,7 +591,7 @@ const releaseTeamPin = async (
         and(
           eq(teamPins.userId, person.data),
           eq(teamPins.teamId, team.data),
-          isActiveAdmin(by.userId)
+          isActiveAdmin(env, by.userId)
         )
       )
       .returning({ userId: teamPins.userId }),
@@ -599,20 +616,18 @@ const directoryPlacement = async (
   env: Env,
   by: Identity
 ): Promise<DirectoryPlacement> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   return await directoryPlacementOf(env);
 };
 
 /**
  * Gives the member `userId` `role`, the admin themselves included. One
  * conditional update: it changes the role only while it still is the one
- * read here, so the event records the role it replaced, while the admin
- * still is one and, unless the new role is admin, while someone other than
- * `userId` is an admin too. Every change of membership or role goes through
- * a statement like it (`recordRemoval`), so however they race, the
- * organization keeps an admin. When another admin changed the role in
- * between, it changes nothing and says so: the admin sees the new role and
- * can try again.
+ * read here, so the event records the role it replaced, and while the admin
+ * still is one. The database refuses it should it demote the company's
+ * last admin (migration 0318), however it races. When another admin
+ * changed the role in between, it changes nothing and says so: the admin
+ * sees the new role and can try again.
  */
 const setMemberRole = async (
   env: Env,
@@ -620,7 +635,7 @@ const setMemberRole = async (
   userId: unknown,
   role: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = identifierSchema.safeParse(userId);
   const parsedRole = roleSchema.safeParse(role);
   if (!parsedRole.success) {
@@ -645,8 +660,6 @@ const setMemberRole = async (
     return;
   }
   const db = drizzle(env.DB);
-  const keepsAnAdmin =
-    newRole === "admin" ? sql`1` : activeAdminExists(target.data);
   const event = createAuditEvent(
     {
       actor: actorOf(by),
@@ -666,24 +679,26 @@ const setMemberRole = async (
   const reached = lowers(membership.role, newRole)
     ? reachedAs(target.data, membership.role)
     : sql`0`;
-  const [[changed], , kept] = await auditedBatch(env, db, [
-    db
-      .update(members)
-      .set({ role: newRole })
-      .where(
-        and(
-          eq(members.organizationId, organizationId),
-          eq(members.userId, target.data),
-          notRemoved(target.data),
-          eq(members.role, membership.role),
-          isActiveAdmin(by.userId),
-          keepsAnAdmin
+  const [[changed], , kept] = await keepingAnAdmin(
+    by,
+    auditedBatch(env, db, [
+      db
+        .update(members)
+        .set({ role: newRole })
+        .where(
+          and(
+            eq(members.organizationId, organizationId),
+            eq(members.userId, target.data),
+            notRemoved(target.data),
+            eq(members.role, membership.role),
+            isActiveAdmin(env, by.userId)
+          )
         )
-      )
-      .returning({ id: members.id }),
-    outboxedEventWhere(db, event, sql`changes() > 0`),
-    revocationsOf(db, reached, [target.data], storedEvent(event.id)),
-  ]);
+        .returning({ id: members.id }),
+      outboxedEventWhere(db, event, sql`changes() > 0`),
+      revocationsOf(db, reached, [target.data], storedEvent(event.id)),
+    ])
+  );
   if (changed) {
     identityChanged(env, [target.data]);
     await tellKept(env, kept);
@@ -696,10 +711,7 @@ const setMemberRole = async (
   if (!(await stillAdmin(env, by.userId))) {
     throw refusal(by, roleErrors.create("role.forbidden"));
   }
-  if (now.role !== membership.role) {
-    throw refusal(by, memberErrors.create("member.role_changed"));
-  }
-  throw refusal(by, memberErrors.create("member.last_admin"));
+  throw refusal(by, memberErrors.create("member.role_changed"));
 };
 
 /** Most `disconnectPersonal` batches the clock has in flight at once. */
@@ -823,9 +835,13 @@ const isRemovedEmail = (email: string): SQL => sql`EXISTS (
 )`;
 
 /** That `email` has an open invitation at `now` (`openInvitationAt`), as SQL. */
-const isInvitedEmail = (email: string, now: Date): SQL => sql`EXISTS (
+const isInvitedEmail = (
+  env: Pick<Env, "SIGN_IN">,
+  email: string,
+  now: Date
+): SQL => sql`EXISTS (
   SELECT 1 FROM ${invitations}
-  WHERE ${invitations.email} = ${email} AND ${openInvitationAt(now.getTime())}
+  WHERE ${invitations.email} = ${email} AND ${openInvitationAt(env, now.getTime())}
 )`;
 
 /** The organization's open invitations, newest first. For admins. */
@@ -833,7 +849,7 @@ const listInvitations = async (
   env: Env,
   by: Identity
 ): Promise<Invitation[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const rows = await drizzle(env.DB)
     .select({
       id: invitations.id,
@@ -845,7 +861,7 @@ const listInvitations = async (
     })
     .from(invitations)
     .innerJoin(users, eq(users.id, invitations.inviterId))
-    .where(openInvitationAt(Date.now()))
+    .where(openInvitationAt(env, Date.now()))
     .orderBy(desc(invitations.createdAt), asc(invitations.id));
   return rows.flatMap(({ role, invitedAt, expiresAt, ...invitation }) => {
     const parsed = roleSchema.safeParse(role);
@@ -878,7 +894,7 @@ const inviteRefusal = async (
     sql`SELECT ${isMemberEmail(email)} AS member,
       ${isRemovedEmail(email)} AS removed,
       ${erased} AS erased,
-      ${isInvitedEmail(email, now)} AS invited`
+      ${isInvitedEmail(env, email, now)} AS invited`
   );
   if (row.removed === 1 || row.erased === 1) {
     return memberErrors.create("member.invite_removed");
@@ -904,7 +920,7 @@ const inviteMember = async (
   email: unknown,
   role: unknown
 ): Promise<Invitation> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const parsedRole = roleSchema.safeParse(role);
   if (!parsedRole.success) {
     throw refusal(by, memberErrors.create("member.role_invalid"));
@@ -937,8 +953,8 @@ const inviteMember = async (
           WHERE NOT ${isMemberEmail(address.data)}
             AND NOT ${isRemovedEmail(address.data)}
             AND NOT ${erased}
-            AND NOT ${isInvitedEmail(address.data, now)}
-            AND ${isActiveAdmin(by.userId)}`
+            AND NOT ${isInvitedEmail(env, address.data, now)}
+            AND ${isActiveAdmin(env, by.userId)}`
       )
       .returning({ id: invitations.id }),
     outboxedIfChanged(db, {
@@ -974,7 +990,7 @@ const withdrawInvitation = async (
   by: Identity,
   invitationId: unknown
 ): Promise<void> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const parsed = identifierSchema.safeParse(invitationId);
   if (!parsed.success) {
     throw refusal(by, memberErrors.create("member.invitation_not_found"));
@@ -1002,7 +1018,7 @@ const withdrawInvitation = async (
           eq(invitations.id, parsed.data),
           eq(invitations.organizationId, organizationId),
           eq(invitations.status, "pending"),
-          isActiveAdmin(by.userId)
+          isActiveAdmin(env, by.userId)
         )
       )
       .returning({ id: invitations.id }),
@@ -1100,7 +1116,7 @@ export class MembersRpc extends CoreRpcTarget implements MembersApi {
 
   async guests(): Promise<Guest[]> {
     return await withPerson(this.#check, async (person) => {
-      requireMemberAdmin(person);
+      requireAdmin(person);
       return await guestsOf(this.#env);
     });
   }

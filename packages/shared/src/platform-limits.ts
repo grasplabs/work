@@ -205,8 +205,17 @@ export const platformLimits = {
   codeModeOutputBytes: 64 * kib,
 
   // Previews.
-  /** Accepted revisions before a preview's modules are reset. */
-  previewResetRevisions: 64,
+  /**
+   * Versions a preview's frame evaluates code of before it starts afresh:
+   * a bound of its own, as what the App's code allocates each time its
+   * modules evaluate (data built at module scope, a timer it starts) no
+   * byte count sees, and the frame's opaque origin gives no memory signal.
+   * Set where `previewResetBytes` trips already: measured in Chromium,
+   * each write grew the frame's heap by 15 to 27 KB while that counted 50
+   * to 83 KB of it (its CSS among them), so 32 MiB is 400 to 650 writes.
+   * A session of normal length never reaches it.
+   */
+  previewResetRevisions: 512,
   /** App JS and CSS loaded in all before a preview's modules are reset. */
   previewResetBytes: 32 * mib,
 } as const;

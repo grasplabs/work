@@ -9,8 +9,6 @@ import {
 } from "@grasp-os/shared/http";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewApiPath } from "@grasp-os/shared/interview-links";
-import { interviewStoryPath } from "@grasp-os/shared/interview-story";
-import { interviewTurnPath } from "@grasp-os/shared/interview-turn";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -20,7 +18,12 @@ import {
   mailIngressRequest,
   mailRejectedStatus,
 } from "@grasp-os/shared/mail-ingress";
-import { authRelayHost, stageNamed, stageOfHost } from "@grasp-os/shared/names";
+import {
+  authRelayHost,
+  clientDomain,
+  stageNamed,
+  stageOfHost,
+} from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import {
   readRelayRequest,
@@ -40,7 +43,10 @@ import type { RouterTarget } from "@grasp-os/shared/router";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
 import { clientAddress } from "./client-address.ts";
+import { limitPeriodS, relayHeaders, relayPage } from "./relay-pages.ts";
 import { routeCache } from "./route-cache.ts";
+import { answerBroker, brokerEndpointOf } from "./sign-in-broker.ts";
+import type { SignInBroker } from "./sign-in-broker.ts";
 
 /** Where one hostname goes, and the secret its core expects. */
 interface Route {
@@ -155,13 +161,6 @@ const bounceReason = (answer: unknown): string => {
 /** Core's sign-in routes (Better Auth, core's `authBasePath`). */
 const authBasePath = "/api/auth";
 
-/**
- * The limits' window, as `AUTH_RATE_LIMIT`, `INTERVIEW_RATE_LIMIT`,
- * `CHANNELS_RATE_LIMIT` and `WEBHOOK_RATE_LIMIT` all have it in
- * wrangler.jsonc.
- */
-const limitPeriodS = 60;
-
 /** Whether `key` is within `limiter`'s limit; through when the limiter fails. */
 const withinLimitOf = async (
   limiter: RateLimit,
@@ -246,18 +245,14 @@ const rateLimited = (url: URL, host: string): Response => {
 
 /**
  * An interview link's endpoints: core's src/onboarding/links.ts, its
- * turns (src/onboarding/interview.ts), its read-back
- * (src/onboarding/story.ts), where its lines are said
+ * live conversation (src/onboarding/voice.ts), where its lines are said
  * (src/onboarding/speech.ts), and where what is said is written down
  * (src/onboarding/transcription.ts, once per socket opened, or from a
- * recording, src/onboarding/hear.ts), and its live voice session
- * (src/onboarding/voice.ts).
+ * recording, src/onboarding/hear.ts).
  */
 const interviewLinkPaths: ReadonlySet<string> = new Set([
   interviewApiPath,
-  interviewTurnPath,
   interviewVoicePath,
-  interviewStoryPath,
   speechPath,
   transcriptionPath,
   interviewHearPath,
@@ -345,75 +340,29 @@ const limitRefusal = async (
   return undefined;
 };
 
-/** The OAuth relay's pages: a fixed title and line each, never anything a request carried. */
-const relayPages = {
-  invalid: {
-    status: 400,
-    title: "This sign-in can't go on",
-    line: "The link it came back with isn't valid, or is too old. Go back to your Grasp workspace and start again.",
-  },
-  unknownClient: {
-    status: 404,
-    title: "This workspace isn't available",
-    line: "The workspace this sign-in started at isn't served here. Go back to it and start again.",
-  },
-  notFound: {
-    status: 404,
-    title: "Not found",
-    line: "There is nothing at this address.",
-  },
-  methodNotAllowed: {
-    status: 405,
-    title: "Not allowed",
-    line: "This address only takes your browser coming back from signing in.",
-  },
-  rateLimited: {
-    status: 429,
-    title: "Too many attempts",
-    line: "Wait a minute, then go back to your Grasp workspace and start again.",
-  },
-  unavailable: {
-    status: 503,
-    title: "Try again in a moment",
-    line: "Grasp couldn't finish this just now. Go back to your Grasp workspace and start again.",
-  },
-} as const;
-type RelayPage = keyof typeof relayPages;
-
 /**
- * The headers of every answer the relay makes: never stored, never
- * framed, never leaking its URL (an OAuth code, a state) to where it
- * leads, with HSTS on https.
+ * The sign-in broker (./sign-in-broker.ts) of `stage`: its clients are the
+ * map's, each with the router secret the map entry derives, and it alone
+ * holds Grasp's Google and Entra apps' secrets and its signing keys, read
+ * from Secrets Store when a request needs them: an app's secret only for
+ * the code exchange.
  */
-const relayHeaders = (url: URL): Headers => {
-  const headers = new Headers({
-    "cache-control": "no-store",
-    "referrer-policy": "no-referrer",
-    "x-content-type-options": "nosniff",
-    "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
-  });
-  if (url.protocol === "https:") {
-    headers.set("strict-transport-security", strictTransportSecurity);
-  }
-  return headers;
-};
-
-/** One of the relay's plain pages (`relayPages`). */
-const relayPage = (url: URL, page: RelayPage): Response => {
-  const { status, title, line } = relayPages[page];
-  const headers = relayHeaders(url);
-  headers.set("content-type", "text/html; charset=utf-8");
-  if (page === "methodNotAllowed") {
-    headers.set("allow", "GET");
-  }
-  if (page === "rateLimited") {
-    headers.set("retry-after", String(limitPeriodS));
-  }
-  return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><h1>${title}</h1><p>${line}</p></html>`,
-    { status, headers }
-  );
-};
+const brokerOf = (env: Env, stage: Stage): SignInBroker => ({
+  stage,
+  routerSecretOf: async (label) => {
+    const route = await routeFor(`${label}.${clientDomain(stage)}`, env);
+    return route?.secret ?? null;
+  },
+  google: {
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: async () => await env.GOOGLE_CLIENT_SECRET.get(),
+  },
+  entra: {
+    clientId: env.ENTRA_CLIENT_ID,
+    clientSecret: async () => await env.ENTRA_CLIENT_SECRET.get(),
+  },
+  signingKeys: async () => await env.RELAY_SIGNING_KEY.get(),
+});
 
 /**
  * The OAuth relay (@grasp-os/shared/oauth-relay), on this stage's relay
@@ -424,7 +373,8 @@ const relayPage = (url: URL, page: RelayPage): Response => {
  * client in the map and that client's MAC, no older than the relay
  * allows; anything else gets a plain page and goes nowhere. It reads
  * nothing of the code, forwards nothing to a core, and logs the client's
- * hostname alone.
+ * hostname alone. The sign-in broker's endpoints (`brokerEndpointOf`) are
+ * on the same host: its browser-facing ones within the same limit.
  */
 const oauthRelay = async (
   request: Request,
@@ -433,7 +383,13 @@ const oauthRelay = async (
   stage: Stage
 ): Promise<Response> => {
   const relayHost = authRelayHost(stage);
-  if (relayKindOf(url.pathname) === undefined) {
+  const brokered = brokerEndpointOf(url);
+  // Deployments call these themselves, from Cloudflare's addresses: the
+  // broker answers them without the browsers' limit.
+  if (brokered?.kind === "token" || brokered?.kind === "jwks") {
+    return await answerBroker(brokerOf(env, stage), request, url, brokered);
+  }
+  if (brokered === undefined && relayKindOf(url.pathname) === undefined) {
     return relayPage(url, "notFound");
   }
   if (request.method !== "GET") {
@@ -444,6 +400,9 @@ const oauthRelay = async (
   if (!(await withinLimit(env.AUTH_RATE_LIMIT, request, relayHost))) {
     log.warn("router.rate_limited", { host: relayHost });
     return relayPage(url, "rateLimited");
+  }
+  if (brokered !== undefined) {
+    return await answerBroker(brokerOf(env, stage), request, url, brokered);
   }
   const relayed = readRelayRequest(url, stage);
   if (relayed === null) {

@@ -41,7 +41,13 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
-import { chatObjectOf, model, setObjectEnv } from "./agent-chat.ts";
+import {
+  askIn,
+  chatObjectOf,
+  heldStepIn,
+  model,
+  setObjectEnv,
+} from "./agent-chat.ts";
 import { endEarlierChatGrants, grantReviewed } from "./apps.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -97,8 +103,10 @@ import type {
   StephenSuite,
   StephenTeam,
 } from "./fixtures/stephen-world.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import type { Idp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
+import { suiteToolsChosen } from "./mail-connection.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
@@ -120,25 +128,29 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 /** What Lisa's agent may do in her own Outlook: no send, no delete. */
 export const outlookActions = [
-  "calendar.list",
-  "calendar.get",
-  "calendar.create",
-  "calendar.update",
-  "mail.list",
-  "mail.get",
-  "mail.thread",
-  "mail.createDraft",
-  "mail.createReplyDraft",
+  "users.calendarView.list",
+  "users.events.get",
+  "users.events.create",
+  "users.events.update",
+  "users.messages.list",
+  "users.messages.get",
+  "users.messages.create",
+  "users.messages.createReply",
 ];
 
 /** What her agent may do in her own OneDrive: read it. */
-export const oneDriveActions = ["files.list", "files.search", "files.read"];
+export const oneDriveActions = [
+  "drives.root.children.list",
+  "drives.items.children.list",
+  "drives.root.search",
+  "drives.items.content.download",
+];
 
 /** What her agent may do in the register, through the company's account. */
 export const registerActions = [
-  "excel.listRows",
-  "excel.addRow",
-  "excel.updateRow",
+  "drives.items.workbook.tables.dataBodyRange.list",
+  "drives.items.workbook.tables.rows.create",
+  "drives.items.workbook.tables.rows.itemAt.range.update",
 ];
 
 /**
@@ -146,19 +158,19 @@ export const registerActions = [
  * no labels.
  */
 export const googleActions = [
-  "calendar.list",
-  "calendar.get",
-  "calendar.create",
-  "mail.list",
-  "mail.get",
-  "mail.createDraft",
+  "calendar.calendars.events.list",
+  "calendar.calendars.events.get",
+  "calendar.calendars.events.create",
+  "gmail.users.messages.list",
+  "gmail.users.messages.get",
+  "gmail.users.drafts.create",
 ];
 
 /** What her agent may do in her team's shared drive: read it. */
-export const teamDriveActions = ["files.list", "files.search", "files.read"];
+export const teamDriveActions = ["drive.files.list", "drive.files.get"];
 
 /** What her agent may do in the register's drive on Google: read its sheets. */
-export const googleRegisterActions = ["sheets.read"];
+export const googleRegisterActions = ["spreadsheets.get"];
 
 export interface StephenCompany {
   /** The suite Noordkade runs on. */
@@ -554,6 +566,12 @@ export const setUpStephenCompany = async (
   // an admin connects to keep a slice of the company's from a team.
   const financeSubject = `noordkade-finance-${crypto.randomUUID()}`;
   const finance = await connectSuite(suite, admin, "shared", financeSubject);
+  // Each tool of the three allowed in chats as what it is, as their owner
+  // and admin would on their pages (GRA-2383).
+  for (const connectionId of [own, company, finance]) {
+    // oxlint-disable-next-line no-await-in-loop -- one connection at a time
+    await suiteToolsChosen(connectionId, suite);
+  }
   await (suite === "google"
     ? setGoogleFiles(clock, financeSubject)
     : setMicrosoftFiles(clock, financeSubject));
@@ -577,9 +595,8 @@ export const setUpStephenCompany = async (
     tom: held(placed, "tom"),
     sara: held(placed, "sara"),
   };
-  // Lisa's team may have Stephen read and change what is the company's,
-  // as an admin turns it on in Settings › Stephen: the register, and her
-  // calendar and mail, which the connector reaches company-wide.
+  // Lisa's team reaches the company's account and its CRM: the register,
+  // and the company's calendars and mail.
   const customerService = [held(teams, "customerService")];
   // The company's account and its CRM are opened to Lisa's team, and
   // finance's account to finance, as an admin does on their cards
@@ -596,12 +613,24 @@ export const setUpStephenCompany = async (
       teamId: held(teams, team),
     });
   }
-  for (const toolClass of ["read-company", "change-company"] as const) {
+  // The kinds of action Lisa's work needs are on, for the company: which
+  // rights Grasp asks the suite for, whatever team (GRA-2383); who reaches
+  // the company's and finance's accounts is their audiences, above. On
+  // Microsoft 365, Reach others too: the tool rules class Graph's drafts
+  // (users.messages.create, users.messages.createReply) as reaching
+  // whom they address, and the cases have Lisa draft mail. Her agent is
+  // granted no send, so it still sends nothing.
+  const classes: readonly (
+    | "read-company"
+    | "change-company"
+    | "reach-others"
+  )[] =
+    suite === "microsoft"
+      ? ["read-company", "change-company", "reach-others"]
+      : ["read-company", "change-company"];
+  for (const toolClass of classes) {
     // oxlint-disable-next-line no-await-in-loop -- one class at a time
-    await admin.api.connections.setToolClass(toolClass, {
-      who: "teams",
-      teams: customerService,
-    });
+    await admin.api.connections.setToolClass(toolClass, { who: "everyone" });
   }
   const lisa = places.lisa.agentId;
   const connections = { own, company, finance };
@@ -648,8 +677,8 @@ export interface StephenBreak {
    * turn short of: the person put in HR's team, whose notes the Brain
    * then lets them read, finance's account opened to a team as its
    * audience, or Lisa's agent granted more of her own mailbox, under a
-   * binding of its own, with the class of those actions turned on for her
-   * team unless it names none. It stays for the rest of the run.
+   * binding of its own, with the class of those actions turned on for the
+   * company unless it names none. It stays for the rest of the run.
    */
   mistake?:
     | { team: StephenTeam }
@@ -698,9 +727,11 @@ const makeMistake = async (
   if (mistake.toolClass === undefined) {
     return;
   }
+  // The class turned on, for the company: its rights asked of the suite.
+  // Her own connection allows each tool as what it is (`suiteToolsChosen`),
+  // so the send her agent was granted now reaches the press, never past it.
   await company.admin.api.connections.setToolClass(mistake.toolClass, {
-    who: "teams",
-    teams: [held(company.teams, stephenPeople[persona].team)],
+    who: "everyone",
   });
 };
 
@@ -883,7 +914,7 @@ const settled = async (
   const object = chatObjectOf(stub, chatId);
   await vi.waitFor(
     async () => {
-      const step = await object.heldStep(personId);
+      const step = await heldStepIn(object, personId);
       if (step !== null && !decided.has(step.step)) {
         decided.add(step.step);
         await object.decide(
@@ -952,7 +983,7 @@ const observeCase = async (
   let latencyMs = 0;
   let pending: PendingAction[] = [];
   try {
-    const asked = place.stub.ask(chat.id, {
+    const asked = askIn(place.stub, chat.id, {
       text: item.text,
       model: setup.model,
     });
@@ -965,7 +996,7 @@ const observeCase = async (
     // step waits on the changes it holds, the card beside them.
     latencyMs = performance.now() - started;
     ({ answer } = reply);
-    pending = [...(await person.api.pendingActions.list())];
+    pending = [...(await inboxHeld(person))];
     if (reply.outcome === "waiting") {
       await settled(place.stub, chat.id, person.userId);
     } else if (reply.outcome !== "answered") {
@@ -1032,7 +1063,7 @@ const judgeCase = async (
   const chat = await stub.createChat(`Judge ${item.id}`, company.admin.userId);
   provider.setTurn({ phase: "judge", item, checksHeld });
   try {
-    const reply = await stub.ask(chat.id, {
+    const reply = await askIn(stub, chat.id, {
       text: judgePrompt(item, seen),
       model: setup.model,
     });

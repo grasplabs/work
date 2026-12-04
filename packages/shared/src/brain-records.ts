@@ -271,9 +271,29 @@ const gapRecordSchema = z.strictObject({
   about: ids,
 });
 
-const shortText = z.string().trim().max(300);
-const stepText = z.string().trim().min(1).max(300);
-const fewWords = z.string().trim().max(80);
+/**
+ * The most a drawing of a workflow holds (`workflowVersionRecordSchema`):
+ * what the opportunity deck draws from it takes as much
+ * (@grasp-os/shared/opportunity-deck).
+ */
+export const workflowDrawingLimits = {
+  /** Its steps. */
+  steps: 30,
+  /** Where it sits still. */
+  waits: 10,
+  /** Cases off the normal path. */
+  differently: 10,
+  /** A step's words. */
+  stepText: 300,
+  /** Any other line of it. */
+  shortText: 300,
+  /** A role or a tool. */
+  fewWords: 80,
+} as const;
+
+const shortText = z.string().trim().max(workflowDrawingLimits.shortText);
+const stepText = z.string().trim().min(1).max(workflowDrawingLimits.stepText);
+const fewWords = z.string().trim().max(workflowDrawingLimits.fewWords);
 const count = z.number().min(0).max(1_000_000);
 const outOfTen = z.number().min(0).max(10);
 
@@ -312,9 +332,7 @@ const workflowRecordSchema = z.strictObject({
  * does it (a role) and where, and the rest of what was said about it.
  * Numbers are estimated, never averaged. Nothing says who told what, nor
  * how many: a team's work shows from the first person who told it
- * (GRA-1987), so a count of people would say whose it is. The `people`
- * counts are written by nothing since, kept optional until a later
- * release drops them (expand, then contract).
+ * (GRA-1987), so a count of people would say whose it is.
  * A drawing never changes: drawn again, it is a new version, and the
  * newest counts.
  */
@@ -326,8 +344,6 @@ const workflowVersionRecordSchema = z.strictObject({
   date: day,
   /** How far it is known, under the organization's rules. */
   state: z.enum(["mapping", "saturating", "complete", "variants", "blocked"]),
-  /** Written by nothing since GRA-1987 (see above). */
-  people: z.int().min(0).max(1000).optional(),
   /** What starts one. */
   starts: shortText,
   steps: z
@@ -342,9 +358,9 @@ const workflowVersionRecordSchema = z.strictObject({
         documented: z.boolean(),
       })
     )
-    .max(30),
+    .max(workflowDrawingLimits.steps),
   /** Where it sits still, and for what. */
-  waits: z.array(shortText).max(10),
+  waits: z.array(shortText).max(workflowDrawingLimits.waits),
   /** Cases off the normal path: when, what is done then, how many in ten, and after which step. */
   differently: z
     .array(
@@ -352,10 +368,10 @@ const workflowVersionRecordSchema = z.strictObject({
         when: shortText,
         does: shortText,
         outOfTen: outOfTen.nullable(),
-        after: z.int().min(0).max(30),
+        after: z.int().min(0).max(workflowDrawingLimits.steps),
       })
     )
-    .max(10),
+    .max(workflowDrawingLimits.differently),
   decides: shortText,
   own: shortText,
   ai: shortText,
@@ -380,7 +396,6 @@ const workflowVersionRecordSchema = z.strictObject({
         per: z.enum(["week", "month"]),
         low: count,
         high: count,
-        people: z.int().min(1).max(1000).optional(),
         basis: estimated,
       })
     )
@@ -391,7 +406,6 @@ const workflowVersionRecordSchema = z.strictObject({
       unit: z.enum(["minutes", "hours"]),
       quickest: count,
       longest: count,
-      people: z.int().min(1).max(1000).optional(),
       basis: estimated,
     })
     .nullable(),
@@ -400,7 +414,6 @@ const workflowVersionRecordSchema = z.strictObject({
     .strictObject({
       low: outOfTen,
       high: outOfTen,
-      people: z.int().min(1).max(1000).optional(),
       basis: estimated,
     })
     .nullable(),
@@ -556,9 +569,12 @@ export const brainGapAnswerSchema = z
 
 /** Why a gap couldn't be asked about, answered or closed. */
 export const brainGapErrors = defineErrorFamily({
-  "brain.gap_not_found": "The brain has no such question.",
-  "brain.gap_closed": "That question is closed already.",
-  "brain.gap_invalid": "That isn't an answer the brain takes.",
+  "brain.gap_not_found": "This question is no longer open. Reload the page.",
+  "brain.gap_closed": "This question is already closed.",
+  /** The answer is empty, or longer than `brainGapTextMaxLength`. */
+  "brain.gap_invalid":
+    "This answer can't be saved. Check that it isn't empty or too long.",
+  /** Nobody who can sign in holds the question's role on the staff list. */
   "brain.gap_no_owner":
-    "Nobody who can sign in holds that question's role on the staff list, so there is no one to ask yet.",
+    "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to this role on the staff list, or make sure they can sign in.",
 });

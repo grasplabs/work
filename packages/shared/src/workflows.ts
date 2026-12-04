@@ -59,42 +59,39 @@ export const expressionErrors = defineErrorFamily({
 /** Why a workflow call was refused. */
 export const workflowErrors = defineErrorFamily({
   "workflow.invalid": "That isn't a valid request for a workflow.",
-  "workflow.not_found": "The App's current version has no such workflow.",
-  "workflow.run_not_found": "There's no such workflow run.",
   "workflow.run_details_removed":
-    "This run's details were removed when its retention ended, so there is nothing left to work out a fix from.",
+    "This run ended too long ago, so its details are no longer kept.",
   "workflow.outside_step":
     "A workflow calls its connections only inside a step: code between steps runs again on every replay.",
   "workflow.control_conflict":
-    "Another pause, resume or cancel of this run is still being applied, or the run is being cancelled: wait for it, then try again.",
-  "workflow.control_refused":
-    "The run has ended, so it can't be paused, resumed or cancelled.",
+    "This run is already being paused, resumed or stopped. Wait a moment, then try again.",
+  "workflow.control_refused": "This run has already ended.",
   "workflow.control_rolling_back":
-    "The run is rolling back what it did, so it can't be paused, resumed or cancelled until that's done.",
+    "This run is undoing what it did. Try again when that's finished.",
   "workflow.too_many_steps":
-    "This run has taken as many steps as a workflow run may: split the work over more runs.",
+    "This run stopped because it reached the most steps one run may take. Ask Grasp in the chat to split the work into smaller runs.",
   "workflow.too_many_attempts":
-    "This step has failed as many times as a step may.",
+    "This step failed too many times, so the run stopped.",
   "workflow.lineage_limit":
-    "This workflow run, with the runs it started, has reached a limit it may have: how many steps a run takes, how deep its runs nest, how many runs it starts, how long its steps run in all, how many calls its steps make, or how old it is. No more of it can be admitted.",
+    "This run stopped because it reached one of Grasp's limits for a single run, such as how long it may run. Ask Grasp in the chat to split the work.",
   "workflow.between_steps_limit":
-    "This workflow run's code spent as long outside its steps as it may: wait with a step's sleep, not a timer, and do the work inside steps.",
+    "This workflow has a problem in its code and was stopped. Ask Grasp in the chat to fix it.",
   "workflow.lineage_busy":
-    "Steps still running in this workflow run, or in runs it started, hold what's left of its run time. Try again once they finish.",
+    "This run is still busy with earlier steps. Try again when they finish.",
   "workflow.queued":
-    "As many workflow steps as may run at once, in this App or in the organization, are already running. This one waits and runs once one finishes.",
+    "Too many other workflow steps are running. This step runs as soon as one finishes.",
   "workflow.queue_timeout":
-    "This workflow step waited to run for as long as a step may wait, so it was stopped. Steps already running kept the organization or this App busy throughout: try again later.",
+    "This step waited too long because too many other workflow steps were running, so it stopped. Try again later.",
   "workflow.idempotency_key_invalid":
     "A workflow's connection calls take their step's own idempotency key (the `idempotencyKey` a side-effect step gets), or none: the platform keeps side effects to once per step and run.",
   "workflow.email_taken":
     "Another workflow already receives mail at this address.",
   // What a step or run failed with when its error named no code of its
   // own: the audit log and failure reports carry these instead.
-  "workflow.step_failed": "A step of the workflow failed.",
-  "workflow.run_failed": "The workflow run failed.",
+  "workflow.step_failed": "A step of this workflow failed.",
+  "workflow.run_failed": "This run failed.",
   "workflow.compensation_failed":
-    "The workflow run failed, and undoing what it had done failed too.",
+    "This run failed, and Grasp couldn't undo the steps it had already done. Check what it changed.",
 });
 
 /**
@@ -239,8 +236,15 @@ const mailboxSchema = z.object({ name: z.string(), address: z.string() });
 
 /**
  * A message an email trigger received, as its run gets it as input. `id`
- * is the SHA-256 of its bytes. `from` is what the message's header says,
- * which its sender can write anything in: nothing vouches for it. Bounded
+ * is the SHA-256 of its bytes. `from` is the message's one From mailbox,
+ * which its sender can write anything in: nothing vouches for it. A
+ * message without one (no From, several, a group, or one RFC 5322's
+ * grammar doesn't read) gives its envelope sender with an empty name, only
+ * when the receiving server's SPF check passed that very address, and
+ * otherwise an empty name and address: no sender. An empty address is no
+ * email address, so a trigger that maps `/from/address` into an argument
+ * held to be one (`email`) refuses such a message's start, audited as
+ * `workflow.email.refused`, and the message is dropped. Bounded
  * to fit a run's input (128 KiB of JSON): at most 100 each of `to`, `cc` and
  * `attachments` (listed, their content never included), names, addresses and file names
  * cut at 256 characters and the subject at 1,000, and as much of its
@@ -297,10 +301,10 @@ const maxEventPayloadLength = 64 * 1024;
  * has the ID in full. `resource` narrows it to a part of
  * the connection (a mailbox, a drive), when the source says. `action` is
  * the connector's read action whose data the event carries (such as
- * `mail.list`): an App hears the event only through a permission that
- * allows it, as it could only read the data with one. `owner` is a
- * personal connection's owner (their user ID), whom only their own Apps
- * hear from; null for a shared connection.
+ * `mail.list`): a connector trigger hears the event only through a
+ * permission that allows it, as it could only read the data with one.
+ * `owner` is a personal connection's owner (their user ID), for whose
+ * triggers alone it is; null for a shared connection.
  */
 export const connectorEventSchema = z.object({
   id: z.string().min(1).max(200),
@@ -596,12 +600,10 @@ export type RunHistoryEntry = {
       /** A decision's ID for a decision; the wait's own otherwise. */
       waitId: string;
       /**
-       * `blocked`: a side effect of the step `stepId` is held until the
-       * person the run acts for decides. `outcome_unknown`: a side effect
-       * of it was sent and its answer lost, so nobody can tell whether it
-       * took effect, until that person says (`UnknownOutcomesApi`).
+       * `blocked`: the step `stepId` sleeps out the wait its call named
+       * (its connector's limit, say) before it runs again.
        */
-      waitKind: "timer" | "event" | "decision" | "blocked" | "outcome_unknown";
+      waitKind: "timer" | "event" | "decision" | "blocked";
       state: "opened" | "closed";
       deadline: number | null;
     }

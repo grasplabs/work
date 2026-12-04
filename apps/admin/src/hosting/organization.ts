@@ -6,28 +6,17 @@
  * its jurisdiction and can't move, and an on-prem install is its own.
  */
 import "@tanstack/react-start/server-only";
+import type {
+  hostingKinds,
+  Jurisdiction,
+  OrganizationHosting,
+} from "@grasp-os/shared/deployer/hosting";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
 
-/** How an organization is hosted: in Grasp's cloud, or on its own premises. */
-export const hostingKinds = ["grasp_cloud", "on_prem"] as const;
-
 export type HostingKind = (typeof hostingKinds)[number];
-
-/** Where Grasp Cloud keeps an organization's data: in the EU, or in no jurisdiction. */
-export const jurisdictions = ["eu", "none"] as const;
-
-export type Jurisdiction = (typeof jurisdictions)[number];
-
-export const organizationHostingSchema = z.object({
-  hosting: z.enum(hostingKinds),
-  jurisdiction: z.enum(jurisdictions),
-});
-
-export type OrganizationHosting = z.infer<typeof organizationHostingSchema>;
 
 /**
  * The jurisdiction a client's databases and buckets are created in, as

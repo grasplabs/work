@@ -121,11 +121,22 @@ export interface McpToolResult {
 export class McpError extends Error {
   /** Whether the server answered, with more than connect reads. */
   readonly answerTooLarge: boolean;
+  /**
+   * The JSON-RPC error the server refused the request with, as it sent
+   * it, unchecked: its code and its `data`, if any.
+   */
+  readonly refusal: { code: number; data: unknown } | undefined;
 
-  constructor(message: string, cause?: unknown, answerTooLarge = false) {
+  constructor(
+    message: string,
+    cause?: unknown,
+    answerTooLarge = false,
+    refusal?: { code: number; data: unknown }
+  ) {
     super(message, { cause });
     this.name = "McpError";
     this.answerTooLarge = answerTooLarge;
+    this.refusal = refusal;
   }
 }
 
@@ -133,7 +144,13 @@ const rpcResponseSchema = z.object({
   jsonrpc: z.literal("2.0"),
   id: z.union([z.string(), z.number(), z.null()]).optional(),
   result: z.unknown().optional(),
-  error: z.object({ code: z.number(), message: z.string() }).optional(),
+  error: z
+    .object({
+      code: z.number(),
+      message: z.string(),
+      data: z.unknown().optional(),
+    })
+    .optional(),
 });
 type RpcResponse = z.infer<typeof rpcResponseSchema>;
 
@@ -383,23 +400,53 @@ export interface NativeMcpServer extends McpServer {
   send: (method: string, params: Record<string, Json>) => Promise<unknown>;
 }
 
+/** What a call past its deadline fails with, as an aborted fetch does. */
+const tookTooLong = (): DOMException =>
+  new DOMException("The call took too long", "TimeoutError");
+
 /**
  * A client for the MCP server at `endpoint`, reached through `send`,
- * reading responses of up to `maxBytes`.
+ * reading responses of up to `maxBytes`, for at most `timeoutMs` in all.
  */
 export const mcpServer = (
   endpoint: string,
   send: McpFetch,
-  maxBytes: number = maxResponseBytes
+  maxBytes: number = maxResponseBytes,
+  timeoutMs: number = callTimeoutMs
 ): NativeMcpServer => {
   let nextId = 1;
   let sessionId: string | null = null;
   let version = mcpProtocolVersion;
   let session: Promise<void> | undefined;
-  // One deadline for the whole call, however many requests it takes.
-  const deadline = AbortSignal.timeout(callTimeoutMs);
+  // One deadline for the whole call, however many requests it takes, each
+  // answer's last byte included; a timer per request rather than
+  // `AbortSignal.timeout`, so it ends with the request it belongs to, and a
+  // test's fake timers drive it as they drive the clock.
+  const endsAt = Date.now() + timeoutMs;
 
-  const post = async (body: object): Promise<Response> => {
+  /**
+   * `exchange`, aborted through the signal it is given at the deadline;
+   * never begun once the deadline has passed, so nothing is sent then.
+   */
+  const beforeDeadline = async <T>(
+    exchange: (signal: AbortSignal) => Promise<T>
+  ): Promise<T> => {
+    const left = endsAt - Date.now();
+    if (left <= 0) {
+      throw tookTooLong();
+    }
+    const timeout = new AbortController();
+    const timer = setTimeout(() => {
+      timeout.abort(tookTooLong());
+    }, left);
+    try {
+      return await exchange(timeout.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const post = async (body: object, signal: AbortSignal): Promise<Response> => {
     const headers = new Headers({
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
@@ -415,7 +462,7 @@ export const mcpServer = (
         body: JSON.stringify(body),
         // A redirect could carry the request somewhere else: never follow.
         redirect: "manual",
-        signal: deadline,
+        signal,
       })
     );
     if (!response.ok) {
@@ -430,11 +477,16 @@ export const mcpServer = (
     nextId += 1;
     let message: RpcResponse | undefined;
     try {
-      const response = await post({ jsonrpc: "2.0", id, method, params });
-      if (method === "initialize") {
-        sessionId = response.headers.get("mcp-session-id");
-      }
-      message = await readResponse(response, id, maxBytes);
+      message = await beforeDeadline(async (signal) => {
+        const response = await post(
+          { jsonrpc: "2.0", id, method, params },
+          signal
+        );
+        if (method === "initialize") {
+          sessionId = response.headers.get("mcp-session-id");
+        }
+        return await readResponse(response, id, maxBytes);
+      });
     } catch (error) {
       // A connection that failed or timed out may have delivered the request.
       throw error instanceof McpError
@@ -445,8 +497,12 @@ export const mcpServer = (
       throw new McpError(`No readable answer to ${method}`);
     }
     if (message.error !== undefined) {
+      const { code, data } = message.error;
       throw new McpError(
-        `The server refused ${method} (${message.error.code})`
+        `The server refused ${method} (${code})`,
+        undefined,
+        false,
+        { code, data }
       );
     }
     return message.result;
@@ -465,11 +521,13 @@ export const mcpServer = (
     }
     version = initialized.data.protocolVersion;
     try {
-      const notified = await post({
-        jsonrpc: "2.0",
-        method: "notifications/initialized",
+      await beforeDeadline(async (signal) => {
+        const notified = await post(
+          { jsonrpc: "2.0", method: "notifications/initialized" },
+          signal
+        );
+        await notified.body?.cancel();
       });
-      await notified.body?.cancel();
     } catch (error) {
       throw error instanceof McpError
         ? error
@@ -616,6 +674,43 @@ export const mcpHeaderValue = (value: string): string => {
   return `=?base64?${btoa(binary)}?=`;
 };
 
+/**
+ * Request `id` of `method` to the server at `endpoint`, as connect sends
+ * every 2026-07-28 request, the probe before sign-in (mcp-discovery.ts)
+ * included: its version, method and tool in its headers as in its body,
+ * and who sends it and what it can do in its `_meta`, which the
+ * specification requires of each request. `headers` (a call's
+ * `Mcp-Param-*`) go along. It never follows a redirect, which could carry
+ * it somewhere else.
+ */
+export const modernRequest = (
+  endpoint: string,
+  { id, method, params }: { id: number; method: string; params: object },
+  signal: AbortSignal,
+  headers: Readonly<Record<string, string>> = {}
+): Request => {
+  const sent = new Headers(headers);
+  sent.set("content-type", "application/json");
+  sent.set("accept", "application/json, text/event-stream");
+  sent.set("mcp-protocol-version", modernProtocolVersion);
+  sent.set("mcp-method", method);
+  if ("name" in params && typeof params.name === "string") {
+    sent.set("mcp-name", mcpHeaderValue(params.name));
+  }
+  return new Request(endpoint, {
+    method: "POST",
+    headers: sent,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method,
+      params: { ...params, _meta: clientMeta },
+    }),
+    redirect: "manual",
+    signal,
+  });
+};
+
 /** A tool as a modern server lists it: nothing in it read yet. */
 export interface ListedServerTool {
   name: string;
@@ -690,14 +785,6 @@ export const modernMcpServer = (
   ): Promise<unknown> => {
     const id = nextId;
     nextId += 1;
-    const sent = new Headers(headers);
-    sent.set("content-type", "application/json");
-    sent.set("accept", "application/json, text/event-stream");
-    sent.set("mcp-protocol-version", modernProtocolVersion);
-    sent.set("mcp-method", method);
-    if (typeof params.name === "string") {
-      sent.set("mcp-name", mcpHeaderValue(params.name));
-    }
     let message: RpcResponse | undefined;
     const timeout = new AbortController();
     const timer = setTimeout(
@@ -710,19 +797,7 @@ export const modernMcpServer = (
     );
     try {
       const response = await send(
-        new Request(endpoint, {
-          method: "POST",
-          headers: sent,
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            method,
-            params: { ...params, _meta: clientMeta },
-          }),
-          // A redirect could carry the request somewhere else: never follow.
-          redirect: "manual",
-          signal: timeout.signal,
-        })
+        modernRequest(endpoint, { id, method, params }, timeout.signal, headers)
       );
       if (!response.ok) {
         await response.body?.cancel();

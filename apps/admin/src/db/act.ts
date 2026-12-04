@@ -2,15 +2,16 @@
  * How the admin changes anything: the change and its audit event in one
  * D1 batch, so neither lands without the other (threat model R19, CO6). A
  * change outside the database (a run started) is recorded first, on
- * its own (`audit`).
+ * its own (`audit`). Once it is written, staff's open pages are told
+ * (`notifyChange`, src/live.ts), never from inside the batch.
  */
-import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
+import { notifyChange } from "../live.ts";
 import { auditEvents } from "./schema.ts";
 
 export type AdminDatabase = DrizzleD1Database;
@@ -18,8 +19,8 @@ export type AdminDatabase = DrizzleD1Database;
 /** The admin's database, through Drizzle. */
 export const adminDatabase = (d1: D1Database): AdminDatabase => drizzle(d1);
 
-/** Who acted: a staff member, or the admin itself (its cron and workflows). */
-export type Actor = Staff | "system";
+/** Who acted: a staff member, by email, or the admin itself (its cron and workflows). */
+export type Actor = Pick<Staff, "email"> | "system";
 
 /** What happened, as the audit log records it: identifiers, never content. */
 export interface AdminEvent {
@@ -69,6 +70,7 @@ export const act = async (
   // matter. (`actIfChanged` is different: its event must follow the
   // statement whose changes it reads.)
   await db.batch([record, ...statements]);
+  notifyChange(event.clientId);
 };
 
 /**
@@ -82,6 +84,7 @@ export const audit = async (
   event: AdminEvent
 ): Promise<void> => {
   await db.insert(auditEvents).values(rowOf(actor, event));
+  notifyChange(event.clientId);
 };
 
 /**
@@ -128,5 +131,8 @@ export const actIfChanged = async (
 ): Promise<boolean> => {
   const record = auditIfChanged(db, actor, event);
   const [, recorded] = await db.batch([statement, record, ...following]);
+  if (recorded.length > 0) {
+    notifyChange(event.clientId);
+  }
   return recorded.length > 0;
 };

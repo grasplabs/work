@@ -41,8 +41,8 @@ export const nothingRanCodes: ReadonlySet<string> = new Set([
   "mutation.concurrent_change",
   "query.concurrent_change",
   "submission.superseded",
-  // A draft's server code still being sealed: nothing reached it.
-  "version.seal_slow",
+  // A preview whose build isn't kept yet: nothing reached the App's code.
+  "page.build_slow",
 ]);
 
 /**

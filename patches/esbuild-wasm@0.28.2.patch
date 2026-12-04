@@ -1,0 +1,20 @@
+diff --git a/esm/browser.js b/esm/browser.js
+index 383c5600908d3737ee6ed4132b2b789bc063de50..25cc41027d255ebd5bd1081eb1a6887892683529 100644
+--- a/esm/browser.js
++++ b/esm/browser.js
+@@ -2542,6 +2542,15 @@ var startRunningService = async (wasmURL, wasmModule, useWorker) => {
+         };
+         let go = new globalThis.Go();
+         go.argv = ["", `--service=${"0.28.2"}`];
++        // Grasp patch: esbuild's Go runtime collects garbage once its heap
++        // has grown by a quarter since the last collection, not doubled
++        // (Go's default, GOGC=100). A WebAssembly memory never shrinks and
++        // Cloudflare counts all of it against the builder's 128 MB: builds
++        // of many modules took 13 to 34 MB less, the same output byte for
++        // byte. esbuild's `initialize` takes no environment for Go. Never
++        // GOMEMLIMIT: a build whose live set passed it spent minutes
++        // collecting (one went from 1.9 s to 302 s).
++        go.env = { GOGC: "25" };
+         tryToInstantiateModule(wasm, go).then(
+           (instance) => {
+             postMessage(null);

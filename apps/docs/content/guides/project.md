@@ -147,8 +147,8 @@ The App's Pages aren't listed anywhere: the files in `src/routes/` are its route
 - `server`: the constructors (`query`, `mutation`, `action`, `doc`) and the types of `ctx`.
 - `api`: a reference to each public function, for Pages and tests.
 - `internal`: a reference to each internal function, for server code.
-- `dataModel`: the types of your tables (`Doc`, `Id`).
+- `dataModel`: the types of your tables. `Doc<"table">` is a record, `Id<"table">` its ID and `Doc<"table">["field"]` a field's type, in Pages and server code. `DataModel`, the schema's own types, is for server code only: Pages, and declaration files at the App's root (which Pages read too), use `Doc` and `Id`.
 
-A reference holds only the function's name (`{ name: "tasks.list" }`). Its types come from the function's own code, as in Convex, so renaming an argument shows up in every Page that passes it.
+A reference holds only the function's name (`{ name: "tasks.list" }`). Its types come from the function's declaration, so renaming an argument shows up in every Page that passes it. For a function that declares `returns`, its arguments and result are the types its `args` and `returns` describe. For one that doesn't, the result is whatever its handler returns, as in Convex.
 
 Never edit them: Grasp refuses changes to `server/_generated/` and writes it again on every save. Publishing generates it again from the version's code and definition, so a release always holds what Grasp generates.

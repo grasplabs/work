@@ -58,6 +58,16 @@ const idp = mockIdp();
 
 const by = { type: "system" } as const;
 const dayMs = 24 * 60 * 60 * 1000;
+
+/**
+ * A clock the day after, as the alarm runs the opinions once the day is
+ * over: past the minute a failed run waits before it is tried again. An
+ * alarm already going when the test held it runs on; on a slow runner its
+ * opinions run failed amid a later test, and at the clock of now that
+ * test's next run waited behind the failure and did nothing.
+ */
+const tomorrow = (): number => Date.now() + dayMs + 60_000;
+
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** The teams of the company, in order, and the names of their people. */
@@ -286,12 +296,12 @@ const formOpinions = async (
 ) => {
   const store = onboardingStore(env);
   const ran: string[] = [];
-  const tomorrow = Date.now() + dayMs + 60_000;
+  const dayAfter = tomorrow();
   const { requests } = await answeringWith(model, async () => {
     // At most a run a team, and the merge.
     for (let run = 0; run < 10; run += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one run at a time, as the alarm runs them
-      const did = await store.opinionsNext(tomorrow);
+      const did = await store.opinionsNext(dayAfter);
       if (did === null) {
         return;
       }
@@ -847,13 +857,14 @@ describe(
     it("take in only what was agreed as a run began: a line added while it runs counts towards the next five, never that run", async () => {
       const { ids } = await threeTeamsTold();
       const store = onboardingStore(env);
+      const dayAfter = tomorrow();
       // Sales, a meeting person: their team is put together last (by id).
       const late = ids[1]?.[2] ?? "";
       const steps: string[] = [];
       await answeringWith(invoicesModel, async () => {
         for (let run = 0; run < 10; run += 1) {
           // oxlint-disable-next-line no-await-in-loop -- one run at a time, as the alarm runs them
-          const did = await store.opinionsNext();
+          const did = await store.opinionsNext(dayAfter);
           if (did === null) {
             return;
           }
@@ -1011,6 +1022,7 @@ describe(
         );
       }
       const store = onboardingStore(env);
+      const dayAfter = tomorrow();
       let moved: boolean | null = null;
       await answeringWith(
         async (requests) => {
@@ -1028,7 +1040,7 @@ describe(
         async () => {
           for (let run = 0; run < 10; run += 1) {
             // oxlint-disable-next-line no-await-in-loop -- one run at a time
-            const did = await store.opinionsNext();
+            const did = await store.opinionsNext(dayAfter);
             if (did === null || did === "opinions") {
               return;
             }
@@ -1461,7 +1473,7 @@ describe(
       });
       const before = await kept();
       await onboardingStore(env).saveRoster(offWith(ids[1]?.[0] ?? ""), by);
-      await onboardingStore(env).opinionsNext();
+      await onboardingStore(env).opinionsNext(tomorrow());
       expect({
         before: Object.values(before).map((count) => count > 0),
         after: await kept(),
@@ -1536,6 +1548,7 @@ describe(
       // characters at most, which neither a team of 210 lines nor the
       // company's 330 candidates fits.
       const store = onboardingStore(env);
+      const dayAfter = tomorrow();
       let done = false;
       const fake = await answeringProvider(
         async (requests) => {
@@ -1547,7 +1560,7 @@ describe(
       try {
         for (let run = 0; run < 10; run += 1) {
           // oxlint-disable-next-line no-await-in-loop -- one run at a time, as the alarm runs them
-          const did = await store.opinionsNext();
+          const did = await store.opinionsNext(dayAfter);
           if (did === null || did === "opinions") {
             break;
           }
@@ -1663,6 +1676,7 @@ describe(
     it("note nobody of a team switched off while the merge's model is asked", async () => {
       const { it3 } = await tenTold();
       const store = onboardingStore(env);
+      const dayAfter = tomorrow();
       let switched = false;
       await answeringWith(
         async (requests) => {
@@ -1675,7 +1689,7 @@ describe(
         async () => {
           for (let run = 0; run < 10; run += 1) {
             // oxlint-disable-next-line no-await-in-loop -- one run at a time
-            const did = await store.opinionsNext();
+            const did = await store.opinionsNext(dayAfter);
             if (did === null || did === "opinions") {
               return;
             }

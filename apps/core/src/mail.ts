@@ -4,16 +4,21 @@ import type { MailFrom } from "@grasp-os/shared/deployment-config";
 
 // Sending one email, as the mail outbox (mail-outbox.ts) hands it over:
 // from `MAIL_FROM`, through the `EMAIL` binding. The binding is the adapter
-// interface, as core's R2 bindings are (on-prem/r2.ts): on Cloudflare it is
-// Email Sending's `send_email`; on-prem it can be bound to a service of its
-// own that takes the same message and sends it another way. Where it is
-// unbound, as on plain workerd, or `MAIL_FROM` is unset, nothing is sent and
-// the mail fails with the reason: never silently.
+// interface, as core's R2 bindings are (on-prem/r2.ts): hosted, the admin
+// binds it to the gateway's `Mail` entrypoint (apps/gateway), which sends
+// from the stage's one sender through Email Sending and answers as
+// `send_email` does; in local dev it is Email Sending's own binding. Where
+// it is unbound, as on plain workerd, or `MAIL_FROM` is unset, nothing is
+// sent and the mail fails with the reason: never silently.
 //
-// What Email Sending answers, sorted here: a quota or a passing failure is
-// tried again later (`retry`); anything else ends the mail (`failed`), a
-// suppressed recipient and an unverified sender among them, with the code
-// as the reason. Neither the mail's words nor its recipient are logged
+// What Email Sending answers, sorted here: its rate limit, or the
+// gateway's per organization, holds the mail back for a minute (`busy`);
+// a daily limit, its or the gateway's per organization, until it frees
+// up (`capped`, with the limit when the gateway says it; the outbox says
+// how long, mail-outbox.ts); a passing failure
+// is tried again later (`retry`); anything else ends the mail (`failed`),
+// a suppressed recipient, an unverified sender and mail staff stopped
+// (`E_ACCOUNT_SUSPENDED`) among them, with the code as the reason. Neither the mail's words nor its recipient are logged
 // here: a mail can carry someone's interview link.
 
 /** One email, as it goes out: its words are already filled in. */
@@ -28,6 +33,12 @@ export interface OutgoingMail {
   unsubscribe?: string;
   /** The mail's language (`Content-Language`). */
   language?: string;
+  /**
+   * Whether it is a guest's sign-in code: the gateway neither holds those
+   * to the organization's daily limit nor counts them (its
+   * src/mail-quota.ts).
+   */
+  signInCode?: true;
 }
 
 /** What sends mail: the `EMAIL` binding's `send`, or on-prem's own. */
@@ -38,22 +49,42 @@ export interface MailTransport {
 /** What became of one try at sending. */
 export type SendOutcome =
   | { outcome: "sent"; messageId: string }
+  | { outcome: "busy"; reason: string }
+  | { outcome: "capped"; reason: string; limit: number | null }
   | { outcome: "retry"; reason: string }
   | { outcome: "failed"; reason: string };
 
 /** Nothing sends mail here: no `EMAIL` bound. */
-export const noSender = "mail.no_sender";
+const noSender = "mail.no_sender";
 /** Nobody to send it from: `MAIL_FROM` unset, or not one core takes. */
 export const noFrom = "mail.no_from";
 
+/** Email Sending's code for a send past its rate limit, or the gateway's. */
+const rateLimited = "E_RATE_LIMIT_EXCEEDED";
+
+/** Email Sending's code for a send past its daily quota, or the gateway's daily limit. */
+export const dailyLimited = "E_DAILY_LIMIT_EXCEEDED";
+
+/** Email Sending's code for an account it paused: the gateway's for mail staff stopped. */
+export const mailStopped = "E_ACCOUNT_SUSPENDED";
+
 /**
- * Email Sending's codes worth trying again: its quotas, which free up
- * later, and its own passing failures. A daily quota takes up to a day,
- * which the outbox's backoff covers.
+ * Whether the deployment's mail goes out, as one try says: sent, or
+ * refused because staff stopped it; undefined for a try that says neither.
+ * Every send notes it (the onboarding store's `noteMailFlow`), for the
+ * company's admin's notice.
  */
+export const mailFlowOf = (sent: SendOutcome): boolean | undefined => {
+  if (sent.outcome === "sent") {
+    return true;
+  }
+  return sent.outcome === "failed" && sent.reason === mailStopped
+    ? false
+    : undefined;
+};
+
+/** Email Sending's codes worth trying again: its own passing failures. */
 const retryable: ReadonlySet<string> = new Set([
-  "E_RATE_LIMIT_EXCEEDED",
-  "E_DAILY_LIMIT_EXCEEDED",
   "E_INTERNAL_SERVER_ERROR",
   "E_DELIVERY_FAILED",
 ]);
@@ -84,9 +115,9 @@ const transportOf = (
 
 /**
  * Whether the deployment can send mail where it runs: something is bound
- * to send it (`EMAIL`). Not where its hosting gives it none, as Workers
- * for Platforms doesn't yet (GRA-965). A sender left unset (`MAIL_FROM`)
- * is a setting to fix, not the hosting: each mail then fails, saying so.
+ * to send it (`EMAIL`), as nothing is on-prem without a sender. A sender
+ * left unset (`MAIL_FROM`) is a setting to fix, not the hosting: each mail
+ * then fails, saying so.
  */
 export const mailSends = (env: Partial<Pick<Env, "EMAIL">>): boolean =>
   transportOf(env) !== undefined;
@@ -116,7 +147,9 @@ export const sendMail = async (
     headers["Content-Language"] = mail.language;
   }
   try {
-    const { messageId } = await transport.send({
+    // A sign-in code says so beside what Email Sending reads, which only
+    // the gateway's `Mail` takes.
+    const message: EmailMessageBuilder & { signInCode?: true } = {
       from: { name: from.name, email: from.address },
       to: mail.to,
       subject: mail.subject,
@@ -124,12 +157,28 @@ export const sendMail = async (
       html: mail.html,
       ...(mail.replyTo === undefined ? {} : { replyTo: mail.replyTo }),
       headers,
-    });
+      ...(mail.signInCode === true ? { signInCode: true } : {}),
+    };
+    const { messageId } = await transport.send(message);
     return { outcome: "sent", messageId };
   } catch (error) {
     const code = codeOf(error);
     if (code === undefined) {
       return { outcome: "retry", reason: "mail.unreachable" };
+    }
+    if (code === rateLimited) {
+      return { outcome: "busy", reason: code };
+    }
+    if (code === dailyLimited) {
+      const limit: unknown =
+        typeof error === "object" && error !== null
+          ? Reflect.get(error, "limit")
+          : undefined;
+      return {
+        outcome: "capped",
+        reason: code,
+        limit: Number.isSafeInteger(limit) ? Number(limit) : null,
+      };
     }
     return retryable.has(code)
       ? { outcome: "retry", reason: code }

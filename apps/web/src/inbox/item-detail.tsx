@@ -536,15 +536,9 @@ const HeldItem = ({
   const { t } = useLingui();
   const { action } = source;
   const shown = useShown(action);
-  // Nobody approves what they can't read: withheld, it is only declined.
-  let approveHeld: string | undefined;
-  if (action.withheld === "revoked") {
-    approveHeld = t`What this would send is withheld: the run that asked for it may no longer read what it read, so you can only decline it.`;
-  } else if (action.withheld === "unchecked") {
-    approveHeld = t`What this would send can't be shown right now, so you can only decline it for now. Try again in a moment.`;
-  } else if (shown.unseen) {
-    approveHeld = t`Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm.`;
-  }
+  const approveHeld = shown.unseen
+    ? t`Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm.`
+    : undefined;
   return (
     <ApprovalFrame
       approveHeld={approveHeld}
@@ -1001,6 +995,7 @@ const ElsewhereItem = ({ frame }: { frame: Frame }) => {
   const labels: Partial<Record<InboxSource["type"], string>> = {
     reconnect: t`Sign in again`,
     stoppedEvents: t`Open the connection`,
+    droppedEvents: t`Open the connection`,
     appMessage: t`Open the App`,
   };
   const label = labels[item.source.type] ?? t`Review`;
@@ -1015,7 +1010,7 @@ const ElsewhereItem = ({ frame }: { frame: Frame }) => {
 };
 
 /**
- * Someone else's change whose answer was lost, for the organization's own
+ * Someone else's change whose answer was lost, for the organization's
  * admin to follow up with them: what it was, for whom, where and when, and
  * its receipt, by which its trail is found in the audit log. Read only:
  * only that person can say what became of it, and only they see what was

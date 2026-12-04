@@ -426,7 +426,7 @@ const neverParts: readonly string[] = [
  * What Grasp never does, as the start of a word: words too short to find
  * inside others (`acl` in `oracle`, `eras` in `cameras`) are matched
  * where a word starts, however it goes on, so `dropTable`, `getACLs`,
- * `shared`, `payee` and `sharefile` are refused, but for the few words
+ * `shared`, `payee` and `sharelink` are refused, but for the few words
  * in `otherWordStarts`.
  */
 const neverStarts: readonly string[] = [
@@ -454,8 +454,9 @@ const neverStarts: readonly string[] = [
 
 /**
  * What, after one of `neverStarts`, makes a word another one that names
- * none of it: `sharepoint`, `shareholder`, `payload`, `dropbox`,
- * `dropdown`, `droplet`. Anything else after it is refused.
+ * none of it: words such as `shareholder`, `payload`, `dropdown` and
+ * `droplet`, and `point` and `box` for the product names that start with a
+ * never-word and come in tools' names. Anything else after it is refused.
  */
 const otherWordStarts: readonly string[] = [
   "box",
@@ -1056,16 +1057,89 @@ interface Findings {
 }
 
 /**
+ * A declared mail tool as the rules read it (`DeclaredTool`'s `mail` and
+ * `resource`): the input property its mailbox is in, and whether it mails
+ * no one (`mail: true`, no `recipients`), so a write of it only sorts or
+ * marks mail in that mailbox.
+ *
+ * Read only for a native connector's own declaration, and safe only
+ * because of two things outside the rules. Connect holds a native mail
+ * tool's resource argument to its person's own mailbox or one pointed at
+ * for them on every chat call (connect's mailboxes.ts), and an App's or a
+ * workflow's to the one its permission names. And `mail` and `resource`
+ * come only from the manifests of the native connectors bundled in the
+ * release: an MCP server's, a URL connection's or a Composio tool has no
+ * resource argument (connect's mcp-connectors.ts, http-connections.ts),
+ * and is classed by `classByRules`, which reads neither. `mail` is a
+ * declaration, never checked against what the tool does: a native tool
+ * that called a group's members its mailbox would pass, so a review of
+ * the connector is what holds that. `declarationProblem` runs on every
+ * manifest it reads: before connectors written by clients exist
+ * (GRA-1378), these exemptions must be decided by where a manifest came
+ * from (bundled in the release), not by what it declares.
+ */
+export interface DeclaredMail {
+  mailbox: string;
+  sortsOnly: boolean;
+}
+
+/**
+ * `properties` of `inputSchema` but its own top-level property `mailbox`,
+ * the one a declared mail tool's mailbox is in (`DeclaredMail`), which
+ * names nobody a change acts on. Another property of the same name,
+ * deeper in, still counts.
+ */
+const withoutMailbox = (
+  properties: readonly Property[],
+  inputSchema: Json,
+  mailbox: string | undefined
+): readonly Property[] => {
+  const mailboxSchema =
+    mailbox !== undefined &&
+    isRecord(inputSchema) &&
+    isRecord(inputSchema.properties) &&
+    Object.hasOwn(inputSchema.properties, mailbox)
+      ? inputSchema.properties[mailbox]
+      : undefined;
+  return mailboxSchema === undefined
+    ? properties
+    : properties.filter(
+        ([property, schema]) => property !== mailbox || schema !== mailboxSchema
+      );
+};
+
+/**
+ * Whether a tool named by `words` writes where people talk: a word for
+ * what they said with a word that writes (`create_chat_message`), unless
+ * it is a draft, or a declared mail tool that only sorts its mailbox's
+ * mail (`sortsMail`). One that sends to a path that delivers reaches
+ * others all the same, by that path (`targets`).
+ */
+const writesConversation = (
+  words: readonly string[],
+  { draft, sortsMail }: { draft: boolean; sortsMail: boolean }
+): boolean =>
+  !draft &&
+  !sortsMail &&
+  words.some((word) => conversationWords.has(word)) &&
+  words.some((word) => writingWords.has(word));
+
+/**
  * What the rules find in the tool `name` taking `inputSchema`, sending
- * to `paths`: a server's tool has none.
+ * to `paths`: a server's tool has none. A declared mail tool's mailbox
+ * is no one a change acts on (`withoutMailbox`), and one that mails no one
+ * writes no conversation: it sorts its mailbox's mail
+ * (`users.messages.modify`), whatever its name's words.
  */
 const findingsOf = (
   name: string,
   inputSchema: Json,
-  paths: readonly string[]
+  paths: readonly string[],
+  mail?: DeclaredMail
 ): Findings => {
   const words = wordsOf(name);
   const properties = allProperties(inputSchema);
+  const actedOn = withoutMailbox(properties, inputSchema, mail?.mailbox);
   // A draft is written for its person to send: whoever it is addressed to
   // is reached only by the send, which is a tool of its own. Only a draft
   // that is written, not one that is sent, approved or acted on otherwise.
@@ -1088,8 +1162,11 @@ const findingsOf = (
   const pathDelivers = pieces.some(
     (piece) => pieceMayDeliver(piece) && !(draft && writesDraftAnswer(piece))
   );
-  const names = (starts: readonly string[], to: "none" | "first" | "either") =>
-    properties.some((property) => namesPeople(property, starts, to));
+  const names = (
+    starts: readonly string[],
+    to: "none" | "first" | "either",
+    among: readonly Property[] = properties
+  ) => among.some((property) => namesPeople(property, starts, to));
   const sends = ([property]: Property) =>
     sendingStems.some((stem) => property.toLowerCase().includes(stem));
   const known = new Map<Json, boolean>();
@@ -1117,15 +1194,15 @@ const findingsOf = (
             mayBeFlag(property[1], inputSchema, known))
       ),
     targets:
-      names(targetWords, draft ? "none" : "either") ||
+      names(targetWords, draft ? "none" : "either", actedOn) ||
       (!draft && words.some(delivers)) ||
       pathDelivers ||
       properties.some(sends),
     conversations: words.some((word) => conversationWords.has(word)),
-    writesConversations:
-      !draft &&
-      words.some((word) => conversationWords.has(word)) &&
-      words.some((word) => writingWords.has(word)),
+    writesConversations: writesConversation(words, {
+      draft,
+      sortsMail: mail?.sortsOnly === true,
+    }),
   };
 };
 
@@ -1185,7 +1262,7 @@ export const classByRules = (
 
 /**
  * Parts of a word that say what is read is mail, found anywhere in it
- * (`email`, `mailbox`, `inboxes`, a server called `Gmail`): no vendor's
+ * (`email`, `mailbox`, `inboxes`, a server called `Webmail`): no vendor's
  * name, which is never one of the rules.
  */
 const mailParts: readonly string[] = ["inbox", "mail"];
@@ -1210,6 +1287,10 @@ export interface DeclaredTool {
   reach: ToolReach;
   routes: readonly { method: string; path: string }[];
   contract: { input: Json };
+  /** The input property that selects its resource. */
+  resource: string | null;
+  /** Whether it reads, changes or sends email (its manifest's `mail`). */
+  mail?: unknown;
 }
 
 /**
@@ -1218,7 +1299,8 @@ export interface DeclaredTool {
  * or sending to a path that changes or delivers, is a change, and a tool
  * the rules find reaching others reaches others. They find that where its
  * input names people it reaches, its name or a path delivers to them, or
- * it writes where people talk. Whether
+ * it writes where people talk; not in a declared mail tool's mailbox, nor
+ * as a conversation where it only sorts mail (`findingsOf`). Whether
  * what it reads, or only sorts (`mail.label`), is the person's own or
  * others' conversations stays the declaration's to say: the rules only
  * guess it from a name word.
@@ -1227,9 +1309,10 @@ export const ruledDeclaration = (
   name: string,
   input: Json,
   declared: { readOnly: boolean; reach: ToolReach },
-  paths: readonly string[]
+  paths: readonly string[],
+  mail?: DeclaredMail
 ): { readOnly: boolean; reach: ToolReach } => {
-  const found = findingsOf(name, input, paths);
+  const found = findingsOf(name, input, paths, mail);
   const readOnly = declared.readOnly && !found.changes;
   const reachesOthers =
     reachOf(found, readOnly, declared.reach) === "others" ||
@@ -1249,8 +1332,13 @@ export const ruledDeclaration = (
  */
 export const declarationProblem = (
   name: string,
-  { readOnly, reach, routes, contract }: DeclaredTool
+  { readOnly, reach, routes, contract, resource, mail }: DeclaredTool
 ): string | undefined => {
+  // A mail tool's resource is the mailbox connect holds its calls to.
+  const declaredMail =
+    mail === undefined || resource === null
+      ? undefined
+      : { mailbox: resource, sortsOnly: mail === true };
   if (isNeverTool(name)) {
     return "Grasp never runs it";
   }
@@ -1261,7 +1349,13 @@ export const declarationProblem = (
     return "it is read-only, so it sends only GET and HEAD requests";
   }
   const declared = { readOnly, reach };
-  const byName = ruledDeclaration(name, contract.input, declared, []);
+  const byName = ruledDeclaration(
+    name,
+    contract.input,
+    declared,
+    [],
+    declaredMail
+  );
   if (byName.readOnly !== readOnly) {
     return "it is read-only, but its name says it changes something";
   }
@@ -1272,7 +1366,8 @@ export const declarationProblem = (
     name,
     contract.input,
     declared,
-    routes.map(({ path }) => path)
+    routes.map(({ path }) => path),
+    declaredMail
   );
   if (ruled.readOnly !== readOnly) {
     return "it is read-only, but a route's path says it changes or delivers something";

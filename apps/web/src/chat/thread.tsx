@@ -70,7 +70,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatList, formatTime } from "../format.ts";
-import { useMemberAdmin } from "../use-member-admin.ts";
+import { useAdmin } from "../use-admin.ts";
 import { AnswerSteps } from "./answer-steps.tsx";
 import type { AnswerStep } from "./answer-steps.tsx";
 import {
@@ -80,6 +80,7 @@ import {
 } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
 import { answeredOf } from "./answered.ts";
+import { askedOf } from "./asked-questions.tsx";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
 import { FileCards } from "./chat-files.tsx";
@@ -87,7 +88,8 @@ import type { CardFile } from "./chat-files.tsx";
 import { answerStatusOf, stepFinished, stepStatusOf } from "./chat-states.ts";
 import { modelName } from "./composer.tsx";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
-import { failureMessage, retryMends } from "./failure.ts";
+import { CutOff } from "./cut-off.tsx";
+import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
 import type { PendingQuestion } from "./pending-question.ts";
 import { recoveredSteps } from "./recovered.ts";
@@ -163,13 +165,14 @@ const styles = stylex.create({
   dayRule: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
   // A loading pair: the person's question over Grasp's answer.
   pair: { display: "grid", gap: space["6"] },
-  // The earlier messages' row is no row of its own to the log, which keeps
-  // the first row in view in place as a page comes in over it
-  // (MessageScroller): at the very top that is the first message, never
-  // this row, which stays put.
-  olderRow: { display: "contents" },
-  // Its press, over the first message, in the middle.
-  older: { display: "flex", justifyContent: "center" },
+  // Its press, over the first message, in the middle. Over its row's room
+  // (MessageScrollerItem's padding), not in it: the press stands where it
+  // did when the row had no box of its own.
+  older: {
+    display: "flex",
+    justifyContent: "center",
+    marginBlock: `calc(-1 * ${space["2"]})`,
+  },
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
   foot: {
     display: "flex",
@@ -537,7 +540,7 @@ const needsProvider: ReadonlySet<unknown> = new Set([
 const KeyFailed = () => (
   <Link asChild variant="plain">
     <RouterLink to="/settings/ai-providers">
-      <Trans>Check or replace it in Settings › AI providers</Trans>
+      <Trans>Check or replace it in Settings › AI and spend</Trans>
     </RouterLink>
   </Link>
 );
@@ -679,14 +682,16 @@ const DayLine = ({
 };
 
 /**
- * The rows with the New line over the answer that holds reply `before`,
- * the first the person hadn't seen as the chat opened (unread.ts); as
+ * The rows with the New line over the row that holds message `before`
+ * (unread.ts): the answer with the first reply the person hadn't seen as
+ * the chat opened, or the first row when all it opened with was new; as
  * they are where there is none.
  */
 const withNewLine = (rows: readonly Row[], before: number | undefined) => {
   const at = rows.findIndex(
     (row) =>
-      row.kind === "answer" && row.replies.some(({ id }) => id === before)
+      (row.kind === "answer" && row.replies.some(({ id }) => id === before)) ||
+      (row.kind === "question" && row.message.id === before)
   );
   return at === -1
     ? [...rows]
@@ -810,6 +815,9 @@ const answerRow = (
   ...(again ? { again: true as const } : {}),
 });
 
+/** `reply` without its questions. */
+const withoutAsked = ({ asked: _refused, ...reply }: Answer): Answer => reply;
+
 /**
  * The thread's rows: each question, then its replies as one answer, the
  * reply being written joined to it. A question asked again
@@ -841,16 +849,22 @@ const rowsOf = (
           before?.kind === "answer" ? before.replies.at(-1)?.asked : undefined,
       });
     } else if (message.role === "assistant") {
+      // Questions the tool refused asked nothing (`askedOf`); any other
+      // reply is the message itself, which the rows find again by it.
+      const reply =
+        message.asked === undefined || askedOf(message, messages) !== undefined
+          ? message
+          : withoutAsked(message);
       const last = rows.at(-1);
       if (!again && last?.kind === "answer") {
-        last.replies.push(message);
+        last.replies.push(reply);
       } else {
-        const asked = lastAsked(rows);
+        const question = lastAsked(rows);
         rows.push(
           answerRow(
-            answerRowId(asked.id, asked.answers),
+            answerRowId(question.id, question.answers),
             message.at,
-            [message],
+            [reply],
             null,
             again
           )
@@ -934,24 +948,49 @@ const resultsOf = (messages: readonly ChatMessage[]): Map<string, Result> => {
 };
 
 /**
- * The last answer, and whether it answers the last question: "Ask again"
- * asks that question, only under the answer to it, never under an earlier
- * one when a later question stopped unanswered.
+ * The last answer, whether it answers the last question, and whether it
+ * failed doing so: "Ask again" asks that question, only under the answer
+ * to it, never under an earlier one when a later question stopped
+ * unanswered; Continue goes under it once it failed.
  */
 const lastAnswerOf = (
   messages: readonly ChatMessage[]
-): { lastAnswer: Answer | undefined; answersLast: boolean } => {
+): {
+  lastAnswer: Answer | undefined;
+  answersLast: boolean;
+  lastFailed: boolean;
+} => {
   const lastAnswer = messages.findLast(
     (message): message is Answer => message.role === "assistant"
   );
+  const answersLast =
+    lastAnswer !== undefined &&
+    messages.findLastIndex(({ role }) => role === "user") <
+      messages.indexOf(lastAnswer);
   return {
     lastAnswer,
-    answersLast:
-      lastAnswer !== undefined &&
-      messages.findLastIndex(({ role }) => role === "user") <
-        messages.indexOf(lastAnswer),
+    answersLast,
+    lastFailed: answersLast && lastAnswer.end === "failed",
   };
 };
+
+/**
+ * What the thread shows after its messages (`children`), with Continue
+ * first for a turn cut off (`onContinue`), and why, where core said (`why`).
+ */
+const withCutOff = (
+  children: ReactNode,
+  onContinue: (() => void) | undefined,
+  why: string | undefined
+): ReactNode =>
+  onContinue === undefined ? (
+    children
+  ) : (
+    <>
+      <CutOff onContinue={onContinue} why={why} />
+      {children}
+    </>
+  );
 
 /** When a message was sent, at its foot: the time of day, after what else stands there (an answer's actions). */
 const SentAt = ({
@@ -1064,6 +1103,11 @@ interface AnswerContext extends StepContext {
   worked: ReadonlyMap<number, number>;
   /** Asks the last question again: offered under its answer only. */
   onRetry: (() => void) | undefined;
+  /**
+   * Picks the last turn up where it was cut off: offered under the answer
+   * to the last question only, when it failed.
+   */
+  onContinue: (() => void) | undefined;
   /** The box shows how hard the model thinks, to choose a lower level. */
   thinkingControl: boolean;
   /** Its thinking as a small picture, where it showed one. */
@@ -1169,14 +1213,12 @@ const AnswerEnding = ({
       <Text as="p" color="muted" size="sm">
         {ending.thought && thinkingControl ? (
           <Trans>
-            The model used up its output limit before it finished. Ask it to
-            continue, or choose a lower level under “How hard it thinks”.
+            The answer reached its length limit before it finished. To leave
+            more room for the answer, choose a lower level under “How hard it
+            thinks”.
           </Trans>
         ) : (
-          <Trans>
-            The model used up its output limit before it finished. Ask it to
-            continue.
-          </Trans>
+          <Trans>The answer reached its length limit before it finished.</Trans>
         )}
       </Text>
     ) : null}
@@ -1433,6 +1475,45 @@ const AnswerFoot = ({
   return <SentAt at={at}>{actions}</SentAt>;
 };
 
+/**
+ * Why an answer failed, under it: cut off, with Continue, where its words
+ * would only say to try again; else why, with a Try again that picks the
+ * turn up once the person did what the words say, where trying again may
+ * mend it (never under a decline, or a chat past the model's window).
+ * Neither where the turn can't be picked up (`onContinue`).
+ */
+const AnswerFailure = ({
+  failure,
+  keyFailedForAdmin,
+  onContinue,
+}: {
+  failure: unknown;
+  keyFailedForAdmin: boolean;
+  onContinue: (() => void) | undefined;
+}) => {
+  const { t, i18n } = useLingui();
+  if (onContinue !== undefined && endsCutOff(failure)) {
+    return <CutOff onContinue={onContinue} />;
+  }
+  return (
+    <MessageError
+      {...(onContinue === undefined || !retryMends(failure)
+        ? {}
+        : { onRetry: onContinue })}
+    >
+      {keyFailedForAdmin ? (
+        <>
+          {t`Your AI provider is refusing your company's key.`}{" "}
+          {/* With the failure it fixes: the way to check or replace the key. */}
+          <KeyFailed />
+        </>
+      ) : (
+        answerFailureMessage(failure, i18n)
+      )}
+    </MessageError>
+  );
+};
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 const AnswerRow = ({
   turn,
@@ -1441,8 +1522,7 @@ const AnswerRow = ({
   turn: AnswerTurn;
   context: AnswerContext;
 }) => {
-  const { t, i18n } = useLingui();
-  const admin = useMemberAdmin();
+  const admin = useAdmin();
   const answerSteps = useAnswerSteps();
   const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
@@ -1459,6 +1539,7 @@ const AnswerRow = ({
   );
   const copyText = words.join("\n\n");
   const retry = context.onRetry;
+  const { onContinue } = context;
   const thinking = status === "thinking";
   const thinksNow = thinking || stillThinks(partial);
   const thoughtShown = useThoughtShown(thinksNow, thought.seconds);
@@ -1487,23 +1568,11 @@ const AnswerRow = ({
           />
         )}
         {status === "error" ? (
-          <MessageError
-            // Only where asking the same again may mend it: never under a
-            // decline, or a chat past the model's window.
-            {...(retry === undefined || !retryMends(last?.failure)
-              ? {}
-              : { onRetry: retry })}
-          >
-            {ending.keyFailedForAdmin ? (
-              <>
-                {t`Your AI provider is refusing your key.`}{" "}
-                {/* With the failure it fixes: the way to check or replace the key. */}
-                <KeyFailed />
-              </>
-            ) : (
-              failureMessage(last?.failure, i18n)
-            )}
-          </MessageError>
+          <AnswerFailure
+            failure={last?.failure}
+            keyFailedForAdmin={ending.keyFailedForAdmin}
+            onContinue={onContinue}
+          />
         ) : null}
         <AnswerFoot
           at={last?.at}
@@ -1698,7 +1767,11 @@ const OlderRow = ({
   style?: LayoutStyle | undefined;
 }) =>
   older === undefined ? null : (
-    <MessageScrollerItem style={[styles.olderRow, style]}>
+    // Beside what is read (`aside`): an earlier page comes in under it, and
+    // the log holds the first message in place, never this row, which stays
+    // put. Laid out always, so its page is read as it comes within a screen
+    // of the view (`olderAhead`).
+    <MessageScrollerItem aside style={style}>
       <EarlierMessages first={rows[0]?.id} older={older} />
     </MessageScrollerItem>
   );
@@ -1717,6 +1790,8 @@ export const ChatThread = ({
   modelWait = null,
   tools = noTools,
   onRetry,
+  onContinue,
+  cutOffWhy,
   thinkingControl = false,
   compact = false,
   build,
@@ -1755,6 +1830,17 @@ export const ChatThread = ({
   /** Asks the last question again. */
   onRetry: () => void;
   /**
+   * Picks the last turn up where it was cut off (`ChatView.cutOff`): under
+   * the answer it cut off, or after the thread when it cut off before an
+   * answer to the last question failed. None while it can't.
+   */
+  onContinue?: (() => void) | undefined;
+  /**
+   * Why core stopped the turn Continue picks up after the thread, where it
+   * said in words a person can act on (`ChatView.stopped`).
+   */
+  cutOffWhy?: string | undefined;
+  /**
    * Whether the box under it shows how hard the model thinks: a cut-off
    * answer that thought then says to choose a lower level there.
    */
@@ -1791,7 +1877,7 @@ export const ChatThread = ({
   const { t } = useLingui();
   const workingLabelOf = useWorkingLabel();
   const results = resultsOf(messages);
-  const { lastAnswer, answersLast } = lastAnswerOf(messages);
+  const { lastAnswer, answersLast, lastFailed } = lastAnswerOf(messages);
   const { shown, doing, step, worked } = progressOf(
     messages,
     partial,
@@ -1862,6 +1948,14 @@ export const ChatThread = ({
     const id = turn.replies[0]?.id;
     const thinking =
       id === undefined ? undefined : answerThinking.byReply.get(id);
+    // It holds the answer to the last question, done: what is asked again,
+    // or continued, under it alone. A turn cut off after it is continued
+    // after the thread, never asked again under it.
+    const answersLastHere =
+      !running &&
+      lastAnswer !== undefined &&
+      answersLast &&
+      turn.replies.includes(lastAnswer);
     return {
       chatId,
       results,
@@ -1875,12 +1969,10 @@ export const ChatThread = ({
       modelWaits: turn.live && modelWait !== null,
       worked,
       onRetry:
-        !running &&
-        lastAnswer !== undefined &&
-        answersLast &&
-        turn.replies.includes(lastAnswer)
+        answersLastHere && (lastFailed || onContinue === undefined)
           ? onRetry
           : undefined,
+      onContinue: answersLastHere && lastFailed ? onContinue : undefined,
       thinkingControl,
       card: cardOf(turn),
       again: inBrain && !turn.live ? thinking : undefined,
@@ -1902,7 +1994,10 @@ export const ChatThread = ({
     pending,
     { running, partial: shown },
     waitingRows,
-    afterRow(children)
+    // Continue under the answer it cut off, else after the thread.
+    afterRow(
+      withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
+    )
   );
   const column: { style?: LayoutStyle } = compact
     ? {}
@@ -1930,6 +2025,12 @@ export const ChatThread = ({
                       <MessageScrollerItem
                         key={row.id}
                         messageId={row.id}
+                        // A day line stands beside what is read: an earlier
+                        // page of its day comes in under it (its key stays,
+                        // so React keeps it first and draws the new rows
+                        // after it), and held, it held the log where it was
+                        // while the message being read dropped by the page.
+                        aside={row.kind === "day"}
                         scrollAnchor={
                           row.kind === "question" ||
                           row.kind === "pending" ||

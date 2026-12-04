@@ -15,19 +15,19 @@ import {
   aiStatusReportSchema,
 } from "@grasp-os/shared/ai-status-report";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
-import { eq } from "drizzle-orm";
 
-import { adminDatabase } from "../db/act.ts";
-import { clients } from "../db/schema.ts";
+import { adminCaller } from "./admin-call.ts";
+import type { AdminCaller } from "./admin-call.ts";
 import { askClientCore, signedCoreReport } from "./core-report.ts";
+import { directoryEntryOf } from "./directory.ts";
 
-/** Client `clientId`'s AI, as its core reports it now; null when it doesn't answer. */
+/** Client `clientId`'s AI, as its core reports it now (`coreOf`); null when it doesn't answer. */
 export const readAiStatus = async (
-  env: Env,
+  coreOf: AdminCaller | null,
   clientId: string
 ): Promise<AiStatusReport | null> =>
   await askClientCore(
-    env,
+    coreOf,
     clientId,
     "ai_status",
     async (request) =>
@@ -43,13 +43,9 @@ export const clientAiStatus = async (
   env: Env,
   clientId: string
 ): Promise<AiStatusReport | null> => {
-  const client = await adminDatabase(env.DB)
-    .select({ status: clients.status })
-    .from(clients)
-    .where(eq(clients.id, clientId))
-    .get();
+  const client = await directoryEntryOf(env, clientId);
   if (client?.status !== "active") {
     return null;
   }
-  return await readAiStatus(env, clientId);
+  return await readAiStatus(await adminCaller(env, [client]), clientId);
 };

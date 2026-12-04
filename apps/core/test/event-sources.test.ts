@@ -111,7 +111,7 @@ const listening = async () => {
   await requestGranted(idp, builder, {
     subject,
     object: { type: "connection", connectionId: connection },
-    actions: ["mail.list"],
+    actions: ["users.messages.list"],
     binding: `HEAR_${unique().toUpperCase()}`,
   });
   return {
@@ -277,7 +277,9 @@ describe("connector events", () => {
       listening: ["m365.mail.received"],
       asked: true,
       scans: [],
-      sorts: [],
+      // Only what sends each listener once, in a stable order, before the
+      // cap: over the listeners found, never a table.
+      sorts: ["USE TEMP B-TREE FOR DISTINCT", "USE TEMP B-TREE FOR ORDER BY"],
     });
   });
 });

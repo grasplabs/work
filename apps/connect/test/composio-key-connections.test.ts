@@ -148,7 +148,6 @@ describe("connecting a Composio toolkit with a key", () => {
       { person: admin, toolkit: "hubspot" },
       { person: admin, toolkit: "acme_erp" },
       { person: someone("user"), toolkit: "pipedesk" },
-      { person: { ...admin, staff: true }, toolkit: "pipedesk" },
     ];
     const ends = await Promise.all(
       asked.map(
@@ -160,7 +159,6 @@ describe("connecting a Composio toolkit with a key", () => {
       "connection.invalid",
       "connection.own_auth_required",
       "role.forbidden",
-      "connection.staff_not_allowed",
     ]);
   });
 
@@ -326,20 +324,14 @@ describe("connecting a Composio toolkit with a key", () => {
     await expect(cleanupsLeft()).resolves.toBe(0);
   });
 
-  it("refuses members and Grasp staff before asking Composio anything, and records it", async () => {
-    const people = [someone("user"), { ...someone("admin"), staff: true }];
-    const ends = await Promise.all(
-      people.map(async (person) => await outcome(connectWithKey(person)))
-    );
-    expect(ends).toStrictEqual([
-      "role.forbidden",
-      "connection.staff_not_allowed",
-    ]);
+  it("refuses members before asking Composio anything, and records it", async () => {
+    const end = await outcome(connectWithKey(someone("user")));
+    expect(end).toBe("role.forbidden");
     expect(composio.state.requests).toStrictEqual([]);
     const refused = await events();
-    expect(
-      refused.map(({ detail }) => String(detail.reason)).toSorted()
-    ).toStrictEqual(["connection.staff_not_allowed", "role.forbidden"]);
+    expect(refused.map(({ detail }) => String(detail.reason))).toStrictEqual([
+      "role.forbidden",
+    ]);
   });
 
   it("refuses a toolkit that signs in, or takes an app nobody registered, and the sign-in's consent", async () => {

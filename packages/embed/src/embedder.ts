@@ -174,9 +174,8 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     sql.exec(`CREATE TABLE IF NOT EXISTS loaded_model (
       id INTEGER PRIMARY KEY CHECK (id = 1), files TEXT NOT NULL, format TEXT NOT NULL)`);
     // The rows and width came later, so they are added where missing and
-    // may be null: an older release, rolled back to, clears this row with
-    // the rest whenever it copies a model, and writes its own without them.
-    // A row without them is one this release didn't write: copied again.
+    // may be null: a row without them was written before them, and is
+    // copied again.
     const columns = new Set(
       sql
         .exec<{ name: string }>(

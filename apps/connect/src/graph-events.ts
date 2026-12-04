@@ -11,9 +11,9 @@ import {
 } from "./event-kinds.ts";
 import type {
   EventKind,
+  PollAnswer,
+  PollContext,
   ProviderAccess,
-  ReadEvents,
-  SourceRead,
 } from "./event-kinds.ts";
 
 // Microsoft 365's events, read from Microsoft Graph with the connection's
@@ -49,7 +49,7 @@ const isDrive = (resource: string): boolean =>
   resource.length <= 256 && /^b![\w=!.-]+$/u.test(resource);
 
 /** The user a source of the account's own reaches: its Entra object ID. */
-const ownUser = ({ connection }: SourceRead): string => {
+const ownUser = ({ connection }: PollContext): string => {
   if (connection.accountId === null) {
     throw new SourceError("The connection names no account");
   }
@@ -135,34 +135,39 @@ const messageFields = [
  * `m365.mail.received`: mail that arrived in the mailbox's inbox after the
  * source started. A message a delta read shows again (read, flagged) is
  * left out once it's dated well before the last read, and has the same
- * ID anyway, so core starts nothing for it twice. A read that starts over
- * (its cursor gone) starts from the last read that succeeded: nothing
- * that arrived in between is lost, and what came before it is the same
- * events again.
+ * ID anyway, so core starts nothing for it twice. Graph's delta of
+ * messages can start from a time, so a poll without a cursor (a new
+ * source, or one whose cursor is gone) reads from the last poll that
+ * caught up, or from when the source started, not from now as the SEP's
+ * `null` poll would (`PollRequest.cursor`): nothing that arrived in
+ * between is lost, and what came before it is the same events again.
  */
 const mailReceived: EventKind = {
   provider: "microsoft",
   server: "microsoft-365",
+  action: "users.messages.list",
+  description: "New mail arrives in a mailbox",
   isResource: isMailbox,
   wholeConnection: true,
-  read: async (read): Promise<ReadEvents> => {
-    const { source } = read;
+  primed: false,
+  poll: async (request, context): Promise<PollAnswer> => {
     const mailbox =
-      source.resource === ""
-        ? ownUser(read)
-        : encodeURIComponent(source.resource);
-    const from = (source.readAt ?? source.createdAt).toISOString();
+      request.resource === ""
+        ? ownUser(context)
+        : encodeURIComponent(request.resource);
+    // Without a cursor: from when the source last caught up, or started.
+    const from = (request.caughtUpAt ?? request.startedAt).toISOString();
     const start = `${v1}/users/${mailbox}/mailFolders/inbox/messages/delta?${queryOf(
       {
         $select: messageFields,
         $filter: `receivedDateTime ge ${from}`,
       }
     )}`;
-    const { items, cursor, more } = await read.pages(
+    const { items, cursor, hasMore } = await context.pages(
       graphPage(message),
-      source.cursor ?? start
+      request.cursor ?? start
     );
-    const since = newSince(source);
+    const since = newSince(request);
     const events = items.flatMap((item) => {
       if (
         item["@removed"] !== undefined ||
@@ -177,9 +182,9 @@ const mailReceived: EventKind = {
           ...(stamp === undefined ? {} : { stamp }),
           payload: {
             mailbox:
-              source.resource === ""
-                ? (read.connection.accountId ?? "")
-                : source.resource,
+              request.resource === ""
+                ? (context.connection.accountId ?? "")
+                : request.resource,
             id: item.id,
             folder: "inbox",
             subject: item.subject ?? null,
@@ -200,7 +205,7 @@ const mailReceived: EventKind = {
         },
       ];
     });
-    return { events, cursor, more };
+    return { events, cursor, hasMore };
   },
 };
 
@@ -232,45 +237,43 @@ const driveItemFields = [
  * `m365.file.created`: files created in the drive after the source
  * started, in any folder of it. A drive's delta can't start from a time,
  * only from now (`token=latest`): the source takes that position as soon
- * as it starts (`prime`), so what the drive already holds is never read,
- * and a first read that comes late misses nothing. Files created while a
- * source has no position (its first prime failing, or its cursor gone)
- * aren't reported: priming is tried again within five minutes, and a
- * late one is recorded (`connection.events.primed_late`, events.ts).
+ * as it starts (`primed`), so what the drive already holds is never read,
+ * and a first poll that comes late misses nothing. Files created while a
+ * source has no position (its first poll from now failing, or its cursor
+ * gone) aren't reported: priming is tried again within five minutes, and
+ * a late one is recorded (`connection.events.primed_late`, events.ts).
  */
 const fileCreated: EventKind = {
   provider: "microsoft",
   server: "microsoft-365",
+  action: "drives.items.children.list",
+  description: "A new file is created in a drive",
   isResource: isDrive,
   wholeConnection: true,
-  prime: async (read): Promise<string> => {
-    const { source } = read;
-    const drive =
-      source.resource === ""
-        ? `users/${ownUser(read)}/drive`
-        : `drives/${encodeURIComponent(source.resource)}`;
-    const now = await graphPage(driveItem)(
-      read.access,
-      `${v1}/${drive}/root/delta?${queryOf({
-        token: "latest",
-        $select: driveItemFields,
-      })}`
-    );
-    if (now.end === undefined) {
-      throw new SourceError("Graph handed back no delta link for now");
+  primed: true,
+  poll: async (request, context): Promise<PollAnswer> => {
+    if (request.cursor === null) {
+      const drive =
+        request.resource === ""
+          ? `users/${ownUser(context)}/drive`
+          : `drives/${encodeURIComponent(request.resource)}`;
+      const now = await graphPage(driveItem)(
+        context.access,
+        `${v1}/${drive}/root/delta?${queryOf({
+          token: "latest",
+          $select: driveItemFields,
+        })}`
+      );
+      if (now.end === undefined) {
+        throw new SourceError("Graph handed back no delta link for now");
+      }
+      return { events: [], cursor: now.end, hasMore: false };
     }
-    return now.end;
-  },
-  read: async (read): Promise<ReadEvents> => {
-    const { source } = read;
-    if (source.cursor === null) {
-      throw new SourceError("The drive's position isn't taken yet");
-    }
-    const { items, cursor, more } = await read.pages(
+    const { items, cursor, hasMore } = await context.pages(
       graphPage(driveItem),
-      source.cursor
+      request.cursor
     );
-    const since = newSince(source);
+    const since = newSince(request);
     const events = items.flatMap((item) =>
       item.deleted === undefined &&
       item.file !== null &&
@@ -282,7 +285,7 @@ const fileCreated: EventKind = {
               payload: {
                 drive:
                   item.parentReference?.driveId ??
-                  (source.resource === "" ? null : source.resource),
+                  (request.resource === "" ? null : request.resource),
                 id: item.id,
                 name: item.name ?? null,
                 mimeType: item.file.mimeType ?? null,
@@ -295,7 +298,7 @@ const fileCreated: EventKind = {
           ]
         : []
     );
-    return { events, cursor, more };
+    return { events, cursor, hasMore };
   },
 };
 

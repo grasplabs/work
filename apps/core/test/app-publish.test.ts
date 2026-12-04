@@ -342,8 +342,7 @@ export const hello = query({
 
   it("counts a version published only while the release it tested is stored, whoever deleted it", async () => {
     const { owner, app } = await builtNotLive();
-    // Deleted as an earlier release of core's sweep deletes it: the
-    // version's own columns untouched.
+    // Deleted past core's sweep: the version's own columns untouched.
     await env.DB.prepare(
       "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 2"
     )

@@ -5,16 +5,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { adoptDirectoryMember } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { mockIdp } from "./idp.ts";
-import { racingDb } from "./racing-db.ts";
+import { membershipWritten, racingDb, steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
   entraPerson,
-  openRpc,
   outcome,
   signedIn,
   signedInApi,
-  staffPerson,
   whoami,
   withSignIn,
 } from "./sign-in.ts";
@@ -38,6 +36,12 @@ const joins = async (claims: Record<string, unknown>) => {
   const { role } = await whoami(session);
   return role;
 };
+
+/** Whether invitation `id` is still open. */
+const isPending = async (id: string) =>
+  (await env.DB.prepare("SELECT status FROM invitations WHERE id = ?")
+    .bind(id)
+    .first<string>("status")) === "pending";
 
 describe("inviting someone", () => {
   it("gives them the role on their first sign-in, and takes the invitation off the list", async () => {
@@ -179,6 +183,87 @@ describe("inviting someone", () => {
     ]);
   });
 
+  it("keeps a configured admin demoted between their join and its take-up demoted, the invitation still open", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = newcomer();
+    const email = String(person.email);
+    const { id } = await admin.api.members.invite(email, "admin");
+    // Another admin's demotion of them lands just after their membership
+    // is written, before the batch that takes the invitation up.
+    const demoting = steppedDb([
+      [
+        membershipWritten,
+        async (run) => {
+          const written = await run();
+          await env.DB.prepare(
+            "UPDATE members SET role = 'user' WHERE user_id = (SELECT id FROM users WHERE email = ?)"
+          )
+            .bind(email.toLowerCase())
+            .run();
+          return written;
+        },
+      ],
+    ]);
+    const session = await signedIn(idp, "microsoft", person, {
+      coreEnv: { ...withSignIn({ admins: [email] }), DB: demoting },
+    });
+
+    const { role } = await whoami(session);
+    expect({ role, pending: await isPending(id) }).toStrictEqual({
+      role: "user",
+      pending: true,
+    });
+  });
+
+  it("keeps someone demoted after their take-up landed demoted, though its answer was lost and it is tried again", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = newcomer();
+    const email = String(person.email).toLowerCase();
+    await admin.api.members.invite(email, "admin");
+    // The batch that takes the invitation up lands, D1's answer is lost,
+    // and an admin demotes them before it is tried again.
+    const lost = { once: false };
+    const losing = new Proxy(env.DB, {
+      get: (target, name): unknown => {
+        if (name === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            const results = await target.batch(statements);
+            const takingUp = statements.some((statement) =>
+              /^update "invitations"/iu.test(
+                String(Reflect.get(statement, "statement"))
+              )
+            );
+            if (takingUp && !lost.once) {
+              lost.once = true;
+              await target
+                .prepare(
+                  "UPDATE members SET role = 'user' WHERE user_id = (SELECT id FROM users WHERE email = ?)"
+                )
+                .bind(email)
+                .run();
+              throw new Error("Network connection lost.");
+            }
+            return results;
+          };
+        }
+        const member: unknown = Reflect.get(target, name);
+        return typeof member === "function"
+          ? (...given: unknown[]): unknown =>
+              Reflect.apply(member, target, given)
+          : member;
+      },
+    });
+    const session = await signedIn(idp, "microsoft", person, {
+      coreEnv: { ...env, DB: losing },
+    });
+
+    const { role } = await whoami(session);
+    expect({ lost: lost.once, role }).toStrictEqual({
+      lost: true,
+      role: "user",
+    });
+  });
+
   it("is taken up once: signing in again keeps the role an admin gave since", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = newcomer();
@@ -190,7 +275,7 @@ describe("inviting someone", () => {
     await expect(joins(person)).resolves.toBe("user");
   });
 
-  it("is refused for anyone but an admin, Grasp staff included", async () => {
+  it("is refused for anyone but an admin", async () => {
     const builder = await signedInApi(idp, "builder");
     await expect(
       outcome(builder.api.members.invite(String(newcomer().email), "admin"))
@@ -198,13 +283,6 @@ describe("inviting someone", () => {
     await expect(outcome(builder.api.members.invitations())).resolves.toBe(
       "role.forbidden"
     );
-
-    const staff = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staff);
-    using api = core.authenticate();
-    await expect(
-      outcome(api.members.invite(String(newcomer().email), "user"))
-    ).resolves.toBe("role.forbidden");
   });
 
   it("is refused for an address that could never sign in", async () => {
@@ -345,12 +423,6 @@ const madeByDirectory = async (person: Record<string, unknown>) => {
   }
   return userId;
 };
-
-/** Whether invitation `id` is still open. */
-const isPending = async (id: string) =>
-  (await env.DB.prepare("SELECT status FROM invitations WHERE id = ?")
-    .bind(id)
-    .first<string>("status")) === "pending";
 
 /** `userId`'s role. */
 const roleOf = async (userId: string) =>
@@ -509,6 +581,33 @@ describe("inviting someone the directory made a member before they signed in", (
       role: "builder",
     });
     await expect(isPending(id)).resolves.toBeTruthy();
+  });
+
+  it("never takes their invitation up at a later sign-in: a demotion since stays, however they sign in", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = newcomer();
+    const member = await madeByDirectory(person);
+    await admin.api.members.setRole(member, "builder");
+    const { id } = await admin.api.members.invite(
+      String(person.email),
+      "admin"
+    );
+    await signedIn(idp, "microsoft", person);
+    await admin.api.members.setRole(member, "user");
+    const plain = await signedIn(idp, "microsoft", person);
+    const configured = await signedIn(idp, "microsoft", person, {
+      coreEnv: withSignIn({ admins: [String(person.email)] }),
+    });
+
+    const [asPlain, asConfigured] = await Promise.all([
+      whoami(plain),
+      whoami(configured),
+    ]);
+    expect({
+      plain: asPlain.role,
+      configured: asConfigured.role,
+      pending: await isPending(id),
+    }).toStrictEqual({ plain: "user", configured: "user", pending: true });
   });
 
   it("records no role change for a configured admin an admin gave another role before they signed in, whose role stays", async () => {

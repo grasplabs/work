@@ -5,7 +5,6 @@ import type {
   AuditEntry,
 } from "@grasp-os/shared/audit";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import { connectorEventActions } from "@grasp-os/shared/connect";
 import { appIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, PermissionId, TriggerId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -88,11 +87,10 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // Permission records and the one check every server path runs. A person
 // asks for a permission (it allows nothing yet), an admin grants it, their
-// own request included, and an admin can revoke it at any time. Grasp
-// staff do neither: a client's permissions are the client's to decide.
-// Checks read the records on every call, so a revoke applies to the next
-// call. Every change is audited with who made it and the permission's
-// subject, object, actions and binding.
+// own request included, and an admin can revoke it at any time. Checks
+// read the records on every call, so a revoke applies to the next call.
+// Every change is audited with who made it and the permission's subject,
+// object, actions and binding.
 //
 // Granting is one conditional update, from requested to active, in the
 // same batch as its audit event.
@@ -377,24 +375,12 @@ export const changeEntry = (
   permissionEntry(by.actor ?? actorOf(by), action, permission, extra);
 
 /**
- * Refuses anyone but one of the organization's own admins: who may grant
- * and revoke. Grasp staff are admins, but never decide a client's
- * permissions.
- */
-export const requireMemberAdmin = (by: Identity): void => {
-  requireAdmin(by);
-  if (by.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
-
-/**
  * That `by` is still an active admin of the organization, as SQL: part of
  * the very update that grants or revokes, so an admin demoted or removed
  * after their session was checked changes nothing.
  */
-export const stillAdminSql = (by: Identity): SQL =>
-  activeMember(by.userId, ["admin"]);
+export const stillAdminSql = (env: Pick<Env, "SIGN_IN">, by: Identity): SQL =>
+  activeMember(env, by.userId, ["admin"]);
 
 /**
  * After a grant or revoke changed nothing: refuses with `role.forbidden`
@@ -405,7 +391,7 @@ export const requireStillAdmin = async (
   by: Identity
 ): Promise<void> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${stillAdminSql(by)} AS admin`
+    sql`SELECT ${stillAdminSql(env, by)} AS admin`
   );
   if (row.admin === 0) {
     throw roleErrors.create("role.forbidden");
@@ -443,26 +429,11 @@ const tellPolicyChanged = async (
   }
 };
 
-/** The object kinds the platform serves, as a permission row stores them. */
-const servedObjectTypes = permissionObjectSchema.options.map(
-  ({ shape }) => shape.type.value
-);
-
-/**
- * That a permission row is of a kind the platform serves, as SQL: not a
- * store's own grant, and on an object of a kind it serves. The rest are
- * left from a kind the platform removed (a grant on a store, from before
- * each App's store was its own): nothing serves them, so every read takes
- * them as not there, and a later release removes them with their audit
- * events.
- */
-const servedSql = sql`${permissions.subjectType} <> 'store' AND ${inArray(permissions.objectType, servedObjectTypes)}`;
-
 export const findRow = async (env: Env, id: string): Promise<Row | undefined> =>
   await drizzle(env.DB)
     .select()
     .from(permissions)
-    .where(and(eq(permissions.id, id), servedSql))
+    .where(eq(permissions.id, id))
     .get();
 
 /**
@@ -669,8 +640,8 @@ const requireObjectFits = (
 
 /**
  * Refuses a connector trigger's grant on a connection but exactly the
- * connection and part it names, for its event's read
- * action alone.
+ * connection and part it names, for its event's read action alone, as the
+ * trigger keeps it.
  */
 const requireTriggerHears = async (
   env: Env,
@@ -682,7 +653,7 @@ const requireTriggerHears = async (
     .select({
       connectionId: triggerResources.connectionId,
       resource: triggerResources.connectionResource,
-      eventType: triggerResources.eventType,
+      action: triggerResources.eventAction,
     })
     .from(triggerResources)
     .where(
@@ -693,16 +664,13 @@ const requireTriggerHears = async (
       )
     )
     .get();
-  const action = Object.entries(connectorEventActions).find(
-    ([type]) => type === heard?.eventType
-  )?.[1];
   if (
     heard === undefined ||
     heard.connectionId !== object.connectionId ||
     heard.resource !== (object.resource ?? null) ||
-    action === undefined ||
+    heard.action === null ||
     actions.length !== 1 ||
-    actions[0] !== action
+    actions[0] !== heard.action
   ) {
     refuseRequest(
       "object: A trigger's grant on a connection names its connection, and the read its event needs."
@@ -788,8 +756,8 @@ const eventIdSql = (fresh: string): SQL =>
 
 /**
  * What `auditDetail` records of a permission row, as SQL: its IDs by name
- * (connectionId and resource; workflowId; appId; for a kind the platform
- * no longer serves, `objectId`), its actions and its binding.
+ * (connectionId and resource; workflowId; appId), its actions and its
+ * binding.
  */
 const auditDetailSql = sql`json_patch(
   json_object('subjectType', ${permissions.subjectType}, 'subjectId', ${permissions.subjectId}, 'objectType', ${permissions.objectType}),
@@ -803,23 +771,20 @@ const auditDetailSql = sql`json_patch(
       CASE WHEN ${permissions.resource} IS NULL THEN '{}' ELSE json_object('function', ${permissions.resource}) END
     )
     WHEN 'workflow' THEN json_object('workflowId', ${permissions.objectId})
-    WHEN 'platform' THEN '{}'
-    -- A kind the platform no longer serves (servedSql): its object by ID.
-    ELSE json_object('objectId', ${permissions.objectId})
+    -- 'platform': no ID.
+    ELSE '{}'
   END
 )`;
 
 /**
  * The statements revoking, for `by`, every permission row `held` finds,
- * each audited as `permission.revoked` (with `reason` in its detail, when
- * given), from the rows the batch itself finds, so none is revoked
- * unaudited, whenever it landed.
+ * each audited as `permission.revoked`, from the rows the batch itself
+ * finds, so none is revoked unaudited, whenever it landed.
  */
 const revokedWhere = (
   db: DrizzleD1Database,
   by: Acting,
-  held: SQL | undefined,
-  reason?: string
+  held: SQL | undefined
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] => {
   const now = new Date();
   const eventId = eventIdSql(crypto.randomUUID());
@@ -834,9 +799,7 @@ const revokedWhere = (
     'detail', json_set(
       ${auditDetailSql},
       '$.actions', ${joined(permissions.actions)},
-      '$.binding', ${permissions.binding}${
-        reason === undefined ? sql`` : sql`, '$.reason', ${reason}`
-      }
+      '$.binding', ${permissions.binding}
     )
   )`;
   return [
@@ -866,33 +829,6 @@ export const revokedWith = (
     db,
     by,
     and(ofSubject(subject), ne(permissions.status, "revoked"))
-  );
-
-/**
- * The statements revoking, for `by`, `subject`'s grants on an object of a
- * kind the platform no longer serves that still hold binding name
- * `binding`, each audited with the reason: they serve nothing and every
- * read takes them as not there (`servedSql`), yet the name stays taken
- * among the subject's live permissions. So a request under that name
- * frees it in its own batch. A later release removes the rest.
- */
-const leftoverGrantsRevoked = (
-  db: DrizzleD1Database,
-  by: Acting,
-  subject: PermissionSubject,
-  binding: string
-): [BatchItem<"sqlite">, BatchItem<"sqlite">] =>
-  revokedWhere(
-    db,
-    by,
-    and(
-      ofSubject(subject),
-      eq(permissions.binding, binding),
-      sql`NOT ${inArray(permissions.objectType, servedObjectTypes)}`,
-      ne(permissions.status, "revoked"),
-      isNull(permissions.chatId)
-    ),
-    "binding kind removed"
   );
 
 /**
@@ -992,10 +928,6 @@ export const requestPermission = async (
   admit?: () => Promise<void>
 ): Promise<Permission> => {
   requireBuilder(by);
-  if (by.staff) {
-    // Grasp staff neither ask for nor decide a client's permissions.
-    throw roleErrors.create("role.forbidden");
-  }
   const { subject, object, actions, binding } = permissionErrors.parse(
     "permission.invalid",
     permissionRequestSchema,
@@ -1059,7 +991,6 @@ export const requestPermission = async (
     // Admitted last, with nothing slow left before the write.
     await admit?.();
     await auditedBatch(env, db, [
-      ...leftoverGrantsRevoked(db, by, subject, binding),
       insertWhere(
         db,
         row,
@@ -1239,7 +1170,8 @@ export const workflowStartRequests = (
  * The requests of trigger `trigger`, made by `by` as they create it
  * (trigger-resources.ts): to start workflow `workflowId`, the one it pins,
  * and, for a connector trigger, to hear its event on its connection
- * (`events`, as it names them). The rows and their audit
+ * (`events`: its connection and its event's read action, as it keeps
+ * it). The rows and their audit
  * entries, for the batch that creates the trigger, so no trigger is left
  * without a way to be allowed. Like any request, they allow nothing until
  * an admin grants them.
@@ -1250,19 +1182,17 @@ export const triggerRequests = (
   workflowId: string,
   events?: {
     connection: { connectionId: string; resource?: string };
-    event: string;
+    action: string;
   }
-): { rows: Row[]; entries: AuditEntry[] } => {
-  const hears =
-    events === undefined
-      ? undefined
-      : triggerEventsRequest(trigger, events.connection, events.event);
-  return requestsOf(
+): { rows: Row[]; entries: AuditEntry[] } =>
+  requestsOf(
     by,
     { type: "trigger", triggerId: trigger },
     [
       triggerStartRequest(trigger, workflowId),
-      ...(hears === undefined ? [] : [hears]),
+      ...(events === undefined
+        ? []
+        : [triggerEventsRequest(trigger, events.connection, events.action)]),
     ].map((request) =>
       permissionErrors.parse(
         "permission.invalid",
@@ -1271,7 +1201,6 @@ export const triggerRequests = (
       )
     )
   );
-};
 
 /**
  * Tells the chat's agent how its request for `permission` was decided,
@@ -1348,7 +1277,7 @@ export const grantPermission = async (
   id: unknown,
   reviewed: unknown
 ): Promise<Permission> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const { version } = permissionErrors.parse(
     "permission.invalid",
     grantReviewSchema,
@@ -1406,7 +1335,7 @@ export const grantPermission = async (
         and(
           eq(permissions.id, found.id),
           eq(permissions.status, "requested"),
-          stillAdminSql(by),
+          stillAdminSql(env, by),
           stillReviewed,
           noBindingClash
         )
@@ -1514,7 +1443,7 @@ const endPermission = async (
   id: unknown,
   from: readonly ("requested" | "active")[]
 ): Promise<Permission> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const found = await findRow(env, parseId(id));
   // A chat's request for its person's own connection is theirs alone.
   if (!found || found.personal) {
@@ -1530,7 +1459,7 @@ const endPermission = async (
         and(
           eq(permissions.id, found.id),
           inArray(permissions.status, from),
-          stillAdminSql(by)
+          stillAdminSql(env, by)
         )
       )
       .returning(),
@@ -1655,15 +1584,7 @@ export const listPermissions = async (
     .from(permissions)
     // A chat's request for its person's own connection, and why its agent
     // asked, are that person's alone: never listed to admins or builders.
-    .where(
-      and(
-        ofOne,
-        ofOpenApp,
-        inStatus,
-        eq(permissions.personal, false),
-        servedSql
-      )
-    )
+    .where(and(ofOne, ofOpenApp, inStatus, eq(permissions.personal, false)))
     .orderBy(asc(permissions.requestedAt), asc(permissions.id));
   return rows.map((row) => toPermission(row));
 };
@@ -1676,7 +1597,7 @@ export const requireActivePerson = async (
   env: Env,
   authority: Authority
 ): Promise<void> => {
-  if ((await memberRole(env.DB, authority.onBehalfOf)) === undefined) {
+  if ((await memberRole(env, authority.onBehalfOf)) === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
 };
@@ -1700,8 +1621,7 @@ const permissionsIn = async (
       and(
         ofSubject(subject),
         inArray(permissions.status, statuses),
-        holdsIn(where),
-        servedSql
+        holdsIn(where)
       )
     )
     .orderBy(asc(permissions.requestedAt), asc(permissions.id));

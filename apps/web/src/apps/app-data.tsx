@@ -222,7 +222,7 @@ const sources = {
 const leftOut = {
   sensitive: msg`Values aren't kept: the table is sensitive.`,
   too_large: msg`Values aren't kept: they were too large.`,
-  unread: msg`Values weren't read.`,
+  unread: msg`Values couldn't be loaded.`,
   erased: msg`Values were erased with the person who wrote them.`,
 } as const satisfies Record<
   NonNullable<RecordChange["valuesLeftOut"]>,
@@ -855,21 +855,30 @@ interface ReadTable {
  * The records of `read`'s table, a page at a time, read apart from what
  * else the page does: the first page at once, the next one on `handleEnd`
  * (none while a read is out, once the last came, or after one failed),
- * all again on `reload`.
+ * all again on `reload`, and the first page again in place each time
+ * `reads` moves on.
  */
 const useRecordPages = (
   app: string,
   live: ReadTable | undefined,
-  stale: boolean,
-  onStale: () => void
+  {
+    stale,
+    onStale,
+    reads,
+  }: { stale: boolean; onStale: () => void; reads: number | undefined }
 ) => {
   const { busy, failure, run } = useCoreAction();
   const [records, setRecords] = useState<AppDataRecord[]>();
   const [cursor, setCursor] = useState<string | null>(null);
+  // Which of `reads` the records are read for.
+  const [readFor, setReadFor] = useState(reads);
+  // Where the last read began: what Try again reads again.
+  const [asked, setAsked] = useState<string | null>(null);
   const load = async (from: string | null) => {
     if (live === undefined) {
       return;
     }
+    setAsked(from);
     const { table, source } = live;
     const page = await run(
       async (session) =>
@@ -896,6 +905,10 @@ const useRecordPages = (
   const idle = !busy && failure === undefined;
   if (live !== undefined && records === undefined && idle && !stale) {
     void load(null);
+  } else if (readFor !== reads && idle) {
+    // Read again in place: the records shown stay until the new ones land.
+    setReadFor(reads);
+    void load(null);
   }
   return {
     records: records ?? [],
@@ -906,9 +919,9 @@ const useRecordPages = (
     loadingMore: records !== undefined && busy,
     /** There is a next page to read. */
     more: records !== undefined && cursor !== null,
-    /** Reads again the page that failed: the first, or the one after the last read. */
+    /** Reads again the page that failed: the one the last read asked for. */
     retry: () => {
-      void load(records === undefined ? null : cursor);
+      void load(asked);
     },
     handleEnd: () => {
       if (cursor !== null && idle) {
@@ -1012,6 +1025,8 @@ export const TableRecords = ({
   columns,
   toolbar,
   end,
+  emptyAction,
+  reads,
   instead,
 }: {
   app: string;
@@ -1021,6 +1036,10 @@ export const TableRecords = ({
   columns: RecordColumn[];
   toolbar?: ReactNode;
   end?: ReactNode;
+  /** The way on under an empty table of test data: Add test data. */
+  emptyAction?: ReactNode;
+  /** Each time the records may have changed: read again, in place. */
+  reads?: number;
   /** What the page shows in place of the records (the table's fields), if anything. */
   instead?: ReactNode;
 }) => {
@@ -1038,7 +1057,7 @@ export const TableRecords = ({
   const [missing, setMissing] = useState(false);
   const read =
     table !== undefined && source !== null ? { table, source } : undefined;
-  const pages = useRecordPages(app, read, stale, onStale);
+  const pages = useRecordPages(app, read, { stale, onStale, reads });
   // The live App's version read: what find, export and import name.
   const live =
     table !== undefined && source?.kind === "live"
@@ -1116,8 +1135,9 @@ export const TableRecords = ({
             emptyState={
               read?.source.kind === "test"
                 ? {
-                    title: t`No example records`,
-                    description: t`Reset the example data to fill it.`,
+                    title: t`No test data yet`,
+                    description: t`Grasp can add a few records so you can try the App.`,
+                    action: emptyAction,
                   }
                 : {
                     title: t`No records yet`,

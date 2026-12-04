@@ -13,11 +13,13 @@ import { z } from "zod";
 import { aiModelsKind } from "../src/ai-model-choice.ts";
 import { modelFailureOf, models } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
+import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { answersRecorded } from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // The provider behind connect is the outside system here: a fake that
@@ -220,6 +222,16 @@ describe("model gateway", { timeout: 30_000 }, () => {
     });
   });
 
+  it("sends Mistral only the fields its chat completions take, or it refuses the request", async () => {
+    // A model with a maximum of its own, so the request carries a cap.
+    const body = await sentAt(mistralLarge, "high");
+    expect(body).toHaveProperty("max_tokens");
+    expect(body).not.toHaveProperty("store");
+    expect(body).not.toHaveProperty("max_completion_tokens");
+    expect(body).not.toHaveProperty("stream_options");
+    expect(JSON.stringify(body)).not.toContain('"developer"');
+  });
+
   it("asks a model that lacks the effort asked for the next one up it takes, or its highest", async () => {
     // The next level up it has, or its highest when it has none above.
     expect({
@@ -363,6 +375,29 @@ describe("model gateway", { timeout: 30_000 }, () => {
     await expect(auditedFor(trigger.userId, 2)).resolves.toHaveLength(2);
   });
 
+  it("lets only the opportunity map's own call through its route on Grasp's key: never another model, nor a call from outside the onboarding", async () => {
+    const { provider, providerEnv } = await withProvider([answer("Hi.")]);
+    const mapCall = async (model: string, from: ModelCall<undefined>["work"]) =>
+      await outcome(
+        models(providerEnv).opportunityMap({
+          model,
+          input: "Write the map.",
+          purpose: "onboarding.opportunity_map",
+          trigger: newPerson(),
+          work: from,
+        })
+      );
+    expect({
+      otherModel: await mapCall(opus, { onboarding: true }),
+      fromAnApp: await mapCall(platformAi.opportunityMap.model, work()),
+      sent: provider.requests.length,
+    }).toStrictEqual({
+      otherModel: "model.not_allowed",
+      fromAnApp: "model.not_allowed",
+      sent: 0,
+    });
+  });
+
   it("refuses a model the organization didn't choose, before anything is sent", async () => {
     const { provider, providerEnv } = await withProvider([], {
       models: [mistral],
@@ -387,7 +422,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
       "model.not_allowed"
     );
     await expect(call(anthropic)).rejects.toMatchObject({
-      message: "This deployment doesn't allow that model.",
+      code: "model.not_allowed",
       details: { model: anthropic },
     });
     expect(provider.requests).toStrictEqual([]);
@@ -796,13 +831,13 @@ describe("model gateway", { timeout: 30_000 }, () => {
   };
 
   // Each API names the cap its own way: Anthropic's messages `max_tokens`,
-  // OpenAI's responses `max_output_tokens`, chat completions
-  // `max_completion_tokens`. Claude Opus 4.8 and GPT-5.4 may write
+  // OpenAI's responses `max_output_tokens`, and Mistral's chat completions
+  // `max_tokens` (it refuses OpenAI's `max_completion_tokens`). Claude Opus 4.8 and GPT-5.4 may write
   // 128,000 tokens, Mistral Large 262,144 of its 1,048,576.
   it.each([
     [opus, "max_tokens", 128_000],
     [openai, "max_output_tokens", 128_000],
-    [mistralLarge, "max_completion_tokens", 262_144],
+    [mistralLarge, "max_tokens", 262_144],
   ])(
     "caps %s's answer at the call's limit or an App's bound, never above the model's maximum, and at that maximum when the call names none",
     async (model, field, maximum) => {
@@ -824,10 +859,15 @@ describe("model gateway", { timeout: 30_000 }, () => {
   // pi's catalog gives Mistral's Magistral Medium its whole window as its
   // maximum, and an OpenRouter model whose limit OpenRouter doesn't report
   // 90% of its window. Sent, the window would bound it by pi's estimate of
-  // the input, which the provider counts its own way.
-  it.each([wholeWindow, unreportedMaximum])(
+  // the input, which the provider counts its own way. Each by its own
+  // API's name for the cap: Mistral's `max_tokens`, OpenRouter's
+  // `max_completion_tokens`.
+  it.each([
+    [wholeWindow, "max_tokens", "max_completion_tokens"],
+    [unreportedMaximum, "max_completion_tokens", "max_tokens"],
+  ])(
     "sends %s no cap of its own, only a cap the call names",
-    async (model) => {
+    async (model, field, other) => {
       const { provider, providerEnv } = await withProvider(
         [answer("One"), answer("Two"), answer("Three"), answer("Four")],
         { models: [model] }
@@ -837,9 +877,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
 
       expect(
         provider.requests.map(({ body }) =>
-          isRecord(body)
-            ? [body.max_completion_tokens, body.max_tokens]
-            : undefined
+          isRecord(body) ? [body[field], body[other]] : undefined
         )
       ).toStrictEqual([
         [500, undefined],
@@ -1831,5 +1869,216 @@ describe("model gateway for agents", () => {
     });
 
     expect(firstMs).toBeLessThan(firstTokenBudgetMs);
+  });
+});
+
+/**
+ * `base` with what a request sends core's database and connect counted:
+ * the statements reading the organization's settings, and each call to
+ * connect, by its name.
+ */
+const countingEnv = (base: Env) => {
+  const connectCalls: string[] = [];
+  const count = { settings: 0, connect: connectCalls };
+  const database = new Proxy(base.DB, {
+    get: (target, key): unknown => {
+      if (key === "prepare") {
+        return (query: string) => {
+          count.settings += query.includes("org_settings") ? 1 : 0;
+          return target.prepare(query);
+        };
+      }
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const connect = new Proxy(base.CONNECT, {
+    get: (target, key): unknown => {
+      const value: unknown = Reflect.get(target, key);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: unknown[]): unknown => {
+        count.connect.push(String(key));
+        return Reflect.apply(value, target, args);
+      };
+    },
+  });
+  return { count, countedEnv: { ...base, DB: database, CONNECT: connect } };
+};
+
+describe("what a model request reads before it is sent", () => {
+  beforeEach(makeWork);
+
+  it("reads the organization's providers once and its settings in one query, for a turn's request", async () => {
+    const { provider, providerEnv } = await withProvider([answer("Hello.")]);
+    const { count, countedEnv } = countingEnv(providerEnv);
+    const agent = await models(countedEnv).agent({
+      model: anthropic,
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
+    });
+    const admitted = structuredClone(count);
+
+    const stream = agent.stream(
+      agent.model,
+      normalizeContext({
+        messages: [{ role: "user", content: "Hi.", timestamp: Date.now() }],
+      })
+    );
+    await stream.result();
+    await answersRecorded(provider);
+
+    expect({
+      admitted,
+      request: {
+        settings: count.settings - admitted.settings,
+        connect: count.connect.slice(admitted.connect.length),
+      },
+    }).toStrictEqual({
+      admitted: { settings: 1, connect: ["aiProviderRoutes"] },
+      request: { settings: 1, connect: ["aiProviderRoutes", "modelFetch"] },
+    });
+  });
+
+  it("reads them once for a small call of core's own, which names no model, and sends it to its small model", async () => {
+    const { provider, providerEnv } = await withProvider([answer("A title")]);
+    const { count, countedEnv } = countingEnv(providerEnv);
+
+    const { model } = await models(countedEnv).small({
+      input: "Name this chat.",
+      purpose: "chat.title",
+      trigger: newPerson(),
+      work: work(),
+    });
+    await answersRecorded(provider);
+
+    expect({ model, sent: provider.requests.length, count }).toStrictEqual({
+      model: "mistral/mistral-small-latest",
+      sent: 1,
+      count: { settings: 1, connect: ["aiProviderRoutes", "modelFetch"] },
+    });
+  });
+
+  it("sends a call that names no model to the organization's default", async () => {
+    const { providerEnv } = await withProvider([answer("Hello.")]);
+
+    const { model } = await models(providerEnv).call({
+      input: "Say hello.",
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    expect(model).toBe(mistral);
+  });
+});
+
+/** What `call` failed with, or `answered`. */
+const outcomeOf = async (call: Promise<unknown>): Promise<unknown> => {
+  try {
+    await call;
+    return "answered";
+  } catch (error) {
+    return error;
+  }
+};
+
+/**
+ * A provider's per-minute token limit, refused as a rate limit (429) in
+ * words pi also reads as a window too small (`too many tokens`).
+ */
+const tokensPerMinute = {
+  status: 429,
+  body: {
+    type: "error",
+    error: {
+      type: "rate_limit_error",
+      message: "Tokens per minute limit exceeded - too many tokens processed.",
+    },
+  },
+  headers: { "retry-after": "60" },
+};
+
+describe("a rate limit in words pi reads as a window too small", () => {
+  beforeEach(makeWork);
+
+  it("fails a call as rate-limited, with the wait asked for, so its caller waits", async () => {
+    const { providerEnv } = await withProvider([tokensPerMinute], {
+      models: [anthropic],
+    });
+
+    const told = await outcomeOf(
+      models(providerEnv).call({
+        model: anthropic,
+        input: "Hello.",
+        // Too soon for the wait, so it is told it.
+        timeoutMs: 10_000,
+        purpose: "chat.turn",
+        trigger: newPerson(),
+        work: work(),
+      })
+    );
+
+    expect(told).toMatchObject({
+      code: "model.rate_limited",
+      details: { retryAfterSeconds: 60 },
+    });
+  });
+
+  it("ends a stream as a window too small, which pi compacts for", async () => {
+    const { providerEnv } = await withProvider([tokensPerMinute], {
+      models: [anthropic],
+    });
+    const agent = await models(providerEnv).agent({
+      model: anthropic,
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
+    });
+
+    const stream = agent.stream(
+      agent.model,
+      normalizeContext({
+        messages: [{ role: "user", content: "Hi.", timestamp: Date.now() }],
+      })
+    );
+
+    await expect(stream.result()).resolves.toMatchObject({
+      stopReason: "error",
+      errorMessage:
+        "The prompt is too long for the model's context window (model.context_too_long).",
+    });
+  });
+});
+
+describe("a call that names no model", () => {
+  beforeEach(makeWork);
+
+  it("is refused as invalid for an App, whose call goes to the model it was approved for only", async () => {
+    const { provider, providerEnv } = await withProvider([answer("Hello.")]);
+    const madeFor = work();
+    if (!("authority" in madeFor) || madeFor.authority.subject.type !== "app") {
+      throw new Error("Expected an App's work");
+    }
+
+    const told = await outcomeOf(
+      models(providerEnv).call({
+        input: "Say hello.",
+        purpose: "chat.turn",
+        trigger: {
+          type: "app",
+          appId: madeFor.authority.subject.appId,
+          part: "server",
+        },
+        work: madeFor,
+      })
+    );
+
+    expect({ told, sent: provider.requests.length }).toMatchObject({
+      told: { code: "model.invalid_call" },
+      sent: 0,
+    });
   });
 });

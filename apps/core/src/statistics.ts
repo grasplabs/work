@@ -50,10 +50,6 @@ import { runView } from "./workflows/run-view.ts";
 // uses it, even people who can't open the counted App: the grant exists to
 // publish these counts company-wide, and the admin's grant page says so
 // before they approve.
-//
-// An App's own measures are its own tables: `app_statistics` and
-// `app_statistic_steps`, which held them before, are read and written by
-// nothing now, and dropped in a later release (expand, then contract).
 
 /** A day, in milliseconds. */
 const dayMs = 24 * 60 * 60 * 1000;
@@ -300,7 +296,7 @@ const runsVisible = async (
   apps: readonly string[]
 ): Promise<{ visible: string[]; unavailable: string[] }> => {
   const userId = authority.onBehalfOf;
-  const role = await memberRole(env.DB, userId);
+  const role = await memberRole(env, userId);
   if (!role) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -315,7 +311,7 @@ const runsVisible = async (
       unavailable: apps.filter((app) => !existing.has(app)),
     };
   }
-  const member = { userId, role, teams: await teamsOf(env.DB, userId) };
+  const member = { userId, role, teams: await teamsOf(env, userId) };
   const visible: string[] = [];
   const unavailable: string[] = [];
   for (const app of apps) {

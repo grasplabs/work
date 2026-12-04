@@ -1,10 +1,12 @@
 import { GraspClient } from "@grasp-os/runtime/host";
-import { runInDurableObject } from "cloudflare:test";
+import type { AppVersionPush } from "@grasp-os/shared/pages";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appHost } from "../src/durable-objects.ts";
+import { reopenJitter } from "../src/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { requestGranted } from "./apps.ts";
 import { apiOf, referenceTo } from "./notes-client-app.ts";
@@ -56,6 +58,18 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
     await expect(afterACommit(opened, follower)).resolves.toStrictEqual([]);
+  });
+
+  it("clears a page as soon as the person is unshared after the App's host slept, its socket kept", async () => {
+    const opened = await openedApp();
+    const { them, lease, member } = await memberOf(opened);
+    const follower = await followedList(opened, member.api.pages, lease);
+
+    // Hibernated, as an idle host is: its memory gone, the sockets kept.
+    await evictDurableObject(appHost(env, opened.app));
+    await opened.builder.api.apps.members.remove(opened.app, them);
+
+    await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
   });
 
   it("clears the page of someone who leaves the team the App is shared with", async () => {
@@ -353,6 +367,13 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
   });
 
   it("follows again once the App's host restarted, so a revocation after still clears the page", async () => {
+    // The pause before core opens the socket again (upstream.ts), its
+    // jitter's draw fixed at none: the test waits on no draw.
+    const { draw } = reopenJitter;
+    reopenJitter.draw = () => 0;
+    onTestFinished(() => {
+      reopenJitter.draw = draw;
+    });
     const opened = await openedApp();
     const admin = await personApi("admin");
     const demoted = await personApi("admin");
@@ -378,6 +399,28 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     await admin.api.members.setRole(demoted.userId, "user");
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
+  });
+
+  it("looks at the person's access once as its socket to the App's host first opens, and at nothing else", async () => {
+    const opened = await openedApp();
+    const pushes: AppVersionPush[] = [];
+    await opened.pages.watchVersion(opened.app, (push) => {
+      pushes.push(push);
+    });
+    // Its first push, then the look as the socket to the host opens.
+    await vi.waitFor(() => {
+      expect(pushes).toHaveLength(2);
+    }, deliveryWait);
+
+    // A look told after: it comes after anything the first open set off.
+    await appHost(env, opened.app).accessRevoked([opened.userId]);
+    await vi.waitFor(() => {
+      expect(pushes.length).toBeGreaterThanOrEqual(3);
+    }, deliveryWait);
+
+    expect(
+      pushes.map((push) => (push.type === "current" ? push.recheck : null))
+    ).toStrictEqual([false, true, true]);
   });
 
   it("clears the page of someone removed from the organization", async () => {

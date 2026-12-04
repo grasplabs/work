@@ -15,7 +15,8 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { starting, startTried } from "./chat-starts.ts";
-import { readOlder, useFollowedChat } from "./chat-watch.ts";
+import { readBack, readOlder, useFollowedChat } from "./chat-watch.ts";
+import type { ChatView } from "./follow-chat.ts";
 import { useNewLine } from "./unread.ts";
 
 // One chat shown twice from the tab's one watch of it, as its page and the
@@ -146,8 +147,8 @@ describe("a chat shown twice from one watch", () => {
           partial: null,
           running: false,
           stopped: null,
-          held: 0,
-          worked: 0,
+          cutOff: false,
+          worked: [],
           seenUpTo: 0,
         });
         return await Promise.withResolvers<never>().promise;
@@ -196,6 +197,55 @@ describe("a chat shown twice from one watch", () => {
     });
   });
 
+  it("draws no New line in a second view over a chat opened all new once the person read it in the first", async () => {
+    const markRead = vi.fn<(chatId: string, upTo?: number) => Promise<number>>(
+      async () => await Promise.resolve(2)
+    );
+    const chats = {
+      watch: async (
+        _chatId: string,
+        _after: number | null,
+        onUpdate: (update: ChatUpdate) => void
+      ) => {
+        // More unread than core sends at once: its newest page, all new.
+        onUpdate({
+          messages: [message(7), message(8)],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          worked: [],
+          seenUpTo: 2,
+          unreadBefore: true,
+          older: true,
+        });
+        return await Promise.withResolvers<never>().promise;
+      },
+      markRead,
+    };
+    shownChat = crypto.randomUUID();
+    lines.page = [];
+    lines.dock = [];
+    views = ["page"];
+    await opened(chats);
+    await vi.waitFor(() => {
+      expect(markRead).toHaveBeenCalledWith(shownChat, 8);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // The dock opens on it beside another page, from the same watch.
+    await showViews(["dock"]);
+
+    expect({
+      page: lines.page?.at(-1),
+      dock: lines.dock?.find(({ decided }) => decided),
+    }).toStrictEqual({
+      page: { decided: true, before: 7 },
+      dock: { decided: true, before: undefined },
+    });
+  });
+
   it("draws the New line over an answer that ended while the chat wasn't shown, coming back to the view the tab kept of it", async () => {
     shownChat = "chat-2";
     let watches = 0;
@@ -219,8 +269,8 @@ describe("a chat shown twice from one watch", () => {
           partial: null,
           running: watches === 1,
           stopped: null,
-          held: 0,
-          worked: 0,
+          cutOff: false,
+          worked: [],
           seenUpTo: readUpTo,
         });
         return await Promise.withResolvers<never>().promise;
@@ -265,8 +315,8 @@ describe("a chat shown twice from one watch", () => {
           partial: null,
           running: false,
           stopped: null,
-          held: 0,
-          worked: 0,
+          cutOff: false,
+          worked: [],
           seenUpTo: 2,
         });
         return await Promise.withResolvers<never>().promise;
@@ -318,8 +368,8 @@ describe("a chat shown twice from one watch", () => {
           partial: null,
           running: false,
           stopped: null,
-          held: 0,
-          worked: 0,
+          cutOff: false,
+          worked: [],
           seenUpTo: 2,
         });
         return await Promise.withResolvers<never>().promise;
@@ -367,6 +417,188 @@ describe("a chat shown twice from one watch", () => {
     });
   });
 
+  it("opens a chat with more unread than core sends at once at its newest page, all of it new, and reads the unread before it back as the person scrolls up", async () => {
+    shownChat = crypto.randomUUID();
+    const kept: ChatView[] = [];
+    const Reader = () => {
+      const { view } = useFollowedChat(shownChat);
+      kept.push(view);
+      return null;
+    };
+    const asked: number[] = [];
+    const chats = {
+      watch: async (
+        _chatId: string,
+        _after: number | null,
+        onUpdate: (next: ChatUpdate) => void
+      ) => {
+        onUpdate({
+          messages: [message(7), message(8)],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          worked: [],
+          seenUpTo: 2,
+          unreadBefore: true,
+          older: true,
+        });
+        return await Promise.withResolvers<never>().promise;
+      },
+      history: async (_chatId: string, before: number) => {
+        asked.push(before);
+        return await Promise.resolve({
+          messages: [message(3), message(4), message(5), message(6)],
+          older: true,
+        });
+      },
+    };
+    const core = {
+      withSession: async <T,>(
+        run: (session: { chats: typeof chats }) => Promise<T>
+      ): Promise<T> => await run({ chats }),
+    };
+    const router = createRouter({
+      routeTree: createRootRoute({ component: Reader }),
+      history: createMemoryHistory(),
+      context: { core },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(<RouterProvider router={router} />);
+      await router.load();
+    });
+    await vi.waitFor(() => {
+      expect(kept.at(-1)?.loaded).toBeTruthy();
+    });
+    const first = kept.at(-1);
+    await act(async () => {
+      await readOlder(shownChat);
+    });
+    const back = kept.at(-1);
+
+    expect({
+      opened: {
+        ids: first?.messages.map(({ id }) => id),
+        seenUpTo: first?.seenUpTo,
+        unreadBefore: first?.unreadBefore,
+        older: first?.older,
+      },
+      asked,
+      back: { ids: back?.messages.map(({ id }) => id), older: back?.older },
+    }).toStrictEqual({
+      opened: { ids: [7, 8], seenUpTo: 2, unreadBefore: true, older: true },
+      asked: [7],
+      back: { ids: [3, 4, 5, 6, 7, 8], older: true },
+    });
+  });
+
+  it("reads a chat back until what it looks for, at most so many pages, or until it is left, never drawing what it read", async () => {
+    shownChat = crypto.randomUUID();
+    const kept: ChatView[] = [];
+    const Reader = () => {
+      const { view } = useFollowedChat(shownChat);
+      kept.push(view);
+      return null;
+    };
+    const asked: number[] = [];
+    const chats = {
+      watch: async (
+        _chatId: string,
+        _after: number | null,
+        onUpdate: (next: ChatUpdate) => void
+      ) => {
+        onUpdate({
+          messages: [message(100), message(101)],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          worked: [],
+          older: true,
+        });
+        return await Promise.withResolvers<never>().promise;
+      },
+      // A page of one message each, back without end.
+      history: async (_chatId: string, before: number) => {
+        asked.push(before);
+        return await Promise.resolve({
+          messages: [message(before - 1)],
+          older: true,
+        });
+      },
+    };
+    const core = {
+      withSession: async <T,>(
+        run: (session: { chats: typeof chats }) => Promise<T>
+      ): Promise<T> => await run({ chats }),
+    };
+    const router = createRouter({
+      routeTree: createRootRoute({ component: Reader }),
+      history: createMemoryHistory(),
+      context: { core },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(<RouterProvider router={router} />);
+      await router.load();
+    });
+    await vi.waitFor(() => {
+      expect(kept.at(-1)?.loaded).toBeTruthy();
+    });
+    // Each page looked at once, as it comes: never all read so far again.
+    let looked = 0;
+    const found = await readBack(
+      shownChat,
+      (page) => {
+        looked += page.length;
+        return page.some(({ id }) => id === 97);
+      },
+      10
+    );
+    const foundAsked = asked.splice(0);
+    const capped = await readBack(shownChat, () => false, 2);
+    const cappedAsked = asked.splice(0);
+    // Left as its first page is looked at: no page read after it.
+    const leaving = new AbortController();
+    const left = await readBack(
+      shownChat,
+      () => {
+        leaving.abort();
+        return false;
+      },
+      10,
+      leaving.signal
+    );
+
+    expect({
+      found: found?.messages.map(({ id }) => id),
+      foundAsked,
+      looked,
+      capped: {
+        ids: capped?.messages.map(({ id }) => id),
+        older: capped?.older,
+      },
+      cappedAsked,
+      left,
+      leftAsked: asked,
+      drawn: kept.at(-1)?.messages.map(({ id }) => id),
+    }).toStrictEqual({
+      found: [97, 98, 99, 100, 101],
+      foundAsked: [100, 99, 98],
+      looked: 3,
+      capped: { ids: [98, 99, 100, 101], older: true },
+      cappedAsked: [100, 99],
+      left: undefined,
+      leftAsked: [100],
+      drawn: [100, 101],
+    });
+  });
+
   it("puts an earlier page before the messages it has while new ones come live, keeping both", async () => {
     shownChat = crypto.randomUUID();
     const seen: number[][] = [];
@@ -386,8 +618,8 @@ describe("a chat shown twice from one watch", () => {
       partial: null,
       running: false,
       stopped: null,
-      held: 0,
-      worked: 0,
+      cutOff: false,
+      worked: [],
       seenUpTo: 4,
       ...(older === undefined ? {} : { older }),
     });
@@ -474,8 +706,8 @@ describe("a chat shown twice from one watch", () => {
           partial: null,
           running: false,
           stopped: null,
-          held: 0,
-          worked: 0,
+          cutOff: false,
+          worked: [],
           seenUpTo: 4,
         });
         return await Promise.withResolvers<never>().promise;

@@ -6,7 +6,7 @@ import type {
   DecisionReview,
   DecisionView,
 } from "./decisions.ts";
-import { defineErrorFamily } from "./errors.ts";
+import { defineErrorFamily, expectedMessageOf } from "./errors.ts";
 import type { AppId } from "./ids.ts";
 import { loweredLimit } from "./lowered-limit.ts";
 import {
@@ -80,6 +80,7 @@ export {
   jsonBytes,
   rpcArgumentDepth,
   pageFrameMessage,
+  pictureMoment,
   pageFrameMounted,
   pageFramePath,
   pageFrameReady,
@@ -87,8 +88,10 @@ export {
   pageLanguageOf,
   pageLanguages,
   pageLeaseHeader,
+  pageAccessTokenPattern,
   pageLimits,
   pageModulePath,
+  pageModuleTokenParameter,
   pagePersonHeader,
   streamCallActions,
 } from "./page-limits.ts";
@@ -147,30 +150,6 @@ export interface OpenableApp {
   description: string;
 }
 
-/** An App's sidebar entries (spec 34.1): its surfaces of kind `sidebar`. */
-export interface SidebarApp {
-  app: string;
-  name: string;
-  entries: SurfaceSummary[];
-}
-
-/** Where the host places a surface (spec 34.1). */
-export const surfaceKinds = ["sidebar", "settings"] as const;
-export type SurfaceKind = (typeof surfaceKinds)[number];
-
-/**
- * One of an App's surfaces at its current version, as the host lists it
- * to place it (spec 34.1): the route of the page it opens, where it
- * goes and its title, as the page's file exports them
- * (`export const surface = { kind, title }`).
- */
-export interface SurfaceSummary {
-  /** The route of the page it opens: `/`, `/settings`. */
-  path: string;
-  kind: SurfaceKind;
-  title: string;
-}
-
 /**
  * An App's pages at its current version, ready for a frame: the frame
  * loads their code from core by `artifact` (`pageFramePath`), and opens
@@ -226,6 +205,16 @@ const tokenedQuery = new RegExp(
 const withoutTokens = (text: string): string =>
   text.replaceAll(tokenedQuery, "$1");
 
+/** A code a report keeps: a family's shape, held to size. */
+const reportedCode = /^[a-z][a-z0-9_]{0,63}\.[a-z0-9_]{1,64}$/u;
+
+/**
+ * A stack's header, `Name: message` (Chrome's, Safari's): the line a
+ * platform code's report says in English with its message. A stack that
+ * starts with a frame (Firefox's `fn@url:1:2`) has none.
+ */
+const stackHeader = /^(?<name>[A-Za-z_$][\w$]*: ).*/u;
+
 /**
  * A problem in a page, as the frame reports it: an uncaught error, an
  * unhandled rejection or a `console.error` call of the App's own code; or
@@ -233,18 +222,42 @@ const withoutTokens = (text: string): string =>
  * warnings in a preview), which shows but fails nothing. Written by App
  * code, so it is held to size and never counts as more than text; which
  * kind it is, the frame says, so it is never more than a diagnostic. No
- * address in it keeps its token (`withoutTokens`).
+ * address in it keeps its token (`withoutTokens`). The error's `code`,
+ * when it has one: a platform code's report says the platform's English
+ * for it, in its message and its stack's header, never the words the
+ * frame was handed in its viewer's language, so the same failure is one
+ * entry of the log whoever saw it.
  */
-export const pageProblemSchema = z.strictObject({
-  kind: z.enum(["error", "rejection", "console", "warning"]),
-  message: z
-    .string()
-    .transform((text) => withoutTokens(text).slice(0, reportLimits.message)),
-  stack: z
-    .string()
-    .transform((text) => withoutTokens(text).slice(0, reportLimits.stack))
-    .optional(),
-});
+export const pageProblemSchema = z
+  .strictObject({
+    kind: z.enum(["error", "rejection", "console", "warning"]),
+    message: z
+      .string()
+      .transform((text) => withoutTokens(text).slice(0, reportLimits.message)),
+    stack: z
+      .string()
+      .transform((text) => withoutTokens(text).slice(0, reportLimits.stack))
+      .optional(),
+    code: z.string().optional(),
+  })
+  .transform(({ code, ...problem }): typeof problem & { code?: string } => {
+    // An App's code may be anything: one not of a code's shape is left out.
+    if (code === undefined || !reportedCode.test(code)) {
+      return problem;
+    }
+    const english = expectedMessageOf(code);
+    return english === undefined
+      ? { ...problem, code }
+      : {
+          ...problem,
+          code,
+          message: english,
+          stack: problem.stack?.replace(
+            stackHeader,
+            (_header, name: string) => `${name}${english}`
+          ),
+        };
+  });
 export type PageProblem = z.output<typeof pageProblemSchema>;
 
 /** The longest a start's stage is said to have taken: past any limit of one. */
@@ -280,25 +293,19 @@ export interface ServerLog {
   method: string | null;
 }
 
-/**
- * What reaches an App's error log: a problem one of its pages reported,
- * or a line its server code wrote with `console` (core's server-logs.ts).
- */
-export type ReportedEntry =
-  | (PageProblem & {
-      /** When it was reported, ISO 8601. */
-      at: string;
-      source: "page";
-      version: number;
-      /** Where in the App it happened: the route the frame showed. */
-      path: string;
-    })
-  | (ServerLog & { source: "server"; version: number });
+/** What reaches an App's error log: a problem one of its pages reported. */
+export type ReportedEntry = PageProblem & {
+  /** When it was reported, ISO 8601. */
+  at: string;
+  version: number;
+  /** Where in the App it happened: the route the frame showed. */
+  path: string;
+};
 
 /**
  * One entry of an App's error log, and how often it was reported. The
- * same problem at the same route and version is one entry, and so is the
- * same line from the same method and version; `at` is the last time.
+ * same problem at the same route and version is one entry; `at` is the
+ * last time.
  */
 export type AppErrorEntry = ReportedEntry & {
   /** How many times it was reported. */
@@ -311,7 +318,7 @@ export interface AppErrorLog {
   entries: AppErrorEntry[];
   /**
    * At least how many reports were dropped unread because the App's
-   * pages and server reported more than they may: counted, never kept one by one.
+   * pages reported more than they may: counted, never kept one by one.
    * The last minute's count is held in memory before it is written, so a
    * flood right before the App's host restarts is counted short.
    */
@@ -335,14 +342,13 @@ export const querySubscriptionLimits = {
    * each holds a watch in the App's store.
    */
   perPerson: 500,
-  /** How long core gathers a query's changes before it reads it again. */
-  coalesceMs: 50,
   /**
-   * The longest it gathers them: the window stretches with how many of
-   * the connection's queries wait to be read, so a write that wakes a
-   * page's every query is read in fewer, later rounds, not a flood.
+   * How long core waits before it reads a query again after writes tore
+   * its read (`query.concurrent_change`), doubled with each torn read in a
+   * row. Any other change is read at once; changes that come while a read
+   * of the query runs or waits are gathered into the one read after it.
    */
-  maxCoalesceMs: 2000,
+  tornReadWaitMs: 100,
   /** Reads of live queries one connection runs at once; the rest wait. */
   concurrentReads: 4,
   /**
@@ -361,12 +367,6 @@ export const querySubscriptionLimits = {
   liveReads: { burst: 200, perMinute: 600 },
   /** How long core waits before reading again past `liveReads`, at most. */
   liveReadWaitMs: 10_000,
-  /**
-   * How often core checks that the store still holds a query's watch,
-   * when nothing else made it look: a watch the store lost without core
-   * hearing of it is then made again, and the query read afresh.
-   */
-  livenessMs: 60_000,
   /**
    * Snapshot bytes core holds for one connection that the page hasn't
    * taken yet: past it, the snapshots in between are dropped, and each
@@ -520,17 +520,6 @@ export interface PagesApi {
    */
   open: (app: string) => Promise<PageBundle>;
   /**
-   * The surfaces of the App's current version (spec 34.1), for someone
-   * with a role in it, to place them. Opening one is `open`'s, at its
-   * route.
-   */
-  surfaces: (app: string) => Promise<SurfaceSummary[]>;
-  /**
-   * The sidebar entries of the Apps the person has a role in: each App
-   * with surfaces of kind `sidebar`, with those.
-   */
-  sidebar: () => Promise<SidebarApp[]>;
-  /**
    * The live Apps the person may open now, by name: what a guest's home
    * lists (guests reach no other list of Apps).
    */
@@ -575,29 +564,28 @@ export interface PagesApi {
 
 /** Why a call to an App's pages was refused. */
 export const pageErrors = defineErrorFamily({
-  "page.not_found": "The App has no such page.",
-  "page.build_failed": "The App's pages don't build.",
+  "page.not_found": "This page doesn't exist in the App.",
+  "page.build_failed":
+    "This App's pages have errors. Ask Grasp in the chat to fix them.",
   "page.build_slow":
-    "The App's pages are still building. Try again in a moment.",
-  "page.not_sealed":
-    "This version's pages aren't sealed with its release, so they can't open.",
+    "The App's pages are still being prepared. Try again in a moment.",
   "page.invalid": "That isn't a valid request for a page.",
   "page.too_many_subscriptions":
-    "This page follows at most 20 workflows' runs at once. Close a page, then try again.",
+    "Too many Apps are open in this tab. Close some, then try again.",
   "page.too_many_queries":
-    "This page follows too many live queries at once. Close a page, then try again.",
+    "You have too many App pages open. Close some, then try again.",
   "page.rate_limited":
     "This page asks for too much at once. Try again in a moment.",
   "page.answer_too_large":
-    "The App answered with more data than a page takes in one call.",
+    "This App tried to show more data than fits on one page. Tell the person who built it.",
   "page.unreviewed":
-    "An admin hasn't opened this App's data to code outside Grasp.",
-  "page.revoked": "This version of the App was revoked.",
+    "An admin hasn't approved this version of the App to use its data yet.",
+  "page.revoked": "An admin turned off this version of the App.",
   "page.review_outdated":
-    "What the App's data is changed since it was read. Read it again.",
+    "This App changed since you opened it. Reload the page.",
   "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
-    "Your access to this App changed. What it shows is being read again.",
+    "Your access to this App changed, so what it shows is being updated.",
 });
 
 /**

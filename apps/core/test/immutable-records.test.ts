@@ -65,7 +65,6 @@ const tables: readonly ImmutableTable[] = [
       definition: "{}",
       definition_json_hash: "definition",
       profile_version: "1",
-      evaluator_hash: "",
       contract: "{}",
       contract_hash: "contract",
       manifest: "{}",
@@ -126,34 +125,6 @@ const tables: readonly ImmutableTable[] = [
       published_at: 1,
     }),
     change: { contract: '{"tampered":true}', fingerprint: "tampered" },
-  },
-  {
-    table: "trigger_resource_versions",
-    key: ["trigger_id", "version"],
-    parents: (id) => [
-      workflow(id),
-      {
-        table: "trigger_resources",
-        row: {
-          id: `trigger-${id}`,
-          owner_id: "owner",
-          kind: "schedule",
-          current_version: 1,
-          enabled: 1,
-          created_at: 1,
-        },
-      },
-    ],
-    row: (id) => ({
-      trigger_id: `trigger-${id}`,
-      version: 1,
-      workflow_resource_id: `wf-${id}`,
-      workflow_resource_version: 1,
-      config_hash: "config",
-      principal_binding: "binding",
-      created_at: 1,
-    }),
-    change: { config_hash: "tampered", principal_binding: "someone-else" },
   },
   {
     table: "workflow_resource_runs",

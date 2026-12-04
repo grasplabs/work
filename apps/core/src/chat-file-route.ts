@@ -18,9 +18,8 @@ import { routeMember } from "./staff-audit.ts";
 //   Workspace (its object's name), whose object answers only for its own
 //   person's chat in Grasp (`ownPicture`), and reads the bucket under that
 //   chat's prefix alone: any other chat or file is not found, the
-//   same as one that never was. A guest is nobody to `identify`; Grasp
-//   staff are refused, and their asking is in the audit log
-//   (`routeMember`).
+//   same as one that never was. A guest is nobody to `identify`; a Grasp
+//   staff member's asking is in the audit log (`routeMember`).
 // - A browser running it: it is served only as the picture type core told
 //   by its header when it was attached, never SVG, with `nosniff` and a
 //   policy that runs and loads nothing (security-headers.ts).

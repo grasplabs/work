@@ -220,7 +220,8 @@ export const call = async (
     callEnv,
     owner,
     app,
-    requestFor(release, path, input)
+    requestFor(release, path, input),
+    "workflow"
   );
   return answered.result;
 };

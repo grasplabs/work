@@ -1,5 +1,4 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { AppWindowIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
@@ -128,7 +127,7 @@ const validateSearch = (
 
 /** What the workspace's preview opens on, of the route's match. */
 interface WorkspaceMatch {
-  context: { core: CoreConnection; identity: Identity };
+  context: { core: CoreConnection };
   loaderData?: Loaded<{ app: ViewedApp }> | undefined;
   search: AppSearch;
 }
@@ -143,12 +142,12 @@ interface WorkspaceMatch {
  * another App or another state of it.
  */
 const openWorkspacePreview = (
-  { context: { core, identity }, loaderData, search }: WorkspaceMatch,
+  { context: { core }, loaderData, search }: WorkspaceMatch,
   stays: boolean
 ): void => {
   if (
     loaderData?.state === "ready" &&
-    buildsApp(loaderData.data.app, identity) &&
+    buildsApp(loaderData.data.app) &&
     !loaderData.data.app.archived &&
     search.env === undefined
   ) {

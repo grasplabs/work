@@ -33,7 +33,9 @@ const codeRefusals: Readonly<Record<string, MessageDescriptor>> = {
   "request.rate_limited": msg`Too many tries. Wait a minute, then try again.`,
 };
 
-const fallback = msg`That didn't work. Try again.`;
+/** Any other refusal, or no answer: what was being done didn't happen. */
+const notSent = msg`Grasp couldn't send the code. Try again.`;
+const notSignedIn = msg`Grasp couldn't sign you in. Try again.`;
 
 const styles = stylex.create({
   // The form's fields and buttons, one under the other, the column's width.
@@ -86,7 +88,7 @@ export const GuestCodeSignIn = ({ onBack }: { onBack: () => void }) => {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | undefined>();
   const gone = useGone();
-  const say = (refusal: string): string =>
+  const say = (refusal: string, fallback: MessageDescriptor): string =>
     i18n._(codeRefusals[refusal] ?? fallback);
   const ask = async (): Promise<void> => {
     setBusy(true);
@@ -99,7 +101,7 @@ export const GuestCodeSignIn = ({ onBack }: { onBack: () => void }) => {
     if (refusal === null) {
       setSent(true);
     } else {
-      setFailure(say(refusal));
+      setFailure(say(refusal, notSent));
     }
   };
   const signIn = async (): Promise<void> => {
@@ -122,7 +124,7 @@ export const GuestCodeSignIn = ({ onBack }: { onBack: () => void }) => {
       return;
     }
     setBusy(false);
-    setFailure(say(refusal));
+    setFailure(say(refusal, notSignedIn));
   };
   return (
     <form
@@ -203,7 +205,7 @@ export const NothingShared = ({
     try {
       await signOut(core);
     } catch {
-      setFailure(t`Signing out didn't work. Try again.`);
+      setFailure(t`Grasp couldn't sign you out. Try again.`);
     }
   };
   return (

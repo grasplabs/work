@@ -1,7 +1,9 @@
 /**
  * Builds the native connectors into dist/connectors.js, once per release at
  * connect's build time: every package in packages/connectors, each as its
- * manifest and its MCP server bundled into one ES module. Connect imports
+ * manifest and its MCP server built into one ES module by the compiler's
+ * `connector` target, which core builds a connector made from a URL with
+ * too (@grasp-os/compiler/connector). Connect imports
  * the result through `#connectors` and loads a connector's module into an
  * isolate of its own for each call, so adding a connector is adding a
  * package: no Worker, no wrangler.jsonc entry.
@@ -11,19 +13,39 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
+import {
+  importsAsItRuns,
+  importRefusalOf,
+  importsAsItRunsRefusal,
+  isolateEntry,
+  sdkConnector,
+  sdkEntries,
+} from "@grasp-os/compiler/connector";
+import type {
+  ConnectorBuild,
+  ConnectorFiles,
+} from "@grasp-os/compiler/connector";
 import { checkFixtures } from "@grasp-os/compiler/fixtures";
-import { checkMirror } from "@grasp-os/compiler/mirror";
+import {
+  checkMirror,
+  operationNamesFile,
+  operationNamesSchema,
+} from "@grasp-os/compiler/mirror";
+import type { OperationNames } from "@grasp-os/compiler/mirror";
 import { readSpec } from "@grasp-os/compiler/openapi";
 import type { Spec } from "@grasp-os/compiler/openapi";
 import {
   connectorManifestSchema,
   fixtureVendor,
   fixturesSchema,
+  recordlessConnectors,
   shadowingConnectors,
   sharedMcpServers,
 } from "@grasp-os/runtime/connector";
@@ -32,6 +54,7 @@ import type {
   ConnectorManifest,
   Fixtures,
 } from "@grasp-os/runtime/connector";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { build, defaultClientConditions } from "vite-plus";
@@ -119,19 +142,44 @@ const specBeside = async (
 };
 
 /**
+ * The vendor's operation names for a connector's routes, from the file
+ * beside its entry (`operations.json`), as scripts/connector-operations.ts
+ * derives it from the vendor's documents at `sources`, if it has one.
+ */
+const operationNamesBeside = (entry: string): OperationNames | undefined => {
+  const file = path.join(path.dirname(entry), operationNamesFile);
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  const { operations } = operationNamesSchema.parse(
+    JSON.parse(readFileSync(file, "utf-8"))
+  );
+  return new Map(Object.entries(operations));
+};
+
+/**
  * Holds a connector written on `sdkConnector` to the mirror rule
  * (GRA-2319): each tool named from its route, and where it declares its
- * vendor's spec, each argument and answer field as the spec has it. The
- * build fails on any tool that breaks it.
+ * vendor's spec, each argument and answer field as the spec has it; or
+ * else, where the vendor's operation names are beside it, each tool named
+ * from its route as they say. The build fails on any tool that breaks it.
  */
 const checkMirrorOf = async (
   entry: string,
-  declaration: Extract<ConnectorDeclaration, { tools: unknown }>
+  declaration: Extract<ConnectorDeclaration, { tools: unknown }>,
+  manifest: ConnectorManifest
 ): Promise<void> => {
   const spec =
     declaration.openapi === undefined
       ? undefined
       : await specBeside(entry, declaration.openapi);
+  const names = operationNamesBeside(entry);
+  // The spec names its operations: names beside it would say it twice.
+  if (spec !== undefined && names !== undefined) {
+    throw new Error(
+      `${entry} is held to its vendor's spec, which names its operations: keep no operations.json beside it`
+    );
+  }
   // Held to a spec, it calls the API the spec describes, nowhere else.
   if (
     spec !== undefined &&
@@ -143,16 +191,36 @@ const checkMirrorOf = async (
     );
   }
   const problems = checkMirror(
-    Object.entries(declaration.tools).map(([name, each]) => ({
-      name,
-      routes: each.routes,
-      args: each.args,
-      returns: each.returns,
-    })),
-    spec
+    Object.entries(declaration.tools).map(([name, each]) => {
+      const action = manifest.actions[name];
+      if (action === undefined) {
+        throw new Error(`${name} isn't in ${declaration.name}'s manifest`);
+      }
+      const { routes, mail, resource } = action;
+      return {
+        name,
+        routes: each.routes,
+        args: each.args,
+        returns: each.returns,
+        // What the tool rules read of it, as its manifest's check reads it
+        // (`declarationProblem`).
+        ruled: {
+          paths: routes.map((route) => route.path),
+          mail:
+            mail === undefined || resource === null
+              ? undefined
+              : { mailbox: resource, sortsOnly: mail === true },
+        },
+      };
+    }),
+    spec,
+    names
   );
   if (problems.length > 0) {
-    const lines = problems.map(({ tool, message }) => `${tool}: ${message}`);
+    const lines = problems.map(
+      (problem) =>
+        `${"tool" in problem ? problem.tool : problem.route}: ${problem.message}`
+    );
     throw new Error(
       `${declaration.name} breaks the mirror rule:\n${lines.join("\n")}`
     );
@@ -251,14 +319,15 @@ const checkFixturesOf = async (
 
 const entryId = "\0connector-entry";
 
-/** What a connector imports, besides its own files. */
-const sdkConnector = "@grasp-os/sdk/connector";
-
 /**
  * The code still written with the old kit, Zod and the runtime, which may
- * import what it does until it moves to `sdkConnector` (GRA-2323,
- * GRA-2324, GRA-2329): every connector package that depends on the kit,
- * and the sample connectors of connect's tests written with it.
+ * import what it does until it moves to `sdkConnector` (GRA-2329): every
+ * connector package that depends on the kit, the sample connectors of
+ * connect's tests written with it, and Google Workspace's and Microsoft
+ * 365's native syncs, with the entry that serves them (`withNativeSyncs`),
+ * until they are declared syncs (GRA-2311). Only these import each other:
+ * a declared tool's file imports none of them (`importRefusal`), so none
+ * brings the runtime or Zod into it.
  */
 const oldKit = [
   ...connectorPackages()
@@ -266,6 +335,22 @@ const oldKit = [
       Object.hasOwn(manifest.dependencies ?? {}, "@grasp-os/connector-kit")
     )
     .map(({ dir }) => dir),
+  ...[
+    "index.ts",
+    "calendar-sync.ts",
+    "drive-sync.ts",
+    "gmail-sync.ts",
+    "google-sync.ts",
+    "shared-drive-sync.ts",
+  ].map((file) => path.join(packages, "google-workspace/src", file)),
+  ...[
+    "index.ts",
+    "calendar-sync.ts",
+    "graph-sync.ts",
+    "library-sync.ts",
+    "mail-sync.ts",
+    "onedrive-sync.ts",
+  ].map((file) => path.join(packages, "microsoft-365/src", file)),
   ...[
     "sample-connector.ts",
     "sample-sync-connector.ts",
@@ -277,6 +362,10 @@ const oldKit = [
 /** Whether `file` is `folder` or inside it. */
 const isWithin = (folder: string, file: string): boolean =>
   file === folder || file.startsWith(`${folder}${path.sep}`);
+
+/** Whether `file` is code of the old kit's (`oldKit`). */
+const onOldKit = (file: string): boolean =>
+  oldKit.some((each) => isWithin(each, file));
 
 /**
  * The folder of a connector's own files, from its `entry`: its package's,
@@ -291,51 +380,65 @@ const ownFolderOf = (entry: string): string => {
 };
 
 /**
- * Refuses, while bundling, any import a module of the connector's own
- * package makes but of `sdkConnector` and of its own files: the build
- * fails rather than ship a connector that reaches past what it is written
- * with (GRA-1374). Type-only imports never get here: the transform erased
- * them.
+ * Why the module `importer` may not import `source`, while a connector on
+ * the old kit whose own files are in `folder` is bundled; `undefined` when
+ * it may. One of its own files imports the SDK's entries (`sdkEntries`)
+ * and its own files but those of the old kit (`oldKit`), unless it is on
+ * the old kit itself: Google Workspace's and Microsoft 365's declared
+ * tools are held to what the `connector` target holds a connector to
+ * while their native syncs keep them here (GRA-2311). Type-only imports
+ * never get here: the transform erased them.
  */
+export const importRefusal = (
+  folder: string,
+  source: string,
+  importer: string
+): string | undefined => {
+  if (
+    !isWithin(folder, importer) ||
+    importer.split(path.sep).includes("node_modules") ||
+    onOldKit(importer) ||
+    sdkEntries.includes(source)
+  ) {
+    return undefined;
+  }
+  const file =
+    source.startsWith("./") || source.startsWith("../")
+      ? path.resolve(path.dirname(importer), source)
+      : undefined;
+  if (file !== undefined && isWithin(folder, file) && !onOldKit(file)) {
+    return undefined;
+  }
+  return file !== undefined && onOldKit(file)
+    ? `${importer} imports "${source}": only the old kit's own files import it, so a declared tool brings none of the runtime.`
+    : importRefusalOf(importer, source);
+};
+
+/** Refuses, while bundling a connector on the old kit, what `importRefusal` does. */
 const connectorImports = (folder: string): Plugin => ({
   name: "connector-imports",
   // Before Vite's own resolver, which would resolve the import first.
   enforce: "pre",
   resolveId: (source, importer) => {
-    if (
-      importer === undefined ||
-      source.startsWith("\0") ||
-      !isWithin(folder, importer) ||
-      importer.split(path.sep).includes("node_modules") ||
-      oldKit.some((each) => isWithin(each, importer))
-    ) {
-      return null;
+    const refusal =
+      importer === undefined || source.startsWith("\0")
+        ? undefined
+        : importRefusal(folder, source, importer);
+    if (refusal !== undefined) {
+      throw new Error(refusal);
     }
-    const ownFile =
-      (source.startsWith("./") || source.startsWith("../")) &&
-      isWithin(folder, path.resolve(path.dirname(importer), source));
-    if (source === sdkConnector || ownFile) {
-      return null;
-    }
-    throw new Error(
-      `${importer} imports "${source}": a connector imports ${sdkConnector} and its own files, nothing else.`
-    );
+    return null;
   },
 });
 
 /**
- * The isolate's main module: the connector's MCP server as its fetch
- * handler, and nothing else. Its env and context aren't passed on: the
- * connector gets neither.
+ * The isolate's main module for a connector on the old kit: its MCP server
+ * as its fetch handler, and nothing else (as the `connector` target's).
  */
 const entryModule = (entry: string): Plugin => ({
   name: "connector-entry",
   resolveId: (id) => (id === entryId ? id : null),
-  load: (id) =>
-    id === entryId
-      ? `import connector from ${JSON.stringify(entry)};
-export default { fetch: (request) => connector.fetch(request) };`
-      : null,
+  load: (id) => (id === entryId ? isolateEntry(entry) : null),
 });
 
 const chunksOf = (
@@ -353,29 +456,17 @@ const chunksOf = (
  */
 const isolateCondition = "connector-isolate";
 
-/** Part of the path of each of Zod's modules. */
-const zodModule = /[\\/]node_modules[\\/]zod[\\/]/u;
-
 /**
- * Refuses a connector whose isolate would load Zod, unless code written
- * with the old kit brings it (`oldKit`). An isolate evaluates its whole
- * bundle each time it loads, once per call, and Zod with the schemas made
- * with it took most of a call's time: a connector on `sdkConnector`
- * loads only what it uses.
+ * A connector on the old kit (`oldKit`), bundled with what it imports into
+ * one module, until it moves to `sdkConnector` and its `connector` target.
+ * A `declared` one's module may import nothing as it runs, as the target's
+ * may not (`importsAsItRuns`): the runtime's `cloudflare:` modules the
+ * bundle leaves out are the old kit's alone.
  */
-const checkLoads = (entry: string, modules: readonly string[]): void => {
-  if (
-    modules.some((id) => zodModule.test(id)) &&
-    !modules.some((id) => oldKit.some((each) => isWithin(each, id)))
-  ) {
-    throw new Error(
-      `${entry} would load Zod in its isolate: a module of ${sdkConnector} it imports reaches it`
-    );
-  }
-};
-
-/** The connector at `entry`, bundled with what it imports into one module. */
-const bundle = async (entry: string): Promise<string> => {
+export const oldKitBundle = async (
+  entry: string,
+  declared: boolean
+): Promise<string> => {
   const chunks = chunksOf(
     await build({
       configFile: false,
@@ -405,8 +496,27 @@ const bundle = async (entry: string): Promise<string> => {
   if (chunk === undefined || chunks.length !== 1) {
     throw new Error(`${entry} didn't bundle into one module`);
   }
-  checkLoads(entry, Object.keys(chunk.modules));
+  if (declared && importsAsItRuns(chunk.code)) {
+    throw new Error(`${entry} doesn't build:\n${importsAsItRunsRefusal}`);
+  }
   return chunk.code;
+};
+
+/**
+ * The files of the connector at `entry`, as the `connector` target reads
+ * them: by path within its own folder (`ownFolderOf`), and nothing else.
+ */
+const ownFiles = (entry: string): ConnectorFiles => {
+  const folder = ownFolderOf(entry);
+  return {
+    entry: path.relative(folder, entry).split(path.sep).join("/"),
+    read: (file) => {
+      const at = path.join(folder, ...file.split("/"));
+      return isWithin(folder, at) && existsSync(at) && statSync(at).isFile()
+        ? readFileSync(at, "utf-8")
+        : undefined;
+    },
+  };
 };
 
 /**
@@ -427,6 +537,7 @@ export const buildConnectors = async (
   recording?: string
 ): Promise<void> => {
   const connectors: { manifest: ConnectorManifest; code: string }[] = [];
+  const builder = await connectorBuilder();
   for (const entry of entries) {
     const loaded = moduleSchema.parse(
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
@@ -434,33 +545,61 @@ export const buildConnectors = async (
     );
     const manifest = connectorManifestSchema.parse(loaded.default.manifest);
     const { declaration } = loaded.default;
-    if (declaration !== undefined) {
-      // One serving its vendor's MCP server has no tools of its own.
-      if (declaration.mcp === undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-        await checkMirrorOf(entry, declaration);
-      }
-    } else if (!oldKit.some((each) => isWithin(each, entry))) {
+    // A connector made from a URL goes by its ID; one of the release, by a
+    // name of its own, with a client nobody enters for it, and with a
+    // server inside no one company's network.
+    if (
+      urlConnectorIdSchema.safeParse(manifest.name).success ||
+      manifest.mcp?.registration === "client" ||
+      manifest.mcp?.network !== undefined
+    ) {
+      throw new Error(
+        `${entry} is named or signs in as only a connector made from a URL does`
+      );
+    }
+    // One serving its vendor's MCP server has no tools of its own.
+    if (declaration !== undefined && declaration.mcp === undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
+      await checkMirrorOf(entry, declaration, manifest);
+    }
+    let code: string;
+    if (onOldKit(entry)) {
+      // Google Workspace's and Microsoft 365's declared ones too, whose
+      // entries serve the old kit's native syncs besides
+      // (`withNativeSyncs`) until GRA-2311.
+      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
+      code = await oldKitBundle(entry, declaration !== undefined);
+    } else if (declaration === undefined) {
       throw new Error(
         `${entry} exports no connector made with defineConnector from ${sdkConnector}`
       );
+    } else {
+      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
+      const built: ConnectorBuild = await builder(ownFiles(entry));
+      if (!built.ok) {
+        throw new Error(
+          `${entry} doesn't build:\n${built.refusals.join("\n")}`
+        );
+      }
+      ({ code } = built);
     }
     if (connectors.some((each) => each.manifest.name === manifest.name)) {
       throw new Error(`Two connectors are named ${manifest.name}`);
     }
     // An app's record says how to sign in to it, and its connector gets its
-    // token: one connector per app, so neither is in doubt.
+    // token: one record per app, so neither is in doubt. A connector of the
+    // old kit has none: it runs on its suite's connections, where one names
+    // it as their server (connect's sample connectors), until GRA-2329.
     if (
       connectors.some(
         (each) =>
           each.manifest.provider === manifest.provider &&
-          (each.manifest.signIn !== undefined || manifest.signIn !== undefined)
+          each.manifest.signIn !== undefined &&
+          manifest.signIn !== undefined
       )
     ) {
       throw new Error(`Two connectors are for the app ${manifest.provider}`);
     }
-    // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-    const code = await bundle(entry);
     const fixtures = fixturesBeside(entry);
     if (fixtures !== undefined && entry !== recording) {
       // oxlint-disable-next-line no-await-in-loop -- one connector at a time
@@ -479,6 +618,14 @@ export const buildConnectors = async (
   const [shared] = sharedMcpServers(connectors.map(({ manifest }) => manifest));
   if (shared !== undefined) {
     throw new Error(`${shared.join(" and ")} serve one MCP server`);
+  }
+  const [recordless] = recordlessConnectors(
+    connectors.map(({ manifest }) => manifest)
+  );
+  if (recordless !== undefined) {
+    throw new Error(
+      `${recordless} carries no provider record, and no suite's signs in for it`
+    );
   }
   mkdirSync(path.dirname(outFile), { recursive: true });
   writeFileSync(outFile, `export default ${JSON.stringify(connectors)};\n`);

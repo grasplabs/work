@@ -6,6 +6,7 @@
  * takes the same steps. Pure: src/rollout/progress.ts reads the lengths.
  */
 import "@tanstack/react-start/server-only";
+import type { DeployLength } from "@grasp-os/shared/deployer/rollout";
 
 /** How many recent done deploys it is measured on. */
 export const measuredDeploys = 30;
@@ -18,17 +19,6 @@ export const minimumMeasured = 5;
  * percentile of so few says little.
  */
 export const minimumForLate = 10;
-
-/**
- * How long a deploy usually takes: its likely low and high (the 25th and
- * 75th percentile), and past when one running is late (the 90th; null
- * with too few measured), in milliseconds.
- */
-export interface DeployLength {
-  low: number;
-  high: number;
-  lateAfter: number | null;
-}
 
 /** The value at `share` (0 to 1) of `sorted`, ascending: the nearest rank. */
 const percentile = (sorted: readonly number[], share: number): number =>

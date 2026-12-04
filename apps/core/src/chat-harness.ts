@@ -16,6 +16,8 @@ import {
   defineDoc,
   defineDocFamily,
   Harness,
+  LiveDoc,
+  ROOT_CONVERSATION_ID,
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
 import type {
@@ -27,6 +29,7 @@ import type {
   EntryId,
   EntryRecord,
   JsonObject,
+  LiveState,
   ConversationRetryPolicy,
   Registry,
   SessionEnd,
@@ -79,12 +82,12 @@ import {
   noteKind,
   noticeKind,
   questionContent,
-  questionKind,
   questionText,
   recallTextOf,
   withhold,
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
+import { questionKind, ShownDoc } from "./chat-entries.ts";
 import {
   coreMessageProvider,
   partialOf,
@@ -93,9 +96,9 @@ import {
 import type { ShownBuilt } from "./chat-messages.ts";
 import { chatRefOf } from "./chat-ref.ts";
 import type { ChatSession } from "./chat-session.ts";
-import type { ChatTranscript } from "./chat-transcript.ts";
+import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
+import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { codeTimeoutMs } from "./code-mode.ts";
-import { callObject, workspace } from "./durable-objects.ts";
 import {
   carryOutDecided,
   declinedBy,
@@ -109,10 +112,10 @@ import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
 import type { AgentModel } from "./models.ts";
+import { isChannelWorkspace } from "./personal-workspace.ts";
 import { sessionHost } from "./sandboxed.ts";
 import { recallForTurn, turnRecallTool } from "./turn-recall.ts";
 import type { TurnRecall } from "./turn-recall.ts";
-import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
 
 // A chat's turns on pi-durable (GRA-1529), in the chat's own object
@@ -150,13 +153,16 @@ export interface ChatHost {
   arm: (wake: Wake) => void;
   /** Keeps the host up until `work` settles: work no call waits on. */
   waitUntil: (work: Promise<unknown>) => void;
+  /** Keeps a settled turn's record until core's database has it (turn-records.ts). */
+  keepTurnRecord: (record: ChatTurn) => void;
   /**
    * The chat's transcript as its person reads it (chat-transcript.ts),
-   * which the copy keeps in the transaction of its own cursor.
+   * pi's entries, beside which the sync keeps what pi doesn't of them in
+   * the transaction of its own cursor (`ShownDoc`).
    */
   transcript: ChatTranscript;
   /**
-   * The transcript kept more, committed: what the chat's followers are
+   * The transcript shows more, committed: what the chat's followers are
    * sent next (chat-sockets.ts), the output of each step whose result it
    * kept (`runIds`) gone with it.
    */
@@ -193,8 +199,19 @@ export interface ChatHost {
    */
   parked: (step: string) => void;
   /**
+   * A settled turn's capture for the Brain, with when the chat said
+   * its answer: delivered at least once, so a retried call or a retire
+   * that failed delivers it again. Throws to be delivered again.
+   */
+  captured: (
+    capture: TurnCapture & {
+      /** When the chat's own object kept the answer, in ms. */
+      answeredAt: number;
+    }
+  ) => Promise<void>;
+  /**
    * How the turn's waiting step stands changed (`ChatHarness.heldStep`):
-   * the chat's followers read it again (`ChatUpdate.held`).
+   * the chat's followers read it again (`ChatWaits.step`).
    */
   heldChanged: () => void;
   /**
@@ -213,6 +230,8 @@ export interface TurnShown {
   running: boolean;
   queued: ChatQueued[];
   waiting: ModelWait | null;
+  /** Whether the chat's last turn ended cut off (`cutOffIn`). */
+  cutOff: boolean;
 }
 
 /** One question of a chat, as its Workspace hands it over. */
@@ -243,10 +262,20 @@ export interface TurnRequest {
     /**
      * The key its page sent it with (`ChatQuestion.key`): kept in its
      * entry's data, never in what the model reads, and shown with it
-     * (`TurnMessage.key`), so the page knows its question by it.
+     * (`ShownMessage.key`), so the page knows its question by it.
      */
     key?: string;
   };
+  /**
+   * Set for a continue (`ChatSession.continueTurn`): the turn picks up the
+   * chat's last, which was cut off (`cutOffIn`), from what pi kept of it,
+   * with pi's own continue, so nothing is asked again and no finished step
+   * runs again. `question` is then the one it goes on from: its words, for
+   * what the person said (`#saidIn`), and the model and effort it goes on
+   * with. `after` is the chat's newest entry as the continue is claimed
+   * (`#submit`), which its record reads its entries after (`#factsRead`).
+   */
+  continues?: { after?: EntryId };
   /** A chat others share, which reads only what they all may. */
   shared: boolean;
   /**
@@ -265,30 +294,23 @@ export interface TurnRequest {
    */
   personal: boolean;
   context: TurnContext;
-  /** What the turn's capture for the Brain records besides how it ended. */
-  capture: {
-    /**
-     * Always so: every turn is its person's, asked there and then. Kept
-     * for the release before, which reads it (contract: drop `capture`).
-     */
-    attended: boolean;
-  };
 }
 
 /**
  * What a turn's capture for the Brain holds, as its ChatSession delivers
- * it: how it ended, the message it answered with, if any, and whether its
- * person asked it there and then (`Workspace.captureTurn`).
+ * it: how it ended, and the message it answered with, if any
+ * (`Workspace.captureTurn`).
  */
-export type TurnCapture = {
+export interface TurnCapture extends JsonObject {
   outcome: TurnOutcome;
   answerId: number | null;
-} & Pick<TurnRequest["capture"], "attended">;
+}
 
 /** Why a turn stopped before it answered, when no model said so. */
 export type TurnStop =
   | "history_revoked"
   | "history_unchecked"
+  | "unchecked"
   | "person_inactive"
   | "unreadable"
   | "overdue"
@@ -333,23 +355,13 @@ export interface QueuedQuestion {
   key?: string;
 }
 
-/** A message for the chat's transcript to keep, with the files a question carries. */
-export interface TurnMessage {
-  /** The chat's entry it shows, so a copy sent again is kept once. */
-  entryId: number;
-  message: Message;
-  files?: string[];
-  /** For the person's Build it: the plan it built and what that made. */
-  built?: ShownBuilt;
-  /** How long a response thought, as its stream showed it. */
-  thinkingMs?: number;
-  /** A question queued into its turn (`ChatHarness.queueQuestion`). */
-  queued?: true;
-  /** The key a question's page sent it with (`TurnRequest["question"].key`). */
-  key?: string;
-}
-
 const context = BACKGROUND_CONTEXT;
+
+/** An entry's ID, from the number a bound of the chat's own makes of one. */
+const entryIdSchema = z.custom<EntryId>(
+  (value) => typeof value === "number" && Number.isSafeInteger(value)
+);
+const idOf = (id: number): EntryId => entryIdSchema.parse(id);
 
 /** The provider every request of the chat goes through: the model gateway. */
 const gateway = "grasp";
@@ -452,7 +464,7 @@ const turnIdleOf = (env: Pick<Env, "CHAT_TURN_IDLE_MS">): number => {
  * request then kept without what it read (its memory), which only a turn
  * under way needs. `answerId` is the message it answered with, as the
  * chat's own transcript keeps it. `captureOwed` while the settled turn's capture
- * (`CaptureDoc`) waits to be delivered: a copy that comes after the turn
+ * (`CaptureDoc`) waits to be delivered: a sync that shows it after the turn
  * settled names its answer there, in the same commit.
  */
 interface TurnRecord extends JsonObject {
@@ -625,15 +637,6 @@ const StoppedDoc = defineDoc<{ turnId: string }>({
   checkpointWhen: () => true,
 });
 
-/** The last entry kept in the chat's transcript. */
-const CopiedDoc = defineDoc<{ after: EntryId | null }>({
-  kind: "grasp.copied",
-  version: 1,
-  scope: "session",
-  initial: () => ({ after: null }),
-  checkpointWhen: () => true,
-});
-
 /** What a Build it shows of what core made (`QuestionBuilt`): its project stays out. */
 const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
   plan,
@@ -742,14 +745,14 @@ const noUsage = {
 /**
  * A question's recall as the chat shows it: a search of the brain the
  * platform made before the first request, its call and its result, as the
- * model's own searches show. Only in the chat's copy: the model reads what
+ * model's own searches show. Only as the chat shows it: the model reads what
  * it found with the question.
  */
 const recallStepOf = (
   recall: QuestionRecall,
   text: string,
   timestamp: number
-): Omit<TurnMessage, "entryId">[] => [
+): Omit<ShownMessage, "entryId">[] => [
   {
     message: {
       role: "assistant",
@@ -794,19 +797,52 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
     : turnRequestSchema.parse(JSON.parse(turn.request));
 
 /**
- * RELEASE WINDOW, until the contract step one release after this one:
- * then this, and its two uses (`endWoken`, `#requestOf`), go. Whether
- * `request` is a turn an agent's wake-up started on a release before
- * agents stopped waking chats: its record still says so in its scope
- * (`unattended`, which `turnRequestSchema` keeps), and nothing applies the
- * read-only limits such a turn had any more. Read here alone, never as a
- * field of `AgentScope`. By the contract step every chat object that held
- * one has opened on this release, which ended it: its alarm wakes it while
- * the turn runs, at the latest as its held calls end with the day.
+ * The chat's last turn, by its record's ID, and its last input pi keeps
+ * (`ChatHarness.#lastInputOf`): what `cutOffIn` reads.
  */
-const wokenScopeSchema = z.object({ unattended: z.literal(true) });
-const wokeBeforeRelease = (request: TurnRequest): boolean =>
-  wokenScopeSchema.safeParse(request.scope).success;
+interface LastInput {
+  turnId: string;
+  input: SubmissionId;
+}
+
+/**
+ * Whether the chat's last turn, as its record (`turn`) holds it, ended cut
+ * off: settled, its last input (`last`) among those of pi's last run, which
+ * ended short of an answer (`live`, pi's `runFailure`: what pi's continue
+ * picks up), neither because a continue found nothing to answer nor by its
+ * person's stop (`stopped`). A model that failed, a restart, a check that
+ * stopped the turn all count. Not a run that failed before a question
+ * queued into the turn was answered in a run of its own: pi keeps the
+ * failure through a run it starts as the failed one ends. What a continue
+ * needs (`#submit`), and what the page offers Continue for.
+ */
+const cutOffIn = (
+  turn: Readonly<TurnRecord> | undefined,
+  stopped: Readonly<{ turnId: string }> | undefined,
+  live: Readonly<LiveState> | undefined,
+  last: LastInput | undefined
+): boolean => {
+  const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
+  return (
+    turnId !== undefined &&
+    turn?.ended === true &&
+    last?.turnId === turnId &&
+    live?.run === undefined &&
+    live?.runFailure !== undefined &&
+    live.runFailure.reason !== "nothing_to_answer" &&
+    live.runFailure.inputs.includes(last.input) &&
+    stopped?.turnId !== turnId
+  );
+};
+
+/**
+ * Whether a turn whose last input settled as `settled` asked the model
+ * nothing: a continue that found nothing to answer (pi's
+ * `nothing_to_answer`). It settles with no end, so it keeps no record and
+ * owes no capture.
+ */
+const askedNothing = (settled: SettledSubmissionRecord): boolean =>
+  settled.status === "unanswered" && settled.reason === "nothing_to_answer";
 
 /**
  * What the chat reads of `pi.live`: pi's run, present exactly while the
@@ -897,11 +933,28 @@ const queuedOf = ({ id, content }: InboxQuestion): ChatQueued => ({
 
 /**
  * The entry that ends a turn stopped before the model said anything: no
- * message for the model, only the chat's own end (`cancelledMessage`).
- * Written once a turn, under a request ID of its own, so a turn asked
- * again keeps one, and copied as every other entry is.
+ * message for the model, only the chat's own end (`cancelledMessage`), and
+ * when it ended (`at`, ms). Written once a turn, under a request ID of its
+ * own, so a turn asked again keeps one, and shown as every other entry is.
  */
 const stoppedKind = "grasp.stopped";
+
+/**
+ * The entry of the person's Build it whose turn couldn't start
+ * (`keepBuilt`): no message for the model, only what the chat shows, a
+ * question with what it built, and when (`at`, ms).
+ */
+const builtKind = "grasp.built";
+
+/** When a stopped turn ended, as its entry keeps it (`stoppedKind`). */
+const stoppedDataSchema = z.object({ at: z.number() });
+
+/** A Build it whose turn couldn't start, as its entry keeps it (`builtKind`). */
+const builtDataSchema = z.object({
+  text: z.string(),
+  built: shownBuiltSchema,
+  at: z.number(),
+});
 
 /**
  * The kinds of entry that follow a response in a turn: another response
@@ -916,8 +969,11 @@ const turnKinds: ReadonlySet<string> = new Set([
   noticeKind,
 ]);
 
-/** How the chat ends a turn stopped before the model said anything: core's own. */
-const cancelledMessage = (): AssistantMessage => ({
+/**
+ * How the chat ends a turn stopped before the model said anything, at
+ * `timestamp`: core's own.
+ */
+const cancelledMessage = (timestamp: number): AssistantMessage => ({
   role: "assistant",
   content: [],
   api: coreMessageProvider,
@@ -925,7 +981,7 @@ const cancelledMessage = (): AssistantMessage => ({
   model: coreMessageProvider,
   usage: noUsage,
   stopReason: "aborted",
-  timestamp: Date.now(),
+  timestamp,
 });
 
 /** What pi keeps of a tool result's diagnostics, beside the rendered block. */
@@ -961,12 +1017,32 @@ const withPlainDiagnostics = (
 /**
  * The messages a committed entry shows the person: a question, then its
  * recall's step if it recalled; a response or a tool's result; a stopped
- * turn's end; or none.
+ * turn's end; a Build it whose turn couldn't start; or none. Only the
+ * shapes this code writes: one of another shape shows nothing.
  */
-const shownOf = (entry: EntryRecord): TurnMessage[] => {
+const shownOf = (entry: EntryRecord): ShownMessage[] => {
   const entryId = entry.id;
   if (entry.kind === stoppedKind) {
-    return [{ entryId, message: cancelledMessage() }];
+    const stopped = stoppedDataSchema.safeParse(entry.data);
+    return stopped.success
+      ? [{ entryId, message: cancelledMessage(stopped.data.at) }]
+      : [];
+  }
+  if (entry.kind === builtKind) {
+    const built = builtDataSchema.safeParse(entry.data);
+    return built.success
+      ? [
+          {
+            entryId,
+            message: {
+              role: "user",
+              content: built.data.text,
+              timestamp: built.data.at,
+            },
+            built: built.data.built,
+          },
+        ]
+      : [];
   }
   const [message] = entry.model ?? [];
   if (message === undefined) {
@@ -1042,7 +1118,7 @@ const restartLimitOf = (
 
 /** The brain as `personId` may read it now: what a step of thinking may name. */
 const brainOf = async (env: Env, personId: string) => {
-  const person = await memberOf(env.DB, personId);
+  const person = await memberOf(env, personId);
   if (person === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -1060,6 +1136,10 @@ const stopOf = (error: unknown): TurnStop => {
     }
     case "agent.history_unchecked": {
       return "history_unchecked";
+    }
+    case "agent.turn_unchecked":
+    case "agent.erasure_unchecked": {
+      return "unchecked";
     }
     case "permission.person_inactive": {
       return "person_inactive";
@@ -1169,6 +1249,151 @@ const decidedOf = (
   };
 };
 
+/** Which of a chat's entries a read of its transcript takes (`shownIn`). */
+interface ShownRange {
+  after?: number;
+  before?: number;
+  order: "ascending" | "descending";
+}
+
+/**
+ * Whether `entry`, one the chat shows up to `through`, is a response a
+ * restart cut short that pi asked for again (`cutAttempt`), judged by the
+ * entries after it up to there, as the sync judged it.
+ */
+const cutShort = async (
+  conversation: Conversation,
+  through: EntryId,
+  entry: EntryRecord
+): Promise<boolean> => {
+  const [message] = entry.model ?? [];
+  if (
+    entry.kind !== "pi.assistant" ||
+    message?.role !== "assistant" ||
+    message.stopReason !== "aborted"
+  ) {
+    return false;
+  }
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- page after page, rare
+    const page = await conversation.entries(
+      {
+        order: "ascending",
+        minEntryId: idOf(entry.id + 1),
+        maxEntryId: through,
+      },
+      20,
+      cursor,
+      context
+    );
+    const cut = cutAttempt(entry, page.items, false);
+    if (page.items.some(({ kind }) => turnKinds.has(kind))) {
+      return cut === true;
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return false;
+};
+
+/**
+ * What the chat of `conversation` shows of its entries after entry `after`
+ * and before entry `before` (each bound left out, none for no bound), up
+ * to the last it shows (`through`, `ShownDoc`), in `order`: each entry's
+ * messages, in order (`shownOf`), at most `limit` entries that show any.
+ * Read from pi's own history (`Conversation.entries`), never a copy of it.
+ */
+const shownIn = async (
+  conversation: Conversation,
+  through: EntryId | null,
+  range: ShownRange,
+  limit: number
+): Promise<ShownMessage[][]> => {
+  const newest =
+    through === null
+      ? undefined
+      : Math.min(through, (range.before ?? Number.POSITIVE_INFINITY) - 1);
+  if (
+    through === null ||
+    newest === undefined ||
+    (range.after ?? 0) >= newest
+  ) {
+    return [];
+  }
+  const shown: ShownMessage[][] = [];
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- page after page
+    const page = await conversation.entries(
+      {
+        order: range.order,
+        ...(range.after === undefined
+          ? {}
+          : { minEntryId: idOf(range.after + 1) }),
+        maxEntryId: idOf(newest),
+      },
+      Math.min(Math.max(limit, 4), 100),
+      cursor,
+      context
+    );
+    for (const entry of page.items) {
+      const messages =
+        // oxlint-disable-next-line no-await-in-loop -- rare: a response cut short
+        (await cutShort(conversation, through, entry)) ? [] : shownOf(entry);
+      if (messages.length > 0) {
+        shown.push(messages);
+        if (shown.length >= limit) {
+          return shown;
+        }
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return shown;
+};
+
+/**
+ * The chat's transcript as its pi's log holds it, read by a Harness open
+ * for reading only (pi's `readOnly`): it recovers, resumes and writes
+ * nothing, so a read of a chat whose pi isn't open never starts its turn
+ * again, and reads only the rows it shows. What it shows is what the
+ * chat's own pi last showed (`ShownDoc`), which nothing moves until that
+ * pi opens again.
+ */
+export const openViewer = async (
+  storage: Storage
+): Promise<{
+  shown: (range: ShownRange, limit: number) => Promise<ShownMessage[][]>;
+  close: () => Promise<void>;
+}> => {
+  const harness = await Harness.open(
+    storage,
+    { models: createModels(), registry: createRegistry(), readOnly: true },
+    context
+  );
+  try {
+    // None yet for a chat pi never ran: it shows nothing.
+    const conversation = await harness.conversation(
+      ROOT_CONVERSATION_ID,
+      context
+    );
+    const shown = await harness.snapshot(ShownDoc, context);
+    const through = conversation === undefined ? null : (shown?.after ?? null);
+    return {
+      shown: async (range, limit) =>
+        conversation === undefined
+          ? []
+          : await shownIn(conversation, through, range, limit),
+      close: async () => {
+        await harness.close(context);
+      },
+    };
+  } catch (error) {
+    await harness.close(context);
+    throw error;
+  }
+};
+
 export class ChatHarness {
   readonly #host: ChatHost;
   /** Its host's name for it, in what it logs. */
@@ -1255,7 +1480,7 @@ export class ChatHarness {
   #inbox: InboxQuestion[] = [];
   /** What this object saw of the turn under way, for its record. */
   #pace: Pace | undefined;
-  /** A turn done whose copy failed: recorded once a sync goes through. */
+  /** A turn done whose sync failed: recorded once a sync goes through. */
   #unrecorded: SettledTurn | undefined;
   /** When pi last committed anything: what `#watchdog` measures from. */
   #progressAt = Date.now();
@@ -1267,8 +1492,10 @@ export class ChatHarness {
   #streamedAfter: EntryId | null | undefined;
   /** The thinking of the response streaming in, as `thinkingClock` times it. */
   readonly #thinking = thinkingClock();
-  /** Each response's thinking time, by its entry, until it is copied. */
+  /** Each response's thinking time, by its entry, until it is shown. */
   readonly #thought = new Map<EntryId, number>();
+  /** The last entry the chat shows (`ShownDoc`), as the last sync left it. */
+  #shownThrough: EntryId | null = null;
   /**
    * What the chat's object was shown last (`ChatHost.show`): the partial,
    * what the model waits on, and whether a turn runs. What the model waits on is unknown as the
@@ -1282,6 +1509,8 @@ export class ChatHarness {
     queued?: string;
     /** The code step it was last told waits on its person (`ChatHost.parked`). */
     parked?: string | null;
+    /** Whether the last turn ended cut off (`cutOffIn`). */
+    cutOff?: boolean;
     /**
      * How that step stood when the chat's pages were last told
      * (`ChatHost.heldChanged`): none as the object opens, as a page
@@ -1383,10 +1612,13 @@ export class ChatHarness {
       pi,
       asked
     );
+    // Before pi is watched: only the sync that watch starts moves it.
+    const shown = await harness.snapshot(ShownDoc, context);
+    opened.#shownThrough = shown?.after ?? null;
     // The one watch of pi, an observer, so it sees each commit as pi
     // adopts it, partial answers included, as the object's state must
     // (`#running`). Whatever the chat's object was last shown, and whatever
-    // a restart kept from being copied, it is brought up to date.
+    // a restart kept from being shown, it is brought up to date.
     let advanced = false;
     const { value } = await harness.observeConversation(
       conversation.id,
@@ -1459,6 +1691,33 @@ export class ChatHarness {
     });
   }
 
+  /** The last entry the chat shows (`ShownDoc`); `null` while it shows none. */
+  shownThrough(): EntryId | null {
+    return this.#shownThrough;
+  }
+
+  /** What the chat shows of its entries (`shownIn`), up to the last it shows (`shownThrough`). */
+  async shown(range: ShownRange, limit: number): Promise<ShownMessage[][]> {
+    return await shownIn(this.#conversation, this.#shownThrough, range, limit);
+  }
+
+  /**
+   * Shows the person's Build it whose turn couldn't start (`builtKind`):
+   * their `text` with what it built, appended at once, as pi appends a
+   * write of nothing the model sees, even mid-run.
+   */
+  async keepBuilt(text: string, built: ShownBuilt): Promise<void> {
+    const written = await this.#conversation.submit(
+      {
+        type: "write",
+        entry: { kind: builtKind, data: { text, built, at: Date.now() } },
+      },
+      context
+    );
+    await written.wait(context);
+    await this.#synced();
+  }
+
   /**
    * When the object next needs to wake: when the Harness does
    * (`Harness.wake`), and, while the transcript is behind (`#behind`), soon
@@ -1480,9 +1739,13 @@ export class ChatHarness {
    * refused (`agent.busy`) while one is unsettled, here or as a restart
    * left it, before anything is touched; one for the same turn, as its
    * Workspace makes when a call breaks, answers as the first does.
+   * `taken` is called once pi has its question (`#take`).
    */
-  async run(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
-    const end = this.#follow(request);
+  async run(
+    request: TurnRequest,
+    taken?: () => void
+  ): Promise<TurnEnd | TurnWaiting> {
+    const end = this.#follow(request, taken);
     // Or until its code step waits on its person, which may be days: the
     // caller has that at once, and the turn goes on here once they decide
     // (`#follow`), holding no call meanwhile.
@@ -1523,7 +1786,7 @@ export class ChatHarness {
    * the caller: it goes on, and settles, with nobody waiting on it, and a
    * restart takes it up again (`resume`).
    */
-  async #follow(request: TurnRequest): Promise<TurnEnd> {
+  async #follow(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
     const taking = this.#taking;
     if (taking !== undefined) {
       if (taking.turnId !== request.turnId) {
@@ -1539,7 +1802,7 @@ export class ChatHarness {
     this.#opening = { turnId: request.turnId, opened };
     const end = (async () => {
       try {
-        return await this.#take(request);
+        return await this.#take(request, taken);
       } finally {
         this.#taking = undefined;
         // However it ended: a question queued meanwhile is asked on its own.
@@ -1616,9 +1879,11 @@ export class ChatHarness {
    * Takes `request`'s turn: its question once (a retry with the same turn
    * finds it and only waits), then waits until its runs end (`#ended`),
    * settles it (`#settle`), and keeps everything in the chat's transcript.
+   * `taken` is called once its question is in pi, kept.
    */
-  async #take(request: TurnRequest): Promise<TurnEnd> {
+  async #take(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
     const submission = await this.#question(request);
+    taken?.();
     // After the submit: a stop that came before it was kept, and one that
     // comes after it stops the run itself. A stopped turn takes no question
     // queued into it: one sent meanwhile is asked on its own.
@@ -1678,14 +1943,17 @@ export class ChatHarness {
         {
           type: "write",
           requestId: `stopped:${request.turnId}`,
-          entry: { kind: stoppedKind },
+          entry: { kind: stoppedKind, data: { at: Date.now() } },
         },
         context
       );
       await written.wait(context);
     }
-    const done = await this.#settle(request.turnId, end);
-    // Everything copied, and told it ended, before the turn returns. Its
+    const done = await this.#settle(
+      request.turnId,
+      askedNothing(settled) ? undefined : end
+    );
+    // Everything shown, and told it ended, before the turn returns. Its
     // answer stands should that fail: the alarm the failed sync arms makes
     // it good.
     try {
@@ -1694,7 +1962,7 @@ export class ChatHarness {
       // Logged, and tried again, by the sync itself (`#syncSoon`).
     }
     // Done once its transcript has its end, as its person sees it: should
-    // that copy have failed, once a later sync went through.
+    // that sync have failed, once a later sync went through.
     if (done !== undefined) {
       if (this.#behind) {
         this.#unrecorded = done;
@@ -1833,8 +2101,6 @@ export class ChatHarness {
         const owed: TurnCapture = {
           outcome: end.outcome,
           answerId: turn.answerId,
-          // A request kept before it said is no one's there and then.
-          attended: settling.capture.attended,
         };
         await tx.doc(CaptureDoc, turnId, owed);
         turn.captureOwed = true;
@@ -1860,8 +2126,8 @@ export class ChatHarness {
   }
 
   /**
-   * Writes the record of turn `settled`, done now, once, in the background
-   * (turn-records.ts): its times from when its question reached the
+   * Keeps the record of turn `settled`, done now, once, in the background,
+   * for the host to write (turn-records.ts): its times from when its question reached the
    * Workspace (`sentAt`), as this object saw them (`Pace`), none for one a
    * restart cut short; what its requests used, as the gateway charged
    * them; and what its entries say (`#factsOf`). A turn an earlier release
@@ -1875,9 +2141,8 @@ export class ChatHarness {
     const doneAt = Date.now();
     this.#host.waitUntil(
       (async () => {
-        const facts = await this.#factsOf(turnId, upTo);
-        await recordTurn(
-          this.#env,
+        const facts = await this.#factsOf(request, upTo);
+        this.#host.keepTurnRecord(
           recordOf(
             { request, end, pace: seen ?? paceOf(turnId, true) },
             sentAt,
@@ -1890,23 +2155,24 @@ export class ChatHarness {
   }
 
   /**
-   * What turn `turnId`'s entries, from its question on, say of it: each
-   * tool's calls and their time, the requests pi sent again after a
-   * restart cut them off (`cutAttempt`), the last response's stop reason,
-   * and whether pi compacted the chat meanwhile. None for a turn whose
-   * question isn't in the transcript.
+   * What turn `request`'s entries, from its question on (a continue's
+   * after the entry it was claimed after), say of it: each tool's calls
+   * and their time, the requests pi sent again after a restart cut them
+   * off (`cutAttempt`), the last response's stop reason, and whether pi
+   * compacted the chat meanwhile. None for a turn whose question isn't in
+   * the transcript.
    */
   async #factsOf(
-    turnId: string,
+    request: TurnRequest,
     upTo: EntryId | undefined
   ): Promise<TurnFacts | undefined> {
     try {
-      return await this.#factsRead(turnId, upTo);
+      return await this.#factsRead(request, upTo);
     } catch (error) {
       // A record may go without them; the turn still settles.
       log.warn("chat.turn_facts_unread", {
         chatSession: this.#name,
-        turnId,
+        turnId: request.turnId,
         ...errorFields(error),
       });
       return undefined;
@@ -1915,14 +2181,14 @@ export class ChatHarness {
 
   /** `#factsOf`, read: throws as pi's reads do. */
   async #factsRead(
-    turnId: string,
+    { turnId, continues }: TurnRequest,
     upTo: EntryId | undefined
   ): Promise<TurnFacts | undefined> {
     const placed = await this.#conversation.commit(
       async (tx) => await tx.submissionByRequest(this.#conversation.id, turnId),
       context
     );
-    const question = placed?.type === "input" ? placed.entry : undefined;
+    const question = placed?.type === "input" ? placed.entry : continues?.after;
     if (question === undefined) {
       return undefined;
     }
@@ -1940,7 +2206,12 @@ export class ChatHarness {
         cursor,
         context
       );
-      entries.push(...page.items);
+      // A continue's own begin after the entry it was claimed after.
+      entries.push(
+        ...page.items.filter(
+          ({ id }) => continues === undefined || id !== question
+        )
+      );
       cursor = page.next;
     } while (cursor !== undefined);
     const tools = new Map<string, { calls: number; ms: number }>();
@@ -2051,9 +2322,10 @@ export class ChatHarness {
   }
 
   /**
-   * The last input of turn `turnId` pi keeps: its question, a notice it
-   * took after (`noticeRequestPrefix`), or a question queued into it
-   * (`queuedRequestPrefix`), found by their request IDs.
+   * The last input of turn `turnId` pi keeps: its question (or its
+   * continue), a notice it took after (`noticeRequestPrefix`), or a
+   * question queued into it (`queuedRequestPrefix`), found by their
+   * request IDs.
    */
   async #lastInputOf(turnId: string): Promise<Submission | undefined> {
     let cursor: Cursor | undefined;
@@ -2068,10 +2340,11 @@ export class ChatHarness {
       );
       last = page.items.find(
         ({ type, requestId }) =>
-          type === "input" &&
-          (requestId === turnId ||
-            requestId?.startsWith(noticeRequestPrefix(turnId)) === true ||
-            requestId?.startsWith(queuedRequestPrefix(turnId)) === true)
+          (type === "continue" && requestId === turnId) ||
+          (type === "input" &&
+            (requestId === turnId ||
+              requestId?.startsWith(noticeRequestPrefix(turnId)) === true ||
+              requestId?.startsWith(queuedRequestPrefix(turnId)) === true))
       );
       cursor = page.next;
     } while (last === undefined && cursor !== undefined);
@@ -2094,15 +2367,74 @@ export class ChatHarness {
       throw agentErrors.create("agent.busy");
     }
     this.#stopped = undefined;
+    const continues = request.continues !== undefined;
+    // Where a continue's own entries begin: after the chat's newest now.
+    const newest = continues ? await this.#newest() : undefined;
+    const last = continues ? await this.#lastTurnInput() : undefined;
+    const kept: TurnRequest = continues
+      ? { ...request, continues: { after: newest?.id } }
+      : request;
+    // The record of the turn a continue picks up, as it was before the
+    // continue took its place.
+    let continued: TurnRecord | undefined;
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
-      turn.request = JSON.stringify(request);
+      // A continue only of a turn cut off, checked in the commit that
+      // claims the turn after it; one a restart cut off before its submit
+      // holds the record already, claimed as that check allowed.
+      if (
+        continues &&
+        requestOf(turn)?.turnId !== request.turnId &&
+        !cutOffIn(
+          turn,
+          await tx.doc(StoppedDoc),
+          await tx.doc(LiveDoc, this.#conversation.id),
+          last
+        )
+      ) {
+        throw agentErrors.create("agent.nothing_to_continue");
+      }
+      if (continues && requestOf(turn)?.turnId !== request.turnId) {
+        continued = { ...turn };
+      }
+      turn.request = JSON.stringify(kept);
       turn.ended = false;
       turn.answerId = null;
       turn.captureOwed = false;
       turn.startedAt = Date.now();
     }, context);
+    try {
+      return await this.#setUpAndSubmit(request);
+    } catch (error) {
+      // A continue that never reached pi leaves the chat as cut off as it
+      // was: the turn it continues has its record back, for the next.
+      if (continued !== undefined) {
+        await this.#restore(request.turnId, continued);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Gives the turn its record was `record` back in place of turn `turnId`,
+   * claimed but never in pi (`#submit`): unless another took it since.
+   */
+  async #restore(turnId: string, record: TurnRecord): Promise<void> {
+    await this.#conversation.commit(async (tx) => {
+      const turn = await tx.doc(TurnDoc);
+      if (requestOf(turn)?.turnId === turnId) {
+        Object.assign(turn, record);
+      }
+    }, context);
+  }
+
+  /**
+   * Sets turn `request` up, its record claimed (`#submit`), and submits
+   * its question, or its continue, to pi.
+   */
+  async #setUpAndSubmit(request: TurnRequest): Promise<Submission> {
+    const continues = request.continues !== undefined;
     this.#pace = paceOf(request.turnId, false);
     this.#runningSince = undefined;
     this.#answering = undefined;
@@ -2118,17 +2450,22 @@ export class ChatHarness {
     // turn asked again sets up and recalls again, a second recall run
     // audited as the first was. Who reads the answer decides what it may
     // hand over (turn-recall.ts). A refusal of the setup's is said first.
+    // A continue asks nothing new: its question's recall is in the context.
     const [, recall] = await allInOrder([
       settingUp,
-      this.#recall(turn, request, messages),
+      continues ? undefined : this.#recall(turn, request, messages),
     ]);
     try {
+      // A continue is pi's own: a run on the context as it is, answering
+      // the tool results or the question the cut-off turn left.
       return await this.#conversation.submit(
-        {
-          ...questionInput(request.question, recall),
-          requestId: request.turnId,
-          whenBusy: "reject",
-        },
+        continues
+          ? { type: "continue", requestId: request.turnId }
+          : {
+              ...questionInput(request.question, recall),
+              requestId: request.turnId,
+              whenBusy: "reject",
+            },
         context
       );
     } catch (error) {
@@ -2173,47 +2510,6 @@ export class ChatHarness {
     if (await mustWithhold(this.#conversation, runs, context)) {
       await withhold(this.#harness, this.#conversation, runs, context);
     }
-  }
-
-  /**
-   * RELEASE WINDOW (`wokeBeforeRelease`): ends the turn a wake-up started,
-   * if the chat's record holds one unsettled; true when it did, which its
-   * chat then says. The object does this as it opens the Harness, before
-   * `setUpStored`, so such a turn is never set up, nothing of its scope
-   * reaches a tool, and it never goes on, whether pi runs it, its step
-   * waits on its person or it holds questions. What its step waits on is
-   * declined in connect, as a stop declines it (agent.ts `executeCode`'s
-   * cancel, which needs the tools set up), before pi stops it and drops
-   * what it holds queued; then it settles as overdue.
-   */
-  async endWoken(): Promise<boolean> {
-    const turn = await this.#harness.snapshot(TurnDoc, context);
-    const request = turn === undefined ? undefined : requestOf(turn);
-    if (
-      turn?.ended !== false ||
-      request === undefined ||
-      !wokeBeforeRelease(request)
-    ) {
-      return false;
-    }
-    this.#stopped = "overdue";
-    await declineWaiting(
-      this.#env,
-      request.scope.personId,
-      (this.#step?.held ?? []).map(({ id, key }) => ({
-        id,
-        key,
-        reason: null,
-        answer: null,
-      }))
-    );
-    await this.#halt();
-    await this.#settle(request.turnId, {
-      outcome: "failed",
-      answer: "",
-      stopped: "overdue",
-    });
-    return true;
   }
 
   /**
@@ -2288,23 +2584,44 @@ export class ChatHarness {
     return (await this.#requestOf(turnId)) !== undefined;
   }
 
-  /**
-   * Turn `turnId`'s request, as the chat keeps its turn; none for another,
-   * nor for one a wake-up started (RELEASE WINDOW, `wokeBeforeRelease`),
-   * which is never taken again: a `run` of it would submit it afresh if
-   * it hadn't submitted its question yet.
-   */
+  /** Turn `turnId`'s request, as the chat keeps its turn; none for another. */
   async #requestOf(turnId: string): Promise<TurnRequest | undefined> {
     const turn = await this.#harness.snapshot(TurnDoc, context);
     const request = turn === undefined ? undefined : requestOf(turn);
-    return request?.turnId === turnId && !wokeBeforeRelease(request)
-      ? request
-      : undefined;
+    return request?.turnId === turnId ? request : undefined;
   }
 
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
   activeTurn(): string | undefined {
     return this.#active;
+  }
+
+  /**
+   * Whether the chat's last turn ended cut off (`cutOffIn`), with none
+   * claimed since: what a continue picks up.
+   */
+  async cutOff(): Promise<boolean> {
+    if (this.#active !== undefined) {
+      return false;
+    }
+    const [turn, stopped, live, last] = await Promise.all([
+      this.#harness.snapshot(TurnDoc, context),
+      this.#harness.snapshot(StoppedDoc, context),
+      this.#harness.snapshot(LiveDoc, this.#conversation.id, context),
+      this.#lastTurnInput(),
+    ]);
+    return cutOffIn(turn, stopped, live, last);
+  }
+
+  /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
+  async #lastTurnInput(): Promise<LastInput | undefined> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
+    const last =
+      turnId === undefined ? undefined : await this.#lastInputOf(turnId);
+    return turnId === undefined || last === undefined
+      ? undefined
+      : { turnId, input: last.id };
   }
 
   /**
@@ -2363,7 +2680,7 @@ export class ChatHarness {
       {
         ...input,
         // Shown as a question like any other; its answer's capture owes
-        // the one before it (`#copy`).
+        // the one before it (`#showNew`).
         entry: { ...input.entry, data: { ...input.entry.data, queued: true } },
         requestId,
         whenBusy: "steer",
@@ -2544,8 +2861,8 @@ export class ChatHarness {
         typeof turn?.startedAt === "number"
           ? Math.max(turn.startedAt, this.#runningSince ?? 0)
           : undefined;
-      // Only while pi runs it: a turn that answered and waits only for its
-      // copy to reach the transcript is never stopped.
+      // Only while pi runs it: a turn that answered and waits only for the
+      // chat to show it is never stopped.
       if (
         turn === undefined ||
         turn.ended ||
@@ -2776,11 +3093,6 @@ export class ChatHarness {
     return page.items[0];
   }
 
-  /** The chat's Workspace. */
-  #workspace(scope: TurnRequest["scope"]) {
-    return workspace(this.#env, scope.workspaceId);
-  }
-
   /** What the chat's turn may send now (`ChatSession.turnGuard`). */
   async #guard(scope: TurnRequest["scope"]) {
     return await this.#host.own.turnGuard(scope.personId);
@@ -2823,7 +3135,12 @@ export class ChatHarness {
     /** The lines the turn's runs logged, one after another. */
     let logged: Promise<void> = Promise.resolve();
     return {
-      apis: apisFor(request.shared, request.context.builds === true),
+      env,
+      apis: apisFor(
+        request.shared,
+        request.context.builds === true,
+        isChannelWorkspace(scope.workspaceId)
+      ),
       scope,
       runs: {
         open: async (opening) =>
@@ -3022,22 +3339,31 @@ export class ChatHarness {
 
   /**
    * What the person said in turn `request`, for `remember` to check a
-   * memory against: its question's words, then those of each question
-   * queued into it (`queueQuestion`) that pi placed so far. The agent's
-   * last words before the newest of those become what it answers
-   * (`#answering`), as they were before the question for the turn's own.
+   * memory against, one question's words each: its question's, then those
+   * of each question queued into it (`queueQuestion`) that pi placed so
+   * far. A continue's
+   * are those of the turn it continues, from the question that asked it
+   * (`#askedLast`), and of the questions queued into either since. The
+   * agent's last words before the newest queued question become what it
+   * answers (`#answering`), as they were before the question for the
+   * turn's own.
    */
-  async #saidIn(request: TurnRequest): Promise<string> {
+  async #saidIn(request: TurnRequest): Promise<string[]> {
     const placed = await this.#conversation.commit(
       async (tx) =>
         await tx.submissionByRequest(this.#conversation.id, request.turnId),
       context
     );
-    const from = placed?.type === "input" ? placed.entry : undefined;
-    const said = [request.question.text];
-    if (from === undefined) {
-      return request.question.text;
+    const continues = placed?.type === "continue";
+    let from = placed?.type === "input" ? placed.entry : undefined;
+    if (continues) {
+      from = await this.#askedLast();
     }
+    if (from === undefined) {
+      return [request.question.text];
+    }
+    // A continue's question is read from its entry, as the queued ones are.
+    const said = continues ? [] : [request.question.text];
     const seen: Message[] = [];
     let cursor: Cursor | undefined;
     do {
@@ -3048,15 +3374,18 @@ export class ChatHarness {
         cursor,
         context
       );
-      for (const { kind, data, model } of page.items) {
+      for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
+        const queued = questionDataOf(data).queued === true;
         if (
           kind === questionKind &&
           message?.role === "user" &&
-          questionDataOf(data).queued === true
+          (queued || (continues && id === from))
         ) {
           said.push(questionText(message));
-          this.#answering = lastWordsOf(seen);
+          if (queued) {
+            this.#answering = lastWordsOf(seen);
+          }
         }
         if (message !== undefined) {
           seen.push(message);
@@ -3064,7 +3393,33 @@ export class ChatHarness {
       }
       cursor = page.next;
     } while (cursor !== undefined);
-    return said.join("\n\n");
+    return said;
+  }
+
+  /**
+   * The entry of the chat's last question asked as a turn of its own, not
+   * queued into one: the question a continue goes on from (`#saidIn`).
+   */
+  async #askedLast(): Promise<EntryId | undefined> {
+    let cursor: Cursor | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- newest first, back to it
+      const page = await this.#conversation.entries(
+        { order: "descending" },
+        50,
+        cursor,
+        context
+      );
+      const asked = page.items.find(
+        ({ kind, data }) =>
+          kind === questionKind && questionDataOf(data).queued !== true
+      );
+      if (asked !== undefined) {
+        return asked.id;
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return undefined;
   }
 
   /** What this object saw of turn `turnId`, if it is the one under way. */
@@ -3097,7 +3452,7 @@ export class ChatHarness {
     if (stopped !== undefined) {
       return { outcome: "failed", answer: "", stopped };
     }
-    if (settled.type !== "input") {
+    if (settled.type === "write") {
       return { outcome: "failed", answer: "" };
     }
     if (settled.status === "done") {
@@ -3190,8 +3545,8 @@ export class ChatHarness {
 
   /**
    * Brings the chat's transcript and followers up to date from the turn's
-   * record, in this order: what was committed since the last copy
-   * (`#copy`), the answer
+   * record, in this order: what was committed since the last sync
+   * (`#showNew`), the answer
    * streaming in, what its model waits on, whether a turn runs, and, once
    * the turn is settled, its capture for the Brain. A turn whose runs
    * ended with no `run` waiting on it (a restart left it) is settled here.
@@ -3204,10 +3559,10 @@ export class ChatHarness {
     if (before === undefined || request === undefined) {
       return;
     }
-    const { scope, turnId } = request;
-    // What holds of the turn is decided before the copy: a turn settled
+    const { turnId } = request;
+    // What holds of the turn is decided before what is new is shown: a turn settled
     // already, or one nothing waits on whose runs are over, has every
-    // entry committed, so the copy below holds its answer before the
+    // entry committed, so what is shown below holds its answer before the
     // chat's object is told it ended or the capture goes. One that settles
     // during this sync is told by the next, which its settling asks for.
     const left =
@@ -3217,11 +3572,11 @@ export class ChatHarness {
       this.#inbox.length === 0 &&
       this.#taking?.turnId !== turnId;
     const owed = await this.#owed();
-    if (await this.#copy()) {
+    if (await this.#showNew()) {
       this.#sawText(turnId);
     }
     this.#showPartial(turnId);
-    // After the copy: a question pi just placed shows as asked before it
+    // After what is new: a question pi just placed shows as asked before it
     // leaves the queue.
     const queued = this.#inbox.map(queuedOf);
     const queuedNow = JSON.stringify(queued);
@@ -3252,12 +3607,26 @@ export class ChatHarness {
       this.#host.show({ running });
       this.#told.running = running;
     }
+    await this.#showCutOff(running);
     for (const key of owed) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
-      await this.#deliver(scope, key);
+      await this.#deliver(key);
     }
-    // After the copy, so what it said before it waits is kept first.
+    // After what is new, so what it said before it waits is shown first.
     this.#showParked();
+  }
+
+  /**
+   * Tells the chat's object whether its last turn ended cut off (`cutOff`),
+   * once that changed: read only while no turn runs (`running`), as none
+   * is cut off while one does.
+   */
+  async #showCutOff(running: boolean): Promise<void> {
+    const cutOff = !running && (await this.cutOff());
+    if (cutOff !== this.#told.cutOff) {
+      this.#host.show({ cutOff });
+      this.#told.cutOff = cutOff;
+    }
   }
 
   /**
@@ -3273,7 +3642,7 @@ export class ChatHarness {
       this.#host.parked(parked);
     }
     this.#told.parked = parked;
-    // The chat's pages read the step again (`ChatUpdate.held`) whenever
+    // The chat's pages read the step again (`ChatWaits.step`) whenever
     // how it stands changes, whoever changed it: it waits, a call is
     // decided (in the chat, on a Teams card, in the Inbox, by Stop or a
     // message instead), waits again with why, is carried out, and the
@@ -3342,12 +3711,12 @@ export class ChatHarness {
 
   /**
    * Delivers the capture turn `key` owes (`captureTurn`), naming its
-   * answer as the transcript kept it (`#keep`), and when, then retires
+   * answer as the transcript shows it (`#keep`), and when, then retires
    * it: at least once, as a call retried or a retire that failed delivers
    * it again. The Workspace notes it once whatever: one event, by an ID
    * the turn's source gives it (`Workspace.captureTurn`).
    */
-  async #deliver(scope: TurnRequest["scope"], key: string): Promise<void> {
+  async #deliver(key: string): Promise<void> {
     const owed = await this.#harness.snapshot(CaptureDoc, key, context);
     if (owed === undefined) {
       return;
@@ -3355,14 +3724,9 @@ export class ChatHarness {
     const answeredAt =
       owed.answerId === null
         ? undefined
-        : this.#host.transcript.answeredAt(owed.answerId);
+        : await answeredAtIn(this, owed.answerId);
     if (answeredAt !== undefined) {
-      await callObject(async () => {
-        await this.#workspace(scope).captureTurn(scope.chatId, {
-          ...owed,
-          answeredAt: answeredAt.getTime(),
-        });
-      });
+      await this.#host.captured({ ...owed, answeredAt });
     }
     await this.#conversation.commit(async (tx) => {
       await tx.retireDoc(CaptureDoc, key);
@@ -3375,8 +3739,8 @@ export class ChatHarness {
 
   /**
    * How turn `turnId` ended, as pi settled its last input (`#endOf`): with
-   * no end when it never submitted its question; none while that is in
-   * flight.
+   * no end when it never submitted its question, or asked the model nothing
+   * (`askedNothing`); none while that is in flight.
    */
   async #endOfTurn(turnId: string): Promise<{ end?: TurnEnd } | undefined> {
     const last = await this.#lastInputOf(turnId);
@@ -3384,48 +3748,41 @@ export class ChatHarness {
       return {};
     }
     const { status } = await last.status(context);
-    return status === "done" || status === "unanswered"
-      ? { end: await this.#endOf(await last.wait(context)) }
-      : undefined;
+    if (status !== "done" && status !== "unanswered") {
+      return undefined;
+    }
+    const settled = await last.wait(context);
+    return askedNothing(settled) ? {} : { end: await this.#endOf(settled) };
   }
 
   /**
-   * Keeps `shown` in the chat's transcript and marks the entries through
-   * `through` copied, in one transaction, with the turn's answer as the
-   * transcript kept it, for its capture: in the capture it owes too once
-   * it settled, before the next question can replace this record. `shown`
-   * that begins with a question queued into the turn owes the capture of
-   * the answer before it now, as that question's turn would have: by its
-   * own key. Only once the transcript holds the chat (`#sync`).
+   * Shows the entries through `through` (`ShownDoc`), whose messages are
+   * `shown`, keeping in the same transaction what pi doesn't of them
+   * (`ChatTranscript.keep`), and the turn's answer, by its message's ID,
+   * for its capture: in the capture it owes too once it settled, before
+   * the next question can replace this record. `shown` that begins with a
+   * question queued into the turn owes the capture of the answer before
+   * it now, as that question's turn would have: by its own key.
    */
   async #keep(
-    shown: readonly TurnMessage[],
+    shown: readonly ShownMessage[],
     through: EntryId | null
   ): Promise<void> {
     await this.#conversation.commit(async (tx) => {
       // The last answer kept now, as the transcript names it, for the
       // turn's capture.
       let answerId: number | undefined;
-      const doc = await tx.doc(CopiedDoc);
+      const doc = await tx.doc(ShownDoc);
       doc.after = through;
-      const ids = this.#host.transcript.keep(
-        shown.map(({ entryId, message, thinkingMs, built, key }) => ({
-          entryId,
-          message,
-          ...(thinkingMs === undefined ? {} : { thinkingMs }),
-          ...(built === undefined ? {} : { built }),
-          ...(key === undefined ? {} : { key }),
-        })),
-        through,
-        new Date()
-      );
+      this.#host.transcript.keep(shown);
       for (const { entryId, files, message } of shown) {
-        const id = ids.get(entryId);
-        if (id !== undefined && message.role === "assistant") {
+        // A response or a question is the first message its entry shows.
+        const id = messageIdOf(entryId, 0);
+        if (message.role === "assistant") {
           answerId = id;
         }
         // Each question's files are its own from now on: never carried again.
-        if (id !== undefined && files !== undefined) {
+        if (files !== undefined) {
           this.#host.carried(id, files);
         }
       }
@@ -3439,7 +3796,6 @@ export class ChatHarness {
         await tx.doc(CaptureDoc, `${request.turnId}:${turn.answerId}`, {
           outcome: "answered",
           answerId: turn.answerId,
-          attended: request.capture.attended,
         });
         turn.answerId = null;
       }
@@ -3452,12 +3808,11 @@ export class ChatHarness {
         const owed = await tx.doc(CaptureDoc, request.turnId, {
           outcome: "answered",
           answerId,
-          // A request kept before it said is no one's there and then.
-          attended: request.capture.attended,
         });
         owed.answerId = answerId;
       }
     }, context);
+    this.#shownThrough = through;
     if (shown.length > 0) {
       this.#host.said(shown.map(({ message }) => message));
       // A step's result shows all it logged: its output goes in the same update.
@@ -3471,16 +3826,16 @@ export class ChatHarness {
   }
 
   /**
-   * Keeps the entries committed since the last copy that show the person
-   * something in the chat's transcript, and marks them copied with it
-   * (`#keep`). Whether it kept a response with words.
+   * Shows the entries committed since the last sync, each once it is
+   * known whether pi went on after it (`#keep`). Whether it showed a
+   * response with words.
    */
-  async #copy(): Promise<boolean> {
+  async #showNew(): Promise<boolean> {
     // Before the entries are read: pi may end its run meanwhile, and an
     // entry read before then is judged as of then.
     const running = this.#running;
-    const copied = await this.#harness.snapshot(CopiedDoc, context);
-    const after = copied?.after ?? null;
+    const last = await this.#harness.snapshot(ShownDoc, context);
+    const after = last?.after ?? null;
     const entries: EntryRecord[] = [];
     let cursor;
     do {
@@ -3500,13 +3855,13 @@ export class ChatHarness {
     // Kept a question queued into the turn at a time (`queueQuestion`):
     // the answer kept before one is the answer to the question before it,
     // whose capture is owed then (`#keep`).
-    const parts: { shown: TurnMessage[]; through: EntryId | null }[] = [
+    const parts: { shown: ShownMessage[]; through: EntryId | null }[] = [
       { shown: [], through: after },
     ];
     const seen: EntryId[] = [];
     for (const [index, entry] of entries.entries()) {
       const cut = cutAttempt(entry, entries.slice(index + 1), running);
-      // Copied only once it is known whether pi went on after it.
+      // Shown only once it is known whether pi went on after it.
       if (cut === undefined) {
         break;
       }
@@ -3530,7 +3885,7 @@ export class ChatHarness {
       return false;
     }
     for (const part of parts) {
-      // A copy that begins with a queued question has nothing before it.
+      // A part that begins with a queued question has nothing before it.
       if (part.shown.length > 0 || part.through !== after) {
         // oxlint-disable-next-line no-await-in-loop -- in order
         await this.#keep(part.shown, part.through);

@@ -15,12 +15,12 @@ import {
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import { Link, useMatchRoute, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useCoreAction } from "../use-core-action.ts";
 import { chatLink, useGoToChat } from "./chat-link.ts";
-import { useChatList } from "./chat-list.ts";
+import { useChatList, useMoreChats } from "./chat-list.ts";
 import { useChatsWindow } from "./chat-switcher.tsx";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { useChatOpenBeside } from "./global-chat.tsx";
@@ -81,16 +81,30 @@ const useRowChanges = () => {
  * The sidebar's recent chats, as rows: each opens its chat on its own
  * page, by its title alone, marked while it is the open chat, with its menu
  * and renamed in place; All chats after them, the chats window; and the
- * question a delete asks first. No rows when the person has none, or
- * `enabled` is false.
+ * question a delete asks first. No rows when the person has none.
  */
-export const useRecentChats = ({
-  enabled,
-}: {
-  enabled: boolean;
-}): { rows: AppShellNavRow[]; more: AppShellNavMore; dialog: ReactNode } => {
+export const useRecentChats = (): {
+  rows: AppShellNavRow[];
+  more: AppShellNavMore;
+  dialog: ReactNode;
+} => {
   const { t } = useLingui();
-  const { chats } = useChatList(enabled);
+  const list = useChatList();
+  const { chats } = list;
+  const readMore = useMoreChats();
+  // Fewer than it lists while more come (those it had archived or
+  // deleted meanwhile): the next page, once, as no page is being read and
+  // none failed.
+  const short =
+    chats.length < recentCount &&
+    list.more &&
+    !list.loadingMore &&
+    list.moreFailure === undefined;
+  useEffect(() => {
+    if (short) {
+      readMore();
+    }
+  }, [short, readMore]);
   const matchRoute = useMatchRoute();
   const goToChat = useGoToChat();
   const openChats = useChatsWindow();

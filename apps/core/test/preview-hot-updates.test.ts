@@ -1,6 +1,7 @@
-import type { PreviewBundle, PreviewUpdate } from "@grasp-os/shared/chat";
+import { kitModuleName, kitPreviewFiles } from "@grasp-os/compiler";
+import type { DraftTold } from "@grasp-os/shared/drafts";
+import { fromHex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -10,10 +11,14 @@ import { frameAccess, frameKey } from "../src/page-frame.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
+import { countingPage } from "./counting-page.ts";
 import { mockIdp } from "./idp.ts";
 import {
   allowsScript,
   frameDocument,
+  kitAddressesOf,
+  kitFileOf,
+  kitFilesStarted,
   loadFrame,
   servedAll,
 } from "./page-frames.ts";
@@ -21,17 +26,19 @@ import type { LoadedFrame } from "./page-frames.ts";
 import { notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   chatWithDraft,
+  failedWith,
   outcome,
   previewCall,
-  previewOf,
   previewStores,
+  pushedBuild,
   requestFor,
   refreshed,
 } from "./previews.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // A person's preview taking each write of an App's draft in the frame
-// they have open (apps.preview.update, spec 19.2.1): the page as one module for
+// they have open, its build pushed on the draft's watch (spec 19.2.1,
+// drafts-rpc.ts): the page as one module for
 // React Fast Refresh, built without staging a frame or sealing anything
 // when only pages changed. The ways it can fail, from the threat model
 // in core's page-frame.ts: the frame handed another App's module, or
@@ -40,7 +47,7 @@ import { signedInApi } from "./sign-in.ts";
 // updates; a write of a page throwing away what the preview's store
 // holds, or sealing the draft again; a frame kept on the last version
 // that worked losing its server calls and live data; a preview opened
-// by someone who doesn't build the App; builds started for every ask; and a write
+// by someone who doesn't build the App; builds started for every page; and a write
 // the seal does read taken for one it doesn't; a frame's live data lost,
 // or told the App is gone, as the draft's server code changes; and a
 // frame stuck while the draft's server code doesn't build.
@@ -61,20 +68,6 @@ const sealedManifestSchema = z
   })
   .loose();
 
-/** An update of `app`'s preview at `revision`, its page's module `entry`, as a build answers one. */
-const builtAt = (
-  app: AppId,
-  revision: number,
-  entry: string
-): PreviewUpdate => ({
-  app,
-  refresh: { revision, entry, modules: {}, css: "", kit: [] },
-});
-
-/** The page's module of what a build answered, an update. */
-const entryBuilt = (built: PreviewBundle | PreviewUpdate): string =>
-  "refresh" in built ? (built.refresh?.entry ?? "") : "";
-
 /** What the test reads of a staged frame's manifest. */
 const stagedFrameSchema = z.object({ preview: z.boolean() }).loose();
 
@@ -82,7 +75,7 @@ const stagedFrameSchema = z.object({ preview: z.boolean() }).loose();
 const deskSaying = (word: string): string =>
   (notesFiles("drafted").files["src/routes/index.tsx"] ?? "").replace(
     'titles.join(", ")',
-    `"${word} " + titles.join(", ")`
+    `["${word} ", ...titles].join(", ")`
   );
 
 /** The code of an error, or what was answered. */
@@ -99,8 +92,8 @@ const codeOf = async (promise: Promise<unknown>): Promise<unknown> => {
 /** The notes App's server code with `notes.titles` answering `title` alone. */
 const titlesSaying = (title: string): string =>
   (notesFiles("drafted").files["server/notes.ts"] ?? "").replace(
-    '(await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
-    JSON.stringify([title])
+    'async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
+    `() => ${JSON.stringify([title])}`
   );
 
 /**
@@ -114,12 +107,16 @@ const titlesUnbuilt = (
   'ctx.db.query("notes").take("all")).map'
 );
 
+/** A Subresource Integrity of `digest`, a SHA-256. */
+const sha256Integrity = (digest: Uint8Array | undefined): string =>
+  `sha256-${toBase64(digest ?? new Uint8Array())}`;
+
 /** What a frame's policy lets run. */
 const scripts = (frame: LoadedFrame | null): string[] =>
   frame?.policy.get("script-src") ?? [];
 
 describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
-  it("answers the page of the draft now by its module's address, staging only the modules the write changed where the open frame loads them, within the kit it loaded", async () => {
+  it("pushes the page of the draft now by its module's address, staging only the modules the write changed where the open frame loads them, within the kit it loaded", async () => {
     const { builder, app, revision, write } = await setUp();
     const { apps } = builder.api;
     const opened = await apps.preview.open(app);
@@ -128,26 +125,16 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       { "src/routes/index.tsx": deskSaying("Hot") },
       revision
     );
-    // Warm, as the person's next write finds it: measured each time.
-    const started = performance.now();
-    const updated = await apps.preview.update(app, next, {});
-    const updateMs = performance.now() - started;
+    const refresh = refreshed(await pushedBuild(builder, app, next));
     const again = await write(
       { "src/routes/index.tsx": deskSaying("Again") },
       next
     );
-    const secondStarted = performance.now();
-    const second = await apps.preview.update(app, again, {});
-    const secondMs = performance.now() - secondStarted;
-    console.info(
-      `preview update after a page write: ${Math.round(updateMs)} ms, then ${Math.round(secondMs)} ms`
-    );
-    const refresh = refreshed(updated);
+    const second = await pushedBuild(builder, app, again);
     const before = Object.keys(opened.refresh?.modules ?? {});
     const entry = await servedAll(frame, refresh);
     const secondEntry = await servedAll(frame, refreshed(second));
     expect({
-      app: updated.app,
       revision: refresh.revision,
       says: /["`]Hot ["`]/u.test(entry.code),
       served: entry.status,
@@ -168,7 +155,6 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
         says: /["`]Again ["`]/u.test(secondEntry.code),
       },
     }).toStrictEqual({
-      app,
       revision: next,
       says: true,
       served: 200,
@@ -181,28 +167,120 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("answers the App's draft to every builder of it, and to nobody else", async () => {
+  it("names every file of the kit in a preview's import map, asking only for those its page loads, so a write that adds the first chart comes in place, its file pinned by the map", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id } = await builder.api.apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    await release(builder, app, {
+      "src/routes/index.tsx": countingPage(false),
+    });
+    const { revision, write } = await chatWithDraft(builder, app, {
+      "src/routes/index.tsx": countingPage(false).replace(
+        "Add one",
+        "Add another"
+      ),
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const frame = await loadFrame(opened);
+    if (frame === null) {
+      throw new Error("An opened preview has a frame");
+    }
+    const next = await write(
+      { "src/routes/index.tsx": countingPage(true) },
+      revision
+    );
+    const refresh = refreshed(await pushedBuild(builder, app, next));
+    const { files } = await kitPreviewFiles(env.ASSETS);
+    const chartName = kitModuleName("@grasp-os/app-kit/components/chart");
+    const chart = frame.addresses[chartName] ?? "";
+    // As core serves it at that address, which the frame imports.
+    const chartBytes = new TextEncoder().encode(frame.modules[chartName]);
+    const written = await servedAll(frame, refresh);
+    const mapped = kitAddressesOf(frame);
+    expect({
+      // Every name of the kit, each at its file, pinned by its hash.
+      names: Object.keys(mapped).toSorted(),
+      files: [...new Set(Object.values(mapped).map(kitFileOf))].toSorted(),
+      pinned: Object.values(mapped).every(
+        (address) =>
+          frame.integrity[address] ===
+          sha256Integrity(fromHex(kitFileOf(address)))
+      ),
+      // Asked for as the document is read: the files the page loads, the
+      // chart's not among them.
+      preloaded: Object.keys(frame.preloads)
+        .filter((address) => Object.values(mapped).includes(address))
+        .toSorted(),
+      chartPreloaded: Object.hasOwn(frame.preloads, chart),
+      // What a start's log counts of the kit: those files alone.
+      opened: opened.refresh?.kitOpened,
+      // The write imports the chart, which the frame's map names, so the
+      // frame takes it in place (web's preview-updates.ts `#fits`).
+      imports: written.code.includes(chartName),
+      // Its file, asked for only then, is the bytes the map pins.
+      chartPinned: frame.integrity[chart],
+    }).toStrictEqual({
+      names: Object.keys(files).toSorted(),
+      files: [...new Set(Object.values(files))].toSorted(),
+      pinned: true,
+      preloaded: kitFilesStarted(frame).toSorted(),
+      chartPreloaded: false,
+      opened: kitFilesStarted(frame).length,
+      imports: true,
+      chartPinned: sha256Integrity(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", chartBytes))
+      ),
+    });
+  });
+
+  it("pushes the App's draft's build, and a token for its modules, to every builder of it, and to nobody else: not to one removed while the preview is open, nor once the App is archived", async () => {
     const { builder, app, revision } = await setUp();
     // Another builder of the organization, who doesn't build this App yet.
     const colleague = await signedInApi(idp, "builder");
-    const outside = await codeOf(
-      colleague.api.apps.preview.update(app, revision, {})
-    );
+    const outside = await codeOf(pushedBuild(colleague, app, revision));
     await builder.api.apps.members.add(app, {
       type: "person",
       id: colleague.userId,
       role: "builder",
     });
-    const shared = await colleague.api.apps.preview.update(app, revision, {});
-    expect({ outside, shared: refreshed(shared).revision }).toStrictEqual({
+    // Each opens the preview, and is pushed a token for its modules.
+    await colleague.api.apps.preview.open(app);
+    const shared = await pushedBuild(colleague, app, revision);
+    await builder.api.apps.members.remove(app, {
+      type: "person",
+      id: colleague.userId,
+    });
+    const removed = await codeOf(pushedBuild(colleague, app, revision));
+    await builder.api.apps.preview.open(app);
+    await builder.api.apps.archive(app);
+    // Followed once archived: told the latest, nothing of its build.
+    const { promise: told, resolve } = Promise.withResolvers<DraftTold>();
+    const following = await builder.api.drafts.watch(
+      { kind: "app", id: app },
+      (telling: DraftTold) => {
+        resolve(telling);
+      },
+      { builds: true }
+    );
+    const archived = await told;
+    await following.release();
+    expect({
+      outside,
+      shared: refreshed(shared).revision,
+      token: "moduleToken" in shared && shared.moduleToken !== "",
+      removed,
+      archived: archived.preview,
+    }).toStrictEqual({
       outside: "app.not_found",
       shared: revision,
+      token: true,
+      removed: "app.not_found",
+      archived: undefined,
     });
   });
 
   it("keeps what the preview's store holds across writes of its pages and its server code, while its schema stays", async () => {
     const { builder, app, revision, write } = await setUp();
-    const { apps } = builder.api;
     const call = async (at: number, path: string, input: unknown = {}) =>
       outcome(
         await previewCall(
@@ -217,7 +295,7 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       { "src/routes/index.tsx": deskSaying("Changed") },
       revision
     );
-    await apps.preview.update(app, next, {});
+    await pushedBuild(builder, app, next);
     const kept = await call(next, "notes.titles");
     const server = await write(
       {
@@ -245,9 +323,8 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     const app = appIdSchema.parse(id);
     const page = `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Desk</main>;
-}
+const Desk = () => <main>Desk</main>;
+
 export const Route = createFileRoute("/")({ component: Desk });
 `;
     await release(builder, app, { "src/routes/index.tsx": page });
@@ -266,9 +343,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       { "src/routes/index.tsx": page.replace("Desk<", "Written<") },
       revision
     );
-    const { entry } = refreshed(
-      await builder.api.apps.preview.update(app, next, {})
-    );
+    const { entry } = refreshed(await pushedBuild(builder, app, next));
     const written = new URL(`${entry}.js`, preview?.page.entry).href;
     /** Whether `frame`'s policy runs the module the write staged. */
     const takesUpdates = (frame: LoadedFrame | null): boolean =>
@@ -286,14 +361,16 @@ export const Route = createFileRoute("/")({ component: Desk });
       published: takesUpdates(published),
       preview: takesUpdates(preview),
       readOnly: takesUpdates(readOnly),
-      // Still no network, eval, `data:` or `blob:` in any.
+      // Still no network, eval, `data:` or `blob:` script in any.
       connect: [published, preview, readOnly].map((frame) =>
         frame?.policy.get("connect-src")
       ),
       eval: [published, preview, readOnly].map((frame) =>
         scripts(frame).some(
           (source) =>
-            source.includes("eval") || source === "blob:" || source === "data:"
+            source === "'unsafe-eval'" ||
+            source === "blob:" ||
+            source === "data:"
         )
       ),
     }).toStrictEqual({
@@ -314,9 +391,8 @@ export const Route = createFileRoute("/")({ component: Desk });
     await release(builder, app, {
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Desk</main>;
-}
+const Desk = () => <main>Desk</main>;
+
 export const Route = createFileRoute("/")({ component: Desk });
 `,
     });
@@ -339,75 +415,30 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ sameBuild: true, status: 200 });
   });
 
-  it("builds a preview's revision once for each person, and never one the draft moved past", async () => {
+  it("pushes why the draft didn't build while its server code doesn't, even of a page that calls none of it, and the fix's build", async () => {
     const { builder, app, revision, write } = await setUp();
-    const object = previewOf(app);
-    const built: number[] = [];
-    const building = (at: number) => async (): Promise<PreviewUpdate> => {
-      built.push(at);
-      return await Promise.resolve(builtAt(app, at, String(at)));
-    };
-    const next = await write(
-      { "src/routes/index.tsx": deskSaying("Newer") },
-      revision
-    );
-    const newer = await object.build(
-      builder.userId,
-      "update:desk",
-      next,
-      building(next)
-    );
-    // A preview that still knows only the revision before asks for it.
-    const older = await codeOf(
-      object.build(builder.userId, "update:desk", revision, building(revision))
-    );
-    // Someone else's ask builds for them, never sharing the builder's.
-    const theirs = await object.build(
-      "someone-else",
-      "update:desk",
-      next,
-      building(next)
-    );
-    expect({
-      newer: entryBuilt(newer),
-      older,
-      theirs: entryBuilt(theirs),
-      built,
-    }).toStrictEqual({
-      newer: String(next),
-      older: "app.preview_outdated",
-      theirs: String(next),
-      built: [next, next],
-    });
-  });
-
-  it("says the draft's server code doesn't build even of a page that calls none of it", async () => {
-    const { builder, app, revision, write } = await setUp();
-    const { apps } = builder.api;
     const broken = await write(
       {
         "server/notes.ts": titlesUnbuilt,
         "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Static</main>;
-}
+const Desk = () => <main>Static</main>;
 
 export const Route = createFileRoute("/")({ component: Desk });
 `,
       },
       revision
     );
-    const update = refreshed(await apps.preview.update(app, broken, {}));
+    const update = failedWith(await pushedBuild(builder, app, broken));
     const fixed = await write(
       { "server/notes.ts": titlesSaying("fixed") },
       broken
     );
-    const afterFix = refreshed(await apps.preview.update(app, fixed, {}));
-    expect({
-      broken: update.serverUnbuilt,
-      fixed: afterFix.serverUnbuilt,
-    }).toStrictEqual({ broken: true, fixed: undefined });
+    const afterFix = refreshed(await pushedBuild(builder, app, fixed));
+    expect({ broken: update, fixed: afterFix.revision }).toStrictEqual({
+      broken: "page.build_failed",
+      fixed,
+    });
   });
 
   it("seals the same release whatever the draft's pages and components hold, but not its server code", async () => {
@@ -467,8 +498,9 @@ export const Route = createFileRoute("/")({ component: Desk });
       ),
       sealedOf(
         withFiles(base, {
-          "server/notes.ts":
-            notesFiles("changed").files["server/notes.ts"] ?? "",
+          "server/notes.ts": (
+            notesFiles("sealed").files["server/notes.ts"] ?? ""
+          ).replace(".take(100)", ".take(50)"),
         })
       ),
     ]);

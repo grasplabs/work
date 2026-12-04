@@ -27,14 +27,12 @@ import type {
 } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
+import { atPage, graphFailure, graphUrl } from "./graph-sync.ts";
 import {
-  atPage,
   downloadHosts,
-  graphFailure,
+  graphBase,
   graphHost,
-  graphUrl,
-  nextPageOf,
-  v1,
+  nextOf as nextPageOf,
 } from "./graph.ts";
 import { timeOf, tokenOf } from "./onedrive-sync.ts";
 
@@ -633,18 +631,22 @@ export const librarySync = defineSync({
   name: "libraries",
   kind: "file",
   routes: [
-    { method: "GET", host: graphHost, path: `${v1}/sites` },
-    { method: "GET", host: graphHost, path: `${v1}/sites/{site}/drives` },
-    { method: "GET", host: graphHost, path: `${v1}${drives}/{place}` },
+    { method: "GET", host: graphHost, path: `${graphBase}/sites` },
     {
       method: "GET",
       host: graphHost,
-      path: `${v1}${drives}/{place}/root/delta`,
+      path: `${graphBase}/sites/{site}/drives`,
+    },
+    { method: "GET", host: graphHost, path: `${graphBase}${drives}/{place}` },
+    {
+      method: "GET",
+      host: graphHost,
+      path: `${graphBase}${drives}/{place}/root/delta`,
     },
     {
       method: "GET",
       host: graphHost,
-      path: `${v1}${drives}/{place}/items/{item}/content`,
+      path: `${graphBase}${drives}/{place}/items/{item}/content`,
       redirects: downloadHosts,
     },
   ],

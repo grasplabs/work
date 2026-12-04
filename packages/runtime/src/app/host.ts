@@ -108,6 +108,7 @@ export { readSealedWorkflows } from "./codegen-sealed.ts";
 export { dataModelSource, serverModuleSource } from "./codegen-server.ts";
 export { symbolicModules } from "./codegen-stand-ins.ts";
 export { workflowReferenceOf } from "./codegen-workflows.ts";
+export { pageFunctionsDeclaration } from "./codegen-api.ts";
 export type { ServerFunctions } from "./codegen-api.ts";
 export { generateModules } from "./generate.ts";
 export {
@@ -165,14 +166,11 @@ export type { FileChannel } from "./file-channel.ts";
 
 // How a declared name becomes a member of a client (`ctx.connections.<alias>.<action>`).
 export { memberName } from "../common/member-names.ts";
+// An action no connection may list, as its client would run it unasked.
+export { isImplicitAction } from "./permission-checks.ts";
 
 // The runner an App's isolates run its functions, migrations and
 // inspection with (runner.ts), and the channel a function's host answers
 // it over.
-export {
-  installMutationRuntime,
-  manifestOfApp,
-  runFunction,
-  runMigration,
-} from "./runner.ts";
+export { manifestOfApp, runFunction, runMigration } from "./runner.ts";
 export type { FunctionChannel, MigrationRow, MutationStart } from "./runner.ts";

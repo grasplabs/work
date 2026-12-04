@@ -1,20 +1,26 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { AppId } from "@grasp-os/shared/ids";
-import { canonicalJson } from "@grasp-os/shared/json";
+import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease, sealedPages } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import {
   appVersions,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
-import { buildAppCode, buildAppTests, buildPages } from "../src/pages.ts";
+import type { FrameCode } from "../src/page-frame.ts";
+import {
+  buildAppCode,
+  buildAppTests,
+  buildPages,
+  pageArtifact,
+} from "../src/pages.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp, TestSource } from "./app-definitions.ts";
 import { appWith, artifactKey, putArtifact, seal } from "./sealed-apps.ts";
@@ -280,27 +286,37 @@ export const rewrite = async (
     .where(eq(sdkResourceBindings.resourceId, app));
 };
 
+/** Whether `path` is of sealed pages: their build, a kit file, or the older format's. */
+const isPagesPath = (path: string): boolean =>
+  path === "pages.json" || path.startsWith("pages/") || path.startsWith("kit/");
+
 /**
- * Puts `pages`, the text of sealed pages, in place of those `app`'s
- * version 1 sealed, as someone with write access to storage could
- * (`rewrite`), the version still published under the rewritten manifest:
- * only what the pages hold can be refused.
+ * Puts `artifacts` (text by path) in place of the pages `app`'s version 1
+ * sealed and their kit files, as someone with write access to storage
+ * could (`rewrite`), the version still published under the rewritten
+ * manifest: only what the pages hold can be refused.
  */
-export const rewritePages = async (
+const rewritePagesArtifacts = async (
   app: AppId,
-  pages: string
+  artifacts: Record<string, string>
 ): Promise<void> => {
   const release = await loadRelease(env, app, 1);
-  const bytes = new TextEncoder().encode(pages);
-  const sha256 = await sha256Hex(pages);
-  await putArtifact(sha256, bytes);
+  const written = await Promise.all(
+    Object.entries(artifacts).map(async ([path, text]) => {
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256Hex(text);
+      await putArtifact(sha256, bytes);
+      return { path, sha256, bytes: bytes.byteLength };
+    })
+  );
   await rewrite(app, release, {
     manifest: (manifest) => {
-      manifest.artifacts = release.manifest.artifacts.map((artifact) =>
-        artifact.path === "pages.json"
-          ? { path: artifact.path, sha256, bytes: bytes.byteLength }
-          : { ...artifact }
-      );
+      manifest.artifacts = [
+        ...release.manifest.artifacts
+          .filter(({ path }) => !isPagesPath(path))
+          .map((artifact) => ({ ...artifact })),
+        ...written,
+      ].toSorted((a, b) => (a.path < b.path ? -1 : 1));
     },
   });
   const [stored] = await drizzle(env.DB)
@@ -311,6 +327,62 @@ export const rewritePages = async (
     .update(appVersions)
     .set({ publishedManifestHash: stored?.hash ?? null })
     .where(and(eq(appVersions.appId, app), eq(appVersions.version, 1)));
+};
+
+/**
+ * The pages `app`'s `version` sealed, read as an open reads them: the
+ * build they are, and its code, with each kit file it loads.
+ */
+export const sealedPagesOf = async (
+  app: AppId,
+  version = 1
+): Promise<{ artifact: string; code: FrameCode }> => {
+  const sealed = await sealedPages(env, app, version);
+  if (sealed === undefined) {
+    throw new Error("The App's version seals no pages");
+  }
+  const code = await sealed.read();
+  const decoder = new TextDecoder();
+  const kitCode = Object.fromEntries(
+    await Promise.all(
+      [...new Set(Object.values(code.kit))].map(
+        async (file) =>
+          [file, decoder.decode(await sealed.kitFile(file))] as const
+      )
+    )
+  );
+  return { artifact: sealed.artifact, code: { ...code, kitCode } };
+};
+
+/**
+ * Seals `code` as the pages of `app`'s version 1, as this release seals
+ * pages: their build, named by its artifact, and each kit file of
+ * `code.kitCode` apart (`rewritePagesArtifacts`). Answers that build.
+ */
+export const rewritePages = async (
+  app: AppId,
+  { kitCode, ...own }: FrameCode
+): Promise<string> => {
+  const artifact = await pageArtifact("production", own);
+  await rewritePagesArtifacts(app, {
+    [`pages/${artifact}.json`]: canonicalText(own),
+    ...Object.fromEntries(
+      Object.entries(kitCode).map(([file, text]) => [`kit/${file}.js`, text])
+    ),
+  });
+  return artifact;
+};
+
+/**
+ * Seals the pages of `app`'s version 1 again as releases did before
+ * their pages were named by their build: one `pages.json` of their code,
+ * the kit's code in it, and its build (`rewritePagesArtifacts`).
+ */
+export const sealInOlderFormat = async (app: AppId): Promise<void> => {
+  const { artifact, code } = await sealedPagesOf(app);
+  await rewritePagesArtifacts(app, {
+    "pages.json": canonicalText({ code, artifact }),
+  });
 };
 
 /** What loading `app`'s version 1 was refused with: its code, and the artifact it names. */

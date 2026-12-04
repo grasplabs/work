@@ -13,6 +13,7 @@ import {
   agentFor,
   auditEvents,
   callAs,
+  classesNow,
   connectAccount,
   mailboxAccount,
   outcome,
@@ -175,7 +176,14 @@ describe("sealed tokens", () => {
     await resealFlows(rotating);
     const rotated = { ...env, TOKEN_ENCRYPTION_KEY: newKey };
     await expect(
-      outcome(finishConnection(rotated, { person, state: stateOf(url), code }))
+      outcome(
+        finishConnection(rotated, {
+          person,
+          ...classesNow,
+          state: stateOf(url),
+          code,
+        })
+      )
     ).resolves.toBe("ok");
   });
 
@@ -392,7 +400,7 @@ describe("refreshing", () => {
       outcome(
         callAs(agentFor(person.userId), {
           connectionId,
-          action: "mail.list",
+          action: "users.messages.list",
           input: {},
         })
       )
@@ -451,7 +459,7 @@ describe("disconnecting", () => {
       outcome(
         callAs(agentFor(person.userId), {
           connectionId,
-          action: "mail.list",
+          action: "users.messages.list",
           input: {},
         })
       )

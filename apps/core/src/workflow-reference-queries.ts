@@ -111,8 +111,8 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 // - Another person's decision, or an App's view of runs it didn't start
 //   (GRA-419): `decisions` lists, and `decision` reads, only decisions
 //   the caller may answer now, by the decision service's own rule
-//   (decisions.ts, `answerableByNow`: never a run's starter it excludes,
-//   never staff), of runs this App started (their start receipt), of
+//   (decisions.ts, `answerableByNow`: never a run's starter it excludes),
+//   of runs this App started (their start receipt), of
 //   the workflow the release binds, while the binding names it.
 //   Both checks are in the statement that reads, so a decision nobody
 //   asks of them never shapes a page or a cursor.
@@ -681,9 +681,7 @@ const historyRowOf = (entry: RunHistoryEntry): Json | undefined => {
         ...common,
         kind: "wait",
         waitId: entry.waitId,
-        // An unknown outcome blocks the step as a held one does.
-        waitKind:
-          entry.waitKind === "outcome_unknown" ? "blocked" : entry.waitKind,
+        waitKind: entry.waitKind,
         state: entry.state,
         deadline: entry.deadline,
       };
@@ -909,8 +907,6 @@ const decisionScope = (
 ) => {
   const db = drizzle(env.DB);
   return and(
-    // Staff answer no client's decision (decisions.ts), members or not.
-    ...(caller.staff === true ? [sql`0`] : []),
     eq(workflowResourceRuns.workflowResourceId, workflowId),
     eq(workflowStartReceipts.invokerType, "app"),
     eq(workflowStartReceipts.invokerId, caller.app),

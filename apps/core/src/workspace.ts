@@ -1,24 +1,15 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  actorOf,
-  auditEventSchema,
-  createAuditEvent,
-} from "@grasp-os/shared/audit";
+import { createAuditEvent } from "@grasp-os/shared/audit";
 import type {
   AuditActor,
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
-import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import {
-  chatChannelSchema,
-  chatPlanKinds,
-  chatPlatformName,
-  chatPlatformSchema,
-} from "@grasp-os/shared/chat";
+import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
-  ChatChannel,
+  ChatListOptions,
+  ChatListUpdate,
+  ChatSearchOptions,
   ChatMake,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -26,7 +17,6 @@ import type {
 } from "@grasp-os/shared/chat";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { internalErrors } from "@grasp-os/shared/errors";
 import {
   chatIdSchema,
@@ -35,14 +25,8 @@ import {
 } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelErrors } from "@grasp-os/shared/models";
-import {
-  bindingNameSchema,
-  permissionActionSchema,
-  permissionErrors,
-} from "@grasp-os/shared/permissions";
+import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type { Subject } from "@grasp-os/shared/subject";
-import { DurableObject } from "cloudflare:workers";
 import {
   and,
   asc,
@@ -50,38 +34,36 @@ import {
   desc,
   eq,
   gt,
+  inArray,
   lte,
+  ne,
+  or,
   isNotNull,
   isNull,
-  ne,
   sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { chatAgentId } from "./agent-scope.ts";
-import { drainObjectOutbox, uuidFromHash } from "./audit-outbox.ts";
+import { deleteOutside, storageFull } from "./agent-conversation.ts";
+import { drainObjectOutbox } from "./audit-outbox.ts";
+import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
-import { chatTurnSource, eraseChat } from "./brain-next-origins.ts";
-import { audienceMaxMembers, keepAudience } from "./chat-audiences.ts";
+import { turnNotedEvent } from "./brain-next-origins.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
-import type { ChatList } from "./chat-list-watch.ts";
-import type { ChannelReply } from "./chat-replies.ts";
 import { ChatSearchIndex } from "./chat-search-index.ts";
 import { searchTermsOf } from "./chat-search.ts";
-import type { ToolCall } from "./chat-tool-events.ts";
 import {
   chatListedSchema,
   turnToldSchema,
   chatSaidSchema,
 } from "./chat-transcript.ts";
-import type { TurnTold } from "./chat-transcript.ts";
-import { answersAlone } from "./chat-turn.ts";
-import type { Answer, Question, TurnAsker, TurnListed } from "./chat-turn.ts";
+import type { ChatFacts, SaidPage, TurnTold } from "./chat-transcript.ts";
+import type { Question, TurnListed } from "./chat-turn.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
 import {
@@ -92,10 +74,9 @@ import {
   deletedChats,
   memoryUses,
 } from "./db/workspace/schema.ts";
-import { callObject, chatSession } from "./durable-objects.ts";
-import { dropHeldStarts } from "./held-starts.ts";
+import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
 import { brainMemorySchema } from "./history-access.ts";
-import { modelSettings } from "./models.ts";
+import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
   endListFollows,
@@ -108,7 +89,6 @@ import {
   personOfWorkspace,
 } from "./personal-workspace.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
-import { retireUnseen } from "./unseen-memories.ts";
 
 export type Chat = typeof chats.$inferSelect;
 
@@ -131,44 +111,9 @@ const newChatIdSchema = z
   .pipe(chatIdSchema);
 
 /**
- * A chat others share on a chat platform, as its door names it: the Chat
- * SDK's thread, whether it is a group chat or a channel, and who is in it
- * now (`Audience` in chat-audiences.ts).
- */
-const sharedChatSchema = z.strictObject({
-  thread: z.string().min(1).max(2048),
-  kind: z.enum(["group", "channel"]),
-  audience: z.strictObject({
-    members: z
-      .array(z.string().min(1).max(256))
-      .max(audienceMaxMembers + 1)
-      .readonly(),
-    outsiders: z.boolean(),
-  }),
-});
-export type SharedChat = z.infer<typeof sharedChatSchema>;
-
-/**
- * Where a question came in on a chat platform, as its door names it: a
- * direct message, which the platform's own data proves is the person and
- * the bot alone, or a chat others share. Always said, never assumed: a
- * question without one is refused.
- */
-const chatPlaceSchema = z.union([
-  z.strictObject({ kind: z.literal("direct") }),
-  sharedChatSchema,
-]);
-export type ChatPlace = z.infer<typeof chatPlaceSchema>;
-
-/** The title of a chat others share on `platform`. */
-const sharedTitle = (platform: string, kind: SharedChat["kind"]): string =>
-  `${chatPlatformName(platform)} ${kind === "group" ? "group chat" : "channel"}`;
-
-/**
  * What "Make something" started `chat` to make, as kept with it; null for
- * any other chat, and for one kept to make what is no longer made from a
- * chat (an agent, `make_kind = 'agent'`, before agents left chats): that
- * one goes on as any other chat, never told it makes something else.
+ * any other chat, and for a kind that isn't made from a chat: that one
+ * goes on as any other chat, never told it makes something else.
  */
 const makeOf = ({
   makeKind,
@@ -178,6 +123,19 @@ const makeOf = ({
   return kind === undefined
     ? null
     : { kind, ...(makeProject === null ? {} : { project: makeProject }) };
+};
+
+/** What a chat's row in its person's list is read from (`#summaryOf`). */
+const summaryColumns = {
+  id: chats.id,
+  title: chats.title,
+  createdAt: chats.createdAt,
+  lastAt: chats.lastAt,
+  makeKind: chats.makeKind,
+  makeProject: chats.makeProject,
+  archivedAt: chats.archivedAt,
+  readUpTo: chats.readUpTo,
+  lastAnswerId: chats.lastAnswerId,
 };
 
 /** What `chat`'s turn reads of its list row (chat-turn.ts `TurnListed`). */
@@ -194,12 +152,6 @@ export interface MemoryUse {
 }
 
 /**
- * Most chats a person's list shows: their newest. Older ones are still
- * there, and open from a link.
- */
-export const listedChats = 200;
-
-/**
  * How long the object waits to deliver its audit events again while the
  * log is out of reach: at first, and at most, doubling in between.
  */
@@ -211,10 +163,6 @@ const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
  */
 const deleteRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
-/** The pause before trying a deletion again after `attempts` failed. */
-const deleteRetryAfter = (attempts: number): number =>
-  Math.min(deleteRetryMs.first * 2 ** (attempts - 1), deleteRetryMs.most);
-
 /**
  * Tries of a deletion that fail before each further failure is logged as
  * an error, not a warning: about an hour and a half of retries.
@@ -224,8 +172,25 @@ const deleteAttemptsBeforeError = 10;
 /** Deletions one alarm finishes at most: each takes a few subrequests. */
 const deletesPerAlarm = 10;
 
-/** Most chats a person keeps: delete one to make another. */
-export const maxChatsPerPerson = 500;
+/**
+ * Most chats one run reads again into the search index once there is
+ * room (`#catchUpSearch`), a page of what each said: a few of their
+ * objects woken a run.
+ */
+const searchCatchUpChats = 10;
+
+/** The chat the last run of `#catchUpSearch` read last, as `searchCatchUpAfter`: the next run goes on after it. */
+const searchCatchUpAfterKey = "searchCatchUpAfter";
+
+/** How many runs of `#catchUpSearch` in a row indexed nothing, as `searchCatchUpTries`. */
+const searchCatchUpTriesKey = "searchCatchUpTries";
+
+/**
+ * The pauses before `#catchUpSearch` runs again after a run that indexed
+ * nothing, as its chats' objects couldn't be read: the first after
+ * `first`, doubling each time, never past `most`.
+ */
+const searchCatchUpRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /** Most chats one search finds: the most recently active first. */
 export const searchHitsMax = 50;
@@ -255,7 +220,6 @@ const runningKeyPrefix = "running:";
 /** A held write, as its chat's agent knows it: the ID its call answered with. */
 const heldSchema = z.strictObject({
   id: z.uuid(),
-  action: permissionActionSchema,
 });
 
 /**
@@ -272,37 +236,41 @@ const answerUnseen = ({
   readUpTo !== null && lastAnswerId !== null && lastAnswerId > readUpTo;
 
 /**
- * Whether `chat`'s turns may go to its person's own Brain (GRA-1805): a
- * chat whose turns answer them alone (`answersAlone`). Whether its person
- * asked the turn there and then is the turn's own (its capture's
- * `attended`).
- */
-const handsTurnsOver = ({ thread }: Pick<Chat, "thread">): boolean =>
-  answersAlone({ thread });
-
-/**
  * A chat not being deleted (`chatDeletes`): one that is is gone for every
- * read of a person's surface and every chat app's thread, at once.
+ * read of a person's surface, at once.
  */
 const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDeletes.chatId} = ${chats.id})`;
 
 /**
  * The one rule for which of `personId`'s chats Grasp's own surfaces show
- * (GRA-1919): only one that came through Grasp's own app. A conversation
- * with the agent in a chat app (Teams, Slack, any other) is never a chat
- * in Grasp: no list, search or address shows or opens it, and asked for
- * by its ID it answers exactly as one that doesn't exist. It is kept here
- * all the same, for its agent and the Brain (`askThrough`,
- * `turnForBrain`), and its person deletes it from Settings
- * (`forgetChatApps`). Nor is one being deleted (`notDeleting`). Every
- * read a person's surface makes has it in its own statement, so a hidden
- * chat takes no slot and leaves no trace.
+ * (GRA-1919), never one being deleted (`notDeleting`). A conversation in
+ * a chat app has its own object (channel-conversation.ts) and no row here.
  */
 const shownInGrasp = (personId: string) =>
-  and(eq(chats.personId, personId), eq(chats.via, "web"), notDeleting);
+  and(eq(chats.personId, personId), notDeleting);
+
+/**
+ * Which of a person's chats a read narrows to: those archived, or with
+ * `false` the rest (both when left out); those filed in `project`; those
+ * not filed in `notInProject`, which the person could add to it.
+ */
+const narrowedTo = ({
+  archived,
+  project,
+  notInProject,
+}: ChatSearchOptions & Pick<ChatListOptions, "project">) => {
+  const shelved = archived === true ? isNotNull(chats.archivedAt) : undefined;
+  return and(
+    archived === false ? isNull(chats.archivedAt) : shelved,
+    project === undefined ? undefined : eq(chats.projectId, project),
+    notInProject === undefined
+      ? undefined
+      : or(isNull(chats.projectId), ne(chats.projectId, notInProject))
+  );
+};
 
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
-export class Workspace extends DurableObject<Env> {
+export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 
   /** The person's search across their chats (chat-search-index.ts). */
@@ -317,12 +285,6 @@ export class Workspace extends DurableObject<Env> {
    * Only in memory: a restart ends the calls.
    */
   readonly #taking = new Map<ChatId, number>();
-  /**
-   * The memories each chat app's ask here (`askThrough`) was handed while
-   * it waits on its turn, by the turn's ID (`memorySaved`). In memory: a
-   * restart ends the asks.
-   */
-  readonly #remembering = new Map<string, ChatSavedMemory[]>();
   /** The questions sent with a key whose turn is still starting, by key (`send`). */
   readonly #starting = new Map<
     string,
@@ -356,8 +318,11 @@ export class Workspace extends DurableObject<Env> {
     { stood: Date; taking: Set<number>; moves: Set<number> }
   >();
 
-  /** Whether the list's followers are told already this tick (`#listChanged`). */
-  #listTold = false;
+  /**
+   * The chats whose rows changed this tick, for the list's followers
+   * (`#listChanged`); undefined once they are told.
+   */
+  #listChanges: Set<ChatId> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -419,8 +384,14 @@ export class Workspace extends DurableObject<Env> {
    * one only in a title. One found only with what was said carries where
    * it was said, as the chat's own object reads it (`#saidAround`).
    * Refused (`agent.search_unavailable`) where the index can't be made.
+   * Only among those `options` names (`narrowedTo`), before the most is
+   * taken.
    */
-  async searchChats(personId: string, query: string): Promise<ChatSearchHit[]> {
+  async searchChats(
+    personId: string,
+    query: string,
+    options: ChatSearchOptions = {}
+  ): Promise<ChatSearchHit[]> {
     const words = searchWordsOf(query);
     if (words.length === 0) {
       return [];
@@ -429,20 +400,10 @@ export class Workspace extends DurableObject<Env> {
       throw agentErrors.create("agent.search_unavailable");
     }
     const rows = this.#db
-      .select({
-        id: chats.id,
-        title: chats.title,
-        createdAt: chats.createdAt,
-        lastAt: chats.lastAt,
-        makeKind: chats.makeKind,
-        makeProject: chats.makeProject,
-        archivedAt: chats.archivedAt,
-        readUpTo: chats.readUpTo,
-        lastAnswerId: chats.lastAnswerId,
-      })
+      .select(summaryColumns)
       .from(chats)
-      .where(shownInGrasp(personId))
-      .orderBy(desc(chats.lastAt))
+      .where(and(shownInGrasp(personId), narrowedTo(options)))
+      .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
     const saying = words.map((word) => this.#search.saying(word));
     const matching = rows
@@ -478,27 +439,24 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * Refuses `personId` a new chat once they keep {@link maxChatsPerPerson}
-   * in Grasp (`shownInGrasp`). A chat app's conversations count toward no
-   * cap: the person deletes them (`forgetChatApps`), and a chat app's
-   * message is never refused for them.
+   * Whether the person's storage holds its most (agent-conversation.ts
+   * `storageFull`, as a chat's does), which their search index fills,
+   * never their list: then what is said in their chats isn't indexed
+   * until there is room again (`chatChanged`, `#catchUpSearch`), and
+   * search says it doesn't cover it (`ChatListUpdate.searchComplete`).
+   * Deleting chats makes room. How many chats they keep is no limit of
+   * its own: the list comes a page at a time.
    */
-  requireRoomForChat(personId: string): void {
-    const [kept] = this.#db
-      .select({ count: count() })
-      .from(chats)
-      .where(shownInGrasp(personId))
-      .all();
-    if ((kept?.count ?? 0) >= maxChatsPerPerson) {
-      throw agentErrors.create("agent.too_many_chats");
-    }
+  #full(): boolean {
+    return storageFull(this.ctx.storage.sql);
   }
 
   /**
    * A new chat, which belongs to `personId`: the platform's assistant
-   * (`chatAgentId`) answers in it, acting for them. Refused past
-   * {@link maxChatsPerPerson} in Grasp; a chat app's conversation never is
-   * (`requireRoomForChat`). Made `by`
+   * (`chatAgentId`) answers in it, acting for them. Never refused for
+   * what their storage holds: its row is under half a KB, so even the 10
+   * GB at which an object's writes fail would take some 25 million of
+   * them; what is bounded is the search index (`#full`). Made `by`
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
@@ -508,10 +466,10 @@ export class Workspace extends DurableObject<Env> {
    * from the start, audited so, when the run's App is. All in the same
    * transaction: no turn can read the report before the chat carries it.
    *
-   * Made through a chat platform (`via`, its adapter's name), it is that
-   * platform's chat for good, and its agent's audit events name it; Grasp's
-   * own app (`web`) otherwise. Started by "Make something" (`make`), it
-   * keeps what it came to make, and the project Build it makes it in.
+   * Started by "Make something" (`make`), it keeps what it came to make,
+   * and the project Build it makes it in. A conversation in a chat app is
+   * no chat (channel-conversation.ts), so every chat here came through
+   * Grasp's own app.
    *
    * Its ID is taken once in this object: a random one, or the one the
    * person's page named (`named`, with the start's key, `startChat`),
@@ -522,16 +480,12 @@ export class Workspace extends DurableObject<Env> {
    * chat with the same ID is another chat.
    *
    * Synchronous, on this object's own storage alone, so nothing else here
-   * runs in between: two messages of a chat app's conversation at once
-   * make one chat (`askThrough`), and two starts of one chat at once make
-   * it once.
+   * runs in between: two starts of one chat at once make it once.
    */
   createChat(
     title: string,
     personId: string,
     by?: AuditActor,
-    via: ChatChannel = "web",
-    thread?: string,
     make?: ChatMake,
     named?: { id: ChatId; key: string }
   ): Chat {
@@ -541,7 +495,6 @@ export class Workspace extends DurableObject<Env> {
     if (this.ctx.id.name !== personalWorkspaceId(personId)) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    const channel = chatChannelSchema.parse(via);
     const id = named?.id ?? chatIdSchema.parse(crypto.randomUUID());
     const repeated =
       named === undefined
@@ -552,7 +505,7 @@ export class Workspace extends DurableObject<Env> {
     }
     const chat = this.ctx.storage.transactionSync(() => {
       // Never one of the person's own chats made over, nor one under a
-      // deleted chat's ID, nor one past their most.
+      // deleted chat's ID.
       const taken =
         this.#db
           .select({ id: chats.id })
@@ -567,9 +520,6 @@ export class Workspace extends DurableObject<Env> {
       if (taken !== undefined) {
         throw agentErrors.create("agent.chat_not_found");
       }
-      if (channel === "web") {
-        this.requireRoomForChat(personId);
-      }
       if (by !== undefined) {
         this.#outboxed(by, "chat.created", id, {});
       }
@@ -582,11 +532,6 @@ export class Workspace extends DurableObject<Env> {
           createdAt: now,
           lastAt: now,
           personId,
-          // Read by nothing: written for the release before this one, whose
-          // rows need it. Goes in a later release (expand, then contract).
-          agentId: chatAgentId,
-          via: channel,
-          thread: thread ?? null,
           makeKind: make?.kind ?? null,
           makeProject: make?.project ?? null,
           // Nothing seen yet: every answer is news until its person looks.
@@ -600,7 +545,7 @@ export class Workspace extends DurableObject<Env> {
       return made;
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(id);
     return chat;
   }
 
@@ -628,15 +573,10 @@ export class Workspace extends DurableObject<Env> {
     if (!named.success) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    this.createChat(
-      start.title,
-      personId,
-      start.by,
-      "web",
-      undefined,
-      start.make,
-      { id: named.data, key: start.key }
-    );
+    this.createChat(start.title, personId, start.by, start.make, {
+      id: named.data,
+      key: start.key,
+    });
   }
 
   /**
@@ -813,11 +753,7 @@ export class Workspace extends DurableObject<Env> {
     }
   ): Promise<void> {
     const { answerId } = capture;
-    if (
-      !capture.attended ||
-      capture.outcome !== "answered" ||
-      answerId === null
-    ) {
+    if (capture.outcome !== "answered" || answerId === null) {
       return;
     }
     const personId = this.#db
@@ -828,37 +764,31 @@ export class Workspace extends DurableObject<Env> {
     if (personId === undefined) {
       return;
     }
-    const source = chatTurnSource(personId, chatId, answerId).id;
-    const id = uuidFromHash(await sha256Hex(`chat.turn_noted:${source}`));
-    // Read again after the hash: the chat may have gone or changed since.
+    const event = await turnNotedEvent({
+      producer: "chat",
+      personId,
+      chatId,
+      answerId,
+      answeredAt: capture.answeredAt,
+      workspace: this.ctx.id.name ?? null,
+    });
+    // Read again after the hash: the chat may have gone since. A chat in
+    // Grasp answers its person alone, so its turns go to their Brain.
     const chat = this.#db
-      .select({
-        personId: chats.personId,
-        via: chats.via,
-        thread: chats.thread,
-      })
+      .select({ id: chats.id })
       .from(chats)
-      .where(eq(chats.id, chatId))
+      .where(and(eq(chats.id, chatId), shownInGrasp(personId)))
       .get();
-    if (
-      chat?.personId !== personId ||
-      this.#isDeleting(chatId) ||
-      !handsTurnsOver(chat)
-    ) {
+    if (chat === undefined) {
       return;
     }
-    const event = auditEventSchema.parse({
-      actor: { type: "system" },
-      action: "chat.turn_noted",
-      target: { type: "chat_turn", id: source },
-      detail: { workspace: this.ctx.id.name ?? null },
-      id,
-      at: new Date(capture.answeredAt).toISOString(),
-      source: "core",
-    });
     this.#db
       .insert(auditOutbox)
-      .values({ id, event: JSON.stringify(event), createdAt: new Date() })
+      .values({
+        id: event.id,
+        event: JSON.stringify(event),
+        createdAt: new Date(),
+      })
       .onConflictDoNothing({ target: auditOutbox.id })
       .run();
     this.#deliverAudit();
@@ -925,198 +855,6 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * RELEASE WINDOW (contract #2926: delete). For up to 15 minutes after a
-   * deploy, a core a release behind still puts a chat in the retired
-   * restricted mode here, as that release did; this release never calls
-   * it, and reads nothing it set. `false`: no such chat.
-   */
-  restrictChat(chatId: ChatId): boolean {
-    const changed = this.#db
-      .update(chats)
-      .set({ restricted: true })
-      .where(eq(chats.id, chatId))
-      .returning({ id: chats.id })
-      .all();
-    return changed.length > 0;
-  }
-
-  /**
-   * Asks `text` in `personId`'s own chat on chat platform `via`, and waits
-   * for the answer, telling `onText`, if given, the answer's text so far as
-   * the model writes it, at most every `textEveryMs` (chat-turn.ts): the
-   * chat is the person's one chat there, found by its channel, or made on
-   * their first message, audited as theirs. Asked with the deployment's
-   * default model, the first it allows, as Grasp's own app starts with.
-   * Like `ask`, it takes its caller's word for who asks: only the door of a
-   * chat platform calls it, once the platform's verified sender id named
-   * the person (channels/door.ts).
-   *
-   * The door says where it was asked (`place`). In a direct message it is
-   * that one chat, theirs alone (`answersAlone`). Asked where others read
-   * the answer (a group chat, a channel), it is the person's one chat for
-   * that thread instead, and who is in it is kept first: its agent reads
-   * only what all of them may.
-   */
-  async askThrough(
-    personId: string,
-    via: string,
-    text: string,
-    onText: ((text: string) => unknown) | undefined,
-    place: ChatPlace,
-    /**
-     * Where to post what the turn ends in, should its code step wait on
-     * the person's decision (`ChatSession.ask`): their conversation there.
-     */
-    replyTo?: ChannelReply
-  ): Promise<{
-    chatId: ChatId;
-    answer: Answer;
-    calls: ToolCall[];
-    remembered: ChatSavedMemory[];
-  }> {
-    const platform = chatPlatformSchema.parse(via);
-    const parsedPlace = permissionErrors.parse(
-      "permission.context_invalid",
-      chatPlaceSchema,
-      place
-    );
-    const where = parsedPlace.kind === "direct" ? undefined : parsedPlace;
-    const [found] = this.#db
-      .select()
-      .from(chats)
-      .where(
-        and(
-          eq(chats.personId, personId),
-          eq(chats.via, platform),
-          // A conversation being deleted is gone: the next message there
-          // starts one anew.
-          notDeleting,
-          where === undefined
-            ? isNull(chats.thread)
-            : eq(chats.thread, where.thread)
-        )
-      )
-      .orderBy(desc(chats.createdAt))
-      .limit(1)
-      .all();
-    const chat =
-      found ??
-      this.createChat(
-        where === undefined
-          ? chatPlatformName(platform)
-          : sharedTitle(platform, where.kind),
-        personId,
-        actorOf({ userId: personId, staff: false }, platform),
-        platform,
-        where?.thread
-      );
-    const {
-      models: [model],
-    } = await modelSettings(this.env);
-    if (model === undefined) {
-      throw modelErrors.create("model.no_provider");
-    }
-    if (where !== undefined) {
-      await keepAudience(
-        this.env,
-        this.#refOf(chat.id),
-        personId,
-        where.audience
-      );
-    }
-    // The turn is the chat's own object's, which hands this asker each
-    // memory its agent saved as it is kept (`memorySaved`), while it waits
-    // here on the turn: one that comes once it no longer does (this object
-    // restarted, its call broken) that object retires, as nobody here
-    // will post it.
-    const turnId = crypto.randomUUID();
-    const remembered: ChatSavedMemory[] = [];
-    this.#remembering.set(turnId, remembered);
-    try {
-      const { answer, calls } = await this.#handedOver(
-        chat,
-        { text, model },
-        {
-          remembers: true,
-          ...(onText === undefined ? {} : { onText }),
-          ...(replyTo === undefined ? {} : { replyTo }),
-        },
-        turnId
-      );
-      return { chatId: chat.id, answer, calls, remembered };
-    } catch (error) {
-      this.#remembering.delete(turnId);
-      // What the turn saved before it threw reaches no notice: retired.
-      await retireUnseen(
-        this.env,
-        personId,
-        "turn_threw",
-        remembered.map(({ memory }) => memory)
-      );
-      throw error;
-    } finally {
-      this.#remembering.delete(turnId);
-    }
-  }
-
-  /**
-   * Takes `saved`, a memory the agent of turn `turnId` saved, for the ask
-   * here that waits on that turn (`askThrough`), which posts its notice:
-   * whether one does. A turn's own object tells it (chat-session.ts
-   * `#saved`), and retires the memory when none does.
-   */
-  memorySaved(turnId: string, saved: unknown): boolean {
-    const remembered = this.#remembering.get(turnId);
-    if (remembered === undefined) {
-      return false;
-    }
-    remembered.push(chatSavedMemorySchema.parse(saved));
-    return true;
-  }
-
-  /**
-   * Asks the chat's agent a question and waits for its answer, in the
-   * chat's own object (`ChatSession.ask`): the agent loop runs there, its
-   * code runs in isolates of its own, and every model request goes
-   * through the model gateway, and its rules, as the chat's agent acting
-   * for the chat's person. One turn at a time per chat. It takes its
-   * caller's word for who asks: a person's questions come through `send`,
-   * which checks the chat is theirs.
-   */
-  async ask(chatId: unknown, question: Question): Promise<Answer> {
-    const { answer } = await this.#handedOver(this.#chat(chatId), question, {});
-    return answer;
-  }
-
-  /**
-   * Hands `chat`'s turn to its own object (`ChatSession.ask`) and waits
-   * for its answer and the calls its code made, refused for a chat being
-   * deleted. Asked again by its turn's ID when the call broke on its way,
-   * a restart of that object included: the turn goes on there, and is
-   * waited for, never asked twice. Taken meanwhile (`#taking`).
-   */
-  async #handedOver(
-    chat: Chat,
-    question: Question,
-    asker: TurnAsker & { replyTo?: ChannelReply },
-    turnId: string = crypto.randomUUID()
-  ): Promise<{ answer: Answer; calls: ToolCall[] }> {
-    this.#requireUndeleted(chat.id);
-    return await this.#whileTaken(
-      chat.id,
-      async () =>
-        await this.#toSession(
-          chat.id,
-          async (session) =>
-            await session.ask(chat.personId, listedOf(chat), question, {
-              ...asker,
-              turnId,
-            })
-        )
-    );
-  }
-
-  /**
    * Runs `handing`, a question of chat `chatId` handed to its own object,
    * with the chat taken (`#taking`) until it settles.
    */
@@ -1131,13 +869,6 @@ export class Workspace extends DurableObject<Env> {
       } else {
         this.#taking.set(chatId, left);
       }
-    }
-  }
-
-  /** Being deleted: its writes are being rejected, and it takes no more. */
-  #requireUndeleted(chatId: ChatId): void {
-    if (this.#isDeleting(chatId)) {
-      throw agentErrors.create("agent.chat_not_found");
     }
   }
 
@@ -1164,7 +895,7 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * Asks `personId`'s own chat's agent a question (`ChatSession.send`),
-   * and resolves once the turn is under way; refused as `ask` refuses one
+   * and resolves once pi has the question; refused as `ask` refuses one
    * that can't start. The turn goes on in the chat's own object with
    * nobody waiting: its messages go to the chat's followers as they come,
    * and why it stopped, if it stopped short of an answer, with the chat's
@@ -1218,6 +949,27 @@ export class Workspace extends DurableObject<Env> {
         this.#starting.delete(key);
       }
     }
+  }
+
+  /**
+   * Picks up `personId`'s own chat's last turn where it was cut off
+   * (`ChatSession.continueTurn`), with `model` at its effort, and resolves
+   * once pi has it, as `send` does; refused as it refuses. The chat shows
+   * running while it is handed over.
+   */
+  async continueTurn(
+    chatId: unknown,
+    personId: string,
+    model: Pick<Question, "model" | "effort">
+  ): Promise<void> {
+    const chat = this.#graspChat(chatId, personId);
+    await this.#whileTaken(chat.id, async () => {
+      await this.#session(chat.id).continueTurn(
+        personId,
+        listedOf(chat),
+        model
+      );
+    });
   }
 
   /**
@@ -1284,7 +1036,7 @@ export class Workspace extends DurableObject<Env> {
         )
       )
       .run();
-    this.#listChanged();
+    this.#listChanged(chatId);
   }
 
   /**
@@ -1337,6 +1089,9 @@ export class Workspace extends DurableObject<Env> {
     await this.#finishDeletes();
     // Audit events the log didn't take yet go first: a turn may run long.
     await this.#drainAudit(loneNotesPerDrain);
+    // What deletions made room for, among what waits to be indexed: last,
+    // as it reads chats' own objects.
+    await this.#catchUpSearch();
   }
 
   /**
@@ -1367,7 +1122,7 @@ export class Workspace extends DurableObject<Env> {
     const key = `${runningKeyPrefix}${chatId}`;
     if (this.ctx.storage.kv.get(key) !== undefined) {
       this.ctx.storage.kv.delete(key);
-      this.#listChanged();
+      this.#listChanged(chatId);
     }
   }
 
@@ -1423,34 +1178,34 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * `personId`'s chats in Grasp (`shownInGrasp`), the most recently active
-   * first: at most {@link listedChats}. Those they archived only with
-   * `archived`, and then only those; with `project`, only those they filed in
-   * it.
+   * A page of `personId`'s chats in Grasp (`shownInGrasp`), in the list's
+   * order (`listOrder`): at most `chatListPage`, from the start or after
+   * `before`. Those they archived only with `archived`, and then only
+   * those; with `project`, only those they filed in it; with
+   * `notInProject`, only those not filed in it. Read by the
+   * index on the list's order, so a page costs its rows, however many
+   * chats there are: SQLite plans the page after `before` as `SEARCH chats
+   * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
+   * the index's order, with no sort.
    */
-  chats(personId: string, archived = false, project?: string): ChatSummary[] {
+  chats(
+    personId: string,
+    { archived = false, before, ...filed }: ChatListOptions = {}
+  ): ChatSummary[] {
     return this.#db
-      .select({
-        id: chats.id,
-        title: chats.title,
-        createdAt: chats.createdAt,
-        lastAt: chats.lastAt,
-        makeKind: chats.makeKind,
-        makeProject: chats.makeProject,
-        archivedAt: chats.archivedAt,
-        readUpTo: chats.readUpTo,
-        lastAnswerId: chats.lastAnswerId,
-      })
+      .select(summaryColumns)
       .from(chats)
       .where(
         and(
           shownInGrasp(personId),
-          archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
-          project === undefined ? undefined : eq(chats.projectId, project)
+          narrowedTo({ archived, ...filed }),
+          before === undefined
+            ? undefined
+            : sql`(${chats.lastAt}, ${chats.id}) < (${Date.parse(before.lastAt)}, ${before.id})`
         )
       )
-      .orderBy(desc(chats.lastAt))
-      .limit(listedChats)
+      .orderBy(desc(chats.lastAt), desc(chats.id))
+      .limit(chatListPage)
       .all()
       .map((chat) => this.#summaryOf(chat));
   }
@@ -1462,7 +1217,7 @@ export class Workspace extends DurableObject<Env> {
    * when newer than what is kept; and what its messages said (`said`),
    * in the search index, each once. So a late or repeated call changes
    * nothing. With its turn (`turn`): whether one runs, from under way to
-   * its end, and the agent it runs as, both as of the call; and a title
+   * its end, as of the call; and a title
    * for its first question, kept only while the chat is still called
    * after that question (`TurnTold.title`). `listed` is null while the
    * chat holds no message. `false` for a chat not here (gone, being
@@ -1481,10 +1236,27 @@ export class Workspace extends DurableObject<Env> {
     if (chat === undefined) {
       return false;
     }
+    const shown = JSON.stringify(this.#summaryOf(chat));
+    // What was said goes in the search index, each message once, by its
+    // ID in the chat's own object: not once the person's storage holds
+    // its most, nor while what was said before it waits to be indexed
+    // (`unindexedAfter`), which is read from the chat again, from there,
+    // once there is room (`#catchUpSearch`). So nothing is skipped for
+    // good, and nothing indexed twice.
+    const behind = chat.unindexedAfter !== null;
+    const [first] = saying;
+    const fellBehind = !behind && first !== undefined && this.#full();
     const changed = this.ctx.storage.transactionSync(() => {
-      // Each message once, by its ID in the chat's own object.
-      for (const { id, text } of saying) {
-        this.#search.add(chat.id, id, foldOf(text));
+      if (fellBehind) {
+        this.#db
+          .update(chats)
+          .set({ unindexedAfter: first.id - 1 })
+          .where(eq(chats.id, chat.id))
+          .run();
+      } else if (!behind) {
+        for (const { id, text } of saying) {
+          this.#search.add(chat.id, id, foldOf(text));
+        }
       }
       // A plan in an answer new to the list names the chat after it
       // (`ChatListed.named`), once, whatever it was called.
@@ -1510,11 +1282,196 @@ export class Workspace extends DurableObject<Env> {
       const turned = told !== undefined && this.#keepTurnTold(chat.id, told);
       return { moved, turned };
     });
-    // Its followers are told only of what changed.
-    if (changed.moved || changed.turned) {
-      this.#listChanged();
+    // Its followers are told only of what changed: a message kept while
+    // its row shows the same (working, when last active) is no news; that
+    // search no longer covers all they said is.
+    if (
+      fellBehind ||
+      ((changed.moved || changed.turned) &&
+        JSON.stringify(this.#summaryOf(this.#chat(chat.id))) !== shown)
+    ) {
+      this.#listChanged(chat.id);
+    }
+    // Room again for what waits to be indexed: read it soon.
+    if (behind && !this.#full()) {
+      void this.#armCatchUp();
     }
     return true;
+  }
+
+  /**
+   * Indexes again what the chats said while the person's storage held
+   * its most (`unindexedAfter`), now that there is room: a page of each
+   * of a few chats a run (`searchCatchUpChats`), read from the chat's own
+   * object from where its index stops, in turn by chat ID from where the
+   * last run left off (`searchCatchUpAfterKey`), so a chat that can't be
+   * read never holds up the rest; one whose own object holds it no more
+   * (`agent.chat_not_found`) has nothing left to index, and waits no more. While any wait, the alarm goes again at
+   * once after a run that indexed something, and later each time after
+   * one that couldn't (`searchCatchUpRetryMs`). Stops as the storage
+   * holds its most again, which a told message or a finished deletion
+   * looks at again; and while the person is being erased.
+   */
+  async #catchUpSearch(): Promise<void> {
+    const personId = personOfWorkspace(this.ctx.id.name);
+    if (this.#erasing || personId === undefined || this.#full()) {
+      return;
+    }
+    let indexed = false;
+    for (const { id, after } of this.#waitingForIndex(personId)) {
+      if (this.#full()) {
+        return;
+      }
+      this.ctx.storage.kv.put(searchCatchUpAfterKey, id);
+      let page: SaidPage;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one chat's object at a time
+        page = await this.#toSession(
+          id,
+          async (session) => await session.saidAfter(after)
+        );
+      } catch (error) {
+        // Gone from its own object: nothing is left of it to index.
+        if (agentErrors.codeOf(error) === "agent.chat_not_found") {
+          indexed = true;
+          if (this.#keepCaughtUp(id, after, { said: [], through: after })) {
+            this.#listChanged(id);
+          }
+          continue;
+        }
+        log.warn("chat.search_catch_up_failed", {
+          chatId: id,
+          ...errorFields(error),
+        });
+        continue;
+      }
+      indexed = true;
+      if (this.#keepCaughtUp(id, after, page)) {
+        this.#listChanged(id);
+      }
+    }
+    if (this.#searchComplete(personId)) {
+      this.ctx.storage.kv.delete(searchCatchUpAfterKey);
+      this.ctx.storage.kv.delete(searchCatchUpTriesKey);
+      return;
+    }
+    if (indexed) {
+      this.ctx.storage.kv.delete(searchCatchUpTriesKey);
+      await this.#alarmBy(Date.now());
+      return;
+    }
+    const tries =
+      (z.int().safeParse(this.ctx.storage.kv.get(searchCatchUpTriesKey)).data ??
+        0) + 1;
+    this.ctx.storage.kv.put(searchCatchUpTriesKey, tries);
+    await this.#alarmBy(
+      Date.now() +
+        doublingMs(searchCatchUpRetryMs.first, tries, searchCatchUpRetryMs.most)
+    );
+  }
+
+  /**
+   * The chats of `personId`'s whose index waits (`unindexedAfter`), at most
+   * `searchCatchUpChats`, in turn by ID after the one the last run left off
+   * at, then from the first: none being deleted. Read by their own index
+   * alone (`SEARCH chats USING INDEX chats_unindexed (person_id=? AND
+   * unindexed_after>?)`), sorted among themselves.
+   */
+  #waitingForIndex(personId: string): { id: ChatId; after: number }[] {
+    const left = chatIdSchema.safeParse(
+      this.ctx.storage.kv.get(searchCatchUpAfterKey)
+    ).data;
+    const waiting = (from?: ChatId) =>
+      this.#db
+        .select({ id: chats.id, after: chats.unindexedAfter })
+        .from(chats)
+        .where(
+          and(
+            eq(chats.personId, personId),
+            isNotNull(chats.unindexedAfter),
+            notDeleting,
+            from === undefined ? undefined : gt(chats.id, from)
+          )
+        )
+        .orderBy(asc(chats.id))
+        .limit(searchCatchUpChats)
+        .all();
+    const next = waiting(left);
+    const turn = [
+      ...next,
+      ...(left === undefined || next.length === searchCatchUpChats
+        ? []
+        : waiting().filter(({ id }) => !next.some((taken) => taken.id === id))),
+    ].slice(0, searchCatchUpChats);
+    return turn.flatMap(({ id, after }) =>
+      after === null ? [] : [{ id, after }]
+    );
+  }
+
+  /**
+   * Indexes `page` of what chat `id` said after message `after`, unless
+   * the chat is gone or another run read it meanwhile, and moves where
+   * its index stops on to where the page went: to nothing waiting once
+   * the page went through all the chat told (what it tells from then on
+   * is indexed as it comes), or nowhere (it has nothing more to give).
+   * Whether the chat's index is whole now.
+   */
+  #keepCaughtUp(id: ChatId, after: number, page: SaidPage): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      const now = this.#db
+        .select({
+          after: chats.unindexedAfter,
+          lastMessageId: chats.lastMessageId,
+        })
+        .from(chats)
+        .where(eq(chats.id, id))
+        .get();
+      if (now?.after !== after) {
+        return false;
+      }
+      for (const { id: messageId, text } of page.said) {
+        this.#search.add(id, messageId, foldOf(text));
+      }
+      const done =
+        page.through <= after || page.through >= (now.lastMessageId ?? 0);
+      this.#db
+        .update(chats)
+        .set({ unindexedAfter: done ? null : page.through })
+        .where(eq(chats.id, id))
+        .run();
+      return done;
+    });
+  }
+
+  /** Has the alarm read what waits to be indexed soon (`#catchUpSearch`); a failure to set it is logged, as the next told message sets it again. */
+  async #armCatchUp(): Promise<void> {
+    try {
+      await this.#alarmBy(Date.now());
+    } catch (error) {
+      log.warn("chat.search_catch_up_unarmed", errorFields(error));
+    }
+  }
+
+  /**
+   * Whether search covers all `personId` said: no chat of theirs waits to
+   * be indexed (`unindexedAfter`). Read with every change to their list,
+   * by the waiting chats' own index alone (`chats_unindexed`).
+   */
+  #searchComplete(personId: string): boolean {
+    return (
+      this.#db
+        .select({ id: chats.id })
+        .from(chats)
+        .where(
+          and(
+            eq(chats.personId, personId),
+            isNotNull(chats.unindexedAfter),
+            notDeleting
+          )
+        )
+        .limit(1)
+        .get() === undefined
+    );
   }
 
   /**
@@ -1543,20 +1500,7 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /** A chat as its person's list shows it. */
-  #summaryOf(
-    chat: Pick<
-      typeof chats.$inferSelect,
-      | "id"
-      | "title"
-      | "createdAt"
-      | "lastAt"
-      | "makeKind"
-      | "makeProject"
-      | "archivedAt"
-      | "readUpTo"
-      | "lastAnswerId"
-    >
-  ): ChatSummary {
+  #summaryOf(chat: Pick<Chat, keyof typeof summaryColumns>): ChatSummary {
     const running = this.#isRunning(chat.id);
     return {
       id: chat.id,
@@ -1607,7 +1551,7 @@ export class Workspace extends DurableObject<Env> {
         .set({ readUpTo: seen })
         .where(eq(chats.id, chat.id))
         .run();
-      this.#listChanged();
+      this.#listChanged(chat.id);
     }
     return chat.readUpTo;
   }
@@ -1658,7 +1602,7 @@ export class Workspace extends DurableObject<Env> {
       this.#outboxed(by, "chat.renamed", id);
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(id);
   }
 
   /**
@@ -1730,7 +1674,7 @@ export class Workspace extends DurableObject<Env> {
       );
     });
     this.#deliverAudit();
-    this.#listChanged();
+    this.#listChanged(chat.id);
   }
 
   /**
@@ -1765,85 +1709,15 @@ export class Workspace extends DurableObject<Env> {
     if (marked.length > 0) {
       await this.#healRunning(marked);
     }
-    this.#markDeleting([chat.id], person, by, true);
+    this.#markDeleting([chat.id], person, by);
     await this.#armDeletes();
     await this.#tryDelete(chat.id);
   }
 
   /**
-   * Deletes every conversation `personId` had with an agent in a chat app
-   * (Teams, Slack), which Grasp never shows them as a chat
-   * (`shownInGrasp`), each as `deleteChat` deletes a chat: what their
-   * Brain kept of it, the writes held in it, the connections granted in
-   * it, the transcript its agent replays, its rows. Their next message
-   * there starts a conversation anew. What the chat app itself keeps of
-   * it is the chat app's. One its agent is working in stays
-   * (`agent.conversation_answering`, once the others are marked); every
-   * other is marked at once and finishes by itself, as `deleteChat`'s
-   * does. Asked again while some are being deleted, refused
-   * (`agent.delete_under_way`): that call answers for them. Audited once
-   * for the action, as `by`'s, with how many went and how many didn't:
-   * never one event per conversation, nor anything they said. How many it
-   * deleted.
-   */
-  async forgetChatApps(
-    personId: string,
-    person: ConnectionPerson,
-    by: AuditActor
-  ): Promise<number> {
-    if (person.userId !== personId) {
-      throw agentErrors.create("agent.chat_not_found");
-    }
-    const ofChatApps = () =>
-      this.#db
-        .select({ id: chats.id })
-        .from(chats)
-        .where(and(eq(chats.personId, personId), ne(chats.via, "web")))
-        .all();
-    const marked = this.#markedRunning(ofChatApps().map(({ id }) => id));
-    if (marked.length > 0) {
-      await this.#healRunning(marked);
-    }
-    const conversations = ofChatApps();
-    if (conversations.some(({ id }) => this.#isDeleting(id))) {
-      throw agentErrors.create("agent.delete_under_way");
-    }
-    const answering = conversations.filter(({ id }) => this.#isRunning(id));
-    const going = conversations.flatMap(({ id }) =>
-      this.#isRunning(id) ? [] : [id]
-    );
-    this.#markDeleting(going, person, by, {
-      actor: by,
-      action: "chat.apps_deleted",
-      target: { type: "person", id: personId },
-      detail: {
-        workspace: this.ctx.id.name ?? null,
-        deleted: going.length,
-        failed: answering.length,
-      },
-    });
-    this.#deliverAudit();
-    if (going.length > 0) {
-      await this.#armDeletes();
-      await Promise.all(
-        going.map(async (id) => {
-          await this.#tryDelete(id);
-        })
-      );
-    }
-    if (answering.length > 0) {
-      throw agentErrors.create("agent.conversation_answering");
-    }
-    return going.length;
-  }
-
-  /**
    * Marks chats `ids` deleted by `by` for `person` (`chatDeletes`), in one
    * transaction, each tried first by the caller and then by the alarm
-   * (`#finishDeletes`); recorded each as `chat.deleted` (`true`), or by
-   * the one event of an action that records itself once
-   * (`forgetChatApps`), written with the marks, before any chat's object
-   * is told, so a reset meanwhile never deletes unrecorded.
+   * (`#finishDeletes`), each recorded as `chat.deleted` as it finishes.
    * Refused (`agent.busy`) while the agent of any works in it, as the
    * caller found after `#healRunning`, with nothing awaited between. Each
    * chat's own object is told first of the steps (`#deleteSteps`).
@@ -1851,17 +1725,13 @@ export class Workspace extends DurableObject<Env> {
   #markDeleting(
     ids: readonly ChatId[],
     person: ConnectionPerson,
-    by: AuditActor,
-    audited: true | AuditEntry
+    by: AuditActor
   ): void {
     if (ids.some((id) => this.#isRunning(id))) {
       throw agentErrors.create("agent.busy");
     }
     const nextAt = new Date(Date.now() + deleteRetryMs.first);
     this.ctx.storage.transactionSync(() => {
-      if (audited !== true) {
-        this.#outboxEntry(audited);
-      }
       for (const chatId of ids) {
         this.#db
           .insert(chatDeletes)
@@ -1869,14 +1739,13 @@ export class Workspace extends DurableObject<Env> {
             chatId,
             person,
             actor: by,
-            audited: audited === true,
             nextAt,
           })
           .onConflictDoNothing()
           .run();
       }
     });
-    this.#listChanged();
+    this.#listChanged(...ids);
   }
 
   /**
@@ -1921,7 +1790,7 @@ export class Workspace extends DurableObject<Env> {
         }
         if (!underWay && !this.#taking.has(id)) {
           this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
-          this.#listChanged();
+          this.#listChanged(id);
         }
       })
     );
@@ -1942,20 +1811,15 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * What chat `ref` is, for its own object, which asks once and keeps it
-   * (chat-session.ts `#factsOrNone`): whose it is, where it came through,
-   * and its thread, with the platform's assistant as its agent, never the
-   * one its row names. `undefined` for a chat this object isn't, doesn't
+   * (chat-session.ts `#factsOrNone`): whose it is, a chat in Grasp that
+   * answers them alone. `undefined` for a chat this object isn't, doesn't
    * hold or is deleting, and while its person is being erased.
    */
-  chatFacts(
-    ref: ChatRef
-  ): Pick<Chat, "personId" | "via" | "agentId" | "thread"> | undefined {
+  chatFacts(ref: ChatRef): Omit<ChatFacts, "privateRead"> | undefined {
     const chat = this.#heldChat(ref);
-    if (chat === undefined) {
-      return undefined;
-    }
-    const { personId, via, thread } = chat;
-    return { personId, via, agentId: chatAgentId, thread };
+    return chat === undefined
+      ? undefined
+      : { personId: chat.personId, via: "web", thread: null };
   }
 
   /** Whether chat `chatId` is being deleted (`chatDeletes`). */
@@ -2037,7 +1901,9 @@ export class Workspace extends DurableObject<Env> {
         return;
       }
       const attempts = row.attempts + 1;
-      const nextAt = Date.now() + deleteRetryAfter(attempts);
+      const nextAt =
+        Date.now() +
+        doublingMs(deleteRetryMs.first, attempts, deleteRetryMs.most);
       this.#db
         .update(chatDeletes)
         .set({ attempts, nextAt: new Date(nextAt) })
@@ -2063,13 +1929,10 @@ export class Workspace extends DurableObject<Env> {
    * repeat: tells its own object first, which refuses everything from
    * then on, as it does once erased (chat-session.ts `markDeleting`), so
    * nothing else runs, and the deletion is tried again, until it has;
-   * erases its turns from its person's own Brain (`eraseChat`,
-   * which also closes the chat there, so no turn is handed over after),
-   * rejects every write its agent holds (connect's `declineChatActions`,
-   * each recorded there), revokes every connection granted or asked for
-   * in it and every workflow start its agent asked to have confirmed,
-   * keeps its ID taken, erases what its agent kept, and then deletes its
-   * rows with its mark, in one transaction. One at a time for a chat.
+   * deletes what lives outside it (agent-conversation.ts `deleteOutside`:
+   * its Brain turns, held writes, grants and held starts), keeps its ID
+   * taken, erases what its agent kept, and then deletes its rows with its
+   * mark, in one transaction. One at a time for a chat.
    */
   async #finishDelete(id: ChatId): Promise<void> {
     const under = this.#finishing.get(id);
@@ -2095,31 +1958,22 @@ export class Workspace extends DurableObject<Env> {
     if (marked === undefined) {
       return;
     }
-    const { person, actor: by, audited } = marked;
+    const { person, actor: by } = marked;
     await this.#toSession(id, async (session) => {
       await session.markDeleting();
     });
-    await eraseChat(this.env, person.userId, id);
-    const ref = this.#refOf(id);
-    const declined = await this.env.CONNECT.declineChatActions({
-      person,
-      ...ref,
-    });
-    // Counted as it goes: a repeat rejects only what is left.
-    this.#db
-      .update(chatDeletes)
-      .set({ declined: sql`${chatDeletes.declined} + ${declined}` })
-      .where(eq(chatDeletes.chatId, id))
-      .run();
-    // No connection granted in the chat outlives it (chat-connections.ts).
-    await revokeChatPermissions(
+    await deleteOutside(
       this.env,
-      { chat: ref },
-      { userId: person.userId, actor: by },
-      "chat_deleted"
+      { ref: this.#refOf(id), person, by, producer: "chat" },
+      (declined) => {
+        // Counted as it goes: a repeat declines only what is left.
+        this.#db
+          .update(chatDeletes)
+          .set({ declined: sql`${chatDeletes.declined} + ${declined}` })
+          .where(eq(chatDeletes.chatId, id))
+          .run();
+      }
     );
-    // Nor any workflow start its agent asked its person to confirm.
-    await dropHeldStarts(this.env, { chat: ref });
     // And what its agent kept, the transcript the model reads with it:
     // erased for good, so nothing told it meanwhile is kept.
     await this.#toSession(id, async (session) => {
@@ -2146,9 +2000,7 @@ export class Workspace extends DurableObject<Env> {
       // Its ID stays taken here for good (`createChat`).
       this.#db.insert(deletedChats).values({ id }).onConflictDoNothing().run();
       this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
-      if (audited) {
-        this.#outboxed(by, "chat.deleted", id, { declined: total });
-      }
+      this.#outboxed(by, "chat.deleted", id, { declined: total });
       return true;
     });
     if (!finished) {
@@ -2228,32 +2080,76 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * Tells whoever follows a list of chats that it may have changed: a
-   * chat made, renamed, archived or deleted, asked in, answered, running
-   * or not, read. Once a tick, however many changes it made: each
-   * follower then gets only what of its list did change
-   * (person-connections.ts `pushList`).
+   * Tells whoever follows the list of chats that chats `changed` did: made,
+   * renamed, archived or deleted, asked in, answered, running or not,
+   * read. Once a tick, however many changes it made, with those chats'
+   * rows alone (`#changesOf`), the same to every follower
+   * (person-connections.ts `pushList`): the list is never read whole.
    */
-  #listChanged(): void {
-    if (this.#listTold || !listFollowed(this.ctx)) {
+  #listChanged(...changed: ChatId[]): void {
+    if (!listFollowed(this.ctx)) {
       return;
     }
-    this.#listTold = true;
+    if (this.#listChanges !== undefined) {
+      for (const id of changed) {
+        this.#listChanges.add(id);
+      }
+      return;
+    }
+    const told = new Set(changed);
+    this.#listChanges = told;
     queueMicrotask(() => {
-      this.#listTold = false;
-      pushList(this.ctx, (personId) => this.#listOf(personId));
+      this.#listChanges = undefined;
+      pushList(this.ctx, (personId) => this.#changesOf(personId, told));
     });
   }
 
-  /** `personId`'s list as its watchers follow it: what `chats` gives, and how many they archived. */
-  #listOf(personId: string): ChatList {
+  /**
+   * The list's first page for `personId`, as a follower opens it
+   * (`ChatListUpdate`), with how many chats they archived.
+   */
+  #firstOf(personId: string): ChatListUpdate {
     return {
+      kind: "first",
       chats: this.chats(personId),
       archived: this.#archivedCount(personId),
+      searchComplete: this.#searchComplete(personId),
     };
   }
 
-  /** How many chats `personId` archived. */
+  /**
+   * What of `personId`'s list chats `changed` changed: the row of each
+   * still in it, wherever it stands, and the ID of each that left it
+   * (deleted, being deleted or archived), with how many they archived.
+   */
+  #changesOf(personId: string, changed: ReadonlySet<ChatId>): ChatListUpdate {
+    const listed = this.#db
+      .select(summaryColumns)
+      .from(chats)
+      .where(
+        and(
+          shownInGrasp(personId),
+          isNull(chats.archivedAt),
+          inArray(chats.id, [...changed])
+        )
+      )
+      .all()
+      .map((chat) => this.#summaryOf(chat));
+    const kept = new Set(listed.map(({ id }) => id));
+    return {
+      kind: "changed",
+      chats: listed,
+      removed: [...changed].filter((id) => !kept.has(id)),
+      archived: this.#archivedCount(personId),
+      searchComplete: this.#searchComplete(personId),
+    };
+  }
+
+  /**
+   * How many chats `personId` archived: read with every change to their
+   * list, by its archived rows alone (`SEARCH chats USING INDEX
+   * chats_archived (person_id=? AND archived_at>?)`).
+   */
   #archivedCount(personId: string): number {
     return (
       this.#db
@@ -2274,7 +2170,7 @@ export class Workspace extends DurableObject<Env> {
   async heldDecided(
     chatId: unknown,
     personId: string,
-    held: { id: string; action: string },
+    held: { id: string },
     outcome: HeldOutcome
   ): Promise<void> {
     const chat = this.#ownChat(chatId, personId);
@@ -2315,7 +2211,7 @@ export class Workspace extends DurableObject<Env> {
       .set({ lastAt: new Date() })
       .where(eq(chats.id, chatId))
       .run();
-    this.#listChanged();
+    this.#listChanged(chatId);
   }
 
   /**
@@ -2351,12 +2247,7 @@ export class Workspace extends DurableObject<Env> {
     decision: "approved" | "denied"
   ): Promise<void> {
     const chat = this.#ownChat(chatId, personId);
-    await this.#note(
-      chat.id,
-      decision === "approved"
-        ? "The npm packages you asked for were approved: code that imports them builds now."
-        : "The npm packages you asked for were denied. Don't ask for them again unless the person says so."
-    );
+    await this.#note(chat.id, packagesDecidedNote[decision]);
   }
 
   /**
@@ -2394,11 +2285,10 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * The chat, if it is `personId`'s, whichever channel it came through:
-   * for core's own calls on a decision made for it (`heldDecided`,
-   * `connectionDecided`, `packagesDecided`), a chat app's included, never
-   * for what a person's surface reads (`#graspChat`). Anyone else's is
-   * refused as if there were none.
+   * The chat, if it is `personId`'s: for core's own calls on a decision
+   * made for it (`heldDecided`, `connectionDecided`, `packagesDecided`),
+   * one being deleted included, never for what a person's surface reads
+   * (`#graspChat`). Anyone else's is refused as if there were none.
    */
   #ownChat(chatId: unknown, personId: string): Chat {
     const chat = this.#chat(chatId);
@@ -2428,7 +2318,7 @@ export class Workspace extends DurableObject<Env> {
       this.ctx,
       request,
       personOfWorkspace(this.ctx.id.name) ?? "",
-      (personId) => this.#listOf(personId)
+      (personId) => this.#firstOf(personId)
     );
   }
 

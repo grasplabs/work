@@ -1,4 +1,3 @@
-import { expectedMessageOf } from "@grasp-os/shared/errors";
 import {
   AppShellPage,
   AppShellPageSkeleton,
@@ -23,6 +22,8 @@ import {
   radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { i18n as active } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
@@ -31,6 +32,7 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 
 import { Backdrop } from "../chat/backdrop/backdrop.tsx";
 import type { CoreReach } from "../core-connection.ts";
+import { isUnplannedText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreReach } from "../use-core-reach.ts";
@@ -325,6 +327,31 @@ export const splitReference = (
   return { sentence: found.sentence, reference: found.reference };
 };
 
+/** What a page's own fault says (route-error-reason.ts): only that it failed. */
+const pageFault = msg`Something went wrong.`;
+
+/**
+ * What of a failure's reason a failed page or part shows, as #2503's do:
+ * its sentence, unless it says only that something failed (core's words
+ * for anything nobody planned for, or a page's own fault), which the
+ * title says already; and its reference to copy, where core gave one.
+ */
+export const shownFailure = (
+  reason: string | undefined
+): { sentence?: string; reference?: string } => {
+  if (reason === undefined) {
+    return {};
+  }
+  const { sentence, reference } = splitReference(reason);
+  const said = sentence.trim();
+  const bare =
+    said === "" || isUnplannedText(said) || said === active._(pageFault);
+  return {
+    ...(bare ? {} : { sentence: said }),
+    ...(reference === undefined ? {} : { reference }),
+  };
+};
+
 /**
  * A page that failed, as #2503's failed page draws it (frame/page-failed.tsx):
  * on its dither (dusk, Bayer's cells, the aurora's greens, faded out at
@@ -376,19 +403,7 @@ export const PageFailed = ({
     unreachable: t`No answer from Grasp yet`,
     reachable: t`Grasp can be reached`,
   };
-  const split: { sentence?: string; reference?: string } =
-    reason === undefined ? {} : splitReference(reason);
-  const { reference } = split;
-  // Only words that tell the reader something, as #2503's: core's words
-  // for "anything nobody planned for" say only that it failed, which the
-  // title says already.
-  const said = split.sentence?.trim() ?? "";
-  const sentence =
-    said === "" ||
-    said === expectedMessageOf("internal.unexpected") ||
-    said === t`Something went wrong.`
-      ? undefined
-      : said;
+  const { sentence, reference } = shownFailure(reason);
   return (
     <Backdrop
       style={[styles.failed, whole && styles.failedWhole]}

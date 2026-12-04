@@ -6,11 +6,12 @@ import { z } from "zod";
 import { personalWorkspaceId } from "../../src/chats-rpc.ts";
 import { workspace } from "../../src/durable-objects.ts";
 import {
+  askIn,
   codeResults,
   codeStep,
   model,
-  says,
   returnedOf,
+  says,
 } from "../agent-chat.ts";
 import { testApp, withoutDefinition } from "../app-definitions.ts";
 import type { TestApp } from "../app-definitions.ts";
@@ -21,11 +22,11 @@ import { signedInApi } from "../sign-in.ts";
 import { startedChat } from "../started-chats.ts";
 
 // What a spec 8 draft's function writes with `console` in its sealed
-// preview on-prem (GRA-689): it runs in a sandbox session, which the
-// sandbox host silences, so the host records its lines instead and hands
-// them back to core for the agent's next check, as a Loader tail does on
-// Cloudflare (server-logs.ts). `SANDBOX_HOST` is bound to the sandbox
-// supervisor this project starts.
+// preview on-prem (GRA-689): it runs in a sandbox session, whose isolate's
+// call runtime records its lines and hands them back with its answer, as
+// it does in core's Loader (release-runner.ts), for the agent's next
+// check. `SANDBOX_HOST` is bound to the sandbox supervisor this project
+// starts.
 
 const idp = mockIdp();
 
@@ -109,7 +110,7 @@ describe(
         says("Checked.")
       );
 
-      await stub.ask(chatIdSchema.parse(chat.id), {
+      await askIn(stub, chatIdSchema.parse(chat.id), {
         text: "Try the invoice desk's notes",
         model,
       });

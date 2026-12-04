@@ -54,9 +54,7 @@ import {
   outcome,
   routed,
   signIn,
-  signedIn,
   signedInApi,
-  staffPerson,
   unique,
   uniqueLetters,
 } from "./sign-in.ts";
@@ -863,27 +861,17 @@ describe("erasing a person", () => {
     ).toStrictEqual([admin.userId, person.userId]);
   });
 
-  it("is for the client's admins only: not the person, a builder or Grasp staff, and a refusal changes and records nothing", async () => {
+  it("is for admins only: not the person or a builder, and a refusal changes and records nothing", async () => {
     const { person } = await removedPerson();
     const name = String(person.person.name);
     const builder = await signedInApi(idp, "builder");
-    const staff = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staff);
-    const staffApi = core.authenticate();
     const audited = await auditedDuring(async () => {
       await expect(
         Promise.all([
           outcome(builder.api.members.erasure(person.userId)),
           outcome(builder.api.members.erase(person.userId, name)),
-          outcome(staffApi.members.erasure(person.userId)),
-          outcome(staffApi.members.erase(person.userId, name)),
         ])
-      ).resolves.toStrictEqual([
-        "role.forbidden",
-        "role.forbidden",
-        "role.forbidden",
-        "role.forbidden",
-      ]);
+      ).resolves.toStrictEqual(["role.forbidden", "role.forbidden"]);
     });
     expect(byPeople(audited)).toStrictEqual([]);
     await expect(emailOf(person.userId)).resolves.toBe(
@@ -1502,7 +1490,11 @@ describe("erasing a person", () => {
       await sayForAdmin(person.session, theirs),
       await sayForAdmin(admin.session, other),
     ];
-    const before = [await stillKept(theirs), await stillKept(other)];
+    // An admin's lines are kept in the admin's own voice (ElevenLabs).
+    const before = [
+      await stillKept(theirs, "onboarding"),
+      await stillKept(other, "onboarding"),
+    ];
     await admin.api.members.remove(person.userId);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
@@ -1520,8 +1512,8 @@ describe("erasing a person", () => {
     expect({
       said,
       before,
-      theirs: await stillKept(theirs),
-      other: await stillKept(other),
+      theirs: await stillKept(theirs, "onboarding"),
+      other: await stillKept(other, "onboarding"),
       noted,
     }).toStrictEqual({
       said: [200, 200],
@@ -1545,10 +1537,6 @@ describe("erasing a person", () => {
     const { theirs, others, theirSecret, otherSecret, roster } =
       await onTheList(String(person.person.email));
     const before = await sessionWith(theirSecret, String(person.person.email));
-    await onList(
-      "INSERT INTO interview_settings (person, mark, interviewer, locale) VALUES (?, 'what they heard', 'stephen', 'en')",
-      theirs
-    );
     // A reminder to them, still to go, as the onboarding queues one.
     const queue = async (id: string): Promise<void> => {
       await onList(
@@ -1575,13 +1563,6 @@ describe("erasing a person", () => {
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
-    const settingsOf = async (id: string) => {
-      const rows = await onList(
-        "SELECT person FROM interview_settings WHERE person = ?",
-        id
-      );
-      return rows.length;
-    };
     const listed = async (id: string) => {
       const rows = await onList("SELECT id FROM people WHERE id = ?", id);
       return rows.length;
@@ -1605,7 +1586,6 @@ describe("erasing a person", () => {
       // Their old link opens nothing any more, so nothing new is saved.
       after: await sessionWith(theirSecret, String(person.person.email)),
       other: await sessionWith(otherSecret, roster.people[1]?.email ?? ""),
-      theirSettings: await settingsOf(theirs),
       theirEntry: await listed(theirs),
       otherEntry: await listed(others),
       theirMail: await queuedFor(theirs),
@@ -1616,7 +1596,6 @@ describe("erasing a person", () => {
       before: "open",
       after: "interview.link_invalid",
       other: "open",
-      theirSettings: 0,
       // Their entry is the company's: it stays, for an admin to remove.
       theirEntry: 1,
       otherEntry: 1,
@@ -3192,10 +3171,6 @@ describe("erasing a person", () => {
     const { theirs, theirSecret } = await onTheList(
       String(person.person.email)
     );
-    await onList(
-      "INSERT INTO interview_settings (person, mark, interviewer, locale) VALUES (?, 'what they heard', 'stephen', 'en')",
-      theirs
-    );
     // A link sent to the entry again as the erasure ran: after it was
     // asked for, to the address that was still theirs.
     await onList(
@@ -3209,17 +3184,11 @@ describe("erasing a person", () => {
       String(person.person.name)
     );
 
-    const settings = await onList(
-      "SELECT person FROM interview_settings WHERE person = ?",
-      theirs
-    );
     expect({
       interview: erased.areas.find(({ area }) => area === "interview")?.state,
-      settings: settings.length,
       link: await sessionWith(theirSecret, String(person.person.email)),
     }).toStrictEqual({
       interview: "complete",
-      settings: 0,
       link: "interview.link_invalid",
     });
   });
@@ -3265,9 +3234,6 @@ describe("erasing a person", () => {
       env.DB.prepare(
         "INSERT INTO stephen_requests (id, day, place, person_id, kind, outcome, tools, missing) VALUES (?, '2026-10-01', 'teams', ?, 'answered', 'done', '[]', '[]')"
       ).bind(`teams:${crypto.randomUUID()}`, userId),
-      env.DB.prepare(
-        "INSERT INTO stephen_summary_readers (person_id, via, updated_at) VALUES (?, 'email', ?)"
-      ).bind(userId, now),
     ]);
     // A team of theirs that came back.
     const team = crypto.randomUUID();
@@ -3299,7 +3265,6 @@ describe("erasing a person", () => {
       notifications: await rowsOf("notifications", "person_id", userId),
       teams: await rowsOf("team_members", "user_id", userId),
       requests: await rowsOf("stephen_requests", "person_id", userId),
-      summaries: await rowsOf("stephen_summary_readers", "person_id", userId),
       invitedThem: await invitedOf(email),
       invitedOther: await invitedOf(other),
     }).toStrictEqual({
@@ -3311,7 +3276,6 @@ describe("erasing a person", () => {
       notifications: 0,
       teams: 0,
       requests: 0,
-      summaries: 0,
       invitedThem: 0,
       invitedOther: 1,
     });
@@ -3628,19 +3592,13 @@ describe("erasing a person", () => {
     });
   });
 
-  it("forgets what App preferences kept of them and what their forms sent in every App's store, and leaves everyone else's", async () => {
+  it("forgets what their forms sent in every App's store, and leaves everyone else's", async () => {
     const { admin, person } = await removedPerson();
     const other = await signedInApi(idp, "user");
     const { storeId } = await appWithStore();
     const later = Date.now() + 3_600_000;
     await inStore(storeId, (sql) => {
       for (const who of [person.userId, other.userId]) {
-        sql.exec(
-          "INSERT INTO sdk_preferences (person_id, revision, value_json, updated_at) VALUES (?, 1, ?, ?)",
-          who,
-          JSON.stringify({ theme: "dark" }),
-          Date.now()
-        );
         // A form each sent, committed and still to be handed to the App's
         // webhooks, with what it held.
         const receipt = `receipt-${who}`;
@@ -3668,17 +3626,6 @@ describe("erasing a person", () => {
     });
     await admin.api.members.erase(person.userId, String(person.person.name));
 
-    const preferencesOf = async (who: string) =>
-      await inStore(
-        storeId,
-        (sql) =>
-          sql
-            .exec<{ count: number }>(
-              "SELECT count(*) AS count FROM sdk_preferences WHERE person_id = ?",
-              who
-            )
-            .one().count
-      );
     const formSentBy = async (who: string) =>
       await inStore(
         storeId,
@@ -3691,13 +3638,9 @@ describe("erasing a person", () => {
             .one().sent
       );
     expect({
-      theirs: await preferencesOf(person.userId),
-      others: await preferencesOf(other.userId),
       theirForm: await formSentBy(person.userId),
       otherForm: await formSentBy(other.userId),
     }).toStrictEqual({
-      theirs: 0,
-      others: 1,
       theirForm: null,
       otherForm: JSON.stringify({ note: `from ${other.userId}` }),
     });

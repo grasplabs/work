@@ -121,8 +121,6 @@ export interface TeamGroup {
   name: string;
   /** Its teams, by the brain's team ids, in the company's order. */
   teamIds: string[];
-  /** Always true as core keeps it: every group counts, none waits to be confirmed. */
-  confirmed: boolean;
 }
 
 /**
@@ -454,7 +452,7 @@ export interface BrainApi {
   answerGap: (gapId: string, answer: string) => Promise<Gap>;
   /**
    * The open gaps the person may answer from their inbox: every one the
-   * brain still has for the company's own admins, asked of someone or
+   * brain still has for the company's admins, asked of someone or
    * not; for anyone else only those asked of them. In the order the
    * brain added them.
    */
@@ -493,7 +491,6 @@ export interface BrainApi {
 /** Why a brain call was refused. */
 export const brainErrors = defineErrorFamily({
   "brain.invalid": "That isn't a valid moment, page, page size or source.",
-  "brain.forget_missing":
-    "The brain holds no such source or statement to take out.",
-  "brain.work_not_found": "Grasp knows of no such piece of work.",
+  "brain.forget_missing": "This is no longer in the Brain.",
+  "brain.work_not_found": "This work is no longer in the Brain.",
 });

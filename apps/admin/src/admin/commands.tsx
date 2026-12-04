@@ -6,6 +6,7 @@
  */
 
 import type { AdminCommand } from "@grasp-os/shared/admin-command";
+import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import { gateThresholds } from "@grasp-os/shared/onboarding-gate";
 import type { GateThreshold } from "@grasp-os/shared/onboarding-gate";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
@@ -34,6 +35,7 @@ import { useRef } from "react";
 
 import { commandFn } from "../clients/command-functions.ts";
 import type { CommandRefusal } from "../clients/commands.ts";
+import { wordsOf } from "../shared-words.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 
 const styles = stylex.create({
@@ -55,30 +57,34 @@ const styles = stylex.create({
   threshold: { width: "auto" },
 });
 
+/** Core's English for an onboarding code. */
+const onboardingWords = wordsOf(onboardingErrors);
+
 /** What staff read when a command didn't apply, by why. */
 const refusals: Readonly<Record<CommandRefusal, string>> = {
   not_deployed:
-    "The company has no Grasp to steer yet: it isn’t deployed, or the admin can’t reach it.",
+    "This organization has no Grasp to steer yet: it isn’t deployed, or the admin can’t reach it.",
   shut_out:
-    "The company doesn’t let Grasp’s staff in now: open a staff window from Setup first, or ask its admin.",
-  refused: "The company’s Grasp turned the request away.",
+    "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
+  older_release:
+    "This organization runs an older release, which lets Grasp’s staff in only while a staff window is open. Deploy a current release to it first.",
+  refused: "This organization’s Grasp turned the request away.",
   pending: "That is being done right now. Try again in a moment.",
-  "onboarding.no_link": "They have no link out yet.",
-  "onboarding.no_team": "That team isn’t on the company’s list any more.",
-  "onboarding.no_work": "That workflow isn’t on its team’s map any more.",
-  "onboarding.no_failed_mail": "No mail to them failed.",
-  "onboarding.no_address":
-    "They have no email address now: the company’s admin adds one first.",
-  "onboarding.reminder_not_owed":
-    "Their reminder failed, but they are owed none now: they finished, withdrew or deleted their interview.",
-  "onboarding.nothing_to_draw":
-    "Nobody who does that work has agreed to anything yet.",
-  "onboarding.invalid": "That isn’t something the onboarding takes.",
-  "onboarding.agreements_kept":
-    "The team is told: what was agreed stays as it was agreed.",
-  "onboarding.interviews_kept":
-    "The team is told: the interviews stay part of the onboarding.",
-  not_answered: "The company’s Grasp didn’t answer. Try again in a moment.",
+  // Core's own, in its English (@grasp-os/shared/onboarding): one wording.
+  "onboarding.no_link": onboardingWords("onboarding.no_link"),
+  "onboarding.no_team": onboardingWords("onboarding.no_team"),
+  "onboarding.no_work": onboardingWords("onboarding.no_work"),
+  "onboarding.no_failed_mail": onboardingWords("onboarding.no_failed_mail"),
+  "onboarding.no_address": onboardingWords("onboarding.no_address"),
+  "onboarding.reminder_not_owed": onboardingWords(
+    "onboarding.reminder_not_owed"
+  ),
+  "onboarding.nothing_to_draw": onboardingWords("onboarding.nothing_to_draw"),
+  "onboarding.invalid": onboardingWords("onboarding.invalid"),
+  "onboarding.agreements_kept": onboardingWords("onboarding.agreements_kept"),
+  "onboarding.interviews_kept": onboardingWords("onboarding.interviews_kept"),
+  not_answered:
+    "This organization’s Grasp didn’t answer. Try again in a moment.",
 };
 
 /**

@@ -1,5 +1,9 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { devResetPath } from "@grasp-os/shared/dev-reset";
 
 import { seedConnections } from "./connections-seed.ts";
 import { signInCast } from "./people.ts";
@@ -94,7 +98,99 @@ const stackWarm = async (): Promise<void> => {
 };
 
 /**
- * Waits for the stack to warm the question embedder up (`stackWarm`), then
+ * Throws unless core runs the release's code (playwright.config.ts's
+ * `--define 'import.meta.env.DEV:false'`, after `dev:start`'s `true`): a
+ * local stack's own route is no route there, so it answers 404, where a
+ * development build's would ask who is there (401).
+ */
+const releaseCode = async (): Promise<void> => {
+  const response = await fetch(new URL(devResetPath, origin), {
+    method: "POST",
+  });
+  await response.body?.cancel();
+  if (response.status !== 404) {
+    throw new Error(
+      `Core answered ${devResetPath} with ${response.status}, not 404: the stack runs a development build, not the release's code`
+    );
+  }
+};
+
+/**
+ * Where a failed setup keeps the stack's clocks as it found them, in
+ * Playwright's output folder, which CI keeps with the traces.
+ */
+const clockAtFailure = path.join(
+  import.meta.dirname,
+  "../test-results/clock-at-setup-failure.json"
+);
+
+/**
+ * Each task of core's and connect's clocks as its record stands now: how
+ * often it ran, how its last run ended and how many of its runs in a row
+ * failed, and for how long a run of it has been going. A Clock database without the table (Miniflare's
+ * `metadata.sqlite`) has none; one that can't be read says why.
+ */
+const clockTasksNow = async (): Promise<Record<string, unknown>[]> => {
+  const now = Date.now();
+  const files = await objectDatabases("Clock");
+  return files.flatMap((file): Record<string, unknown>[] => {
+    // Its Worker's, by the folder Miniflare keeps it in (`grasp-os-core-Clock`).
+    const clock = path.basename(path.dirname(file));
+    try {
+      const database = new DatabaseSync(file, { readOnly: true });
+      try {
+        const hasTasks =
+          database
+            .prepare(
+              "select 1 from sqlite_master where type = 'table' and name = 'clock_tasks'"
+            )
+            .get() !== undefined;
+        if (!hasTasks) {
+          return [];
+        }
+        return database
+          .prepare(
+            "select name, runs, outcome, failures, running_since from clock_tasks order by running_since desc, name"
+          )
+          .all()
+          .map(({ name, runs, outcome, failures, running_since: since }) => ({
+            clock,
+            name,
+            runs,
+            outcome,
+            failures,
+            runningForMs: typeof since === "number" ? now - since : null,
+          }));
+      } finally {
+        database.close();
+      }
+    } catch (error) {
+      return [{ clock, unread: String(error) }];
+    }
+  });
+};
+
+/**
+ * Keeps the clocks' tasks as they stand (`clockTasksNow`) beside the
+ * traces, for a setup that failed: what the stack's one workerd thread
+ * was running then. A sign-in in a run's setup was refused when its fetch of
+ * the IdP's keys waited past 5 s on a core that answered nothing for
+ * seconds, with nothing in its log saying why (December 2026). Costs a
+ * passing run nothing; never hides the setup's own error.
+ */
+const keepClockAtFailure = async (): Promise<void> => {
+  try {
+    const tasks = await clockTasksNow();
+    await writeFile(clockAtFailure, `${JSON.stringify(tasks, null, 2)}\n`);
+    console.error(`The clocks' tasks as the setup failed: ${clockAtFailure}`);
+  } catch (error) {
+    console.error(`The clocks' tasks couldn't be kept: ${String(error)}`);
+  }
+};
+
+/**
+ * Waits for the stack to warm the question embedder up (`stackWarm`),
+ * checks that it runs the release's code (`releaseCode`), then
  * signs in the configured admin, the warm-up's builder and the connections
  * scene, connects the stack's AI providers, writes the connections every
  * test finds, then loads the platform's code once (`warmPlatform`). Each
@@ -102,8 +198,9 @@ const stackWarm = async (): Promise<void> => {
  * e2e/contexts.ts). The brain-meaning part skips the platform's warm-up.
  * Playwright runs it once the web server is up and before any test.
  */
-const setup = async (): Promise<void> => {
+const prepare = async (): Promise<void> => {
   await stackWarm();
+  await releaseCode();
   const [first] = await signInCast();
   if (first === undefined) {
     throw new Error("Nobody is signed in for the first attempt");
@@ -119,6 +216,16 @@ const setup = async (): Promise<void> => {
     throw new Error("Nobody is signed in to warm the platform up");
   }
   await warmPlatform(builder);
+};
+
+/** `prepare`, keeping the clocks' tasks beside the traces if it fails. */
+const setup = async (): Promise<void> => {
+  try {
+    await prepare();
+  } catch (error) {
+    await keepClockAtFailure();
+    throw error;
+  }
 };
 
 export default setup;

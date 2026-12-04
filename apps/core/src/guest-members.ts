@@ -23,11 +23,11 @@ import {
   invitations,
   memberRemovals,
   members,
-  organizations,
   personErasures,
   users,
 } from "./db/core/schema.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
+import { mailSends } from "./mail.ts";
 
 // Guests (roles.ts `guestRole`, GRA-2235): someone outside the company an
 // admin or a builder invites by address, who signs in with a code mailed
@@ -80,7 +80,7 @@ const companyOrStaffAddress = (env: Env, email: string): boolean => {
   return (
     config === undefined ||
     config.domains.includes(domain) ||
-    (config.staff?.domains ?? []).includes(domain) ||
+    config.staff?.hostedDomain === domain ||
     config.admins.includes(email)
   );
 };
@@ -129,8 +129,13 @@ export const inviteGuest = async (
   by: Identity,
   email: unknown
 ): Promise<{ userId: string }> => {
-  if (by.staff || !canBuild(by.role)) {
+  if (!canBuild(by.role)) {
     throw refusal(by, roleErrors.create("role.forbidden"));
+  }
+  // A guest signs in with a mailed code alone: none can sign in where the
+  // deployment sends no mail.
+  if (!mailSends(env)) {
+    throw refusal(by, memberErrors.create("member.guest_no_mail"));
   }
   const address = guestEmailSchema.safeParse(
     typeof email === "string" ? email.trim() : email
@@ -155,15 +160,6 @@ export const inviteGuest = async (
   )`;
   const now = Date.now();
   const userId = crypto.randomUUID();
-  await db
-    .insert(organizations)
-    .values({
-      id: organizationId,
-      name: "Organization",
-      slug: organizationId,
-      createdAt: new Date(now),
-    })
-    .onConflictDoNothing();
   const madeNow = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${userId})`;
   await auditedBatch(env, db, [
     // Their address unproven until a code they were mailed signs them in.
@@ -179,15 +175,15 @@ export const inviteGuest = async (
             AND NOT EXISTS (
               SELECT 1 FROM ${invitations}
               WHERE ${invitations.email} = ${address.data}
-                AND ${openInvitationAt(now)}
+                AND ${openInvitationAt(env, now)}
             )
-            AND ${activeMember(by.userId, ["admin", "builder"])}`
+            AND ${activeMember(env, by.userId, ["admin", "builder"])}`
       )
       .onConflictDoNothing(),
     db
       .insert(members)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}, NULL, NULL, NULL
+        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}, NULL, NULL
           WHERE ${madeNow} AND ${notRemoved(userId)}`
       )
       .onConflictDoNothing(),

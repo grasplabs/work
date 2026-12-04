@@ -156,6 +156,9 @@ export const useLast = () => {
     if (lastOutcome === "permission.person_inactive") {
       return t`Didn't run ${when}: this person is no longer in the company`;
     }
+    if (lastOutcome === "agent.busy") {
+      return t`Didn't run ${when}: it was still busy`;
+    }
     return lastOutcome === "model.no_provider"
       ? t`Didn't run ${when}: no AI provider is connected`
       : t`Didn't run ${when}: something went wrong`;

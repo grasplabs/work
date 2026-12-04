@@ -6,7 +6,7 @@ import type {
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import { failureMessage } from "./failure.ts";
+import { answerFailureMessage } from "./failure.ts";
 import type { SourceName } from "./sources.tsx";
 
 // A chat as Markdown, for its export (export/export-menu.tsx): its title,
@@ -42,11 +42,11 @@ const endNote = (
     }
     case "cut_off": {
       return i18n._(
-        msg`The model used up its output limit before it finished. Ask it to continue.`
+        msg`The answer reached its length limit before it finished.`
       );
     }
     case "failed": {
-      return failureMessage(reply.failure, i18n);
+      return answerFailureMessage(reply.failure, i18n);
     }
     case "done": {
       return undefined;

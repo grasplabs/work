@@ -1,28 +1,31 @@
 import { appDataErrors } from "@grasp-os/shared/app-data";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
-import type { AppPreviewApi } from "@grasp-os/shared/app-review";
-import { appErrors } from "@grasp-os/shared/apps";
-import { previewShownSchema, readOnlyRevision } from "@grasp-os/shared/chat";
 import type {
-  PreviewAt,
-  PreviewBundle,
-  PreviewShown,
-  PreviewUpdate,
-} from "@grasp-os/shared/chat";
+  AppPreviewApi,
+  PreviewCapture,
+  TestDataEmptied,
+} from "@grasp-os/shared/app-review";
+import type { App } from "@grasp-os/shared/apps";
+import { actorOf } from "@grasp-os/shared/audit";
+import { readOnlyRevision } from "@grasp-os/shared/chat";
+import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { log } from "@grasp-os/shared/log";
 import {
   pageErrors,
   pageHrefSchema,
+  pageLanguageOf,
   pageProblemSchema,
   previewStartSchema,
 } from "@grasp-os/shared/pages";
 import type { PageProblem, PreviewStart } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
 import { appDraftedAt } from "./app-drafted.ts";
+import { pictureOf } from "./app-pictures.ts";
 import type { PreviewOpened } from "./app-preview.ts";
 import {
   appFor,
@@ -30,23 +33,25 @@ import {
   changeEntry,
   editableApp,
   findVersion,
+  isPublished,
 } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
-import { draftReferences, draftTestData } from "./draft-runs.ts";
+import {
+  draftReferences,
+  draftTestData,
+  draftTestDataEmptied,
+} from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
 import { checkpointOfObject } from "./object-drafts.ts";
 import { leaseFor } from "./page-delivery.ts";
-import { frameAccess, updatingFrameAccess } from "./page-frame.ts";
 import {
-  draftPreview,
-  previewBuild,
-  stageClock,
-  stagedPreview,
-} from "./preview-build.ts";
-import { previewResultFormat } from "./preview-results.ts";
-import type { PreviewResult } from "./preview-results.ts";
+  frameAccess,
+  previewModuleToken,
+  updatingFrameAccess,
+} from "./page-frame.ts";
+import { previewBuild, stagedPreview } from "./preview-build.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -56,84 +61,20 @@ import type { SessionCheck } from "./session-check.ts";
 // of test data. Only a builder of the App previews it, checked at every
 // call, and an archived App has none. The preview's frames call the draft
 // on the path every page calls on, under the lease the bundle carries
-// (page-calls.ts, draft-runs.ts); each open frame follows the draft's
-// writes through `drafts.watch` (drafts-rpc.ts).
+// (page-calls.ts, draft-runs.ts); each open frame takes the builds of the
+// draft's writes as `drafts.watch` pushes them (drafts-rpc.ts).
 //
-// Opening the draft as it is now, and taking its writes, build nothing
-// here: the App's preview object built each change as it came, and keeps
-// the last build that built (app-preview.ts `opened`, `prepared`). What
-// this adds is each viewer's own: their frame token and lease.
+// Opening the draft as it is now builds nothing here: the App's preview
+// object built each change as it came, and keeps the last build that
+// built (app-preview.ts `opened`). What this adds is each viewer's own:
+// their frame token and lease.
+
+/** The queries a picture's page read: a page's handful, by their names. */
+const namesSchema = z.array(z.string().min(1).max(256)).max(32);
 
 /** The code a refusal carries, for a log line: never its message. */
 const codeOf = (error: unknown): string =>
   isExpectedError(error) ? error.code : "error";
-
-/**
- * What an open frame showing `shown` takes of `result`, the build of the
- * draft at the revision it asked for (`PreviewUpdate`): a build of the
- * App's version for a frame showing that version is `unchanged`; one of
- * another version, or a version in place of a draft with no page left
- * (`fallback`), is opened afresh (`restart`); anything else is swapped
- * in (`refresh`), the draft's changes, or the version a draft that
- * changes nothing shows.
- */
-const updateOf = (
-  app: AppId,
-  { refresh, fallback }: PreviewResult,
-  shown: PreviewShown
-): PreviewUpdate => {
-  if (refresh.appVersion !== undefined) {
-    if (shown.appVersion === refresh.appVersion) {
-      return { app, unchanged: true };
-    }
-    if (shown.appVersion !== undefined || fallback === true) {
-      return { app, restart: true };
-    }
-  }
-  return { app, refresh };
-};
-
-/**
- * MIXED VERSIONS, FOR ONE RELEASE ONLY: delete this function and
- * `builtHereWhileObjectsUpdate`, and their uses in `#opened` and
- * `#prepared`, in the release after the one that added
- * `AppPreview.opened` and `AppPreview.prepared`, once that runs on every
- * organisation.
- *
- * For the 15 minutes a deploy takes to reach every object, a Worker of
- * this release may reach an `AppPreview` of the release before, which
- * builds nothing (workerd's refusal of a method an object lacks): the
- * draft is then built here, as that release built it, kept nowhere. Any
- * other failure is the object's to answer.
- */
-const lacks = (error: unknown, method: "opened" | "prepared"): boolean =>
-  error instanceof Error &&
-  error.message ===
-    `The RPC receiver does not implement the method "${method}".`;
-
-/** See `lacks`: the draft's preview built in this request, as the release before did. */
-const builtHereWhileObjectsUpdate = async (
-  env: Env,
-  id: AppId,
-  error: unknown
-): Promise<PreviewResult & { failed?: unknown }> => {
-  log.warn("preview.built_here", { appId: id, ...errorFields(error) });
-  const preview = appPreview(env, id);
-  const { staged: _staged, ...built } = await draftPreview(
-    env,
-    id,
-    {
-      shown: async (fallback) => await preview.draft({ fallback }),
-      keepReferences: async (references) => {
-        await preview.keepReferences(references);
-      },
-      referencesKept: async () => await preview.referencesKept(),
-      keepsLast: false,
-    },
-    stageClock().timed
-  );
-  return { ...built, format: previewResultFormat, toolchain: "" };
-};
 
 export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   readonly #env: Env;
@@ -163,6 +104,19 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         outboxed(db, changeEntry(by, "app.preview.reset", id, {})),
       ]);
       await this.#previewOf(id).resetData();
+    });
+  }
+
+  /**
+   * Whether the preview's test data was emptied as the draft's data model
+   * changed, and of which tables, for one who builds the App: its test
+   * store brought to the draft as it is now first (draft-runs.ts,
+   * `draftTestDataEmptied`).
+   */
+  async testDataEmptied(app: string): Promise<TestDataEmptied | null> {
+    return await withPerson(this.#check, async (by) => {
+      const { id } = await editableApp(this.#env, by, app);
+      return await draftTestDataEmptied(this.#env, by, id);
     });
   }
 
@@ -250,8 +204,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    * draft as it is then, on the path every page calls on (page-calls.ts):
    * the lease names them and the App's draft, and nothing of the App's
    * release. Said to be a `fallback`, which the frame shows as a problem
-   * being fixed, when it shows what stands in for the draft's newest
-   * change, which doesn't build.
+   * being fixed, when it shows the last build in place of the draft's
+   * newest change, which doesn't build ("fixing").
    */
   async #openNow(
     by: Identity,
@@ -263,7 +217,6 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     Object.assign(line, {
       revision: result.revision,
       state,
-      shows: result.fallback === true ? "fallback" : "draft",
       opened: waited ? "waited" : "at once",
     });
     const { artifact, refresh } = result;
@@ -274,88 +227,88 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       artifact,
       frameToken: await updatingFrameAccess(this.#env, artifact),
       refresh,
+      moduleToken: await previewModuleToken(this.#env, id),
       lease: await leaseFor(this.#env, by.userId, id, {
         kind: "draft",
         artifact,
       }),
-      ...(result.fallback === true || state === "fixing"
-        ? { fallback: true }
-        : {}),
+      ...(state === "fixing" ? { fallback: true } : {}),
       ...(state === "behind" ? { behind: true } : {}),
       ...(waited ? { cold: true } : {}),
     };
   }
 
-  /** What App `id`'s preview object opens on (`AppPreview.opened`). */
-  async #opened(id: AppId): Promise<PreviewOpened> {
-    try {
-      return await this.#previewOf(id).opened();
-    } catch (error) {
-      if (!lacks(error, "opened")) {
-        throw error;
-      }
-      const { failed, ...result } = await builtHereWhileObjectsUpdate(
-        this.#env,
-        id,
-        error
-      );
-      return {
-        result,
-        state: failed === undefined ? "current" : "fixing",
-        waited: true,
-      };
-    }
-  }
-
-  /** The build of App `id`'s draft at `revision` (`AppPreview.prepared`). */
-  async #prepared(id: AppId, revision: number): Promise<PreviewResult> {
-    try {
-      return await this.#previewOf(id).prepared(revision);
-    } catch (error) {
-      if (!lacks(error, "prepared")) {
-        throw error;
-      }
-      const { failed, ...built } = await builtHereWhileObjectsUpdate(
-        this.#env,
-        id,
-        error
-      );
-      if (built.revision !== revision) {
-        throw appErrors.create("app.preview_outdated");
-      }
-      // Its pages don't build: the frame keeps what it shows, and hears why.
-      if (failed !== undefined) {
-        throw failed instanceof Error
-          ? failed
-          : new Error("The draft's pages don't build.");
-      }
-      return built;
-    }
+  /**
+   * The App `app` names, for `by`, while its card's picture may be taken:
+   * they edit it, and its current version is published and has no picture.
+   */
+  async #pictured(
+    by: Identity,
+    app: string
+  ): Promise<{ app: App; version: number } | undefined> {
+    const found = await editableApp(this.#env, by, app);
+    const version = found.currentVersion;
+    return version !== null &&
+      (await isPublished(this.#env, found.id, version)) &&
+      (await pictureOf(this.#env, found.id, version)) === null
+      ? { app: found, version }
+      : undefined;
   }
 
   /**
-   * What an open frame of the App's draft at `revision`, the newest the
-   * asker knows of, takes now (`updateOf`): only while the person builds
-   * the App, as for `open`. The build of that revision its preview object
-   * made as the draft changed, waited for while it is under way
-   * (`AppPreview.prepared`); why it didn't build, so the frame keeps what
-   * it shows and says the problem is being fixed;
-   * `app.preview_outdated` once the draft moved past `revision`, as the
-   * asker then hears of a newer one. `shown` is what the frame shows.
+   * The App's current version's own build, read-only, for its card's
+   * picture: null when it may not be taken, or the version's tries are
+   * spent. Each capture is a try.
    */
-  async update(
-    app: string,
-    revision: number,
-    shown: PreviewShown
-  ): Promise<PreviewUpdate> {
+  async capture(app: string): Promise<PreviewCapture | null> {
     return await withPerson(this.#check, async (by) => {
-      const { id } = await editableApp(this.#env, by, app);
-      if (!Number.isSafeInteger(revision)) {
-        throw pageErrors.create("page.invalid");
+      const pictured = await this.#pictured(by, app);
+      if (
+        pictured === undefined ||
+        !(await this.#previewOf(pictured.app.id).pictureTry(pictured.version))
+      ) {
+        return null;
       }
-      const frame = pageErrors.parse("page.invalid", previewShownSchema, shown);
-      return updateOf(id, await this.#prepared(id, revision), frame);
+      const { id, name } = pictured.app;
+      const { artifact, frameToken } = await this.#openReadOnly(id, name, {
+        version: pictured.version,
+      });
+      return { app: id, version: pictured.version, artifact, frameToken };
     });
+  }
+
+  /**
+   * Made-up answers of `names`, the queries the picture of the App's
+   * current version `version` read (`AppPreview.pictureSamples`): null
+   * when it may not be taken, or they couldn't be written.
+   */
+  async pictureSamples(
+    app: string,
+    version: number,
+    names: readonly string[],
+    language: string
+  ): Promise<Record<string, unknown> | null> {
+    return await withPerson(this.#check, async (by) => {
+      const pictured = await this.#pictured(by, app);
+      const asked = namesSchema.parse(names);
+      if (pictured === undefined || pictured.version !== version) {
+        return null;
+      }
+      const { id, name, description } = pictured.app;
+      const samples = await this.#previewOf(id).pictureSamples({
+        app: { id, name, description },
+        version,
+        names: asked,
+        language: pageLanguageOf(language),
+        trigger: actorOf(by),
+      });
+      return samples ?? null;
+    });
+  }
+
+  /** What App `id`'s preview object opens on (`AppPreview.opened`). */
+  async #opened(id: AppId): Promise<PreviewOpened> {
+    return await this.#previewOf(id).opened();
   }
 
   /**
@@ -400,10 +353,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     const draft = await this.#readOnlyDraft(id, asked);
     const built = await previewBuild(this.#env, id, {
       files: await filesOf(this.#env, appKind, id, draft),
-      references: async () => ({
-        references: await draftReferences(this.#env, id, draft),
-        serverUnbuilt: false,
-      }),
+      references: async () => await draftReferences(this.#env, id, draft),
     });
     const { artifact, staged } = await stagedPreview(this.#env, id, built, {
       updates: false,

@@ -9,7 +9,6 @@ import type {
   PermissionObject,
   PermissionRequest,
 } from "@grasp-os/shared/permissions";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -74,8 +73,8 @@ import { buildsApp } from "./app-role.ts";
 // Asking for a permission for an App's App outside chat, on its
 // Integrations tab (`permissions.request`), and the App's requests still
 // waiting for an admin. Core takes a request only from the App's builders,
-// never Grasp staff, and only for what the App may hold: a connection, by
-// the tools it may call, under a name its code reaches it by. A request
+// and only for what the App may hold: a connection, by the tools it may
+// call, under a name its code reaches it by. A request
 // allows nothing until an admin grants it, from what they review; this
 // page only asks. The connections offered are those the person sees; core
 // refuses any the App can't hold (a connection that isn't there) with its
@@ -477,15 +476,9 @@ const RequestsView = ({
  * An App's requests for access, and asking for more, for its builders:
  * read when the Integrations tab opens and again after each request.
  */
-export const AppAccessRequests = ({
-  app,
-  identity,
-}: {
-  app: ViewedApp;
-  identity: Pick<Identity, "staff">;
-}) => {
+export const AppAccessRequests = ({ app }: { app: ViewedApp }) => {
   const core = useCore();
-  const builds = buildsApp(app, identity);
+  const builds = buildsApp(app);
   const [read, setRead] = useState<Loaded<Read>>();
   // Counts the requests made here, so each reads them again.
   const [asked, setAsked] = useState(0);

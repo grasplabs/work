@@ -74,9 +74,20 @@
  * the feature's own and the file's: never to an element of the page
  * (`div`, which takes `stylex.props`) or a component of another package
  * (the kit's, the router's `Link`), whose `style` is an inline style.
+ *
+ * admin-deployer-boundary: the admin's side reaches the deploy pipeline
+ * only through its interface and the contract (admin-deployer-boundary.ts).
+ *
+ * object-own-env: a Durable Object of core's uses its own env, never the
+ * runtime's shared one or a copy (object-own-env.ts).
+ *
+ * no-shared-io: Worker code keeps no promise, stream, stub, response or
+ * abort controller in module scope, which every request and object of an
+ * isolate shares (no-shared-io.ts).
  */
 import shadcnLint from "@shadcn/lint";
 
+import { adminDeployerBoundary } from "./admin-deployer-boundary.ts";
 import {
   isPlacement,
   isStylesModule,
@@ -85,6 +96,8 @@ import {
 } from "./layout-style.ts";
 import type { StyleContext, StyleNode } from "./layout-style.ts";
 import { findScrollbar } from "./no-scrollbars.ts";
+import { noSharedIo } from "./no-shared-io.ts";
+import { objectOwnEnv } from "./object-own-env.ts";
 import { findOldProductName } from "./old-product-name.ts";
 import { durationMs, findSlowClass, LIMIT_MS } from "./slow-motion.ts";
 import type { MotionUnit } from "./slow-motion.ts";
@@ -1010,5 +1023,8 @@ export default {
     "no-slow-motion": noSlowMotion,
     "no-class-strings": noClassStrings,
     "no-unexplained-json": noUnexplainedJson,
+    "object-own-env": objectOwnEnv,
+    "no-shared-io": noSharedIo,
+    "admin-deployer-boundary": adminDeployerBoundary,
   },
 };

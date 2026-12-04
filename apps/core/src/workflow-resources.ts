@@ -72,7 +72,6 @@ import { z } from "zod";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
-  centralDraftTables,
   sdkResourceBindings,
   projectItems,
   workflowResourceLifecycles,
@@ -88,13 +87,9 @@ import { eraseDraft } from "./draft-erasures.ts";
 import type { DraftKind } from "./drafts.ts";
 import { checkWorkflowExpressions, withinBuildWait } from "./pages.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
-import {
-  ceilingOf,
-  requireNotStaff,
-  roleFromMembers,
-  rowsOf,
-} from "./sharing.ts";
+import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
+import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import {
   buildOf,
   buildSummary,
@@ -194,11 +189,6 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   its event name what holds it. A deleted workflow
 //   keeps its row and versions, for the audit log and recovery, and is
 //   never served again; a share racing the deletion writes nothing.
-// - Grasp staff deciding whom a client's workflow reaches or what it runs:
-//   they never share, unshare or delete one, nor publish a version whose
-//   bindings differ from the current version's (`role.forbidden`). They
-//   may read definitions and publish versions that bind nothing new, as
-//   for Apps.
 
 /**
  * `nextGeneration` for every workflow `where` picks (a condition on
@@ -645,10 +635,9 @@ export const getWorkflowResource = async (
 
 /**
  * Sets the business process workflow `id` serves to `input`
- * (`businessProcessSchema`), or clears it with null, for its builders: it
- * names nobody and grants nothing, so Grasp's staff, who assign it as they
- * map a client's work, may too. The change and its audit event are one
- * batch; setting what is set changes and records nothing.
+ * (`businessProcessSchema`), or clears it with null, for its builders. The
+ * change and its audit event are one batch; setting what is set changes
+ * and records nothing.
  */
 export const setWorkflowProcess = async (
   env: Env,
@@ -1216,7 +1205,9 @@ const inspectDefinition = async (
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
   whose: string,
-  parsed: unknown = parsedJson(definition)
+  parsed: unknown = parsedJson(definition),
+  /** Its Apps' functions as `by` may use them, when read already. */
+  read?: PermittedFunctions
 ): Promise<
   | { ok: true; checked: CheckedWorkflow; bindings: PinnedBinding[] }
   | { ok: false; problems: WorkflowDefinitionProblem[] }
@@ -1276,11 +1267,9 @@ const inspectDefinition = async (
     });
   }
   bindings.sort((a, b) => (a.alias < b.alias ? -1 : 1));
-  const permitted = await permittedFunctionsOf(
-    env,
-    by,
-    checked.document.permissions?.apps
-  );
+  const permitted =
+    read ??
+    (await permittedFunctionsOf(env, by, checked.document.permissions?.apps));
   const unoffered = appFunctionProblems(checked, permitted);
   if (unoffered.length > 0) {
     return { ok: false, problems: unoffered };
@@ -1797,10 +1786,6 @@ const buildVersion = async (
         definition,
         definitionJsonHash: definitionHash,
         profileVersion: definitionFormat,
-        // The column is NOT NULL with no default, and a core still serving
-        // during a rollout writes it, so it stays until GRA-1605 drops it:
-        // empty, since no evaluator is pinned.
-        evaluatorHash: "",
         contract: contractText,
         contractHash,
         manifest,
@@ -1963,9 +1948,18 @@ export const definitionProblems = async (
   by: Acting | undefined,
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
-  whose: string
+  whose: string,
+  /** Its Apps' functions as `by` may use them, when read already. */
+  permitted?: PermittedFunctions
 ): Promise<WorkflowDefinitionProblem[]> => {
-  const inspected = await inspectDefinition(env, by, definition, whose);
+  const inspected = await inspectDefinition(
+    env,
+    by,
+    definition,
+    whose,
+    undefined,
+    permitted
+  );
   return inspected.ok ? [] : inspected.problems;
 };
 
@@ -2285,8 +2279,8 @@ export const workflowAskable = async (
 
 /**
  * Lets people ask Stephen to start workflow `id` in a chat app, or stops
- * that, for `by`, who must own it and isn't Grasp staff: whom he may offer
- * it to is whoever could start it themselves (channels/workflow-offers.ts).
+ * that, for `by`, who must own it: whom he may offer it to is whoever
+ * could start it themselves (channels/workflow-offers.ts).
  * A change is audited; setting what it is already records nothing.
  */
 export const setWorkflowAskable = async (
@@ -2295,7 +2289,6 @@ export const setWorkflowAskable = async (
   id: unknown,
   askable: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "user");
   if (workflow.owner !== by.userId) {
     throw roleErrors.create("role.forbidden");
@@ -2436,18 +2429,6 @@ const deletedOnce = async (
       .returning({ id: workflowResources.id }),
     outboxedIfChanged(db, entry(by, "workflow.deleted", id)),
     // Its draft is its object's, erased once this lands (`eraseDraft`).
-    // RELEASE WINDOW (contract: the release that drops these tables): a
-    // draft a Worker of a release before kept here goes now, as it may
-    // hold a sensitive parameter's default.
-    ...centralDraftTables.map((table) =>
-      db.delete(table).where(
-        and(
-          eq(table.subjectKind, "workflow"),
-          sql`${table.subjectId} IN (SELECT id
-              FROM workflow_resources WHERE id = ${id} AND deleted_at IS NOT NULL)`
-        )
-      )
-    ),
     // Out of every project, filed or shared: a deleted workflow takes no
     // project's room (projects.ts).
     db.delete(projectItems).where(
@@ -2571,10 +2552,9 @@ const refuseDeletion = async (
 };
 
 /**
- * Deletes workflow `id` for `by`, who must build it and isn't Grasp staff,
- * in one statement that requires nothing to hold it (`deletedOnce`): no
- * trigger able to start it, no App binding able to start it, and no run
- * of it still live. Otherwise `workflow.resource_bound`, audited with what
+ * Deletes workflow `id` for `by`, who must build it, in one statement
+ * that requires nothing to hold it (`deletedOnce`): no trigger able to
+ * start it, no App binding able to start it, and no run of it still live. Otherwise `workflow.resource_bound`, audited with what
  * holds it, and answered with its triggers, App bindings and live runs
  * (`WorkflowBinders`). A
  * refusal that finds nothing holding it (the hold gone in between) tries
@@ -2586,7 +2566,6 @@ export const deleteWorkflowResource = async (
   by: Acting,
   id: unknown
 ): Promise<void> => {
-  requireNotStaff(by);
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   // A refusal that finds nothing binding it lost a race with whatever
   // stopped binding it in between: tried once more, then answered as
@@ -2662,8 +2641,7 @@ const namedBySchema = z.object({
 
 /**
  * Releases `name`, the name of a deleted workflow, for `by`, an admin of
- * the organization and not Grasp staff, so a new workflow may take it
- * (GRA-562). Refused, and audited, while anything still names a version of
+ * the organization, so a new workflow may take it (GRA-562). Refused, and audited, while anything still names a version of
  * that workflow (`namedBySql`: `workflow.name_pinned`, with what does,
  * counted), and for a name no deleted workflow holds, a live one's
  * included (`workflow.name_unreleasable`, the same for both). A name
@@ -2707,7 +2685,7 @@ export const releaseWorkflowName = async (
     ]);
     throw error;
   };
-  if (by.staff || !isAdmin(by.role)) {
+  if (!isAdmin(by.role)) {
     return await refuse("role.forbidden", roleErrors.create("role.forbidden"));
   }
   const unreleasable = async (holder?: string): Promise<never> =>

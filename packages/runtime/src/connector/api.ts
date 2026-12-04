@@ -330,6 +330,17 @@ const answerOf = <Returns extends AnySchema | undefined>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return checked.value as ApiAnswer<Returns>;
   }
+  // More than a check reads (`valueLimits.steps`): a read asked for too
+  // much, which the caller fixes by asking for less. A write's answer
+  // still leaves what it did unknown.
+  if (
+    !write &&
+    checked?.issues.some(({ code }) => code === "value.too_complex") === true
+  ) {
+    throw new ToolError(`${name}'s answer is too large to read: ask for less`, {
+      code: "too_large",
+    });
+  }
   // A write the vendor took went through, and what it made can't be told.
   throw new ToolError(`${name}'s answer isn't what the connector expects`, {
     code: "failed",
@@ -338,20 +349,63 @@ const answerOf = <Returns extends AnySchema | undefined>(
 };
 
 /**
+ * How a vendor's error answers read, where they differ from the default:
+ * the code an answer names (`{ error: { code } }`, or `{ code }`), whether
+ * an answer other than a 429 is a rate limit, and the statuses it refuses
+ * a request as not valid with (400 and 422).
+ */
+export interface VendorErrors {
+  code?: (body: unknown) => string | undefined;
+  isThrottled?: (status: number, code: string | undefined) => boolean;
+  invalid?: readonly number[];
+}
+
+/**
+ * What a call's API knows of its connector: its vendor's name in the
+ * errors a caller sees (`title`), the hosts it may reach, those its
+ * connection's credential goes to, the path its routes are under, and how
+ * its vendor's error answers read.
+ */
+export interface ApiConnector {
+  title: string;
+  hosts: readonly string[];
+  credentialHosts: readonly string[];
+  base?: string;
+  errors?: VendorErrors;
+}
+
+/**
+ * `error` as an answer from a host the connection's credential doesn't go
+ * to stands for: a rate limit there (a public API's, a second server's) is
+ * not the connection's, so it fails the call as `unavailable`, with its
+ * wait, and connect pauses nothing for it, as its egress doesn't.
+ */
+const fromAnotherHost = (error: unknown): unknown =>
+  error instanceof ToolError && error.details?.code === "throttled"
+    ? new ToolError(error.message, {
+        ...error.details,
+        code: "unavailable",
+        notPerformed: error.notPerformed,
+        reason: error.reason,
+      })
+    : error;
+
+/**
  * The API one call of a tool may use: its `routes` on the connector's
- * `hosts` under its `base`, at the vendor called `name` in the errors a
- * caller sees.
+ * hosts under its base, its vendor's error answers read as its `errors`
+ * say.
  */
 export const apiFor = (
-  name: string,
-  hosts: readonly string[],
-  routes: readonly Route[],
-  base = ""
+  { title: name, hosts, credentialHosts, base = "", errors = {} }: ApiConnector,
+  routes: readonly Route[]
 ): { api: Api; wrote: () => boolean } => {
   const vendor = providerFetch({
     name,
-    errorCodeOf,
-    invalidStatuses: [400, 422],
+    errorCodeOf: errors.code ?? errorCodeOf,
+    ...(errors.isThrottled === undefined
+      ? {}
+      : { isThrottled: errors.isThrottled }),
+    invalidStatuses: errors.invalid ?? [400, 422],
   });
   let wrote = false;
   /** Whether the write's own answer says it did nothing. */
@@ -424,7 +478,9 @@ export const apiFor = (
         // Refused (a throttle, a 4xx, egress) rather than lost on the way.
         writeDidNothing ||=
           write && error instanceof ToolError && !error.outcomeUnknown;
-        throw error;
+        throw credentialHosts.includes(target.host)
+          ? error
+          : fromAnotherHost(error);
       } finally {
         pending -= 1;
       }

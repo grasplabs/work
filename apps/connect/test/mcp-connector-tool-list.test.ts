@@ -468,7 +468,7 @@ describe("a tool an admin blocked", () => {
     });
   });
 
-  it("is blocked only by an admin who isn't Grasp staff, and the tools are read only by an admin", async () => {
+  it("is blocked only by an admin, and the tools are read only by an admin", async () => {
     const { connector } = await connected();
     const request = { connector, tool: "list_issues", blocked: true };
     const block = async (changes: object) =>
@@ -480,7 +480,6 @@ describe("a tool an admin blocked", () => {
         })
       );
     const member = await block({ person: someone() });
-    const staff = await block({ person: { ...admin(), staff: true } });
     const unknown = await block({ connector: `mcp_${"0".repeat(32)}` });
     const bad = await block({ tool: "list issues" });
     const memberReads = await outcome(
@@ -490,14 +489,12 @@ describe("a tool an admin blocked", () => {
 
     expect({
       member,
-      staff,
       unknown,
       bad,
       memberReads,
       done: attempts.filter(({ detail }) => detail?.outcome === "ok").length,
     }).toStrictEqual({
       member: "role.forbidden",
-      staff: "connection.staff_not_allowed",
       unknown: "connect.catalog_entry_not_found",
       bad: "connection.invalid",
       memberReads: "role.forbidden",

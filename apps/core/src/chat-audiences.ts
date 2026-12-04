@@ -45,10 +45,7 @@ export const audienceOf = async (
 
 /**
  * Keeps who is in chat `chat` for its agent's reads from now on: the
- * person who asked always among them. Until the table's key moves onto
- * the ref (db/core/schema.ts), another workspace's chat under the same ID
- * refuses it; a chat that keeps an audience is a chat app's, whose ID core
- * makes at random.
+ * person who asked always among them.
  */
 export const keepAudience = async (
   env: Env,

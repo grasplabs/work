@@ -94,17 +94,25 @@ export const chatIdsOf = async (
   stub: WorkspaceStub,
   personId: string,
   via?: string
-): Promise<{ id: string }[]> =>
-  await runInDurableObject(stub, (_instance, state) =>
+): Promise<{ id: string }[]> => {
+  // A chat app's conversations are their own objects (channel-threads.ts).
+  if (via !== undefined && via !== "web") {
+    const { results } = await env.DB.prepare(
+      "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? AND platform = ? ORDER BY created_at"
+    )
+      .bind(personId, via)
+      .all<{ id: string }>();
+    return results;
+  }
+  return await runInDurableObject(stub, (_instance, state) =>
     state.storage.sql
       .exec<{ id: string }>(
-        via === undefined
-          ? "SELECT id FROM chats WHERE person_id = ?"
-          : "SELECT id FROM chats WHERE person_id = ? AND via = ?",
-        ...(via === undefined ? [personId] : [personId, via])
+        "SELECT id FROM chats WHERE person_id = ?",
+        personId
       )
       .toArray()
   );
+};
 
 /**
  * What `personId`'s turn did with its code step, for a failure to show.

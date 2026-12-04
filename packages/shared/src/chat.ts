@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
+import type { PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
-import type { AppId } from "./ids.ts";
+import type { HeldStart } from "./held-starts.ts";
 import type {
   ModelEffort,
   ModelEfforts,
@@ -107,15 +108,33 @@ export const chatMentionsSchema = z
 export const chatTitleMaxLength = 200;
 export const chatTitleSchema = z.string().trim().min(1).max(chatTitleMaxLength);
 
+/** The longest seed (`seedTitleOf`), in UTF-16 units, its ellipsis included. */
+const seedMaxLength = 80;
+
 /**
  * A new chat's first title, its seed: the start of its first question,
  * which the page names the chat with as it makes it. Core names it anew
  * from that question in the background, only while it is still this
- * (core's chat-titles.ts).
+ * (core's chat-titles.ts), so the page and core must make the same seed,
+ * and it must be the title the chat keeps of it:
+ * - its first line trimmed, as `chatTitleSchema` keeps it (a space before
+ *   the next line, the `\r` of a `\r\n`);
+ * - well-formed: SQLite keeps a lone half of a two-unit character as
+ *   bytes it reads back as three replacement characters;
+ * - past {@link seedMaxLength} units, its first 79 with "…", or 78 when
+ *   the 79th is the first half of a pair: cut between code points, the
+ *   same on every engine, as a cut between graphemes (Unicode's version
+ *   of each engine's ICU) is not. A flag or a family at the cut shows in
+ *   part until the title replaces it.
  */
 export const seedTitleOf = (question: string): string => {
-  const line = question.trim().split("\n")[0] ?? "";
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+  const line = (question.trim().split("\n")[0] ?? "").trim().toWellFormed();
+  if (line.length <= seedMaxLength) {
+    return line;
+  }
+  const last = seedMaxLength - 2;
+  const end = (line.codePointAt(last) ?? 0) > 0xff_ff ? last : last + 1;
+  return `${line.slice(0, end)}…`;
 };
 
 /** A chat in the person's list. */
@@ -145,6 +164,40 @@ export interface ChatSummary {
   archived: boolean;
 }
 
+/**
+ * The most chats a page of the person's list holds (`ChatsApi.list`, and
+ * `ChatsApi.watchList`'s first update): a shorter page is the last.
+ */
+export const chatListPage = 50;
+
+/**
+ * Where a chat stands in the person's list (`ChatSummary`'s `lastAt` and
+ * `id`): the list goes by when each was last active, the most recent
+ * first, and by ID, the higher first, between two active in the same
+ * millisecond, so every chat has a place of its own.
+ */
+export const chatListPlaceSchema = z.strictObject({
+  lastAt: z.iso.datetime(),
+  id: z.string(),
+});
+
+export type ChatListPlace = z.infer<typeof chatListPlaceSchema>;
+
+/**
+ * Whether `a` comes before `b` in the person's list (`ChatListPlace`):
+ * below 0 if it does, above if it comes after, as `toSorted` takes it.
+ * ISO 8601 times of one form order as their text does.
+ */
+export const listOrder = (a: ChatListPlace, b: ChatListPlace): number => {
+  if (a.lastAt !== b.lastAt) {
+    return a.lastAt > b.lastAt ? -1 : 1;
+  }
+  if (a.id === b.id) {
+    return 0;
+  }
+  return a.id > b.id ? -1 : 1;
+};
+
 /** Which of the person's chats `ChatsApi.list` gives. */
 export const chatListOptionsSchema = z
   .object({
@@ -156,10 +209,33 @@ export const chatListOptionsSchema = z
      * is `project.not_found`, as `setProject` answers it.
      */
     project: z.string().optional(),
+    /**
+     * Only those not filed in this project: what the person could add to
+     * it. Checked as `project` is.
+     */
+    notInProject: z.string().optional(),
+    /**
+     * Only those after this place in the list (`ChatListPlace`): the next
+     * page after a chat the page has. A chat that became active since
+     * moved up, out of what comes after, so none comes twice.
+     */
+    before: chatListPlaceSchema.optional(),
   })
   .strict();
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
+
+/** Which of the person's chats `ChatsApi.search` looks through. */
+export const chatSearchOptionsSchema = z
+  .object({
+    /** Only those the person archived, or with `false` only the rest; both when left out. */
+    archived: z.boolean().optional(),
+    /** Only those not filed in this project, checked as `ChatListOptions.notInProject` is. */
+    notInProject: z.string().optional(),
+  })
+  .strict();
+
+export type ChatSearchOptions = z.infer<typeof chatSearchOptionsSchema>;
 
 /**
  * Where a search was found in what was said in a chat: the words just
@@ -290,7 +366,7 @@ export interface ChatFileInput {
 }
 
 /**
- * What a chat worked on (`ChatsApi.worked`): an App or workflow whose
+ * What a chat worked on (`ChatUpdate.worked`): an App or workflow whose
  * draft its agent wrote, or which its Build it made, when it last did,
  * and in which code step or tool call (`ChatCode.callId`,
  * `ChatToolCall.callId`), or by which plan (`ChatPlanned.callId`), where
@@ -337,7 +413,10 @@ export const shownAt = ({
  * `PageBundle` is for a running App (`apps.preview.open`): at the draft's
  * revision instead of a version, with the names of the draft's pages.
  */
-export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
+export type PreviewBundle = PreviewOpened & (PreviewFollowing | PreviewFixed);
+
+/** What every open of a preview answers (`PreviewBundle`). */
+interface PreviewOpened extends Omit<PageBundle, "version" | "lease"> {
   /**
    * The draft's revision the build it opens on is of, which may be behind
    * the draft's newest while that one builds (the frame takes it as an
@@ -355,12 +434,6 @@ export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
    * now; one opened read-only has none, and calls nothing.
    */
   lease?: string;
-  /**
-   * The pages' modules, as the frame opened them: what later updates
-   * are measured against (`PreviewUpdate`). Only for the draft as it is
-   * now; a checkpoint opened read-only never updates.
-   */
-  refresh?: PreviewRefresh;
   /**
    * The draft's newest change has no page that builds: the frame opened on
    * what stands in for it, the last build of the draft that built (an
@@ -384,6 +457,27 @@ export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
   cold?: true;
 }
 
+/** An open of the draft as it is now, which follows its writes (`PreviewBundle`). */
+interface PreviewFollowing {
+  /**
+   * The pages' modules, as the frame opened them: what later builds
+   * are measured against (`PreviewBuilt`).
+   */
+  refresh: PreviewRefresh;
+  /**
+   * The token its frame's document names its modules with (core's
+   * page-frame.ts `previewModuleToken`): what the frame imports a build
+   * under until core hands it a fresh one with a build (`PreviewBuilt`).
+   */
+  moduleToken: string;
+}
+
+/** An open of a checkpoint or a version, read-only: it never updates (`PreviewBundle`). */
+interface PreviewFixed {
+  refresh?: never;
+  moduleToken?: never;
+}
+
 /**
  * An App's draft's pages at one revision, for the preview's frame to
  * import and swap in with React Fast Refresh: their route tree's module's
@@ -400,50 +494,36 @@ export interface PreviewRefresh {
   modules: Record<string, number>;
   css: string;
   /**
-   * The kit's files it loads, each by the hash of its bytes: an update
-   * that needs one the frame didn't load, another release's included,
-   * can't come in through Refresh, as the frame's import map is fixed
-   * once it loaded.
+   * The kit's files its frame's import map names, every file of the kit
+   * it was built on, each by the hash of its bytes: an update on another
+   * release's kit can't come in through Refresh, as the frame's import
+   * map is fixed once it loaded.
    */
   kit: string[];
+  /** How many of `kit`'s files the frame loads as it opens: what its start's log counts. */
+  kitOpened: number;
   /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does
    * a frame in place of a draft whose pages don't build.
    */
   appVersion?: number;
-  /**
-   * The draft's server code at `revision` doesn't build: its pages are
-   * built against, and calls, the last server code of the preview that
-   * did (or the App's latest version), and the problem is being fixed.
-   */
-  serverUnbuilt?: true;
 }
 
 /**
- * What an open frame of a draft's preview shows as it asks for an update
- * (`apps.preview.update`): the App's version it shows, when it shows
- * one rather than the draft's changes.
+ * What a draft's watch pushes of its preview (`DraftTold.preview`) once a
+ * build of its revision settled: the build of its pages for an open
+ * frame to swap in (`refresh`: addresses and sizes, never code), with a
+ * token for its modules the frame imports it under (`moduleToken`,
+ * short-lived, fresh as its window turns, so a frame open past its first
+ * token's life takes it in place all the same); or why it didn't build
+ * (`failed`, an error's code), the frame keeping what it shows. Whether
+ * a frame takes the build, swaps in another version of the App, or keeps
+ * what it shows is the page's to decide, by what it shows.
  */
-export const previewShownSchema = z.strictObject({
-  appVersion: z.int().positive().optional(),
-});
-
-/** What an open frame of a draft's preview shows (`previewShownSchema`). */
-export type PreviewShown = z.infer<typeof previewShownSchema>;
-
-/**
- * What `apps.preview.update` answers an open frame: a build of its
- * pages to swap in (`refresh`); that the build it shows is still the
- * one to show (`unchanged`); or that the one to show is one it can't swap
- * in, another version of the App (`restart`), which it opens afresh on,
- * at the route it showed, as a published App's page does on a new
- * version.
- */
-export type PreviewUpdate =
-  | { app: AppId; refresh: PreviewRefresh }
-  | { app: AppId; unchanged: true }
-  | { app: AppId; restart: true };
+export type PreviewBuilt =
+  | { refresh: PreviewRefresh; moduleToken: string }
+  | { failed: string };
 
 /**
  * A problem a preview of a draft reported (`apps.preview.report`), or
@@ -618,6 +698,20 @@ const withoutStandardEmoji = (line: string): string => {
 };
 
 /**
+ * One character nobody sees as text (`unseenClass`), but a tab and a line
+ * break, which are text: as a regular expression, for the `u` flag or the
+ * `v` flag, which every rule that shows them builds on.
+ */
+export const unseenCharacter = String.raw`(?![\t\n\r])[${unseenClass}]`;
+
+/**
+ * A backslash before `u{`, which shows as an escape too (`\u{5C}`), so a
+ * written escape never looks like a hidden character: as a regular
+ * expression, for the `u` flag or the `v` flag.
+ */
+export const escapeStart = String.raw`\\(?=u\{)`;
+
+/**
  * What a person sees of text that is sent as it is, which they confirm
  * before it goes (a held write's exact request or values, on a card in
  * Grasp or a chat app): every character nobody sees as text
@@ -633,18 +727,15 @@ const withoutStandardEmoji = (line: string): string => {
  * JSON's own escapes (`\\`, `\"`, `\n`) never start `u{`, and stay as
  * they are.
  */
-const unseenOrEscape = new RegExp(
-  String.raw`\\(?=u\{)|(?![\t\n\r])[${unseenClass}]`,
-  "gu"
-);
+const unseenOrEscape = new RegExp(`${escapeStart}|${unseenCharacter}`, "gu");
+
+/** `character` as an escape of its code point, `\u{200D}`. */
+export const codePointEscape = (character: string): string =>
+  `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`;
 
 /** `text` as a person is shown it before it is sent as it is: see `unseenOrEscape`. */
 export const shownVisibly = (text: string): string =>
-  text.replaceAll(
-    unseenOrEscape,
-    (character) =>
-      `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`
-  );
+  text.replaceAll(unseenOrEscape, codePointEscape);
 
 /**
  * One line of plain text, as everything asked is: taken as written or
@@ -1171,28 +1262,107 @@ export interface ChatMade {
 export const chatHistoryPage = 40;
 
 /**
+ * Why a turn stopped short of an answer, as a refusal is sent: its code
+ * (the page says it in its own words), core's English for it, and, for an
+ * unplanned failure, the request ID of its log line to quote.
+ */
+export interface ChatStop {
+  code: string;
+  message: string;
+  details?: { requestId: string };
+}
+
+/**
+ * What of a chat waits for its person, by kind. A new kind is one more
+ * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
+ * page (waiting-for-you.tsx).
+ */
+export interface ChatWaitingKinds {
+  connection: ChatConnectionRequest;
+  packages: DependencyRequest;
+  step: ChatHeldStep;
+  action: PendingAction;
+  appWrite: HeldAppCall;
+  start: HeldStart;
+}
+
+export type ChatWaitingKind = keyof ChatWaitingKinds;
+
+/** One thing of `kind` that waits for a chat's person (`ChatWaitingKinds`). */
+export interface ChatWaitingOf<K extends ChatWaitingKind> {
+  kind: K;
+  item: ChatWaitingKinds[K];
+}
+
+export type ChatWaiting = {
+  [K in ChatWaitingKind]: ChatWaitingOf<K>;
+}[ChatWaitingKind];
+
+/** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
+export interface ChatWaits {
+  /** The change of what waits this read began after, never going back: as `decide` answers. */
+  at: number;
+  /** What waits, each kind oldest first: whole, but the first page of a kind with no bound. */
+  waiting: ChatWaiting[];
+  /** How many more of a kind with no bound wait than `waiting` carries. */
+  more: Partial<Record<ChatWaitingKind, number>>;
+  /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
+  refused: { kind: ChatWaitingKind; stop: ChatStop }[];
+}
+
+/** One kind of what waits: as found, or why it couldn't be read. */
+export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
+
+/** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
+export const waitingOf = <K extends ChatWaitingKind>(
+  waits: ChatWaits,
+  kind: K
+): ChatWaitsPart<ChatWaitingKinds[K][]> => {
+  const refused = waits.refused.find((each) => each.kind === kind);
+  if (refused !== undefined) {
+    return { refused: refused.stop };
+  }
+  const ofKind = (
+    waiting: ChatWaiting | ChatWaitingOf<K>
+  ): waiting is ChatWaitingOf<K> => waiting.kind === kind;
+  const found: ChatWaitingKinds[K][] = [];
+  for (const waiting of waits.waiting) {
+    if (ofKind(waiting)) {
+      found.push(waiting.item);
+    }
+  }
+  return { found };
+};
+
+/**
  * What changed in a chat since the last update: the messages stored since,
- * and the chat as it is now. The first update of a `watch` catches up: the
- * messages after the one it named, what the agent is writing then, and
- * the chat's provenance. Watched from the start (`after` null), it carries
- * the newest page of the chat (`chatHistoryPage`), or everything the person
- * hasn't seen if that goes further back, and says whether there is more
- * before it (`older`), which `history` reads a page at a time.
+ * those the page has that read otherwise now, and the chat as it is now.
+ * The first update of a `watch` catches up: the messages after the one it
+ * named, what the agent is writing then, and the chat's provenance. When
+ * those don't fit one update (a long absence), and for a watch from the
+ * start (`after` null), it is a window instead (`older` set): the newest
+ * page of the chat (`chatHistoryPage`), or everything the person hasn't
+ * seen if that goes further back and fits, in place of every message the
+ * page had; `history` reads what is before it a page at a time.
  */
 export interface ChatUpdate {
+  /**
+   * The messages after the last the page has, oldest first; in a window
+   * (`older` set), the window's, in place of every message it had.
+   */
   messages: ChatMessage[];
   /**
-   * In the first update of a watch from the start only: whether the chat
-   * has messages before the first one it carries.
+   * Messages the page has that read otherwise now, as they read: a result
+   * an erasure withheld since it was sent, or one shown withheld that is
+   * readable again. The page shows each in place of the one it has. Left
+   * out when there are none.
+   */
+  replaced?: ChatMessage[];
+  /**
+   * In a window only (which it marks): whether the chat has messages
+   * before the first one it carries.
    */
   older?: boolean;
-  /**
-   * In the first update of a watch from the start only: what each Build it
-   * of the chat made whose turn its agent answered, the last Build it of
-   * each, read from the whole chat, whichever page holds it. After that,
-   * the page reads it from the messages that come.
-   */
-  answeredBuilds?: ChatMade[];
   /**
    * What the response being written gained (`applyPartial`); `null`
    * between responses.
@@ -1219,34 +1389,43 @@ export interface ChatUpdate {
    */
   queued?: ChatQueued[];
   /**
-   * In a watch's first update only: the last message the person had seen
-   * as they began to follow the chat, as `markRead` answers it (0 for
+   * In a watch's first update from the start only: the last message the
+   * person had seen as they began to follow the chat, as `markRead` answers it (0 for
    * none, null for a chat made before chats kept it), so the page draws
    * its New line at once, without asking.
    */
   seenUpTo?: number | null;
+  /**
+   * In a watch's first update from the start only, when so: the person
+   * hadn't read messages before its window either (more were unread than
+   * one update carries), so everything it shows is new; the page reads
+   * what is before it as ever (`history`).
+   */
+  unreadBefore?: true;
   /** The chat's provenance: in the first update, and whenever it changes. */
   provenance?: ChatProvenance;
   /**
    * Why the last question stopped before the agent answered, when it
-   * wasn't the model (the person left). Kept
-   * until the next question starts (then `null`), and not over a restart.
+   * wasn't the model (the person left): its code, for the page's words
+   * for it, with core's English, and the request ID of an unplanned
+   * failure to quote. Kept until the next question starts (then `null`),
+   * and not over a restart.
    */
-  stopped: string | null;
+  stopped: ChatStop | null;
   /**
-   * Changes whenever something of the chat waits for the person, or no
-   * longer does: a write its agent had held for them to confirm, or a
-   * connection or packages it asked for (`connectionRequests`,
-   * `packageRequests`). Read them again then.
-   * Only a count, from when the object last started; never what waits.
+   * Whether the chat's last turn ended short of an answer, failed or cut
+   * off, and not by its person's stop: `continueTurn` picks it up from
+   * what it did. False while a turn runs.
    */
-  held: number;
+  cutOff: boolean;
+  /** What waits for the person (`ChatWaits`): whole once read, then only when it changes. */
+  waits?: ChatWaits;
   /**
-   * Changes whenever the chat's agent writes an App's draft: read what it
-   * worked on again then (`ChatsApi.worked`). Only a count, from when the
-   * object last started.
+   * What the chat's agent worked on, the most recently first (`ChatWork`):
+   * whole in a follow's first update, and whenever it changes (an App's
+   * draft it wrote landed, a Build it made something); left out otherwise.
    */
-  worked: number;
+  worked?: ChatWork[];
   /**
    * Whether the turn checks the drafts it wrote now, past its answer
    * (core's agent-builds.ts, `turnCheck`): a question sent meanwhile
@@ -1343,22 +1522,29 @@ export interface ChatHistoryPage {
 }
 
 /**
- * What changed in the person's list of chats (`ChatsApi.watchList`) since
- * the last update: each chat whose summary changed, whole (made, renamed,
- * asked in, answered, read, back from the archive), and the IDs of those
- * no longer in it (deleted, archived, or past the newest that `list`
- * gives). The first update holds the whole list, `full`: the page
- * replaces what it had. The list is in `lastAt` order, the most recent
- * first.
+ * What the person's list of chats (`ChatsApi.watchList`) sends. First its
+ * first page (`first`, at most `chatListPage`), which replaces whatever
+ * the page had: older chats come a page at a time from `ChatsApi.list`.
+ * Then each change (`changed`): each chat whose row changed, whole (made,
+ * renamed, asked in, answered, working or done, read, back from the
+ * archive), however far down the list it is, and the IDs of those that
+ * left it (deleted or archived). Both carry how many chats the person
+ * archived, and whether search covers all they said. The list goes in
+ * `listOrder`.
  */
-export interface ChatListUpdate {
-  chats: ChatSummary[];
-  removed: string[];
-  /** Whether `chats` is the whole list, which replaces any the page had. */
-  full: boolean;
+export type ChatListUpdate = (
+  | { kind: "first"; chats: ChatSummary[] }
+  | { kind: "changed"; chats: ChatSummary[]; removed: string[] }
+) & {
   /** How many chats the person archived. */
   archived: number;
-}
+  /**
+   * Whether search covers all they said: not while what was said as
+   * their storage held its most waits to be indexed, until deleting
+   * chats makes room.
+   */
+  searchComplete: boolean;
+};
 
 /**
  * A hold on a chat's updates (`watch`), until it's released: then core
@@ -1370,13 +1556,10 @@ export interface ChatSubscriptionApi {
   endedBy: () => Promise<"displaced" | null>;
 }
 
-/** The most held App calls one page of `ChatsApi.heldCalls` lists. */
-export const heldAppCallsPage = 50;
-
 /**
  * A write to an App the chat's agent asked for after the chat used
  * something only its person may read, held until that person confirms
- * or declines it (`ChatsApi.heldCalls`). `request` is the call exactly as
+ * or declines it (`ChatWaitingKinds.appWrite`). `request` is the call exactly as
  * it would run; confirming names its `requestHash`.
  */
 export interface HeldAppCall {
@@ -1401,7 +1584,7 @@ export interface ChatHeldStep {
   /** The step's call, which `decide` names. */
   step: string;
   calls: {
-    /** The held action's ID, as `pendingActions` lists it. */
+    /** The held action's ID, as connect holds it (`ChatWaitingKinds.action`). */
     id: string;
     state: "waiting" | "decided";
     /** Why it waits again: its confirmation was refused as it ran. */
@@ -1426,6 +1609,15 @@ export type ChatHeldDecided =
   | { id: string; outcome: "decided" | "duplicate" }
   | { id: string; outcome: "refused"; reason: string };
 
+/**
+ * How `ChatsApi.decide` took each decision, and the change of what waits
+ * from which a read shows them all (`ChatWaits.at`).
+ */
+export interface ChatHeldAnswer {
+  decided: ChatHeldDecided[];
+  at: number;
+}
+
 export interface ChatsApi {
   /** The models a question may name, the default first. */
   models: () => Promise<string[]>;
@@ -1443,8 +1635,10 @@ export interface ChatsApi {
    */
   names: () => Promise<Record<string, string>>;
   /**
-   * The person's chats, the most recently active first: those in their
-   * list, or with `{ archived: true }` those they archived.
+   * A page of the person's chats (`chatListPage`), in `listOrder`: those
+   * in their list, or with `{ archived: true }` those they archived; from
+   * the start, or after a chat the page has (`before`). A shorter page is
+   * the last.
    */
   list: (options?: ChatListOptions) => Promise<ChatSummary[]>;
   /**
@@ -1452,9 +1646,13 @@ export interface ChatsApi {
    * or what was said in them, the most recently active first: at most a
    * page's worth. Never anyone else's. Archived chats are found too, each
    * marked `archived`: archiving only takes a chat out of `list`, and
-   * search is how the person finds one to bring back.
+   * search is how the person finds one to bring back. `options` narrows
+   * what it looks through before it takes its most.
    */
-  search: (query: string) => Promise<ChatSearchHit[]>;
+  search: (
+    query: string,
+    options?: ChatSearchOptions
+  ) => Promise<ChatSearchHit[]>;
   /**
    * One of the person's chats, as `list` gives it, however long ago it was
    * active: for a chat past the end of the list. Not theirs, or not there,
@@ -1547,18 +1745,22 @@ export interface ChatsApi {
    */
   send: (chatId: string, question: ChatQuestion) => Promise<void>;
   /**
+   * Picks up the chat's last turn where it was cut off (`ChatUpdate.cutOff`),
+   * with `model` at `effort`: the agent goes on from what it did, asked
+   * nothing new, and the answer streams to `watch` as a question's does.
+   * Resolves once the agent has taken it. Refused while it works
+   * (`agent.busy`), and when the last turn wasn't cut off
+   * (`agent.nothing_to_continue`).
+   */
+  continueTurn: (
+    chatId: string,
+    model: Pick<ChatQuestion, "model" | "effort">
+  ) => Promise<void>;
+  /**
    * Stops the answer being written and has the agent take the questions
    * queued meanwhile at once (`ChatUpdate.queued`); nothing when none is.
    */
   sendNow: (chatId: string) => Promise<void>;
-  /**
-   * The code step of the chat's turn that waits on the person's decision
-   * on the calls it held, with each call, by its held action's ID
-   * (`pendingActions`): `waiting`, or `decided` (and being carried out),
-   * with why it waits again when its confirmation was refused. `null` when
-   * no step waits.
-   */
-  heldStep: (chatId: string) => Promise<ChatHeldStep | null>;
   /**
    * Decides calls the chat's code step `step` waits on: one press, or
    * Approve all and Decline all. Each answers at once, before anything is
@@ -1566,13 +1768,14 @@ export interface ChatsApi {
    * press, another tab: not an error, the decision that stands holds), or
    * `refused` with core's reason. Once every call of the step is decided,
    * the step runs those approved, with the input the person was shown
-   * (`inputHash`), and the agent goes on in the same turn.
+   * (`inputHash`), and the agent goes on in the same turn. `at`: the
+   * change of what waits whose read first shows them (`ChatWaits.at`).
    */
   decide: (
     chatId: string,
     step: string,
     decisions: ChatHeldDecision[]
-  ) => Promise<ChatHeldDecided[]>;
+  ) => Promise<ChatHeldAnswer>;
   /**
    * Rates an answer of the person's own chat, by its message's `id`, or
    * takes the rating back (`null`). Kept with the chat, where only its
@@ -1596,21 +1799,12 @@ export interface ChatsApi {
    */
   build: (chatId: string, build: ChatBuild) => Promise<ChatBuilt>;
   /**
-   * What the chat's agent worked on, the most recently written first: each
-   * App or workflow whose draft it wrote (`ChatWork`).
-   */
-  worked: (chatId: string) => Promise<ChatWork[]>;
-  /**
    * Stops the agent's work on the chat; `false` when there was none. The
    * questions queued meanwhile (`ChatUpdate.queued`) are dropped,
    * unanswered: their words, oldest first, in `dropped`, for the page to
    * hand back. Not one the agent took just before the stop.
    */
   cancel: (chatId: string) => Promise<ChatStopped | false>;
-  /** The npm packages the chat's agent asked for that wait, oldest first. */
-  packageRequests: (chatId: string) => Promise<DependencyRequest[]>;
-  /** The connections the chat's agent asked for that wait, oldest first. */
-  connectionRequests: (chatId: string) => Promise<ChatConnectionRequest[]>;
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is
@@ -1622,13 +1816,6 @@ export interface ChatsApi {
    * `id`. Audited; the agent is told.
    */
   denyConnection: (chatId: string, id: string) => Promise<void>;
-  /**
-   * The writes to Apps the chat's agent asked for after the chat used
-   * something only the person can read, which wait for them, oldest
-   * first, at most {@link heldAppCallsPage} a page: a full page goes on
-   * `after` its last one's `id`.
-   */
-  heldCalls: (chatId: string, after?: string) => Promise<HeldAppCall[]>;
   /**
    * Confirms the chat's held App call `id` for exactly the request whose
    * SHA-256 is `requestHash`, and runs it once, as the agent acting for
@@ -1660,9 +1847,9 @@ export interface ChatsApi {
   history: (chatId: string, before: number) => Promise<ChatHistoryPage>;
   /**
    * Follows the person's list of chats, as `list` gives it: `onUpdate`
-   * gets the whole list, then what changes in it, as it changes, from
-   * this tab, another one or another device. Watching again after a lost
-   * connection starts with the whole list again.
+   * gets its first page, then each change in it, as it changes, from this
+   * tab, another one or another device (`ChatListUpdate`). Watching again
+   * after a lost connection starts with the first page again.
    */
   watchList: (
     onUpdate: (update: ChatListUpdate) => void

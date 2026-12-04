@@ -6,7 +6,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { offeredApps } from "./agent-apps-offered.ts";
-import { changeableAgent, firstAgentId, readableAgent } from "./agents.ts";
+import { changeableAgent, firstAgentId } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { agentApps, agents } from "./db/core/schema.ts";
 
@@ -37,14 +37,14 @@ const rowsOf = async (env: Pick<Env, "DB">, agentId: string) =>
 
 /**
  * The apps of the agent `agentId`, by name, for whoever may read it: its
- * owner, or one of the company's admins. Throws as `readableAgent` does.
+ * owner, or one of the company's admins. Throws as `changeableAgent` does.
  */
 export const listAgentApps = async (
   env: Env,
   identity: Identity,
   agentId: unknown
 ): Promise<AgentApp[]> => {
-  const agent = await readableAgent(env, identity, agentId);
+  const agent = await changeableAgent(env, identity, agentId);
   const rows = await rowsOf(env, agent.id);
   return rows.map(appOf);
 };

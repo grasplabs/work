@@ -1,134 +1,85 @@
-import {
-  invalidCode,
-  providerFetch,
-  segmentValuePattern,
-  ToolError,
-} from "@grasp-os/runtime/connector";
-import { z } from "zod";
+import { ToolError, v } from "@grasp-os/sdk/connector";
+import type { Api, VendorErrors } from "@grasp-os/sdk/connector";
 
-// Microsoft Graph, as this connector's tools reach it: plain `fetch` to
-// graph.microsoft.com, through connect's egress, which adds the token and
-// lets through only the called tool's routes (threat model R9, Q11).
+// Microsoft Graph, as this connector's tools reach it: graph.microsoft.com,
+// through connect's egress, which adds the token and lets through only the
+// called tool's routes (threat model R9, Q11).
 //
 // Addressing. Every route names its resources by ID, one path segment
 // each: `/users/{mailbox}/messages/{message}`, `/drives/{drive}/items/{item}`.
-// Graph's path addressing (`/root:/folder/file.pdf:`) isn't used: a path
-// value would carry `/` and `:`, which the egress refuses in a parameter,
-// and one template couldn't bind it. Mail and calendars go through
-// `/users/{mailbox}` only, never `/me`, so the egress binds every request
-// to the mailbox a call's capability names: a call for one mailbox can't
-// reach another. Files go through `/drives/{drive}`, a OneDrive or a
+// Graph's path addressing (`/root:/folder/file.pdf:`) isn't used for
+// anything a call names: a path value would carry `/` and `:`, which the
+// egress refuses in a parameter, and one template couldn't bind it. Mail
+// and calendars go through `/users/{mailbox}`, so the egress binds every
+// request to the mailbox a call's capability names: a call for one mailbox
+// can't reach another. Files go through `/drives/{drive}`, a OneDrive or a
 // SharePoint document library alike, bound the same way, and SharePoint
-// lists through `/sites/{site}`.
+// lists through `/sites/{site}`. What is the person's own alone (their To
+// Do, OneNote, Teams chats and meetings) goes through `/me`.
 //
-// None of the endpoints used echoes request headers into its answer (the
-// token would reach this code if one did): Graph's answers carry its own
-// `request-id` and `client-request-id`, which this code doesn't send.
+// Batch (`/$batch`) is never declared, and the egress strips method
+// override headers. None of the endpoints used echoes request headers into
+// its answer (the token would reach this code if one did): Graph's answers
+// carry its own `request-id` and `client-request-id`, which this code
+// doesn't send.
 
 export const graphHost = "graph.microsoft.com";
 
-/**
- * The extended property a message this connector makes carries its call's
- * effect key in (`effectKeyMetaKey`), so a call of unknown outcome can find
- * it again (`findByEffect`): a named MAPI string property in a property set
- * of our own. Graph keeps it on the message, and on the Sent Items copy of
- * one it sent, and filters on it.
- */
-export const effectPropertyId =
-  "String {c30928d5-7050-44f2-99d3-ce09d5cd6e60} Name GraspEffect";
+/** Graph's v1.0 API: every route is under it. */
+export const graphBase = "/v1.0";
 
 /**
  * Where a download may be redirected to: Graph answers a file's `/content`
  * with a redirect to a pre-authenticated URL on the tenant's SharePoint
  * (`<tenant>.sharepoint.com`, `<tenant>-my.sharepoint.com` for OneDrive),
- * which connect's egress follows without the token.
+ * which connect's egress follows once, without the token.
  */
 export const downloadHosts = ["*.sharepoint.com"];
 
-/** Graph's v1.0 API. */
-export const v1 = "/v1.0";
+/** A property of an object, if `value` is one. */
+const propertyOf = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, name)
+    : undefined;
 
 /**
- * A Graph ID (a message's, an event's, an item's, an attachment's) or a
- * well-known folder name (`inbox`), in Graph's alphabet: letters, digits
- * and `-_=!.`.
+ * How Graph's error answers read: `{ error: { code } }`, whose code
+ * (`ErrorItemNotFound`) is passed on, never its message. 409 (a conflict)
+ * and 413 refuse a request as not valid, besides 400 and 422.
  */
-export const idSchema = z
-  .string()
-  .min(1)
-  .max(512)
-  .regex(/^[\w=!.-]+$/u);
+export const graphErrors = {
+  code: (body) => {
+    const code = propertyOf(propertyOf(body, "error"), "code");
+    return typeof code === "string" ? code : undefined;
+  },
+  invalid: [400, 409, 413, 422],
+} satisfies VendorErrors;
 
 /**
- * A mailbox: its address (`invoices@example.com`) or its user ID. Never
- * a dot segment (`.`, `..`), which would be a path of its own.
+ * A Graph ID (a message's, an event's, an item's, a list's) or a
+ * well-known folder name (`inbox`): one path segment.
  */
-export const mailboxSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(segmentValuePattern)
-  .refine((mailbox) => mailbox !== "." && mailbox !== "..", {
-    message: "Not a mailbox",
-  });
+export const graphId = v.string().min(1).max(512).segment();
+
+/** A mailbox: its address (`invoices@example.com`) or its user ID. */
+export const mailbox = v.string().min(1).max(256).segment();
 
 /** A drive: a OneDrive's or a SharePoint document library's ID, `b!...`. */
-export const driveSchema = z
-  .string()
-  .min(3)
-  .max(256)
-  .regex(/^b![\w=!.-]+$/u);
+export const drive = v.string().min(3).max(256).segment();
 
-/** How many results a page holds. */
-export const topSchema = z.number().int().min(1).max(50).optional();
+/** How many items a page holds: Graph's `$top`. */
+export const top = v.number().integer().min(1).max(50).optional();
 
-/** Where to go on: a previous result's `nextPage`, with the same input. */
-export const pageSchema = z.string().min(1).max(4096).optional();
+/** Where a list goes on: a previous page's `next`, with the same arguments. */
+export const next = v.string().min(1).max(4096).optional();
 
-/** A Graph URL: the path as given, with the query's set values. */
-export const graphUrl = (
-  path: string,
-  query: Readonly<Record<string, string | undefined>> = {}
-): URL => {
-  const url = new URL(`https://${graphHost}${v1}${path}`);
-  for (const [name, value] of Object.entries(query)) {
-    if (value !== undefined) {
-      url.searchParams.set(name, value);
-    }
-  }
-  return url;
-};
-
-const graphErrorSchema = z.object({
-  error: z.object({ code: z.string() }),
-});
-
-/**
- * Graph, through connect's egress. Its error code (`ErrorItemNotFound`) is
- * passed on, never its message. Every tool sends at most one write, as its
- * last request (mail.move's folder lookup before it is a read), which is
- * what lets a 429 say nothing was done.
- */
-const graph = providerFetch({
-  name: "Microsoft 365",
-  errorCodeOf: (body) => graphErrorSchema.safeParse(body).data?.error.code,
-  invalidStatuses: [400, 409, 413, 422],
-});
-
-/** Sends one request to Graph: its answer if it succeeded, else a ToolError. */
-export const graphFetch = graph.fetch;
-
-/** Graph's JSON answer, checked against what the tool expects of it. */
-export const graphJson = graph.json;
-
-/** The ToolError Graph's answer to a GET that isn't a success stands for. */
-export const graphFailure = graph.failure;
-
-/** A page of a Graph collection. */
-export const pageOf = <Item extends z.ZodType>(item: Item) =>
-  z.object({
-    value: z.array(item),
-    "@odata.nextLink": z.string().optional(),
+/** A page of a Graph collection, as Graph answers it. */
+export const graphPage = <Item extends Parameters<typeof v.array>[0]>(
+  item: Item
+) =>
+  v.object({
+    value: v.array(item),
+    "@odata.nextLink": v.string().optional(),
   });
 
 /**
@@ -137,13 +88,13 @@ export const pageOf = <Item extends z.ZodType>(item: Item) =>
  * query and only these taken from Graph's `@odata.nextLink`: the link is
  * never followed as a URL.
  */
-const pagingParameters = ["$skip", "$skiptoken"];
+const positionParameters = ["$skip", "$skiptoken"];
 
 /**
- * The `nextPage` a result hands back for Graph's `@odata.nextLink`, or
- * `null` at the end: only its position (`$skip`, `$skiptoken`).
+ * A page's `next` for Graph's `@odata.nextLink`, or null at the end: only
+ * its position (`$skip`, `$skiptoken`).
  */
-export const nextPageOf = (nextLink: string | undefined): string | null => {
+export const nextOf = (nextLink: string | undefined): string | null => {
   if (nextLink === undefined) {
     return null;
   }
@@ -154,7 +105,7 @@ export const nextPageOf = (nextLink: string | undefined): string | null => {
     throw new Error("Microsoft 365's next page link isn't a URL");
   }
   const position = new URLSearchParams();
-  for (const name of pagingParameters) {
+  for (const name of positionParameters) {
     const value = link.searchParams.get(name);
     if (value !== null) {
       position.set(name, value);
@@ -166,24 +117,86 @@ export const nextPageOf = (nextLink: string | undefined): string | null => {
   return position.toString();
 };
 
-/** `url` at the position `page` names (from `nextPageOf`), if any. */
-export const atPage = (url: URL, page: string | undefined): URL => {
-  if (page === undefined) {
-    return url;
+/**
+ * The query that asks for the page `at` (a `next` from `nextOf`) names:
+ * none for the first page.
+ */
+export const positionOf = (
+  at: string | undefined
+): Readonly<Record<string, string>> => {
+  if (at === undefined) {
+    return {};
   }
-  const position = new URLSearchParams(page);
-  let found = false;
-  for (const name of pagingParameters) {
-    const value = position.get(name);
+  const given = new URLSearchParams(at);
+  const position: Record<string, string> = {};
+  for (const name of positionParameters) {
+    const value = given.get(name);
     if (value !== null) {
-      url.searchParams.set(name, value);
-      found = true;
+      position[name] = value;
     }
   }
-  if (!found) {
+  if (Object.keys(position).length === 0) {
     throw new ToolError("That isn't a page this tool handed out", {
-      code: invalidCode,
+      code: "invalid",
     });
   }
-  return url;
+  return position;
 };
+
+/** Who the token is for, by every name Graph knows them by. */
+const Me = v.object({
+  id: v.string().nullable().optional(),
+  mail: v.string().nullable().optional(),
+  userPrincipalName: v.string().nullable().optional(),
+  proxyAddresses: v.array(v.string()).nullable().optional(),
+});
+
+/** An Exchange proxy address that is an email address: `SMTP:` or `smtp:`. */
+const smtpPrefix = /^smtp:/iu;
+
+/**
+ * Every name of the person the token is for, in lower case: their ID,
+ * address, sign-in name and each email alias. A tool that reads them
+ * declares `GET /me` (`User.Read`, which every sign-in has).
+ */
+export const ownNamesOf = async (api: Api): Promise<ReadonlySet<string>> => {
+  const me = await api.get("/me", {
+    query: { $select: "id,mail,userPrincipalName,proxyAddresses" },
+    returns: Me,
+  });
+  return new Set(
+    [
+      me.id,
+      me.mail,
+      me.userPrincipalName,
+      ...(me.proxyAddresses ?? [])
+        .filter((address) => smtpPrefix.test(address))
+        .map((address) => address.replace(smtpPrefix, "")),
+    ].flatMap((name) => (typeof name === "string" ? [name.toLowerCase()] : []))
+  );
+};
+
+/**
+ * The extended property what this connector makes carries its call's
+ * effect key in, so a call of unknown outcome can find it again: a named
+ * MAPI string property in a property set of our own. Graph keeps it on a
+ * message (and the Sent Items copy of one it sent), an event and a To Do
+ * task.
+ */
+export const effectPropertyId =
+  "String {c30928d5-7050-44f2-99d3-ce09d5cd6e60} Name GraspEffect";
+
+/** The fields a write's body adds to carry the call's effect `key`, if any. */
+export const effectTag = (key: string | null) =>
+  key === null
+    ? {}
+    : { singleValueExtendedProperties: [{ id: effectPropertyId, value: key }] };
+
+/**
+ * Graph's `$filter` for what carries the effect `key`: mail and events
+ * take it; To Do doesn't, and is read with the tag expanded instead. The
+ * key is 64 hex characters (connect derives it), so it can't break out of
+ * the filter's string literal.
+ */
+export const effectFilter = (key: string): string =>
+  `singleValueExtendedProperties/Any(ep: ep/id eq '${effectPropertyId}' and ep/value eq '${key}')`;

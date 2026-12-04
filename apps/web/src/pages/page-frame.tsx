@@ -17,8 +17,6 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Icon, InfoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
-import { i18n as pageI18n } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useBlocker } from "@tanstack/react-router";
@@ -26,6 +24,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import type { DraftHeard } from "../drafts/use-draft.ts";
+import { inWords } from "../error-words.ts";
 import { DecisionConfirmDialog } from "../inbox/decision-confirmation.tsx";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { LinkConfirmDialog } from "../link-confirmation.tsx";
@@ -40,7 +40,7 @@ import { LeaveConfirmDialog } from "./leave-confirm-dialog.tsx";
 import { frameLocation, locationHold, pageAt } from "./location-hold.ts";
 import type { LocationHold } from "./location-hold.ts";
 import { runPreview, runPage } from "./page-host.ts";
-import type { DraftRevisions, FrameLocation, PageState } from "./page-host.ts";
+import type { DraftTellings, FrameLocation, PageState } from "./page-host.ts";
 
 /**
  * What a frame's page asks the person to confirm: a decision's answer,
@@ -121,29 +121,25 @@ const styles = stylex.create({
   hidden: { display: "none" },
 });
 
-const linkAskingPaused = msg`Another link is waiting for an answer, or one was just turned down. Try again in a moment.`;
-
 /**
- * The refusal of a question asked while it may not be, by its kind: a
- * link's in the person's language, as the page's other link refusals are
- * (page-links.ts).
+ * The refusal of a question asked while it may not be, by its kind, in
+ * the page's words for its code.
  */
-const pausedFor = (question: FrameQuestion): Error => {
-  if (question.kind === "decision") {
-    return decisionErrors.create("decision.asking_paused");
-  }
-  const refusal = linkErrors.create("link.asking_paused");
-  refusal.message = pageI18n._(linkAskingPaused);
-  return refusal;
-};
+const pausedFor = (question: FrameQuestion): Error =>
+  inWords(
+    question.kind === "decision"
+      ? decisionErrors.create("decision.asking_paused")
+      : linkErrors.create("link.asking_paused")
+  );
 
 /**
  * What a frame is doing with a page that runs, besides showing it: its
  * preview fixing a problem, or showing an earlier build while the newest
  * comes (`behind`), or a new version waiting for its unsaved edits
- * (`updated`).
+ * (`updated`), or what its preview just did by itself: started afresh,
+ * having taken what one frame takes (`started-again`).
  */
-export type FrameStatus = "fixing" | "behind" | "updated";
+export type FrameStatus = "fixing" | "behind" | "updated" | "started-again";
 
 /** What a frame in `state` is doing besides showing its page, if anything. */
 const statusOf = (state: PageState): FrameStatus | undefined =>
@@ -152,6 +148,23 @@ const statusOf = (state: PageState): FrameStatus | undefined =>
   state.status === "updated"
     ? state.status
     : undefined;
+
+/**
+ * Whether a frame still says its preview started afresh by itself
+ * (`started-again`), once its page is in `next`: from a start of its
+ * own until the page does anything else.
+ */
+const saysStartedAgain = (said: boolean, next: PageState): boolean =>
+  next.status === "updated"
+    ? next.full === true
+    : said && (next.status === "running" || next.status === "loading");
+
+/** What a frame in `state` is doing besides showing its page, saying what its preview did by itself too. */
+const frameStatusOf = (
+  state: PageState,
+  startedAgain: boolean
+): FrameStatus | undefined =>
+  statusOf(state) ?? (startedAgain ? "started-again" : undefined);
 
 /** What a frame says of `status`; nothing while it does none of them. */
 const useStatusWords = (
@@ -170,6 +183,10 @@ const useStatusWords = (
     // Only a page holding unsaved edits shows this: one with nothing
     // to lose switches at once.
     return t`A new version is ready: it opens once your changes are saved.`;
+  }
+  if (status === "started-again") {
+    // Why the preview reloaded by itself, until the next change comes.
+    return t`The preview started again to stay fast after many changes.`;
   }
   return undefined;
 };
@@ -199,7 +216,11 @@ export const FrameStatusLine = ({
     >
       {status === undefined ? null : (
         <span {...stylex.props(styles.mark)}>
-          {status === "updated" ? <Icon icon={InfoIcon} /> : <Spinner />}
+          {status === "updated" || status === "started-again" ? (
+            <Icon icon={InfoIcon} />
+          ) : (
+            <Spinner />
+          )}
         </span>
       )}
       {words === undefined ? null : (
@@ -241,7 +262,7 @@ const start = (
   confirmLink: (link: PendingLink) => Promise<boolean>,
   location: FrameLocation,
   leaveGuard: (guarded: boolean) => void,
-  revisions: DraftRevisions
+  tellings: DraftTellings
 ): (() => void) =>
   preview === undefined
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
@@ -259,7 +280,7 @@ const start = (
         location,
         onState,
         onOpened,
-        revisions
+        tellings
       );
 
 /**
@@ -278,7 +299,7 @@ const startAsking = (
   onAsk: (asked: Asked<FrameQuestion> | null) => void,
   location: LocationHold,
   leaveGuard: (guarded: boolean) => void,
-  revisions: DraftRevisions
+  tellings: DraftTellings
 ): (() => void) => {
   const questions = frameQuestions<FrameQuestion>(onAsk, Date.now, pausedFor);
   const stop = start(
@@ -296,7 +317,7 @@ const startAsking = (
     async (link) => await questions.confirm({ kind: "link", link }),
     frameLocation(location),
     leaveGuard,
-    revisions
+    tellings
   );
   return () => {
     questions.end();
@@ -310,13 +331,12 @@ const startAsking = (
 
 interface FrameProps extends FrameSource {
   /**
-   * With `preview`: the newest revision of the App's draft, which the
+   * With `preview`: what the page heard of the App's draft, its newest
+   * revision and its preview's newest build (`DraftHeard`), which the
    * preview open in the frame takes as it changes, without starting
    * again (page-host.ts `runPreview`).
    */
-  revision?: number;
-  /** With `preview`: told its test data doesn't fit the draft's data model. */
-  onTestDataStale?: () => void;
+  told?: DraftHeard | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -339,8 +359,7 @@ const Frame = ({
   preview,
   point,
   version,
-  revision,
-  onTestDataStale,
+  told,
   title,
   onState,
   onOpened,
@@ -352,21 +371,24 @@ const Frame = ({
   const core = useCore();
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   // Read by the start, not a reason to start again: one object for the
-  // frame's whole life, which each newer revision is passed on through.
-  const revisions = useRef<DraftRevisions>({
-    latest: revision,
+  // frame's whole life, which each newer telling is passed on through.
+  const tellings = useRef<DraftTellings>({
+    latest: told?.revision,
+    built: told?.built,
     listener: undefined,
-    onTestDataStale,
   });
   useEffect(() => {
-    if (revision !== undefined) {
-      revisions.current.latest = revision;
-      revisions.current.listener?.(revision);
+    if (told === undefined) {
+      return;
     }
-  }, [revision]);
-  useEffect(() => {
-    revisions.current.onTestDataStale = onTestDataStale;
-  }, [onTestDataStale]);
+    const heard = tellings.current;
+    heard.latest = told.revision;
+    heard.listener?.({ revision: told.revision });
+    if (told.built !== undefined && told.built !== heard.built) {
+      heard.built = told.built;
+      heard.listener?.(told.built);
+    }
+  }, [told]);
   useEffect(
     () =>
       frame
@@ -384,7 +406,7 @@ const Frame = ({
             onAsk,
             location.current,
             onGuard,
-            revisions.current
+            tellings.current
           )
         : undefined,
     [
@@ -488,12 +510,12 @@ const FrameTop = ({
   bar,
   embedded,
   appName,
-  state,
+  status,
 }: {
   bar: FrameBar;
   embedded: boolean;
   appName: string;
-  state: PageState;
+  status: FrameStatus | undefined;
 }) => {
   if (bar.kind === "bare") {
     return null;
@@ -505,7 +527,7 @@ const FrameTop = ({
         {appName}
       </Heading>
       <span {...stylex.props(styles.barEnd)}>
-        <FrameStatusLine status={statusOf(state)} />
+        <FrameStatusLine status={status} />
       </span>
     </header>
   );
@@ -537,8 +559,7 @@ const startingCover = (state: PageState, preview: boolean): ReactNode =>
  */
 const FramedPage = ({
   source,
-  revision,
-  onTestDataStale,
+  told,
   title,
   bar,
   embedded,
@@ -553,10 +574,8 @@ const FramedPage = ({
   onPublish,
 }: {
   source: FrameSource;
-  /** The App's preview's: the draft's newest revision (`FrameProps`). */
-  revision?: number;
-  /** The App's preview's: told its test data doesn't fit (`FrameProps`). */
-  onTestDataStale?: () => void;
+  /** The App's preview's: what the page heard of its draft (`FrameProps`). */
+  told?: DraftHeard | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -583,8 +602,12 @@ const FramedPage = ({
   /** Publishes the App's draft as it is (`PageFrameProps`). */
   onPublish?: () => Promise<boolean>;
 }) => {
+  const revision = told?.revision;
   const [state, setState] = useState<PageState>({ status: "loading" });
-  const status = statusOf(state);
+  // That the preview started afresh by itself, having taken what one
+  // frame takes: said until the page does anything else.
+  const [startedAgain, setStartedAgain] = useState(false);
+  const status = frameStatusOf(state, startedAgain);
   useEffect(() => {
     onStatus?.(status);
     return () => {
@@ -699,6 +722,7 @@ const FramedPage = ({
   // Another version went live: a page with nothing unsaved switches
   // at once; one holding edits asks once first (spec 11.5).
   const changeState = (next: PageState) => {
+    setStartedAgain((said) => saysStartedAgain(said, next));
     if (next.status === "updated" && !guardedNow.current) {
       reload();
       return;
@@ -727,7 +751,12 @@ const FramedPage = ({
       : undefined;
   return (
     <div {...stylex.props(styles.page)}>
-      <FrameTop appName={appName} bar={bar} embedded={embedded} state={state} />
+      <FrameTop
+        appName={appName}
+        bar={bar}
+        embedded={embedded}
+        status={status}
+      />
       <DecisionConfirmDialog
         onCancel={(review) => {
           if (question?.kind === "decision" && question.review === review) {
@@ -798,8 +827,7 @@ const FramedPage = ({
           {...(source.preview === undefined ? {} : { preview: source.preview })}
           {...(source.point === undefined ? {} : { point: source.point })}
           {...(source.version === undefined ? {} : { version: source.version })}
-          {...(revision === undefined ? {} : { revision })}
-          {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
+          told={told}
         />
       </FrameCover>
     </div>
@@ -885,9 +913,10 @@ export const PageFrame = ({
  * preview: its server code changes nothing and reads no real data, and
  * what goes wrong goes to the agent. With `point`, of that checkpoint of
  * the draft, or with `version`, of that version of the App, read-only.
- * `onEnded` is told once it failed (`FrameProps`). Without either, `revision`, the draft's
- * newest, comes into the open frame as it changes: each write shows
- * without starting it again, at the route it shows. In the workspace,
+ * `onEnded` is told once it failed (`FrameProps`). Without either, each
+ * newer revision of the draft the page heard (`told`) says a write is on its
+ * way, and its build, once core pushed it, comes into the open frame: each write
+ * shows without starting it again, at the route it shows. In the workspace,
  * with no bar of its own (`bare`), what it is doing told to the
  * workspace's (`onStatus`); on the draft's full page
  * (apps.$app.draft.tsx), at `at` with the page's address following it
@@ -897,7 +926,7 @@ export const PreviewFrame = ({
   app,
   point,
   version,
-  revision,
+  told,
   at,
   onMoved,
   ownPath,
@@ -905,14 +934,13 @@ export const PreviewFrame = ({
   onEnded,
   onRunning,
   onReload,
-  onTestDataStale,
   onFix,
   onStatus,
 }: {
   app: string;
   point?: number | undefined;
   version?: number | undefined;
-  revision?: number;
+  told?: DraftHeard | undefined;
   at?: string | undefined;
   onMoved?: (href: string, push: boolean) => void;
   ownPath?: (pathname: string) => boolean;
@@ -921,7 +949,6 @@ export const PreviewFrame = ({
   /** Told each time the frame starts again (`FramedPage`). */
   onReload?: () => void;
   onRunning?: () => void;
-  onTestDataStale?: () => void;
   onFix?: FrameFix;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
@@ -946,14 +973,13 @@ export const PreviewFrame = ({
         ...(version === undefined ? {} : { version }),
       }}
       title={t`Your version of the App`}
-      {...(latest && revision !== undefined ? { revision } : {})}
+      told={latest ? told : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}
       {...(ownPath === undefined ? {} : { ownPath })}
       {...(onEnded === undefined ? {} : { onEnded })}
       {...(onRunning === undefined ? {} : { onRunning })}
       {...(onReload === undefined ? {} : { onReload })}
-      {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
       {...(latest && onFix !== undefined ? { onFix } : {})}
       {...(onStatus === undefined ? {} : { onStatus })}
     />

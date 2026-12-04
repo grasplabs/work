@@ -4,31 +4,17 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { erasurePageSize } from "../src/person-erasure.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // What admins see of erasures (GRA-903, GRA-1195), from its threat model
 // first:
 // - an admin erasing someone they can't find, or the wrong one of two: the
 //   people they removed are listed with where each erasure stands, and
 //   nobody still a member;
-// - anyone else reading the list or erasing: a builder, or Grasp's staff,
-//   who never reach a client's workspace (#1782).
+// - anyone but an admin reading the list or erasing: a builder. Grasp's
+//   staff are admins here, on record as staff (staff-access.test.ts).
 
 const idp = mockIdp();
-
-/** Grasp staff, signed in to the client's core. */
-const staffApi = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session, { coreEnv: env });
-  return await core.authenticate();
-};
 
 /** An admin with two people they removed, one of them erased since. */
 const removedTwo = async () => {
@@ -178,21 +164,22 @@ describe("what admins see of erasures", () => {
     });
   });
 
-  it("lets neither Grasp staff nor a builder see removed people or change anything", async () => {
+  it("lets a builder neither see the removed people nor erase or let in anyone", async () => {
     const { erased, kept } = await removedTwo();
-    const staff = await staffApi();
     const builder = await signedInApi(idp, "builder");
 
     const audited = await auditedDuring(async () => {
       await expect(
         Promise.all([
-          outcome(staff.members.removed()),
-          outcome(staff.members.erase(kept.userId, String(kept.person.name))),
-          outcome(staff.members.releaseAddress(String(erased.person.email))),
           outcome(builder.api.members.removed()),
+          outcome(
+            builder.api.members.erase(kept.userId, String(kept.person.name))
+          ),
+          outcome(
+            builder.api.members.releaseAddress(String(erased.person.email))
+          ),
         ])
       ).resolves.toStrictEqual([
-        "role.forbidden",
         "role.forbidden",
         "role.forbidden",
         "role.forbidden",

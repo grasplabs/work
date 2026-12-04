@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import type { Draft } from "@grasp-os/shared/drafts";
+import type { ChatWork } from "@grasp-os/shared/chat";
+import type {
+  Draft,
+  DraftTold,
+  DraftWatchOptions,
+} from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
@@ -13,12 +18,13 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { useDraft } from "./use-draft.ts";
+import { noChatWork, useDraft } from "./use-draft.ts";
 
 // An App's draft as a page follows it (`useDraft`), against core's drafts
 // API as the page reaches it over RPC, faked: core keeps the draft, tells
-// the page's watch the revision of each write, and answers each read with
-// the draft as it is then, or holds a read until the test lets it go.
+// the page's watch the revision of each write and the build of its
+// preview, and answers each read with the draft as it is then, or holds a
+// read until the test lets it go.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -45,7 +51,9 @@ const fakeDrafts = (revision: number) => {
   let now = revision;
   let held: PromiseWithResolvers<boolean> | undefined;
   let refusing = false;
-  let tell: ((revision: number) => void) | undefined;
+  let tell: ((told: DraftTold) => void) | undefined;
+  // Whether the watch asked for the builds of the preview.
+  let builds = false;
   const asked: number[] = [];
   const session = {
     drafts: {
@@ -58,8 +66,13 @@ const fakeDrafts = (revision: number) => {
         }
         return draftAt(found);
       },
-      watch: async (_subject: Subject, onRevision: (told: number) => void) => {
-        tell = onRevision;
+      watch: async (
+        _subject: Subject,
+        onTold: (told: DraftTold) => void,
+        options: DraftWatchOptions = {}
+      ) => {
+        tell = onTold;
+        builds = options.builds === true;
         await Promise.resolve();
         return {
           release: async () => {
@@ -92,11 +105,36 @@ const fakeDrafts = (revision: number) => {
     },
     /** Tells the watch of revision `revision` as it stands, written or not. */
     tell: (told: number) => {
-      tell?.(told);
+      tell?.({ revision: told });
     },
     write: () => {
       now += 1;
-      tell?.(now);
+      tell?.({ revision: now });
+    },
+    /**
+     * Tells the watch the build of the preview at the revision now, its
+     * entry `entry`, as core does a watch that asked for builds; one that
+     * didn't, the revision alone.
+     */
+    built: (entry: string, at = now) => {
+      if (!builds) {
+        tell?.({ revision: at });
+        return;
+      }
+      tell?.({
+        revision: at,
+        preview: {
+          refresh: {
+            revision: at,
+            entry,
+            modules: { [entry]: 10 },
+            css: "",
+            kit: [],
+            kitOpened: 0,
+          },
+          moduleToken: "token",
+        },
+      });
     },
   };
 };
@@ -122,16 +160,37 @@ const number = (value: string | undefined): number | undefined =>
  * hands on, the revision of the draft it read, and a way to say the chat's
  * agent wrote.
  */
-const followed = async (fake: ReturnType<typeof fakeDrafts>) => {
+const followed = async (
+  fake: ReturnType<typeof fakeDrafts>,
+  options: { builds?: boolean } = {}
+) => {
   const Page = () => {
-    const [worked, setWorked] = useState(0);
-    const { draft, revision } = useDraft(subject, worked);
+    const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
+    const { draft, revision, told } = useDraft(subject, worked, options);
+    const preview = told?.built?.preview;
+    const entry =
+      preview !== undefined && "refresh" in preview
+        ? preview.refresh.entry
+        : undefined;
     return (
       <>
-        <output data-read={draft?.revision} data-revision={revision} />
+        <output
+          data-built={entry}
+          data-read={draft?.revision}
+          data-revision={revision}
+        />
         <button
           onClick={() => {
-            setWorked((before) => before + 1);
+            // Another list: the chat's agent wrote again.
+            setWorked((before) => [
+              {
+                kind: "app",
+                id: "app-written",
+                updatedAt: new Date(before.length + 1).toISOString(),
+                callId: null,
+              },
+              ...before,
+            ]);
           }}
           type="button"
         >
@@ -161,6 +220,7 @@ const followed = async (fake: ReturnType<typeof fakeDrafts>) => {
         read: number(said?.dataset.read),
       };
     },
+    built: () => document.querySelector("output")?.dataset.built,
     worked: async () => {
       await act(async () => {
         document.querySelector("button")?.click();
@@ -222,6 +282,71 @@ describe(useDraft, () => {
     expect({ seen: seen(), asked: fake.asked }).toStrictEqual({
       seen: { revision: 3, read: 3 },
       asked: [3],
+    });
+  });
+
+  it("hands each build of the preview on as the watch pushes it to a page that hosts its frame, reading nothing more for it, and none to a page that hosts none", async () => {
+    const hosting = fakeDrafts(3);
+    const frame = await followed(hosting, { builds: true });
+    const before = frame.built();
+    await act(async () => {
+      hosting.write();
+      hosting.built("desk-4");
+      await Promise.resolve();
+    });
+    await settled();
+    const took = {
+      before,
+      built: frame.built(),
+      seen: frame.seen(),
+      asked: hosting.asked,
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const other = fakeDrafts(3);
+    const code = await followed(other);
+    await act(async () => {
+      other.write();
+      other.built("desk-4");
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      took,
+      none: { built: code.built(), seen: code.seen() },
+    }).toStrictEqual({
+      took: {
+        before: undefined,
+        built: "desk-4",
+        seen: { revision: 4, read: 4 },
+        asked: [3, 4],
+      },
+      none: { built: undefined, seen: { revision: 4, read: 4 } },
+    });
+  });
+
+  it("hands on the newest build of the preview pushed though the page knows a newer revision already", async () => {
+    const fake = fakeDrafts(3);
+    const { seen, built } = await followed(fake, { builds: true });
+    await act(async () => {
+      fake.write();
+      fake.write();
+      await Promise.resolve();
+    });
+    await settled();
+    // Revision 4's build, told once the page knows of 5.
+    await act(async () => {
+      fake.built("desk-4", 4);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ seen: seen(), built: built() }).toStrictEqual({
+      seen: { revision: 5, read: 5 },
+      built: "desk-4",
     });
   });
 

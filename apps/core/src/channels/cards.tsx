@@ -430,25 +430,6 @@ export const answerCards = ({
   });
 };
 
-/**
- * An answer still being written, as its card shows it until the answer
- * is whole (answer.ts): its words so far, labelled as made by AI, and the
- * words the card shows of them. Text past what the platform takes is cut.
- */
-export const draftCard = (
-  text: string
-): { posted: PostableCard; shown: string } => {
-  const { text: shown } = fit(text, Number.POSITIVE_INFINITY, {
-    left: outsideBytes,
-  });
-  const card = (
-    <Card>
-      <CardText>{shown}</CardText>
-    </Card>
-  );
-  return { posted: { card: cardOf(card), aiGenerated: true }, shown };
-};
-
 /** One of Stephen's lines on a card of its own. */
 export const lineCard = (line: string): PostableCard => ({
   card: cardOf(
@@ -480,6 +461,11 @@ export interface HeldWriteView {
    * connect's.
    */
   chatId?: string;
+  /**
+   * When it lapses unconfirmed, in ms: a connection's at the end of the
+   * day it was asked on, a write to an App a day after it was held.
+   */
+  endsAt?: number;
   /** What it does, in the person's words. */
   title: string;
   /** Its exact values, as its connector describes them. */
@@ -511,6 +497,11 @@ export type PressLine = Extract<
   | "allDone"
   | "cancelled"
   | "stopped"
+  | "stoppedRefused"
+  | "stoppedUnavailable"
+  | "stoppedConnection"
+  | "stoppedNotAllowed"
+  | "stoppedApp"
   | "unknownOutcome"
   | "expired"
   | "changedSince"
@@ -546,9 +537,11 @@ export const cancelAction = "held-writes.cancel";
  * What a press on the card's buttons carries: exactly the writes it
  * showed, a write to an App with the chat it is held in, and what it warned
  * of (`check`: mail, the only warning a read gives until GRA-719), for a
- * card posted again for some of them (press.ts). It
- * comes from the card itself, and runs only the presser's own writes, so a
- * press that drops it drops only their own warning.
+ * card posted again for some of them (press.ts), and when the first of its
+ * writes lapses (`endsAt`, in ms), after which the card is said to have
+ * expired. It comes from the card itself, and runs only the presser's own
+ * writes, so a press that drops or changes either changes only what they
+ * are told.
  */
 const pressSchema = z.strictObject({
   writes: z
@@ -562,6 +555,7 @@ const pressSchema = z.strictObject({
     .min(1)
     .max(maxWritesOnCard),
   check: z.strictObject({ read: z.literal("mail") }).optional(),
+  endsAt: z.int().nonnegative().optional(),
 });
 export type Press = z.infer<typeof pressSchema>;
 
@@ -612,18 +606,24 @@ const checkLine = (check: ReadCheck, locale: ChannelLocale, room: Room) =>
 
 /**
  * What a press on a card of `writes` carries (`Press`): each write's id
- * and hash, a write to an App's with its chat, and what the card warns of.
+ * and hash, a write to an App's with its chat, what the card warns of, and
+ * when the first of them lapses.
  */
 const pressOfWrites = (
   writes: readonly HeldWriteView[],
   check?: Press["check"]
-): string =>
-  JSON.stringify({
+): string => {
+  const ends = writes.flatMap(({ endsAt }) =>
+    endsAt === undefined ? [] : [endsAt]
+  );
+  return JSON.stringify({
     writes: writes.map(({ id, inputHash, chatId }) =>
       chatId === undefined ? { id, inputHash } : { id, inputHash, chatId }
     ),
     ...(check === undefined ? {} : { check }),
+    ...(ends.length === 0 ? {} : { endsAt: Math.min(...ends) }),
   });
+};
 
 /** The line at the foot of a card whose press ended as `outcome`. */
 const outcomeLine = (outcome: PressOutcome, locale: ChannelLocale): string => {
@@ -820,6 +820,12 @@ const groupsOf = (
   return groups;
 };
 
+/** A card of held writes, with the IDs of the writes it shows. */
+const shownOn = (group: HeldWriteView[], card: PostableCard) => ({
+  card,
+  writes: group.map(({ id }) => id),
+});
+
 /**
  * A turn's held writes on as few cards as it takes for each to be decided
  * there, in the order asked: `writes` as held.ts lists them, exactly as
@@ -836,14 +842,18 @@ const groupsOf = (
  * own, with Cancel alone (`tooLong`). Every waiting write has a Cancel.
  * How many cards that is is bounded by what waits: a write held for an
  * App lapses after a day, a connection's at the company's midnight. What
- * the turn read is warned of on the card to confirm.
+ * the turn read is warned of on the card to confirm. Each card comes with
+ * the IDs of the writes it shows.
  */
 export const heldWritesCards = ({
   locale,
   platform,
   writes,
   check,
-}: Omit<HeldWritesCard, "outcome" | "cancelOnly">): PostableCard[] => {
+}: Omit<HeldWritesCard, "outcome" | "cancelOnly">): {
+  card: PostableCard;
+  writes: string[];
+}[] => {
   const confirmable: HeldWriteView[] = [];
   const later: HeldWriteView[] = [];
   const tooLong: HeldWriteView[] = [];
@@ -863,12 +873,15 @@ export const heldWritesCards = ({
     confirmable.length === 0
       ? []
       : [
-          heldWritesCard({
-            locale,
-            platform,
-            writes: confirmable,
-            ...(check === undefined ? {} : { check }),
-          }),
+          shownOn(
+            confirmable,
+            heldWritesCard({
+              locale,
+              platform,
+              writes: confirmable,
+              ...(check === undefined ? {} : { check }),
+            })
+          ),
         ];
   // Each card of later writes shown whole; each of those too long named in
   // one press (one always fits).
@@ -876,7 +889,10 @@ export const heldWritesCards = ({
     later,
     (group) => laidOut({ locale, platform, writes: group }).whole
   ).map((group) =>
-    heldWritesCard({ locale, platform, writes: group, cancelOnly: "later" })
+    shownOn(
+      group,
+      heldWritesCard({ locale, platform, writes: group, cancelOnly: "later" })
+    )
   );
   const tooLongCards = groupsOf(
     tooLong,
@@ -884,7 +900,10 @@ export const heldWritesCards = ({
       group.length <= maxWritesOnCard &&
       pressOfWrites(group).length <= buttonValueChars
   ).map((group) =>
-    heldWritesCard({ locale, platform, writes: group, cancelOnly: "tooLong" })
+    shownOn(
+      group,
+      heldWritesCard({ locale, platform, writes: group, cancelOnly: "tooLong" })
+    )
   );
   return [...first, ...laterCards, ...tooLongCards];
 };

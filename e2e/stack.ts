@@ -3,16 +3,19 @@
  * checkout's, so a run always starts empty, as in CI, and never tests a
  * server another worktree started.
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..");
 
 /**
- * Ports from 20000 up, six per checkout, picked by its path: parallel
+ * Ports from 20000 up, seven per checkout, picked by its path: parallel
  * worktrees each get their own, and none is dev's (8787 and 8788). Two
- * checkouts that land on the same six fail loudly, as Playwright never
+ * checkouts that land on the same seven fail loudly, as Playwright never
  * reuses a server (playwright.config.ts); `E2E_PORT` then moves one.
  *
  * All below 32768, where Linux starts handing out ephemeral ports (the
@@ -24,7 +27,7 @@ const root = path.join(import.meta.dirname, "..");
  */
 const firstPort = 20_000;
 const ephemeralPorts = 32_768;
-const portsEach = 6;
+const portsEach = 7;
 const portBlocks = Math.floor((ephemeralPorts - firstPort) / portsEach);
 const hashed =
   firstPort +
@@ -71,10 +74,109 @@ export const idpInspectorPort = corePort + 4;
  * own, in this checkout's block like the rest.
  */
 export const adminPort = corePort + 5;
+/**
+ * Core itself (with connect), behind the router's stand-in
+ * (e2e/router-stand-in.ts), which takes the origin's port.
+ */
+export const routedCorePort = corePort + 6;
 
-export const origin = `http://localhost:${corePort}`;
+/** The secret the router's stand-in and core share (apps/core/src/router-secret.ts). */
+export const coreRouterSecret = "e2e-router-secret";
+
+/**
+ * The stack's origin, over HTTPS as a client's is: its router's stand-in
+ * (e2e/router-stand-in.ts) answers with HTTP/2, which browsers speak only
+ * over TLS.
+ */
+export const origin = `https://localhost:${corePort}`;
 export const idpOrigin = `http://localhost:${idpPort}`;
 export const modelFakeOrigin = `http://localhost:${modelFakePort}`;
+
+/**
+ * Where the origin's certificate is for a run, outside the checkout, so
+ * no key is ever committed: set by the process that makes it
+ * (`makeOriginCertificate`), and so passed to every process it starts.
+ */
+const certificateDirVariable = "E2E_CERTIFICATE_DIR";
+
+/**
+ * The origin's certificate and its key, self-signed for `localhost`, made
+ * as a run starts (playwright.config.ts) by the first process to load it,
+ * Playwright's own, and read by every process that one starts
+ * (`originCertificate`), which finds it set. A folder of its own for each
+ * run, which only its owner can read, removed as that process exits or
+ * is stopped with Ctrl+C (Playwright handles only SIGINT): a run killed
+ * otherwise (SIGTERM, SIGHUP, SIGKILL) leaves it in the user's temporary
+ * folder. A second load of the config elsewhere (a listing of the tests,
+ * another run) makes its own and leaves this run's certificate as the
+ * stack holds it. Browsers take it as Playwright tells them to (`ignoreHTTPSErrors`);
+ * Node, which the tests and their setup reach the stack with too, trusts
+ * it (playwright.config.ts). By OpenSSL's command, which CI's runners and
+ * macOS have: Node makes keys but no certificates. A key of RSA, which
+ * LibreSSL's (macOS) writes as every TLS client reads it.
+ */
+export const makeOriginCertificate = (): void => {
+  if (process.env[certificateDirVariable] !== undefined) {
+    return;
+  }
+  const dir = mkdtempSync(path.join(tmpdir(), "grasp-e2e-certificate-"));
+  // On exit, Ctrl+C's included; not when the process is killed (above).
+  process.on("exit", () => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  try {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=localhost",
+        "-addext",
+        "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1",
+        "-keyout",
+        path.join(dir, "key.pem"),
+        "-out",
+        path.join(dir, "cert.pem"),
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] }
+    );
+  } catch (error) {
+    // What OpenSSL wrote to stderr, or, where it never ran, why not.
+    const written =
+      error instanceof Error && "stderr" in error ? error.stderr : undefined;
+    const stderr =
+      Buffer.isBuffer(written) || typeof written === "string"
+        ? written.toString().trim()
+        : "";
+    const said =
+      stderr === "" && error instanceof Error ? error.message : stderr;
+    throw new Error(
+      `The e2e stack makes its HTTPS certificate with the openssl command, which failed: install OpenSSL and run again. It said: ${said}`,
+      { cause: error }
+    );
+  }
+  process.env[certificateDirVariable] = dir;
+};
+
+/** The run's certificate for the origin, and its key (`makeOriginCertificate`). */
+export const originCertificate = (): { key: string; cert: string } => {
+  const dir = process.env[certificateDirVariable];
+  if (dir === undefined) {
+    throw new Error(
+      `${certificateDirVariable} isn't set: the origin's certificate is made as Playwright starts a run (playwright.config.ts)`
+    );
+  }
+  return {
+    key: readFileSync(path.join(dir, "key.pem"), "utf-8"),
+    cert: readFileSync(path.join(dir, "cert.pem"), "utf-8"),
+  };
+};
 
 /**
  * The stack's local state (D1, Durable Objects, R2, KV), for core and

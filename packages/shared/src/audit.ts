@@ -321,5 +321,5 @@ export const createAuditEvent = (
  */
 export const auditErrors = defineErrorFamily({
   "audit.outbox_full":
-    "Changes can't be recorded for a moment, so nothing was changed. Try again shortly.",
+    "Grasp couldn't record this change just now, so nothing changed. Try again in a moment.",
 });

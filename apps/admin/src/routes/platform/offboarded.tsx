@@ -1,3 +1,7 @@
+import type {
+  OffboardedClient,
+  OffboardResult,
+} from "@grasp-os/shared/deployer/hosting";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
@@ -16,17 +20,13 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { deletePlacedClientFn } from "../../admin/deployer-acts.ts";
+import { fetchOffboardedClients } from "../../admin/deployer-reads.ts";
 import { PageLoading } from "../../admin/failure.tsx";
+import { formatTime } from "../../admin/format.ts";
+import { offboardRefusals } from "../../admin/hosting-refusals.ts";
 import { PlatformPage, platformCrumb } from "../../admin/platform-nav.tsx";
 import { Actions, Failure, FormStack } from "../../admin/setup-parts.tsx";
-import {
-  deletePlacedClientFn,
-  fetchOffboardedClients,
-} from "../../hosting/functions.ts";
-import type { OffboardResult } from "../../hosting/functions.ts";
-import type { OffboardedClient } from "../../hosting/offboarding.ts";
-import { offboardRefusals } from "../../hosting/words.ts";
-import { formatTime } from "../../releases/format.ts";
 import { thenRefresh, useAction } from "../../use-action.ts";
 
 /**

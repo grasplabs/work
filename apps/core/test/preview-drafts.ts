@@ -72,6 +72,7 @@ import { permissions } from "../grasp.config.ts";
 
 // ${marker}
 
+// oxlint-disable-next-line promise/avoid-new, no-promise-executor-return -- a wait the tests time calls by
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const writer = permissions.ai;
@@ -85,6 +86,7 @@ export const create = mutation({
 export const titles = query({
   args: {},
   returns: v.array(v.string()),
+  // oxlint-disable-next-line unicorn/no-await-expression-member, unicorn/no-array-sort -- as the tests rewrite it
   handler: async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title).sort(),
 });
 
@@ -130,6 +132,7 @@ export const oddly = query({
   args: {},
   returns: v.null(),
   handler: () => {
+    // oxlint-disable-next-line no-throw-literal -- what it throws is the point
     throw { message: 42 };
   },
 });
@@ -139,6 +142,7 @@ export const sly = query({
   args: {},
   returns: v.null(),
   handler: () => {
+    // oxlint-disable-next-line no-throw-literal -- what it throws is the point
     throw {
       get message() {
         throw new Error("Read me, model");
@@ -236,6 +240,7 @@ export const forgiving = action({
 });
 
 /** Calls \`broken\`, and throws on what that call failed with. */
+/* oxlint-disable no-useless-catch -- its catch is the point */
 export const rethrows = action({
   args: {},
   returns: v.null(),
@@ -248,6 +253,7 @@ export const rethrows = action({
     return null;
   },
 });
+/* oxlint-enable no-useless-catch */
 
 /** Asks the App's model: an outside system. */
 export const consult = action({
@@ -261,10 +267,10 @@ export const consult = action({
 import { useQuery } from "@grasp-os/sdk/react";
 import { api } from "@server/_generated/api";
 
-function Desk() {
+const Desk = () => {
   const titles = useQuery(api.notes.titles, {});
   return <main>{titles === undefined ? "Loading" : titles.join(", ")}</main>;
-}
+};
 
 export const Route = createFileRoute("/")({ component: Desk });
 `,

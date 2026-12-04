@@ -1,11 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  deploySecrets,
-  MissingStoreSecretError,
-  usualHostsOf,
-} from "../src/deploy/context.ts";
+import { deploySecrets, usualHostsOf } from "../src/deploy/context.ts";
+import { MissingStoreSecretError } from "../src/secrets-store.ts";
 import {
   emptyStoreSecret,
   setStoreSecret,
@@ -42,6 +39,12 @@ const aiKeys = [
 const aiKeysIn = (secrets: Readonly<Record<string, string>> = {}): string[] =>
   Object.keys(secrets).filter((name) => aiKeys.some((key) => key === name));
 
+/** Which of the directory apps' secrets `secrets` holds, by name. */
+const directoryIn = (
+  secrets: Readonly<Record<string, string>> = {}
+): string[] =>
+  Object.keys(secrets).filter((name) => name.includes("_DIRECTORY_"));
+
 describe("a deploy's shared secrets", () => {
   useStoreSecrets({ deployer: "deployer-token" });
 
@@ -73,6 +76,33 @@ describe("a deploy's shared secrets", () => {
     Reflect.deleteProperty(unbound, "APP_OAUTH_CLIENTS");
     const { shared } = await deploySecrets(unbound);
     expect(shared.connect).toMatchObject({ APP_OAUTH_CLIENTS: "{}" });
+  });
+
+  it("give connect the directory's own apps once the store has them, and go on without them", async () => {
+    const without = await deploySecrets(env);
+    await setStoreSecret(
+      env.GOOGLE_DIRECTORY_CLIENT_ID,
+      "GOOGLE_DIRECTORY_CLIENT_ID",
+      "directory-app.apps.googleusercontent.com"
+    );
+    await setStoreSecret(
+      env.GOOGLE_DIRECTORY_CLIENT_SECRET,
+      "GOOGLE_DIRECTORY_CLIENT_SECRET",
+      "directory-app-secret"
+    );
+    const given = await deploySecrets(env);
+    expect({
+      without: directoryIn(without.shared.connect),
+      connect: given.shared.connect,
+      core: directoryIn(given.shared.core),
+    }).toMatchObject({
+      without: [],
+      connect: {
+        GOOGLE_DIRECTORY_CLIENT_ID: "directory-app.apps.googleusercontent.com",
+        GOOGLE_DIRECTORY_CLIENT_SECRET: "directory-app-secret",
+      },
+      core: [],
+    });
   });
 
   it("give connect each of Grasp's AI provider keys the store has, core none, and leave out the rest", async () => {

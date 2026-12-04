@@ -13,7 +13,7 @@ import type { FileType } from "@grasp-os/shared/app-file-limits";
 import { deleteFileSchema, fileErrors } from "@grasp-os/shared/app-files";
 import type { UploadState } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
-import { auditEventSchema } from "@grasp-os/shared/audit";
+import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import {
   authErrors,
@@ -49,7 +49,7 @@ import type {
   FileReader,
   Publishable,
 } from "./file-host.ts";
-import { identifyAppUser, identifyAppUserFull } from "./guest-access.ts";
+import { identifyAppUser } from "./guest-access.ts";
 import { delivering, leasedBuild, personRefusal } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
 import { requireNotRevoked } from "./release-runner.ts";
@@ -431,6 +431,8 @@ interface Channel {
   readonly storeId: Awaited<ReturnType<typeof storeFiles>>["storeId"];
   readonly stub: Awaited<ReturnType<typeof storeFiles>>["stub"];
   readonly principal: string;
+  /** Whether who reads is one of Grasp's staff, as the audit log names them. */
+  readonly staff: boolean;
   readonly resource: string;
   /** Runs `work` while the lease's build is trusted, before and after. */
   readonly within: <Answer>(work: () => Promise<Answer>) => Promise<Answer>;
@@ -565,7 +567,7 @@ const receiveChunk = async (
 
 /** Checks an upload whose chunks all arrived, and publishes it if it passes. */
 const finish = async (
-  { env, storeId, stub, principal, resource }: Channel,
+  { env, storeId, stub, principal, staff, resource }: Channel,
   file: string
 ): Promise<UploadState> => {
   const upload = await stub.publishable(storeId, principal, resource, file);
@@ -588,7 +590,7 @@ const finish = async (
   }
   return await stub.publish(
     storeId,
-    principal,
+    { userId: principal, staff },
     resource,
     file,
     verified,
@@ -605,24 +607,26 @@ const finish = async (
 const auditDownload = async (
   env: Env,
   storeId: string,
-  reader: string,
+  reader: { userId: string; staff: boolean },
   content: FileContent,
   action: "file.downloaded" | "file.previewed"
 ): Promise<void> => {
-  if (reader === content.ownerId) {
+  if (reader.userId === content.ownerId) {
     return;
   }
   const day = new Date().toISOString().slice(0, 10);
   const event = auditEventSchema.parse({
     id: uuidFromHash(
-      await sha256Hex(`${action}:${storeId}:${content.id}:${reader}:${day}`)
+      await sha256Hex(
+        `${action}:${storeId}:${content.id}:${reader.userId}:${day}`
+      )
     ),
     // The same event however often that day: one sent again after the
     // first was logged (its outbox row gone) is a duplicate the log drops,
     // never one that conflicts with it. The log records when it came.
     at: `${day}T00:00:00.000Z`,
     source: "core",
-    actor: { type: "person", userId: reader },
+    actor: actorOf(reader),
     action,
     target: { type: "file", id: content.id },
     detail: { store: storeId, uploadedBy: content.ownerId, day },
@@ -640,7 +644,7 @@ const auditDownload = async (
  * the download is within its time (`fileLimits.downloadMs`).
  */
 const contentResponse = async (
-  { env, storeId, stub, resource, within, reader }: Channel,
+  { env, storeId, stub, resource, within, reader, staff }: Channel,
   file: string,
   preview = false
 ): Promise<Response> => {
@@ -656,7 +660,7 @@ const contentResponse = async (
   await auditDownload(
     env,
     storeId,
-    reading.principal,
+    { userId: reading.principal, staff },
     content,
     preview ? "file.previewed" : "file.downloaded"
   );
@@ -724,7 +728,7 @@ const answer = async (
   channel: Channel,
   asked: FileRequest
 ): Promise<Response> => {
-  const { request, storeId, stub, principal, resource, within, reader } =
+  const { request, storeId, stub, principal, staff, resource, within, reader } =
     channel;
   switch (asked.kind) {
     case "begin": {
@@ -783,7 +787,7 @@ const answer = async (
       await within(async () => {
         await stub.deleteFile(
           storeId,
-          principal,
+          { userId: principal, staff },
           resource,
           asked.file,
           idempotencyKey
@@ -882,7 +886,7 @@ export const appFileResponse = async (
     const reader = async (): Promise<FileReader> => {
       // The session, as it is now: a sign-out or a revoked session ends
       // a download between chunks.
-      const now = await identifyAppUserFull(env, request.headers, "app.files");
+      const now = await identifyAppUser(env, request.headers, "app.files");
       if (now?.userId !== person.userId) {
         throw authErrors.create("auth.unauthenticated");
       }
@@ -906,6 +910,7 @@ export const appFileResponse = async (
         storeId,
         stub,
         principal: person.userId,
+        staff: person.staff,
         resource,
         within,
         reader,

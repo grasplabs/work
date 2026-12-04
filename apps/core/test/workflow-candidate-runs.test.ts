@@ -48,23 +48,20 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // revision it names, once it passes, verified, starts nothing else, and only builders start or read
 // one.
 
-const identityOf = (userId: string, role: Role, staff = false): Identity => ({
+const identityOf = (userId: string, role: Role): Identity => ({
   userId,
   email: `${userId}@acme.test`,
   name: "Person",
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
 /** A member of the organization with `role`, as their session has them. */
-const person = async (role: Role, staff = false): Promise<Identity> => {
+const person = async (role: Role): Promise<Identity> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -72,7 +69,7 @@ const person = async (role: Role, staff = false): Promise<Identity> => {
       "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
     ).bind(crypto.randomUUID(), userId, role, Date.now()),
   ]);
-  return identityOf(userId, role, staff);
+  return identityOf(userId, role);
 };
 
 /**
@@ -985,11 +982,10 @@ describe("test runs of a workflow's draft", () => {
     });
   });
 
-  it("is started, read and stopped only by the workflow's builders, never its users, others or Grasp staff", async () => {
+  it("is started, read and stopped only by the workflow's builders, never its users or others", async () => {
     const ada = await person("builder");
     const user = await person("builder");
     const other = await person("builder");
-    const staff = await person("admin", true);
     const { workflow, revision } = await drafted(ada, {
       steps: [],
     });
@@ -1002,19 +998,19 @@ describe("test runs of a workflow's draft", () => {
     const { runId } = await startCandidateRun(env, ada, workflow.id, start);
     await ended(ada, workflow.id, runId);
     const starts = await Promise.all(
-      [user, other, staff].map(
+      [user, other].map(
         async (by) =>
           await outcome(startCandidateRun(env, by, workflow.id, start))
       )
     );
     const reads = await Promise.all(
-      [user, other, staff].map(
+      [user, other].map(
         async (by) =>
           await outcome(candidateRunFor(env, by, workflow.id, runId))
       )
     );
     const stops = await Promise.all(
-      [user, other, staff].map(
+      [user, other].map(
         async (by) =>
           await outcome(terminateCandidateRun(env, by, workflow.id, runId))
       )
@@ -1030,22 +1026,10 @@ describe("test runs of a workflow's draft", () => {
       elsewhere: await outcome(candidateRunFor(env, ada, elsewhere.id, runId)),
     }).toStrictEqual({
       // Its user sees the workflow, but builds nothing of it; anyone else
-      // doesn't see it; staff never start, read or stop one.
-      starts: [
-        "role.forbidden",
-        "workflow.resource_unavailable",
-        "role.forbidden",
-      ],
-      reads: [
-        "role.forbidden",
-        "workflow.resource_unavailable",
-        "role.forbidden",
-      ],
-      stops: [
-        "role.forbidden",
-        "workflow.resource_unavailable",
-        "role.forbidden",
-      ],
+      // doesn't see it.
+      starts: ["role.forbidden", "workflow.resource_unavailable"],
+      reads: ["role.forbidden", "workflow.resource_unavailable"],
+      stops: ["role.forbidden", "workflow.resource_unavailable"],
       elsewhere: "workflow.candidate_unavailable",
     });
   });

@@ -45,7 +45,6 @@ const both: SignInSettings = {
       offered: false,
     },
   ],
-  staffWindow: null,
 };
 
 /** Core's organization settings, answering `signIn` with `settings`. */
@@ -153,7 +152,6 @@ describe("Settings › Workspace › Sign-in", () => {
       configured: false,
       domains: [],
       providers: [],
-      staffWindow: null,
     });
     await shown(session);
 
@@ -166,7 +164,7 @@ describe("Settings › Workspace › Sign-in", () => {
     const { session } = fakeOrgSettings(roleErrors.create("role.forbidden"));
     await shown(session);
 
-    expect(text()).toContain("Your role doesn't allow that.");
+    expect(text()).toContain("You don't have permission to do this.");
   });
 
   it("shows nothing to someone who isn't an admin, and doesn't ask core", async () => {

@@ -65,6 +65,15 @@ describe("the package builder on the on-prem sandbox", () => {
     }).toStrictEqual({ status: "ok", built: ["plain-package"] });
   }, 60_000);
 
+  it("says a stored blob cut short in the on-prem R2 service is other than stored, so it is stored again, rather than failing as storage that didn't answer", async () => {
+    const outcome = await call("package=plain", "/cut-short");
+
+    expect({ status: outcome.status, value: outcome.value }).toStrictEqual({
+      status: "ok",
+      value: { ok: false, corrupt: ["plain-package@1.0.0"] },
+    });
+  }, 60_000);
+
   it("reads a tarball larger than one message to the sandbox carries, whole and in order", async () => {
     const outcome = await call("package=large");
 
@@ -81,7 +90,7 @@ describe("the package builder on the on-prem sandbox", () => {
       status: "ok",
       value: {
         ok: false,
-        refusals: [expect.stringContaining("unpack to more than")],
+        refusals: [expect.stringContaining("unpacks to more than")],
       },
     });
   }, 60_000);
@@ -110,15 +119,16 @@ describe("the package builder on the on-prem sandbox", () => {
     });
   }, 60_000);
 
-  it("reads the builder's code again once the request reading it was cancelled, rather than wait on that read for good", async () => {
-    // workerd cancels a cancelled request's read, which then never ends:
-    // the next request takes it for abandoned once a read may take no
-    // longer (10 s), and reads the code itself.
+  it("reads the builder's code once when the request reading it was cancelled, the next request getting that read", async () => {
+    // workerd cancels a cancelled request's work, but a shared read runs
+    // on past it (@grasp-os/shared/shared-runs): the next request shares
+    // it rather than read the code again.
     const outcome = await call("", "/cancelled-code");
 
-    expect(outcome.status).toBe("ok");
-    expect(outcome.value).toBe(2);
-    expect(outcome.ms).toBeLessThan(15_000);
+    expect({ status: outcome.status, reads: outcome.value }).toStrictEqual({
+      status: "ok",
+      reads: 1,
+    });
   }, 60_000);
 
   it("builds an approved lock on the sandbox host and puts back each module it wrote, whole and in order", async () => {
@@ -133,6 +143,27 @@ describe("the package builder on the on-prem sandbox", () => {
       // The module took more than one chunk to write back.
       pastOneChunk: (built?.bytes ?? 0) > 1024 * 1024,
     }).toStrictEqual({ holdsExport: true, pastOneChunk: true });
+  }, 60_000);
+
+  it("puts back the chunks a build's entries share, each file whole and in order, each entry importing the chunk by its file", async () => {
+    const outcome = await call("package=chunked");
+
+    expect(outcome).toMatchObject({ status: "ok" });
+
+    const files = builtModulesSchema.parse(outcome.value);
+
+    expect(
+      files.map(({ entry, holdsExport, imports }) => ({
+        chunk: entry.startsWith("chunk:"),
+        holdsExport,
+        imports,
+      }))
+    ).toStrictEqual([
+      { chunk: false, holdsExport: false, imports: 1 },
+      { chunk: false, holdsExport: false, imports: 1 },
+      // The shared module once, past one chunk of writing back.
+      { chunk: true, holdsExport: true, imports: 0 },
+    ]);
   }, 60_000);
 
   it("takes no more of the modules written back than they may be", async () => {

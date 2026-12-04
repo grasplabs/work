@@ -7,7 +7,6 @@ import type {
   DependencySubject,
   NamedDependencySubject,
 } from "@grasp-os/shared/dependencies";
-import { roleErrors } from "@grasp-os/shared/roles";
 import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -34,8 +33,8 @@ export const subjectOfInput = (input: unknown): DependencySubject =>
 
 /**
  * `subject`, for one of its builders, with its name: `app.not_found` for
- * anyone with no role in it, and `role.forbidden` for one who only uses it
- * or is Grasp staff. With `change`, for asking for its packages, an
+ * anyone with no role in it, and `role.forbidden` for one who only uses
+ * it. With `change`, for asking for its packages, an
  * archived App refuses (`app.archived`).
  */
 export const builtSubject = async (
@@ -44,11 +43,6 @@ export const builtSubject = async (
   subject: DependencySubject,
   change = false
 ): Promise<NamedDependencySubject> => {
-  // Grasp staff neither ask for nor decide what a client's Apps may use,
-  // whatever role their session carries.
-  if (by.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const { id, name } = change
     ? await editableApp(env, by, subject.id)
     : await appFor(env, by, subject.id, "builder");
@@ -62,11 +56,15 @@ export const builtSubject = async (
  * or a project), as `builtSubject` decides it. What a decision's write
  * requires, so a role taken away while it waited decides nothing.
  */
-export const buildsNowSql = (subject: DependencySubject, by: Acting): SQL => {
+export const buildsNowSql = (
+  env: Pick<Env, "SIGN_IN">,
+  subject: DependencySubject,
+  by: Acting
+): SQL => {
   const owned = sql`EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${subject.id} AND ${apps.ownerId} = ${by.userId} AND ${apps.removedAt} IS NULL)`;
   const shared = sql`EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${subject.id} AND ${appMembers.role} = 'builder' AND ${rowsOf(appMembers, by)})`;
-  return sql`(${activeMember(by.userId, ["admin"])}
-    OR (${activeMember(by.userId, ["builder", "admin"])} AND (${owned} OR ${shared})))`;
+  return sql`(${activeMember(env, by.userId, ["admin"])}
+    OR (${activeMember(env, by.userId, ["builder", "admin"])} AND (${owned} OR ${shared})))`;
 };
 
 /**

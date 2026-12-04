@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { chatWorkKept } from "../src/chat-work.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { chatOf, testRunOpening } from "./agent-chat.ts";
+import { workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
@@ -40,9 +41,16 @@ const chatFor = async () => {
       ...testRunOpening,
       toolCallId: callId,
     });
-  /** Run `runId` writes `subject`'s draft: it takes its turn and step. */
-  const writes = async (runId: string, subject: Subject) =>
-    await object().codeRunOf(person.userId, runId, subject);
+  /**
+   * Run `runId` writes `subject`'s draft, as an agent's write goes: what
+   * its checkpoint names first (`codeRunOf`), then the write lands
+   * (`draftWritten`) and takes its turn and step.
+   */
+  const writes = async (runId: string, subject: Subject) => {
+    const run = await object().codeRunOf(person.userId, runId, subject);
+    await object().draftWritten(person.userId, runId, subject);
+    return run;
+  };
   const worked = async () => {
     const work = await object().worked(person.userId);
     return work.map(({ kind, id, callId }) => ({ kind, id, callId }));
@@ -88,6 +96,42 @@ describe("what a chat worked on, in its own object", () => {
   );
 
   it(
+    "counts a subject as the turn's from the moment its write sets out, before it lands and if the chat is never told it did, its place in the list moving only once it is",
+    slow,
+    async () => {
+      const chat = await chatFor();
+      await chat.writes(await chat.runIn("turn-1", "call-1"), app("desk"));
+      await chat.writes(await chat.runIn("turn-1", "call-2"), app("ledger"));
+      const before = await chat.worked();
+      // The next turn sets out to write the desk, and the chat is never
+      // told the write landed.
+      await chat
+        .object()
+        .codeRunOf(
+          chat.person.userId,
+          await chat.runIn("turn-2", "call-3"),
+          app("desk")
+        );
+
+      expect({
+        turnTwo: await chat.ofTurn("turn-2"),
+        turnOne: await chat.ofTurn("turn-1"),
+        // What its pages are sent: as it was.
+        listed: await chat.worked(),
+        before,
+      }).toStrictEqual({
+        turnTwo: [app("desk")],
+        turnOne: [app("ledger")],
+        listed: before,
+        before: [
+          { kind: "app", id: "ledger", callId: "call-2" },
+          { kind: "app", id: "desk", callId: "call-1" },
+        ],
+      });
+    }
+  );
+
+  it(
     "keeps what a turn wrote through a restart of the chat's object, and what it writes after",
     slow,
     async () => {
@@ -120,9 +164,7 @@ describe("what a chat worked on, in its own object", () => {
       const chat = await chatFor();
       // A run of the turn the person stopped, still on its way to its write.
       const stopped = await chat.runIn("turn-1", "call-1");
-      await chat
-        .object()
-        .closeCodeRun(chat.person.userId, stopped, "cancelled");
+      await chat.object().endTurnRun(chat.person.userId, stopped, "cancelled");
       // The next turn writes the App.
       await chat.writes(await chat.runIn("turn-2", "call-2"), app("desk"));
       // The stopped run's write arrives late: it is told its step, as the
@@ -140,26 +182,6 @@ describe("what a chat worked on, in its own object", () => {
         turnOne: [],
         turnTwo: [app("desk")],
       });
-    }
-  );
-
-  it(
-    "refuses a write that names no subject, as a release before would send it",
-    slow,
-    async () => {
-      const chat = await chatFor();
-      const run = await chat.runIn("turn-1", "call-1");
-      const object = chat.object();
-      // As an older Worker calls it: without the subject.
-      const unnamed: unknown = Reflect.apply(object.codeRunOf, object, [
-        chat.person.userId,
-        run,
-      ]);
-
-      expect({
-        refused: await outcome(Promise.resolve(unnamed)),
-        worked: await chat.worked(),
-      }).toStrictEqual({ refused: "agent.invalid_request", worked: [] });
     }
   );
 
@@ -229,7 +251,7 @@ describe("what a chat worked on, in its own object", () => {
       turn: await outcome(object.turnWorked(other.userId, "turn-1")),
       write: await outcome(object.codeRunOf(other.userId, run, app("ledger"))),
       made: await outcome(object.keepMade(other.userId, app("ledger"), "plan")),
-      page: await outcome(other.api.chats.worked(chat.made.chat.id)),
+      page: await outcome(workedOf(other.api.chats, chat.made.chat.id)),
     };
     const before = await chat.worked();
 
@@ -239,7 +261,7 @@ describe("what a chat worked on, in its own object", () => {
       refused,
       before,
       worked: await outcome(chat.object().worked(chat.person.userId)),
-      page: await outcome(chat.person.api.chats.worked(chat.made.chat.id)),
+      page: await outcome(workedOf(chat.person.api.chats, chat.made.chat.id)),
       rows: await runInDurableObject(chat.object(), (_instance, state) =>
         state.storage.sql
           .exec("SELECT name FROM sqlite_master WHERE name = 'work'")

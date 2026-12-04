@@ -118,16 +118,17 @@ export interface OnboardingHrApi {
 
 /** Why an HR platform couldn't be connected or read. */
 export const hrErrors = defineErrorFamily({
-  "hr.not_found":
-    "There's no HR platform connection with that ID: a connection of another kind is read by nobody here.",
-  "hr.not_connected": "No HR platform is connected yet.",
+  "hr.not_found": "This HR connection no longer exists. Reload the page.",
+  "hr.not_connected": "No HR system is connected yet.",
   "hr.refused":
-    "The HR platform didn't take these credentials. Check the ID and the token, and that they may read people.",
+    "Your HR system didn't accept these details. Check the ID and key, and that they're allowed to read employee details.",
   "hr.inactive":
-    "This HR platform connection needs connecting again by an admin before it can be read.",
-  "hr.throttled": "The HR platform is throttling reads: try again later.",
-  "hr.provider_failed": "The HR platform didn't answer the read.",
+    "Grasp can no longer read your HR system. An admin needs to connect it again.",
+  "hr.throttled":
+    "Your HR system is limiting how often Grasp can read it. Try again in a few minutes.",
+  "hr.provider_failed":
+    "Your HR system didn't respond. Try again in a few minutes.",
   "hr.too_large":
-    "This HR platform holds more people than an onboarding takes.",
+    "Your HR system has more people than Grasp can read at once. Contact Grasp support.",
   "hr.invalid": "That isn't a valid HR platform request.",
 });

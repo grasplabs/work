@@ -272,7 +272,10 @@ export interface ProjectsApi {
 /** Why a call about projects was refused. */
 export const projectErrors = defineErrorFamily({
   "project.invalid": "That isn't a valid request for a project.",
-  "project.not_found": "There's no such project.",
-  "project.member_invalid": "They can't be added to the project like that.",
-  "project.item_not_found": "There's no such App or workflow you can open.",
+  "project.not_found":
+    "This project no longer exists, or it isn't shared with you.",
+  "project.member_invalid":
+    "This person or team can't be added to the project.",
+  "project.item_not_found":
+    "This App or workflow no longer exists, or you can't open it.",
 });

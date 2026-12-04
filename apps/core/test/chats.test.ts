@@ -7,6 +7,7 @@ import type {
   ChatProvenance,
   ChatReplyUsage,
   ChatUpdate,
+  ChatWaits,
 } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -26,7 +27,6 @@ import { personOf } from "../src/connections.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
-import { maxChatsPerPerson } from "../src/workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
@@ -44,7 +44,9 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
+import { actionsIn, heldStepOf, stepIn } from "./chat-follow.ts";
 import { connectionIn } from "./contexts.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
@@ -166,10 +168,12 @@ const follow = async (
   // Put together as the page does.
   let partial: ChatPartial | null = null;
   let provenance: ChatProvenance | undefined;
+  let waits: ChatWaits | undefined;
   const subscription = await chats.watch(chatId, after, (update) => {
     updates.push(update);
     partial = applyPartial(partial, update.partial);
     provenance = update.provenance ?? provenance;
+    waits = update.waits ?? waits;
   });
   return {
     updates,
@@ -187,7 +191,7 @@ const follow = async (
         : {
             running: last.running,
             stopped: last.stopped,
-            held: last.held,
+            waits,
             partial,
             provenance,
           };
@@ -376,11 +380,31 @@ describe("chats", () => {
       // A malformed ID is a project nobody is in, wherever it is given.
       outcome(ann.chats.setProject(kept.id, "not-a-project")),
       outcome(ann.chats.list({ project: "not-a-project" })),
+      // Nor list, or search, what could be added to it.
+      outcome(cy.chats.list({ notInProject: project })),
+      outcome(cy.chats.search("Elsewhere", { notInProject: project })),
     ]);
     const listed = {
       ann: await ann.chats.list({ project }),
       ben: await ben.chats.list({ project }),
       annAll: await ann.chats.list(),
+    };
+    // What she could add to it, as the picker asks core: those not in it,
+    // and of those found, none archived, so a page or a search's most is
+    // never spent on what can't be added.
+    const archivedOne = await startedChat(ann, "Lunch archived");
+    await ann.chats.archive(archivedOne.id);
+    const notIn = await ann.chats.list({ notInProject: project });
+    const foundAddable = await ann.chats.search("Lunch", {
+      notInProject: project,
+      archived: false,
+    });
+    const foundAll = await ann.chats.search("Lunch");
+    const addable = {
+      listed: notIn.map(({ id }) => id),
+      found: foundAddable.map(({ chat }) => chat.id),
+      foundFiled: await ann.chats.search("Accruals", { notInProject: project }),
+      foundAll: foundAll.map(({ chat }) => chat.id),
     };
     await ann.chats.setProject(filed.id, null);
     const after = await ann.chats.list({ project });
@@ -400,6 +424,7 @@ describe("chats", () => {
 
     expect({
       refused,
+      addable,
       ann: listed.ann.map(({ id }) => id),
       ben: listed.ben.map(({ id }) => id),
       annAll: listed.annAll.map(({ id }) => id),
@@ -413,7 +438,15 @@ describe("chats", () => {
         "project.not_found",
         "project.not_found",
         "project.not_found",
+        "project.not_found",
+        "project.not_found",
       ],
+      addable: {
+        listed: [kept.id],
+        found: [kept.id],
+        foundFiled: [],
+        foundAll: [archivedOne.id, kept.id],
+      },
       ann: [filed.id],
       ben: [],
       annAll: [kept.id, filed.id],
@@ -858,8 +891,8 @@ describe("chats", () => {
 
     // The chat's two writes were rejected; Ann's other chat's and Ben's
     // still wait, and nothing was sent.
-    const waiting = await ann.api.pendingActions.list();
-    const bensWaiting = await ben.api.pendingActions.list();
+    const waiting = await inboxHeld(ann);
+    const bensWaiting = await inboxHeld(ben);
     expect({
       waiting: waiting.map(({ id }) => id),
       bensWaiting: bensWaiting.map(({ id }) => id),
@@ -997,11 +1030,21 @@ describe("chats", () => {
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "Send Ben the invoice.", model });
 
-    // Its turn waits at the step that held it: the follower already knows
-    // a write waits.
+    // Its turn waits at the step that held it: the follower already has
+    // the write that waits.
     await vi.waitFor(
       () => {
-        expect(follower.now()).toMatchObject({ running: true, held: 1 });
+        const now = follower.now();
+        const waits = now?.waits;
+        expect({
+          running: now?.running,
+          step: waits && stepIn(waits)?.calls.map(({ state }) => state),
+          actions: waits && actionsIn(waits).map(({ action }) => action),
+        }).toStrictEqual({
+          running: true,
+          step: ["waiting"],
+          actions: ["mail.send"],
+        });
       },
       { timeout: 10_000 }
     );
@@ -1097,7 +1140,7 @@ describe("chats", () => {
     ]);
     const again = await vi.waitFor(
       async () => {
-        const read = await ann.chats.heldStep(chat.id);
+        const read = await heldStepOf(ann.chats, chat.id);
         expect(read?.calls.find(({ id }) => id === sent.id)?.reason).toBe(
           "connect.pending_changed"
         );
@@ -1129,7 +1172,7 @@ describe("chats", () => {
         await mails.OUTCOME_BROKEN.did(),
         await mails.OUTCOME_UNKNOWN.did(),
       ],
-      waiting: await ann.api.pendingActions.list(),
+      waiting: await inboxHeld(ann),
     }).toStrictEqual({
       again: [sent, declined, failed, broken, unknown].map(({ id }) => ({
         id,
@@ -2025,9 +2068,6 @@ describe("chats", () => {
     const plans = await runInDurableObject(objectOf(ann), (_instance, state) =>
       [
         "SELECT id, title, last_at FROM chats WHERE person_id = 'p' ORDER BY last_at DESC LIMIT 200",
-        "SELECT * FROM chat_messages WHERE chat_id = 'c' AND id > 7 ORDER BY id",
-        // Whether a chat has an answer its person hasn't seen.
-        "SELECT id FROM chat_messages WHERE chat_id = 'c' AND id > 7 AND json_extract(message, '$.role') = 'assistant' LIMIT 1",
       ].map((query) =>
         state.storage.sql
           .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`)
@@ -2116,26 +2156,6 @@ describe("chats", () => {
     }
   });
 
-  it("are kept to 500 a person", async () => {
-    const ann = await person();
-    const kept = objectOf(ann);
-    for (let batch = 0; batch < maxChatsPerPerson / 50; batch += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- a batch at a time
-      await Promise.all(
-        Array.from(
-          { length: 50 },
-          async () => await kept.createChat("Old", ann.userId)
-        )
-      );
-    }
-    await expect(outcome(startedChat(ann, "One more"))).resolves.toBe(
-      "agent.too_many_chats"
-    );
-    // Another person makes theirs as ever.
-    const ben = await person();
-    await expect(outcome(startedChat(ben, "Mine"))).resolves.toBe("ok");
-  });
-
   it("aren't deleted while a question is being taken, and take none while being deleted", async () => {
     const ann = await person();
     await answering(ann, says("Hi."));
@@ -2144,14 +2164,19 @@ describe("chats", () => {
     const annAsConnect = await personOf(env, await ann.api.whoami());
     // Deleted the moment a question is taken, before it awaits anything.
     const taken = await runInDurableObject(objectOf(ann), async (instance) => {
-      const asked = instance.ask(chat.id, { text: "Hi.", model });
+      const asked = instance.send(chat.id, ann.userId, { text: "Hi.", model });
       const deleting = outcome(
         instance.deleteChat(chat.id, ann.userId, annAsConnect, by)
       );
-      const answered = await asked;
-      return { deleting: await deleting, answer: answered.answer };
+      await asked;
+      return { deleting: await deleting };
     });
-    expect(taken).toStrictEqual({ deleting: "agent.busy", answer: "Hi." });
+    expect(taken).toStrictEqual({ deleting: "agent.busy" });
+    // Its answer done, as its list shows it.
+    await vi.waitFor(async () => {
+      const listed = await ann.chats.list();
+      expect(listed.find(({ id }) => id === chat.id)?.running).toBeFalsy();
+    });
 
     // A question racing a delete, asked while its writes are being
     // rejected, is refused: nothing is left held once it is gone.
@@ -2190,7 +2215,7 @@ describe("chats", () => {
       return await asking;
     });
     expect(racing).toBe("agent.chat_not_found");
-    await expect(ann.api.pendingActions.list()).resolves.toStrictEqual([]);
+    await expect(inboxHeld(ann)).resolves.toStrictEqual([]);
     await expect(ann.chats.list()).resolves.toStrictEqual([]);
   });
 
@@ -2219,7 +2244,7 @@ describe("chats", () => {
       chatId: chatIdSchema.parse(chat.id),
     });
     const meanwhile = {
-      opened: await outcome(own.firstPage(ann.userId, null)),
+      opened: await outcome(own.history(ann.userId, Number.MAX_SAFE_INTEGER)),
       sources: await own.heldSourcesOf(),
     };
     // A restart, with connect back; then a second delete.
@@ -2327,7 +2352,7 @@ describe("chats", () => {
       waiting: await deletesOf(kept),
       confirmed: await outcome(
         own.decideHeldAppCall(
-          ann.userId,
+          { userId: ann.userId, staff: false },
           "web",
           held.id,
           { confirm: true, requestHash: held.requestHash },
@@ -2344,7 +2369,7 @@ describe("chats", () => {
     expect({
       meanwhile,
       left: await deletesOf(kept),
-      opened: await outcome(own.firstPage(ann.userId, null)),
+      opened: await outcome(own.history(ann.userId, Number.MAX_SAFE_INTEGER)),
     }).toStrictEqual({
       meanwhile: {
         declines: 0,
@@ -2364,7 +2389,7 @@ describe("chats", () => {
     // Marked, and the object stopped before its alarm was set.
     await runInDurableObject(kept, async (_instance, state) => {
       state.storage.sql.exec(
-        "INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES (?, ?, ?, 1, ?)",
+        "INSERT INTO chat_deletes (chat_id, person, actor, next_at) VALUES (?, ?, ?, ?)",
         id,
         JSON.stringify(annAsConnect),
         JSON.stringify({ type: "person", userId: ann.userId }),
@@ -2459,7 +2484,7 @@ describe("chats", () => {
     const afterOne = await runInDurableObject(kept, async (instance, state) => {
       for (const id of ids) {
         state.storage.sql.exec(
-          "INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES (?, ?, ?, 1, 0)",
+          "INSERT INTO chat_deletes (chat_id, person, actor, next_at) VALUES (?, ?, ?, 0)",
           id,
           JSON.stringify(annAsConnect),
           JSON.stringify({ type: "person", userId: ann.userId })

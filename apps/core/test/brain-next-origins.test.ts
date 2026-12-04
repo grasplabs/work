@@ -51,7 +51,7 @@ const day = 24 * 60 * 60 * 1000;
 
 /** What a hand-over to an erased key, or for a person erased since it began, is told. */
 const refusedAsErased =
-  "Error: What this adds was erased: it stays erased, and isn't added.";
+  "Error: This was erased from the Brain and can't be added again.";
 
 /** The Brain's contract on its store, for a reader core no longer has. */
 const brain = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
@@ -348,7 +348,7 @@ describe("a person erased", { timeout: 120_000 }, () => {
       // Their own store was erased while it wrote: refused as such.
       handed: {
         error:
-          "Error: What this adds was erased: it stays erased, and isn't added.",
+          "Error: This was erased from the Brain and can't be added again.",
       },
       recalled: 0,
       left: nothingLeft,

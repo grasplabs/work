@@ -4,7 +4,7 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import { says } from "./agent-chat.ts";
@@ -126,7 +126,17 @@ describe("a member's own Microsoft 365, from Teams", setUpTime, () => {
     expect(response.headers.get("location")).toMatch(
       new RegExp(`^${clientOrigin}/connectors\\?connection=`, "u")
     );
-    const { lines, activities } = await reached(ann.teams.conversation);
+    // Asked again in their conversation, which answers in its own time.
+    const { lines, activities } = await vi.waitFor(
+      async () => {
+        const now = await reached(ann.teams.conversation);
+        expect(JSON.stringify(now.activities.at(-1))).toContain(
+          "You have the board meeting at ten."
+        );
+        return now;
+      },
+      { timeout: 20_000 }
+    );
     expect(lines).toContain(
       "Your Microsoft 365 is connected. I'll carry on with what you asked."
     );

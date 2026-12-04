@@ -10,7 +10,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors } from "@grasp-os/shared/connect";
+import { connectErrors, toolClassOf } from "@grasp-os/shared/connect";
 import type {
   ConnectCall,
   ConnectResult,
@@ -27,9 +27,7 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
-import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requirePointedResource } from "./app-pointers.ts";
@@ -42,7 +40,6 @@ import {
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
 import { nativeAction, nativeRelease, nativeServer } from "./connectors.ts";
-import { connections } from "./db/schema.ts";
 import {
   httpConfigOf,
   httpServer,
@@ -55,7 +52,6 @@ import {
   hashCall,
   idempotencyStore,
   keptOf,
-  originOf,
   recoveryWaitMs,
   replay,
   scopeOf,
@@ -82,6 +78,12 @@ import {
   withProvenance,
 } from "./policy.ts";
 import { markIfGrantLacks, pauseFor } from "./tokens.ts";
+import {
+  asChosen,
+  onlyReads,
+  requireChosen,
+  requireSuiteUnblocked,
+} from "./tool-choices.ts";
 
 /** What a call's server is used for: calling its tool. */
 type CallServer = Pick<McpServer, "call">;
@@ -167,6 +169,29 @@ const isAccessDenied = (
     return false;
   }
   return accessDeniedSchema.safeParse(parsed).success;
+};
+
+/**
+ * Whether a native connector's tool was refused access because the
+ * connection's grant lacks a right of the tool's own class while that
+ * class is on (`classesOn`, as core signed it), which marks it for its
+ * person to reconnect, in place (tokens.ts `markIfGrantLacks`). Any other
+ * refusal is the provider's to tell, with its reason: the connection stays
+ * connected, its tokens kept.
+ */
+const refusedForRights = async (
+  { env, connection, tool, classesOn }: Refusable,
+  result: McpToolResult
+): Promise<boolean> => {
+  if (!isAccessDenied(connection, result)) {
+    return false;
+  }
+  const { declared } = nativeAction(connection, tool.name);
+  return await markIfGrantLacks(env, connection.id, {
+    toolClass: toolClassOf(declared),
+    readOnly: declared.readOnly,
+    classesOn,
+  });
 };
 
 /** Most characters of a tool's error text connect logs. */
@@ -261,11 +286,6 @@ export interface CallProgress extends Repeat {
   claimed?: boolean;
   /** Set once a call of unknown outcome was taken up again to recover it. */
   recovery?: RecoveryMode;
-  /**
-   * Set once its connection is found: a native connector's, whose call of
-   * unknown outcome a run waits on for its person to resolve.
-   */
-  native?: boolean;
   /** Set once its connection is found: its connector, as the catalog names it. */
   provider?: string;
   /**
@@ -340,10 +360,23 @@ const actionFor = async (
   if (isNeverTool(action)) {
     throw connectErrors.create("connect.never");
   }
+  // The chat's agent's call of a connector's or a suite's tool goes by the
+  // choice stored for it now (tool-choices.ts): refused before anything
+  // is sent when nobody chose one, or it is Never; a suite's once its
+  // release is found to declare it, a connector's after its admin's block.
+  const chosenNow = async () =>
+    await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
     const native = nativeAction(connection, action);
+    // An admin's block on the suite is the last word, whoever calls.
+    await requireSuiteUnblocked(env.DB, connection, action);
+    const chosen = await chosenNow();
     return {
-      tool: native.tool,
+      tool: asChosen(
+        native.tool,
+        chosen,
+        onlyReads(toolClassOf(native.declared))
+      ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
       release: await nativeRelease(native.connector),
@@ -379,15 +412,16 @@ const actionFor = async (
   }
   if (connection.serverKind === "connector") {
     // A tool its server lists now, taken to be what the rules make of it.
-    const { tool, open } = await connectorAction(
+    const { tool, choice, open } = await connectorAction(
       env,
       connection,
       action,
-      claims.toolClass
+      claims.toolClass,
+      chosenNow
     );
     // A remote server's call of unknown outcome is never recovered.
     return {
-      tool,
+      tool: asChosen(tool, choice),
       recovery: "none",
       release: null,
       takesFiles: false,
@@ -457,22 +491,12 @@ const visitsOf = (
  * (`interactive`) waits for them to confirm it on a view of the exact
  * input (R7), a read that visits a web address too (`visitsOf`). A
  * workflow run's side effects come from reviewed code or pass a decision,
- * and run. The held action a person just confirmed (`held`) runs. Every
- * side effect of a turn nobody was there for (`unattended`) is held,
- * whoever makes it.
- *
- * RELEASE WINDOW (contract #2926: remove `restricted` here, with the claim). A
- * core a release behind still signs a call of a context in the retired
- * restricted mode (GRA-1940) `restricted` for up to 15 minutes after a
- * deploy: held, as that release expects, so nothing it holds back goes
- * out unconfirmed meanwhile. This release's core never signs it.
+ * and run. The held action a person just confirmed (`held`) runs.
  */
 const mustHold = (
-  { restricted, unattended, authority }: CapabilityClaims,
+  { authority }: CapabilityClaims,
   held: HeldAction | undefined
-): boolean =>
-  held === undefined &&
-  (restricted === true || unattended || authority.mode === "interactive");
+): boolean => held === undefined && authority.mode === "interactive";
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -679,62 +703,18 @@ const requireRecoverable = (
 };
 
 /**
- * Whether the call of unknown outcome `row` records would be recovered by
- * the same call made again now, as `requireRecoverable` lets one through:
- * its native action recovers, the build that claimed it serves it, nobody
- * must confirm it, and its last claim is past the claim timeout. A run's
- * step that got its unknown outcome waits for its person's resolution
- * only while it isn't (outcomes.ts `unresolvedUnder`).
- */
-export const recoverableNow = async (env: Env, row: Row): Promise<boolean> => {
-  const origin = originOf(row);
-  const connection = await drizzle(env.DB)
-    .select()
-    .from(connections)
-    .where(eq(connections.id, row.connectionId))
-    .get();
-  if (connection?.serverKind !== "native" || origin === null) {
-    return false;
-  }
-  let native: ReturnType<typeof nativeAction>;
-  try {
-    native = nativeAction(connection, row.action);
-  } catch {
-    // Not served by this release: nothing recovers it.
-    return false;
-  }
-  try {
-    requireRecoverable(row, {
-      recovery: native.declared.recovery,
-      release: await nativeRelease(native.connector),
-      mustConfirm: origin.restricted || origin.mode === "interactive",
-    });
-  } catch {
-    return false;
-  }
-  return true;
-};
-
-/**
  * Refuses a tool that isn't a read for work that may only read
  * (`readOnly`), before it is held or run: a read can't turn into a change
  * further on, whatever the code that called it asks. A read it holds only
  * because it would visit a web address (`visitsOf`) is still a read, and
- * waits for its person. Refuses a side effect of a turn nobody was there for
- * (`unattended`) that carries no end for what is held.
+ * waits for its person.
  */
 const requireAllowedEffect = (
-  { readOnly, unattended, heldUntil }: CapabilityClaims,
-  tool: McpTool,
-  sideEffect: boolean
+  { readOnly }: CapabilityClaims,
+  tool: McpTool
 ): void => {
   if (readOnly && !tool.readOnly) {
     throw connectErrors.create("connect.read_only");
-  }
-  // What nobody was there to ask for ends with the company's day: one
-  // signed without an end is refused, never held for good.
-  if (sideEffect && unattended && heldUntil === undefined) {
-    throw connectErrors.create("connect.invalid");
   }
 };
 
@@ -754,14 +734,22 @@ const keepOf = (
     ? true
     : undefined;
 
+/** What a refused call is weighed with (`refusedForRights`). */
+interface Refusable {
+  env: Env;
+  connection: Connection;
+  tool: McpTool;
+  input: Input;
+  /** The classes on for anyone: `CapabilityClaims.classesOn`. */
+  classesOn: CapabilityClaims["classesOn"];
+}
+
 /** One call of a read, its answer as the tool gave it. */
 const readOnce = async (
-  env: Env,
-  connection: Connection,
-  tool: McpTool,
-  input: Input,
+  called: Refusable,
   open: () => Promise<CallServer>
 ): Promise<Omit<CallDone, "sideEffect">> => {
+  const { env, connection, tool, input } = called;
   // Every refusal is behind: only now may a token be read.
   const server = await open();
   let answered: McpToolResult;
@@ -780,6 +768,11 @@ const readOnce = async (
   const read = withProvenance(connection, tool.name, answered);
   if (didNothing(connection.serverKind, read)) {
     throw await notPerformed(env, connection, read);
+  }
+  // Refused for a right its grant lacks: answered as on any connection
+  // that needs connecting again, once marked so.
+  if (await refusedForRights(called, read)) {
+    throw connectErrors.create("connect.connection_inactive");
   }
   const keep = keepOf(connection, answered);
   return {
@@ -808,13 +801,9 @@ const changeAfterWrite = async (
 };
 
 /** A side effect about to go out under its claimed key. */
-interface Sent {
-  env: Env;
+interface Sent extends Refusable {
   /** The call's capability ID, for what is logged of it. */
   callId: string;
-  connection: Connection;
-  tool: McpTool;
-  input: Input;
   /** The call's `_meta`: its effect key, for a native connector. */
   meta: Record<string, Json> | undefined;
   /**
@@ -856,10 +845,11 @@ const withFiles = (
  * outcome is unknown; freed only when the call certainly did nothing.
  */
 const sendClaimed = async (
-  { env, callId, connection, tool, input, meta, files, store }: Sent,
+  sent: Sent,
   server: CallServer,
   recovering = false
 ): Promise<Omit<CallDone, "sideEffect">> => {
+  const { env, callId, connection, tool, input, meta, files, store } = sent;
   let done: McpToolResult;
   try {
     done = withProvenance(
@@ -869,9 +859,15 @@ const sendClaimed = async (
     );
   } catch (error) {
     // Refused by connect itself before anything went out (a tool an admin
-    // blocked meanwhile, mcp-connectors.ts): nothing was sent, so the key
+    // blocked meanwhile, set to Never, or chosen otherwise than the call
+    // was prepared under: mcp-connectors.ts): nothing was sent, so the key
     // is free, as for a call that did nothing (below).
-    if (connectErrors.codeOf(error) === "connect.tool_blocked") {
+    const refusal = connectErrors.codeOf(error);
+    if (
+      refusal === "connect.tool_blocked" ||
+      refusal === "connect.tool_off" ||
+      refusal === "connect.class_changed"
+    ) {
       await (recovering ? store.spend() : store.release());
       throw error;
     }
@@ -910,15 +906,12 @@ const sendClaimed = async (
     throw await notPerformed(env, connection, done);
   }
   // ...or the provider refused it access, and the connection's grant lacks
-  // a right its connector asks for now: it is marked for its person to
-  // reconnect, in place, and the call answered as on any connection that
-  // needs it. A native connector's refusal comes before it acts (policy.ts
+  // a right of the tool's class: it is marked for its person to reconnect,
+  // in place, and the call answered as on any connection that needs it. A
+  // native connector's refusal comes before it acts (policy.ts
   // `uncertainFailure`), so the key is freed, as for a call that did
   // nothing: the same call goes through once they have reconnected.
-  if (
-    isAccessDenied(connection, done) &&
-    (await markIfGrantLacks(env, connection.id))
-  ) {
+  if (await refusedForRights(sent, done)) {
     await (recovering ? store.spend() : store.release());
     throw connectErrors.create("connect.connection_inactive");
   }
@@ -1126,9 +1119,8 @@ export const requireHeldFiles = async (
  * Carries out one call whose capability is verified: `claims` say exactly
  * this connection, resource, action and idempotency key, for this subject
  * and person. A side effect a person is there for (a read that visits a
- * web address too, `visitsOf`), or of a turn nobody was there for, is
- * held for the person instead (`pending`), unless it is the held action
- * `held` they just confirmed.
+ * web address too, `visitsOf`) is held for the person instead
+ * (`pending`), unless it is the held action `held` they just confirmed.
  * Throws a `connect.*` error when it refuses the call or the call fails;
  * `progress` says how far it got.
  */
@@ -1141,7 +1133,6 @@ export const carryOut = async (
 ): Promise<CallDone> => {
   const { authority, resource, idempotencyKey } = claims;
   const connection = await connectionFor(env, claims, call.connectionId, held);
-  progress.native = connection.serverKind === "native";
   progress.provider = connection.provider;
   const { input } = call;
   // MCP tools take an object of arguments.
@@ -1176,7 +1167,7 @@ export const carryOut = async (
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, visits.length > 0);
   progress.sideEffect = sideEffect;
-  requireAllowedEffect(claims, tool, sideEffect);
+  requireAllowedEffect(claims, tool);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, connection, tool, input);
   requirePointedResource(claims, connection, call.action, input);
@@ -1189,22 +1180,16 @@ export const carryOut = async (
     // has passed again (the capability core signed for this caller now,
     // the connection, the scope), never by a call a person must confirm,
     // which would be held anew instead.
-    const mustConfirm = mustHold(claims, held);
-    if (mustConfirm && store !== undefined) {
-      // Refused for that: kept on the row, so a run waiting on it isn't
-      // told it may be recovered now (`recoverableNow`), and run again,
-      // only to be refused again.
-      await store.requireConfirmation();
-    }
     requireRecoverable(recovering, {
       recovery: sideEffect ? recovery : "none",
       release,
-      mustConfirm,
+      mustConfirm: mustHold(claims, held),
     });
   }
   if (sideEffect && mustHold(claims, held)) {
-    // A workflow run's key is its step's and never made by connect:
-    // without one its side effect is refused, not held.
+    // A call no person is there for (`unattended`) brings its own key,
+    // never one connect makes: without one its side effect is refused,
+    // not held.
     if (idempotencyKey === null && authority.mode !== "interactive") {
       throw connectErrors.create("connect.idempotency_key_required");
     }
@@ -1220,7 +1205,10 @@ export const carryOut = async (
 
   if (!sideEffect) {
     return {
-      ...(await readOnce(env, connection, tool, input, open)),
+      ...(await readOnce(
+        { env, connection, tool, input, classesOn: claims.classesOn },
+        open
+      )),
       sideEffect,
     };
   }
@@ -1239,6 +1227,7 @@ export const carryOut = async (
     connection,
     tool,
     input,
+    classesOn: claims.classesOn,
     meta,
     files,
     store,

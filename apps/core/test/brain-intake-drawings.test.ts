@@ -1,12 +1,8 @@
 import type { Workspace } from "@grasp-os/shared/brain";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
-import onboardingMigrations from "../src/db/onboarding/migrations/migrations.js";
 import { onboardingStore } from "../src/onboarding/store.ts";
-import { intakesWith } from "./brain-intakes.ts";
 import { mockIdp } from "./idp.ts";
 import { aloneInTheStore, answering } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -22,7 +18,7 @@ import {
   zendeskClaim,
 } from "./onboarding-team.ts";
 import type { Ids, PartJudge } from "./onboarding-team.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // What the onboarding learned, in the brain (GRA-367,
 // src/onboarding/brain-intake.ts): once a piece of work is drawn, its
@@ -41,12 +37,10 @@ import { outcome, signedInApi } from "./sign-in.ts";
 // - What a record rests on lost, so deleting an interview can't find it.
 // - Someone else adding, or squatting on, the onboarding's own records.
 // - What someone said, approved or not, on their team's interviews'
-//   source: it has no transcript, for members and admins alike, and
-//   Grasp's staff read no brain at all.
+//   source: it has no transcript, for members, admins and Grasp's staff
+//   alike.
 
 const idp = mockIdp();
-
-const { asStaff } = intakesWith(idp);
 
 /** How long one takes, as a drawing shows it: its quickest and longest; none without. */
 const rangeOf = (
@@ -63,7 +57,7 @@ const ticketsDrawingFor = async (
 ) => {
   const brain = await api.brain.read();
   // The team's one piece of work in the brain: the rota, its lead's own,
-  // stays out. Found by its team, as staff read no name.
+  // stays out. Found by its team.
   const workflow = brain.workflows.find(({ teamId }) => teamId === ids.team);
   const drawing = workflow?.drawings?.at(-1);
   return {
@@ -90,20 +84,6 @@ const isNumber = (text: string): boolean =>
   /^(?:They do|The whole team does|One whole one|The step |When |\d)/u.test(
     text
   );
-
-/** A drawing as the store keeps it, read only as far as a test rewrites it. */
-const keptDrawing = z.looseObject({
-  heard: z.unknown(),
-  told: z.record(
-    z.string(),
-    z.looseObject({
-      gave: z.unknown(),
-      stepMinutes: z
-        .array(z.looseObject({ step: z.number(), minutes: z.unknown() }))
-        .optional(),
-    })
-  ),
-});
 
 /** A drawing the model answers with. */
 const drawingReply = (value: unknown): ProviderReply => ({
@@ -140,17 +120,15 @@ const givenWith = async (
 
 // A drawing reaches the brain only as far as the people it was drawn from
 // are checked to have told it, each part apart, from the first one
-// (GRA-1084, GRA-1987, brain-intake.ts `versionOf`), and Grasp's staff read
-// none of it. The lead is never one of a drawing's tellers while others do
-// the work (store.ts `#briefOf`), and `versionOf` leaves them out of every
-// count besides. The ways it can fail, tried here:
+// (GRA-1084, GRA-1987, brain-intake.ts `versionOf`). The lead is never
+// one of a drawing's tellers while others do the work (store.ts
+// `#briefOf`), and `versionOf` leaves them out of every count besides. The ways it can fail, tried here:
 //
 // - A step, a wait, how one starts or a one-line answer nobody is checked
 //   to have told, or one told of other work.
 // - A number someone didn't give, gave for other work or in another
 //   period, or gave as their own count; a count of people.
 // - A question for the next interviews.
-// - Staff reading what the company's people told.
 describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
   // The test draws and gives the brain each team itself, with a model
   // faked: the store's own alarm would try first, and take its replies.
@@ -485,70 +463,10 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
       own: "A sheet of open tickets.",
       open: [],
       counted: false,
-      // Each gave their own count, never shown.
-      volumes: [],
+      // Each gave their own count: only their middle stands, never one person's.
+      volumes: [["me", 32, 52]],
       takes: [3, 45],
       wrong: 2,
-    });
-  });
-
-  it("draws a drawing from before the checks again once migrated, and what its people told comes back", async () => {
-    const ids = await givenWith(fiveToldReply);
-    const store = onboardingStore(env);
-    // As a drawing was kept before the checks: no `heard`, no numbers as
-    // each gave them, no step's own normal minutes; given to the brain.
-    await runInDurableObject(store, (_instance, state) => {
-      for (const row of state.storage.sql
-        .exec<{ work: string; drawn: string }>(
-          "SELECT work, drawn FROM drawn_works WHERE drawn IS NOT NULL"
-        )
-        .toArray()) {
-        const {
-          heard: _heard,
-          told: tellers,
-          ...rest
-        } = keptDrawing.parse(JSON.parse(row.drawn));
-        const before = Object.fromEntries(
-          Object.entries(tellers).map(([person, each]) => {
-            const { gave: _gave, stepMinutes, ...others } = each;
-            return [
-              person,
-              {
-                ...others,
-                stepMinutes: stepMinutes?.map(({ step, minutes }) => ({
-                  step,
-                  minutes,
-                })),
-              },
-            ];
-          })
-        );
-        state.storage.sql.exec(
-          "UPDATE drawn_works SET drawn = ? WHERE work = ?",
-          JSON.stringify({ ...rest, told: before }),
-          row.work
-        );
-      }
-      // The onboarding's migration for the checks, as a wake runs it.
-      const sql = onboardingMigrations.migrations.m0024 ?? "";
-      for (const statement of sql.split("--> statement-breakpoint")) {
-        state.storage.sql.exec(statement);
-      }
-    });
-    await answering([fiveToldReply(ids)], async () => await store.drawNext());
-    await intake(ids, [zendeskClaim]);
-    const member = await signedInApi(idp, "user");
-    const read = await ticketsDrawingFor(member.api, ids);
-    expect({
-      decides: read.decides,
-      minutes: read.minutes,
-      volumes: read.volumes,
-      takes: read.takes,
-    }).toStrictEqual({
-      decides: "The priority of the ticket.",
-      minutes: [4, null, null],
-      volumes: [],
-      takes: [3, 45],
     });
   });
 
@@ -644,7 +562,7 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
         "Send the answer.",
       ],
       minutes: [6, null, null],
-      volumes: [],
+      volumes: [["me", 32, 52]],
       takes: [3, 45],
       wrong: 2,
     });
@@ -772,13 +690,5 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
       aboutTickets: true,
       told: [],
     });
-  });
-
-  it("gives Grasp's staff no drawing, as they read no brain", async () => {
-    const ids = await givenWith(fiveToldReply);
-    const staff = await asStaff();
-    await expect(outcome(ticketsDrawingFor(staff, ids))).resolves.toBe(
-      "role.forbidden"
-    );
   });
 });

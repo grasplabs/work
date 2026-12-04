@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { brainTeamGroupSaves, brainTeamGroups } from "./db/core/schema.ts";
-import { modelForRole, modelSettings, models } from "./models.ts";
+import { defaultModelOf, modelSettings, models } from "./models.ts";
 
 // The company's own groups of teams (GRA-1273): the brain's regions, the
 // prototype's `Workspace.teamGroups`. The kickoff's teams (GRA-528) carry
@@ -45,10 +45,6 @@ import { modelForRole, modelSettings, models } from "./models.ts";
 //   before and after (`brain_team_group_saves`), never changed, so an
 //   earlier set can be put back; its audit event names that save. The
 //   names stay out of the audit log, which holds identifiers only.
-//
-// Every group counts: `confirmed` is always true, and `confirmed_at` is set
-// on every row, kept for the release before, which reads a row without it
-// as a proposal (expand, then contract).
 
 const storedIdsSchema = z.array(z.string());
 
@@ -62,9 +58,6 @@ const idsOf = (stored: string): string[] => {
   }
 };
 
-/** A group as it is kept: every one counts. */
-type Group = Omit<TeamGroup, "confirmed">;
-
 /** The groups as kept, in the company's order. */
 export const teamGroupsOf = async (env: Env): Promise<TeamGroup[]> => {
   const rows = await drizzle(env.DB)
@@ -75,7 +68,6 @@ export const teamGroupsOf = async (env: Env): Promise<TeamGroup[]> => {
     id,
     name,
     teamIds: idsOf(teamIds),
-    confirmed: true,
   }));
 };
 
@@ -93,7 +85,7 @@ const keepGroups = async (
     detail,
   }: {
     before: readonly TeamGroup[];
-    groups: readonly Group[];
+    groups: readonly TeamGroup[];
     detail: Record<string, number>;
   }
 ): Promise<void> => {
@@ -113,7 +105,7 @@ const keepGroups = async (
     db
       .insert(brainTeamGroups)
       .select(
-        sql`SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), json_extract(value, '$.teamIds'), key, ${savedAt}, ${savedAt} FROM json_each(${rows})`
+        sql`SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), json_extract(value, '$.teamIds'), key, ${savedAt} FROM json_each(${rows})`
       ),
     outboxed(db, {
       actor: { type: "system" },
@@ -130,9 +122,7 @@ const keepGroups = async (
     db
       .insert(brainTeamGroupSaves)
       .select(
-        sql`SELECT ${save}, ${savedAt}, ${JSON.stringify(before)}, ${JSON.stringify(
-          groups.map((group) => ({ ...group, confirmed: true }))
-        )}`
+        sql`SELECT ${save}, ${savedAt}, ${JSON.stringify(before)}, ${JSON.stringify(groups)}`
       ),
   ]);
 };
@@ -203,7 +193,7 @@ const idFor = (name: string, taken: Set<string>): string => {
 /** Of `teams`, those in none of `groups`, and never placed (`ever`). */
 const inNoRegion = (
   teams: readonly Team[],
-  groups: readonly Group[],
+  groups: readonly TeamGroup[],
   ever: ReadonlySet<string> = new Set()
 ): Team[] => {
   const placed = new Set(groups.flatMap(({ teamIds }) => teamIds));
@@ -217,7 +207,10 @@ const nameKey = (name: string): string => name.trim().toLocaleLowerCase();
  * Of `groups`, the regions the map shows: those naming a team the brain
  * has (`known`). One whose teams are all gone takes no lobe.
  */
-const shown = (groups: readonly Group[], known: ReadonlySet<string>): Group[] =>
+const shown = (
+  groups: readonly TeamGroup[],
+  known: ReadonlySet<string>
+): TeamGroup[] =>
   groups.filter(({ teamIds }) => teamIds.some((id) => known.has(id)));
 
 /**
@@ -231,9 +224,9 @@ const shown = (groups: readonly Group[], known: ReadonlySet<string>): Group[] =>
 const arranged = (
   answer: Answer,
   unplaced: readonly Team[],
-  held: readonly Group[],
+  held: readonly TeamGroup[],
   known: ReadonlySet<string>
-): Group[] => {
+): TeamGroup[] => {
   const left = new Set(unplaced.map(({ id }) => id));
   const groups = held.map(({ id, name, teamIds }) => ({
     id,
@@ -270,14 +263,14 @@ const arranged = (
 const modelAnswer = async (
   env: Env,
   unplaced: readonly Team[],
-  held: readonly Group[]
+  held: readonly TeamGroup[]
 ): Promise<Answer> => {
   const settings = await modelSettings(env);
   if (settings.models.length === 0) {
     throw new Error("No AI provider to arrange the Brain's teams with.");
   }
   const { output } = await models(env).call({
-    model: modelForRole(settings, "quick"),
+    model: defaultModelOf(settings),
     system: instructions,
     input: JSON.stringify({
       teams: unplaced.map(({ id, name }) => ({ id, name })),

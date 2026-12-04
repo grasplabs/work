@@ -42,7 +42,7 @@ export const ExportMenu = ({
     try {
       await exportAs(file, format, i18n.locale);
     } catch {
-      toast.error(t`The export didn't work. Try again.`);
+      toast.error(t`This couldn't be exported. Try again.`);
     }
     setBusy(false);
   };

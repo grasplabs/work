@@ -113,6 +113,32 @@ describe("App code that a seal refuses", { timeout: 120_000 }, () => {
     ).resolves.toBe("version.inspection_failed");
   });
 
+  it("says the line of the App's file that threw while it was inspected", async () => {
+    // Types above the throw: the compiled module puts it on another line
+    // than the file does.
+    const fixture = await appWith(
+      withFiles(notesFiles(), {
+        "server/extra.ts":
+          'interface Shape {\n  name: string;\n}\n\nconst shape: Shape = { name: "x" };\nthrow new Error("broken " + shape.name);\nexport {};\n',
+      })
+    );
+    const refused: unknown = await seal(fixture).then(
+      () => {},
+      (error: unknown) => error
+    );
+    const { code, details } = z
+      .object({
+        code: z.string(),
+        details: z.object({ file: z.string(), line: z.number() }),
+      })
+      .parse(refused);
+    expect({ code, ...details }).toStrictEqual({
+      code: "version.inspection_failed",
+      file: "server/extra.ts",
+      line: 6,
+    });
+  });
+
   it("can't name a server module after an object's prototype", async () => {
     // Its modules are keyed by path in the generated entry: `__proto__`
     // is refused as a path, never taken for the map's prototype.

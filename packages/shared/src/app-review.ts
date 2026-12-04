@@ -1,12 +1,8 @@
 import type { AppDataPage, AppDataTable } from "./app-data.ts";
 import type { FileDiff, ReviewChange, TableRowRules } from "./apps.ts";
-import type {
-  PreviewAt,
-  PreviewBundle,
-  PreviewShown,
-  PreviewUpdate,
-} from "./chat.ts";
+import type { PreviewAt, PreviewBundle } from "./chat.ts";
 import type { DefinitionPlan } from "./data-model.ts";
+import type { AppId } from "./ids.ts";
 import type { PageProblem, PreviewStart } from "./pages.ts";
 import type { Permission } from "./permissions.ts";
 
@@ -100,6 +96,24 @@ export interface AppReview {
 }
 
 /**
+ * That the test data of an App's preview was emptied as its draft's data
+ * model changed in a way the records it held couldn't follow: once each
+ * time (`id`), and the tables whose change it was.
+ */
+export interface TestDataEmptied {
+  id: string;
+  tables: string[];
+}
+
+/** An App's published version's own build, read-only and with no lease, for its card picture. */
+export interface PreviewCapture {
+  app: AppId;
+  version: number;
+  artifact: string;
+  frameToken: string;
+}
+
+/**
  * The preview of an App's draft, for its builders (`apps.preview`): one
  * per App, shared by its builders, on a store of test data, never on the
  * App's data; each viewer acts in it as themselves.
@@ -122,17 +136,6 @@ export interface AppPreviewApi {
     version?: number
   ) => Promise<PreviewBundle>;
   /**
-   * What an open frame of the draft's preview, showing `shown`, takes at
-   * `revision`, the newest the preview knows of (`PreviewUpdate`): one
-   * build per revision, `app.preview_outdated` once the draft moved past
-   * `revision`.
-   */
-  update: (
-    app: string,
-    revision: number,
-    shown: PreviewShown
-  ) => Promise<PreviewUpdate>;
-  /**
    * Keeps `problem`, one the preview of the draft at `at` ran into at the
    * route `path`, for the next check of the draft by any builder's
    * agent. A report of a revision the draft moved past, or of a
@@ -145,6 +148,24 @@ export interface AppPreviewApi {
     problem: PageProblem
   ) => Promise<void>;
   /**
+   * The build for the App's card picture, counted as one of the version's
+   * three tries: only for an editor, while the current version is
+   * published and has no picture. Null otherwise.
+   */
+  capture: (app: string) => Promise<PreviewCapture | null>;
+  /**
+   * Made-up answers of `names`, the queries the picture of `version` read,
+   * by name, null where one didn't fit its declared shape; `language`
+   * where the App's name and description don't say one. At most two calls
+   * per capture. Null when `capture` would be, or they couldn't be written.
+   */
+  pictureSamples: (
+    app: string,
+    version: number,
+    names: readonly string[],
+    language: string
+  ) => Promise<Record<string, unknown> | null>;
+  /**
    * Logs how a frame of the preview started (`PreviewStart`), so a slow
    * open can be told from core's logs.
    */
@@ -154,6 +175,11 @@ export interface AppPreviewApi {
    * next call starts on an empty store. Not for an archived App.
    */
   resetData: (app: string) => Promise<void>;
+  /**
+   * Whether the preview's test data was emptied as the draft's data model
+   * changed (`TestDataEmptied`), since it was last reset: null otherwise.
+   */
+  testDataEmptied: (app: string) => Promise<TestDataEmptied | null>;
   /**
    * The tables of the preview's test data, on the data model of what it
    * shows, as the App's Data view lists the live ones (`AppDataTable`):

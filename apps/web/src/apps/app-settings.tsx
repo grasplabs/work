@@ -6,7 +6,6 @@ import type {
   ViewedApp,
 } from "@grasp-os/shared/apps";
 import type { OfferedCatalog } from "@grasp-os/shared/connect";
-import type { SurfaceSummary } from "@grasp-os/shared/pages";
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
@@ -66,8 +65,6 @@ import { WithInfo } from "../frame/info-tip.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
-import type { Loaded } from "../load-from-core.tsx";
-import { PageFrame } from "../pages/page-frame.tsx";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { AppAccessRequests } from "./app-access-requests.tsx";
@@ -84,12 +81,7 @@ import { AppWorkflows } from "./app-workflows.tsx";
 import { SaveAsBlueprint } from "./blueprints.tsx";
 import { ResourceBindings } from "./resource-bindings.tsx";
 import type { ResourcesPage } from "./resource-bindings.tsx";
-import {
-  optionsOf,
-  readSurfaces,
-  sectionLabels,
-  shownSections,
-} from "./settings-sections.ts";
+import { sectionLabels, shownSections } from "./settings-sections.ts";
 import type { AppSettingsSection } from "./settings-sections.ts";
 import { useAppRead } from "./use-app-read.ts";
 import type { AppRead } from "./use-app-read.ts";
@@ -98,8 +90,7 @@ import type { AppRead } from "./use-app-read.ts";
 // plainly, a section at a time: what it is called and where it stands
 // (General), whom it is shared with (Sharing), its History (unpublished
 // changes and published versions), its connections (with the workflows it
-// binds), webhooks, and the settings page the App
-// declares itself (Options). Its builders reach it beside the chat in
+// binds) and its webhooks. Its builders reach it beside the chat in
 // the App's workspace (app-workspace.tsx); anyone else who opens the
 // App, from the live App's bar (_shell.apps.$app_.settings.tsx). Each
 // section reads what it shows as it opens (use-app-read.ts), so one
@@ -174,8 +165,6 @@ export const Read = <T,>({
 // settings page's measure.
 const SETTINGS_MEASURE = "56rem";
 const INTEGRATION_MIN = "20rem";
-// How tall the App's own settings stand at least, so its page has room.
-const OPTIONS_TALL = "24rem";
 
 const styles = stylex.create({
   settings: {
@@ -254,11 +243,6 @@ const styles = stylex.create({
     margin: 0,
     padding: 0,
     listStyle: "none",
-  },
-  options: {
-    display: "flex",
-    flexDirection: "column",
-    minHeight: OPTIONS_TALL,
   },
 });
 
@@ -447,7 +431,7 @@ const ForBuilders = ({
           </CardHeader>
           <CardContent>
             <div {...stylex.props(styles.actions)}>
-              <ExportDefinition app={app} identity={identity} />
+              <ExportDefinition app={app} />
               {canBuild(identity.role) && currentVersion !== null ? (
                 <SaveAsBlueprint
                   app={app.id}
@@ -464,7 +448,7 @@ const ForBuilders = ({
           </CardContent>
         </section>
       </Card>
-      {app.archived || identity.staff || !isAdmin(identity.role) ? null : (
+      {app.archived || !isAdmin(identity.role) ? null : (
         <Card asChild>
           <section aria-label={t`Its data`}>
             <CardHeader>
@@ -773,7 +757,7 @@ const AppSharing = ({
   identity: Identity;
 }) => (
   <Sharing
-    editable={sharesApp(app, identity)}
+    editable={sharesApp(app)}
     identity={identity}
     owner={app.owner}
     subject={{ kind: "app", id: app.id }}
@@ -932,11 +916,11 @@ const Connections = ({
           }
         </Read>
       </section>
-      <AppAccessRequests app={app} identity={identity} />
+      <AppAccessRequests app={app} />
       <Read notedAbove read={resources}>
         {(page) => <ResourceBindings decides={decides} page={page} />}
       </Read>
-      <AppWorkflows app={app} identity={identity} />
+      <AppWorkflows app={app} />
     </div>
   );
 };
@@ -963,64 +947,18 @@ const Webhooks = ({
   );
 };
 
-// --- Options -------------------------------------------------------------
-
-/**
- * The App's own settings: its pages, at its settings surface's route,
- * with the person's own access and no more. Its router moves within the
- * frame; the settings page stays where it is.
- */
-const Options = ({
-  app,
-  surface,
-}: {
-  app: string;
-  surface: SurfaceSummary;
-}) => (
-  <div {...stylex.props(styles.options)}>
-    <PageFrame app={app} at={surface.path} embedded key={surface.path} />
-  </div>
-);
-
 // --- The settings --------------------------------------------------------
-
-/** Options: the App's own settings page, once core says it declares one. */
-const OptionsSection = ({
-  app,
-  options,
-}: {
-  app: string;
-  options: Loaded<SurfaceSummary[]> | undefined;
-}) => {
-  const { t } = useLingui();
-  const surface = optionsOf(options);
-  if (surface !== undefined) {
-    return <Options app={app} surface={surface} />;
-  }
-  if (options === undefined) {
-    return <LoadingLines />;
-  }
-  return options.state === "ready" ? (
-    <Text size="sm" color="muted">
-      {t`This App offers no options.`}
-    </Text>
-  ) : (
-    <NotLoadedState heading="h3" page={options} />
-  );
-};
 
 const SectionBody = ({
   section,
   app,
   identity,
   builds,
-  options,
 }: {
   section: AppSettingsSection;
   app: ViewedApp;
   identity: Identity;
   builds: boolean;
-  options: Loaded<SurfaceSummary[]> | undefined;
 }) => {
   if (section === "general") {
     return <General app={app} builds={builds} identity={identity} />;
@@ -1041,10 +979,7 @@ const SectionBody = ({
   if (section === "connections") {
     return <Connections app={app} builds={builds} identity={identity} />;
   }
-  if (section === "webhooks") {
-    return <Webhooks app={app} identity={identity} />;
-  }
-  return <OptionsSection app={app.id} options={options} />;
+  return <Webhooks app={app} identity={identity} />;
 };
 
 /** A section's tab: the workspace's address or the settings page's. */
@@ -1107,14 +1042,10 @@ export const AppSettings = ({
   within: "workspace" | "page";
 }) => {
   const { t, i18n } = useLingui();
-  const builds = buildsApp(app, identity);
-  const surfaces = useAppRead(app.id, readSurfaces);
-  const sections = shownSections(app, identity, {
-    options: optionsOf(surfaces) !== undefined,
-  });
-  // A section asked for by an address: there for whoever opens it.
-  // Options waits on whether the App declares them; anything else opens
-  // General.
+  const builds = buildsApp(app);
+  const sections = shownSections(app, identity);
+  // A section asked for by an address: there for whoever opens it;
+  // anything else opens General.
   const section = asked ?? "general";
   return (
     <div {...stylex.props(styles.settings)}>
@@ -1141,7 +1072,6 @@ export const AppSettings = ({
             builds={builds}
             identity={identity}
             key={`${app.id}/${section}`}
-            options={surfaces}
             section={section}
           />
         </div>

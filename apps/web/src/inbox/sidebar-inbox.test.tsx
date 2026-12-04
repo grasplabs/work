@@ -127,7 +127,7 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
     ): Promise<T> => await read(session),
   };
   const Frame = () => {
-    const items = useWaitingItems(who, true);
+    const items = useWaitingItems(who);
     const groups = useInboxGroups(items);
     return (
       <>

@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Sheet, SheetContent, SheetTitle } from "@grasp-os/ui/components/sheet";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -95,7 +95,7 @@ export const IntegrationSkeleton = () => {
           connection={words.connection}
           label={t`Loading the app`}
           mayDo={words.mayDo}
-          offer={isMemberAdmin(identity)}
+          offer={isAdmin(identity.role)}
         />
       </AppShellPage>
     </>

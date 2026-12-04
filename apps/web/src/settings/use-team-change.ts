@@ -3,6 +3,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
+import { codeOf } from "../error-words.ts";
 import { TeamChangeError } from "./team-changes.ts";
 
 /**
@@ -17,7 +19,11 @@ export const useTeamChange = (refresh: () => Promise<void>) => {
   /** What a refusal core explains says, if it is one. */
   const refusalOf = (error: unknown): string | undefined => {
     if (!(error instanceof TeamChangeError)) {
-      return undefined;
+      // Core's own answer (a directory pin), with its reference, or a
+      // dropped connection: never the sign-in service's.
+      return error instanceof CoreDroppedError || codeOf(error) !== undefined
+        ? changeFailureText(error)
+        : undefined;
     }
     if (error.status === 403) {
       return t`Only admins can change teams.`;
@@ -31,6 +37,17 @@ export const useTeamChange = (refresh: () => Promise<void>) => {
     }
     if (error.code === staffListTeamRefusals.notMadeYet) {
       return t`A team on the staff list has this name. It appears here once the staff list is confirmed.`;
+    }
+    // The sign-in service's own refusals that a change raced: a team
+    // deleted, or a person removed or taken off, since the page read them.
+    if (error.code === "TEAM_NOT_FOUND") {
+      return t`This team no longer exists. Reload the page.`;
+    }
+    if (error.code === "USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION") {
+      return t`Someone here is no longer a member of your company. Reload the page.`;
+    }
+    if (error.code === "USER_IS_NOT_A_MEMBER_OF_THE_TEAM") {
+      return t`Someone here is no longer in this team. Reload the page.`;
     }
     return undefined;
   };

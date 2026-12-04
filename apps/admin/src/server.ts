@@ -18,49 +18,55 @@
  * (src/rollout/scheduler.ts). Every fifth minute the cron also resumes
  * provisioning that isn't getting anywhere (src/hosting/reconcile.ts).
  * Each minute's run ends by telling staff of what failed or recovered
- * (src/alerts/alert.ts); the watch's own cron reads how Stephen fares
- * at every client every hour (src/clients/watch.ts).
+ * (src/alerts/alert.ts).
  * `AdminRuns` holds the admin's runs on Workerflow (src/workflow-runs.ts):
  * applying a client's settings now
  * (src/clients/apply.ts), attempts at provisioning a client placed in a
- * hosting destination (src/hosting/workflow.ts), and clients' deploys
- * (src/rollout/deploy.ts).
+ * hosting destination (src/hosting/workflow.ts), and organizations'
+ * rollouts (src/rollout/org-rollout.ts).
  *
  * `/mcp` is the admin's MCP server for Grasp's staff (src/admin/mcp.ts),
- * behind the same Access check.
+ * behind the same Access check, as `/live` is, where staff's open pages
+ * hear what changed (src/live.ts), held by `AdminLive`.
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
 import handler from "@tanstack/react-start/server-entry";
 import { env as workerEnv } from "cloudflare:workers";
 
+import type { Staff } from "./access-token.ts";
 import { withAccess } from "./access.ts";
-import type { Staff } from "./access.ts";
 import { adminHostRedirect } from "./admin-host.ts";
 import { adminMcp, adminMcpPath } from "./admin/mcp.ts";
 import { deliverAlerts } from "./alerts/alert.ts";
-import { watchCron, watchStephen } from "./clients/watch.ts";
 import { adminDatabase } from "./db/act.ts";
 import { invocationLeaseMs, withLease } from "./db/lease.ts";
 import { errorCode } from "./deploy/errors.ts";
 import { reconcileProvisioning } from "./hosting/reconcile.ts";
+import { liveSocket, livePath } from "./live.ts";
 import { importReleases } from "./releases/import.ts";
 import type { ImportResult } from "./releases/import.ts";
 import { runRolloutPass } from "./rollout/scheduler.ts";
 
 export { AdminRuns } from "./run-object.ts";
+export { AdminLive } from "./live.ts";
 
 declare module "@tanstack/react-start" {
   interface Register {
-    server: { requestContext: { staff: Staff } };
+    server: { requestContext: { staff: Staff; accessToken: string } };
   }
 }
 
-const withStaff = withAccess(async (request, staff) =>
-  new URL(request.url).pathname === adminMcpPath
-    ? await adminMcp(request, staff, workerEnv)
-    : await handler.fetch(request, { context: { staff } })
-);
+const withStaff = withAccess(async (request, staff, accessToken) => {
+  const { pathname } = new URL(request.url);
+  if (pathname === adminMcpPath) {
+    return await adminMcp(request, staff, accessToken, workerEnv);
+  }
+  if (pathname === livePath) {
+    return await liveSocket(request);
+  }
+  return await handler.fetch(request, { context: { staff, accessToken } });
+});
 
 /** Every this many minutes, the admin's cron resumes provisioning. */
 const TICK_MINUTES = 5;
@@ -98,10 +104,6 @@ export default {
     await withStaff(request, env, () => adminHostRedirect(request, env)),
   scheduled: async (controller, env) => {
     const at = new Date(controller.scheduledTime);
-    if (controller.cron === watchCron) {
-      await watchStephen(env, at);
-      return;
-    }
     // Every minute, the import, then the rollout pass, Edge's new release
     // among what it deploys; every fifth, provisioning's resumes. An
     // import that fails, or that another run holds, never keeps the rest

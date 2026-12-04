@@ -11,6 +11,18 @@ import { use, useDeferredValue, useEffect, useState } from "react";
 /** A value a loader has, or will have. */
 export type Deferred<T> = T | PromiseLike<T>;
 
+/**
+ * A part of a page as its loader read it, each part on its own
+ * (`Promise.allSettled`): what it read, or that reading it failed. One
+ * that failed says so in its place (`UnreadPart`, src/admin/failure.tsx),
+ * and the rest of the page shows.
+ */
+export type Part<T> = PromiseSettledResult<T>;
+
+/** What `part` read; undefined when reading it failed. */
+export const partValue = <T,>(part: Part<T>): T | undefined =>
+  part.status === "fulfilled" ? part.value : undefined;
+
 /** A value already in, as `use` takes it: settled, so it reads it at once. */
 interface SettledThenable<T> extends PromiseLike<T> {
   status: "fulfilled";

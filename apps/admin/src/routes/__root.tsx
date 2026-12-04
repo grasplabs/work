@@ -1,3 +1,4 @@
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
 import { sidebarStateScript } from "@grasp-os/ui/components/sidebar";
 import { I18nProvider } from "@grasp-os/ui/lib/i18n";
 import {
@@ -7,15 +8,13 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { fetchClientGrid, fetchReadiness } from "../admin/deployer-reads.ts";
 import { FrameFailure } from "../admin/failure.tsx";
 import { AdminFrame, FrameLoading, sidebarKey } from "../admin/frame.tsx";
 import { freshMs } from "../admin/org-reads.ts";
 import type { OrgReads } from "../admin/org-reads.ts";
-import { platformCounts } from "../admin/platform.ts";
-import { fetchReadiness } from "../admin/readiness.ts";
-import type { Readiness } from "../admin/readiness.ts";
 import { fetchStaff } from "../admin/staff-functions.ts";
-import { fetchClientGrid, fetchClientSummaries } from "../clients/functions.ts";
+import { fetchClientSummaries } from "../clients/org-functions.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 
 import styles from "../styles.css?url";
@@ -75,12 +74,10 @@ const RootDocument = ({ children }: { children: ReactNode }) => (
 );
 
 const Frame = () => {
-  const { clients, summaries, platform, staff, readiness } =
-    Route.useLoaderData();
+  const { clients, summaries, staff, readiness } = Route.useLoaderData();
   return (
     <AdminFrame
       clients={clients}
-      platform={platform}
       readiness={readiness}
       staff={staff}
       summaries={summaries}
@@ -102,6 +99,13 @@ const Frame = () => {
  *
  * The read asks every client's core, so not on every click: it stands
  * `freshMs`, and older, is read again behind the page shown.
+ *
+ * Each read stands on its own: the frame never fails for one. Organizations
+ * that couldn't be read say so in the sidebar, with a way to read them
+ * again (src/admin/frame.tsx), and the page under it still shows what it
+ * reads itself; staff that couldn't be read leave the profile its
+ * default name. Only a frame that can't be drawn at all shows
+ * `FrameFailure` (src/admin/failure.tsx).
  */
 export const Route = createRootRouteWithContext<AdminContext>()({
   // Rendered in the browser alone: the Worker answers a page with the
@@ -113,8 +117,6 @@ export const Route = createRootRouteWithContext<AdminContext>()({
   // Beside Platform, what the admin recorded alone: no account is read.
   // Every client's core is asked at once, beside the grid, never after it.
   loader: async () => {
-    const grid = fetchClientGrid();
-    const staff = fetchStaff();
     // Never awaited, nor a failure of the frame: the banner shows once it
     // is in, and stays away when it couldn't be read.
     const readiness = readinessOrNone();
@@ -126,14 +128,11 @@ export const Route = createRootRouteWithContext<AdminContext>()({
         return null;
       }
     })();
-    const clients = await grid;
-    return {
-      clients,
-      staff: await staff,
-      readiness,
-      platform: platformCounts(clients),
-      summaries,
-    };
+    const [clients, staff] = await Promise.allSettled([
+      fetchClientGrid(),
+      fetchStaff(),
+    ]);
+    return { clients, staff, readiness, summaries };
   },
   staleTime: freshMs,
   head: () => ({

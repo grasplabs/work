@@ -52,23 +52,22 @@ export const decisionPromptSchema = z
 /** Why a decision call was refused. */
 export const decisionErrors = defineErrorFamily({
   "decision.invalid": "That isn't a valid answer to a decision.",
-  "decision.not_found": "There's no such decision.",
-  "decision.forbidden":
-    "You aren't one of the people who answer this decision.",
+  "decision.not_found": "This decision no longer exists.",
+  "decision.forbidden": "You aren't one of the people asked to answer this.",
   "decision.closed":
-    "This decision has been answered, has timed out, or its run has ended.",
+    "This no longer needs an answer: someone answered it, it expired, or the run ended.",
   "decision.unconfirmed":
     "This answer wasn't confirmed in Grasp, so it wasn't recorded. Answer again and confirm it.",
   "decision.conflict":
     "This decision changed since you opened it. Review it again before you answer.",
   "decision.withheld":
-    "What this decision asks is withheld, so it can only be rejected.",
+    "Grasp can't show what this asks, so you can only reject it.",
   "decision.unavailable":
     "What this decision asks can't be shown right now, so it takes no answer yet. Try again in a moment.",
   "decision.cancelled":
     "You didn't confirm the answer, so nothing was recorded.",
   "decision.asking_paused":
-    "This page can't ask you to confirm an answer right now: another is open, you cancelled one moments ago, or you cancelled twice. Reload the page to answer again.",
+    "You can't confirm an answer right now. Reload the page to answer again.",
 });
 
 /**

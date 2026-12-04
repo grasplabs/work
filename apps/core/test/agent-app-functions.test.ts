@@ -9,6 +9,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import {
+  callsInto,
   chatOf,
   codeResults,
   codeStep,
@@ -19,6 +20,7 @@ import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, endEarlierChatGrants, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { functionRuns } from "./function-runs.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -187,9 +189,13 @@ const runIn = async (
         await requestGranted(idp, builder, { subject: chat.agent, ...request })
     )
   );
+  let entered: string[] = [];
   const asked = async (): Promise<void> => {
     try {
-      await chat.ask("Use the Notes App.");
+      // Each call into the chat's own object through a stub as it runs.
+      entered = await callsInto(chat.id, chat.chat.id, async () => {
+        await chat.ask("Use the Notes App.");
+      });
     } catch (error) {
       if (!mayStop || agentErrors.codeOf(error) !== "agent.history_revoked") {
         throw error;
@@ -197,7 +203,7 @@ const runIn = async (
     }
   };
   await Promise.all([asked(), during?.(chat, grants)]);
-  return { chat, returned: async () => await returned(chat) };
+  return { chat, entered, returned: async () => await returned(chat) };
 };
 
 const run = async (
@@ -219,7 +225,8 @@ const titlesOf = async ({
     env,
     { userId: builder.userId, role: "builder", teams: [] },
     app,
-    callOf(release, "notes.titles", {})
+    callOf(release, "notes.titles", {}),
+    "workflow"
   );
   return result;
 };
@@ -233,7 +240,8 @@ const noteAs = async (
     env,
     { userId: builder.userId, role: "builder", teams: [] },
     app,
-    callOf(release, "notes.create", { title })
+    callOf(release, "notes.create", { title }),
+    "workflow"
   );
 };
 
@@ -282,6 +290,27 @@ describe(
   "a chat's code calling an App's functions",
   { timeout: 120_000 },
   () => {
+    it("runs each call as Code Mode's, as the line each run writes names it", async () => {
+      const notes = await notesApp();
+      const app = JSON.stringify(notes.app);
+      const titles = JSON.stringify(callOf(notes.release, "notes.titles", {}));
+
+      const ran = await functionRuns(
+        async () =>
+          await run(
+            notes,
+            tryEach({ titles: `env.apps.call(${app}, stream(${titles}))` }),
+            ["read"]
+          )
+      );
+
+      expect(ran).toContainEqual({
+        origin: "code_mode",
+        kind: "query",
+        depth: 0,
+      });
+    });
+
     it("reads with a read permission, and writes only with a write permission", async () => {
       const notes = await notesApp();
       const app = JSON.stringify(notes.app);
@@ -317,11 +346,17 @@ describe(
           .parse(reading.disguised).error.code
       ).toBe("function.kind_mismatch");
 
-      const writing = await run(notes, tryEach(calls), ["read", "write"]);
+      const wrote = await runIn(notes, tryEach(calls), ["read", "write"]);
+      const writing = await wrote.returned();
       expect(writing.create).toMatchObject({ ok: true });
-      expect(writing.titles).toStrictEqual({
-        ok: true,
-        value: ["From the agent"],
+      expect({
+        titles: writing.titles,
+        // Its calls of the App, its audit and what it read, all kept in
+        // the chat's own object in process: none entered it through a stub.
+        entered: wrote.entered,
+      }).toStrictEqual({
+        titles: { ok: true, value: ["From the agent"] },
+        entered: ["send"],
       });
     });
 

@@ -33,6 +33,20 @@ const staging: DeployTarget = { env: "staging", optional: new Set() };
 
 const router = readFileSync("apps/router/wrangler.jsonc", "utf-8");
 
+/** The router's store secrets besides its key, by their production names. */
+const routerSecrets = [
+  "GOOGLE_CLIENT_SECRET",
+  "ENTRA_CLIENT_SECRET",
+  "RELAY_SIGNING_KEY",
+];
+/** The router's store secrets with `key` as its router key, in production or staging. */
+const routerStore = (key: string, stage: "production" | "staging") => [
+  key,
+  ...routerSecrets.map((name) =>
+    stage === "production" ? name : `${name}_STAGING`
+  ),
+];
+
 /** How a deploy's config came out: "deploys", or why it stopped. */
 const outcome = async (running: Promise<string>): Promise<string> => {
   try {
@@ -75,10 +89,18 @@ describe("a Worker's config as it deploys", () => {
   it("deploys the router's stage when the store lacks only the other stage's key", async () => {
     expect({
       production: await outcome(
-        filledConfig(router, account(["ROUTER_KEY"]).lookups, production)
+        filledConfig(
+          router,
+          account(routerStore("ROUTER_KEY", "production")).lookups,
+          production
+        )
       ),
       staging: await outcome(
-        filledConfig(router, account(["ROUTER_KEY_STAGING"]).lookups, staging)
+        filledConfig(
+          router,
+          account(routerStore("ROUTER_KEY_STAGING", "staging")).lookups,
+          staging
+        )
       ),
     }).toStrictEqual({ production: "deploys", staging: "deploys" });
   });
@@ -88,12 +110,16 @@ describe("a Worker's config as it deploys", () => {
       production: await outcome(
         filledConfig(
           router,
-          account(["ROUTER_KEY_STAGING"]).lookups,
+          account(routerStore("ROUTER_KEY_STAGING", "production")).lookups,
           production
         )
       ),
       staging: await outcome(
-        filledConfig(router, account(["ROUTER_KEY"]).lookups, staging)
+        filledConfig(
+          router,
+          account(routerStore("ROUTER_KEY", "staging")).lookups,
+          staging
+        )
       ),
     }).toStrictEqual({
       production:

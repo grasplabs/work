@@ -1,32 +1,29 @@
 /**
  * Asking a client's core for a report, as the grid asks for the onboarding
- * summary (onboarding.ts): through the router's route with the router
- * secret, signed with a key both derive from the client's auth secret for
- * that report alone. Core answers what the report's schema says.
+ * summary (onboarding.ts): through the router (`adminCaller`), signed with
+ * a key both derive from the client's admin call secret for that report
+ * alone. Core answers what the report's schema says.
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import type { z } from "zod";
 
-import { clientDomain, deploySecrets, ifStored } from "../deploy/context.ts";
-import { errorCode } from "../deploy/errors.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
+import type { CoreAddress } from "../core-address.ts";
+import { failureCode } from "../failure-code.ts";
 import { within } from "../live-reads.ts";
-import type { CoreAddress } from "./core-address.ts";
-import { healthTimeoutMs, routeOf } from "./grid.ts";
+import type { AdminCaller } from "./admin-call.ts";
+import { healthTimeoutMs } from "./org-live.ts";
 
 const encoder = new TextEncoder();
 
 /** What asking a client's core takes. */
 export interface CoreReportRequest {
   core: CoreAddress;
-  routerSecret: string;
-  /** The client's core auth secret, the signing key's source. */
-  authSecret: string;
+  /** The client's admin call secret, the signing key's source. */
+  callSecret: string;
   signal: AbortSignal;
 }
 
@@ -37,7 +34,7 @@ export interface CoreReportRequest {
  * Throws when the request fails without an answer.
  */
 export const signedCoreReport = async <T>(
-  { core, routerSecret, authSecret, signal }: CoreReportRequest,
+  { core, callSecret, signal }: CoreReportRequest,
   report: {
     path: string;
     purpose: string;
@@ -50,7 +47,7 @@ export const signedCoreReport = async <T>(
     ...report.fields,
     sentAt: new Date().toISOString(),
   });
-  const key = await hkdfHmacKey(authSecret, report.purpose, ["sign"]);
+  const key = await hkdfHmacKey(callSecret, report.purpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
@@ -58,7 +55,6 @@ export const signedCoreReport = async <T>(
     method: "POST",
     headers: {
       "content-type": "application/json",
-      [routerSecretHeader]: routerSecret,
       [platformUpdateSignatureHeader]: signature,
     },
     body,
@@ -80,54 +76,35 @@ export const signedCoreReport = async <T>(
 };
 
 /**
- * Asks active client `clientId`'s core through the router's route, as
- * `ask` does, within the grid's deadline; null when it can't be asked
- * (no domain, a secret missing, no route) or doesn't answer, logged as
- * `<what>.unread`. Never throws for its core.
+ * Asks active client `clientId`'s core through the router (`coreOf`, for
+ * the clients one request calls), as `ask` does, within the grid's
+ * deadline; null when it can't be asked (no domain, a secret missing, no
+ * such client) or doesn't answer, logged as `<what>.unread`. Never throws
+ * for its core.
  */
 export const askClientCore = async <T>(
-  env: Env,
+  coreOf: AdminCaller | null,
   clientId: string,
   what: string,
   ask: (request: CoreReportRequest) => Promise<T | null>
-): Promise<T | null> => {
-  const domain = clientDomain(env);
-  if (domain === null) {
-    return null;
-  }
-  return await within(
+): Promise<T | null> =>
+  await within(
     healthTimeoutMs,
     async (signal) => {
-      const secrets = await ifStored(async () => await deploySecrets(env));
-      if (secrets === null) {
-        return null;
-      }
-      const route = await routeOf(
-        env.ROUTER_HOSTS,
-        secrets.routerKey,
-        clientId,
-        `${clientId}.${domain}`,
-        env.DISPATCHER
-      );
-      if (typeof route === "string") {
+      const call = coreOf === null ? null : await coreOf(clientId);
+      if (call === null) {
         return null;
       }
       try {
         return await ask({
-          core: route.core,
-          routerSecret: route.secret,
-          authSecret: await clientAuthSecret(
-            secrets,
-            clientId,
-            route.generation
-          ),
+          core: call.address,
+          callSecret: call.callSecret,
           signal,
         });
       } catch (error) {
-        log.warn(`${what}.unread`, { clientId, error: errorCode(error) });
+        log.warn(`${what}.unread`, { clientId, error: failureCode(error) });
         return null;
       }
     },
     null
   );
-};

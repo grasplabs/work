@@ -1,5 +1,6 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { t } from "@lingui/core/macro";
+
+import { failureText } from "./error-words.ts";
 
 /**
  * The connection a call went on dropped before core answered it

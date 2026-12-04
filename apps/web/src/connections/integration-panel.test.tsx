@@ -28,12 +28,11 @@ import { integrationsOf } from "./integrations.ts";
 // against core's connections as the page reaches them over RPC, faked: an
 // admin connects a Composio toolkit in the library's consent dialog, for
 // everyone, consenting to its text word for word, and connecting sends the
-// tools chosen (reads on, changes off, to start) and that text;
-// members and Grasp's staff get nothing to connect it with; Microsoft 365
-// connects in the library's connect dialog, for everyone where an admin
-// chooses it and otherwise for the person alone, saying where they'll sign
-// in; and whoever may sign in to a lapsed native connection again finds it
-// under Manage.
+// tools chosen (reads on, changes off, to start) and that text; members
+// get nothing to connect it with; Microsoft 365 connects in the library's
+// connect dialog, for everyone where an admin chooses it and otherwise
+// for the person alone, saying where they'll sign in; and whoever may
+// sign in to a lapsed native connection again finds it under Manage.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -70,7 +69,8 @@ const tools: CatalogTool[] = [
 const entry = (
   source: "native" | "composio",
   id: string,
-  name: string
+  name: string,
+  more: Partial<OfferedCatalog["entries"][number]> = {}
 ): OfferedCatalog["entries"][number] => ({
   source,
   id,
@@ -82,6 +82,9 @@ const entry = (
   group: "Other",
   auth: "managed",
   offered: true,
+  // A native entry here is a suite's, as connect marks it.
+  ...(source === "native" && { suite: true }),
+  ...more,
 });
 
 const person = (change: Partial<Identity> = {}): Identity => ({
@@ -165,7 +168,10 @@ const opened = async (
   const integration = integrationsOf(
     [
       entry("composio", "hubspot", "HubSpot"),
-      entry("native", "microsoft", "Microsoft 365"),
+      // Where its sign-in page is, as the catalog names it.
+      entry("native", "microsoft", "Microsoft 365", {
+        signInHost: "login.microsoftonline.com",
+      }),
     ],
     connections
   ).find((each) => each.id === id);
@@ -252,35 +258,31 @@ describe("an app's panel", () => {
   it("has an admin connect a toolkit for everyone, consenting to its text word for word", async () => {
     const sent = await opened("hubspot", []);
     await press(buttons("Connect")[0]);
+    await press(buttons("Read the full consent")[0]);
     const dialog = dialogOf("Connect HubSpot");
     const shown = {
       consent: dialog?.textContent.includes(composioConsentText) ?? false,
       // Who uses a toolkit isn't asked: it is always everyone.
-      forEveryone: dialog?.textContent.includes("Everyone") ?? false,
-      choice: buttons("Just you").length,
+      choice: buttons("Just for you").length,
     };
-    // Every tool may change things too, asking first: none goes as a read.
-    await press(
-      document.querySelector('[aria-label="What Grasp may do: All tools"]')
-    );
-    await press(
-      [...document.querySelectorAll('[role="option"]')].find((each) =>
-        each.textContent.startsWith("Write")
-      )
-    );
-    await press(dialogAction("Connect"));
+    // Every tool on, the one that changes things asking first.
+    await press(document.querySelectorAll('[data-slot="radio-group-item"]')[1]);
+    await press(dialogAction("Allow and sign in"));
 
     expect({
       shown,
       sent,
       // Refused, it stays open and says so.
-      failed: dialogAction("Connect")?.dataset.status === "error",
+      failed: dialog?.querySelector('[role="alert"]') !== null,
     }).toStrictEqual({
-      shown: { consent: true, forEveryone: true, choice: 0 },
+      shown: { consent: true, choice: 0 },
       sent: [
         {
           toolkit: "hubspot",
-          tools: ["HUBSPOT_LIST_CONTACTS", "HUBSPOT_CREATE_NOTE"],
+          tools: [
+            { name: "HUBSPOT_LIST_CONTACTS", read: true },
+            "HUBSPOT_CREATE_NOTE",
+          ],
           consent: composioConsentText,
           returnTo: "/connectors/composio:hubspot",
         },
@@ -303,33 +305,18 @@ describe("an app's panel", () => {
       catalogTools: async () => await Promise.resolve(many),
     });
     await press(buttons("Connect")[0]);
-    // Every read at once, from the one control above the tools.
-    await press(
-      document.querySelector('[aria-label="What Grasp may do: All tools"]')
+    // Every read at once: the dialog starts with every tool that only reads.
+    // Then one change allowed on its own, choosing per tool.
+    await press(document.querySelectorAll('[data-slot="radio-group-item"]')[3]);
+    const one = document.querySelector(
+      '[aria-label="What Grasp may do: Update thing 77"]'
     );
     await press(
-      [...document.querySelectorAll('[role="option"]')].find((each) =>
-        each.textContent.startsWith("Read")
+      [...(one?.querySelectorAll("button") ?? [])].find(
+        (each) => each.textContent.trim() === "Write"
       )
     );
-    // Then one change allowed on its own, in its group.
-    for (const group of dialogOf("Connect HubSpot")?.querySelectorAll(
-      '[data-slot="app-group"] button[aria-expanded="false"][aria-controls]:not([role="combobox"])'
-    ) ?? []) {
-      // oxlint-disable-next-line no-await-in-loop -- one group at a time
-      await press(group);
-    }
-    await press(
-      document.querySelector(
-        '[aria-label="What Grasp may do: Update thing 77"]'
-      )
-    );
-    await press(
-      [...document.querySelectorAll('[role="option"]')].find((each) =>
-        each.textContent.startsWith("Write")
-      )
-    );
-    await press(dialogAction("Connect"));
+    await press(dialogAction("Allow and sign in"));
 
     const [first] = sent;
     const chosen = first !== undefined && "tools" in first ? first.tools : [];
@@ -365,7 +352,7 @@ describe("an app's panel", () => {
     };
     const sent = await opened("hubspot", [stopped]);
     await press(buttons("Connect again")[0]);
-    await press(dialogAction("Connect"));
+    await press(dialogAction("Allow and sign in"));
 
     // Only the connect: the stopped connection stays, with its consent, its
     // audience and its permissions, until someone disconnects it.
@@ -405,7 +392,7 @@ describe("an app's panel", () => {
       { ...stopped, tools: ["HUBSPOT_CREATE_NOTE"], readTools: [] },
     ]);
     await press(buttons("Connect again")[0]);
-    await press(dialogAction("Connect"));
+    await press(dialogAction("Allow and sign in"));
 
     expect(
       sent.map((each) => ("toolkit" in each ? each.tools : each))
@@ -474,7 +461,7 @@ describe("an app's panel", () => {
       ],
     });
     await press(buttons("Connect again")[0]);
-    await press(dialogAction("Connect"));
+    await press(dialogAction("Allow and sign in"));
 
     // From what the stopped one allowed; the one that works is left alone.
     expect(
@@ -504,14 +491,17 @@ describe("an app's panel", () => {
       },
     });
     await press(buttons("Connect")[0]);
-    // Pressed twice while core starts it: one start.
+    // While core starts it, there is no Sign in to press again.
     await press(dialogAction("Sign in to Microsoft 365"));
-    await press(dialogAction("Sign in to Microsoft 365"));
-    const once = sent.length;
-    // Closed and opened again, for everyone this time.
-    await press(buttons("Cancel")[0]);
+    const once = {
+      starts: sent.length,
+      again: dialogAction("Sign in to Microsoft 365"),
+    };
+    // Closed by its corner, the dialog's over the panel's, and opened again,
+    // for everyone this time.
+    await press(buttons("Close").at(-1));
     await press(buttons("Connect")[0]);
-    await press(buttons("Everyone")[0]);
+    await press(buttons("For the company")[0]);
     await press(dialogAction("Sign in to Microsoft 365"));
     // The first, just for the admin, answers last: it sends the browser nowhere.
     await act(async () => {
@@ -532,19 +522,19 @@ describe("an app's panel", () => {
       scopes: sent.map((each) => ("scope" in each ? each.scope : each)),
       went,
     }).toStrictEqual({
-      once: 1,
+      once: { starts: 1, again: undefined },
       scopes: ["personal", "shared"],
       went: ["https://login.example.test/shared"],
     });
   });
 
-  it("has an admin connect Microsoft 365 for everyone, saying where they'll sign in", async () => {
+  it("has an admin connect Microsoft 365 for the company, saying where they'll sign in", async () => {
     const sent = await opened("microsoft", []);
     await press(buttons("Connect")[0]);
     const where = dialogOf("Connect Microsoft 365")?.textContent.includes(
       "login.microsoftonline.com"
     );
-    await press(buttons("Everyone")[0]);
+    await press(buttons("For the company")[0]);
     await press(dialogAction("Sign in to Microsoft 365"));
 
     expect({ where, sent }).toStrictEqual({
@@ -562,7 +552,7 @@ describe("an app's panel", () => {
   it("has a member connect Microsoft 365 for themselves alone, with no choice", async () => {
     const sent = await opened("microsoft", [], person({ role: "user" }));
     await press(buttons("Connect")[0]);
-    const choice = buttons("Everyone").length;
+    const choice = buttons("For the company").length;
     await press(dialogAction("Sign in to Microsoft 365"));
 
     expect({ choice, sent }).toStrictEqual({
@@ -577,17 +567,10 @@ describe("an app's panel", () => {
     });
   });
 
-  it("gives members and Grasp's staff nothing to connect a toolkit with", async () => {
+  it("gives members nothing to connect a toolkit with", async () => {
     await opened("hubspot", [], person({ role: "user" }));
-    const member = buttons("Connect").length;
-    act(() => {
-      root?.unmount();
-    });
-    document.body.innerHTML = "";
-    await opened("hubspot", [], person({ staff: true }));
-    const staff = buttons("Connect").length;
 
-    expect({ member, staff }).toStrictEqual({ member: 0, staff: 0 });
+    expect(buttons("Connect")).toHaveLength(0);
   });
 
   it("offers signing in again to a lapsed native connection under Manage", async () => {
@@ -596,6 +579,7 @@ describe("an app's panel", () => {
         id: "c1",
         source: "native",
         provider: "microsoft",
+        suite: true,
         name: "Microsoft 365",
         scope: "personal",
         status: "needs_reauth",
@@ -620,6 +604,7 @@ describe("an app's panel", () => {
         id: "c1",
         source: "native",
         provider: "microsoft",
+        suite: true,
         name: "Microsoft 365",
         scope: "personal",
         status: "active",

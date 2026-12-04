@@ -1,4 +1,9 @@
-import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import {
+  connectorManifestSchema,
+  isSuite,
+  recordlessConnectors,
+  shadowingConnectors,
+} from "@grasp-os/runtime/connector";
 import type { ConnectorManifest, SignIn } from "@grasp-os/runtime/connector";
 import { log } from "@grasp-os/shared/log";
 
@@ -37,15 +42,33 @@ for (const { manifest, code } of bundled) {
   }
 }
 
+// What build.ts refuses of a release as a whole, held again here in case
+// one got through: a connector serving an MCP server under another's
+// provider, whose connections would be taken for that provider's, and one
+// without a record that no suite's record signs in for. Each is left out.
+const loaded = [...connectors.values()].map(({ manifest }) => manifest);
+for (const name of shadowingConnectors(loaded)) {
+  connectors.delete(name);
+  log.error("connectors.shadowing", { connector: name });
+}
+for (const name of recordlessConnectors(loaded)) {
+  connectors.delete(name);
+  log.error("connectors.recordless", { connector: name });
+}
+
 /**
- * The apps' records by provider. Two connectors claiming one app, a record
- * either way, would leave it unclear whose record signs in and whose code
- * gets the token: no record does (build.ts refuses such a release; this is
- * in case one got through).
+ * The apps' records by provider. Two connectors each with a record for one
+ * app would leave it unclear whose record signs in and whose code gets the
+ * token: no record does (build.ts refuses such a release; this is in case
+ * one got through). A connector written with the old kit has no record:
+ * it runs on its suite's connections, where one names it as their server
+ * (connect's sample connectors), until GRA-2329 removes the kit.
  */
 const apps = new Map<string, AppRecord>();
 const claims = Map.groupBy(
-  [...connectors.values()].map(({ manifest }) => manifest),
+  [...connectors.values()].flatMap(({ manifest }) =>
+    manifest.signIn === undefined ? [] : [manifest]
+  ),
   ({ provider }) => provider
 );
 for (const [provider, claimed] of claims) {
@@ -57,7 +80,7 @@ for (const [provider, claimed] of claims) {
       signIn: manifest.signIn,
       hosts: manifest.hosts,
     });
-  } else if (claimed.some(({ signIn }) => signIn !== undefined)) {
+  } else {
     log.error("connectors.duplicate_app", { provider });
   }
 }
@@ -77,3 +100,17 @@ export const appRecord = (provider: string): AppRecord | undefined =>
 
 /** Every app's record of this release. */
 export const appRecords = (): readonly AppRecord[] => [...apps.values()];
+
+/**
+ * The record of `provider` if it is one of this release's suites: an app
+ * whose connector pins its sign-in to the organization's own tenant
+ * (runtime/connector's `isSuite`).
+ */
+export const suiteRecord = (provider: string): AppRecord | undefined => {
+  const record = apps.get(provider);
+  return record !== undefined && isSuite(record) ? record : undefined;
+};
+
+/** The records of this release's suites. */
+export const suiteRecords = (): readonly AppRecord[] =>
+  appRecords().filter((record) => isSuite(record));

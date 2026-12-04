@@ -1,9 +1,13 @@
-import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
+import {
+  DELETE_DAYS,
+  STARTING_ORG_RULES,
+} from "@grasp-os/shared/admin/onboarding-admin";
 import type { OrgRules } from "@grasp-os/shared/admin/onboarding-admin";
 import {
   addDays,
   addWorkingDays,
   dayOf,
+  daysBetween,
 } from "@grasp-os/shared/admin/org-record";
 import type {
   DrawnWork,
@@ -31,9 +35,11 @@ import type {
   ApprovedFact,
   InterviewApproval,
   InterviewFact,
+  InterviewFeedback,
   InterviewLine,
   InterviewParticipation,
   InterviewProgress,
+  InterviewLater,
   InterviewSaved,
   InterviewSession,
   InterviewWithdrawal,
@@ -53,7 +59,9 @@ import type {
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   agreementsSchema,
+  leadsOfTeam,
   minTeamShown,
+  planDays,
   planSchema,
   remindAfterWorkingDays,
 } from "@grasp-os/shared/onboarding";
@@ -65,11 +73,17 @@ import type {
   FailedMail,
   LinkToSend,
   OnboardingReview,
+  MailHeld,
   OnboardingView,
   Plan,
   Roster,
   SettleChoice,
 } from "@grasp-os/shared/onboarding";
+import type {
+  Campaign,
+  CampaignAsk,
+  CampaignTeam,
+} from "@grasp-os/shared/onboarding-campaign";
 import {
   noChoices,
   setupChoicesSchema,
@@ -105,7 +119,12 @@ import type {
   StephenSetup,
   StephenSetupView,
 } from "@grasp-os/shared/onboarding-staff";
-import { DurableObject } from "cloudflare:workers";
+import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
+import type {
+  AdminDeckView,
+  OpportunityDeck,
+} from "@grasp-os/shared/opportunity-deck";
+import { companyNameOf } from "@grasp-os/shared/organization";
 import {
   and,
   asc,
@@ -156,7 +175,6 @@ import {
   events,
   leftAddresses,
   interviewStates,
-  interviewSettings,
   interviews,
   linesToForget,
   spokenKeys,
@@ -173,15 +191,17 @@ import {
   participations,
   people,
   readbacks,
+  teamCoLeads,
   teamCounts,
   teams,
   checkedDifferences,
   settledWorks,
   usage,
+  voiceConversations,
   voiceUse,
   works,
 } from "../db/onboarding/schema.ts";
-import { inJurisdiction } from "../durable-objects.ts";
+import { CoreObject, objectNamed, withOwnObject } from "../durable-objects.ts";
 import {
   emailHashOf,
   erasedEmailsAmong,
@@ -193,14 +213,27 @@ import {
   dropMailAbout,
   mailAbout,
   mailState,
+  mailWaitsForLimit,
+  releaseHeld,
   queueAgain,
   queueMail,
 } from "../mail-outbox.ts";
 import type { MailState, MailToQueue } from "../mail-outbox.ts";
-import { mailDomain, mailSends, sendMail } from "../mail.ts";
+import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
+import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
-import { intakeIds, intakeOf, withoutNames } from "./brain-intake.ts";
-import type { IntakeClaim, IntakeDrawing, TeamIntake } from "./brain-intake.ts";
+import {
+  checkedOwnCounts,
+  intakeIds,
+  intakeOf,
+  withoutNames,
+} from "./brain-intake.ts";
+import type {
+  IntakeClaim,
+  IntakeDrawing,
+  OwnCount,
+  TeamIntake,
+} from "./brain-intake.ts";
 import {
   candidateId,
   candidateInputOf,
@@ -276,8 +309,8 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 //   to: the first whose verified address it was sent to (`#heldAt`).
 //   What each person does on their link is in the onboarding's own log,
 //   which only staff read, never in the audit log, which the company's
-//   admin reads: it would tell them who talked, and when. A delete from
-//   the link too: the admin sees each lead's status, so its moment alone
+//   admin reads: what someone does with what they said is theirs. A
+//   delete from the link too: the admin sees each lead's status, so its moment alone
 //   would tell them which lead it was (GRA-368).
 // - A deleted interview left anywhere (GRA-368): deleting one, from its
 //   link, by staff, with a new start or by taking someone off the roster,
@@ -329,6 +362,89 @@ const queuedKey = "forget_lines_queued";
  * no change since reads the same key and text and adds nothing.
  */
 const kickoffChangesKey = "kickoff_changes";
+
+/**
+ * The KV keys of the opportunity deck (`@grasp-os/shared/opportunity-deck`):
+ * the last one put together, the staff member's ask the alarm owes (by
+ * email, since when, the purge mark it began at, and when the alarm began
+ * putting it together), why the last attempt was held back, the
+ * fingerprint of what the last one was made from (`deckView`), and how
+ * many were asked today. A purge, and any erasure it may rest on, drops
+ * all but the count (`#forgetDeck`).
+ */
+const deckKey = "opportunity_deck";
+const deckOwedKey = "opportunity_deck_owed";
+const deckHeldKey = "opportunity_deck_held";
+const deckSourcesKey = "opportunity_deck_sources";
+const deckAsksKey = "opportunity_deck_asks";
+
+/**
+ * The day's mail limit the gateway last said it held the outbox's mail to
+ * (mail.ts, `capped`), for the admin's notice; absent while it said none.
+ */
+const mailLimitKey = "mail_limit";
+
+/**
+ * Set while the last send, of the outbox's or a guest's code, was refused
+ * because staff stopped the organization's mail; gone once one is sent
+ * (`noteMailFlow`): the admin's paused notice.
+ */
+const mailStoppedKey = "mail_stopped";
+
+/** The deck's ask, as the alarm owes it (`deckOwedKey`). */
+const deckOwedSchema = z.strictObject({
+  email: z.string(),
+  since: z.string(),
+  mark: z.int(),
+  /** When the alarm began putting it together; none before it did. */
+  started: z.string().nullable().default(null),
+});
+
+/** How many decks were asked for on `day` (`deckAsksKey`). */
+const deckAsksSchema = z.strictObject({ day: z.string(), count: z.int() });
+
+/**
+ * The most decks asked for in a day: each is up to a dozen calls of the
+ * map's model on Grasp's key (opportunity-deck.ts), and nothing else
+ * bounds how often staff ask.
+ */
+const decksPerDay = 3;
+
+/**
+ * The longest one alarm runs, as Cloudflare cuts an alarm handler off
+ * (15 minutes of wall time), and a minute: a deck begun longer ago and not
+ * done was cut off, by that or a restart (`deckNext`).
+ */
+const deckAttemptMs = 16 * 60 * 1000;
+
+/** Why the last deck was held back (`deckHeldKey`). */
+const deckHeldSchema = z.strictObject({
+  at: z.string(),
+  reasons: z.array(z.string()),
+});
+
+/**
+ * What core gives the store for what it can't import, its modules reading
+ * the store back (onboarding/object.ts): each made for the env of the
+ * object's own work (`withOwnObject`).
+ */
+export interface OnboardingHooks {
+  /** How claims and drawings that stop standing are taken out of use in the Brain (`#removeFallen`). */
+  removeFallen: SourceRemover;
+  /** How what Grasp proposes for a routine is asked (`#proposer`). */
+  proposer: Proposer;
+  /** How the Brain's teams in no region are arranged into regions (`#arrange`). */
+  arrange: () => Promise<void>;
+  /** How the opportunity deck is put together (`#makeDeck`). */
+  makeDeck: DeckMaker;
+}
+
+/** How the deck is put together for a staff member, by email (core's onboarding/opportunity-deck.ts). */
+export type DeckMaker = (
+  email: string
+) => Promise<
+  { deck: OpportunityDeck; sources: string } | { heldBack: string[] }
+>;
 
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
@@ -407,9 +523,14 @@ const rosterErasurePrefix = "roster_erasure_owed:";
  */
 const kickoffErasurePrefix = "kickoff_erasure_owed:";
 
+/**
+ * The onboarding's object: within its own work (its hooks,
+ * `OnboardingHooks`), the object itself, in process (durable-objects.ts
+ * `objectNamed`).
+ */
 export const onboardingStore = (
   env: Pick<Env, "ONBOARDING" | "DURABLE_OBJECT_JURISDICTION">
-) => inJurisdiction(env, env.ONBOARDING).getByName(storeName);
+) => objectNamed(env, env.ONBOARDING, storeName);
 
 /** What the audit log names as acted on. */
 const target = { type: "onboarding", id: storeName } as const;
@@ -427,6 +548,50 @@ const waits = (id: string, known: Set<string>, waited: Set<string>) =>
 /** Most calls one link makes in a minute: a person talks far slower. */
 const linkCallsPerMinute = 60;
 
+/**
+ * Why no live conversation was held (`reserveListening`): one of the
+ * link's still live, all the deployment's conversations held, the link's
+ * holds not yet settled, or the day's listening spent.
+ */
+export type ListeningRefusal = "elsewhere" | "busy" | "closing" | "spent";
+
+/**
+ * How a live conversation is counted in the onboarding's use: its own
+ * kind, never Stephen's voice alone, as the agent listens, answers and
+ * speaks.
+ */
+const conversationTook = {
+  purpose: "interviews",
+  model: "conversation",
+} as const satisfies Took;
+
+/**
+ * How long a conversation held but not yet named at ElevenLabs counts as
+ * still opening: longer than core waits on ElevenLabs as it opens one
+ * (voice.ts, 10 s).
+ */
+const openingSeconds = 60;
+
+/**
+ * How long a conversation ElevenLabs knows nothing of keeps its hold: the
+ * token it was opened with may still join it before then; after that it
+ * never started (a join that failed), and all it held is given back.
+ */
+const unjoinedSeconds = 10 * 60;
+
+/**
+ * How long a held conversation may still run, from when it was held: its
+ * token may join it until `unjoinedSeconds`, and it runs the longest a
+ * conversation does from then. Until ElevenLabs reports it over, it counts
+ * as live that long (`reserveListening`): core never learns when it was
+ * joined.
+ */
+const liveSeconds = unjoinedSeconds + platformAi.agent.maxConversationSeconds;
+
+/** The time `seconds` before `time` (ms since the epoch), as ISO 8601. */
+const secondsBefore = (time: number, seconds: number): string =>
+  new Date(time - seconds * 1000).toISOString();
+
 /** Why a link refused a request, as links.ts answers it. */
 export type LinkRefusal =
   | "interview.link_invalid"
@@ -437,7 +602,11 @@ export type LinkRefusal =
   | "interview.limited"
   | "interview.not_participating"
   | "interview.notice_changed"
-  | "interview.withdrawn";
+  | "interview.withdrawn"
+  | "interview.finished"
+  | "interview.no_address"
+  | "interview.no_mail"
+  | "interview.invalid";
 
 /**
  * Who opens a link (links.ts): the account their session is for, and the
@@ -632,8 +801,56 @@ const agreementsKey = (agreements: Agreements | null): string =>
 const linkCheckMs = 60 * 60 * 1000;
 /** How long after someone agrees before the alarm draws what they said. */
 const drawAfterMs = 15_000;
+/** Whether a person gave no count of their own in a drawing. */
+const gaveNothing = (told: Told): boolean =>
+  told.gave === undefined ||
+  (told.gave.quiet === null && told.gave.busy === null);
+
+/** As much of a drawing as keeping a person's numbers from the one before needs (`#withNumbersKept`). */
+const keptNumbersSchema = z.object({
+  drawn: z.object({
+    per: z.enum(["week", "month"]),
+    told: z.record(
+      z.string(),
+      z.object({
+        volumeOf: z.enum(["me", "team", "unknown"]).optional(),
+        volume: z.tuple([z.number(), z.number()]).nullable(),
+        takes: z.tuple([z.number(), z.number(), z.number()]).nullable(),
+        gave: z
+          .object({
+            quiet: z.number().nullable(),
+            busy: z.number().nullable(),
+            per: z.enum(["week", "month"]).nullable(),
+            takes: z.tuple([
+              z.number().nullable(),
+              z.number().nullable(),
+              z.number().nullable(),
+            ]),
+          })
+          .optional(),
+      })
+    ),
+  }),
+  agreed: z.record(z.string(), z.string()),
+});
+
+/** A drawing's own counts as checked (`drawnWorks.counts`). */
+const ownCountsSchema = z.array(
+  z.object({ weekly: z.number(), minutes: z.number().nullable() })
+);
+
+/** What the admin opening a team's links is noted as (`openTeamLinks`), about the team. */
+const teamOpenedEvent = "links.opened";
+
 /** How long a drawing that failed waits before it's tried again, each time; then it's given up. */
 const drawRetryMs = [60_000, 5 * 60_000, 30 * 60_000] as const;
+/**
+ * A team's map or a piece of work, past those: tried again this often, this many times more (two
+ * days), before it is given up; a map's team gets its links meanwhile. An outage of the drawing model left teams
+ * with no map at all (a simulated run, 2026-11-28).
+ */
+const mapRetryLaterMs = 6 * 60 * 60_000;
+const mapRetriesLater = 8;
 /** How long a proposal asked is claimed: past the 3 minutes the gateway gives a call. */
 const proposeClaimMs = 5 * 60_000;
 /** When a proposal given up is due: never. */
@@ -802,6 +1019,14 @@ const admissionSql = (person: string): SQL =>
 
 /** An address as `links.sent_to_email` keeps it, and a sign-in's is compared. */
 const foldedAddress = (email: string): string => email.trim().toLowerCase();
+
+/** Whose interview a local stack opens when nobody signed in is on the list (`devLinkFor`). */
+const devPerson = {
+  id: "dev-noor",
+  team: "dev-finance",
+  name: "Noor de Vries",
+  email: "noor@acme.test",
+} as const;
 
 /**
  * An erasure the onboarding still owes the new Brain (`owedErasures`), for
@@ -1077,9 +1302,6 @@ const agreedAbout = (
     return at === undefined ? [] : [[person, at]];
   });
 
-/** What the lab's drawings took: not the onboarding's to count. */
-const noMeter = (): void => undefined;
-
 export interface TurnContext {
   kind: InterviewKind;
   /** Their first name, their team, and their lead's first name. */
@@ -1112,14 +1334,12 @@ export interface AdminInterviewFacts {
   out: number;
   confirmed: number;
   rating: number | null;
+  /** What they wrote with their rating, about talking to Stephen; null when they wrote nothing. */
+  feedback: string | null;
   typed: boolean;
   interviewer: NonNullable<InterviewProgress["interviewer"]> | null;
   /** Of the facts kept in, those they chose to share with their team (GRA-1987). */
   shared: number;
-  /** Which Stephen held its last turn (`stephenVersion`); null before that was kept. */
-  version: string | null;
-  /** The language its last turn was held in; null before a turn ran. */
-  locale: string | null;
 }
 
 /** `text` as JSON, or undefined when it isn't JSON, for a schema to refuse. */
@@ -1145,13 +1365,11 @@ const documentOf = (row: {
   name: string;
   at: string;
   reading: string;
-  answer: string | null;
 }): OnboardingDocument => ({
   id: row.id,
   name: row.name,
   at: row.at,
   reading: storedDocumentReadingSchema.parse(JSON.parse(row.reading)),
-  answer: row.answer,
 });
 
 /** How the log names someone who did something on their own interview link. */
@@ -1175,6 +1393,8 @@ interface InterviewCounts {
   out: number;
   confirmed: number;
   rating: number | null;
+  /** What they wrote with their rating, about talking to Stephen; null when they wrote nothing. */
+  feedback: string | null;
   typed: boolean;
   interviewer: NonNullable<InterviewProgress["interviewer"]> | null;
   /** Of the facts kept in, those they marked as shared as how their team works (GRA-1987). */
@@ -1188,6 +1408,7 @@ const noCounts: InterviewCounts = {
   out: 0,
   confirmed: 0,
   rating: null,
+  feedback: null,
   typed: false,
   interviewer: null,
   shared: 0,
@@ -1274,7 +1495,8 @@ const bringsBack = (
 
 const countsOf = (
   progress: InterviewProgress,
-  kind: InterviewKind
+  kind: InterviewKind,
+  feedback: string | null
 ): InterviewCounts => ({
   state: progress.person,
   phase: progress.phase,
@@ -1287,6 +1509,7 @@ const countsOf = (
   out: takenOut(progress).length,
   confirmed: progress.confirmed,
   rating: progress.rating ?? null,
+  feedback,
   typed: progress.mode === "type",
   interviewer: progress.interviewer ?? null,
 });
@@ -1320,7 +1543,7 @@ const goesOnFromKept = (
     page.save > link.savedPageSave &&
     link.savedVersion === link.version);
 
-export class Onboarding extends DurableObject<Env> {
+export class Onboarding extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
   #auditRetryMs = auditRetryMs.first;
   /** Calls per link in the current minute: the store counts per link, never per address. */
@@ -1367,23 +1590,33 @@ export class Onboarding extends DurableObject<Env> {
    */
   readonly #arrange: (() => Promise<void>) | undefined;
 
+  /**
+   * How the opportunity deck is put together for the staff member who
+   * asked, by email (core's onboarding/opportunity-deck.ts): given by the
+   * Worker (onboarding/object.ts); without one, an ask stays owed.
+   */
+  readonly #makeDeck: DeckMaker | undefined;
+
   constructor(
     ctx: DurableObjectState,
     env: Env,
-    removeFallen?: SourceRemover,
-    proposer?: Proposer,
-    arrange?: () => Promise<void>
+    hooksOf?: (own: Env) => OnboardingHooks
   ) {
     super(ctx, env);
-    this.#removeFallen = removeFallen;
-    this.#proposer = proposer;
-    this.#arrange = arrange;
+    // Made with the env of the object's own work, in which the store is
+    // the object itself (`onboardingStore`): what they read of it back is
+    // read in process, never through a stub into it.
+    const hooks = hooksOf?.(withOwnObject(this.env, ctx, this));
+    this.#removeFallen = hooks?.removeFallen;
+    this.#proposer = hooks?.proposer;
+    this.#arrange = hooks?.arrange;
+    this.#makeDeck = hooks?.makeDeck;
     migrateOnWake(ctx, migrations);
     // The one row everything else updates, there before anything asks. As
     // it is first made it takes the flow staff chose when they added the
     // company (`ONBOARDING_START`), so that is in place before anyone
     // signs in; from then on the flow is only what staff set (`setFlow`).
-    const start = startingFlowOf(env.ONBOARDING_START);
+    const start = startingFlowOf(this.env.ONBOARDING_START);
     this.#db
       .insert(onboarding)
       .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })
@@ -1396,6 +1629,43 @@ export class Onboarding extends DurableObject<Env> {
         await this.#armDrawing();
       }
     });
+  }
+
+  /**
+   * Today's voice given back to everyone, on a local stack only
+   * (`DEV_SKIP_ROUTER_SECRET`), so the live interview can be tried again
+   * the same day. Anywhere else it does nothing.
+   */
+  clearVoiceUseLocally(): boolean {
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+      this.#db.delete(voiceUse).run();
+      this.#db.delete(voiceConversations).run();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * On a local stack only (`vp run dev`): everything this onboarding kept,
+   * wiped, so its admin can walk the setup and an interview again from the
+   * start without stopping the stack (dev-reset.ts). Its tables are made
+   * again at once and its one row as it is first made, so the next request
+   * finds it as new. Anywhere else it does nothing.
+   */
+  async startOverLocally(): Promise<boolean> {
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      migrateOnWake(this.ctx, migrations);
+      const start = startingFlowOf(this.env.ONBOARDING_START);
+      this.#db
+        .insert(onboarding)
+        .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })
+        .onConflictDoNothing()
+        .run();
+      return true;
+    }
+    return false;
   }
 
   /** The onboarding as its admin sees it. */
@@ -1418,7 +1688,36 @@ export class Onboarding extends DurableObject<Env> {
       waiting: roster === null ? 0 : this.#waiting(roster),
       mailSends: mailSends(this.env),
       mailDomain: mailDomain(this.env),
+      mailHeld: this.#mailHeld(Date.parse(now)),
     };
+  }
+
+  /**
+   * What holds the deployment's mail back: staff stopped it, before all
+   * else; or a day's limit, with the limit when the gateway said it.
+   */
+  #mailHeld(now: number): MailHeld | null {
+    if (this.ctx.storage.kv.get(mailStoppedKey) === true) {
+      return { kind: "stopped" };
+    }
+    if (!mailWaitsForLimit(this.ctx.storage.sql, now)) {
+      return null;
+    }
+    const limit: unknown = this.ctx.storage.kv.get(mailLimitKey);
+    return { kind: "limit", limit: typeof limit === "number" ? limit : null };
+  }
+
+  /**
+   * Notes whether the deployment's mail goes out, as a send just said
+   * (mail.ts, `mailFlowOf`): the outbox's, and a guest's sign-in code,
+   * which core sends at once.
+   */
+  noteMailFlow(flowing: boolean): void {
+    if (flowing) {
+      this.ctx.storage.kv.delete(mailStoppedKey);
+    } else {
+      this.ctx.storage.kv.put(mailStoppedKey, true);
+    }
   }
 
   /** How many who take part have no link out and wait for the admin to confirm the organization. */
@@ -1697,6 +1996,19 @@ export class Onboarding extends DurableObject<Env> {
     );
   }
 
+  /** Writes who else leads each team of `roster` (`teamCoLeads`), in place of every one kept, in the caller's transaction. */
+  #writeCoLeads(roster: Roster): void {
+    this.#db.delete(teamCoLeads).run();
+    for (const team of roster.teams) {
+      for (const [position, person] of (team.coLeads ?? []).entries()) {
+        this.#db
+          .insert(teamCoLeads)
+          .values({ team: team.id, person, position })
+          .run();
+      }
+    }
+  }
+
   /**
    * Writes who works where, in the caller's transaction. Whoever left the
    * list keeps nothing; with `late`, as staff put the list right, a team
@@ -1746,9 +2058,21 @@ export class Onboarding extends DurableObject<Env> {
         .all()
         .map((row) => [row.id, row])
     );
+    // A save of the list gives nobody a second nudge the same day.
+    const nudged = new Map(
+      this.#db
+        .select({ id: teams.id, nudgedOn: teams.nudgedOn })
+        .from(teams)
+        .all()
+        .map(({ id, nudgedOn }) => [id, { nudgedOn }])
+    );
     this.#db.delete(teams).run();
     this.#db.delete(people).run();
-    for (const [position, team] of roster.teams.entries()) {
+    this.#writeCoLeads(roster);
+    for (const [
+      position,
+      { coLeads: _apart, ...team },
+    ] of roster.teams.entries()) {
       const was = mapped.get(team.id);
       this.#db
         .insert(teams)
@@ -1762,6 +2086,7 @@ export class Onboarding extends DurableObject<Env> {
           // A map stands on the lead it was drawn from, and no other.
           mappedFrom:
             was?.lead === team.lead ? (was?.mappedFrom ?? null) : null,
+          ...nudged.get(team.id),
         })
         .run();
     }
@@ -1947,7 +2272,7 @@ export class Onboarding extends DurableObject<Env> {
       const members = roster.people.filter((person) => person.team === team.id);
       const newcomers = members.filter(
         (person) =>
-          person.id !== team.lead &&
+          !leadsOfTeam(team).includes(person.id) &&
           !person.away &&
           wasIn.get(person.id) !== team.id &&
           !asked.has(person.id)
@@ -2144,6 +2469,120 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
+   * On a local stack only (`vp run dev`): the link path of whoever has
+   * `address` on the list, or else of noor@acme.test, made ready to open
+   * whatever state the onboarding is in (dev-reset.ts
+   * `devInterviewLinkResponse`). What is missing for that is put in place:
+   * Noor in a team on the list, a plan running from today, the agreements
+   * in, the interviews not paused, and her link sent. None anywhere else.
+   * All of it sits behind the build-time `import.meta.env.DEV`, so a
+   * release holds none of it (dev-shortcuts.bundle.test.ts).
+   */
+  async devLinkFor(
+    address: string,
+    now: string = new Date().toISOString()
+  ): Promise<string | null> {
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+      const listed = this.#roster()?.people ?? [];
+      const named = (to: string) =>
+        listed.find(({ email }) => foldedAddress(email) === foldedAddress(to));
+      const person = named(address) ?? named(devPerson.email);
+      const id = person?.id ?? devPerson.id;
+      this.ctx.storage.transactionSync(() => {
+        if (person === undefined) {
+          // Noor on the list, in a team of her own when there is none.
+          const team =
+            this.#db
+              .select({ id: teams.id })
+              .from(teams)
+              .orderBy(asc(teams.position))
+              .all()[0]?.id ?? devPerson.team;
+          if (team === devPerson.team) {
+            this.#db
+              .insert(teams)
+              .values({
+                id: devPerson.team,
+                position: 0,
+                name: "Finance",
+                lead: null,
+                does: "Pays the suppliers and closes the books.",
+                off: false,
+              })
+              .onConflictDoNothing()
+              .run();
+          }
+          const position = this.#db
+            .select({ id: people.id })
+            .from(people)
+            .all().length;
+          this.#db
+            .insert(people)
+            .values({
+              id: devPerson.id,
+              position,
+              name: devPerson.name,
+              email: devPerson.email,
+              team,
+              title: "Accounts payable",
+              away: false,
+            })
+            .onConflictDoNothing()
+            .run();
+        }
+        // A plan running today, the agreements in, and not paused.
+        const start = startingFlowOf(this.env.ONBOARDING_START);
+        this.#db
+          .insert(onboarding)
+          .values({
+            id: 1,
+            flow: start === null ? null : JSON.stringify(start),
+          })
+          .onConflictDoNothing()
+          .run();
+        const row = this.#row();
+        const today = dayOf(now);
+        const plan =
+          row.plan !== null &&
+          today >= row.plan.start &&
+          today <= closesOn(row.plan)
+            ? row.plan
+            : { start: today, days: planDays.usual };
+        const agreements: Agreements = {
+          processing: true,
+          assessment: true,
+          council: "none",
+        };
+        this.#db
+          .update(onboarding)
+          .set({
+            plan: JSON.stringify(plan),
+            agreements: JSON.stringify(agreements),
+            pausedAt: null,
+          })
+          .where(eq(onboarding.id, 1))
+          .run();
+        const [link] = this.#db
+          .select({ erasedAt: links.erasedAt })
+          .from(links)
+          .where(eq(links.person, id))
+          .all();
+        if (link?.erasedAt !== null && link !== undefined) {
+          // Erased for good: a new start, as staff would give one.
+          this.#db.delete(links).where(eq(links.person, id)).run();
+          this.#db.delete(linkCodes).where(eq(linkCodes.person, id)).run();
+        }
+        this.#db
+          .insert(links)
+          .values({ person: id, sentAt: now })
+          .onConflictDoNothing()
+          .run();
+      });
+      return await this.linkOf(id);
+    }
+    return null;
+  }
+
+  /**
    * What a link opens, for the signed-in `caller` (links.ts): the account
    * it belongs to, or, before it belongs to any, one whose address the
    * company's sign-in verified is the one it was sent to (`#holds`). The
@@ -2162,8 +2601,41 @@ export class Onboarding extends DurableObject<Env> {
       if (!opened.ok) {
         return opened;
       }
-      const { person, link } = opened.value;
-      if (link.account === null || link.openedAt === null) {
+      const { person, link, roster } = opened.value;
+      // On a local stack, the account that opened it last (`#heldAt`).
+      const local =
+        import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true";
+      const takenOver = local && link.account !== caller.account;
+      if (link.account === null || link.openedAt === null || takenOver) {
+        // An account has one interview. One it still holds under someone
+        // the list no longer has (a list made again gave them a new entry)
+        // is let go: that link opens nothing any more. One under someone
+        // still listed stays theirs, and this link opens nothing for it;
+        // on a local stack, the newest opening takes it.
+        const elsewhere = this.#db
+          .select({ person: links.person })
+          .from(links)
+          .where(
+            and(eq(links.account, caller.account), ne(links.person, person.id))
+          )
+          .all();
+        for (const other of elsewhere) {
+          if (!local && roster.people.some(({ id }) => id === other.person)) {
+            return refused("interview.link_invalid");
+          }
+        }
+        if (elsewhere.length > 0) {
+          this.#db
+            .update(links)
+            .set({ account: null })
+            .where(
+              inArray(
+                links.person,
+                elsewhere.map((other) => other.person)
+              )
+            )
+            .run();
+        }
         // Theirs from this moment, in the same transaction that found the
         // address theirs (`#holds`).
         this.#db
@@ -2200,7 +2672,10 @@ export class Onboarding extends DurableObject<Env> {
       kind: this.#kindOf(person.id, roster),
       closes,
       closed: dayOf(now) > closes,
+      reminds: mailSends(this.env) && person.email !== "",
+      readOnly: this.#pastItsDays(person.id, now),
       progress: this.#forSpeaker(person.id, this.#held(person.id)),
+      feedback: this.#feedbackOf(person.id),
       version: link.version,
       withdrawn: this.#withdrawnAt(person.id) !== null,
       // What the Brain kept of theirs, or of their team's claims, is still
@@ -2436,6 +2911,118 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
+   * "Not now" on their own link: they ask to be reminded at `at`, a moment
+   * the page picked on their own clock, and Grasp's reminder goes to them
+   * then (`remindAsked`), once. One ask stands at a time: asking again
+   * moves it. Apart from the one reminder Grasp sends by itself, so
+   * neither leaves them without the other. Refused once they finished or
+   * withdrew, for a moment that isn't ahead or is past the interviews'
+   * last day, for someone the list has no address for, and where the
+   * deployment sends no mail. Only the
+   * onboarding's own log has that they asked, as everything someone does
+   * on their link.
+   */
+  remindLater(
+    secretMark: string,
+    account: string,
+    at: string,
+    now: string = new Date().toISOString()
+  ): LinkAnswer<InterviewLater> {
+    const found = this.#onLink(secretMark, { account }, now, "save");
+    if (!found.ok) {
+      return found;
+    }
+    const { person, plan } = found.value;
+    if (this.#withdrawnAt(person.id) !== null) {
+      return refused("interview.withdrawn");
+    }
+    const [state] = this.#db
+      .select({ completedAt: interviewStates.completedAt })
+      .from(interviewStates)
+      .where(eq(interviewStates.person, person.id))
+      .all();
+    if ((state?.completedAt ?? null) !== null) {
+      return refused("interview.finished");
+    }
+    if (person.email === "") {
+      return refused("interview.no_address");
+    }
+    if (!mailSends(this.env)) {
+      return refused("interview.no_mail");
+    }
+    // As core writes its own moments, so one compares with another as text.
+    const moment = new Date(at).toISOString();
+    if (moment <= now || dayOf(moment) > closesOn(plan)) {
+      return refused("interview.invalid");
+    }
+    this.ctx.storage.transactionSync(() => {
+      this.#db
+        .update(links)
+        .set({ laterAt: moment })
+        .where(eq(links.person, person.id))
+        .run();
+      this.#noted(person.id, "interview.remind_asked", now);
+    });
+    this.ctx.waitUntil(this.#alarmBy(Date.parse(moment)));
+    return answered({ at: moment });
+  }
+
+  /**
+   * What they write with their rating, on their own link once they
+   * finished: kept beside their interview (`interviews.feedback`), never in
+   * what the page saves, so a release that doesn't know it still reads
+   * their interview. Empty takes it away. It goes with their interview.
+   */
+  giveFeedback(
+    secretMark: string,
+    account: string,
+    feedback: string,
+    now: string = new Date().toISOString()
+  ): LinkAnswer<InterviewFeedback> {
+    const found = this.#onLink(secretMark, { account }, now, "save");
+    if (!found.ok) {
+      return found;
+    }
+    const { person } = found.value;
+    const taking = this.#participating(person.id);
+    if (taking !== null) {
+      return refused(taking);
+    }
+    const words = feedback.trim() === "" ? null : feedback.trim();
+    // Checked and written in one transaction: only a finished interview
+    // that is still kept takes it.
+    const kept = this.ctx.storage.transactionSync(() => {
+      const [state] = this.#db
+        .select({ completedAt: interviewStates.completedAt })
+        .from(interviewStates)
+        .where(eq(interviewStates.person, person.id))
+        .all();
+      if ((state?.completedAt ?? null) === null) {
+        return false;
+      }
+      return (
+        this.#db
+          .update(interviews)
+          .set({ feedback: words })
+          .where(eq(interviews.person, person.id))
+          .returning({ person: interviews.person })
+          .all().length > 0
+      );
+    });
+    return kept ? answered({ feedback: words }) : refused("interview.invalid");
+  }
+
+  /** What `person` wrote with their rating; null when nothing. */
+  #feedbackOf(person: string): string | null {
+    const [row] = this.#db
+      .select({ feedback: interviews.feedback })
+      .from(interviews)
+      .where(eq(interviews.person, person))
+      .all();
+    return row?.feedback ?? null;
+  }
+
+  /**
    * They approve the facts read back to them, each at the revision they
    * saw: from now on those, exactly as they are, count (GRA-329). A
    * revision that isn't the one kept, read back from an older copy or
@@ -2574,6 +3161,8 @@ export class Onboarding extends DurableObject<Env> {
         .run();
       this.#admissionChanged(person, false, true, now);
       this.#noted(person.id, "interview.withdrawn", now);
+      // The deck may hold what they told: put together again without them.
+      this.#forgetDeck();
     });
     // Final, with no undo (GRA-329): every output it was in is erased, the
     // brain's records now or from the alarm until they are, and everything
@@ -2618,8 +3207,7 @@ export class Onboarding extends DurableObject<Env> {
 
   /**
    * What a turn of someone's interview would know, by their roster ID,
-   * whether their link is out or not: the Stephen Lab (lab.ts) keeps it
-   * with an interview it plays back. Null for someone not on the roster.
+   * whether their link is out or not. Null for someone not on the roster.
    */
   async contextOf(id: string): Promise<TurnContext | null> {
     const routine = await this.#routineAskedOf(id);
@@ -2816,7 +3404,8 @@ export class Onboarding extends DurableObject<Env> {
       .filter(
         (each) =>
           own !== undefined &&
-          (each.team === own.team || each.id === team?.lead) &&
+          (each.team === own.team ||
+            (team !== undefined && leadsOfTeam(team).includes(each.id))) &&
           !each.away
       )
       .map(({ name }) => firstName(name));
@@ -2941,7 +3530,21 @@ export class Onboarding extends DurableObject<Env> {
         tries,
         error: error instanceof Error ? error.name : "unknown",
       });
-      const wait = drawRetryMs[tries - 1];
+      let wait: number | undefined = drawRetryMs[tries - 1];
+      const map = due.work === undefined && due.referral !== true;
+      // A map or a piece of work is tried again later too, not given up after half an hour:
+      // 11 of 33 pieces of work stood undrawn after an outage (a simulated run, 2026-11-29).
+      if (
+        wait === undefined &&
+        due.referral !== true &&
+        tries <= drawRetryMs.length + mapRetriesLater
+      ) {
+        wait = mapRetryLaterMs;
+        // A map's team gets its links now, as a team's without a lead does.
+        if (map && tries === drawRetryMs.length + 1) {
+          this.#openUnmapped(due.id, about, at);
+        }
+      }
       if (wait === undefined) {
         if (due.referral === true) {
           // Who does what stays as it was: the work is drawn all the same.
@@ -3967,7 +4570,8 @@ export class Onboarding extends DurableObject<Env> {
     const failed = mailAbout(this.ctx.storage.sql, person).filter(
       ({ state }) => state === "failed"
     );
-    if (failed.length === 0) {
+    // Where the deployment sends no mail, there is nothing to send again.
+    if (failed.length === 0 || !mailSends(this.env)) {
       return "none_failed";
     }
     const to = this.#roster()?.people.find(({ id }) => id === person)?.email;
@@ -3981,17 +4585,8 @@ export class Onboarding extends DurableObject<Env> {
     if (again.length === 0) {
       return "not_owed";
     }
-    const now = new Date().toISOString();
     this.ctx.storage.transactionSync(() => {
-      for (const { key } of again) {
-        const [kind = "mail"] = key.split("/");
-        if (kind === "link" || kind === "reminder") {
-          this.#linkWentTo(person, to);
-        }
-        // All due at once, so they go in the order they were first queued.
-        queueAgain(this.ctx.storage.sql, key, to, Date.parse(now));
-        this.#noted(person, `mail.${kind}.again`, now, whoIs(by));
-      }
+      this.#queueFailedAgain(person, again, to, by);
       this.#changed(by, "onboarding.mail.resent", {});
     });
     this.#deliverAudit();
@@ -3999,6 +4594,325 @@ export class Onboarding extends DurableObject<Env> {
     // A send-again to a second address ended a link: owed at once.
     this.#decideInterviews();
     return "sent";
+  }
+
+  /**
+   * Queues `person`'s `failed` mails again, from their first try, to `to`,
+   * in the caller's transaction: all due at once, so they go in the order
+   * they were first queued. The onboarding's own log has each.
+   */
+  #queueFailedAgain(
+    person: string,
+    failed: readonly { key: string }[],
+    to: string,
+    by: AuditActor
+  ): void {
+    // None where the deployment sends no mail: the mail stays as it is.
+    if (!mailSends(this.env)) {
+      return;
+    }
+    const now = new Date().toISOString();
+    for (const { key } of failed) {
+      const [kind = "mail"] = key.split("/");
+      if (kind === "link" || kind === "reminder") {
+        this.#linkWentTo(person, to);
+      }
+      queueAgain(this.ctx.storage.sql, key, to, Date.parse(now));
+      this.#noted(person, `mail.${kind}.again`, now, whoIs(by));
+    }
+  }
+
+  /**
+   * The company's admin corrects the address of someone whose link mail
+   * failed for good (`LinkToSend.mailFailed`), theirs alone, and their
+   * mail goes again to it at once: what the admin otherwise does by saving
+   * the whole list and asking Grasp's staff to send again. Only for
+   * someone the admin is told of already: anyone else's address changes
+   * with the list. An address kept out (an erased person's, `#keptOff`)
+   * goes on no entry, here as in a save. The audit log has whose, never
+   * the address.
+   */
+  async correctAddress(
+    person: string,
+    email: string,
+    by: AuditActor
+  ): Promise<"sent" | "not_found" | "none_failed" | "kept_out"> {
+    // Hashed first: a transaction can't wait on one; and what a link mail says.
+    const hashes = await this.#hashesOf([email]);
+    const said = await this.#mailContext();
+    const done = this.ctx.storage.transactionSync(() => {
+      if (!this.#onRoster(person) || this.#erased(person)) {
+        return "not_found";
+      }
+      const before = this.#roster();
+      const { plan } = this.#row();
+      // Someone on the list without an address (none, or one that wasn't one) gets theirs too:
+      // their link otherwise only ever reached them by hand (a simulated run, 2026-11-28).
+      const missing =
+        before?.people.find(({ id }) => id === person)?.email === "";
+      const failed = this.#linkMailFailed(person);
+      // A link out that no mail carried and the admin never took: Grasp
+      // emails it now, where it sends mail (a sender that came after it
+      // went out), never by itself.
+      const unsent = mailSends(this.env) && this.#linkUnsent(person);
+      if (!failed && !missing && !unsent) {
+        return "none_failed";
+      }
+      if (this.#keptOff([{ id: person, email }], hashes).has(person)) {
+        return "kept_out";
+      }
+      this.#db.update(people).set({ email }).where(eq(people.id, person)).run();
+      if (failed && !mailSends(this.env)) {
+        // Failed while a sender was there, which is gone: Grasp sends it
+        // no more, so the mail that failed goes, and the link, no mail
+        // having carried it, is the admin's to send to the address now on
+        // the list (`#unsent`).
+        this.ctx.storage.sql.exec(
+          "DELETE FROM mail_outbox WHERE about = ? AND state = 'failed'",
+          person
+        );
+        this.#unsent(person);
+      } else if (failed) {
+        const owed = this.#reminderOwed(person);
+        this.#queueFailedAgain(
+          person,
+          mailAbout(this.ctx.storage.sql, person).filter(
+            ({ key, state }) =>
+              state === "failed" && (owed || !key.startsWith("reminder/"))
+          ),
+          email,
+          by
+        );
+      } else {
+        // Their link, if it is out already, goes to the address now.
+        const [out] = this.#db
+          .select({ sentAt: links.sentAt })
+          .from(links)
+          .where(eq(links.person, person))
+          .all();
+        const roster = this.#roster();
+        if (out !== undefined && roster !== null && plan !== null) {
+          // Queued now, marked as the link it carries: a mail waits a day
+          // at most from when it is queued (mail-outbox.ts).
+          this.#queuePersonMail(
+            { roster, plan, said, person, sentAt: out.sentAt },
+            "link",
+            new Date().toISOString()
+          );
+        }
+      }
+      this.#changed(by, "onboarding.address.corrected", { person }, person);
+      return "sent";
+    });
+    if (done === "sent") {
+      this.#deliverAudit();
+      this.#deliverMailSoon();
+      // A mail to a second address ended a link: owed at once.
+      this.#decideInterviews();
+    }
+    return done;
+  }
+
+  /**
+   * The company's admin nudges a team: Grasp's reminder goes, now, to
+   * everyone in it who is owed one (`owesReminder`: asked, with an
+   * address, not finished, not withdrawn). The admin's own doing, apart
+   * from the one reminder Grasp sends by itself: it neither uses that up
+   * (`links.remindedAt`) nor waits for it. So nobody is mailed over and
+   * over, a team takes one nudge a day. The audit log has the team and
+   * how many. None where the deployment sends no mail (`mailSends`).
+   */
+  async nudge(
+    team: string,
+    by: AuditActor,
+    now: string = new Date().toISOString()
+  ): Promise<
+    | { mailed: number }
+    | "no_team"
+    | "not_now"
+    | "nudged_today"
+    | "nobody"
+    | "no_mail"
+  > {
+    const said = await this.#mailContext();
+    const roster = this.#roster();
+    const { plan } = this.#row();
+    if (roster?.teams.some(({ id, off }) => id === team && !off) !== true) {
+      return "no_team";
+    }
+    if (!mailSends(this.env)) {
+      return "no_mail";
+    }
+    if (plan === null || !this.isOpen() || dayOf(now) > closesOn(plan)) {
+      return "not_now";
+    }
+    const day = dayOf(now);
+    const [row] = this.#db
+      .select({ nudgedOn: teams.nudgedOn })
+      .from(teams)
+      .where(eq(teams.id, team))
+      .all();
+    if (row?.nudgedOn === day) {
+      return "nudged_today";
+    }
+    const due = this.#owedReminders(roster).filter(
+      ({ person }) =>
+        roster.people.find(({ id }) => id === person)?.team === team
+    );
+    if (due.length === 0) {
+      return "nobody";
+    }
+    this.ctx.storage.transactionSync(() => {
+      for (const { person, sentAt } of due) {
+        this.#queuePersonMail(
+          { roster, plan, said, person, sentAt },
+          "reminder",
+          now,
+          `nudge-${day}`
+        );
+        this.#noted(person, "interview.nudged", now, whoIs(by));
+      }
+      this.#db
+        .update(teams)
+        .set({ nudgedOn: day })
+        .where(eq(teams.id, team))
+        .run();
+      this.#changed(by, "onboarding.team.nudged", {
+        team,
+        count: due.length,
+      });
+    });
+    this.#deliverAudit();
+    this.#deliverMailSoon();
+    // A reminder to a second address ended a link: owed at once.
+    this.#decideInterviews();
+    return { mailed: due.length };
+  }
+
+  /**
+   * How the interviews are going, for the page the company's admin watches
+   * them on: what `view()` tells them of each team that takes part
+   * (`progressOf`, as of the start of today), and beside it how many are under way,
+   * the talks finished day by day, which team is quiet, and whose link
+   * mail failed (`linksToSend`). Null before the list and the plan are in.
+   */
+  campaign(
+    now: string = new Date().toISOString()
+  ): Omit<Campaign, "known" | "threshold" | "ready"> | null {
+    const roster = this.#roster();
+    const { plan } = this.#row();
+    if (roster === null || plan === null) {
+      return null;
+    }
+    const today = dayOf(now);
+    const states = this.#interviews();
+    const counts = this.#counts();
+    const progress = progressOf(roster, states, counts, now);
+    const everAsked = this.#db.select().from(countedPeople).all();
+    const nudged = new Map(
+      this.#db
+        .select({ id: teams.id, nudgedOn: teams.nudgedOn })
+        .from(teams)
+        .all()
+        .map(({ id, nudgedOn }) => [id, nudgedOn])
+    );
+    const running = this.isOpen() && today <= closesOn(plan);
+    const led = new Set(
+      roster.teams.filter(({ lead }) => lead !== null).map(({ id }) => id)
+    );
+    const shown = progress.teams
+      .filter(({ off }) => !off)
+      .map((team): CampaignTeam => {
+        const before = counts.filter(
+          (count) => count.team === team.id && count.day < today
+        );
+        // Under way as the day began: started before today, and not finished before it.
+        const inProgress = everAsked.filter(({ person, team: asked }) => {
+          const state = states.get(person);
+          const started = state?.startedAt ?? null;
+          const completed = state?.completedAt ?? null;
+          return (
+            asked === team.id &&
+            started !== null &&
+            dayOf(started) < today &&
+            (completed === null || dayOf(completed) >= today)
+          );
+        }).length;
+        const finished = before.reduce((sum, { talked }) => sum + talked, 0);
+        const byDay = Array.from({ length: plan.days }, () => 0);
+        for (const { day, talked } of before) {
+          const at = Math.min(
+            Math.max(daysBetween(plan.start, day), 0),
+            plan.days - 1
+          );
+          byDay[at] = (byDay[at] ?? 0) + talked;
+        }
+        const [first] = before
+          .filter(({ asked }) => asked > 0)
+          .map(({ day }) => day)
+          .toSorted();
+        // A team that takes part has its numbers (`progressOf`).
+        const asked = team.asked ?? 0;
+        const talked = team.talked ?? 0;
+        return {
+          id: team.id,
+          name: team.name,
+          led: led.has(team.id),
+          leadTalked: team.leadTalked,
+          asked,
+          talked,
+          inProgress,
+          notStarted: Math.max(asked - talked - inProgress, 0),
+          byDay,
+          // The reminder's own wait: by then whoever meant to start has.
+          quiet:
+            running &&
+            first !== undefined &&
+            today >= addWorkingDays(first, remindAfterWorkingDays) &&
+            finished === 0 &&
+            inProgress === 0,
+        };
+      });
+    const teamName = new Map(roster.teams.map(({ id, name }) => [id, name]));
+    const erased = this.#erasedPeople();
+    // Everyone's link mail read once.
+    const linkMails = this.#linkMails();
+    return {
+      start: plan.start,
+      days: plan.days,
+      closes: closesOn(plan),
+      today,
+      asked: progress.asked,
+      talked: progress.talked,
+      leads: progress.leads,
+      leadsTalked: progress.leadsTalked,
+      teams: shown,
+      asks: [
+        // A quiet team's one press is Grasp's reminder: none to ask for
+        // where the deployment sends no mail.
+        ...shown
+          .filter(({ quiet }) => quiet && mailSends(this.env))
+          .map((team): CampaignAsk => ({
+            kind: "quiet",
+            team: team.id,
+            name: team.name,
+            waiting: team.asked,
+            nudged: nudged.get(team.id) === today,
+          })),
+        ...roster.people
+          .filter(
+            (person) =>
+              !erased.has(person.id) && linkMails.get(person.id) === "failed"
+          )
+          .map((person): CampaignAsk => ({
+            kind: "mail",
+            person: person.id,
+            name: person.name,
+            team: teamName.get(person.team) ?? "",
+            email: person.email,
+          })),
+      ],
+    };
   }
 
   /**
@@ -4083,17 +4997,20 @@ export class Onboarding extends DurableObject<Env> {
         !erased.has(person.id) &&
         (takingPart(roster, person) || out.has(person.id))
     );
+    // Everyone's link mail read once: the list can be thousands.
+    const mails = this.#linkMails();
     return await Promise.all(
       listed.map(async (person) => {
         const taken = out.get(person.id);
+        const mail = mails.get(person.id);
         return {
           person: person.id,
           name: person.name,
           team: teamName.get(person.team) ?? "",
           email: person.email,
           path: taken === undefined ? null : await this.linkOf(person.id),
-          fresh: taken === null,
-          mailFailed: this.#linkMailFailed(person.id),
+          fresh: taken !== undefined && Onboarding.#unsentLink(taken, mail),
+          mailFailed: mail === "failed",
         };
       })
     );
@@ -4355,8 +5272,8 @@ export class Onboarding extends DurableObject<Env> {
    * side share one budget rather than each finding it untouched, and a
    * socket whose close is never counted keeps what it held. With a
    * `note`, the onboarding's own: on someone's link it is noted in the
-   * onboarding's own log, which only staff read, never in the audit log,
-   * which would tell the company who talked, and when; for Grasp's staff
+   * onboarding's own log, which only staff read, never in the audit log;
+   * for Grasp's staff
    * in the audit log, with the session's ID and nothing heard. Without
    * one, a member's dictation, only the seconds are held. The seconds
    * held, and the day they are held on; none, and nothing noted, when the
@@ -4468,24 +5385,98 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
-   * Holds `seconds` of a live voice session (voice.ts) against `who`'s
-   * listening today, in one write, only when all of them fit `budget`:
-   * sessions opened side by side each find what the others held. The day
-   * they are held on, to give them back on; null, holding nothing, when
-   * they don't fit.
+   * Holds `seconds` for a live conversation (voice.ts) against `who`'s
+   * listening today, in one write with every check, so conversations
+   * opened side by side each find what the others held:
+   *
+   * - `elsewhere`: one of the link's is still live, as a link has one at a
+   *   time: a hold that may still run (`liveSeconds`), not in `over`
+   *   (those ElevenLabs reported over as this one was asked for), and
+   *   named, or still opening (`openingSeconds`) when unnamed.
+   * - `busy`: the deployment holds `deploymentConversations` already,
+   *   counted alike across every link.
+   * - `closing`: they don't fit `budget`, but would once the link's holds
+   *   not yet settled are.
+   * - `spent`: they don't fit `budget`, whatever is settled.
+   *
+   * `hold` names the conversation, as its pass does. What it held stays
+   * held until ElevenLabs reports how long it ran (`settleListening`), or
+   * the day is over and it can't still run: a call from before midnight
+   * counts as live after it. A page saying it left gives nothing back. The
+   * day they are held on, or why nothing was held.
    */
   reserveListening(
     who: string,
-    seconds: number,
-    budget: number,
+    {
+      hold,
+      seconds,
+      budget,
+      over = [],
+      unjoined = [],
+    }: {
+      hold: string;
+      seconds: number;
+      budget: number;
+      over?: readonly string[];
+      unjoined?: readonly string[];
+    },
     now: string = new Date().toISOString()
-  ): string | null {
+  ): { day: string } | { refused: ListeningRefusal } {
     return this.ctx.storage.transactionSync(() => {
-      if (this.voiceSaid(who, now) + seconds > budget) {
-        return null;
-      }
       const day = now.slice(0, 10);
+      const time = Date.parse(now);
+      const mayRun = secondsBefore(time, liveSeconds);
       this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
+      // A day before's hold goes once it can't still run.
+      this.#db
+        .delete(voiceConversations)
+        .where(
+          and(
+            lt(voiceConversations.day, day),
+            lt(voiceConversations.at, mayRun)
+          )
+        )
+        .run();
+      const opening = secondsBefore(time, openingSeconds);
+      const live = this.#db
+        .select()
+        .from(voiceConversations)
+        .where(gt(voiceConversations.at, mayRun))
+        .all()
+        .filter((row) => !over.includes(row.hold));
+      if (
+        live.some(
+          (row) =>
+            row.who === who &&
+            !unjoined.includes(row.hold) &&
+            (row.conversation !== null || row.at > opening)
+        )
+      ) {
+        return { refused: "elsewhere" as const };
+      }
+      if (live.length >= platformAi.agent.deploymentConversations) {
+        return { refused: "busy" as const };
+      }
+      const said = this.voiceSaid(who, now);
+      if (said + seconds > budget) {
+        const unsettled = this.#db
+          .select({ seconds: voiceConversations.seconds })
+          .from(voiceConversations)
+          .where(
+            and(
+              eq(voiceConversations.who, who),
+              eq(voiceConversations.day, day)
+            )
+          )
+          .all()
+          .reduce((sum, row) => sum + row.seconds, 0);
+        return {
+          refused:
+            said - unsettled + seconds > budget
+              ? ("spent" as const)
+              : ("closing" as const),
+        };
+      }
       this.#db
         .insert(voiceUse)
         .values({ who, day, seconds })
@@ -4494,21 +5485,179 @@ export class Onboarding extends DurableObject<Env> {
           set: { seconds: sql`${voiceUse.seconds} + ${seconds}` },
         })
         .run();
-      return day;
+      this.#db
+        .insert(voiceConversations)
+        .values({ hold, who, day, seconds, at: now })
+        .run();
+      return { day };
     });
   }
 
   /**
-   * Gives back what `reserveListening` held on `day` for a session that
-   * never opened: Mistral refused it, so nothing was listened to. On that
-   * day alone: one held before midnight never takes from the next.
+   * The conversation `hold` opened at ElevenLabs: named by its ID there,
+   * which it is asked how long it ran by (none for a typed one ElevenLabs
+   * named none for), and counted in the onboarding's use at what it holds,
+   * in the same write, until it is settled. Once: a name it has stands.
    */
-  releaseListening(who: string, seconds: number, day: string): void {
-    this.#db
-      .update(voiceUse)
-      .set({ seconds: sql`max(0, ${voiceUse.seconds} - ${seconds})` })
-      .where(and(eq(voiceUse.who, who), eq(voiceUse.day, day)))
-      .run();
+  conversationOpened(
+    who: string,
+    hold: string,
+    conversation: string | null,
+    now: string = new Date().toISOString()
+  ): void {
+    this.ctx.storage.transactionSync(() => {
+      const [held] = this.#db
+        .update(voiceConversations)
+        .set({ conversation })
+        .where(
+          and(
+            eq(voiceConversations.hold, hold),
+            eq(voiceConversations.who, who),
+            isNull(voiceConversations.conversation)
+          )
+        )
+        .returning()
+        .all();
+      if (held !== undefined) {
+        this.meter({ ...conversationTook, seconds: held.seconds }, now);
+      }
+    });
+  }
+
+  /**
+   * Gives back all of what `reserveListening` held for the conversation
+   * `hold` that never opened: ElevenLabs refused it, so nothing was
+   * listened to.
+   */
+  releaseListening(who: string, hold: string): void {
+    this.#settle(who, hold, 0);
+  }
+
+  /**
+   * Gives back all of what was held for the conversation `hold`, which
+   * ElevenLabs knows nothing of (a join that failed), once it is older
+   * than `unjoinedSeconds`: the token it was opened with may still join
+   * it before then. Whether it was given back: until then it still counts
+   * as live (`reserveListening`).
+   */
+  releaseUnjoined(
+    who: string,
+    hold: string,
+    now: string = new Date().toISOString()
+  ): boolean {
+    return this.#settle(
+      who,
+      hold,
+      0,
+      lt(voiceConversations.at, secondsBefore(Date.parse(now), unjoinedSeconds))
+    );
+  }
+
+  /**
+   * The conversations held for `who` that ElevenLabs named, today's and a
+   * day before's that may still run (`reserveListening`), so it can be
+   * asked how each stands (voice.ts); only `hold`, when named.
+   */
+  heldConversations(
+    who: string,
+    hold?: string
+  ): { hold: string; conversation: string }[] {
+    return this.#db
+      .select({
+        hold: voiceConversations.hold,
+        conversation: voiceConversations.conversation,
+      })
+      .from(voiceConversations)
+      .where(
+        and(
+          eq(voiceConversations.who, who),
+          isNotNull(voiceConversations.conversation),
+          hold === undefined ? undefined : eq(voiceConversations.hold, hold)
+        )
+      )
+      .all()
+      .flatMap(({ hold: named, conversation }) =>
+        conversation === null ? [] : [{ hold: named, conversation }]
+      );
+  }
+
+  /**
+   * Who the link `secretMark` listens as, whatever its state, as a close
+   * is taken, counted as a call on the link (`#withinLimit`): null when no
+   * link has that mark, `limited` past the link's calls a minute.
+   */
+  listenerOnLink(
+    secretMark: string,
+    now: string = new Date().toISOString()
+  ): { who: string } | "limited" | null {
+    const [code] = this.#db
+      .select({ person: linkCodes.person })
+      .from(linkCodes)
+      .where(eq(linkCodes.mark, secretMark))
+      .all();
+    if (code === undefined) {
+      return null;
+    }
+    return this.#withinLimit(code.person, now)
+      ? { who: heardKey(`${linkWho}${code.person}`) }
+      : "limited";
+  }
+
+  /**
+   * Settles the conversation `hold` of `who` at `used` seconds, as
+   * ElevenLabs reported it ran: what was held for it and it didn't use is
+   * given back on the day it was held, in its listening and in the
+   * onboarding's use. Once: the hold goes in the same statement that finds
+   * it, so settling it again, side by side or later, gives nothing more
+   * back.
+   */
+  settleListening(who: string, hold: string, used: number): void {
+    this.#settle(who, hold, used);
+  }
+
+  /** Settles `hold` (`settleListening`), only when it also meets `when`. */
+  #settle(who: string, hold: string, used: number, when?: SQL): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      const [held] = this.#db
+        .delete(voiceConversations)
+        .where(
+          and(
+            eq(voiceConversations.hold, hold),
+            eq(voiceConversations.who, who),
+            when
+          )
+        )
+        .returning()
+        .all();
+      if (held === undefined) {
+        return false;
+      }
+      const back =
+        held.seconds - Math.min(held.seconds, Math.max(Math.ceil(used), 0));
+      if (back <= 0) {
+        return true;
+      }
+      this.#db
+        .update(voiceUse)
+        .set({ seconds: sql`max(0, ${voiceUse.seconds} - ${back})` })
+        .where(and(eq(voiceUse.who, who), eq(voiceUse.day, held.day)))
+        .run();
+      // Only a named one was counted in the use as it opened (`conversationOpened`).
+      if (held.conversation !== null) {
+        this.#db
+          .update(usage)
+          .set({ seconds: sql`max(0, ${usage.seconds} - ${back})` })
+          .where(
+            and(
+              eq(usage.day, held.day),
+              eq(usage.purpose, conversationTook.purpose),
+              eq(usage.model, conversationTook.model)
+            )
+          )
+          .run();
+      }
+      return true;
+    });
   }
 
   /**
@@ -4558,31 +5707,6 @@ export class Onboarding extends DurableObject<Env> {
       .from(usage)
       .orderBy(asc(usage.day), asc(usage.purpose), asc(usage.model))
       .all();
-  }
-
-  /**
-   * Notes what one turn of an interview ran on: the text that spoke, its
-   * interviewer and language, kept with the interview of the link's
-   * person. The turn checked the link and the account first
-   * (`turnContext`).
-   */
-  turnRan(
-    secretMark: string,
-    ran: Omit<typeof interviewSettings.$inferInsert, "person">
-  ): void {
-    const [code] = this.#db
-      .select({ person: linkCodes.person })
-      .from(linkCodes)
-      .where(eq(linkCodes.mark, secretMark))
-      .all();
-    if (code === undefined) {
-      return;
-    }
-    this.#db
-      .insert(interviewSettings)
-      .values({ person: code.person, ...ran })
-      .onConflictDoUpdate({ target: interviewSettings.person, set: ran })
-      .run();
   }
 
   /** Where the agreements stand, as staff last said; none before they did. */
@@ -4755,14 +5879,20 @@ export class Onboarding extends DurableObject<Env> {
       .where(eq(onboarding.id, 1))
       .all();
     const stored = row?.choices ?? null;
-    return stored === null
-      ? noChoices
-      : setupChoicesSchema.parse(JSON.parse(stored));
+    if (stored === null) {
+      return noChoices;
+    }
+    // Choices kept while the setup still asked about Pulse hold its
+    // answer too: read without it, as the setup no longer has that step.
+    const { pulse: _asked, ...kept } = z
+      .looseObject({})
+      .parse(JSON.parse(stored));
+    return setupChoicesSchema.parse(kept);
   }
 
   /**
    * Keeps what the admin chose. In the log and the audit log by which
-   * places and what of Pulse and the HR platform, never what they typed.
+   * places and what of the HR platform, never what they typed.
    */
   saveChoices(choices: SetupChoices, by: AuditActor): SetupChoices {
     this.ctx.storage.transactionSync(() => {
@@ -4774,7 +5904,6 @@ export class Onboarding extends DurableObject<Env> {
       this.#changed(by, "onboarding.choices.saved", {
         sources: choices.sources.join(" "),
         asked: choices.sourcesWanted.length,
-        pulse: choices.pulse ?? "",
         hr: choices.hr?.kind ?? "",
       });
     });
@@ -4803,50 +5932,21 @@ export class Onboarding extends DurableObject<Env> {
       at: new Date().toISOString(),
       by: whoIs(by),
       reading: JSON.stringify(kept.reading),
-      answer: null,
     };
     this.ctx.storage.transactionSync(() => {
       this.#db.insert(documents).values(row).run();
       this.#changed(by, "onboarding.document.read", {
         document: kept.id,
-        asks: kept.reading.ask !== null,
       });
     });
     this.#deliverAudit();
     return documentOf(row);
   }
 
-  /** Keeps the admin's answer to a document's question; null for no such document. */
-  answerDocument(
-    id: string,
-    answer: string,
-    by: AuditActor
-  ): OnboardingDocument | null {
-    const [row] = this.#db
-      .select()
-      .from(documents)
-      .where(eq(documents.id, id))
-      .all();
-    if (row === undefined) {
-      return null;
-    }
-    this.ctx.storage.transactionSync(() => {
-      this.#db
-        .update(documents)
-        .set({ answer })
-        .where(eq(documents.id, id))
-        .run();
-      this.#changed(by, "onboarding.document.answered", { document: id });
-    });
-    this.#deliverAudit();
-    return documentOf({ ...row, answer });
-  }
-
   /**
    * Forgets shared documents' readings for good, as removing them does
-   * (documents.ts): each reading,
-   * its question and the admin's answer, so neither Stephen's context nor
-   * the brain's sources and tools (brain-rpc.ts) show them again; every
+   * (documents.ts): each reading, so neither Stephen's context nor the
+   * brain's sources and tools (brain-rpc.ts) show them again; every
    * drawing made since the first of them was shared, which may have had
    * it for context, to be drawn again without it; and every drawing the
    * Brain and its page were given since, each of which is given again once
@@ -4902,6 +6002,8 @@ export class Onboarding extends DurableObject<Env> {
           if (inUse.length > 0) {
             throw new SourcesFallError(inUse);
           }
+          // The deck's drawings may rest on what the documents said.
+          this.#forgetDeck();
           this.#db
             .delete(documents)
             .where(
@@ -5003,7 +6105,7 @@ export class Onboarding extends DurableObject<Env> {
   /**
    * What the documents give Stephen's context for an interview with
    * `team` (by its name): each document about it, or about no team in
-   * particular, with what it leaves open and the admin's answer.
+   * particular, with what it leaves open.
    */
   documentsBrief(team: string): string {
     const about = this.documents().filter(
@@ -5014,7 +6116,7 @@ export class Onboarding extends DurableObject<Env> {
     if (about.length === 0) {
       return "";
     }
-    const parts = about.map(({ name, reading, answer }) =>
+    const parts = about.map(({ name, reading }) =>
       [
         `## ${name}`,
         reading.about,
@@ -5027,9 +6129,6 @@ export class Onboarding extends DurableObject<Env> {
               "What it leaves open, to ask the people who do the work:",
               ...reading.unclear.map((each) => `- ${each}`),
             ]),
-        ...(answer === null || reading.ask === null
-          ? []
-          : [`Asked "${reading.ask.question}", the admin said: ${answer}`]),
       ].join("\n")
     );
     return `# Documents the company shared\n\n${parts.join("\n\n")}`;
@@ -5049,6 +6148,28 @@ export class Onboarding extends DurableObject<Env> {
       },
       reading: storedReadingSchema.parse(JSON.parse(row.reading)),
       answers: storedAnswersSchema.parse(JSON.parse(row.answers)),
+    };
+  }
+
+  /**
+   * The kickoff's transcript and what its reading brought, for the
+   * opportunity map alone (opportunity-map.ts), which Grasp's staff ask
+   * for: its quotes are checked against these words. Null before it is in.
+   */
+  kickoffForMap(): {
+    transcript: string;
+    fields: { field: string; text: string }[];
+  } | null {
+    const [row] = this.#db.select().from(kickoff).all();
+    if (row === undefined) {
+      return null;
+    }
+    const { fields } = storedReadingSchema.parse(JSON.parse(row.reading));
+    return {
+      transcript: row.transcript,
+      fields: Object.entries(fields).flatMap(([field, said]) =>
+        said === undefined ? [] : [{ field, text: said.text }]
+      ),
     };
   }
 
@@ -5326,6 +6447,8 @@ export class Onboarding extends DurableObject<Env> {
       return false;
     }
     this.ctx.storage.transactionSync(() => {
+      // The deck rests on what the Brain held of the teams.
+      this.#forgetDeck();
       this.ctx.storage.kv.put(`${rosterErasurePrefix}${handed.id}`, true);
       const erases = this.ctx.storage.kv.get(rosterErasesKey);
       this.ctx.storage.kv.put(
@@ -5375,6 +6498,157 @@ export class Onboarding extends DurableObject<Env> {
   /** Notes that the kickoff was deleted from what the onboarding holds (`purgesKey`). */
   #purged(): void {
     this.ctx.storage.kv.put(purgesKey, this.purgeMark() + 1);
+    this.#forgetDeck();
+  }
+
+  /**
+   * Forgets the opportunity deck, the ask owed and why the last was held
+   * back: what it was put together from was erased or taken back (the
+   * kickoff, someone's interview or a fact of it, the Brain's teams or a
+   * shared document), and must not stay
+   * kept though nobody reads it again. Any other change to what it rests
+   * on takes it out of use as it is read (`deckView`). A deck being put
+   * together now is kept by nobody (`deckNext`). Staff ask again.
+   */
+  #forgetDeck(): void {
+    this.ctx.storage.kv.delete(deckKey);
+    this.ctx.storage.kv.delete(deckSourcesKey);
+    this.ctx.storage.kv.delete(deckOwedKey);
+    this.ctx.storage.kv.delete(deckHeldKey);
+  }
+
+  /** Keeps why the deck asked for was held back (`deckHeldKey`). */
+  #deckHeld(reasons: readonly string[]): void {
+    this.ctx.storage.kv.put(deckHeldKey, {
+      at: new Date().toISOString(),
+      reasons: reasons.slice(0, 12).map((one) => one.slice(0, 800)),
+    });
+  }
+
+  /**
+   * Where the opportunity deck stands, as the admin shows it. Given what a
+   * deck would be made from now (`sources`, core's opportunity-deck.ts
+   * `deckSourcesFor`), the deck kept is shown only when it was made from
+   * that: otherwise it is forgotten here, held back as `changed`.
+   */
+  deckView(sources?: string): AdminDeckView {
+    if (
+      sources !== undefined &&
+      this.ctx.storage.kv.get(deckKey) !== undefined &&
+      this.ctx.storage.kv.get(deckSourcesKey) !== sources
+    ) {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.delete(deckKey);
+        this.ctx.storage.kv.delete(deckSourcesKey);
+        this.#deckHeld(["changed"]);
+      });
+    }
+    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
+    const kept = opportunityDeckSchema.safeParse(
+      this.ctx.storage.kv.get(deckKey)
+    );
+    const held = deckHeldSchema.safeParse(this.ctx.storage.kv.get(deckHeldKey));
+    return {
+      making: owed.success ? owed.data.since : null,
+      madeAt: kept.success ? kept.data.at : null,
+      deck: kept.success ? kept.data : null,
+      heldBack: held.success ? held.data : null,
+    };
+  }
+
+  /**
+   * Owes the opportunity deck to the staff member `email`, for the alarm,
+   * which puts it together (`deckNext`): an ask while one is owed changes
+   * nothing, and one past `decksPerDay` today is held back as
+   * `daily_limit`. One audit event.
+   */
+  async askDeck(
+    email: string,
+    by: AuditActor,
+    now: string = new Date().toISOString()
+  ): Promise<AdminDeckView> {
+    if (
+      !deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey)).success
+    ) {
+      const day = now.slice(0, 10);
+      const asks = deckAsksSchema.safeParse(
+        this.ctx.storage.kv.get(deckAsksKey)
+      );
+      const count = asks.success && asks.data.day === day ? asks.data.count : 0;
+      if (count >= decksPerDay) {
+        this.#deckHeld(["daily_limit"]);
+        return this.deckView();
+      }
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.put(deckOwedKey, {
+          email,
+          since: now,
+          mark: this.purgeMark(),
+          started: null,
+        });
+        this.ctx.storage.kv.put(deckAsksKey, { day, count: count + 1 });
+        this.#changed(by, "onboarding.opportunity_deck.asked", {});
+      });
+      this.#deliverAudit();
+      await this.#alarmBy(Date.now());
+    }
+    return this.deckView();
+  }
+
+  /**
+   * Puts the deck owed together, if one is (`askDeck`), and keeps it, or
+   * why it was held back. Tried once: the ask notes when it began
+   * (`started`), so one cut off on its way (an alarm out of time, a
+   * restart) is held back as `cut_off` when the next alarm finds it, never
+   * put together again on Grasp's key; a failure is held back too. A later
+   * alarm is set for when it can't still run, so one cut off is found
+   * though nothing else is due. Kept only while nothing was purged or
+   * erased since it was asked. Staff ask again.
+   */
+  async deckNext(): Promise<void> {
+    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
+    if (!owed.success || this.#makeDeck === undefined) {
+      return;
+    }
+    if (owed.data.started !== null) {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.delete(deckOwedKey);
+        this.#deckHeld(["cut_off"]);
+      });
+      return;
+    }
+    const started = new Date().toISOString();
+    this.ctx.storage.kv.put(deckOwedKey, { ...owed.data, started });
+    await this.#alarmBy(Date.parse(started) + deckAttemptMs);
+    let outcome: Awaited<ReturnType<DeckMaker>>;
+    try {
+      outcome = await this.#makeDeck(owed.data.email);
+    } catch (error) {
+      log.error("onboarding.opportunity_deck_failed", {
+        error: error instanceof Error ? error.name : "unknown",
+      });
+      outcome = { heldBack: ["failed"] };
+    }
+    this.ctx.storage.transactionSync(() => {
+      const still = deckOwedSchema.safeParse(
+        this.ctx.storage.kv.get(deckOwedKey)
+      );
+      if (
+        !still.success ||
+        still.data.started !== started ||
+        still.data.mark !== this.purgeMark()
+      ) {
+        return;
+      }
+      this.ctx.storage.kv.delete(deckOwedKey);
+      if ("deck" in outcome) {
+        this.ctx.storage.kv.put(deckKey, outcome.deck);
+        this.ctx.storage.kv.put(deckSourcesKey, outcome.sources);
+        this.ctx.storage.kv.delete(deckHeldKey);
+      } else {
+        this.#deckHeld(outcome.heldBack);
+      }
+    });
   }
 
   /**
@@ -5592,32 +6866,62 @@ export class Onboarding extends DurableObject<Env> {
    * someone they can name.
    */
   #linkMailFailed(person: string): boolean {
-    const link = mailAbout(this.ctx.storage.sql, person).find(({ key }) =>
-      key.startsWith("link/")
-    );
-    return link?.state === "failed";
+    return this.#linkMails(person).get(person) === "failed";
   }
 
   /**
-   * What a practice person said and approved, for the Stephen Lab alone
-   * (lab.ts, on a local stack): the lab played them, and scores what was
-   * written down. Never reached on a deployed core, where Grasp's staff
-   * see no word of an interview (GRA-329).
+   * Each person's link mail's state, by person, read in one statement:
+   * `person`'s alone, or everyone's for a list. Only the mail of the link
+   * they have now, keyed by when it went out (`link/<person>/<sentAt>`):
+   * one of a link they had before they left the list is none of it.
    */
-  practiceInterviewOf(person: string): {
-    startedAt: string | null;
-    completedAt: string | null;
-    progress: InterviewProgress | null;
-  } | null {
-    if (!this.#onRoster(person)) {
-      return null;
+  #linkMails(person?: string): Map<string, MailState["state"]> {
+    const current = `SELECT mail_outbox.about AS about, mail_outbox.state AS state FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at`;
+    const rows = this.ctx.storage.sql
+      .exec<{ about: string; state: string }>(
+        person === undefined
+          ? `${current} ORDER BY mail_outbox.rowid DESC`
+          : `${current} WHERE links.person = ? ORDER BY mail_outbox.rowid DESC`,
+        ...(person === undefined ? [] : [person])
+      )
+      .toArray();
+    const states = new Map<string, MailState["state"]>();
+    for (const { about, state } of rows) {
+      if (!states.has(about)) {
+        states.set(
+          about,
+          state === "sent" || state === "failed" ? state : "queued"
+        );
+      }
     }
-    const state = this.#interviews().get(person);
-    return {
-      startedAt: state?.startedAt ?? null,
-      completedAt: state?.completedAt ?? null,
-      progress: this.#forSpeaker(person, this.#held(person)),
-    };
+    return states;
+  }
+
+  /**
+   * Whether a link out is still the admin's to send: no mail carried it
+   * or is about to (`mail`, its latest link mail's state: none queued or
+   * sent), and the admin never marked it sent (`takenAt`). What a link
+   * handed over where no mail was sent stays, once a sender came: Grasp
+   * sends none by itself.
+   */
+  static #unsentLink(
+    takenAt: string | null,
+    mail: MailState["state"] | undefined
+  ): boolean {
+    return takenAt === null && mail !== "queued" && mail !== "sent";
+  }
+
+  /** Whether `person`'s link is out and still the admin's to send (`#unsentLink`). */
+  #linkUnsent(person: string): boolean {
+    const [out] = this.#db
+      .select({ takenAt: links.takenAt })
+      .from(links)
+      .where(eq(links.person, person))
+      .all();
+    return (
+      out !== undefined &&
+      Onboarding.#unsentLink(out.takenAt, this.#linkMails(person).get(person))
+    );
   }
 
   /**
@@ -6215,7 +7519,6 @@ export class Onboarding extends DurableObject<Env> {
     mapped: string[];
     links: Omit<
       typeof links.$inferSelect,
-      | "keyMark"
       | "version"
       | "ledTeam"
       | "takenAt"
@@ -6226,6 +7529,7 @@ export class Onboarding extends DurableObject<Env> {
       | "savedByPage"
       | "savedPageSave"
       | "savedVersion"
+      | "laterAt"
     >[];
     interviews: AdminInterviewFacts[];
   } {
@@ -6247,7 +7551,11 @@ export class Onboarding extends DurableObject<Env> {
     let after = "";
     for (;;) {
       const page = this.#db
-        .select({ person: interviews.person, progress: interviews.progress })
+        .select({
+          person: interviews.person,
+          progress: interviews.progress,
+          feedback: interviews.feedback,
+        })
         .from(interviews)
         .where(gt(interviews.person, after))
         .orderBy(asc(interviews.person))
@@ -6260,7 +7568,11 @@ export class Onboarding extends DurableObject<Env> {
         if (progress.success) {
           countsBy.set(
             row.person,
-            countsOf(progress.data, kinds.get(row.person) ?? "own")
+            countsOf(
+              progress.data,
+              kinds.get(row.person) ?? "own",
+              row.feedback
+            )
           );
         } else {
           log.warn("onboarding.admin_facts.unreadable", { person: row.person });
@@ -6297,22 +7609,12 @@ export class Onboarding extends DurableObject<Env> {
         .map(({ id }) => id),
       links: sent,
       interviews: this.#db
-        .select({
-          state: interviewStates,
-          version: interviewSettings.version,
-          locale: interviewSettings.locale,
-        })
+        .select()
         .from(interviewStates)
-        .leftJoin(
-          interviewSettings,
-          eq(interviewSettings.person, interviewStates.person)
-        )
         .all()
-        .map(({ state, version, locale }) => ({
+        .map((state) => ({
           ...state,
           ...(countsBy.get(state.person) ?? noCounts),
-          version: version ?? null,
-          locale: locale ?? null,
         })),
     };
   }
@@ -6343,6 +7645,7 @@ export class Onboarding extends DurableObject<Env> {
         await this.releaseDue();
       }
       await this.remindDue();
+      await this.remindAsked();
       await this.sendUpdate();
       await this.deliverMail();
       // The Brain's teams into regions after a save of the staff list
@@ -6364,19 +7667,36 @@ export class Onboarding extends DurableObject<Env> {
       await this.#armDrawing();
       await this.#armOpinions();
     }
+    // The deck staff asked for from the admin (#2930's map and every
+    // drawing): a dozen model calls, which may outrun the alarm, so only
+    // once everything people wait on is done and the alarm is set again.
+    await this.deckNext();
   }
 
   /**
    * Queues a mail (mail-outbox.ts) and sends it in the background: once
    * by its key, which starts with its kind (`link/…`), so queuing it again
-   * sends nothing. False when its key was queued already.
+   * sends nothing. False when its key was queued already, and where the
+   * deployment sends no mail: nothing is queued then.
    */
   sendMail(mail: MailToQueue): boolean {
+    if (!mailSends(this.env)) {
+      return false;
+    }
     const queued = this.ctx.storage.transactionSync(() =>
       queueMail(this.ctx.storage.sql, mail)
     );
     this.#deliverMailSoon();
     return queued;
+  }
+
+  /**
+   * Sends now the mail a day's limit holds, as the admin asks once staff
+   * changed the organization's limit or started its mail again.
+   */
+  async deliverHeldMail(now: number = Date.now()): Promise<void> {
+    releaseHeld(this.ctx.storage.sql, now);
+    await this.deliverMail(now);
   }
 
   /** What became of the mail `key`; null for none queued. */
@@ -6387,13 +7707,36 @@ export class Onboarding extends DurableObject<Env> {
   /**
    * Sends the mail due by `now`, after any delivery already running, and
    * sets the alarm for the next mail due. Returns when that is, or null.
+   * Where the deployment has no sender (any more), nothing stays queued
+   * (`#dropQueued`): none goes once a sender comes back, however late.
    */
   async deliverMail(now: number = Date.now()): Promise<number | null> {
     const before = this.#mailing;
     const run = (async () => {
+      // After any delivery already running, the drop too.
       await before;
+      if (!mailSends(this.env)) {
+        this.ctx.storage.transactionSync(() => {
+          this.#dropQueued();
+        });
+        return null;
+      }
       return await deliverMail(this.ctx.storage.sql, {
-        send: async (mail) => await sendMail(this.env, mail),
+        send: async (mail) => {
+          const sent = await sendMail(this.env, mail);
+          const flowing = mailFlowOf(sent);
+          if (flowing !== undefined) {
+            this.noteMailFlow(flowing);
+          }
+          if (sent.outcome === "capped") {
+            if (sent.limit === null) {
+              this.ctx.storage.kv.delete(mailLimitKey);
+            } else {
+              this.ctx.storage.kv.put(mailLimitKey, sent.limit);
+            }
+          }
+          return sent;
+        },
         fill: async (person) => await this.#linkFill(person),
         wanted: (mail) => this.#mailWanted(mail),
         settled: (state) => {
@@ -6445,13 +7788,16 @@ export class Onboarding extends DurableObject<Env> {
    * Sends the one reminder to everyone who hasn't finished
    * `remindAfterWorkingDays` after their link went out, while the
    * interviews run: never to someone who deleted their interview, and
-   * never twice. Returns whom.
+   * never twice. None where the deployment sends no mail (`mailSends`):
+   * nobody is noted as reminded, so staff can remind them by hand
+   * (`remind`). Returns whom.
    */
   async remindDue(now: string = new Date().toISOString()): Promise<string[]> {
     const said = await this.#mailContext();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (
+      !mailSends(this.env) ||
       roster === null ||
       plan === null ||
       !this.isOpen() ||
@@ -6484,10 +7830,71 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
+   * Sends the reminder to everyone who asked for one themselves and whose
+   * moment has come (`remindLater`), while the interviews run: once for
+   * each ask. Apart from the one reminder Grasp sends by itself, which it
+   * neither uses up nor waits for (`links.remindedAt`). Someone no longer
+   * owed one (they finished or withdrew since) gets none, and their ask
+   * is over all the same. None where the deployment sends no mail
+   * (`mailSends`). Returns whom it went to.
+   */
+  async remindAsked(now: string = new Date().toISOString()): Promise<string[]> {
+    const said = await this.#mailContext();
+    const roster = this.#roster();
+    const { plan } = this.#row();
+    if (
+      !mailSends(this.env) ||
+      roster === null ||
+      plan === null ||
+      !this.isOpen() ||
+      dayOf(now) > closesOn(plan)
+    ) {
+      return [];
+    }
+    const due = this.#db
+      .select({ person: links.person, laterAt: links.laterAt })
+      .from(links)
+      .where(and(isNotNull(links.laterAt), lte(links.laterAt, now)))
+      .orderBy(asc(links.laterAt), asc(links.person))
+      .all();
+    if (due.length === 0) {
+      return [];
+    }
+    const owed = new Map(
+      this.#owedReminders(roster).map((link) => [link.person, link])
+    );
+    const sent: string[] = [];
+    this.ctx.storage.transactionSync(() => {
+      for (const { person, laterAt } of due) {
+        this.#db
+          .update(links)
+          .set({ laterAt: null })
+          .where(eq(links.person, person))
+          .run();
+        const link = owed.get(person);
+        if (link !== undefined) {
+          this.#queuePersonMail(
+            { roster, plan, said, person, sentAt: link.sentAt },
+            "reminder",
+            now,
+            `asked-${laterAt}`
+          );
+          sent.push(person);
+        }
+      }
+    });
+    this.#deliverMailSoon();
+    // A reminder to a second address ended a link: owed at once.
+    this.#decideInterviews();
+    return sent;
+  }
+
+  /**
    * Sends the company's onboarding admin their update, on a Monday or a
    * Thursday after the interviews started and until they close, once a
    * day: the numbers they see themselves (`view()`), nothing more. False
-   * when none goes, or it went already.
+   * when none goes, or it went already, and where the deployment sends no
+   * mail (`mailSends`): they read the same numbers on the campaign page.
    */
   async sendUpdate(now: string = new Date().toISOString()): Promise<boolean> {
     const { replyTo: to, ...said } = await this.#mailContext();
@@ -6495,6 +7902,7 @@ export class Onboarding extends DurableObject<Env> {
     const day = dayOf(now);
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
     if (
+      !mailSends(this.env) ||
       plan === null ||
       !this.isOpen() ||
       !updateWeekdays.has(weekday) ||
@@ -6543,9 +7951,9 @@ export class Onboarding extends DurableObject<Env> {
       .select({ name: organizations.name })
       .from(organizations)
       .limit(1);
-    const name = row?.name ?? "";
+    const domains = config?.domains ?? [];
     return {
-      company: name === "" ? (config?.domains[0] ?? "") : name,
+      company: companyNameOf(row?.name ?? "", domains) ?? domains[0] ?? "",
       locale: this.stephen().setup.languages[0] ?? "en",
       replyTo: config?.admins[0],
     };
@@ -6553,16 +7961,40 @@ export class Onboarding extends DurableObject<Env> {
 
   /**
    * Whose reminder is due by `now`: not reminded yet, still owed one
-   * (`#reminderOwed`: never someone who finished, withdrew or deleted
-   * their interview), and their link out the working days before. A link
-   * handed over on paper is the admin's to remind about.
+   * (`#owedReminders`), and their link out the working days before. A
+   * link handed over on paper is the admin's to remind about.
    */
   #remindable(now: string): { person: string; sentAt: string }[] {
-    // Each read once for everyone: the roster can be thousands of people.
     const roster = this.#roster();
     if (roster === null) {
       return [];
     }
+    // Only to whom their link reached: a link mail of Grasp's went, or the
+    // admin marked it sent. A link still the admin's to send, or whose
+    // mail bounced, gets none by itself: never to an address known to
+    // bounce. Once the admin corrects it and the link mail goes, the next
+    // run reminds them.
+    const mails = this.#linkMails();
+    return this.#owedReminders(roster)
+      .filter(
+        (link) =>
+          link.remindedAt === null &&
+          dayOf(now) >=
+            addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays) &&
+          (link.takenAt !== null || mails.get(link.person) === "sent")
+      )
+      .map(({ person, sentAt }) => ({ person, sentAt }));
+  }
+
+  /**
+   * Everyone owed a reminder now (`owesReminder`: never someone who
+   * finished, withdrew or deleted their interview, or has no address),
+   * with their link, in the order the links went out: for the reminder
+   * Grasp sends by itself (`#remindable`), the one someone asked for
+   * (`remindAsked`) and the admin's nudge (`nudge`).
+   */
+  #owedReminders(roster: Roster): (typeof links.$inferSelect)[] {
+    // Each read once for everyone: the roster can be thousands of people.
     const byId = new Map(roster.people.map((person) => [person.id, person]));
     const states = this.#interviews();
     const withdrawn = new Set(
@@ -6581,9 +8013,6 @@ export class Onboarding extends DurableObject<Env> {
       .filter((link) => {
         const one = byId.get(link.person);
         return (
-          link.remindedAt === null &&
-          dayOf(now) >=
-            addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays) &&
           one !== undefined &&
           owesReminder({
             takingPart: takingPart(roster, one),
@@ -6593,14 +8022,15 @@ export class Onboarding extends DurableObject<Env> {
             withdrawn: withdrawn.has(link.person),
           })
         );
-      })
-      .map(({ person, sentAt }) => ({ person, sentAt }));
+      });
   }
 
   /**
    * Queues someone's link mail or reminder, keyed by when their link went
    * out, in the transaction that sends it; none for someone without an
-   * address. Their link fills in as it is sent.
+   * address, and none where the deployment sends no mail (`mailSends`):
+   * the admin hands each link over, and nothing reads as a mail that
+   * failed. Their link fills in as it is sent.
    */
   #queuePersonMail(
     {
@@ -6617,7 +8047,13 @@ export class Onboarding extends DurableObject<Env> {
       sentAt: string;
     },
     kind: "link" | "reminder",
-    now: string = sentAt
+    now: string = sentAt,
+    /**
+     * What tells this mail from another of its kind to the same person:
+     * when their link went out, for the one link mail and the one reminder
+     * Grasp sends by itself.
+     */
+    mark: string = sentAt
   ): void {
     const person = roster.people.find((each) => each.id === id);
     if (person === undefined || person.email === "") {
@@ -6628,13 +8064,19 @@ export class Onboarding extends DurableObject<Env> {
       name: firstName(person.name),
       closes: closesOn(plan),
     };
+    // Handed over by the admin where the deployment sends no mail: it
+    // went to no address, so it opens for the list's address as it is
+    // now (`#heldAt`), one the admin corrects by saving the list.
+    if (!mailSends(this.env)) {
+      return;
+    }
     // A link and a reminder both carry the link: until an account opened
     // it, the one whose address this is opens it (`#holds`).
     this.#linkWentTo(person.id, person.email);
     queueMail(
       this.ctx.storage.sql,
       {
-        key: `${kind}/${person.id}/${sentAt}`,
+        key: `${kind}/${person.id}/${mark}`,
         to: person.email,
         about: person.id,
         fill: person.id,
@@ -6648,6 +8090,65 @@ export class Onboarding extends DurableObject<Env> {
       },
       Date.parse(now)
     );
+  }
+
+  /**
+   * Drops every mail still queued, where the deployment has no sender, in
+   * the caller's transaction, and undoes what each marked: a link mail's
+   * address, and a reminder's, so the link follows the list's address
+   * unless a mail carried it (`#unsent`); Grasp's own reminder's mark, so
+   * it, or one by hand, can go later; an update goes with nothing to
+   * undo.
+   */
+  #dropQueued(): void {
+    const queued = this.ctx.storage.sql
+      .exec<{ key: string; about: string | null }>(
+        "DELETE FROM mail_outbox WHERE state = 'queued' RETURNING key, about"
+      )
+      .toArray();
+    for (const { key, about } of queued) {
+      const [kind = "", person = "", mark = ""] = key.split("/");
+      if (about === null || person !== about) {
+        continue;
+      }
+      if (kind === "link" || kind === "reminder") {
+        this.#unsent(person);
+      }
+      if (kind === "reminder") {
+        // Grasp's own reminder is keyed by when the link went out.
+        this.#db
+          .update(links)
+          .set({ remindedAt: null })
+          .where(and(eq(links.person, person), eq(links.sentAt, mark)))
+          .run();
+      }
+    }
+  }
+
+  /**
+   * `person`'s link follows the list's address while no account opened
+   * it (`#heldAt`), unless a mail of Grasp's carried this link (its link
+   * mail or a reminder that went): the address a mail that never went
+   * would have reached is no longer its own.
+   */
+  #unsent(person: string): void {
+    // A mail of the link they have now: its link mail, keyed by when it
+    // went out, or a reminder queued since; never one of a link they had
+    // before they left the list.
+    const [carried] = this.ctx.storage.sql
+      .exec(
+        "SELECT 1 FROM mail_outbox JOIN links ON links.person = mail_outbox.about WHERE links.person = ? AND mail_outbox.state = 'sent' AND (mail_outbox.key = 'link/' || links.person || '/' || links.sent_at OR (mail_outbox.key LIKE 'reminder/%' AND mail_outbox.queued_at >= links.sent_at)) LIMIT 1",
+        person
+      )
+      .toArray();
+    if (carried !== undefined) {
+      return;
+    }
+    this.#db
+      .update(links)
+      .set({ sentTo: null })
+      .where(and(eq(links.person, person), isNull(links.account)))
+      .run();
   }
 
   /** Sends the mail due now in the background; the alarm retries what is left. */
@@ -6717,7 +8218,8 @@ export class Onboarding extends DurableObject<Env> {
       .where(eq(onboarding.id, 1))
       .run();
     const ledTeam =
-      roster.teams.find(({ lead: led }) => led === person)?.id ?? null;
+      roster.teams.find((team) => leadsOfTeam(team).includes(person))?.id ??
+      null;
     this.#db.insert(links).values({ person, sentAt: now, ledTeam }).run();
     this.#queuePersonMail({ roster, plan, said, person, sentAt: now }, "link");
     const team = roster.people.find(({ id }) => id === person)?.team;
@@ -6753,7 +8255,43 @@ export class Onboarding extends DurableObject<Env> {
           .map(({ id }) => id)
       ),
       unconfirmed: this.#unconfirmed(),
+      // Opened by the admin without waiting for the lead: noted as an event of the team's.
+      opened: new Set(
+        this.#db
+          .select({ about: events.about })
+          .from(events)
+          .where(eq(events.what, teamOpenedEvent))
+          .all()
+          .flatMap(({ about }) => (about === null ? [] : [about]))
+      ),
     };
+  }
+
+  /**
+   * The admin sends a team's links now, without waiting for its lead's interview and map: its
+   * lead never talks, or its map failed, and the team would wait days with nothing shown (a
+   * simulated run, 2026-11-28). Stephen then asks each what work they do, as for a team without a
+   * lead. Returns whose links went out, or why none could.
+   */
+  async openTeamLinks(
+    team: string,
+    by: AuditActor,
+    now: string = new Date().toISOString()
+  ): Promise<string[] | "no_team" | "not_now"> {
+    const roster = this.#roster();
+    const { plan } = this.#row();
+    if (roster?.teams.some(({ id, off }) => id === team && !off) !== true) {
+      return "no_team";
+    }
+    if (plan === null || !this.isOpen() || dayOf(now) > closesOn(plan)) {
+      return "not_now";
+    }
+    this.ctx.storage.transactionSync(() => {
+      this.#noted(team, teamOpenedEvent, now, "admin");
+      this.#changed(by, "onboarding.team.opened", { team });
+    });
+    this.#deliverAudit();
+    return await this.releaseDue(now);
   }
 
   /**
@@ -6780,8 +8318,17 @@ export class Onboarding extends DurableObject<Env> {
       return;
     }
     const now = Date.now();
-    const moments = waiting
-      .map((person) => sendsFrom(plan, person.team))
+    // A reminder someone asked for goes at its own moment, as a team's links do.
+    const asked = this.#db
+      .select({ laterAt: links.laterAt })
+      .from(links)
+      .where(isNotNull(links.laterAt))
+      .all()
+      .map(({ laterAt }) => laterAt);
+    const moments = [
+      ...waiting.map((person) => sendsFrom(plan, person.team)),
+      ...asked,
+    ]
       .filter((moment) => moment !== null)
       .map((moment) => Date.parse(moment))
       .filter((moment) => moment > now);
@@ -6955,8 +8502,9 @@ export class Onboarding extends DurableObject<Env> {
         );
         const tellers = told.map(([id]) => id);
         const agreed = Object.fromEntries(told);
+        const leading = leadsOfTeam(team);
         const leadsOwn =
-          doers.length > 0 && doers.every((id) => id === team.lead);
+          doers.length > 0 && doers.every((id) => leading.includes(id));
         const before = drawnFrom.get(row.id) ?? {};
         const since = tellers
           .filter((id) => before[id] !== agreed[id])
@@ -6969,7 +8517,7 @@ export class Onboarding extends DurableObject<Env> {
         const last = since.at(-1);
         if (
           first === undefined ||
-          (!leadsOwn && tellers.every((id) => id === team.lead))
+          (!leadsOwn && tellers.every((id) => leading.includes(id)))
         ) {
           return [];
         }
@@ -7063,7 +8611,9 @@ export class Onboarding extends DurableObject<Env> {
       const input = this.drawInput(person);
       return input === null ? [] : [input];
     });
-    const others = inputs.filter(({ person }) => person !== team.lead);
+    // What a lead tells is of the whole team, each of its leads alike.
+    const leading = leadsOfTeam(team);
+    const others = inputs.filter(({ person }) => !leading.includes(person));
     const telling = others.length > 0 ? others : inputs;
     const leadInput =
       team.lead !== null && telling.every(({ person }) => person !== team.lead)
@@ -7090,7 +8640,7 @@ export class Onboarding extends DurableObject<Env> {
       const who = roster.people.find(({ id }) => id === person);
       const of = asked.get(person);
       let about;
-      if (person === team.lead) {
+      if (leading.includes(person)) {
         about = "the work of the whole team";
       } else if (of !== undefined && of !== work.id) {
         about = names.get(of);
@@ -7121,56 +8671,6 @@ export class Onboarding extends DurableObject<Env> {
       documents: shown,
     };
     return { brief, lead: leadInput?.person ?? null };
-  }
-
-  /**
-   * Every piece of work drawn again from what its people agreed to, as it
-   * would be drawn now, and kept nowhere: the Stephen Lab's drawing bench
-   * (lab.ts) draws the same agreements again and again, so two runs differ
-   * only by how the work is drawn. Its calls are the lab's, so the
-   * onboarding counts none of them.
-   */
-  async drawnAgain(): Promise<
-    { work: string; name: string; drawn: DrawnWork }[]
-  > {
-    const roster = this.#roster();
-    if (roster === null) {
-      return [];
-    }
-    const teamOf = this.#toldHere(roster);
-    const asked = this.#db.select().from(askedAbout).all();
-    const found: { work: string; name: string; drawn: DrawnWork }[] = [];
-    for (const row of this.#db.select().from(works).all()) {
-      const doers = doersOf(row.doers);
-      const agreed = Object.fromEntries(
-        agreedAbout(
-          row,
-          doers,
-          asked,
-          teamOf,
-          (id) => this.#agreedAt(id) ?? undefined
-        )
-      );
-      // As the alarm does: a lead's overview alone draws only their own work.
-      const lead = roster.teams.find(({ id }) => id === row.team)?.lead;
-      const leadOnly = Object.keys(agreed).every((id) => id === lead);
-      const leadsOwn = doers.length > 0 && doers.every((id) => id === lead);
-      if (leadOnly && !leadsOwn) {
-        continue;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- one drawing at a time, as the alarm draws them
-      const briefed = await this.#briefOf({
-        id: row.id,
-        team: row.team,
-        agreed,
-      });
-      if (typeof briefed !== "string") {
-        // oxlint-disable-next-line no-await-in-loop -- one drawing at a time
-        const drawn = await drawWork(this.env, briefed.brief, noMeter);
-        found.push({ work: row.id, name: row.name, drawn });
-      }
-    }
-    return found;
   }
 
   /**
@@ -7222,6 +8722,56 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
+   * A new drawing, with the numbers each person gave in the one before kept where this one has
+   * none of theirs and they agreed to nothing new since: what they said is still what they said,
+   * and a drawing that missed it (the model leaves out a count now and then: two of three
+   * people's at Northwind on a redraw, 2026-11-30) never takes it from the size.
+   */
+  #withNumbersKept(due: WorkToDraw, drawn: DrawnWork): DrawnWork {
+    const [old] = this.#db
+      .select({ drawn: drawnWorks.drawn, agreed: drawnWorks.agreed })
+      .from(drawnWorks)
+      .where(eq(drawnWorks.work, due.id))
+      .all();
+    if (old?.drawn === null || old?.drawn === undefined) {
+      return drawn;
+    }
+    const oldDrawn: unknown = JSON.parse(old.drawn);
+    const oldAgreed: unknown = JSON.parse(old.agreed);
+    const before = keptNumbersSchema.safeParse({
+      drawn: oldDrawn,
+      agreed: oldAgreed,
+    });
+    if (!before.success || before.data.drawn.per !== drawn.per) {
+      return drawn;
+    }
+    const told = Object.fromEntries(
+      Object.entries(drawn.told).map(([person, now]) => {
+        const was = before.data.drawn.told[person];
+        if (
+          was?.gave === undefined ||
+          (was.gave.quiet === null && was.gave.busy === null) ||
+          !gaveNothing(now) ||
+          before.data.agreed[person] !== due.agreed[person]
+        ) {
+          return [person, now];
+        }
+        return [
+          person,
+          {
+            ...now,
+            gave: was.gave,
+            volume: was.volume ?? now.volume,
+            takes: was.takes ?? now.takes,
+            ...(was.volumeOf === undefined ? {} : { volumeOf: was.volumeOf }),
+          },
+        ];
+      })
+    );
+    return { ...drawn, told };
+  }
+
+  /**
    * Keeps a piece of work as drawn, from whose agreements, or as it was
    * when `drawn` is null; and notes as drawn whoever it was drawn for
    * that has nothing else waiting to be drawn. A new drawing replaces the
@@ -7245,18 +8795,22 @@ export class Onboarding extends DurableObject<Env> {
         .run();
     }
     const agreed = JSON.stringify(due.agreed);
+    const kept = drawn === null ? null : this.#withNumbersKept(due, drawn);
     this.#db
       .insert(drawnWorks)
       .values({
         work: due.id,
-        drawn: drawn === null ? null : JSON.stringify(drawn),
+        drawn: kept === null ? null : JSON.stringify(kept),
         agreed,
         at,
       })
       .onConflictDoUpdate({
         target: drawnWorks.work,
         set: {
-          ...(drawn === null ? {} : { drawn: JSON.stringify(drawn) }),
+          // Drawn anew: its counts wait for the next check.
+          ...(kept === null
+            ? {}
+            : { drawn: JSON.stringify(kept), counts: null }),
           agreed,
           at,
         },
@@ -7380,9 +8934,9 @@ export class Onboarding extends DurableObject<Env> {
       return null;
     }
     const tellers = this.#tellers(teamId, roster);
-    const { lead } = team;
-    const leadAgreed =
-      lead !== null && this.#agreedAt(lead) !== null ? [lead] : [];
+    // Everyone who leads it: a co-lead's interview is a lead's too.
+    const leading = leadsOfTeam(team);
+    const leadAgreed = leading.filter((lead) => this.#agreedAt(lead) !== null);
     // The pieces of work are the lead's map: none reach the brain while
     // what it was drawn from no longer counts (`#mapBacked`).
     const mapped = this.#worksStanding(teamId);
@@ -7395,7 +8949,7 @@ export class Onboarding extends DurableObject<Env> {
         if (
           drawn === null ||
           drawn.from.length === 0 ||
-          drawn.from.every((person) => person === lead)
+          drawn.from.every((person) => leading.includes(person))
         ) {
           return [];
         }
@@ -7432,8 +8986,9 @@ export class Onboarding extends DurableObject<Env> {
       return [];
     }
     const toldHere = this.#toldHere(roster);
+    const leading = leadsOfTeam(team);
     return roster.people.flatMap(({ id }) => {
-      if (toldHere.get(id) !== teamId || id === team.lead) {
+      if (toldHere.get(id) !== teamId || leading.includes(id)) {
         return [];
       }
       const input = this.drawInput(id);
@@ -7713,6 +9268,29 @@ export class Onboarding extends DurableObject<Env> {
               people: restingOn(drawing.record),
             }))
           );
+          // Each drawing's own counts as checked, never as drawn: what an
+          // opportunity is sized by (`ownCountsOfWorkflows`), while that
+          // drawing stands.
+          for (const work of intake.works) {
+            const support = supports.get(work.id);
+            this.#db
+              .update(drawnWorks)
+              .set({
+                counts:
+                  support === undefined
+                    ? null
+                    : JSON.stringify(
+                        checkedOwnCounts(work.drawn, support.numbers)
+                      ),
+              })
+              .where(
+                and(
+                  eq(drawnWorks.work, work.id),
+                  sql`json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at}`
+                )
+              )
+              .run();
+          }
         }
         // Whoever's interview went meanwhile no longer backs a claim of it.
         this.#recountStanding([teamId]);
@@ -8737,6 +10315,66 @@ export class Onboarding extends DurableObject<Env> {
               },
             ];
       });
+  }
+
+  /**
+   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
+   * map has it: what an opportunity counted from people's own counts is sized by. A count of
+   * whoever does it, never of who told it.
+   */
+  /**
+   * What each person gave as their own count of each piece of work, by its Brain id: how many a
+   * week, and how many minutes one takes them when they said, as the brain's intake checked them
+   * (brain-intake.ts `checkedOwnCounts`), never as drawn. For Grasp's admins alone, as a figure
+   * over everyone who gave one (opportunities.ts), never as anyone's. A count someone gave as the
+   * whole team's is not one of these.
+   */
+  async ownCountsOfWorkflows(): Promise<Record<string, OwnCount[]>> {
+    const rows = this.#db
+      .select({
+        work: drawnWorks.work,
+        counts: drawnWorks.counts,
+        team: works.team,
+      })
+      .from(drawnWorks)
+      .innerJoin(works, eq(works.id, drawnWorks.work))
+      .all();
+    const out: Record<string, OwnCount[]> = {};
+    for (const row of rows) {
+      const parsed = ownCountsSchema.safeParse(
+        row.counts === null ? null : JSON.parse(row.counts)
+      );
+      if (parsed.success && parsed.data.length > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- a hash each
+        out[await intakeIds.workflow(row.team, row.work)] = parsed.data;
+      }
+    }
+    return out;
+  }
+
+  async doersOfWorkflows(): Promise<Record<string, number>> {
+    const rows = this.#db
+      .select({ id: works.id, team: works.team, doers: works.doers })
+      .from(works)
+      .all();
+    // Whoever is asked about a piece of work does it too, also when the map named nobody for it
+    // (customs declarations showed 0 doers, described by five, 2026-11-29).
+    const asked = this.#db.select().from(askedAbout).all();
+    const out: Record<string, number> = {};
+    for (const row of rows) {
+      const doers = z.array(z.string()).safeParse(JSON.parse(row.doers));
+      const all = new Set([
+        ...(doers.success ? doers.data : []),
+        ...asked
+          .filter(({ work }) => work === row.id)
+          .map(({ person }) => person),
+      ]);
+      if (all.size > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- a hash each
+        out[await intakeIds.workflow(row.team, row.id)] = all.size;
+      }
+    }
+    return out;
   }
 
   /**
@@ -9996,7 +11634,7 @@ export class Onboarding extends DurableObject<Env> {
             id,
             name,
             title,
-            lead: id === team.lead,
+            lead: leadsOfTeam(team).includes(id),
           })),
         facts: input.facts,
         documents: this.documentsBrief(team.name),
@@ -10107,6 +11745,19 @@ export class Onboarding extends DurableObject<Env> {
       this.#dropOrphanDrawings();
       this.#noted(input.person, "map.drawn", at, "grasp");
     });
+  }
+
+  /**
+   * A team's map keeps failing: its people get their links all the same, and Stephen asks each
+   * what work they do, while the map is tried again later (`mapRetryLaterMs`).
+   */
+  #openUnmapped(teamId: string, lead: string, at: string): void {
+    this.#db
+      .update(teams)
+      .set({ mappedAt: sql`coalesce(${teams.mappedAt}, ${at})` })
+      .where(eq(teams.id, teamId))
+      .run();
+    this.#noted(lead, "map.links_opened", at, "grasp");
   }
 
   /**
@@ -10255,7 +11906,27 @@ export class Onboarding extends DurableObject<Env> {
     if (use === "save" && dayOf(now) > closesOn(row.plan)) {
       return refused("interview.closed");
     }
+    // Once they approved what was read back, the link keeps working for
+    // DELETE_DAYS days, as their mail, the page and the admin's count say:
+    // to add something, change it or delete it. After that it still opens
+    // to read, and nothing more is added or deleted through it.
+    if (use !== "open" && this.#pastItsDays(person.id, now)) {
+      return refused("interview.closed");
+    }
     return answered({ person, link, roster, plan: row.plan });
+  }
+
+  /** Whether more than DELETE_DAYS days passed since `person` first approved what was read back. */
+  #pastItsDays(person: string, now: string): boolean {
+    const [state] = this.#db
+      .select({ completedAt: interviewStates.completedAt })
+      .from(interviewStates)
+      .where(eq(interviewStates.person, person))
+      .all();
+    const completed = state?.completedAt ?? null;
+    return (
+      completed !== null && dayOf(now) > addDays(dayOf(completed), DELETE_DAYS)
+    );
   }
 
   /**
@@ -10274,6 +11945,12 @@ export class Onboarding extends DurableObject<Env> {
   ): string | null {
     if (caller.account === "") {
       return null;
+    }
+    // On a local stack only (`vp run dev`): whoever is signed in holds
+    // every link, so whoever works on the interview opens it under any
+    // account (`devLinkFor`). Never set anywhere else.
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+      return link.sentTo ?? foldedAddress(listed);
     }
     if (link.account !== null) {
       return link.account === caller.account ? (link.sentTo ?? "") : null;
@@ -10301,6 +11978,10 @@ export class Onboarding extends DurableObject<Env> {
 
   /** Counts a call on someone's link; false past `linkCallsPerMinute`. */
   #withinLimit(person: string, now: string): boolean {
+    // A local stack (`vp run dev`) has no limit: whoever tests clicks fast.
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+      return true;
+    }
     const minute = now.slice(0, 16);
     const calls = this.#calls.get(person);
     const count = calls?.minute === minute ? calls.count + 1 : 1;
@@ -10470,9 +12151,11 @@ export class Onboarding extends DurableObject<Env> {
     if (lost) {
       // Every drawing it was in goes, whatever still counts: one drawn
       // from what no longer does never comes back, even when drawing it
-      // again fails. So does what their map says a team does.
+      // again fails. So does what their map says a team does, and the
+      // deck, which may hold any of it.
       this.#forgetMapOf(person.id);
       this.#forgetDrawings(person.id);
+      this.#forgetDeck();
       this.#db
         .update(interviewStates)
         .set({
@@ -10553,6 +12236,8 @@ export class Onboarding extends DurableObject<Env> {
    * was asked to say in it goes from the cache (`#queueSpokenOf`).
    */
   #erase(person: string): void {
+    // The deck may hold what they told: put together again without them.
+    this.#forgetDeck();
     this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
     this.#forgetDrawings(person);
@@ -10561,10 +12246,6 @@ export class Onboarding extends DurableObject<Env> {
     this.#db
       .delete(interviewStates)
       .where(eq(interviewStates.person, person))
-      .run();
-    this.#db
-      .delete(interviewSettings)
-      .where(eq(interviewSettings.person, person))
       .run();
     // Withdrawing is final (GRA-329): its mark outlives a delete and a new
     // start, so they never take part again while on the list. Nothing said
@@ -10737,6 +12418,8 @@ export class Onboarding extends DurableObject<Env> {
           )
         )
         .run();
+      // A deck may hold what was drawn from them while they counted.
+      this.#forgetDeck();
     }
     if (erasing.lines > 0 || erasing.dropped.length > 0) {
       this.#queueSpokenOf(person);
@@ -10867,7 +12550,7 @@ export class Onboarding extends DurableObject<Env> {
         state?.leadOf,
         link?.ledTeam,
         ...(this.#roster()
-          ?.teams.filter(({ lead }) => lead === person)
+          ?.teams.filter((team) => leadsOfTeam(team).includes(person))
           .map(({ id }) => id) ?? []),
       ].flatMap((team) => (team === undefined || team === null ? [] : [team]))
     );
@@ -11100,8 +12783,9 @@ export class Onboarding extends DurableObject<Env> {
             kind: state.kind,
             leadOf:
               state.kind === "lead"
-                ? (roster?.teams.find(({ lead }) => lead === state.person)
-                    ?.id ?? null)
+                ? (roster?.teams.find((team) =>
+                    leadsOfTeam(team).includes(state.person)
+                  )?.id ?? null)
                 : null,
             toldIn:
               state.completedAt === null
@@ -11215,27 +12899,46 @@ export class Onboarding extends DurableObject<Env> {
     if (teamRows.length === 0) {
       return null;
     }
+    const listed = this.#db
+      .select()
+      .from(people)
+      .orderBy(asc(people.position))
+      .all()
+      .map(({ id, name, email, team, title, away }) => ({
+        id,
+        name,
+        email,
+        team,
+        title,
+        away,
+      }));
+    const teamOf = new Map(listed.map(({ id, team }) => [id, team]));
+    const coLeads = this.#db
+      .select()
+      .from(teamCoLeads)
+      .orderBy(asc(teamCoLeads.position))
+      .all();
     return {
       teams: teamRows.map(({ id, name, lead, does, off }) => ({
         id,
         name,
         lead,
+        // As the list was saved, past what a release before co-leads
+        // changed since (`teamCoLeads`): only someone still in the team,
+        // not its lead, beside a lead.
+        coLeads: coLeads
+          .filter(
+            ({ team, person }) =>
+              team === id &&
+              lead !== null &&
+              person !== lead &&
+              teamOf.get(person) === id
+          )
+          .map(({ person }) => person),
         does,
         off,
       })),
-      people: this.#db
-        .select()
-        .from(people)
-        .orderBy(asc(people.position))
-        .all()
-        .map(({ id, name, email, team, title, away }) => ({
-          id,
-          name,
-          email,
-          team,
-          title,
-          away,
-        })),
+      people: listed,
     };
   }
 

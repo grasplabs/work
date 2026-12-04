@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { appIdSchema, identifierMaxLength } from "./ids.ts";
-import type { DependencyIntent, GraspLock } from "./packages.ts";
+import type { GraspLock } from "./packages.ts";
 import { platformLimits } from "./platform-limits.ts";
 
 // npm packages an App asks for, and its builder's decision on them. The
@@ -140,6 +140,50 @@ export interface DependencyRequest {
   revoked?: { at: string; reason: string };
 }
 
+/**
+ * A note for the agent returned alongside a resolved dependency request
+ * (never stored in the approval request or shown to people):
+ * - `kit`: a non-kit package's peer range on a kit-provided package (`kitPeers`)
+ *   excludes the version App pages ship with.
+ * - `lowered`: unification or a peer lowered a directly requested package below
+ *   the newest mature version its own range allowed.
+ */
+export type PeerNote =
+  | {
+      kind: "kit";
+      /** The package declaring the peer range, as `name@version`. */
+      package: string;
+      /** The kit-provided peer package name. */
+      peer: string;
+      /** The peer range the package declared. */
+      range: string;
+      /** The exact version the platform's kit provides to App pages. */
+      provided: string;
+    }
+  | {
+      kind: "lowered";
+      /** The directly requested package name. */
+      package: string;
+      /** The range the App asked for. */
+      requested: string;
+      /** The newest mature version the App's own range allowed. */
+      newest: string;
+      /** The version resolved to instead. */
+      resolved: string;
+      /** Packages whose range required the lower version, as `name@version`. */
+      requiredBy: { package: string; range: string }[];
+    };
+
+/** What resolving dependencies returns to the caller (agent). */
+export interface ResolvedDependencyRequest extends DependencyRequest {
+  /**
+   * Present when a non-kit peer range excludes a kit-provided version, or
+   * when a directly requested package was lowered below the newest version
+   * its own range allows.
+   */
+  peerNotes?: PeerNote[];
+}
+
 /** How an App's packages stand, for its builders. */
 export interface DependencyStatus {
   /** The request waiting for a decision, if any. */
@@ -159,17 +203,23 @@ export type DependencyDecision = z.input<typeof dependencyDecisionSchema>;
 /** Why a dependency call was refused. */
 export const dependencyErrors = defineErrorFamily({
   "dependency.invalid": "That isn't a valid dependency request.",
-  "dependency.not_found": "There's no such dependency request.",
+  "dependency.not_found": "This request no longer exists. Reload the page.",
   "dependency.forbidden":
-    "Only a builder of the App decides its packages, in their own session.",
+    "Only someone who builds this App can decide on this.",
   "dependency.stale":
-    "This request was decided or replaced since you opened it. Open it again before deciding.",
+    "This request changed since you opened it. Reload the page, then decide.",
   "dependency.approval_required":
-    "These packages aren't approved for this App. One of its builders decides.",
+    "This App uses code packages nobody has approved yet. Someone who builds the App can approve them in the chat.",
   "dependency.malware":
-    "A package is known malware, so Grasp refuses it: no approval can admit it. Remove it, and whatever brings it in.",
+    "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it.",
   "dependency.revoked":
-    "These packages were revoked as malware and can't be used. Remove the package and ask again.",
+    "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it.",
+  // Said of one package (packages/build.ts): "{name} is too large to use
+  // in an App.", or "{name} can't be added: the App's packages are too
+  // large together.", then what to do; the limit and its fact in details.
+  "dependency.too_large": "A package is too large to use in an App.",
+  "dependency.unchecked":
+    "The packages couldn't be checked right now. Try again in a minute.",
 });
 
 /**
@@ -178,17 +228,11 @@ export const dependencyErrors = defineErrorFamily({
  * agent, a workflow or App code.
  */
 export interface DependenciesApi {
-  /**
-   * Resolves what the source asks for into an exact graph from the npm
-   * registry and proposes it, for one of the subject's builders: a request
-   * that waits for a decision and allows nothing.
-   */
-  resolve: (intent: DependencyIntent) => Promise<DependencyRequest>;
   /** How an App's packages stand, for its builders. */
   status: (subject: DependencySubjectRef) => Promise<DependencyStatus>;
   /**
    * Approves or denies a pending request, once, as a builder of its App,
-   * never Grasp staff or an agent. Refused with
+   * never an agent. Refused with
    * `dependency.stale` when the request is no longer the one reviewed.
    */
   decide: (

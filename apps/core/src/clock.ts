@@ -24,7 +24,7 @@ import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
 import { eraseOwedDrafts } from "./draft-erasures.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { inJurisdiction, objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
 import { retryDisconnects } from "./members.ts";
@@ -69,7 +69,8 @@ import { repairWakes } from "./workflows/wakes.ts";
  */
 export const clockTasks: readonly ClockTask<Env>[] = [
   // Connect's events also tell people of the mailboxes and drives it
-  // stopped hearing (src/connector-source-notices.ts).
+  // stopped hearing, and of the sources whose records it began leaving
+  // out (src/connector-source-notices.ts).
   { name: "audit.drain", period: "minute", run: drainAuditOutboxesNoticing },
   // The new Brain's work queue: what is due, a few at a time
   // (src/brain-next.ts, @grasp-os/brain-next's work.ts), its hand-overs
@@ -358,6 +359,10 @@ export const report: ClockReport = (event, task, error) => {
 
 /** The client's one clock for core. */
 export class Clock extends ClockObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, objectEnv(env, ctx));
+  }
+
   protected readonly clockTasks = clockTasks;
   protected report = report;
 }

@@ -17,7 +17,6 @@ import type {
 import { jsonVar } from "@grasp-os/shared/config";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { DurableObject } from "cloudflare:workers";
 import {
   and,
   asc,
@@ -50,7 +49,7 @@ import type {
 import migrations from "./db/audit-log/migrations/migrations.js";
 import { activeWeeks, archives, events } from "./db/audit-log/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { CoreObject, inJurisdiction } from "./durable-objects.ts";
 
 /** How many entries one read returns at most. */
 const pageSize = 500;
@@ -210,6 +209,19 @@ export interface ArchivedStretch {
   key: string;
 }
 
+/**
+ * A search's filter as core runs it: as the person asked, and, for Grasp's
+ * staff (`actorType: "staff"`), the users who are staff here. Whatever a
+ * staff member does themselves is recorded as `staff` (`actorOf`), so the
+ * users are for what is recorded in their name by something else: what
+ * the chat's agent did for them (`onBehalfOf`), and a store's cascade of a
+ * commit an agent or an App made for them, which names its person
+ * (store-host.ts `#cascadeEvent`).
+ */
+export type AuditSearchFilter = ParsedAuditFilter & {
+  staffUserIds?: readonly string[];
+};
+
 /** The positions a search reads, both included; empty when `low > high`. */
 export interface SearchRange {
   low: number;
@@ -218,7 +230,7 @@ export interface SearchRange {
 
 /** A search of the archive: as {@link SearchQuery}, newest first, before `before`. */
 export interface ArchiveQuery {
-  filter: ParsedAuditFilter;
+  filter: AuditSearchFilter;
   /** The position to read before, not included; the newest archived by default. */
   before?: number;
   limit: number;
@@ -234,7 +246,7 @@ export type ArchivePage =
 
 /** A search: which events, in which order, from which position on. */
 export interface SearchQuery {
-  filter: ParsedAuditFilter;
+  filter: AuditSearchFilter;
   order: "newest" | "oldest";
   /** The position to continue from, not included. */
   cursor?: number;
@@ -315,9 +327,25 @@ export const actorIdsOf = (actor: AuditActor): string[] => {
   }
 };
 
-/** Whether an event is the actor, action and type the filter asks for. */
-const matchesWho = (filter: ParsedAuditFilter, event: AuditEvent): boolean =>
-  (filter.actorType === undefined || event.actor.type === filter.actorType) &&
+/** Whether the event's actor is of the type the filter asks for. */
+const matchesType = (
+  { actorType, staffUserIds = [] }: AuditSearchFilter,
+  { actor }: AuditEvent
+): boolean => {
+  if (actorType === undefined || actor.type === actorType) {
+    return true;
+  }
+  if (actorType !== "staff") {
+    return false;
+  }
+  if (actor.type === "person") {
+    return staffUserIds.includes(actor.userId);
+  }
+  return actor.type === "agent" && staffUserIds.includes(actor.onBehalfOf);
+};
+
+const matchesWho = (filter: AuditSearchFilter, event: AuditEvent): boolean =>
+  matchesType(filter, event) &&
   (filter.actorId === undefined ||
     actorIdsOf(event.actor).includes(filter.actorId)) &&
   (filter.action === undefined ||
@@ -325,7 +353,7 @@ const matchesWho = (filter: ParsedAuditFilter, event: AuditEvent): boolean =>
   (filter.type === undefined || auditEventTypeOf(event) === filter.type);
 
 /** Whether an event is on the target and resource the filter asks for. */
-const matchesWhat = (filter: ParsedAuditFilter, event: AuditEvent): boolean =>
+const matchesWhat = (filter: AuditSearchFilter, event: AuditEvent): boolean =>
   (filter.targetType === undefined ||
     event.target?.type === filter.targetType) &&
   (filter.targetId === undefined || event.target?.id === filter.targetId) &&
@@ -340,11 +368,11 @@ const matchesWhat = (filter: ParsedAuditFilter, event: AuditEvent): boolean =>
  * search or export.
  */
 const matches = (
-  filter: ParsedAuditFilter,
+  filter: AuditSearchFilter,
   receivedAt: string,
   event: AuditEvent | null
 ): boolean => {
-  const { from, to, ...fields } = filter;
+  const { from, to, staffUserIds: _staff, ...fields } = filter;
   const inTime =
     (from === undefined || receivedAt >= from) &&
     (to === undefined || receivedAt < to);
@@ -424,7 +452,7 @@ const entryColumns =
  * appended again (an outbox removes an event once the log has it, long
  * before retention).
  */
-export class AuditLog extends DurableObject<Env> {
+export class AuditLog extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 
   /** Whether this instance found the retention alarm set, or set it. */
@@ -554,7 +582,7 @@ export class AuditLog extends DurableObject<Env> {
    * times, found with the index on receipt time, as times never go
    * backwards along the chain.
    */
-  range(filter: ParsedAuditFilter): SearchRange {
+  range(filter: AuditSearchFilter): SearchRange {
     const bound = (query: string, ...params: string[]): number | undefined =>
       this.ctx.storage.sql.exec<{ seq: number }>(query, ...params).toArray()[0]
         ?.seq;
@@ -720,7 +748,7 @@ export class AuditLog extends DurableObject<Env> {
     through,
     limit,
   }: {
-    filter: ParsedAuditFilter;
+    filter: AuditSearchFilter;
     after: number;
     through: number;
     limit: number;
@@ -767,7 +795,7 @@ export class AuditLog extends DurableObject<Env> {
    */
   async #searchStretch(
     stretch: typeof archives.$inferSelect,
-    filter: ParsedAuditFilter,
+    filter: AuditSearchFilter,
     { low, high }: SearchRange,
     order: SearchQuery["order"],
     limit: number

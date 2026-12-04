@@ -1,44 +1,65 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
+import { errorFields, log } from "@grasp-os/shared/log";
 
-import type { StageFields } from "./build-stages.ts";
-import { sealedBy } from "./draft-seals.ts";
+import type { BuildRun } from "./draft-runs.ts";
+import { previewAccessMs } from "./page-frame.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
-// every open and update of it: built and staged once per change of the
-// draft (`prepare`), by the object, for every builder, as chats' objects
+// every open and update of it: built through the gate and staged once per
+// change of the draft (`prepare`, app-gate.ts), by the object, for every
+// builder, as chats' objects
 // do their work when something changes and sleep in between. An open is
 // then a lookup: the build kept, confirmed staged with one `head`, and
-// the viewer's own frame token and lease (app-preview-rpc.ts). A build of
-// another toolchain (a release that changed the compiler or the kit)
-// still opens at once, while the draft is built again for this one; only
-// a build nobody kept (none yet, or one the sweep took) is built as the
-// open asks, by the same `prepare`. A deploy that changes neither builds
-// nothing again: core deploys many times a day.
+// the viewer's own frame token and lease (app-preview-rpc.ts). A release
+// builds nothing again (core deploys many times a day): a build of another
+// compiler or kit opens as it is, and the draft's next change builds with
+// this one; only a build nobody kept (none yet, or one whose frame went) is
+// built as the open asks, by the same `prepare`.
 //
 // Kept in the object's own storage, which only it writes and which goes
 // with the App (`discard`): a small record naming the staged frame. The
 // frame itself is in R2, checked as it is served every time (page-frame.ts:
 // core's MAC over the manifest and each module, every package graph it
-// bundles still approved). One record is kept, the last build that built:
-// it stands in while a newer change builds, or doesn't build. It names the
-// package graphs it bundles, which are checked still approved every time
-// it is handed out (app-preview.ts), as its frame's document checks them:
-// a revocation the object never heard of hands out nothing of it either.
+// bundles still approved). One record is kept, the last build that passed
+// the gate, or the App's version a draft that changes nothing shows: it
+// stands in while a newer change builds, or is refused (the gate's verdict
+// is kept beside it, app-gate.ts), whichever release built it, until a
+// newer one replaces it; no age takes it (page-frame.ts `heldMark`). The
+// builds it replaced, and those staged that it never was, are noted to
+// delete (`letGo`): what of them no other build names, once no frame handed
+// one can still load it (app-preview.ts). So a release whose gate refuses
+// the draft as it was leaves its last good build running, as a change of
+// the draft's that is refused does; only the verdict is the release's own.
+// It names the package graphs it bundles, which are checked still approved
+// every time it is handed out (app-preview.ts), as its frame's document
+// checks them: a revocation the object never heard of hands out nothing of
+// it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 2;
+export const previewResultFormat = 6;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
 
+/** Where the object keeps the builds it let go of (`LetGo`). */
+const letGoKey = "let-go";
+
+/** A build let go of: its frame's artifact, its App modules' addresses, and from when they may go. */
+interface LetGo {
+  readonly artifact: string;
+  readonly modules: readonly string[];
+  /** The key of its sealed server code, for a build kept before (`BuildRun.seal`). */
+  readonly seal?: string;
+  readonly until: number;
+}
+
+/** The App module addresses of `kept`. */
+const modulesOf = (kept: Pick<PreviewResult, "refresh">): string[] =>
+  Object.keys(kept.refresh.modules);
+
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
   readonly format: typeof previewResultFormat;
-  /**
-   * What built it (`sealedBy` then: the toolchain and core's seal code). A
-   * build of another is the draft's last, not its build now.
-   */
-  readonly toolchain: string;
   /** The draft's revision it was built at. */
   readonly revision: number;
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
@@ -46,9 +67,24 @@ export interface PreviewResult {
   readonly refresh: PreviewRefresh;
   /** The approved package graphs its modules bundle (`graphsOfModules`). */
   readonly graphs: readonly string[];
-  /** The draft had no page that builds: the App's version built in its place. */
-  readonly fallback?: true;
+  /**
+   * What its pages' calls run on (draft-runs.ts `draftRunOf`); none for an
+   * App with no server code to seal.
+   */
+  readonly run?: BuildRun;
+  /**
+   * How many entries the kit's changelog had as the last build that
+   * passed was built (kit-changes.ts `kitEntries`), which a refused build
+   * kept in its place carries forward: those added since, a release's
+   * refusal of the draft hands the agent.
+   */
+  readonly kitEntries: number;
 }
+
+/** A build kept, in whichever format. */
+type StoredResult = Omit<PreviewResult, "format"> & {
+  readonly format: number;
+};
 
 /** Why the draft at one revision didn't build, and whether that is its own doing. */
 interface Failed {
@@ -59,21 +95,25 @@ interface Failed {
 }
 
 /** How an ask is answered: with what the build that covered it said of itself. */
-type Answer = (said?: StageFields) => void;
+type Answer<Said> = (said?: Said) => void;
 
 /**
- * The builds of one App's preview, in its object: the last that built,
+ * The builds of one App's preview, in its object: the last that passed,
  * kept in the object's storage, why the latest didn't, kept in memory (a
- * restart builds it again), and the one build running. One prepare at a
- * time: a change while one runs has the draft read again once it settled,
- * so of a burst of writes only the first and the last are built.
+ * restart reads it from the gate's verdict, app-preview.ts), and the one
+ * build running. One prepare at a time: a change while one runs has the
+ * draft read again once it settled, so of a burst of writes only the
+ * first and the last are built. What a build says of itself (`Said`) is
+ * its line and its gate's answer.
  */
-export class PreviewResults {
+export class PreviewResults<Said> {
   readonly #storage: SyncKvStorage;
+  /** What runs after each pass, before the next (`prepare`). */
+  readonly #after: () => Promise<void>;
   #running: Promise<void> | undefined;
   #again = false;
   /** The asks the next build answers, each with what that build said of itself. */
-  readonly #asking: Answer[] = [];
+  readonly #asking: Answer<Said>[] = [];
   #failed: Failed | undefined;
   /** How often what decides a build changed under the same revision (`drop`). */
   #generation = 0;
@@ -81,14 +121,25 @@ export class PreviewResults {
   #begun: number | undefined;
   #discarded = false;
 
-  constructor(storage: SyncKvStorage) {
+  constructor(storage: SyncKvStorage, after: () => Promise<void>) {
     this.#storage = storage;
+    this.#after = after;
   }
 
-  /** The last build that built, if one is kept, of any toolchain. */
+  /** The last build that built, if one is kept, by whichever release. */
   kept(): PreviewResult | undefined {
-    const kept = this.#storage.get<PreviewResult>(resultKey);
-    return kept?.format === previewResultFormat ? kept : undefined;
+    const kept = this.#stored();
+    return kept?.format === previewResultFormat
+      ? { ...kept, format: previewResultFormat }
+      : undefined;
+  }
+
+  /**
+   * The build kept, in whichever format: what frames may still load, so
+   * what is let go of and spared (`#replace`, `named`, `letGo`, `due`).
+   */
+  #stored(): StoredResult | undefined {
+    return this.#storage.get<StoredResult>(resultKey);
   }
 
   /**
@@ -102,31 +153,162 @@ export class PreviewResults {
   }
 
   /**
-   * Keeps `result` as the last build that built, unless the App was
-   * removed, or what decides it changed since its build began at
-   * `generation` (`drop`): then it is of what no longer holds.
+   * Whether a build begun at `generation` (`begin`) still stands for what
+   * decides it: the App is there, and nothing changed it since (`drop`).
    */
-  keep(
-    result: Omit<PreviewResult, "format" | "toolchain">,
-    generation: number
-  ): void {
-    if (this.#discarded || generation !== this.#generation) {
+  holds(generation: number): boolean {
+    return !this.#discarded && generation === this.#generation;
+  }
+
+  /**
+   * Keeps `result` as the last build that built, the one before let go of
+   * (`letGo`), unless the App was removed, or what decides it changed
+   * since its build began at `generation` (`drop`): then it is of what no
+   * longer holds.
+   */
+  keep(result: Omit<PreviewResult, "format">, generation: number): void {
+    if (!this.holds(generation)) {
       return;
     }
-    this.#storage.put(resultKey, {
-      ...result,
-      format: previewResultFormat,
-      toolchain: sealedBy,
-    });
+    this.#replace({ ...result, format: previewResultFormat });
     this.#failed = undefined;
+  }
+
+  /** `kept` as the last build that built, or none; the one before let go of, which frames may still load. */
+  #replace(kept?: PreviewResult): void {
+    const before = this.#stored();
+    if (kept === undefined) {
+      this.#storage.delete(resultKey);
+    } else {
+      this.#storage.put(resultKey, kept);
+    }
+    // Let go of as its pages or its server code change: the same pages
+    // may come with other server code, whose seal the build before held.
+    if (
+      before !== undefined &&
+      (before.artifact !== kept?.artifact ||
+        before.run?.seal !== kept?.run?.seal)
+    ) {
+      // Logged, never thrown: the build it came with is kept all the same.
+      try {
+        this.letGo(
+          before.artifact,
+          modulesOf(before),
+          Date.now() + previewAccessMs,
+          before.run?.seal
+        );
+      } catch (error) {
+        log.warn("preview.let_go_unnoted", {
+          artifact: before.artifact,
+          ...errorFields(error),
+        });
+      }
+    }
+  }
+
+  /**
+   * Notes the build of `artifact` to delete from `until` on, with those of
+   * its App modules `modules` the build kept doesn't use: the kept one's
+   * are noted once it is let go of in turn, so a note holds the few a
+   * change changed; and, for a build kept before, the key of its sealed
+   * server code (`seal`). Throws as the storage does: a build about to be
+   * staged is then never staged (app-preview.ts `#staging`).
+   */
+  letGo(
+    artifact: string,
+    modules: readonly string[],
+    until: number,
+    seal?: string
+  ): void {
+    const kept = this.#stored();
+    const used = new Set(kept === undefined ? [] : modulesOf(kept));
+    this.#storage.put(letGoKey, [
+      ...this.#letGone(),
+      {
+        artifact,
+        modules: modules.filter((address) => !used.has(address)),
+        ...(seal === undefined ? {} : { seal }),
+        until,
+      },
+    ]);
+  }
+
+  #letGone(): LetGo[] {
+    return this.#storage.get<LetGo[]>(letGoKey) ?? [];
+  }
+
+  /**
+   * The builds let go of that may go at `now`, and what of them no other
+   * build names: the kept one, in whichever format, or one let go of that
+   * may not go yet.
+   */
+  due(
+    now: number
+  ):
+    | { gone: LetGo[]; artifacts: string[]; modules: string[]; seals: string[] }
+    | undefined {
+    const noted = this.#letGone();
+    const gone = noted.filter(({ until }) => until <= now);
+    if (gone.length === 0) {
+      return undefined;
+    }
+    const kept = this.#stored();
+    const staying: LetGo[] = [
+      ...(kept === undefined
+        ? []
+        : [
+            {
+              artifact: kept.artifact,
+              modules: modulesOf(kept),
+              ...(kept.run === undefined ? {} : { seal: kept.run.seal }),
+              until: Number.POSITIVE_INFINITY,
+            },
+          ]),
+      ...noted.filter(({ until }) => until > now),
+    ];
+    const artifacts = new Set(staying.map(({ artifact }) => artifact));
+    const modules = new Set(staying.flatMap((build) => build.modules));
+    const seals = new Set(staying.map(({ seal }) => seal));
+    return {
+      seals: [
+        ...new Set(
+          gone.flatMap(({ seal }) => (seal === undefined ? [] : [seal]))
+        ),
+      ].filter((seal) => !seals.has(seal)),
+      gone,
+      artifacts: [...new Set(gone.map(({ artifact }) => artifact))].filter(
+        (artifact) => !artifacts.has(artifact)
+      ),
+      modules: [...new Set(gone.flatMap((build) => build.modules))].filter(
+        (address) => !modules.has(address)
+      ),
+    };
+  }
+
+  /** Forgets the notes `gone`, deleted. */
+  deleted(gone: readonly LetGo[]): void {
+    const keys = new Set(
+      gone.map(({ artifact, until }) => `${artifact} ${until}`)
+    );
+    this.#storage.put(
+      letGoKey,
+      this.#letGone().filter(
+        ({ artifact, until }) => !keys.has(`${artifact} ${until}`)
+      )
+    );
+  }
+
+  /** Every frame the object names, kept or let go of: what the App's removal deletes. */
+  named(): string[] {
+    return [this.#stored(), ...this.#letGone()].flatMap((build) =>
+      build === undefined ? [] : [build.artifact]
+    );
   }
 
   /**
    * Notes why the draft at `revision` didn't build, by a build begun at
-   * `generation` (`keep`). Its own failure, by the toolchain now, leaves a
-   * build of another toolchain standing for nothing: that one is shown
-   * only while the draft builds again for this one, never in place of a
-   * draft that doesn't, so it goes.
+   * `generation` (`keep`). The build kept, by whichever release, stands
+   * in for it.
    */
   fail(
     revision: number,
@@ -137,9 +319,6 @@ export class PreviewResults {
     if (generation !== this.#generation) {
       return;
     }
-    if (own && this.kept()?.toolchain !== sealedBy) {
-      this.#storage.delete(resultKey);
-    }
     this.#failed = {
       revision,
       error: error instanceof Error ? error : new Error(String(error)),
@@ -149,15 +328,23 @@ export class PreviewResults {
 
   /**
    * What decides a build changed while the draft's revision didn't (its
-   * approved packages, one revoked as malware among them): nothing built
-   * or failed before stands for it any more, so no frame is handed a
-   * build that bundles what is no longer approved, and the next build
-   * builds the draft again.
+   * approved packages): nothing failed or under way stands for it any
+   * more, and the next build builds the draft again: one under way builds
+   * once more after it, so the asks it overtook are answered by that
+   * build. The build kept stays: it is checked still approved every time
+   * it is handed out (app-preview.ts `#kept`).
    */
   drop(): void {
+    if (this.#running !== undefined) {
+      this.#again = true;
+    }
     this.#generation += 1;
-    this.#storage.delete(resultKey);
     this.#failed = undefined;
+  }
+
+  /** Lets go of the build kept: it bundles what is no longer approved. */
+  letGoKept(): void {
+    this.#replace();
   }
 
   /** Why the draft at `revision` didn't build, if it was tried and didn't. */
@@ -176,14 +363,13 @@ export class PreviewResults {
    * runs once more for. Answers each ask with what the first pass begun
    * after it that no `drop` overtook said of itself (its stages, `once`'s
    * answer; undefined for none, the draft built already or the App
-   * removed); `once` never throws.
+   * removed), then what runs after a pass (`after`); `once` never throws,
+   * nor does `after`.
    */
   async prepare(
-    once: () => Promise<StageFields | undefined>
-  ): Promise<StageFields | undefined> {
-    const { promise, resolve } = Promise.withResolvers<
-      StageFields | undefined
-    >();
+    once: () => Promise<Said | undefined>
+  ): Promise<Said | undefined> {
+    const { promise, resolve } = Promise.withResolvers<Said | undefined>();
     this.#asking.push((said) => {
       resolve(said);
     });
@@ -192,7 +378,7 @@ export class PreviewResults {
       return await promise;
     }
     const run = async (): Promise<void> => {
-      let asked: Answer[] = [];
+      let asked: Answer<Said>[] = [];
       try {
         do {
           this.#again = false;
@@ -213,6 +399,8 @@ export class PreviewResults {
           } else {
             this.#asking.unshift(...asked.splice(0));
           }
+          // oxlint-disable-next-line no-await-in-loop -- between passes, by design
+          await this.#after();
         } while (this.#again && !this.#discarded);
       } finally {
         this.#running = undefined;
@@ -227,12 +415,19 @@ export class PreviewResults {
   }
 
   /**
-   * Builds nothing more, and keeps nothing from now on: the App went. A
-   * build under way is not waited for; it keeps nothing once it ends, and
-   * deletes what it staged (app-preview.ts `#prepareNow`).
+   * Builds nothing more, and keeps nothing from now on: the App went.
+   * Whether the build under way, if one is, ended within `waitMs`: what
+   * it staged is named once it did (`named`).
    */
-  discard(): void {
+  async discard(waitMs: number): Promise<boolean> {
     this.#discarded = true;
-    this.#storage.delete(resultKey);
+    const running = this.#running;
+    return (
+      running === undefined ||
+      (await Promise.race([
+        running.then(() => true),
+        scheduler.wait(waitMs).then(() => false),
+      ]))
+    );
   }
 }

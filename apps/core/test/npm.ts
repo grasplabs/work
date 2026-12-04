@@ -8,7 +8,6 @@
 import { toBase64 } from "@grasp-os/shared/encoding";
 import type { DependencyIntent } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
-import { expect } from "vite-plus/test";
 import { z } from "zod";
 
 import type { NpmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
@@ -205,15 +204,6 @@ export const failure = async (
     throw error;
   }
   throw new Error("It succeeded");
-};
-
-/** The refusals of a failed resolve or build, each `name@version: reason`. */
-export const refusalsOf = async (
-  promise: Promise<unknown>
-): Promise<string[]> => {
-  const { code, details } = await failure(promise);
-  expect(code).toBe("package.refused");
-  return z.array(z.string()).parse(details.refusals);
 };
 
 /** One package whose tarball is `entries`, as the registry serves it. */

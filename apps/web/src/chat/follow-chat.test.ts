@@ -1,6 +1,6 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatUpdate, ChatWork } from "@grasp-os/shared/chat";
 import { newMessagePortRpcSession, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -28,30 +28,35 @@ const update = (changes: Partial<ChatUpdate> = {}): ChatUpdate => ({
   partial: null,
   running: false,
   stopped: null,
-  held: 0,
-  worked: 0,
+  cutOff: false,
   ...changes,
+});
+
+/** What the chat worked on, written at `updatedAt`. */
+const work = (updatedAt: string): ChatWork => ({
+  kind: "app",
+  id: "app-desk",
+  updatedAt,
+  callId: "call-1",
 });
 
 describe("a chat as the page shows it", () => {
   it("drops why the last question stopped once the next one runs", () => {
     const stopped = applyUpdate(
       emptyView,
-      update({ stopped: "You're no longer a member of this organization." })
+      update({
+        stopped: {
+          code: "permission.person_inactive",
+          message: "You're no longer a member of this organization.",
+        },
+      })
     );
     const next = applyUpdate(stopped, update({ running: true }));
 
-    expect([stopped.stopped, next.stopped]).toStrictEqual([
-      "You're no longer a member of this organization.",
+    expect([stopped.stopped?.code, next.stopped]).toStrictEqual([
+      "permission.person_inactive",
       null,
     ]);
-  });
-
-  it("follows core's count of held writes, which the page reads again on", () => {
-    const once = applyUpdate(emptyView, update({ held: 1 }));
-    const twice = applyUpdate(once, update({ held: 2 }));
-
-    expect([emptyView.held, once.held, twice.held]).toStrictEqual([0, 1, 2]);
   });
 
   it("adds each message once, in order, and keeps provenance until it changes", () => {
@@ -77,35 +82,20 @@ describe("a chat as the page shows it", () => {
     });
   });
 
-  it("shows a message core sends again in place of the one it had, as an erasure replaced it", () => {
+  it("shows a message that reads otherwise now in place of the one it had, as an erasure replaced it, moving nothing", () => {
     const first = applyUpdate(
       emptyView,
       update({ messages: [question(1, "One"), question(2, "Two")] })
     );
     const replaced = applyUpdate(
       first,
-      update({ messages: [question(1, "Replaced"), question(3, "Three")] })
-    );
-
-    expect(replaced.messages.map(({ id, text }) => [id, text])).toStrictEqual([
-      [1, "Replaced"],
-      [2, "Two"],
-      [3, "Three"],
-    ]);
-  });
-
-  it("lets a message sent again move nothing: what it has stays in order, and what is new follows the newest", () => {
-    const first = applyUpdate(
-      emptyView,
-      update({ messages: [question(1, "One"), question(2, "Two")] })
-    );
-    // A catch-up's next frame, with a message it has sent again after it.
-    const next = applyUpdate(
-      first,
-      update({ messages: [question(3, "Three"), question(1, "Replaced")] })
+      update({
+        messages: [question(3, "Three")],
+        replaced: [question(1, "Replaced")],
+      })
     );
     const later = applyUpdate(
-      next,
+      replaced,
       update({ messages: [question(4, "Four")] })
     );
 
@@ -115,6 +105,67 @@ describe("a chat as the page shows it", () => {
       [3, "Three"],
       [4, "Four"],
     ]);
+  });
+
+  it("takes a window in place of every message it had, back after a long absence, keeping where the person had read to", () => {
+    const opened = applyUpdate(
+      emptyView,
+      update({
+        messages: [question(1, "One"), question(2, "Two")],
+        older: false,
+        seenUpTo: 2,
+      })
+    );
+    // Back after more than one update carries: the newest page.
+    const back = applyUpdate(
+      opened,
+      update({
+        messages: [question(9, "Nine"), question(10, "Ten")],
+        older: true,
+      })
+    );
+    const later = applyUpdate(
+      back,
+      update({ messages: [question(11, "Eleven")] })
+    );
+
+    expect({
+      ids: later.messages.map(({ id }) => id),
+      older: later.older,
+      seenUpTo: later.seenUpTo,
+    }).toStrictEqual({
+      ids: [9, 10, 11],
+      older: true,
+      seenUpTo: 2,
+    });
+  });
+
+  it("keeps the same list of what the chat worked on while it reads the same, a follow begun again included, and takes a changed one", () => {
+    const opened = applyUpdate(
+      emptyView,
+      update({ worked: [work("2026-12-01T09:00:00.000Z")] })
+    );
+    const followedAgain = applyUpdate(
+      opened,
+      update({ worked: [work("2026-12-01T09:00:00.000Z")] })
+    );
+    const quiet = applyUpdate(followedAgain, update());
+    const written = applyUpdate(
+      quiet,
+      update({ worked: [work("2026-12-01T09:00:01.000Z")] })
+    );
+
+    expect({
+      kept: followedAgain.worked === opened.worked,
+      quiet: quiet.worked === opened.worked,
+      changed: written.worked === opened.worked,
+      now: written.worked.map(({ updatedAt }) => updatedAt),
+    }).toStrictEqual({
+      kept: true,
+      quiet: true,
+      changed: false,
+      now: ["2026-12-01T09:00:01.000Z"],
+    });
   });
 
   it("shows a running step's output as it grows, starts afresh for another step, and drops it once none runs", () => {

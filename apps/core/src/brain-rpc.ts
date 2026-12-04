@@ -31,6 +31,7 @@ import type { KickoffView } from "@grasp-os/shared/kickoff";
 import { minTeamShown, teamNameKey } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
+import { companyNameOf } from "@grasp-os/shared/organization";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { hoursPerWeek } from "@grasp-os/shared/thinking";
@@ -39,6 +40,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { organizationId } from "./auth/auth.ts";
+import { signInConfig } from "./auth/config.ts";
 import { forget, forgetPreview } from "./brain-forget.ts";
 import {
   answerGap,
@@ -670,14 +672,17 @@ const kickoffTeamsOf = async (
   );
 };
 
-/** The organization's name, as its row has it. */
-const organizationName = async (env: Env): Promise<string> => {
+/**
+ * The company's name: its row's, never the placeholder core made it with
+ * (`companyNameOf`); empty when nothing names it.
+ */
+export const organizationName = async (env: Env): Promise<string> => {
   const row = await drizzle(env.DB)
     .select({ name: organizations.name })
     .from(organizations)
     .where(eq(organizations.id, organizationId))
     .get();
-  return row?.name ?? "";
+  return companyNameOf(row?.name ?? "", signInConfig(env)?.domains ?? []) ?? "";
 };
 
 /** A catalog entry's key: its source and id. */
@@ -979,8 +984,7 @@ const witnessed = (teams: readonly Team[], source: Source): Source => {
 
 /**
  * `records` without the kickoff's teams it no longer names: one a
- * replaced kickoff named, or an earlier release's (its record removed by
- * migration 0259), named by an admin's source, tool or statement. Such a
+ * replaced kickoff named, named by an admin's source, tool or statement. Such a
  * team is no one's to read, so it is left out, never shown by its bare
  * id, as its counts and stakeholders already are (`teamsOf`).
  */

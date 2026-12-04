@@ -1,5 +1,5 @@
-// What the type check reads of the kit, generated into dist/ by build.ts.
-import type { KitTypes } from "./type-check.ts";
+// Where each file of the kit's types is in their blob, generated into dist/ by build.ts.
+import type { KitTypesIndex } from "./type-check.ts";
 
-declare const types: KitTypes;
-export default types;
+declare const index: KitTypesIndex;
+export default index;

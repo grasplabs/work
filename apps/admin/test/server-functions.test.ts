@@ -1,3 +1,4 @@
+import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
 import { env } from "cloudflare:workers";
 import { and, eq, ne, or } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -8,18 +9,15 @@ import {
   rotateSecretsFn,
   setSealedSecretFn,
   setSignInFn,
-} from "../src/clients/functions.ts";
-import { act, adminDatabase } from "../src/db/act.ts";
-import { auditEvents, channels, clients } from "../src/db/schema.ts";
-import { setMaintenanceWindow } from "../src/rollout/channels.ts";
-import {
   deployOutsideWindowFn,
   pinClientFn,
   promoteReleaseFn,
   setChannelFn,
   setWindowFn,
-} from "../src/rollout/functions.ts";
-import type { MaintenanceWindow } from "../src/rollout/windows.ts";
+} from "../src/admin/deployer-acts.ts";
+import { act, adminDatabase } from "../src/db/act.ts";
+import { auditEvents, channels, clients } from "../src/db/schema.ts";
+import { setMaintenanceWindow } from "../src/rollout/channels.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -37,7 +35,7 @@ mockAccess();
 const db = adminDatabase(env.DB);
 
 /** Who sets each test up, acting on the admin directly. */
-const setup = { email: "setup@grasp.test", sub: "sub-setup" };
+const setup = { email: "setup@grasp.test" };
 
 /** Who makes each change, through the admin's entry: the staff member Access vouches for. */
 const caller = "ops@grasp.test";

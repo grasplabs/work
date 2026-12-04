@@ -84,6 +84,9 @@ export const teamsKeys = (): TeamsKeys => channelKeys();
 /** This isolate's keys, which every request it serves checks against. */
 const isolateKeys = teamsKeys();
 
+/** Teams' adapter class, once loaded (`teamsAdapter`). */
+let adapterClass: typeof ConnectedTeamsAdapter | undefined;
+
 /** The published key `kid` names (signing-keys.ts). */
 const keyFor = async (
   env: Env,
@@ -248,9 +251,17 @@ export const teamsAdapter = async (
   keys: TeamsKeys = isolateKeys
 ): Promise<ConnectedTeamsAdapter> => {
   // Loaded on first use: Microsoft's SDK under it (and Express, under
-  // that) would cost every isolate's startup, and only Teams needs it.
-  const { ConnectedTeamsAdapter: Adapter } = await import("./teams-adapter.ts");
-  return new Adapter(env, {
+  // that) would cost every isolate's startup (#1350), and only Teams needs
+  // it. Then kept, so no later post awaits an `import()`: the tests'
+  // module runner answers each one over the wire, one answer shared by
+  // every object asking at once, and an object that went on from another
+  // object's answer couldn't reach its own storage.
+  if (adapterClass === undefined) {
+    const { ConnectedTeamsAdapter: loaded } =
+      await import("./teams-adapter.ts");
+    adapterClass = loaded;
+  }
+  return new adapterClass(env, {
     appId: env.TEAMS_BOT_ID ?? "",
     appType: "SingleTenant",
     appTenantId: clientTenant(env),

@@ -9,6 +9,7 @@ import {
   FileInvoiceIcon,
   LinkIcon,
   LockIcon,
+  MessageCircleIcon,
   StickyNoteIcon,
   UsersIcon,
   WorkflowIcon,
@@ -29,6 +30,7 @@ type SettingsHref =
   | "/settings/workspace"
   | "/settings/members"
   | "/settings/teams"
+  | "/settings/interviews"
   | "/settings/ai-providers"
   | "/settings/audit"
   | "/settings/webhooks"
@@ -38,14 +40,8 @@ type SettingsHref =
   | "/settings/instructions"
   | "/settings/security";
 
-/**
- * Who may see a section: everyone; the organization's own people, never
- * Grasp staff (what their chats start with); the organization's admins,
- * Grasp staff signed in as one included; or its admins who are its own
- * people, never Grasp staff (its members and the outside systems that
- * call in).
- */
-type SettingsAudience = "everyone" | "own" | "admins" | "own-admins";
+/** Who may see a section: everyone, or the organization's admins, Grasp staff among them. */
+type SettingsAudience = "everyone" | "admins";
 
 type SettingsGroupId = "workspace" | "account";
 
@@ -67,6 +63,11 @@ interface SettingsSection {
    * every other section stands in one centred column.
    */
   wide?: true;
+  /**
+   * The page's column is the wider one, for a section of tables that a
+   * form's width would cut off (Interviews); a form's width otherwise.
+   */
+  roomy?: true;
 }
 
 const settingsGroups: readonly SettingsGroup[] = [
@@ -99,13 +100,13 @@ const settingsSections: readonly SettingsSection[] = [
     audience: "everyone",
   },
   {
-    // What their chats start with: Grasp's staff have no chats here.
+    // What their chats start with.
     id: "instructions",
     label: msg`Instructions`,
     href: "/settings/instructions",
     group: "account",
     icon: StickyNoteIcon,
-    audience: "own",
+    audience: "everyone",
   },
   {
     id: "security",
@@ -129,7 +130,7 @@ const settingsSections: readonly SettingsSection[] = [
     href: "/settings/members",
     group: "workspace",
     icon: UsersIcon,
-    audience: "own-admins",
+    audience: "admins",
   },
   {
     id: "teams",
@@ -137,7 +138,18 @@ const settingsSections: readonly SettingsSection[] = [
     href: "/settings/teams",
     group: "workspace",
     icon: WorkflowIcon,
-    audience: "own-admins",
+    audience: "admins",
+  },
+  {
+    // The onboarding's interviews, as core tells them to the company's
+    // admins (settings/interviews.tsx).
+    id: "interviews",
+    label: msg`Interviews`,
+    href: "/settings/interviews",
+    group: "workspace",
+    icon: MessageCircleIcon,
+    audience: "admins",
+    roomy: true,
   },
   {
     id: "ai-providers",
@@ -164,7 +176,7 @@ const settingsSections: readonly SettingsSection[] = [
     href: "/settings/webhooks",
     group: "workspace",
     icon: LinkIcon,
-    audience: "own-admins",
+    audience: "admins",
   },
   {
     id: "billing",
@@ -176,24 +188,13 @@ const settingsSections: readonly SettingsSection[] = [
   },
 ];
 
-/** Who is looking: their role, and whether they are Grasp staff. */
+/** Who is looking: their role. */
 interface SettingsViewer {
   role: Role;
-  staff: boolean;
 }
 
-const maySee = (
-  audience: SettingsAudience,
-  viewer: SettingsViewer
-): boolean => {
-  if (audience === "everyone") {
-    return true;
-  }
-  if (audience === "own") {
-    return !viewer.staff;
-  }
-  return isAdmin(viewer.role) && (audience === "admins" || !viewer.staff);
-};
+const maySee = (audience: SettingsAudience, viewer: SettingsViewer): boolean =>
+  audience === "everyone" || isAdmin(viewer.role);
 
 /** The sections `viewer` may see, in their order. */
 export const sectionsFor = (viewer: SettingsViewer): SettingsSection[] =>

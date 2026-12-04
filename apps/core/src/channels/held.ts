@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { heldAppCallsPage, shownVisibly } from "@grasp-os/shared/chat";
+import { shownVisibly } from "@grasp-os/shared/chat";
 import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
 import { visitedHosts } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
@@ -7,7 +7,7 @@ import { sameChat } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 
 import { memberOf } from "../connections.ts";
-import { heldAppCallsOf } from "../held-app-calls.ts";
+import { ownChat, waitingAppCalls } from "../held-app-calls.ts";
 import type { HeldWriteView } from "./cards.tsx";
 import { inertOn } from "./inert.ts";
 import { say } from "./words.ts";
@@ -45,10 +45,13 @@ export const viewOf = (
   locale: ChannelLocale
 ): HeldWriteView => {
   const { description, input: exact } = held;
+  const ends =
+    held.endsAt === undefined ? {} : { endsAt: Date.parse(held.endsAt) };
   if (description?.complete === true) {
     return {
       id: held.id,
       inputHash: held.inputHash,
+      ...ends,
       title: description.title,
       values: description.fields.map(({ label, value }) => ({
         label,
@@ -73,6 +76,7 @@ export const viewOf = (
   return {
     id: held.id,
     inputHash: held.inputHash,
+    ...ends,
     title:
       held.visits === undefined
         ? (description?.title ?? held.action)
@@ -98,6 +102,7 @@ export const appViewOf = (
   id: call.id,
   inputHash: call.requestHash,
   chatId,
+  endsAt: Date.parse(call.expiresAt),
   title: say("heldAppWrite", locale, {
     function: call.function,
     app: call.appName ?? call.appId,
@@ -117,24 +122,18 @@ export const heldAppCallsIn = async (
   chatId: string,
   via: ChatChannel
 ): Promise<HeldAppCall[]> => {
-  const all: HeldAppCall[] = [];
-  let after: string | undefined;
-  for (;;) {
-    let page: HeldAppCall[];
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- each page goes on from the last
-      page = await heldAppCallsOf(env, { userId }, chatId, via, after);
-    } catch (error) {
-      if (agentErrors.codeOf(error) === "agent.chat_not_found") {
-        return [];
-      }
-      throw error;
+  try {
+    return await waitingAppCalls(
+      env,
+      ownChat(env, userId, chatId, via),
+      userId,
+      via
+    );
+  } catch (error) {
+    if (agentErrors.codeOf(error) === "agent.chat_not_found") {
+      return [];
     }
-    all.push(...page);
-    after = page.at(-1)?.id;
-    if (page.length < heldAppCallsPage || after === undefined) {
-      return all;
-    }
+    throw error;
   }
 };
 

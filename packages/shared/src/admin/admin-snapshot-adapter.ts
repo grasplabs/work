@@ -140,6 +140,9 @@ const interviewOf = (
       startedAt: started ? Date.parse(interview.startedAt ?? "") : null,
       confirmed: interview.confirmed,
       ...(interview.rating === null ? {} : { rating: interview.rating }),
+      ...((interview.feedback ?? null) === null
+        ? {}
+        : { feedback: interview.feedback ?? "" }),
     },
     version: 0,
     updated: interview.updatedAt,
@@ -151,12 +154,6 @@ const interviewOf = (
         : { at: interview.updatedAt, phase: interview.stoppedAt },
     // Core counts the facts kept apart from those taken out; the admin counts every one written.
     counted: { facts: interview.facts + interview.out, out: interview.out },
-    ...(typeof interview.version === "string"
-      ? { stephen: interview.version }
-      : {}),
-    ...(typeof interview.locale === "string"
-      ? { language: interview.locale }
-      : {}),
   };
 };
 
@@ -280,6 +277,7 @@ export const staffSnapshotOf = (
               id: team.id,
               name: team.name,
               lead: team.lead,
+              ...(team.coLeads === undefined ? {} : { coLeads: team.coLeads }),
               does: team.does,
               off: team.off,
             })),

@@ -15,12 +15,11 @@ import { interviewLocaleSchema } from "./onboarding.ts";
 // company's first conversation with its sponsor from that organization's
 // page in the admin, and fills in the sponsor's answers to what it left
 // open. The admin asks the company's core, signed with the key both derive
-// from the client's auth secret for this purpose alone, as it asks for the
+// from the client's admin call secret for this purpose alone, as it asks for the
 // admin snapshot (`admin-snapshot.ts`), and names the staff member
 // Cloudflare Access let in, whom core's audit log records. Core reads the
-// transcript and keeps it exactly as the staff page in the company's Grasp
-// did (core's onboarding/kickoff.ts), so what it brought seeds Stephen's
-// context for the first interviews the same way.
+// transcript and keeps it (core's onboarding/kickoff.ts), so what it
+// brought seeds Stephen's context for the first interviews.
 //
 // What can go wrong, and what stops it:
 //
@@ -30,9 +29,9 @@ import { interviewLocaleSchema } from "./onboarding.ts";
 //   snapshot, the chat, or another company's opens nothing here.
 // - A request caught on its way sent again later: it carries when it was
 //   sent, and core takes it only within a few minutes of that.
-// - Grasp acting where the company ended its access, or after the window
-//   it gave: core checks the company's staff window, as a staff session
-//   is checked, before and again after the transcript is read.
+// - Grasp acting where the company keeps its staff out: core checks the
+//   company's Grasp staff access before and again after the transcript is
+//   read.
 // - An oversized or malformed file: the request is bounded in bytes before
 //   it is read, the file in bytes once decoded, its kind by its name, and
 //   its text in characters; a Word file is read in the extractor's

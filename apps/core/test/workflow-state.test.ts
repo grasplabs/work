@@ -34,12 +34,9 @@ import { auditedDuring, outcome, unique } from "./sign-in.ts";
 // them; the run host's calls are the functions it calls.
 
 /** A member of the organization in `role`, as their session has them. */
-const person = async (role: Role, staff = false): Promise<Acting> => {
+const person = async (role: Role): Promise<Acting> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -47,7 +44,7 @@ const person = async (role: Role, staff = false): Promise<Acting> => {
       "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
     ).bind(crypto.randomUUID(), userId, role, Date.now()),
   ]);
-  return { userId, role, teams: [], staff };
+  return { userId, role, teams: [], staff: false };
 };
 
 /** A workflow Ada builds, which Uma uses. */
@@ -63,15 +60,10 @@ const counting = async () => {
   return { ada, uma, workflow };
 };
 
-/**
- * A running run of `workflowId`, for `principal`; started in the retired
- * restricted mode if `restricted`, as a core before the retirement, or a
- * release behind in the 15 minutes after a deploy, wrote it.
- */
+/** A running run of `workflowId`, for `principal`. */
 const running = async (
   workflowId: string,
-  principal: Acting,
-  restricted = false
+  principal: Acting
 ): Promise<string> => {
   const id = crypto.randomUUID();
   const db = drizzle(env.DB);
@@ -86,7 +78,6 @@ const running = async (
     principalId: principal.userId,
     authorityGeneration: 0,
     inputHash: "input",
-    restricted,
     createdAt: new Date(),
   });
   await db.insert(workflowResourceRuns).values({
@@ -98,7 +89,6 @@ const running = async (
     principalId: principal.userId,
     status: "running",
     createdAt: new Date(),
-    restricted,
   });
   return id;
 };
@@ -273,16 +263,6 @@ describe("a workflow's state", () => {
     });
   });
 
-  it("takes a write from a run started in the retired restricted mode as from any run", async () => {
-    const { uma, workflow } = await counting();
-    const run = await running(workflow.id, uma, true);
-
-    expect({
-      written: await write(run, "count", { n: 1 }),
-      nextRunReads: await workflowStateOf(env, workflow.id),
-    }).toStrictEqual({ written: "ok", nextRunReads: { n: 1 } });
-  });
-
   it("takes no write from a run that ended, or once its workflow is gone, and goes with its workflow", async () => {
     const { ada, uma, workflow } = await counting();
     const run = await running(workflow.id, uma);
@@ -302,9 +282,8 @@ describe("a workflow's state", () => {
     });
   });
 
-  it("is reset only by its builders, never Grasp staff, audited without a value", async () => {
+  it("is reset only by its builders, audited without a value", async () => {
     const { ada, uma, workflow } = await counting();
-    const staff = { ...(await person("admin")), staff: true };
     const run = await running(workflow.id, uma);
     const secret = `invoice-${unique()}`;
 
@@ -315,7 +294,6 @@ describe("a workflow's state", () => {
 
     expect({
       byUser: await outcome(resetWorkflowState(env, uma, workflow.id)),
-      byStaff: await outcome(resetWorkflowState(env, staff, workflow.id)),
       state: await readWorkflowState(env, ada, workflow.id),
       actions: events
         .map(({ action }) => action)
@@ -323,7 +301,6 @@ describe("a workflow's state", () => {
       valueLogged: JSON.stringify(events).includes(secret),
     }).toStrictEqual({
       byUser: "role.forbidden",
-      byStaff: "role.forbidden",
       state: { entries: [], bytes: 0 },
       actions: ["workflow.state.written", "workflow.state.reset"],
       valueLogged: false,

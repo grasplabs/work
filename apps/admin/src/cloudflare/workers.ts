@@ -389,16 +389,6 @@ export const uploadTargetAssets = async (
   return completion;
 };
 
-/** One of a Worker's deployments, as Cloudflare names its versions. */
-const deploymentSchema = z.object({
-  id: z.string(),
-  created_on: z.string(),
-  versions: z.array(
-    z.object({ version_id: z.string(), percentage: z.number() })
-  ),
-});
-export type WorkerDeployment = z.infer<typeof deploymentSchema>;
-
 /** A Worker secret. */
 export interface Secret {
   name: string;
@@ -406,9 +396,10 @@ export interface Secret {
 }
 
 /**
- * The upload's form: the metadata, then each module under its name. It
- * keeps nothing of the latest version: its bindings, secrets included,
- * are all it runs with.
+ * The upload's form: the metadata, then each module under its name, with
+ * every binding the version runs with, secrets included. Into a dispatch
+ * namespace, Cloudflare still carries over a secret of the version before
+ * that it doesn't name (`removeTargetSecrets`).
  */
 const uploadForm = ({
   releaseId,
@@ -710,8 +701,10 @@ export const applyD1Migrations = async (
  * secrets among its bindings), the script's details (`GET`, whose
  * `script.migration_tag` is the last Durable Object migration it ran and
  * `script.modified_on` when it last changed), its static assets' upload
- * session, and its settings (`GET` `.../settings`: its bindings, a
- * secret's by name alone). Nothing more is assumed of a namespace:
+ * session, its settings (`GET` `.../settings`: its bindings, a secret's
+ * by name alone), and its secrets' removal (`PATCH` `.../secrets-bulk`),
+ * as an upload leaves a secret it doesn't name on the script
+ * (`removeTargetSecrets`). Nothing more is assumed of a namespace:
  * qualifying these on a real account is GRA-430's; the settings and
  * `modified_on` were read on the staging namespace in Grasp's Cloudflare
  * account on 27 November 2026.
@@ -736,6 +729,45 @@ export const deleteTargetScript = async (
       throw error;
     }
   }
+};
+
+/**
+ * Removes the secrets `names` from the script `target` names, all in one
+ * call: Cloudflare's bulk secrets update for a dispatch namespace's
+ * script (`PATCH .../secrets-bulk`, a JSON merge patch where a secret set
+ * to null is removed and one not named is left), which makes one version
+ * with all the changes (cloudflare-typescript's `secrets.bulkUpdate`), live
+ * at once as every change to a namespace's script is. Sent as Wrangler
+ * sends it (its `putBulkSecrets`, Wrangler 4.162): `{ secrets }` as
+ * `application/merge-patch+json`.
+ * The way to drop a secret: an upload into a dispatch namespace carries
+ * over every secret of the version before that it doesn't name, though it
+ * sends no `keep_bindings`, as staging's connect showed (it held
+ * `GOOGLE_CLIENT_SECRET` through every upload once it was no longer
+ * given, December 2026), and as Alchemy found with an empty
+ * `keep_bindings` too (alchemy-run/alchemy, `WorkerProvider.ts`). Its
+ * deployment takes Durable Objects' default code update (deferred up to
+ * 300 s), as it carries no `code_update_strategy`. A name the script no
+ * longer holds changes nothing.
+ */
+export const removeTargetSecrets = async (
+  api: CloudflareApi,
+  target: ScriptTarget,
+  names: readonly string[],
+  signal?: AbortSignal
+): Promise<void> => {
+  await api.call(
+    {
+      method: "PATCH",
+      path: `${targetPath(target)}/secrets-bulk`,
+      headers: { "content-type": "application/merge-patch+json" },
+      json: { secrets: Object.fromEntries(names.map((name) => [name, null])) },
+      // Setting a name to null again changes nothing.
+      idempotent: true,
+      ...(signal === undefined ? {} : { signal }),
+    },
+    z.unknown()
+  );
 };
 
 /**

@@ -1,6 +1,6 @@
 import { addConnectorSchema } from "@grasp-os/shared/connect";
 import type { AddConnector as AddConnectorRequest } from "@grasp-os/shared/connect";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -171,9 +171,9 @@ const AddConnectorForm = ({
     });
     // Read here only to say which field is wrong; core and connect read it
     // again. The schema takes plain HTTP for a server in the company
-    // network, which connect checks; anywhere else it is refused here too.
+    // network, which its manifest holds it to; anywhere else it is refused
+    // here too.
     const parsed = addConnectorSchema
-      .omit({ person: true, origin: true })
       .refine(
         (connector) =>
           connector.companyNetwork === true ||
@@ -334,10 +334,7 @@ const AddConnectorForm = ({
   );
 };
 
-/**
- * Adding a connector by URL, in a dialog opened from the page's head:
- * for the company's own admins, never Grasp staff.
- */
+/** Adding a connector by URL, in a dialog opened from the page's head: for the company's admins. */
 export const AddConnector = ({ identity }: { identity: Identity }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
@@ -349,7 +346,7 @@ export const AddConnector = ({ identity }: { identity: Identity }) => {
   const latest = useRef(0);
   const navigate = useNavigate();
   const router = useRouter();
-  if (!isMemberAdmin(identity)) {
+  if (!isAdmin(identity.role)) {
     return null;
   }
   return (

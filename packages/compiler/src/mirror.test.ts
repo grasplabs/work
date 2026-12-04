@@ -3,8 +3,17 @@ import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { describe, expect, it } from "vite-plus/test";
 
 import { checkMirror } from "./mirror.ts";
-import type { MirrorTool } from "./mirror.ts";
+import type { MirrorProblem, MirrorTool } from "./mirror.ts";
 import { readSpec } from "./openapi.ts";
+import { readRoute } from "./tool-names.ts";
+import type { RuledShape } from "./tool-names.ts";
+
+/** What the tool rules read of a tool that sends nowhere and mails no one. */
+const unruled: RuledShape = { paths: [] };
+
+/** A problem as one line: what it is of, and what is wrong. */
+const lineOf = (problem: MirrorProblem): string =>
+  `${"tool" in problem ? problem.tool : problem.route}: ${problem.message}`;
 
 // The mirror rule: every tool named from its route, and, where the
 // vendor's spec is known, held to it field by field. The tools are built
@@ -163,13 +172,12 @@ const dealsList = (changes: Partial<MirrorTool> = {}): MirrorTool => ({
       stage_id: v.number().integer().nullable().optional(),
     })
   ),
+  ruled: unruled,
   ...changes,
 });
 
 const messages = (tools: MirrorTool[], withSpec = true) =>
-  checkMirror(tools, withSpec ? spec : undefined).map(
-    (problem) => `${problem.tool}: ${problem.message}`
-  );
+  checkMirror(tools, withSpec ? spec : undefined).map(lineOf);
 
 describe("a tool held to the vendor's spec", () => {
   it("passes as the generator made it", () => {
@@ -178,6 +186,7 @@ describe("a tool held to the vendor's spec", () => {
       routes: [`${operation.method} ${operation.path}`],
       args: operation.args.kind === "object" ? operation.args.fields : {},
       returns: operation.returns,
+      ruled: unruled,
     }));
     expect(generated.map((tool) => tool.name)).toStrictEqual([
       "deals.list",
@@ -239,6 +248,7 @@ describe("a tool held to the vendor's spec", () => {
       routes: ["GET /stages/{status}"],
       args: shape({ status }),
       returns: v.object({ id: v.number().integer().optional() }).descriptor,
+      ruled: unruled,
     });
     expect(
       checkMirror(
@@ -250,7 +260,7 @@ describe("a tool held to the vendor's spec", () => {
           getting(v.literal("..")),
         ],
         stages
-      ).map((problem) => `${problem.tool}: ${problem.message}`)
+      ).map(lineOf)
     ).toStrictEqual(
       Array.from({ length: 2 }, () => [
         "stages.get: args.status doesn't keep the vendor's type.",
@@ -310,6 +320,7 @@ describe("a tool held to the vendor's spec", () => {
             deal: v.object({ title: v.string() }),
           }),
           returns: v.object({ success: v.boolean().optional() }).descriptor,
+          ruled: unruled,
         },
       ])
     ).toStrictEqual([
@@ -330,6 +341,7 @@ describe("a tool held to the vendor's spec", () => {
           routes: ["PATCH /deals/{deal_id}"],
           args: shape({ deal_id: v.number().integer() }),
           returns: v.object({}).descriptor,
+          ruled: unruled,
         },
       ])
     ).toStrictEqual([
@@ -348,6 +360,7 @@ describe("a tool held to the vendor's spec", () => {
       routes,
       args: operation?.args.kind === "object" ? operation.args.fields : {},
       returns: operation?.returns ?? v.null().descriptor,
+      ruled: unruled,
     });
     expect(
       messages([
@@ -392,6 +405,7 @@ const tool = (
   routes: [route],
   args: {},
   returns,
+  ruled: { ...unruled, paths: [readRoute(route)?.path ?? ""] },
 });
 
 describe("a tool with no spec to hold it to", () => {
@@ -426,12 +440,13 @@ describe("a tool with no spec to hold it to", () => {
           tool("deals.list", "GET /deals"),
           tool("deals.products.update", "PUT /deals/{id}/products"),
           tool("deals.change", "PATCH /deals/{id}"),
-          tool("deals.get", "GET /v1/deals/{id}"),
+          tool("deals.get", "GET /v1users/deals/{id}"),
           {
             name: "deals.get",
             routes: [],
             args: {},
             returns: v.null().descriptor,
+            ruled: unruled,
           },
         ],
         false
@@ -445,9 +460,36 @@ describe("a tool with no spec to hold it to", () => {
       "deals.list: A list answers page(item): { items, next }.",
       "deals.products.update: PUT /deals/{id}/products is named deals.products.<the vendor's operation name>.",
       "deals.change: PATCH /deals/{id} is named deals.update.",
-      "deals.get: GET /v1/deals/{id} is named v1.deals.get.",
+      "deals.get: GET /v1users/deals/{id} is named v1users.deals.get.",
       "deals.get: It declares no route it is named from.",
     ]);
+  });
+
+  it("is never named by a version in its path", () => {
+    const listed = page(v.object({ id: v.number() }));
+    expect(
+      messages(
+        [
+          tool(
+            "gmail.users.messages.list",
+            "GET /gmail/v1/users/{mailbox}/messages",
+            listed
+          ),
+          tool(
+            "calendar.calendars.events.get",
+            "GET /calendar/v3/calendars/{calendar}/events/{event}"
+          ),
+          tool("spreadsheets.get", "GET /v4/spreadsheets/{spreadsheet}"),
+          tool("deals.get", "GET /v1.0/deals/{id}"),
+          tool("deals.create", "POST /v2beta1/deals"),
+          tool("views.get", "GET /views/{id}"),
+          tool("vbeta.get", "GET /vbeta/{id}"),
+          tool("v2alpha.get", "GET /v2alpha/{id}"),
+          tool("drive.getContent", "GET /drive/v3/root:/{name}:/content"),
+        ],
+        false
+      )
+    ).toStrictEqual([]);
   });
 
   it("is named from its one write, read before it of any family on the connector's hosts", () => {
@@ -502,7 +544,7 @@ describe("a tool with no spec to hold it to", () => {
             ],
           },
           tool("deals.getDeal", "GET /deals/{id}"),
-          tool("deals.get", "GET /v2.0/deals/{id}"),
+          tool("deals.get", "GET /2.0/deals/{id}"),
           tool("deals.update", "PATCH /{collection}/{id}"),
           tool("drive.get", "PATCH /drive/root:/{name}:"),
           tool("content", "GET /drive/root:/{name}:/content"),
@@ -523,7 +565,7 @@ describe("a tool with no spec to hold it to", () => {
       )
     ).toStrictEqual([
       "deals.getDeal: GET /deals/{id} is named deals.get.",
-      "deals.get: The segment \"v2.0\" of /v2.0/deals/{id} can't be part of a tool's name.",
+      "deals.get: The segment \"2.0\" of /2.0/deals/{id} can't be part of a tool's name.",
       "deals.update: /{collection}/{id} names no collection.",
       "drive.get: PATCH /drive/root:/{name}: is named drive.<the vendor's operation name>.",
       "content: GET /drive/root:/{name}:/content is named drive.<the vendor's operation name>.",
@@ -569,5 +611,277 @@ describe("a tool with no spec to hold it to", () => {
       ),
       "deals.update: args.deal fills the path parameter {deal}: declare it v.string().segment(), a number or fixed values.",
     ]);
+  });
+});
+
+describe("a tool named by the vendor's operation names, derived from its spec", () => {
+  const names = new Map<string, string | null>([
+    [
+      "POST /gmail/v1/users/{userId}/messages/send",
+      "gmail.users.messages.send",
+    ],
+    [
+      "POST /gmail/v1/users/{userId}/messages/{id}/modify",
+      "gmail.users.messages.modify",
+    ],
+    ["POST /users/{user}/sendMail", "users.user.sendMail"],
+    [
+      "POST /users/{user}/messages/{message}/createReply",
+      "users.user.messages.message.createReply",
+    ],
+    ["POST /deals/{id}/merge", "merge"],
+    ["POST /deals/{id}/followers", "addDealFollower"],
+    ["POST /users/{user}/messages", "users.CreateMessages"],
+    ["POST /calendar/v3/calendars/{calendar}/events", "calendar.events.insert"],
+    ["GET /deals/{id}/summary", "deals.summary"],
+    ["POST /send", "send"],
+    ["GET /deals/{id}", null],
+  ]);
+  const tools = [
+    tool(
+      "gmail.users.messages.send",
+      "POST /gmail/v1/users/{userId}/messages/send"
+    ),
+    tool(
+      "gmail.users.messages.modify",
+      "POST /gmail/v1/users/{userId}/messages/{id}/modify"
+    ),
+    tool("users.sendMail", "POST /users/{user}/sendMail"),
+    tool(
+      "users.messages.createReply",
+      "POST /users/{user}/messages/{message}/createReply"
+    ),
+    tool("deals.merge", "POST /deals/{id}/merge"),
+    tool("deals.followers.create", "POST /deals/{id}/followers"),
+    tool("users.messages.create", "POST /users/{user}/messages"),
+    tool(
+      "calendar.calendars.events.create",
+      "POST /calendar/v3/calendars/{calendar}/events"
+    ),
+    // Only a route with a standard action takes the vendor's literal.
+    tool("deals.summary.summary", "GET /deals/{id}/summary"),
+    tool("send.create", "POST /send"),
+    tool("deals.get", "GET /deals/{id}"),
+  ];
+  /** The problems of `checked` with `given` names, those of their routes alone. */
+  const named = (
+    checked: MirrorTool[],
+    given: ReadonlyMap<string, string | null> = names
+  ) =>
+    checkMirror(
+      checked,
+      undefined,
+      new Map(
+        [...given].filter(([route]) =>
+          checked.some(({ routes }) => routes.includes(route))
+        )
+      )
+    ).map(lineOf);
+
+  it("takes a route's last literal as its action where the vendor names the operation by it, and else names it as without them", () => {
+    expect(named(tools)).toStrictEqual([]);
+  });
+
+  it("refuses the name the route has without them", () => {
+    expect(
+      named([
+        tool(
+          "gmail.users.messages.send.create",
+          "POST /gmail/v1/users/{userId}/messages/send"
+        ),
+        tool("users.sendMail.create", "POST /users/{user}/sendMail"),
+        tool("deals.summary", "GET /deals/{id}/summary"),
+        tool("deals.followers", "POST /deals/{id}/followers"),
+      ])
+    ).toStrictEqual([
+      "gmail.users.messages.send.create: POST /gmail/v1/users/{userId}/messages/send is named gmail.users.messages.send.",
+      "users.sendMail.create: POST /users/{user}/sendMail is named users.sendMail.",
+      "deals.summary: GET /deals/{id}/summary is named deals.summary.<the vendor's operation name>.",
+      "deals.followers: POST /deals/{id}/followers is named deals.followers.create.",
+    ]);
+  });
+
+  it("keeps a create's name where the vendor's would class its tool lower", () => {
+    const creates = new Map([
+      ["POST /channels/{id}/messages", "chat.channels.messages"],
+      ["POST /conversations/{id}/close", "conversations.close"],
+      ["POST /chats/{id}/messages/search", "chats.messages.search"],
+    ]);
+    expect({
+      plain: named(
+        [
+          tool("channels.messages.create", "POST /channels/{id}/messages"),
+          tool("conversations.close.create", "POST /conversations/{id}/close"),
+          tool(
+            "chats.messages.search.create",
+            "POST /chats/{id}/messages/search"
+          ),
+        ],
+        creates
+      ),
+      vendors: named(
+        [
+          tool("channels.messages", "POST /channels/{id}/messages"),
+          tool("conversations.close", "POST /conversations/{id}/close"),
+          tool("chats.messages.search", "POST /chats/{id}/messages/search"),
+        ],
+        creates
+      ),
+    }).toStrictEqual({
+      plain: [],
+      vendors: [
+        "channels.messages: POST /channels/{id}/messages is named channels.messages.create.",
+        "conversations.close: POST /conversations/{id}/close is named conversations.close.create.",
+        "chats.messages.search: POST /chats/{id}/messages/search is named chats.messages.search.create.",
+      ],
+    });
+  });
+
+  it("takes the literal where only a mail tool's declared mailbox keeps the class, as the rules read it", () => {
+    const route = "POST /users/{user}/messages/{message}/move";
+    const move = new Map([[route, "users.user.messages.message.move"]]);
+    const sorting = (name: string): MirrorTool => {
+      const each = tool(name, route);
+      return {
+        ...each,
+        ruled: { ...each.ruled, mail: { mailbox: "user", sortsOnly: true } },
+      };
+    };
+    expect({
+      sorting: named([sorting("users.messages.move")], move),
+      undeclared: named([tool("users.messages.move.create", route)], move),
+    }).toStrictEqual({ sorting: [], undeclared: [] });
+  });
+
+  it("never takes a literal a tool Grasp never runs is named with as its plain name", () => {
+    const route = "POST /x/{id}/revo";
+    const revo = new Map([[route, "x.revo"]]);
+    expect({
+      plain: named([tool("x.revo.create", route)], revo),
+      vendors: named([tool("x.revo", route)], revo),
+    }).toStrictEqual({
+      plain: [],
+      vendors: ["x.revo: POST /x/{id}/revo is named x.revo.create."],
+    });
+  });
+
+  it("never takes a standard action's name, or one an App can't list", () => {
+    const literals = new Map([
+      ["POST /deals/{id}/get", "deals.get"],
+      ["POST /deals/{id}/update", "deals.update"],
+      ["POST /deals/{id}/then", "deals.then"],
+    ]);
+    expect(
+      named(
+        [
+          tool("deals.get", "POST /deals/{id}/get"),
+          tool("deals.update", "POST /deals/{id}/update"),
+          tool("deals.then", "POST /deals/{id}/then"),
+        ],
+        literals
+      )
+    ).toStrictEqual([
+      "deals.get: POST /deals/{id}/get is named deals.get.create.",
+      "deals.update: POST /deals/{id}/update is named deals.update.create.",
+      "deals.then: POST /deals/{id}/then is named deals.then.create.",
+    ]);
+  });
+
+  it("refuses names that don't say what a tool's route is named, or say it of a route no tool has", () => {
+    const fewer = new Map(names);
+    fewer.delete("POST /users/{user}/sendMail");
+    expect({
+      missing: checkMirror(tools, undefined, fewer),
+      unused: checkMirror(tools.slice(1), undefined, names),
+    }).toStrictEqual({
+      missing: [
+        {
+          tool: "users.sendMail",
+          message:
+            "The vendor's operation names don't say what POST /users/{user}/sendMail is named: derive them again from the vendor's spec.",
+        },
+      ],
+      unused: [
+        {
+          route: "POST /gmail/v1/users/{userId}/messages/send",
+          message:
+            "No tool is named from it, but the vendor's operation names say what it is named: derive them again from the vendor's spec.",
+        },
+      ],
+    });
+  });
+});
+
+describe("a tool held to its vendor's spec, narrowed", () => {
+  it("keeps the name the generator gave it whatever arguments it drops, which no argument decides", async () => {
+    const chat = await readSpec(
+      JSON.stringify({
+        openapi: "3.1.0",
+        info: { title: "Chat", version: "1" },
+        servers: [{ url: "https://api.example.test/api" }],
+        paths: {
+          "/channels/{id}/messages": {
+            post: {
+              operationId: "chat.channels.messages",
+              parameters: [
+                {
+                  name: "id",
+                  in: "path",
+                  required: true,
+                  schema: { type: "integer" },
+                },
+              ],
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        text: { type: "string" },
+                        user: { type: "string" },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: {
+                "200": {
+                  description: "ok",
+                  content: {
+                    "application/json": {
+                      schema: { type: "object", properties: {} },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      }),
+      "https://developers.example.test/chat.json"
+    );
+    const [operation] = chat.operations;
+    const { user: _dropped, ...narrowed } =
+      operation?.args.kind === "object" ? operation.args.fields : {};
+    const narrowedTo = (name: string): MirrorTool => ({
+      name,
+      routes: ["POST /channels/{id}/messages"],
+      args: narrowed,
+      returns: operation?.returns ?? v.null().descriptor,
+      ruled: { paths: ["/api/channels/{id}/messages"] },
+    });
+    expect({
+      generated: operation?.name,
+      plain: checkMirror([narrowedTo("channels.messages.create")], chat).map(
+        lineOf
+      ),
+      vendors: checkMirror([narrowedTo("channels.messages")], chat).map(lineOf),
+    }).toStrictEqual({
+      generated: "channels.messages.create",
+      plain: [],
+      vendors: [
+        "channels.messages: POST /channels/{id}/messages is named channels.messages.create.",
+      ],
+    });
   });
 });

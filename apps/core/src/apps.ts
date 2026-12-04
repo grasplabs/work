@@ -45,6 +45,7 @@ import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { versionMadeCurrent } from "./access-revocations.ts";
@@ -130,17 +131,15 @@ import { liveStoreSql } from "./store-deletion.ts";
 //   and its schema is applied only by the definition of that hash
 //   (app-schema.ts).
 // - A row that holds no definition: the column is nullable only as it
-//   was added (expand, then contract), and every version is written with
-//   one. Read anyway, it is an invalid definition (`readStored`), refused
-//   as any other is.
+//   was added, and every version is written with one. Read anyway, it is
+//   an invalid definition (`readStored`), refused as any other is.
 // - The App's draft and a version made live meanwhile both change the
 //   definition: the draft keeps its own copy (drafts.ts), and is
 //   published only over the version it is based on while that is live
 //   (publish.ts, `publish`), else refused as a conflict.
 
 export type AppRow = typeof apps.$inferSelect;
-/** A version as this release writes it: never the previous release's `screens`. */
-export type VersionRow = Omit<typeof appVersions.$inferSelect, "screens">;
+export type VersionRow = typeof appVersions.$inferSelect;
 
 /** A tree as a version stores it. */
 const storedTreeSchema = z.record(z.string(), z.string());
@@ -260,18 +259,27 @@ export const changeEntry = (
 });
 
 /**
+ * The row of App `id`, unless it was removed (app-removal.ts), as a
+ * statement to batch with what decides who may use it.
+ */
+export const appRead = (db: DrizzleD1Database, id: string) =>
+  db
+    .select()
+    .from(apps)
+    .where(and(eq(apps.id, id), isNull(apps.removedAt)))
+    .limit(1);
+
+/** App `app`'s current version, as SQL read by the statement that holds it. */
+export const currentVersionSql = (app: string): SQL =>
+  sql`(SELECT ${apps.currentVersion} FROM ${apps} WHERE ${apps.id} = ${app})`;
+
+/**
  * The App `input` names, which must exist and not be removed: a removed
  * App (app-removal.ts) is answered as one that isn't there.
  */
 export const findApp = async (env: Env, input: unknown): Promise<App> => {
   const id = appIdSchema.safeParse(input);
-  const row = id.success
-    ? await drizzle(env.DB)
-        .select()
-        .from(apps)
-        .where(and(eq(apps.id, id.data), isNull(apps.removedAt)))
-        .get()
-    : undefined;
+  const [row] = id.success ? await appRead(drizzle(env.DB), id.data) : [];
   if (!row) {
     throw appErrors.create("app.not_found");
   }
@@ -313,11 +321,7 @@ export const appFor = async (
   // in one round trip.
   const db = drizzle(env.DB);
   const [[row], shares, grants] = await db.batch([
-    db
-      .select()
-      .from(apps)
-      .where(and(eq(apps.id, id.data), isNull(apps.removedAt)))
-      .limit(1),
+    appRead(db, id.data),
     ...appRoleReads(db, by.userId, id.data),
   ]);
   if (row === undefined) {
@@ -941,10 +945,6 @@ export const createApp = async (
     liveLabel: null,
     archivedAt: null,
     archivedBy: null,
-    pendingVersion: null,
-    status: "draft",
-    statusChangedAt: null,
-    statusChangedBy: null,
     createdAt: new Date(),
     link: null,
     removedAt: null,
@@ -1222,18 +1222,12 @@ export const commitDraft = async (
     version,
     parent,
     tree,
-    // Its code's hash: its tree's, the whole of its code.
-    code: tree,
     definition: stored.definition.text,
     definitionHash: stored.definition.hash,
     files: files.size,
     authorId: by.userId,
-    // Unused (schema.ts).
-    message: "",
     createdAt: new Date(),
-    approved: null,
     pages: hasPages(files),
-    proposedBy: null,
     label: null,
     status: null,
     publishedManifestHash: null,
@@ -1676,9 +1670,6 @@ export const activateVersion = async (
             .set({
               currentVersion: number,
               liveLabel: label,
-              // Kept for one release: the release before reads whether an
-              // App is open to its people from it (schema.ts).
-              status: "published",
             })
             .where(
               and(

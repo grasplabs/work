@@ -45,7 +45,7 @@ export const teamsBot = {
   secret: "acme-teams-bot-secret",
 } as const;
 
-/** Grasp's apps at the apps that aren't suites, as test/app-provider.ts knows them. */
+/** Grasp's apps at the apps, the suites' included, as test/app-provider.ts knows them. */
 export const appClients = {
   "sample-oauth": { id: "grasp-sample-oauth", secret: "sample-oauth-secret" },
   "sample-tenant": {
@@ -56,4 +56,7 @@ export const appClients = {
     id: "grasp-sample-company",
     secret: "sample-company-secret",
   },
+  // The suites' connectors declare their sign-ins, as an app does.
+  microsoft: clients.microsoft,
+  google: clients.google,
 } as const;

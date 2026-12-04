@@ -282,7 +282,10 @@ describe("a page's link port", () => {
       answer: {
         type: "failed",
         call: 1,
-        error: { code: "link.not_allowed", message: "Refused." },
+        error: {
+          code: "link.not_allowed",
+          message: "This App isn't allowed to open links to this site.",
+        },
       },
       seen: { confirmed: [], opened: [] },
     });
@@ -480,7 +483,10 @@ describe("a page's link port", () => {
       answer: {
         type: "failed",
         call: 1,
-        error: { code: "link.not_allowed", message: "Refused." },
+        error: {
+          code: "link.not_allowed",
+          message: "This App isn't allowed to open links to this site.",
+        },
       },
       seen: { confirmed: ["https://help.example.com"], opened: [] },
     });

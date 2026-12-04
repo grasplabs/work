@@ -19,6 +19,7 @@ import {
   connectVersionMetadata,
   platformAnthropicKey,
   platformMistralKey,
+  platformElevenLabsKey,
   directoryClient,
   documentsClient,
   googleConnectClient,
@@ -97,7 +98,8 @@ export const pageTests = [
   "test/decisions.test.ts",
   "test/decision-confirmations.test.ts",
   "test/decision-deadlines.test.ts",
-  "test/build-on-save.test.ts",
+  "test/saved-builds.test.ts",
+  "test/app-gate.test.ts",
   "test/workflow-overview.test.ts",
   "test/email-trigger-messages.test.ts",
   "test/mail-ingress.test.ts",
@@ -292,6 +294,7 @@ export const coreProject = (
           bindings: {
             ROUTER_SECRET: "test-router-secret",
             BETTER_AUTH_SECRET: "test-better-auth-secret-of-32-chars-or-more",
+            ADMIN_CALL_SECRET: "test-admin-call-secret-of-32-chars-or-more",
             CAPABILITY_SIGNING_KEY: capabilitySigningKey,
             ...testSignIn,
             // The client's Teams bot, so its door is open
@@ -373,16 +376,19 @@ export const coreProject = (
                 CF_VERSION_METADATA: connectVersionMetadata,
                 CAPABILITY_SIGNING_KEY: capabilitySigningKey,
                 TOKEN_ENCRYPTION_KEY: btoa("test-token-key-of-exactly-32-b!!"),
-                MICROSOFT_CLIENT_ID: connectClient.id,
-                MICROSOFT_CLIENT_SECRET: connectClient.secret,
                 MICROSOFT_DIRECTORY_CLIENT_ID: directoryClient.id,
                 MICROSOFT_DIRECTORY_CLIENT_SECRET: directoryClient.secret,
                 MICROSOFT_DOCUMENTS_CLIENT_ID: documentsClient.id,
                 MICROSOFT_DOCUMENTS_CLIENT_SECRET: documentsClient.secret,
-                // Google Workspace's, which the fake Google there knows:
-                // Stephen's eval on Google connects through it.
-                GOOGLE_CLIENT_ID: googleConnectClient.id,
-                GOOGLE_CLIENT_SECRET: googleConnectClient.secret,
+                // The suites' connectors declare their sign-ins, so their
+                // clients are their entries here: Microsoft 365's, which
+                // Entra there knows, and Google Workspace's, which the
+                // fake Google there knows (Stephen's eval on Google
+                // connects through it).
+                APP_OAUTH_CLIENTS: JSON.stringify({
+                  microsoft: connectClient,
+                  google: googleConnectClient,
+                }),
                 // The directory's own Google client (connect's providers.ts).
                 GOOGLE_DIRECTORY_CLIENT_ID: googleDirectoryClient.id,
                 GOOGLE_DIRECTORY_CLIENT_SECRET: googleDirectoryClient.secret,
@@ -394,13 +400,14 @@ export const coreProject = (
                 TEAMS_BOT_SECRET: teamsBot.secret,
                 // Its Slack app, which the fake Slack there knows.
                 SLACK_BOT_TOKEN: slackApp.botToken,
-                // Grasp's own keys at OpenAI, Anthropic and Mistral for
-                // platform features, which the fakes there take once a test
-                // plans for them (OpenAI's transcription and Mistral's
-                // speech answer unplanned).
+                // Grasp's own keys at OpenAI, Anthropic, Mistral and
+                // ElevenLabs for platform features, which the fakes there
+                // take once a test plans for them (OpenAI's transcription
+                // and Mistral's and ElevenLabs's speech answer unplanned).
                 OPENAI_API_KEY: platformOpenAiKey,
                 ANTHROPIC_API_KEY: platformAnthropicKey,
                 MISTRAL_API_KEY: platformMistralKey,
+                ELEVENLABS_API_KEY: platformElevenLabsKey,
               },
               d1Databases: { DB: "grasp-os-connect" },
               // Its clock (connect's src/clock.ts).
@@ -482,6 +489,7 @@ export default {
       "build-blueprints.test.ts",
       "build-seal-code.test.ts",
       "host-json.bundle.test.ts",
+      "dev-shortcuts.bundle.test.ts",
     ],
   }),
   run: { tasks: build },

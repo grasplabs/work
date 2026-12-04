@@ -10,64 +10,62 @@ export const nativeToolClasses: Readonly<
   Record<string, Readonly<Record<string, string>>>
 > = {
   "google": {
-    "calendar.create": "change-own",
-    "calendar.get": "read-company",
-    "calendar.list": "read-company",
-    "files.createDraft": "change-own",
-    "files.list": "read-company",
-    "files.read": "read-company",
-    "files.search": "read-company",
-    "mail.createDraft": "change-own",
-    "mail.get": "read-own",
-    "mail.label": "change-own",
-    "mail.labels": "read-own",
-    "mail.list": "read-own",
-    "mail.readAttachment": "read-own",
-    "mail.send": "reach-others",
-    "sheets.read": "read-company",
+    "calendar.calendars.events.create": "change-own",
+    "calendar.calendars.events.get": "read-company",
+    "calendar.calendars.events.list": "read-company",
+    "drive.files.get": "read-company",
+    "drive.files.list": "read-company",
+    "gmail.users.drafts.create": "change-own",
+    "gmail.users.labels.list": "read-own",
+    "gmail.users.messages.attachments.get": "read-own",
+    "gmail.users.messages.get": "read-own",
+    "gmail.users.messages.list": "read-own",
+    "gmail.users.messages.modify": "change-own",
+    "gmail.users.messages.send": "reach-others",
+    "spreadsheets.get": "read-company",
+    "upload.drive.files.create": "change-own",
   },
   "microsoft": {
-    "calendar.create": "change-own",
-    "calendar.freeTime": "read-own",
-    "calendar.get": "read-company",
-    "calendar.list": "read-company",
-    "calendar.update": "change-own",
-    "chats.list": "read-others",
-    "chats.messages": "read-others",
-    "excel.addRow": "change-company",
-    "excel.listRows": "read-company",
-    "excel.updateRow": "change-company",
-    "files.createDraft": "change-own",
-    "files.list": "read-company",
-    "files.read": "read-company",
-    "files.search": "read-company",
-    "files.versions": "read-company",
-    "lists.addItem": "change-company",
-    "lists.items": "read-company",
-    "lists.updateItem": "change-company",
-    "mail.categorise": "change-own",
-    "mail.createDraft": "change-company",
-    "mail.createReplyDraft": "change-company",
-    "mail.flag": "change-own",
-    "mail.get": "read-company",
-    "mail.list": "read-company",
-    "mail.move": "change-own",
-    "mail.readAttachment": "read-company",
-    "mail.send": "reach-others",
-    "mail.thread": "read-company",
-    "meetings.list": "read-others",
-    "meetings.transcript": "read-others",
-    "onenote.create": "change-own",
-    "onenote.pages": "read-own",
-    "onenote.read": "read-own",
-    "onenote.sections": "read-own",
-    "planner.create": "change-company",
-    "planner.tasks": "read-company",
-    "todo.complete": "change-own",
-    "todo.create": "change-own",
-    "todo.lists": "read-own",
-    "todo.tasks": "read-own",
-    "word.read": "read-company",
+    "drives.items.children.list": "read-company",
+    "drives.items.content.download": "read-company",
+    "drives.items.versions.content.download": "read-company",
+    "drives.items.versions.list": "read-company",
+    "drives.items.workbook.tables.dataBodyRange.list": "read-company",
+    "drives.items.workbook.tables.rows.create": "change-company",
+    "drives.items.workbook.tables.rows.itemAt.range.update": "change-company",
+    "drives.root.children.list": "read-company",
+    "drives.root.search": "read-company",
+    "me.calendarView.list": "read-own",
+    "me.chats.list": "read-others",
+    "me.chats.messages.list": "read-others",
+    "me.drive.root.content.upload": "change-own",
+    "me.onenote.pages.get": "read-own",
+    "me.onenote.sections.list": "read-own",
+    "me.onenote.sections.pages.create": "change-own",
+    "me.onenote.sections.pages.list": "read-own",
+    "me.onlineMeetings.transcripts.content.getContent": "read-others",
+    "me.todo.lists.list": "read-own",
+    "me.todo.lists.tasks.create": "change-own",
+    "me.todo.lists.tasks.list": "read-own",
+    "me.todo.lists.tasks.update": "change-own",
+    "planner.plans.tasks.list": "read-company",
+    "planner.tasks.create": "change-company",
+    "sites.lists.items.create": "change-company",
+    "sites.lists.items.fields.updateFields": "change-company",
+    "sites.lists.items.list": "read-company",
+    "users.calendarView.list": "read-company",
+    "users.events.create": "change-own",
+    "users.events.get": "read-company",
+    "users.events.update": "change-own",
+    "users.mailFolders.messages.list": "read-company",
+    "users.messages.attachments.get": "read-company",
+    "users.messages.create": "reach-others",
+    "users.messages.createReply": "reach-others",
+    "users.messages.get": "read-company",
+    "users.messages.list": "read-company",
+    "users.messages.move": "change-own",
+    "users.messages.update": "change-own",
+    "users.sendMail": "reach-others",
   },
 };
 
@@ -82,19 +80,19 @@ export const nativeItemReads: Readonly<
   Record<string, Readonly<Record<string, string>>>
 > = {
   "google": {
-    "mail.get": "item",
-    "mail.readAttachment": "file",
+    "gmail.users.messages.attachments.get": "file",
+    "gmail.users.messages.get": "item",
   },
   "microsoft": {
-    "onenote.read": "item",
+    "me.onenote.pages.get": "item",
   },
 };
 
 /**
  * Each native tool that reads, changes or sends email (its manifest's
- * `mail`), by its connector's provider, then its name: whether its
- * resource is a mailbox, and the input properties holding the addresses
- * it mails. Core holds them to the mail rules: the shared-mailbox
+ * `mail`), by its connector's provider, then its name: the input
+ * property its mailbox is in (its resource), and the input properties
+ * holding the addresses it mails. Core holds them to the mail rules: the shared-mailbox
  * pointer (tool-classes.ts), a card's word that the turn read mail
  * (channels/held.ts) and a run's mail stamps (workflows/mail-stamps.ts).
  */
@@ -105,7 +103,7 @@ export const nativeMailTools: Readonly<
       Record<
         string,
         {
-          readonly mailbox: boolean;
+          readonly mailbox: string | null;
           readonly recipients: readonly string[];
         }
       >
@@ -113,25 +111,24 @@ export const nativeMailTools: Readonly<
   >
 > = {
   "google": {
-    "mail.createDraft": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.get": {"mailbox":true,"recipients":[]},
-    "mail.label": {"mailbox":true,"recipients":[]},
-    "mail.labels": {"mailbox":true,"recipients":[]},
-    "mail.list": {"mailbox":true,"recipients":[]},
-    "mail.readAttachment": {"mailbox":true,"recipients":[]},
-    "mail.send": {"mailbox":true,"recipients":["to","cc","bcc"]},
+    "gmail.users.drafts.create": {"mailbox":"userId","recipients":["to","cc","bcc"]},
+    "gmail.users.labels.list": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.attachments.get": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.get": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.list": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.modify": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.send": {"mailbox":"userId","recipients":["to","cc","bcc"]},
   },
   "microsoft": {
-    "mail.categorise": {"mailbox":true,"recipients":[]},
-    "mail.createDraft": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.createReplyDraft": {"mailbox":true,"recipients":[]},
-    "mail.flag": {"mailbox":true,"recipients":[]},
-    "mail.get": {"mailbox":true,"recipients":[]},
-    "mail.list": {"mailbox":true,"recipients":[]},
-    "mail.move": {"mailbox":true,"recipients":[]},
-    "mail.readAttachment": {"mailbox":true,"recipients":[]},
-    "mail.send": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.thread": {"mailbox":true,"recipients":[]},
+    "users.mailFolders.messages.list": {"mailbox":"mailbox","recipients":[]},
+    "users.messages.attachments.get": {"mailbox":"mailbox","recipients":[]},
+    "users.messages.create": {"mailbox":"mailbox","recipients":["toRecipients","ccRecipients","bccRecipients"]},
+    "users.messages.createReply": {"mailbox":"mailbox","recipients":["toRecipients","ccRecipients"]},
+    "users.messages.get": {"mailbox":"mailbox","recipients":[]},
+    "users.messages.list": {"mailbox":"mailbox","recipients":[]},
+    "users.messages.move": {"mailbox":"mailbox","recipients":[]},
+    "users.messages.update": {"mailbox":"mailbox","recipients":[]},
+    "users.sendMail": {"mailbox":"mailbox","recipients":["message"]},
   },
 };
 
@@ -143,4 +140,16 @@ export const nativeMailTools: Readonly<
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
   "google": ["calendar", "drive", "gmail", "shared-drives"],
   "microsoft": ["calendar", "drive", "libraries", "mail"],
+};
+
+/**
+ * The kind of tenant each native connector's sign-in is pinned to, by its
+ * provider: `guid`, an Entra tenant ID; `domain`, a hosted domain. Its
+ * providers are the release's suites (runtime/connector's `isSuite`,
+ * connections.ts `isSuiteProvider`). Core gives their connections the
+ * organization's own (connections.ts `tenantOf`).
+ */
+export const nativeTenants: Readonly<Record<string, "guid" | "domain">> = {
+  "google": "domain",
+  "microsoft": "guid",
 };

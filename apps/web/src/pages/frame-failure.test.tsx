@@ -72,7 +72,7 @@ describe("an App's frame whose page failed", () => {
       "This page didn't start"
     );
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-      "It took too long to start"
+      "It took too long to open"
     );
     expect(button(host, "Go to Chat")).toBeUndefined();
     act(() => {
@@ -93,7 +93,9 @@ describe("an App's frame whose page failed", () => {
     expect(host.querySelector("h2")?.textContent).toBe(
       "The preview didn't start"
     );
-    expect(host.textContent).toContain("The draft's code doesn't build.");
+    expect(host.textContent).toContain(
+      "The draft has errors. Ask Grasp in the chat to fix them."
+    );
     expect(button(host, "Technical details")).toBeDefined();
     act(() => {
       button(host, "Fix with Grasp")?.click();

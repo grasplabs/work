@@ -184,14 +184,16 @@ const malwareAuditedMax = 25;
 
 /**
  * The audit entries of a refusal of `found` as known malware for
- * `subject`, `at` a resolve, an approval or the clock's rescan:
- * one per package and report, the first {@link malwareAuditedMax}.
+ * `subject`, `at` a resolve, an approval or the clock's rescan, or at a
+ * resolve that left out the types-only packages it found (`types`, the
+ * request going on without them): one per package and report, the first
+ * {@link malwareAuditedMax}.
  */
 export const malwareEntries = (
   actor: AuditActor,
   subject: DependencySubject,
   found: readonly MalwareFound[],
-  at: "resolve" | "approval" | "rescan"
+  at: "resolve" | "approval" | "rescan" | "types"
 ): AuditEntry[] =>
   found.slice(0, malwareAuditedMax).map((malware) => ({
     actor,
@@ -206,6 +208,27 @@ export const malwareEntries = (
       at,
     },
   }));
+
+/**
+ * Audits `found`, known malware among the types-only packages of a lock
+ * `subject` asked for, which the resolve leaves out (`malwareEntries`
+ * `types`): they never run, so the request goes on without them, the
+ * packages they typed typed loosely.
+ */
+export const auditTypesMalware = async (
+  env: OutboxEnv & Pick<Env, "DB">,
+  actor: AuditActor,
+  subject: DependencySubject,
+  found: readonly [MalwareFound, ...MalwareFound[]]
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const [first, ...rest] = malwareEntries(actor, subject, found, "types").map(
+    (entry) => outboxed(db, entry)
+  );
+  if (first !== undefined) {
+    await auditedBatch(env, db, [first, ...rest]);
+  }
+};
 
 /**
  * Refuses `found` as known malware for `subject` (Nick's decision of

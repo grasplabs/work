@@ -1,7 +1,7 @@
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { heldAppCallsPage } from "@grasp-os/shared/chat";
 import type { ChatRef } from "@grasp-os/shared/ids";
-import { and, asc, desc, eq, gt, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, lte, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import { heldAppCalls } from "./db/chat/schema.ts";
@@ -20,6 +20,9 @@ export type HeldOutcome =
   | "expired"
   | "unknown"
   | "failed";
+
+/** The most holds one read of `ChatHeldCalls.waiting` lists: a full page goes on after its last. */
+export const heldAppCallsPage = 50;
 
 /** Most characters of a function's path a held App call keeps. */
 export const maxHeldFunctionChars = 256;
@@ -132,6 +135,22 @@ export class ChatHeldCalls {
     return rowOf(this.#chat(), row);
   }
 
+  /** How many of `personId`'s holds still wait. */
+  waitingCount(personId: string): number {
+    return (
+      this.#db
+        .select({ waiting: count() })
+        .from(heldAppCalls)
+        .where(
+          and(
+            eq(heldAppCalls.personId, personId),
+            eq(heldAppCalls.status, "waiting")
+          )
+        )
+        .get()?.waiting ?? 0
+    );
+  }
+
   /**
    * `personId`'s holds that still wait, oldest first, a page of at most
    * `heldAppCallsPage`, after hold `after` (from the first for an ID that
@@ -171,13 +190,13 @@ export class ChatHeldCalls {
   }
 
   /**
-   * Decides `personId`'s hold `id` once, while it waits, and, to confirm
+   * Decides `person`'s hold `id` once, while it waits, and, to confirm
    * it, only for request `requestHash`: emptied in the same write, with
    * the person's decision recorded through `record`. The hold as it was
    * held; `undefined` for any other.
    */
   decide(
-    personId: string,
+    person: { userId: string; staff: boolean },
     id: string,
     decision: { confirm: true; requestHash: string } | { confirm: false },
     record: (entry: AuditEntry) => void
@@ -188,7 +207,7 @@ export class ChatHeldCalls {
       .where(
         and(
           eq(heldAppCalls.id, id),
-          eq(heldAppCalls.personId, personId),
+          eq(heldAppCalls.personId, person.userId),
           eq(heldAppCalls.status, "waiting")
         )
       )
@@ -210,7 +229,7 @@ export class ChatHeldCalls {
     const { workspaceId, chatId } = this.#chat();
     // The person's decision, recorded before anything runs of it.
     record({
-      actor: { type: "person", userId: personId },
+      actor: actorOf(person),
       action: decision.confirm
         ? "chat.app_call.confirmed"
         : "chat.app_call.declined",

@@ -149,7 +149,6 @@ export const groupsOf = (ws: Workspace): TeamGroup[] => {
           id: OTHER_TEAMS,
           name: t`Other teams`,
           teamIds: rest,
-          confirmed: true,
         },
       ];
 };

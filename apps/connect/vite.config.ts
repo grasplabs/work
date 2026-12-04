@@ -2,7 +2,10 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineProject } from "vite-plus";
 
 import { startCompanyNetwork } from "./test/company-network-fake.ts";
-import { testConnectorsFile } from "./test/global-setup.ts";
+import {
+  testConnectorsFile,
+  testUrlConnectorFile,
+} from "./test/global-setup.ts";
 import {
   appClients,
   clients,
@@ -66,6 +69,8 @@ export default defineProject({
       // The tests' connectors: the release's and the sample one (see the
       // setup).
       "#connectors": testConnectorsFile,
+      // A connector made from a URL, as core builds it (see the setup).
+      "#test-url-connector": testUrlConnectorFile,
     },
   },
   test: {
@@ -107,14 +112,10 @@ export default defineProject({
             "test-previous-signing-key-of-32-chars-or-more",
           TOKEN_ENCRYPTION_KEY: testTokenKey,
           // Grasp's OAuth apps, as test/oauth-provider.ts knows them.
-          MICROSOFT_CLIENT_ID: clients.microsoft.id,
-          MICROSOFT_CLIENT_SECRET: clients.microsoft.secret,
           MICROSOFT_DIRECTORY_CLIENT_ID: clients.microsoftDirectory.id,
           MICROSOFT_DIRECTORY_CLIENT_SECRET: clients.microsoftDirectory.secret,
           MICROSOFT_DOCUMENTS_CLIENT_ID: clients.microsoftDocuments.id,
           MICROSOFT_DOCUMENTS_CLIENT_SECRET: clients.microsoftDocuments.secret,
-          GOOGLE_CLIENT_ID: clients.google.id,
-          GOOGLE_CLIENT_SECRET: clients.google.secret,
           GOOGLE_DIRECTORY_CLIENT_ID: clients.googleDirectory.id,
           GOOGLE_DIRECTORY_CLIENT_SECRET: clients.googleDirectory.secret,
           GOOGLE_DOCUMENTS_CLIENT_ID: clients.googleDocuments.id,

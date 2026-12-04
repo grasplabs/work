@@ -283,11 +283,9 @@ export interface AppOverview {
   picture: string | null;
 }
 
-// A picture of each published App version, for the Apps overview's cards:
-// the builder's browser takes it from the preview as they publish and
-// hands it to core (`AppsApi.setVersionPicture`), which keeps it as its
-// bytes say it is, never as a name or a type anyone gives. No SVG: it can
-// carry script. No GIF: a card shows one still picture.
+// One picture of each App's published version, for its card (core's
+// app-pictures.ts). Its type is told by its bytes. No SVG: it can carry
+// script. No GIF: a card shows one still picture.
 
 /** The types an App's picture may be, told by its header. */
 export const appPictureTypes = [
@@ -442,7 +440,7 @@ export interface AppRelease {
 
 /**
  * An App's sealed releases (`apps.releases`): for the organization's own
- * admins, never Grasp staff, as is each call below.
+ * admins, as is each call below.
  */
 export interface AppReleasesApi {
   /**
@@ -629,7 +627,7 @@ export interface AppBlueprintsApi {
  * it, as core decides it for every call they make: a `builder` changes
  * it, a `user` works in it. A page offers changes only to its builders;
  * core refuses anyone else all the same. Grasp staff are builders of every
- * App here, as admins are, yet their sessions change none.
+ * App here, as admins are.
  */
 export interface ViewedApp extends App {
   role: MemberRole;
@@ -650,7 +648,7 @@ export interface AppsApi {
   /**
    * The App's definition package: its current sealed release and the
    * workflow versions it binds, as portable source without secrets. For
-   * its builders, never Grasp staff; audited.
+   * its builders; audited.
    */
   definition: (app: string) => Promise<DefinitionPackage>;
   /**
@@ -661,15 +659,13 @@ export interface AppsApi {
    */
   setLink: (app: string, link: string | null) => Promise<App>;
   /**
-   * Keeps `image` as the picture of `version` of the App, a published
-   * one, for whoever may publish the App, in place of any it had: a PNG,
-   * JPEG or WebP, told by its bytes, of at most {@link appPictureMaxBytes}
-   * and {@link appPictureMaxPixels} pixels a side, refused with
-   * `app.picture_invalid` otherwise, and `version.unpublished` for a
-   * version not published. Audited. Answers where it is read
-   * (`appPicturePath`).
+   * Keeps `image` as the picture of the App's current, published
+   * `version` while it has none (`app.conflict` once it has); editors
+   * only. A PNG, JPEG or WebP within {@link appPictureMaxBytes} and
+   * {@link appPictureMaxPixels}, else `app.picture_invalid`. Answers
+   * `appPicturePath`.
    */
-  setVersionPicture: (
+  setPicture: (
     app: string,
     version: number,
     image: Uint8Array
@@ -688,7 +684,7 @@ export interface AppsApi {
   archive: (app: string) => Promise<App>;
   /**
    * Resets every record of an App for good, for the organization's
-   * admins, never Grasp staff nor builders, confirmed by the App's `name`
+   * admins, never builders, confirmed by the App's `name`
    * as it is now (`app.reset_name_mismatch`). Its current version's
    * schema is applied to the empty store in the same transaction.
    * Audited as `store.reset`, with how many records each table held.
@@ -701,15 +697,14 @@ export interface AppsApi {
   restore: (app: string) => Promise<App>;
   /**
    * Changes the App's settings (`AppChanges`), for its builders; audited
-   * as `app.updated`. Naming who answers for it or whom it is made for is
-   * not for Grasp staff: that is the client's decision. Refused with
+   * as `app.updated`. Refused with
    * `app.conflict` when someone changed the same settings since they were
    * read.
    */
   update: (app: string, changes: AppChanges) => Promise<App>;
   /**
-   * Removes an archived App, for its owner or an admin of the organization,
-   * never Grasp staff; audited as `app.removed`. Refused with
+   * Removes an archived App, for its owner or an admin of the organization;
+   * audited as `app.removed`. Refused with
    * `app.remove_unarchived` until it is archived, and `app.stops_pending`
    * while runs it started are still being stopped. Its stores and their
    * records, and the workflows it doesn't own, stay; its grants, members
@@ -720,7 +715,7 @@ export interface AppsApi {
    * Who may answer for the App now, by ID and name (no email): each current
    * member of the organization core would accept as `responsible`, those
    * it is shared with through a team too. For whoever may name them: its
-   * builders, never Grasp staff.
+   * builders.
    */
   answerers: (app: string) => Promise<AppAnswerer[]>;
   /**
@@ -765,40 +760,43 @@ export interface AppsApi {
 /** Why a call to the App registry was refused. */
 export const appErrors = defineErrorFamily({
   "app.invalid": "That isn't a valid request for an App.",
-  "app.not_found": "There's no such App.",
-  "app.member_invalid": "The App can't be shared with them like that.",
+  "app.not_found": "This App no longer exists, or it isn't shared with you.",
+  "app.member_invalid": "This App can't be shared with this person.",
   "app.responsible_invalid":
-    "Only a member of the organization who can open the App can answer for it.",
+    "Choose someone in your company who can open this App.",
   "app.audience_invalid":
-    "The App can only be made for a member or a team of the organization.",
-  "app.integrations_full": "The App has as many connectors added as it may.",
+    "An App can only be shared with a person or a team in your company.",
+  "app.integrations_full":
+    "This App already has the most connectors it can have. Remove one to add another.",
   "app.share_unreadable":
-    "This App has read data they can't read where it comes from, such as someone else's mailbox, so it can't be shared with them.",
+    "This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them.",
   "app.guest_sources":
     "This App reads company data, from a connection or the Brain, so it can't be shared with a guest.",
   "app.unreadable":
-    "This App has read data you can't read where it comes from, so it isn't open to you. Ask whoever shared it.",
-  "app.blueprint_not_found": "There's no such blueprint.",
-  "app.version_not_found": "The App has no such version.",
-  "app.too_large": "The App's files would be over its limits.",
+    "This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it.",
+  "app.blueprint_not_found": "This blueprint no longer exists.",
+  "app.version_not_found": "This version of the App no longer exists.",
+  "app.too_large":
+    "This App would be too large. Ask Grasp in the chat to make it smaller.",
   "app.conflict": "Someone else changed this App at the same time. Try again.",
-  "app.not_running": "The App has no current version to run yet.",
-  "app.link_taken": "Another App has that link. Choose another.",
+  "app.not_running": "This App hasn't been published yet.",
+  "app.link_taken": "Another App already uses this link. Choose another.",
   "app.invalid_link":
-    "A link is lower-case letters and digits with single dashes between them, at most 48, and none the workspace already has a page at.",
-  "app.archived": "The App is archived. A builder can restore it.",
+    "This link can't be used. Use lowercase letters, digits and single dashes, up to 48 characters.",
+  "app.archived": "This App is archived. Someone who builds it can restore it.",
   "app.remove_unarchived": "Archive the App before removing it.",
   "app.publish_unfinished":
-    "This version's data model reached the App's data, but the version couldn't be made current, and the current version's data model can't be put back. Publish your changes again to finish it.",
+    "Your changes were only partly published. Publish again to finish.",
   "app.reset_name_mismatch":
     "Type the App's name exactly as it is to reset its data.",
   "app.remove_forbidden":
-    "Only the App's owner or an admin of the organization removes it.",
+    "Only the App's owner or an admin can remove this App.",
   "app.stops_pending":
-    "Runs the App started are still being stopped from when it was archived. Try restoring it again in a few minutes.",
-  "app.failed": "The App's server code failed.",
+    "This App is still shutting down after it was archived. Try restoring it again in a few minutes.",
+  "app.failed":
+    "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it.",
   "app.answer_invalid":
-    "The App's server code answered with something other than plain data.",
+    "This App ran into a problem. Tell the person who built it.",
   "app.no_workflows":
     "An App holds no workflows of its own, nor code under workflows/. Build an independent workflow with env.workflowBuild, add it to the App's permissions with addPermission (permission.workflow) and bind it under that alias with bindWorkflow.",
   "app.generated_file":
@@ -806,15 +804,15 @@ export const appErrors = defineErrorFamily({
   "app.definition_invalid":
     "The App's definition, from which its grasp.config.ts and server/schema.ts are generated, isn't valid.",
   "app.definition_outdated":
-    "This App version's definition was stored in a format Grasp no longer reads, from before an update: it pinned each workflow it binds to a version. Publish the App again: its draft starts a new definition.",
+    "This App has to be published again after a Grasp update. Someone who builds it can do that.",
   "app.draft_failed":
     "The changes don't pass their checks yet. Ask Grasp in the chat to fix them, then publish.",
   "app.preview_outdated":
-    "The draft changed since this preview loaded it. Load the preview again.",
+    "The App changed since this preview opened. Reload the page.",
   "app.picture_invalid":
-    "An App's picture is a whole PNG, JPEG or WebP image of at most 2 MB and 4000 pixels a side.",
+    "Choose a PNG, JPEG or WebP image of up to 2 MB and 4000 pixels on each side.",
   "app.preview_side_effect":
-    "A preview changes nothing and reaches nothing outside it: no connections, no other Apps, no workflows and no writes to the Brain.",
+    "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it.",
 });
 
 /**

@@ -8,7 +8,7 @@ import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppErrorPayload } from "@grasp-os/shared/functions";
 import { readAtMost } from "@grasp-os/shared/http";
-import type { AppId } from "@grasp-os/shared/ids";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -17,6 +17,7 @@ import {
   pageErrors,
   pageLeaseHeader,
   pageLimits,
+  rateLimited,
   streamCallActions,
 } from "@grasp-os/shared/pages";
 import type { StreamCallAction } from "@grasp-os/shared/pages";
@@ -24,6 +25,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { idempotencyKeySchema } from "@grasp-os/shared/submissions";
 
 import {
+  accessFrom,
   accessOf,
   actionInvocation,
   invocationName,
@@ -36,18 +38,20 @@ import {
 } from "./app-functions.ts";
 import type { FunctionAnswer, FunctionRequest } from "./app-functions.ts";
 import { currentVersionOf } from "./apps.ts";
+import { readSession, sessionPerson } from "./auth/identity.ts";
+import { admittedFrom, callerIn, readCall } from "./call-admission.ts";
+import type { AdmittedCall } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
-import { appPreview } from "./durable-objects.ts";
+import { appHost, appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
-import { identifyAppUser, identifyAppUserFull } from "./guest-access.ts";
+import { identifyAppUser } from "./guest-access.ts";
 import {
   delivering,
   personRefusal,
   readLease,
   requireDelivery,
 } from "./page-delivery.ts";
-import type { PageLease } from "./page-delivery.ts";
-import { admitted } from "./pages-rpc.ts";
+import type { PageLease, Standing } from "./page-delivery.ts";
 import { requireNotRevoked } from "./release-runner.ts";
 import { isOwnOrigin } from "./rpc.ts";
 import { routeMember } from "./staff-audit.ts";
@@ -87,16 +91,21 @@ import { routeMember } from "./staff-audit.ts";
 //   Another site can't call as them either: only the deployment's own
 //   pages (`Origin`), and only with a JSON body,
 //   which no form sends without a preflight core never answers.
-// - Skipping the rate limits. Every call is counted before its body is
-//   read: against the person's requests of the App's pages, whether on
-//   the release or a draft (`admitted`).
+// - Skipping the rate limits. Every call is counted against the person's
+//   requests of the App's pages, whether on the release or a draft, before
+//   anything runs: while its body (bounded) is read, for an App this
+//   isolate admitted before, otherwise once the App is known
+//   (`admitMember`).
 // - A request or an answer too large: the body is read no further than
 //   `functionRequestMaxBytes`, whatever `content-length` says; an answer
 //   larger than a frame takes is refused (`page.answer_too_large`).
 // - Someone who lost their role, a build whose release was revoked. The
-//   session and role are read on every call, by the call itself; a
-//   release's build is checked before the call and again before its
-//   answer (`delivering`), and a draft's builder before every step.
+//   session and role are read on every call, by the call itself, with
+//   everything else the call is admitted on, as one snapshot
+//   (call-admission.ts), never kept past the request; a release's build
+//   is checked before the call and read again before its answer
+//   (`delivering`), its roles again before each commit and each resource
+//   request (function-host.ts), and a draft's builder before every step.
 //
 // A streaming action (spec 10.7.6) goes through the same admission, at
 // `<path>/<app>/<stream | attach | cancel>`, and runs in an object of its
@@ -228,10 +237,16 @@ const boundedBody = async (request: Request): Promise<string> => {
   return new TextDecoder().decode(body);
 };
 
-/** A member's call core admitted: who, which App, its body, what it runs on. */
-interface AdmittedCall {
+/** The release's build a lease names, if it names one: a draft's has none. */
+const buildOf = (lease: PageLease | undefined) =>
+  lease?.kind === "release" ? lease.build : undefined;
+
+/**
+ * A member's call core admitted (call-admission.ts): who, the App and
+ * what else it was admitted on, its body, what it runs on.
+ */
+interface MemberCall extends AdmittedCall {
   readonly person: Identity;
-  readonly id: AppId;
   readonly body: string;
   /** The lease core signed for the frame, if it signed one for them. */
   readonly lease: PageLease | undefined;
@@ -240,10 +255,22 @@ interface AdmittedCall {
 }
 
 /**
- * What every member's call passes before anything reads its body (see
- * the header): a session, the person the page names, the person's rate,
- * then the body bounded and the lease read. A refusal as the response to
- * answer; one that is thrown is the caller's to answer.
+ * The Apps this isolate admitted a call of: only one of those has the
+ * person's request counted while its body is read, as counting wakes the
+ * App's host, which a made-up App ID must never do. What it holds decides
+ * no access, and is no App's but its ID.
+ */
+const admittedHere = new Set<string>();
+
+/**
+ * What every member's call passes (see the header): a session, the person
+ * the page names, the body bounded, then, from one snapshot read after the
+ * body (call-admission.ts), who its person is, their role in the App, and
+ * the person's rate, refused in that order, before a body that couldn't
+ * be read is. Read after the body, so a client that sends its body slowly
+ * is decided on the database as it is once it has, never as it was when
+ * it began. A refusal as the response to answer; one that is thrown is
+ * the caller's to answer.
  */
 const admitMember = async (
   request: Request,
@@ -251,13 +278,53 @@ const admitMember = async (
   app: string,
   requestId: string,
   operation: "app.functions" | "app.functions.stream"
-): Promise<AdmittedCall | Response> => {
+): Promise<MemberCall | Response> => {
+  const signedIn = await readSession(env, request.headers);
+  if (signedIn === undefined) {
+    return errorResponse(
+      401,
+      authErrors.create("auth.unauthenticated"),
+      requestId
+    );
+  }
+  const { read } = signedIn;
+  const named = appIdSchema.safeParse(app);
+  const lease = named.success
+    ? await readLease(
+        env,
+        read.userId,
+        named.data,
+        request.headers.get(pageLeaseHeader)
+      )
+    : undefined;
+  // Someone other than the person the frame is for has nothing read or
+  // counted. Anyone else's request is counted while its body is read, for
+  // an App this isolate admitted before, which is known to be one; for
+  // any other once it is known. A body that can't be read (too large, or
+  // cut off) is refused only once everything before it was decided, as
+  // when it was read last: a staff member's ask is audited all the same.
+  const refusal = personRefusal(request.headers, read.userId);
+  const ahead =
+    refusal === undefined
+      ? await Promise.all([
+          boundedBody(request).then(
+            (body) => ({ body }),
+            (error: unknown) => ({ unread: error })
+          ),
+          named.success && !read.interview && admittedHere.has(named.data)
+            ? appHost(env, named.data).admitRequest(read.userId)
+            : undefined,
+        ])
+      : { refused: refusal };
+  const rows = await readCall(env, read.userId, app, buildOf(lease));
+  const { member, guest } = callerIn(rows);
   // A staff member's ask is in the client's audit log, refused or
   // not (staff-audit.ts).
   const person = await routeMember(
     env,
-    // A guest's too: page calls are open to guests (guest-access.ts).
-    await identifyAppUser(env, request.headers, operation),
+    // A guest's too: page calls are one of the routes open to guests
+    // (guest-access.ts `guestRoutes`).
+    sessionPerson(read, member, guest),
     operation,
     { app }
   );
@@ -268,31 +335,37 @@ const admitMember = async (
       requestId
     );
   }
-  const refusal = personRefusal(request.headers, person.userId);
-  if (refusal !== undefined) {
+  if ("refused" in ahead) {
     // Who was named and who is signed in stay out of the log: only why,
     // and for which App.
     log.info("app_function.person_refused", {
       requestId,
       app: app.slice(0, loggedAppMaxLength),
-      reason: refusal.code,
+      reason: ahead.refused.code,
     });
-    return errorResponse(statusOf(refusal.code), refusal, requestId);
+    return errorResponse(
+      statusOf(ahead.refused.code),
+      ahead.refused,
+      requestId
+    );
   }
-  const id = await admitted(env, person, app);
-  const body = await boundedBody(request);
+  const [sent, counted] = ahead;
+  const admitted = await admittedFrom(env, person, rows);
+  const { id } = admitted.app;
+  admittedHere.add(id);
+  if (!(counted ?? (await appHost(env, id).admitRequest(person.userId)))) {
+    throw rateLimited();
+  }
+  if ("unread" in sent) {
+    throw sent.unread;
+  }
+  const { body } = sent;
   return {
+    ...admitted,
     person,
-    id,
     body,
-    lease: await readLease(
-      env,
-      person.userId,
-      id,
-      request.headers.get(pageLeaseHeader)
-    ),
-    current: async () =>
-      await identifyAppUserFull(env, request.headers, operation),
+    lease,
+    current: async () => await identifyAppUser(env, request.headers, operation),
   };
 };
 
@@ -323,10 +396,6 @@ const keyedAction = (
     : undefined;
 };
 
-/** The release's build a lease names, if it names one: a draft's has none. */
-const buildOf = (lease: PageLease | undefined) =>
-  lease?.kind === "release" ? lease.build : undefined;
-
 /**
  * The draft a call's lease names, if it names one: the App's preview's
  * seed now, which a draft action's invocation is named by, so one kept
@@ -334,7 +403,7 @@ const buildOf = (lease: PageLease | undefined) =>
  */
 const draftOf = async (
   env: Env,
-  { id, lease }: AdmittedCall
+  { app: { id }, lease }: MemberCall
 ): Promise<{ seed: string } | undefined> => {
   if (lease?.kind !== "draft") {
     return undefined;
@@ -347,18 +416,27 @@ const draftOf = async (
  * Refuses, as a call is refused, unless what `call` runs on gets the
  * App's data now: a release's build (`requireDelivery`); a draft reaches
  * none of the App's data, and its builder is checked by its run.
+ * `standing` is what the call was admitted on, for its admission's check.
  */
 const requireRuns = async (
   env: Env,
   person: Identity,
-  { id, lease }: Pick<AdmittedCall, "id" | "lease">,
+  { app: { id }, lease }: Pick<MemberCall, "app" | "lease">,
   operation: "call" | "stream",
-  stage: "admission" | "delivery" | "push"
+  stage: "admission" | "delivery" | "push",
+  standing?: Standing
 ): Promise<void> => {
   if (lease?.kind === "draft") {
     return;
   }
-  await requireDelivery(env, person, id, buildOf(lease), { operation, stage });
+  await requireDelivery(
+    env,
+    person,
+    id,
+    buildOf(lease),
+    { operation, stage },
+    standing
+  );
 };
 
 /**
@@ -370,7 +448,7 @@ const requireRuns = async (
 const releasesOf = async (
   env: Env,
   invocation: ReturnType<typeof actionInvocation>,
-  { person, id, lease }: AdmittedCall
+  { person, app: { id }, lease }: MemberCall
 ): Promise<readonly number[]> => {
   if (lease?.kind === "draft") {
     return [];
@@ -394,7 +472,7 @@ const releasesOf = async (
  */
 const stillTheirs = async (
   env: Env,
-  call: AdmittedCall,
+  call: MemberCall,
   { access, versions }: { access: string; versions: readonly number[] },
   operation: "call" | "stream",
   stage: "push" | "delivery"
@@ -404,13 +482,13 @@ const stillTheirs = async (
     throw authErrors.create("auth.unauthenticated");
   }
   // Refuses, too, someone with no role in the App any more.
-  if ((await accessOf(env, now, call.id)) !== access) {
+  if ((await accessOf(env, now, call.app.id)) !== access) {
     throw functionErrors.create("function.access_changed");
   }
   await requireRuns(env, now, call, operation, stage);
   for (const version of versions) {
     // oxlint-disable-next-line no-await-in-loop -- one or two, in turn
-    await requireNotRevoked(env, call.id, version);
+    await requireNotRevoked(env, call.app.id, version);
   }
 };
 
@@ -448,21 +526,36 @@ interface KeyedAnswer {
  */
 const keyedAnswer = async (
   env: Env,
-  admittedCall: AdmittedCall,
+  admittedCall: MemberCall,
   { call, key }: { call: FunctionRequest; key: string }
 ): Promise<KeyedAnswer> => {
-  const { person, id } = admittedCall;
+  const {
+    person,
+    app: { id },
+  } = admittedCall;
   // Nothing ran yet: a build refused is refused as any call is.
-  await requireRuns(env, person, admittedCall, "call", "admission");
+  await requireRuns(
+    env,
+    person,
+    admittedCall,
+    "call",
+    "admission",
+    admittedCall.standing
+  );
   const draft = await draftOf(env, admittedCall);
   const name = await invocationName(person.userId, id, call, key, {
     streaming: false,
     ...(draft === undefined ? {} : { draft }),
   });
-  const access = await accessOf(env, person, id);
+  const access = await accessFrom(person, admittedCall.roles);
   const invocation = actionInvocation(env, name);
   const frames = await invocation.open({
-    by: { userId: person.userId, role: person.role, teams: person.teams },
+    by: {
+      userId: person.userId,
+      role: person.role,
+      teams: person.teams,
+      staff: person.staff,
+    },
     access,
     app: id,
     ...(draft === undefined ? {} : { draft: true as const }),
@@ -540,9 +633,14 @@ const keyedAnswer = async (
  */
 const memberCall = async (
   env: Env,
-  admittedCall: AdmittedCall
+  admittedCall: MemberCall
 ): Promise<unknown> => {
-  const { person, id, body, lease } = admittedCall;
+  const {
+    person,
+    app: { id },
+    body,
+    lease,
+  } = admittedCall;
   const keyed = keyedAction(body);
   if (keyed !== undefined) {
     // Checks delivery itself, before the run and again before its answer.
@@ -553,6 +651,7 @@ const memberCall = async (
     return withinFrame(
       await callDraftOn(env, person, id, body, {
         deadline,
+        origin: "page",
       })
     );
   }
@@ -564,11 +663,12 @@ const memberCall = async (
     "call",
     async () =>
       withinFrame(
-        await callPageFunction(env, person, id, body, deadline, {
+        await callPageFunction(env, person, admittedCall, body, deadline, {
           // A page's keyed mutation commits its form with its writes.
           tellsForm: true,
         })
-      )
+      ),
+    admittedCall.standing
   );
   // A guest's answer goes out only while they still have the App, read
   // again now: one that gained a source while the call ran (GRA-2235,
@@ -628,7 +728,7 @@ const streamRecheckMs = 5000;
 /** What the relay of one stream needs besides its frames. */
 interface RelayOf {
   readonly env: Env;
-  readonly call: AdmittedCall;
+  readonly call: MemberCall;
   /** The access the request was admitted under (`accessOf`). */
   readonly access: string;
   /** The release versions the stream runs under, the caller's among them. */
@@ -841,8 +941,19 @@ const appStreamResponse = async (
     if (admittedCall instanceof Response) {
       return admittedCall;
     }
-    const { person, id, body } = admittedCall;
-    await requireRuns(env, person, admittedCall, "stream", "admission");
+    const {
+      person,
+      app: { id },
+      body,
+    } = admittedCall;
+    await requireRuns(
+      env,
+      person,
+      admittedCall,
+      "stream",
+      "admission",
+      admittedCall.standing
+    );
     const { call, key } = streamRequestOf(body);
     const draft = await draftOf(env, admittedCall);
     const name = await invocationName(person.userId, id, call, key, {
@@ -855,11 +966,16 @@ const appStreamResponse = async (
         requested: await invocation.cancel(person.userId),
       });
     }
-    // Admitted as a start is, against the person's access now, which the
-    // invocation compares with the access it started under.
-    const access = await accessOf(env, person, id);
+    // Admitted as a start is, against the person's access as admitted,
+    // which the invocation compares with the access it started under.
+    const access = await accessFrom(person, admittedCall.roles);
     const frames = await invocation.open({
-      by: { userId: person.userId, role: person.role, teams: person.teams },
+      by: {
+        userId: person.userId,
+        role: person.role,
+        teams: person.teams,
+        staff: person.staff,
+      },
       access,
       app: id,
       ...(draft === undefined ? {} : { draft: true as const }),

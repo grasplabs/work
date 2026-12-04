@@ -497,20 +497,22 @@ const suggestions = new Map<string, string | undefined>();
 
 /**
  * The nearest known class of `name` (`nearestOf`), kept by name; none once
- * `looked` (this build's names looked for) holds `suggestedPerBuild`.
+ * `looked` (this build's names looked for) holds `suggestedPerBuild`,
+ * whether or not an earlier build looked for it: a build's answer is the
+ * same whatever builds ran before it in this isolate.
  */
 const nearest = (
   design: DesignSystem,
   name: string,
   looked: Set<string>
 ): string | undefined => {
-  if (suggestions.has(name)) {
-    return suggestions.get(name);
-  }
-  if (looked.size >= suggestedPerBuild) {
+  if (!looked.has(name) && looked.size >= suggestedPerBuild) {
     return undefined;
   }
   looked.add(name);
+  if (suggestions.has(name)) {
+    return suggestions.get(name);
+  }
   const found = nearestOf(design, name);
   if (suggestions.size > 50_000) {
     suggestions.clear();
@@ -518,6 +520,9 @@ const nearest = (
   suggestions.set(name, found);
   return found;
 };
+
+/** How many unknown classes a file's findings name, each where it is, before a count. */
+const unknownPerFile = 100;
 
 /** How many of the theme's colours a message lists before a count. */
 const listedColors = 16;
@@ -648,7 +653,38 @@ export const classProblems = async (
     return [];
   }
   const design = await kitDesignSystem();
-  return sites.flatMap((site) =>
-    problemsOf(file, site, readingOf(design, site.name), design, looked)
-  );
+  // The first unknown classes each where it is, then how many more where
+  // the next is: a file within the App's limits can write 100,000 classes
+  // Tailwind doesn't know, and those past the first are only counted. Each
+  // is still looked up as one shown would be (`nearest`), so the build
+  // suggests for the same classes in its other files.
+  const found: Diagnostic[] = [];
+  let unknown = 0;
+  let next: ClassSite | undefined;
+  for (const site of sites) {
+    const reading = readingOf(design, site.name);
+    if (!reading.known && unknown >= unknownPerFile) {
+      nearest(design, site.name, looked);
+      next ??= site;
+      unknown += 1;
+      continue;
+    }
+    if (!reading.known) {
+      unknown += 1;
+    }
+    for (const problem of problemsOf(file, site, reading, design, looked)) {
+      found.push(problem);
+    }
+  }
+  if (next !== undefined) {
+    found.push({
+      file,
+      line: next.line,
+      column: next.column,
+      rule: "design/no-unknown-classes",
+      severity: "error",
+      message: `And ${unknown - unknownPerFile} more classes in this file that the kit's Tailwind doesn't know, so no CSS is generated for them.`,
+    });
+  }
+  return found;
 };

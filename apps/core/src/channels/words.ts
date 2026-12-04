@@ -3,7 +3,7 @@ import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 
 // What Stephen says in a chat app, written once for every platform: his
 // lines in each language Grasp speaks, as plain records like the
-// interviewer's (src/onboarding/interviewer-text.ts), not Lingui, which is
+// onboarding's mails (src/onboarding/mail-text.ts), not Lingui, which is
 // the web's. Each line is a whole sentence or more in every language, with
 // the same form of address the interviews use (@grasp-os/shared/interviewers/stephen): "je" in Dutch,
 // "Sie" in German, "vous" in French, "tú" in Spanish. A line may leave room
@@ -154,23 +154,130 @@ const lines = {
     fr: "Vous m’avez envoyé beaucoup de messages en peu de temps. Attendez un instant, puis posez-moi à nouveau votre question.",
     es: "Me has enviado muchos mensajes en poco tiempo. Espera un momento y vuelve a preguntarme.",
   },
-  /** The model is busy or unavailable. */
+  /**
+   * The model is busy: the AI provider's rate limit, whose wait may be
+   * longer than a minute.
+   */
   busy: {
-    en: "The AI model is busy right now. Try again in a minute.",
-    nl: "Het AI-model is nu even druk. Probeer het over een minuut opnieuw.",
-    de: "Das KI-Modell ist gerade ausgelastet. Versuchen Sie es in einer Minute noch einmal.",
-    fr: "Le modèle d’IA est occupé pour le moment. Réessayez dans une minute.",
-    es: "El modelo de IA está ocupado ahora mismo. Vuelve a intentarlo en un minuto.",
+    en: "The AI model is busy right now. Try again in a few minutes.",
+    nl: "Het AI-model is nu even druk. Probeer het over een paar minuten opnieuw.",
+    de: "Das KI-Modell ist gerade ausgelastet. Versuchen Sie es in ein paar Minuten noch einmal.",
+    fr: "Le modèle d’IA est occupé pour le moment. Réessayez dans quelques minutes.",
+    es: "El modelo de IA está ocupado ahora mismo. Vuelve a intentarlo dentro de unos minutos.",
+  },
+  /**
+   * The company's AI provider account has no credit left, or reached its
+   * spending limit: only its admin can change that.
+   */
+  accountLimit: {
+    en: "Your company's AI account has reached its limit. Ask your admin.",
+    nl: "Het AI-account van je bedrijf heeft zijn limiet bereikt. Vraag het aan je beheerder.",
+    de: "Das KI-Konto Ihres Unternehmens hat sein Limit erreicht. Wenden Sie sich an Ihren Admin.",
+    fr: "Le compte d’IA de votre entreprise a atteint sa limite. Contactez votre administrateur.",
+    es: "La cuenta de IA de tu empresa ha llegado a su límite. Pregunta a tu administrador.",
+  },
+  /**
+   * No AI provider connected or no model chosen, or Grasp's AI not set up
+   * here: only an admin can change that.
+   */
+  noAi: {
+    en: "AI isn't set up for your company yet. Ask your admin.",
+    nl: "AI is nog niet ingesteld voor je bedrijf. Vraag het aan je beheerder.",
+    de: "KI ist für Ihr Unternehmen noch nicht eingerichtet. Wenden Sie sich an Ihren Admin.",
+    fr: "L’IA n’est pas encore configurée pour votre entreprise. Contactez votre administrateur.",
+    es: "La IA todavía no está configurada en tu empresa. Pregunta a tu administrador.",
+  },
+  /** This month's AI from Grasp is used up: back next month, or the company's own provider. */
+  graspLimit: {
+    en: "Your company has used this month's AI allowance from Grasp. Ask your admin.",
+    nl: "Je bedrijf heeft het AI-tegoed van Grasp voor deze maand opgebruikt. Vraag het aan je beheerder.",
+    de: "Ihr Unternehmen hat das KI-Kontingent von Grasp für diesen Monat aufgebraucht. Wenden Sie sich an Ihren Admin.",
+    fr: "Votre entreprise a utilisé tout son quota d’IA de Grasp pour ce mois-ci. Contactez votre administrateur.",
+    es: "Tu empresa ha agotado la asignación de IA de Grasp de este mes. Pregunta a tu administrador.",
+  },
+  /** The company's AI provider refuses its key. */
+  keyRefused: {
+    en: "Your company's AI provider is refusing its key. Ask your admin.",
+    nl: "De AI-aanbieder van je bedrijf weigert de sleutel. Vraag het aan je beheerder.",
+    de: "Der KI-Anbieter Ihres Unternehmens lehnt den Schlüssel ab. Wenden Sie sich an Ihren Admin.",
+    fr: "Le fournisseur d’IA de votre entreprise refuse sa clé. Contactez votre administrateur.",
+    es: "El proveedor de IA de tu empresa rechaza su clave. Pregunta a tu administrador.",
+  },
+  /** The model he answers with is no longer one the company allows. */
+  modelNotAllowed: {
+    en: "The AI model I use isn't allowed for your company. Ask your admin.",
+    nl: "Het AI-model dat ik gebruik, is niet toegestaan voor je bedrijf. Vraag het aan je beheerder.",
+    de: "Das KI-Modell, das ich verwende, ist für Ihr Unternehmen nicht zugelassen. Wenden Sie sich an Ihren Admin.",
+    fr: "Le modèle d’IA que j’utilise n’est pas autorisé pour votre entreprise. Contactez votre administrateur.",
+    es: "El modelo de IA que uso no está permitido en tu empresa. Pregunta a tu administrador.",
+  },
+  /** The AI provider isn't answering: usually an outage on its side. */
+  aiDown: {
+    en: "The AI model isn't responding right now. Try again later.",
+    nl: "Het AI-model reageert nu niet. Probeer het later opnieuw.",
+    de: "Das KI-Modell antwortet gerade nicht. Versuchen Sie es später noch einmal.",
+    fr: "Le modèle d’IA ne répond pas pour le moment. Réessayez plus tard.",
+    es: "El modelo de IA no responde ahora mismo. Vuelve a intentarlo más tarde.",
+  },
+  /** The AI provider sent nothing for too long. */
+  aiSlow: {
+    en: "The AI model took too long to answer. Try again.",
+    nl: "Het AI-model deed er te lang over om te antwoorden. Probeer het opnieuw.",
+    de: "Das KI-Modell hat zu lange für eine Antwort gebraucht. Versuchen Sie es noch einmal.",
+    fr: "Le modèle d’IA a mis trop de temps à répondre. Réessayez.",
+    es: "El modelo de IA ha tardado demasiado en responder. Vuelve a intentarlo.",
+  },
+  /** The model declined to answer: the same question gets the same. */
+  declined: {
+    en: "The AI model declined to answer this. Try asking in a different way.",
+    nl: "Het AI-model wilde hier geen antwoord op geven. Probeer het op een andere manier te vragen.",
+    de: "Das KI-Modell hat es abgelehnt, darauf zu antworten. Versuchen Sie, anders zu fragen.",
+    fr: "Le modèle d’IA a refusé de répondre à cela. Essayez de formuler votre demande autrement.",
+    es: "El modelo de IA se ha negado a responder a esto. Prueba a preguntarlo de otra forma.",
+  },
+  /**
+   * The conversation is past what the model or Grasp keeps of one: it goes
+   * on once deleted (Settings › Security, the person's conversations in
+   * chat apps).
+   */
+  chatFull: {
+    en: "Our conversation has become too long for me to continue. You can delete our conversations in Grasp under Settings › Security, and I'll start afresh.",
+    nl: "Ons gesprek is te lang geworden om verder te gaan. Je kunt onze gesprekken in Grasp verwijderen onder Instellingen › Beveiliging, dan begin ik opnieuw.",
+    de: "Unser Gespräch ist zu lang geworden, um weiterzumachen. Sie können unsere Gespräche in Grasp unter Einstellungen › Sicherheit löschen, dann fange ich neu an.",
+    fr: "Notre conversation est devenue trop longue pour que je continue. Vous pouvez supprimer nos conversations dans Grasp, sous Paramètres › Sécurité, et je repartirai de zéro.",
+    es: "Nuestra conversación se ha hecho demasiado larga para seguir. Puedes borrar nuestras conversaciones en Grasp, en Ajustes › Seguridad, y empezaré de nuevo.",
+  },
+  /**
+   * The turn read something its person can no longer read: asked again,
+   * it goes on without it.
+   */
+  accessStopped: {
+    en: "I stopped because this used something you no longer have access to. Ask me again, and I'll leave it out.",
+    nl: "Ik ben gestopt, omdat dit iets gebruikte waar je geen toegang meer toe hebt. Vraag het me opnieuw, dan laat ik het weg.",
+    de: "Ich habe aufgehört, weil dabei etwas verwendet wurde, auf das Sie keinen Zugriff mehr haben. Fragen Sie mich noch einmal, dann lasse ich es weg.",
+    fr: "Je me suis arrêté, car cela utilisait quelque chose auquel vous n’avez plus accès. Posez-moi à nouveau la question, et je le laisserai de côté.",
+    es: "Me he detenido porque esto usaba algo a lo que ya no tienes acceso. Vuelve a preguntarme y lo dejaré fuera.",
   },
   /** Any other turn that failed. */
   failed: {
-    en: "Something went wrong, and I couldn't answer. Try again in a moment.",
-    nl: "Er ging iets mis en ik kon niet antwoorden. Probeer het zo opnieuw.",
-    de: "Etwas ist schiefgegangen, und ich konnte nicht antworten. Versuchen Sie es gleich noch einmal.",
-    fr: "Un problème est survenu et je n’ai pas pu répondre. Réessayez dans un instant.",
-    es: "Algo ha fallado y no he podido responder. Vuelve a intentarlo en un momento.",
+    en: "I couldn't answer just now. Try again in a moment.",
+    nl: "Ik kon nu niet antwoorden. Probeer het zo opnieuw.",
+    de: "Ich konnte gerade nicht antworten. Versuchen Sie es gleich noch einmal.",
+    fr: "Je n’ai pas pu répondre pour le moment. Réessayez dans un instant.",
+    es: "No he podido responder ahora mismo. Vuelve a intentarlo en un momento.",
   },
-  /** A message with no text in it: a picture, a file, a sticker. */
+  /**
+   * A message with a file or a picture: what it says, if anything, is
+   * answered after this line.
+   */
+  filesUnread: {
+    en: "I can't read files or pictures here yet. Type what you need, or use Grasp in your browser.",
+    nl: "Ik kan hier nog geen bestanden of afbeeldingen lezen. Typ wat je nodig hebt, of gebruik Grasp in je browser.",
+    de: "Ich kann hier noch keine Dateien oder Bilder lesen. Tippen Sie, was Sie brauchen, oder nutzen Sie Grasp in Ihrem Browser.",
+    fr: "Je ne peux pas encore lire de fichiers ni d’images ici. Écrivez ce dont vous avez besoin, ou utilisez Grasp dans votre navigateur.",
+    es: "Todavía no puedo leer archivos ni imágenes aquí. Escribe lo que necesitas o usa Grasp en tu navegador.",
+  },
+  /** A message with no text and no file in it: a sticker. */
   textOnly: {
     en: "I can only read text for now. Type your question, and I'll answer it.",
     nl: "Ik kan voorlopig alleen tekst lezen. Typ je vraag, dan beantwoord ik hem.",
@@ -382,6 +489,48 @@ const lines = {
     fr: "Une modification n’a pas fonctionné, je me suis donc arrêté là. Rien n’a été modifié après elle.",
     es: "Un cambio no ha funcionado, así que me he detenido ahí. No se ha cambiado nada después.",
   },
+  /**
+   * `stopped`, for a change that failed for a cause it names (press.ts
+   * `stopReasons`): a service turned it down (`connect.action_failed`) or
+   * couldn't take it (`connect.server_unavailable`), its connection no
+   * longer works, Grasp may no longer make it, or the App ran into a
+   * problem with it (`agent.held_call_failed`).
+   */
+  stoppedRefused: {
+    en: "A service turned down one change, so I stopped there. Nothing after it was changed.",
+    nl: "Een dienst weigerde één wijziging, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Ein Dienst hat eine Änderung abgelehnt, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "Un service a refusé une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "Un servicio ha rechazado un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedUnavailable: {
+    en: "A service couldn't take one change just now, so I stopped there. Nothing after it was changed.",
+    nl: "Een dienst kon één wijziging nu niet aannemen, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Ein Dienst konnte eine Änderung gerade nicht annehmen, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "Un service n’a pas pu accepter une modification pour le moment, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "Un servicio no ha podido aceptar un cambio en este momento, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedConnection: {
+    en: "The connection for one change no longer works, so I stopped there. Nothing after it was changed.",
+    nl: "De koppeling voor één wijziging werkt niet meer, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Die Verbindung für eine Änderung funktioniert nicht mehr, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "La connexion d’une modification ne fonctionne plus, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "La conexión de un cambio ya no funciona, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedNotAllowed: {
+    en: "I'm not allowed to make one change, so I stopped there. Nothing after it was changed.",
+    nl: "Ik mag één wijziging niet doorvoeren, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Ich darf eine Änderung nicht vornehmen, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "Je n’ai pas le droit d’effectuer une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "No tengo permiso para hacer un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedApp: {
+    en: "The App ran into a problem with one change, so I stopped there. Nothing after it was changed.",
+    nl: "De App liep tegen een probleem aan bij één wijziging, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
+    de: "Die App hatte ein Problem mit einer Änderung, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
+    fr: "L’App a rencontré un problème avec une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
+    es: "La App ha tenido un problema con un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
   unknownOutcome: {
     en: "I can't tell whether one change went through. Check it in Grasp before you try again.",
     nl: "Ik weet niet zeker of één wijziging is gelukt. Controleer het in Grasp voordat je het opnieuw probeert.",
@@ -437,12 +586,16 @@ const lines = {
     fr: "Un service m’a demandé de ralentir, les modifications encore en attente n’ont donc pas été effectuées, et je n’ai pas pu les afficher sur une nouvelle carte. Redemandez-les-moi dans quelques minutes.",
     es: "Un servicio me ha pedido que vaya más despacio, así que los cambios pendientes no se han hecho, y no he podido mostrarlos en una tarjeta nueva. Vuelve a pedírmelos dentro de unos minutos.",
   },
+  /**
+   * A card pressed after a write on it lapsed: a connection's at the end
+   * of the day it was asked on, a write to an App a day after it was held.
+   */
   expired: {
-    en: "This card expired at the end of the day, and nothing was changed. Ask me again if you still want it.",
-    nl: "Deze kaart is aan het eind van de dag verlopen en er is niets gewijzigd. Vraag het me opnieuw als je het nog wilt.",
-    de: "Diese Karte ist am Ende des Tages abgelaufen, und es wurde nichts geändert. Fragen Sie mich noch einmal, wenn Sie es weiterhin möchten.",
-    fr: "Cette carte a expiré à la fin de la journée, et rien n’a été modifié. Redemandez-moi si vous le souhaitez toujours.",
-    es: "Esta tarjeta caducó al final del día y no se ha cambiado nada. Vuelve a pedírmelo si todavía lo quieres.",
+    en: "This card has expired, so nothing was changed. Ask me again if you still want it.",
+    nl: "Deze kaart is verlopen, dus er is niets gewijzigd. Vraag het me opnieuw als je het nog wilt.",
+    de: "Diese Karte ist abgelaufen, deshalb wurde nichts geändert. Fragen Sie mich noch einmal, wenn Sie es weiterhin möchten.",
+    fr: "Cette carte a expiré, rien n’a donc été modifié. Redemandez-moi si vous le souhaitez toujours.",
+    es: "Esta tarjeta ha caducado, así que no se ha cambiado nada. Vuelve a pedírmelo si todavía lo quieres.",
   },
   notYours: {
     en: "Only the person this card was made for can confirm it.",
@@ -553,11 +706,11 @@ const lines = {
   },
   /** Undo couldn't be done now: the notice stays, to press again. */
   undoFailed: {
-    en: "Something went wrong, and I couldn't undo it. Press Undo again in a moment.",
-    nl: "Er ging iets mis en ik kon het niet ongedaan maken. Druk zo nog eens op Ongedaan maken.",
-    de: "Etwas ist schiefgegangen, und ich konnte es nicht rückgängig machen. Klicken Sie gleich noch einmal auf Rückgängig machen.",
-    fr: "Un problème est survenu et je n’ai pas pu l’annuler. Appuyez de nouveau sur Annuler dans un instant.",
-    es: "Algo ha fallado y no he podido deshacerlo. Vuelve a pulsar Deshacer en un momento.",
+    en: "I couldn't undo it just now. Press Undo again in a moment.",
+    nl: "Ik kon het nu niet ongedaan maken. Druk zo nog eens op Ongedaan maken.",
+    de: "Ich konnte es gerade nicht rückgängig machen. Klicken Sie gleich noch einmal auf Rückgängig machen.",
+    fr: "Je n’ai pas pu l’annuler pour le moment. Appuyez de nouveau sur Annuler dans un instant.",
+    es: "No he podido deshacerlo ahora mismo. Vuelve a pulsar Deshacer en un momento.",
   },
 
   // A workflow he offers to start: a card with its values and a Start

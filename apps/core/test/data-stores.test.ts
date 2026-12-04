@@ -10,9 +10,11 @@ import type { AccessMode } from "@grasp-os/runtime/host";
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import { auditEventTypeOf } from "@grasp-os/shared/audit-log";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { storeMaxTables } from "@grasp-os/shared/store-limits";
 import {
   cascadeJobMaxRecords,
+  storeMaxTables,
+} from "@grasp-os/shared/store-limits";
+import {
   commitMaxCascade,
   commitMaxInputBytes,
   commitMaxWrites,

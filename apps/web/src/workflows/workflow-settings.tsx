@@ -291,11 +291,9 @@ interface WorkflowRead {
   askable: Loaded<boolean>;
   names: Names;
   /** Who reads it: what History offers them. */
-  identity: Pick<Identity, "userId" | "role" | "staff">;
-  /** Whether the reader is one of the organization's admins. */
+  identity: Pick<Identity, "userId" | "role">;
+  /** Whether the reader is one of the organization's admins, who approve its bindings. */
   admin: boolean;
-  /** Whether they approve its bindings: an admin of its own, not Grasp staff. */
-  approves: boolean;
 }
 
 /** The business process it serves: its builders pick it, anyone else reads it. */
@@ -386,13 +384,13 @@ const SectionBody = ({
   section: WorkflowSettingsSection;
   read: WorkflowRead;
 }) => {
-  const { resource, names, approves, versions, identity } = read;
+  const { resource, names, admin, versions, identity } = read;
   const builder = resource.role === "builder";
   const { currentVersion } = resource;
   if (section === "sharing") {
     return (
       <Sharing
-        editable={builder && !identity.staff}
+        editable={builder}
         identity={{ userId: names.me }}
         owner={resource.owner}
         subject={{ kind: "workflow", id: resource.id }}
@@ -411,7 +409,7 @@ const SectionBody = ({
   if (section === "files") {
     return (
       <FilesAndApps
-        approves={approves}
+        approves={admin}
         currentVersion={currentVersion}
         names={names}
         versions={versions}
@@ -432,7 +430,7 @@ const SectionBody = ({
           <NotLoadedState page={read.params} />
         )}
         <KeptState
-          editable={builder || approves}
+          editable={builder || admin}
           read={read.state}
           workflow={resource.id}
         />
@@ -456,7 +454,7 @@ const SectionBody = ({
     return (
       <>
         <DraftHistory
-          builds={builder && !identity.staff}
+          builds={builder}
           renderDetails={(version) =>
             version.kind === "workflow" ? (
               <VersionDetails version={version} />

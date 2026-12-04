@@ -2,13 +2,13 @@
  * A small client for the Cloudflare REST API, as the admin uses it to
  * provision and deploy client accounts. It speaks the API's envelope
  * (`{ success, errors, result }`) and retries what is safe to retry. A
- * 429 is waited out in place, as its `Retry-After` asks, unless the
- * caller waits the block out itself (`failRateLimited`): Cloudflare blocks
- * a token that passed its limit for five minutes, and every call sent
- * meanwhile only keeps the block going, so an organization's rollout
- * fails the call at once and parks its step (src/rollout/org-rollout.ts).
- * It keeps what it saw of the limit (`usage`): the last `Ratelimit`
- * header, and until when a 429 said to wait.
+ * 429 fails the call at once, never waited out in place: Cloudflare
+ * blocks a token that passed its limit for five minutes, and every call
+ * sent meanwhile only keeps the block going, so the caller waits the
+ * block out itself (an organization's rollout parks its step,
+ * src/rollout/org-rollout.ts). It keeps what it saw of the limit
+ * (`usage`): the last `Ratelimit` header, and until when a 429 said to
+ * wait.
  *
  * The token (the deployer's, from Secrets Store) goes only into the
  * `Authorization` header: never into a log, an error or a returned value
@@ -31,9 +31,6 @@ const defaultRetryDelayMs = 500;
  * Cloudflare's documented block, five minutes (API limits).
  */
 export const rateLimitBlockMs = 5 * 60_000;
-
-/** The longest a 429's `Retry-After` makes a call wait in place. */
-const maxRetryAfterMs = 60_000;
 
 /**
  * How long a 429 says to wait, in ms: its `Retry-After` in seconds, as
@@ -126,21 +123,52 @@ interface ApiMessage {
   message: string;
 }
 
+/**
+ * The startup limits Cloudflare checks a Worker's upload against, each
+ * with the text its refusal names it by, under the code it gives every
+ * Worker it can't start (10021, which covers code that throws as it
+ * loads too): https://developers.cloudflare.com/workers/observability/errors/#validation-errors-10021.
+ * Fixed texts, which quote nothing the upload sent.
+ */
+const startupLimits = [
+  ["cpu", "Script startup exceeded CPU time limit"],
+  ["memory", "Script startup exceeded memory limit"],
+] as const;
+export type StartupLimit = (typeof startupLimits)[number][0];
+const validationFailed = 10_021;
+
+/** The startup limit `errors` say an upload went over, if they say one. */
+const startupLimitOf = (
+  errors: readonly ApiMessage[]
+): StartupLimit | undefined =>
+  startupLimits.find(([, text]) =>
+    errors.some(
+      ({ code, message }) => code === validationFailed && message.includes(text)
+    )
+  )?.[0];
+
 /** A call Cloudflare refused, or that never got an answer. */
 export class CloudflareApiError extends Error {
   /** The HTTP status; 0 when no response came. */
   readonly status: number;
   /** Cloudflare's error codes, such as 10007 for "not found". */
   readonly codes: readonly number[];
+  /** The startup limit a Worker's upload went over, when that's why it was refused. */
+  readonly startupLimit: StartupLimit | undefined;
 
+  /**
+   * Its message keeps Cloudflare's codes, and its messages unless the
+   * call carried secrets (`ApiCall.carriesSecrets`).
+   */
   constructor(
     method: string,
     path: string,
     status: number,
-    errors: readonly ApiMessage[]
+    errors: readonly ApiMessage[],
+    { carriesSecrets = false }: { carriesSecrets?: boolean } = {}
   ) {
     const reasons = errors.map(({ code, message }) =>
-      message === "" ? String(code) : `${code} ${message}`
+      message === "" || carriesSecrets ? String(code) : `${code} ${message}`
     );
     super(
       `Cloudflare API ${method} ${path} failed (${status === 0 ? "no response" : status})${reasons.length > 0 ? `: ${reasons.join("; ")}` : ""}`
@@ -148,6 +176,7 @@ export class CloudflareApiError extends Error {
     this.name = "CloudflareApiError";
     this.status = status;
     this.codes = errors.map(({ code }) => code);
+    this.startupLimit = startupLimitOf(errors);
   }
 }
 
@@ -194,14 +223,15 @@ export interface ApiCall {
    * Checked before each time the call is sent, its retries included:
    * throws to stop it unsent. A runner's check that it still holds its
    * client, so a call it may no longer make is never sent again after a
-   * 429 or a lost answer (src/runners.ts).
+   * lost answer (src/runners.ts).
    */
   beforeSend?: () => Promise<void>;
   /**
    * Whether what it sends carries secrets (a script upload's secret
-   * bindings): its error then keeps Cloudflare's codes alone, never its
-   * messages, which may quote what was sent, as an error's message can
-   * reach a log line or a workflow's record of a failed step.
+   * bindings): its error then keeps Cloudflare's codes, and the startup
+   * limit it names (`startupLimit`), never its messages, which may quote
+   * what was sent, as an error's message can reach a log line or a
+   * workflow's record of a failed step.
    */
   carriesSecrets?: boolean;
 }
@@ -241,11 +271,6 @@ export interface CloudflareApiOptions {
    * last attempt did. Unset, a call makes all its attempts.
    */
   waitBudgetMs?: number;
-  /**
-   * Fails a call Cloudflare answers with a 429 at once, never waiting it
-   * out in place: for a caller that waits the token's block out itself.
-   */
-  failRateLimited?: boolean;
   /**
    * Stops every call made through the client: requests under way are
    * aborted, and none is retried or waited for after. Unset, calls run to
@@ -302,7 +327,6 @@ export const cloudflareApi = ({
   token,
   retryDelayMs = defaultRetryDelayMs,
   waitBudgetMs = Number.POSITIVE_INFINITY,
-  failRateLimited = false,
   signal,
 }: CloudflareApiOptions): CloudflareApi => {
   /** What stops `call`: the client's signal, its own, or both. */
@@ -364,7 +388,10 @@ export const cloudflareApi = ({
     headers.set("authorization", `Bearer ${call.bearer ?? token}`);
     let body: BodyInit | undefined = call.body?.();
     if (call.json !== undefined) {
-      headers.set("content-type", "application/json");
+      // JSON unless the call names a type of its own (a merge patch's).
+      if (!headers.has("content-type")) {
+        headers.set("content-type", "application/json");
+      }
       body = JSON.stringify(call.json);
     }
     let response: Response | null;
@@ -388,32 +415,21 @@ export const cloudflareApi = ({
 
   /**
    * Whether a call that got `status` (0 for no answer) may be tried again
-   * after attempt `attempt` (from 0): a 429, whose call was refused before
-   * it was applied, unless the caller waits it out itself; and a server
-   * error or no answer for a call sending which twice does no more than
-   * once.
+   * after attempt `attempt` (from 0): a server error or no answer, for a
+   * call sending which twice does no more than once.
    */
   const retryable = (call: ApiCall, status: number, attempt: number) =>
     attempt + 1 < maxAttempts &&
-    ((status === 429 && !failRateLimited) ||
-      ((status === 0 || status >= 500) &&
-        (call.idempotent ?? idempotentMethods.has(call.method))));
+    (status === 0 || status >= 500) &&
+    (call.idempotent ?? idempotentMethods.has(call.method));
 
   /**
-   * How long to wait before the attempt after `attempt`, as `response`
-   * asks (at most a minute) or doubling; undefined when that would take a
-   * call that waited `waited` already past its budget.
+   * How long to wait before the attempt after `attempt`, doubling;
+   * undefined when that would take a call that waited `waited` already
+   * past its budget.
    */
-  const waitBefore = (
-    response: Response | null,
-    attempt: number,
-    waited: number
-  ): number | undefined => {
-    const asked = retryAfterMs(response);
-    const wait =
-      asked === undefined
-        ? retryDelayMs * 2 ** attempt
-        : Math.min(asked, maxRetryAfterMs);
+  const waitBefore = (attempt: number, waited: number): number | undefined => {
+    const wait = retryDelayMs * 2 ** attempt;
     return waited + wait > waitBudgetMs ? undefined : wait;
   };
 
@@ -437,17 +453,15 @@ export const cloudflareApi = ({
     // No answer at all is retried like a server error: the call may or may
     // not have been applied.
     const wait = retryable(call, status, attempt)
-      ? waitBefore(response, attempt, waited)
+      ? waitBefore(attempt, waited)
       : undefined;
     if (wait === undefined) {
       throw new CloudflareApiError(
         call.method,
         call.path,
         status,
-        (envelope?.errors ?? []).map(({ code, message }) => ({
-          code,
-          message: call.carriesSecrets === true ? "" : message,
-        }))
+        envelope?.errors ?? [],
+        { carriesSecrets: call.carriesSecrets === true }
       );
     }
     await pause(call, wait);
@@ -484,7 +498,7 @@ export const cloudflareApi = ({
       return schema.parse(answer.data);
     }
     const wait = retryable(call, status, attempt)
-      ? waitBefore(response, attempt, waited)
+      ? waitBefore(attempt, waited)
       : undefined;
     if (wait === undefined) {
       throw new CloudflareApiError(call.method, call.path, status, []);
@@ -511,14 +525,25 @@ export const cloudflareApi = ({
 const transientStatuses: ReadonlySet<number> = new Set([408, 429]);
 
 /**
- * Whether `error` is Cloudflare refusing the call for good: a 4xx other
+ * Whether an answer with `status` refuses the call for good: a 4xx other
  * than a timeout or a rate limit, which trying again won't change.
  */
+export const isRefusalStatus = (status: number): boolean =>
+  status >= 400 && status < 500 && !transientStatuses.has(status);
+
+/** Whether `error` is Cloudflare refusing the call for good (`isRefusalStatus`). */
 export const isRefused = (error: unknown): error is CloudflareApiError =>
-  error instanceof CloudflareApiError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  !transientStatuses.has(error.status);
+  error instanceof CloudflareApiError && isRefusalStatus(error.status);
+
+/**
+ * Whether `error` is Cloudflare itself refusing the call outright, so
+ * nothing of it ran: refused for good (`isRefused`), with error codes it
+ * wrote. A 4xx with none may come from a proxy in front of it, after the
+ * call was passed on.
+ */
+export const isRefusedOutright = (
+  error: unknown
+): error is CloudflareApiError => isRefused(error) && error.codes.length > 0;
 
 /** Whether `error` is Cloudflare saying the thing doesn't exist. */
 export const isNotFound = (error: unknown): boolean =>

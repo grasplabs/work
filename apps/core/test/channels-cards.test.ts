@@ -8,7 +8,6 @@ import { z } from "zod";
 
 import {
   answerCards,
-  draftCard,
   emojiPlaceholders,
   cancelAction,
   confirmAction,
@@ -248,6 +247,11 @@ const outcomes: PressOutcome[] = [
   "allDone",
   "cancelled",
   "stopped",
+  "stoppedRefused",
+  "stoppedUnavailable",
+  "stoppedConnection",
+  "stoppedNotAllowed",
+  "stoppedApp",
   "unknownOutcome",
   "expired",
   "changedSince",
@@ -283,14 +287,6 @@ const everyCard = channelLocales.flatMap((locale) => [
     })),
   ]),
   {
-    name: `answer being written (${locale})`,
-    card: draftCard("You have a call with Jan").posted,
-  },
-  {
-    name: `largest answer being written (${locale})`,
-    card: draftCard(heavy(200_000)).posted,
-  },
-  {
     name: `one held write (${locale})`,
     card: heldWritesCard({ locale, platform: "teams", writes: [write(1)] }),
   },
@@ -323,7 +319,7 @@ const everyCard = channelLocales.flatMap((locale) => [
         chatId: crypto.randomUUID(),
       })),
       check: { read: "mail" },
-    }).map((card, at) => ({
+    }).map(({ card }, at) => ({
       name: `largest held writes as a turn's cards, ${at} on ${platform} (${locale})`,
       card,
     }))
@@ -472,7 +468,11 @@ describe("Stephen's cards in Teams", () => {
       });
     const none = { later: false, laterConnections: false, tooLong: false };
     const of = (writes: HeldWriteView[]) =>
-      linesOf(heldWritesCards({ locale: "en", platform: "teams", writes }));
+      linesOf(
+        heldWritesCards({ locale: "en", platform: "teams", writes }).map(
+          ({ card }) => card
+        )
+      );
 
     expect({
       apps: of([sized(1, 9000, "c"), sized(2, 8000, "c"), sized(3, 100, "c")]),

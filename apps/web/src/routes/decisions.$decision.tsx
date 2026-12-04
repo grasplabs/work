@@ -1,6 +1,5 @@
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import type { DecisionView } from "@grasp-os/shared/decisions";
-import { failureText } from "@grasp-os/shared/errors";
 import type { Identity, SignInOption } from "@grasp-os/shared/rpc";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Heading } from "@grasp-os/ui/components/heading";
@@ -16,6 +15,7 @@ import type { ReactNode } from "react";
 import { loadCoreStatus, readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { CoreTimeoutError } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { NotFound } from "../frame/page-states.tsx";
@@ -23,6 +23,7 @@ import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import { decisionSource } from "../inbox/decision-source.ts";
+import { notLoadedText } from "../load-from-core.tsx";
 import { signInErrorSearch } from "../sign-in-errors.ts";
 import { SignInOptions } from "../sign-in-options.tsx";
 
@@ -66,7 +67,7 @@ const Failure = ({ children }: { children: string }) => (
 );
 
 type DecisionPage =
-  | { state: "offline" }
+  | { state: "offline"; slow?: true }
   | { state: "signed-out"; signInOptions: SignInOption[] }
   | { state: "missing"; identity: Identity }
   | { state: "refused"; identity: Identity; message: string }
@@ -93,7 +94,9 @@ const loadDecision = async (
     return { state: "ready", identity, decision: found };
   } catch (error) {
     if (error instanceof CoreTimeoutError) {
-      return { state: "offline" };
+      return error.asked
+        ? { state: "offline", slow: true }
+        : { state: "offline" };
     }
     const code = decisionErrors.codeOf(error);
     if (code === "decision.not_found") {
@@ -137,14 +140,12 @@ const Decision = () => {
   const page = Route.useLoaderData();
   const { error } = Route.useSearch();
   const { core } = Route.useRouteContext();
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   if (page.state === "offline") {
     return (
       <OnItsOwn>
         <Heading level={1}>{t`Decision`}</Heading>
-        <Failure>
-          {t`Grasp can't be reached right now. Try again in a moment.`}
-        </Failure>
+        <Failure>{notLoadedText(page, i18n) ?? ""}</Failure>
       </OnItsOwn>
     );
   }

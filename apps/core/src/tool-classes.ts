@@ -4,19 +4,26 @@ import {
   companyToolClasses,
   connectErrors,
   connectionErrors,
+  connectionOwnersMax,
   defaultToolClassAudiences,
+  allowReadToolsSchema,
+  setToolChoicesSchema,
   toolClassAudienceSchema,
   toolClasses,
 } from "@grasp-os/shared/connect";
 import type {
   CompanyToolClass,
+  ConnectionPerson,
   ConnectionOwner,
+  ConnectionToolChoice,
+  ConsentAsked,
   ToolClass,
   ToolClassAudience,
+  ToolChoice,
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
 import type { PermissionObject, Authority } from "@grasp-os/shared/permissions";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -25,10 +32,8 @@ import { z } from "zod";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import {
   appPointers,
-  appToolClasses,
   sharedMailboxPointers,
   teamMembers,
-  teams,
   toolClassSettings,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -37,19 +42,27 @@ import {
   nativeToolClasses,
 } from "./native-tool-classes.gen.ts";
 
-// Which classes of tools a company turned on, and for whom (D11, D13 in
-// GRA-699): the record an admin keeps, and the check core makes before it
-// signs a call of the chat's agent for connect. A call of a class that is
-// off for the person the agent acts for never reaches connect: refused
-// here, with an error the agent reads (`connect.class_off`). The ways it
-// can fail, which the tests start from: a class that is off reaches connect
-// anyway; a tool nobody classed counts as a harmless one; a change of
-// class leaves no trace, or is made by someone other than the company's own
-// admins (staff included); a class on for some teams lets everyone in.
+// Which classes of tools a company turned on (D11, D13 in GRA-699), and
+// the gate core checks before it signs a call of the chat's agent for
+// connect. The ways it can fail, which the tests start from: a tool the
+// gate refuses reaches connect anyway; a tool nobody classed, or nobody
+// chose, counts as a harmless one; a change of class leaves no trace, or
+// is made by someone other than the company's admins; a class offered
+// for some teams, as if that restricted anyone.
+//
+// The gate, after the connection's audience (ungranted-reads.ts): for a
+// connection to a connector or a native suite, the choice its admin or
+// owner stored for each tool, Never, Read or Write (`toolChoiceGate`,
+// GRA-2383); for a Composio app, its admin's tool list
+// (`requireComposioToolOn`), until GRA-2329 deletes Composio. The class
+// switches no longer gate a chat's call for its person: for Google
+// Workspace and Microsoft 365 they still say which rights Grasp asks for
+// (`classesOn`, connect's provider-rights.ts), so a suite's tool whose
+// class is off for everyone is refused.
 //
 // It binds the chat's agent only, wherever it works (the web chat, a chat
 // app), not Apps or workflows: their admins approve each binding, tool by
-// tool, and gating them by class too would break the reads they do today.
+// tool, and gating them too would break the reads they do today.
 
 type ConnectionObject = Extract<PermissionObject, { type: "connection" }>;
 
@@ -192,11 +205,24 @@ export const anyMailboxPointed = async (env: Env): Promise<boolean> => {
 };
 
 /**
- * Turns `toolClass` on for everyone or some teams, or off. Admins only, and
- * never Grasp staff, who are admins but never decide what a client's
- * agent may do; every change is audited, and one that changes nothing
- * records nothing. Throws `connection.invalid` for a class or audience that
- * isn't one, or a team the company doesn't have.
+ * What a suite's consent asks for now: the classes on for anyone, and
+ * whether a shared mailbox is pointed at. Core sends it with a consent
+ * starting and coming back, which must hold its rights.
+ */
+export const consentAsked = async (env: Env): Promise<ConsentAsked> => {
+  const [classes, sharedMailbox] = await Promise.all([
+    classesOn(env),
+    anyMailboxPointed(env),
+  ]);
+  return { classes, sharedMailbox };
+};
+
+/**
+ * Turns `toolClass` on, or off. Admins only; every change is audited, and
+ * one that changes nothing records nothing. On is for everyone: a class
+ * says which rights Grasp asks a suite for, for every connection, so some
+ * teams would restrict nobody (GRA-2383). Throws `connection.invalid` for
+ * a class or audience that isn't one, some teams among them.
  */
 export const setToolClass = async (
   env: Env,
@@ -205,26 +231,16 @@ export const setToolClass = async (
   audience: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const parsedClass = companyToolClassSchema.safeParse(toolClass);
   const parsedAudience = toolClassAudienceSchema.safeParse(audience);
-  if (!(parsedClass.success && parsedAudience.success)) {
+  if (
+    !(parsedClass.success && parsedAudience.success) ||
+    parsedAudience.data.who === "teams"
+  ) {
     throw connectionErrors.create("connection.invalid");
   }
   const stored = storedOf(parsedAudience.data);
-  const teamIds = storedTeamsSchema.parse(JSON.parse(stored.teams));
   const db = drizzle(env.DB);
-  if (teamIds.length > 0) {
-    const known = await db
-      .select({ id: teams.id })
-      .from(teams)
-      .where(inList(teams.id, teamIds));
-    if (known.length !== teamIds.length) {
-      throw connectionErrors.create("connection.invalid");
-    }
-  }
   const settings = await readToolClasses(env);
   const current = settings.find(
     (setting) => setting.toolClass === parsedClass.data
@@ -241,9 +257,6 @@ export const setToolClass = async (
     toolClass: parsedClass.data,
     who: stored.who,
   };
-  for (const [index, team] of teamIds.entries()) {
-    detail[`team${index + 1}`] = team;
-  }
   await auditedBatch(env, db, [
     db
       .insert(toolClassSettings)
@@ -285,44 +298,6 @@ export const setToolClass = async (
       sharedMailbox: await anyMailboxPointed(env),
     });
   }
-};
-
-/** The audience `toolClass` has now: its row's, or the default. */
-const audienceNow = async (
-  env: Env,
-  toolClass: CompanyToolClass
-): Promise<ToolClassAudience> => {
-  const row = await drizzle(env.DB)
-    .select({ who: toolClassSettings.who, teams: toolClassSettings.teams })
-    .from(toolClassSettings)
-    .where(eq(toolClassSettings.toolClass, toolClass))
-    .get();
-  if (row === undefined) {
-    return defaultToolClassAudiences[toolClass];
-  }
-  return audienceOf(row) ?? off;
-};
-
-/**
- * For whom `app` narrows `toolClass` now: `undefined` while it has it as
- * the class is, off for a row that can't be read.
- */
-const appAudienceNow = async (
-  env: Env,
-  app: string,
-  toolClass: CompanyToolClass
-): Promise<ToolClassAudience | undefined> => {
-  const row = await drizzle(env.DB)
-    .select({ who: appToolClasses.who, teams: appToolClasses.teams })
-    .from(appToolClasses)
-    .where(
-      and(eq(appToolClasses.app, app), eq(appToolClasses.toolClass, toolClass))
-    )
-    .get();
-  if (row === undefined || row.who === "asClass") {
-    return undefined;
-  }
-  return audienceOf(row) ?? off;
 };
 
 /** Whether `audience` takes in the person `userId`. */
@@ -415,6 +390,22 @@ const offeredClassOf = (
 };
 
 /**
+ * What the chat's agent reads of a class that is off, besides the
+ * person's sentence (`connect.class_off`, the same in every language
+ * the web shows it in): where an admin turns each class on, and what no
+ * switch allows, so it can tell them.
+ */
+const classOffForAgent =
+  "For the admin: it is turned on under Agents, on the company's first agent's page, under Access, What he may do. For Microsoft 365, Google Workspace and shared mailboxes, a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's. A turn nobody was there for never sends a message to other people through them.";
+
+/** `connect.class_off`, with what the agent reads of it (`classOffForAgent`). */
+export const classOff = (): Error => {
+  const error = connectErrors.create("connect.class_off");
+  error.message = `${error.message} ${classOffForAgent}`;
+  return error;
+};
+
+/**
  * Lets the chat's agent call a Composio app's tool for anyone the
  * connection is open to (its audience, checked where the connection is
  * reached: ungranted-reads.ts, `connectionGrants`), as the admin allowed
@@ -451,46 +442,15 @@ const requireComposioToolOn = async (
 };
 
 /**
- * Refuses the chat's agent's call of a connector's tool (one made from a
- * URL) whose class is off for its person: by the class connect takes the
- * tool to be (`offeredClassOf`). Reading there is Read company, which an
- * admin turns on app by app, by pointing the agent at it
- * (`appPointerFor`): `connect.app_not_pointed` without a pointer for its
- * person. The rest follow the company's classes.
- */
-const requireAppClassOn = async (
-  env: Env,
-  authority: Authority,
-  owner: ConnectionOwner,
-  action: string
-): Promise<ClassedCall> => {
-  const toolClass = offeredClassOf(owner, action);
-  if (toolClass === "read-company") {
-    const pointer = await appPointerFor(env, owner.id, authority.onBehalfOf);
-    if (pointer === undefined) {
-      throw connectErrors.create("connect.app_not_pointed");
-    }
-    return pointer.resources.length === 0
-      ? { toolClass }
-      : { toolClass, resources: pointer.resources };
-  }
-  const audience = await audienceNow(env, toolClass);
-  if (!(await takesIn(env, audience, authority.onBehalfOf))) {
-    throw connectErrors.create("connect.class_off");
-  }
-  return { toolClass };
-};
-
-/**
- * Each native mail tool whose resource is a mailbox (`nativeMailTools`), by
- * its provider, then its name.
+ * Each native mail tool whose resource is its mailbox (`nativeMailTools`),
+ * by its provider, then its name.
  */
 const mailboxTools: ReadonlyMap<string, ReadonlySet<string>> = new Map(
   Object.entries(nativeMailTools).map(([provider, tools]) => [
     provider,
     new Set(
       Object.entries(tools).flatMap(([tool, { mailbox }]) =>
-        mailbox ? [tool] : []
+        mailbox === null ? [] : [tool]
       )
     ),
   ])
@@ -536,6 +496,214 @@ export const checkedClassOf = (
 };
 
 /**
+ * What the chat's agent may do with one tool of a connection to a
+ * connector (made from a URL, or a vendor's MCP built-in) or to a native
+ * suite (Google Workspace, Microsoft 365), as its admin or owner chose
+ * (connect's tool-choices.ts, GRA-2383): the gate after the connection's
+ * audience, which is checked where the connection is reached
+ * (ungranted-reads.ts, `connectionGrants`). Neither the company's class
+ * switches for the person, a pointer, nor an app's narrowing is asked.
+ *
+ * Blocked by an admin over it: `connect.tool_blocked`, whatever its choice.
+ * Nobody chose it, or it is Never: `connect.tool_off`. Read: only a tool
+ * whose class is a read now (`connect.tool_not_read_only`). Write: a
+ * change, which connect holds for its person to confirm, as it reads the
+ * same choice again at the call. A connector's tool only while connect
+ * offers it (`offeredClassOf`: not blocked on its connector, not one
+ * Grasp never runs). A suite's tool only while the class carrying its
+ * right is on for anyone (`on`): the class switches still say which
+ * rights Grasp asks the suite for (connect's provider-rights.ts), and a
+ * grant without the right would fail at the provider.
+ *
+ * Composio's own gate (`requireComposioToolOn`) stays beside this one
+ * until GRA-2329 deletes Composio.
+ */
+const toolChoiceGate = (
+  owner: ConnectionOwner,
+  action: string,
+  choice: ToolChoice | "blocked" | undefined,
+  on: readonly CompanyToolClass[]
+): ClassedCall => {
+  if (choice === "blocked") {
+    throw connectErrors.create("connect.tool_blocked");
+  }
+  if (choice === undefined || choice === "never") {
+    throw connectErrors.create("connect.tool_off");
+  }
+  if (owner.source === "connector") {
+    const toolClass = offeredClassOf(owner, action);
+    if (choice === "read" && !readClasses.has(toolClass)) {
+      throw connectErrors.create("connect.tool_not_read_only");
+    }
+    return { toolClass };
+  }
+  const toolClass = nativeClasses.get(owner.provider)?.get(action);
+  if (toolClass === undefined) {
+    throw connectErrors.create("connect.class_unknown");
+  }
+  if (toolClass === "never") {
+    throw classOff();
+  }
+  if (choice === "read" && !readClasses.has(toolClass)) {
+    throw connectErrors.create("connect.tool_not_read_only");
+  }
+  if (!on.includes(inMailbox(owner.provider, action, toolClass))) {
+    throw classOff();
+  }
+  return {};
+};
+
+/** Whether `owner`'s tools go by their choices (`toolChoiceGate`). */
+const chosenTools = (owner: Pick<ConnectionOwner, "source">): boolean =>
+  owner.source === "connector" || owner.source === "native";
+
+/** The choice stored for `action` in `choices`, if one is (an own one). */
+const choiceIn = (
+  choices: Readonly<Record<string, ToolChoice | "blocked">> | undefined,
+  action: string
+): ToolChoice | "blocked" | undefined =>
+  choices !== undefined && Object.hasOwn(choices, action)
+    ? choices[action]
+    : undefined;
+
+/**
+ * The stored choices of the tools of `ids`, by connection, then tool
+ * (`ConnectApi.toolChoices`), a page of IDs at a time.
+ */
+const toolChoicesOf = async (
+  env: Env,
+  ids: readonly string[]
+): Promise<Record<string, Record<string, ToolChoice | "blocked">>> => {
+  const pages: string[][] = [];
+  for (let start = 0; start < ids.length; start += connectionOwnersMax) {
+    pages.push(ids.slice(start, start + connectionOwnersMax));
+  }
+  const read = await Promise.all(
+    pages.map(async (page) => await env.CONNECT.toolChoices(page))
+  );
+  return Object.fromEntries(read.flatMap((each) => Object.entries(each)));
+};
+
+/**
+ * The class carrying the right of the tool `tool` of `owner`, a suite's
+ * connection, when it is off for everyone (`on`): Grasp asks the suite for
+ * none of its rights, so the tool can't be allowed. Undefined otherwise.
+ */
+const classOffOf = (
+  owner: Pick<ConnectionOwner, "source" | "provider"> | undefined,
+  tool: string,
+  on: readonly CompanyToolClass[]
+): CompanyToolClass | undefined => {
+  if (owner?.source !== "native") {
+    return undefined;
+  }
+  const toolClass = checkedClassOf(owner.provider, tool);
+  return toolClass === undefined ||
+    toolClass === "never" ||
+    on.includes(toolClass)
+    ? undefined
+    : toolClass;
+};
+
+/**
+ * `tools`, the choices connect answered for the connection
+ * `connectionId` (it checked who may read them), each of a suite's whose
+ * class is off for everyone marked with that class (`classOffOf`), so
+ * whoever chooses sees it can't be allowed yet.
+ */
+export const withClassesOff = async (
+  env: Env,
+  connectionId: string,
+  tools: ConnectionToolChoice[]
+): Promise<ConnectionToolChoice[]> => {
+  const [[owner], on] = await Promise.all([
+    env.CONNECT.connectionOwners([connectionId]),
+    classesOn(env),
+  ]);
+  return tools.map((tool) => {
+    const offClass = classOffOf(owner, tool.name, on);
+    return offClass === undefined ? tool : { ...tool, classOff: offClass };
+  });
+};
+
+/**
+ * Allows as Read, for `person`, every tool of the connection
+ * `connectionId` that only reads and nobody chose for yet
+ * (`ConnectApi.allowReadTools`, which checks who may first, and records a
+ * refusal, then what is blocked and what only reads, and audits it once),
+ * but a suite's tools whose class is off for everyone, which can't be
+ * allowed (`setToolChoicesAs`). Core reads nothing of the connection's
+ * tools before connect has checked who may.
+ */
+export const allowReadToolsAs = async (
+  env: Env,
+  person: ConnectionPerson,
+  connectionId: unknown
+): Promise<{ allowed: number }> => {
+  const parsed = allowReadToolsSchema
+    .pick({ connectionId: true })
+    .safeParse({ connectionId });
+  if (!parsed.success) {
+    throw connectionErrors.create("connection.invalid");
+  }
+  const [[owner], on] = await Promise.all([
+    env.CONNECT.connectionOwners([parsed.data.connectionId]),
+    classesOn(env),
+  ]);
+  const except =
+    owner?.source === "native"
+      ? [...(nativeClasses.get(owner.provider)?.keys() ?? [])].filter(
+          (tool) => classOffOf(owner, tool, on) !== undefined
+        )
+      : [];
+  return await env.CONNECT.allowReadTools({
+    person,
+    connectionId: parsed.data.connectionId,
+    except,
+  });
+};
+
+/**
+ * Sets what some tools of a connection to a connector or a native suite
+ * may do in chats, all or none, for `person` (`ConnectApi.setToolChoices`,
+ * which checks who may first, and records a refusal, then audits the
+ * change once). A suite's tool may be allowed, Read or Write, only while
+ * the class carrying its right is on for anyone: Grasp asks the suite for
+ * no right of a class that is off (`classesOn`). Core names that class
+ * for each such tool (`classOffOf`), and connect refuses it with
+ * `connection.tool_class_off` once it checked who may. Never is always
+ * allowed.
+ */
+export const setToolChoicesAs = async (
+  env: Env,
+  person: ConnectionPerson,
+  request: unknown
+): Promise<void> => {
+  const parsed = setToolChoicesSchema
+    .omit({ person: true, classOff: true })
+    .safeParse(request);
+  if (!parsed.success) {
+    throw connectionErrors.create("connection.invalid");
+  }
+  const { connectionId, choices } = parsed.data;
+  const [[owner], on] = await Promise.all([
+    env.CONNECT.connectionOwners([connectionId]),
+    classesOn(env),
+  ]);
+  const offClasses = Object.fromEntries(
+    choices.flatMap(({ tool }) => {
+      const offClass = classOffOf(owner, tool, on);
+      return offClass === undefined ? [] : [[tool, offClass]];
+    })
+  );
+  await env.CONNECT.setToolChoices({
+    ...parsed.data,
+    person,
+    classOff: offClasses,
+  });
+};
+
+/**
  * `requireToolClassOn`, for the agent's call of a connection whose owner
  * is known.
  */
@@ -548,41 +716,25 @@ const requireToolClassOf = async (
   if (owner.source === "composio") {
     return await requireComposioToolOn(env, authority, owner, action);
   }
-  if (owner.source === "connector") {
-    return await requireAppClassOn(env, authority, owner, action);
-  }
-  const toolClass = nativeClasses.get(owner.provider)?.get(action);
-  if (toolClass === undefined) {
+  if (!chosenTools(owner)) {
+    // An HTTP connection's requests: no class, and no choice, lets the
+    // chat's agent make them.
     throw connectErrors.create("connect.class_unknown");
   }
-  if (toolClass === "never") {
-    throw connectErrors.create("connect.class_off");
-  }
-  const audience = await audienceNow(
-    env,
-    inMailbox(owner.provider, action, toolClass)
-  );
-  if (!(await takesIn(env, audience, authority.onBehalfOf))) {
-    throw connectErrors.create("connect.class_off");
-  }
-  // An app only narrows its classes (Settings › Stephen, stephen-reach.ts).
-  const narrowed = await appAudienceNow(env, owner.provider, toolClass);
-  if (
-    narrowed !== undefined &&
-    !(await takesIn(env, narrowed, authority.onBehalfOf))
-  ) {
-    throw connectErrors.create("connect.class_off");
-  }
-  return {};
+  const [choices, on] = await Promise.all([
+    toolChoicesOf(env, [owner.id]),
+    owner.source === "native" ? classesOn(env) : [],
+  ]);
+  return toolChoiceGate(owner, action, choiceIn(choices[owner.id], action), on);
 };
 
 /**
- * Refuses a call of the chat's agent whose class is off for the person it
- * acts for, before core signs anything for connect: `connect.class_off`.
- * A native tool missing from the generated table, or classed `never`, is
- * refused whatever the company turned on (`connect.class_unknown`,
- * `connect.class_off`); a connection connect doesn't know, with
- * `connect.connection_not_found`. Apps and workflows aren't gated.
+ * Refuses a call of the chat's agent the gate of its connection refuses,
+ * before core signs anything for connect: a Composio app's tool by its
+ * admin's list (`requireComposioToolOn`), a connector's or a suite's by
+ * the choice stored for it (`toolChoiceGate`). A connection connect
+ * doesn't know is `connect.connection_not_found`. Apps and workflows
+ * aren't gated: their admins approve each binding, tool by tool.
  */
 export const requireToolClassOn = async (
   env: Env,
@@ -609,12 +761,14 @@ export const requireToolClassOn = async (
   return await requireToolClassOf(env, authority, now, action);
 };
 
-/** What the class gate refuses a tool with, rather than failing. */
+/** What the gate refuses a tool with, rather than failing. */
 const gateRefusals: ReadonlySet<string> = new Set([
   "connect.class_off",
   "connect.class_unknown",
-  "connect.app_not_pointed",
   "connect.app_reads_limited",
+  "connect.tool_off",
+  "connect.tool_not_read_only",
+  "connect.tool_blocked",
 ]);
 
 /** A tool of a connection, as `toolsClassedOn` names it. */
@@ -626,35 +780,27 @@ export const toolKey = ({
   action: string;
 }): string => `${connectionId}\n${action}`;
 
-/** Whether the class gate lets the chat's agent call `action` now. */
-const classedOn = async (
-  env: Env,
-  authority: Authority,
-  owner: ConnectionOwner,
-  action: string
-): Promise<boolean> => {
-  try {
-    await requireToolClassOf(env, authority, owner, action);
-    return true;
-  } catch (error) {
-    const code = connectErrors.codeOf(error);
-    if (code !== undefined && gateRefusals.has(code)) {
-      return false;
-    }
-    throw error;
+/**
+ * `false` for an error the gate refuses a tool with (`gateRefusals`);
+ * any other is thrown.
+ */
+const refused = (error: unknown): false => {
+  const code = connectErrors.codeOf(error);
+  if (code !== undefined && gateRefusals.has(code)) {
+    return false;
   }
+  throw error;
 };
 
 /**
- * Which of `tools` the class gate lets the chat's agent call for its
- * person now (`requireToolClassOn`), each as `toolKey` names it: what
- * `env.connections.list` counts and tool search ranks. The gate's answer
- * rests on the tool's connection and on its class as the gate reads it
- * (`classOf`, `checkedClassOf`), so it is asked once for each such pair,
- * not for every tool of a connection that has thousands. A native
- * connection's rests on its provider's settings alone, never the
- * connection's own, so it is asked once for all of one provider's.
- * `owners` hold a connector's classes as connect keeps them.
+ * Which of `tools` the gate lets the chat's agent call for its person now
+ * (`requireToolClassOn`), each as `toolKey` names it: what
+ * `env.connections.list` counts and tool search ranks. A Composio app's
+ * answer rests on its connection and on the tool's class (`classOf`), so
+ * it is asked once for each such pair, not for every tool of a connection
+ * that has thousands. A connector's or a suite's rests on each tool's
+ * choice, read once for all of them, and on which classes are on, read
+ * once. `owners` hold a connector's classes as connect keeps them.
  */
 export const toolsClassedOn = async (
   env: Env,
@@ -662,24 +808,56 @@ export const toolsClassedOn = async (
   owners: ReadonlyMap<string, ConnectionOwner>,
   tools: readonly { connectionId: string; action: string }[]
 ): Promise<Set<string>> => {
+  const chosen = [
+    ...new Set(
+      tools.flatMap(({ connectionId }) => {
+        const owner = owners.get(connectionId);
+        return owner !== undefined && chosenTools(owner) ? [connectionId] : [];
+      })
+    ),
+  ];
+  const [choices, on] = await Promise.all([
+    toolChoicesOf(env, chosen),
+    tools.some(
+      ({ connectionId }) => owners.get(connectionId)?.source === "native"
+    )
+      ? classesOn(env)
+      : [],
+  ]);
   const asked = new Map<string, Promise<boolean>>();
-  const on = await Promise.all(
+  const answers = await Promise.all(
     tools.map(async ({ connectionId, action }) => {
       const owner = owners.get(connectionId);
       if (owner === undefined) {
         return false;
       }
-      const key = [
-        owner.source === "native" ? `native:${owner.provider}` : connectionId,
-        classOf(owner, action),
-        checkedClassOf(owner.provider, action),
-      ].join("\n");
-      const answer = asked.get(key) ?? classedOn(env, authority, owner, action);
+      if (chosenTools(owner)) {
+        try {
+          toolChoiceGate(
+            owner,
+            action,
+            choiceIn(choices[connectionId], action),
+            on
+          );
+          return true;
+        } catch (error) {
+          return refused(error);
+        }
+      }
+      const key = `${connectionId}\n${classOf(owner, action)}`;
+      const answer =
+        asked.get(key) ??
+        requireToolClassOf(env, authority, owner, action).then(
+          () => true,
+          refused
+        );
       asked.set(key, answer);
       return await answer;
     })
   );
   return new Set(
-    tools.flatMap((tool, index) => (on[index] === true ? [toolKey(tool)] : []))
+    tools.flatMap((tool, index) =>
+      answers[index] === true ? [toolKey(tool)] : []
+    )
   );
 };

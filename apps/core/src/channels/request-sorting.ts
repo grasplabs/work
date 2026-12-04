@@ -8,7 +8,7 @@ import {
   stephenRequestQuestions,
   stephenRequestTopics,
 } from "../db/core/schema.ts";
-import { modelForRole, modelSettings, models } from "../models.ts";
+import { defaultModelOf, modelSettings, models } from "../models.ts";
 
 // Sorting one of Stephen's requests into the company's topics, and naming
 // the question it was in Grasp's own wording, through the model gateway as
@@ -287,7 +287,7 @@ export const sortRequest = async (
   // With no AI provider connected nothing is sorted (`model.no_provider`).
   const settings = await modelSettings(env);
   const model =
-    settings.models.length === 0 ? undefined : modelForRole(settings, "quick");
+    settings.models.length === 0 ? undefined : defaultModelOf(settings);
   if (model === undefined) {
     return null;
   }

@@ -1,14 +1,14 @@
 /**
  * A command to the local stack's onboarding, as Grasp's admin delivers it
  * (apps/admin's src/clients/commands.ts), and the snapshot it reads back:
- * each signed with the key derived from the local core's auth secret,
- * which `.dev.vars` holds, for that purpose alone. A local stack takes
+ * each signed with the key derived from the local core's admin call secret,
+ * which `.dev.vars` holds (scripts/core-dev-vars.ts), for that purpose
+ * alone. A local stack takes
  * them without the router's secret. For the seeds and the lab only:
  * nothing but core on this machine is asked.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 
 import {
   adminCommandPath,
@@ -25,26 +25,21 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 
+import { coreDevVarsPath, devAdminCallSecret } from "../core-dev-vars.ts";
+
 /** Core as `vp run dev` runs it. */
 const localCore = "http://localhost:8787";
-
-/** Where the local core's secrets are. */
-const devVars = path.resolve(import.meta.dirname, "../../apps/core/.dev.vars");
 
 /** The staff member Access would have let into the admin. */
 const defaultStaff = "staff@grasp.test";
 
-/** The local core's auth secret, from its `.dev.vars`. */
-const localAuthSecret = async (): Promise<string> => {
-  const vars = await readFile(devVars, "utf-8");
-  const line = vars
-    .split("\n")
-    .find((each) => each.startsWith("BETTER_AUTH_SECRET="));
-  const secret = line?.slice("BETTER_AUTH_SECRET=".length).trim() ?? "";
-  if (secret === "") {
-    throw new Error(`No BETTER_AUTH_SECRET in ${devVars}`);
+/** The local core's admin call secret, from its `.dev.vars`. */
+const localAdminCallSecret = async (): Promise<string> => {
+  const secret = devAdminCallSecret(await readFile(coreDevVarsPath, "utf-8"));
+  if (secret === undefined) {
+    throw new Error(`No ADMIN_CALL_SECRET in ${coreDevVarsPath}`);
   }
-  return secret.replaceAll(/^"|"$/gu, "");
+  return secret;
 };
 
 /** Posts `body` to `route` on the local core, signed for `purpose`. */
@@ -53,7 +48,9 @@ const signedPost = async (
   purpose: string,
   body: string
 ): Promise<Response> => {
-  const key = await hkdfHmacKey(await localAuthSecret(), purpose, ["sign"]);
+  const key = await hkdfHmacKey(await localAdminCallSecret(), purpose, [
+    "sign",
+  ]);
   const signature = toHex(
     new Uint8Array(
       await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))

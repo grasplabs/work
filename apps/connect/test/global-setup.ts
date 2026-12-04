@@ -2,15 +2,24 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
+import {
+  mcpConnectorEntry,
+  mcpConnectorSource,
+} from "@grasp-os/compiler/connector-source";
 import {
   connectorManifestSchema,
+  droppedEventsMetaKey,
   fixturesSchema,
+  mcpProtocolVersion,
 } from "@grasp-os/runtime/connector";
 import type { Fixtures } from "@grasp-os/runtime/connector";
 import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
 import { buildConnectors, connectorEntries, fixturesFileOf } from "../build.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
+import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 /**
  * The connector a live recording run records (fixtures.live.test.ts):
@@ -51,8 +60,9 @@ declare module "vite-plus/test" {
  * serving its vendor's MCP server with a key (`sample-tracker`), two on a
  * host of each client's own (`sample-host`, given with the key, and
  * `sample-company`, named by the token response), one named
- * `composio`, whose contracts must never be served, and `sample-unreached`
- * (`withUnreachedTool`).
+ * `composio`, whose contracts must never be served, `sample-unreached`
+ * (`withUnreachedTool`), an app that declares events (`sample-deals`), and
+ * `sample-relay` (`withRelayConnector`).
  */
 export const testConnectorsFile = path.join(
   import.meta.dirname,
@@ -98,6 +108,88 @@ const withUnreachedTool = (file: string): void => {
 };
 
 /**
+ * Connector code that answers a poll of an event with whatever its vendor
+ * says, unchecked: it asks the vendor through the event's read action's
+ * route (the deals, or a pipeline's deals if the poll names one), with
+ * the poll's params in the query, and answers the vendor's JSON as the
+ * poll's JSON-RPC answer. From a cursor `probe:<url>` it sends a GET to
+ * the URL instead, and answers `status:<status>` as its next cursor. What
+ * connect makes of an answer no connector built on the SDK could give,
+ * and how far the egress lets a poll reach.
+ */
+const relayCode = `const answer = (id, body) => Response.json({ jsonrpc: "2.0", id, ...body });
+export default {
+  async fetch(request) {
+    const message = await request.json();
+    if (message.id === undefined) {
+      return new Response(null, { status: 202 });
+    }
+    if (message.method === "initialize") {
+      return answer(message.id, {
+        result: {
+          protocolVersion: ${JSON.stringify(mcpProtocolVersion)},
+          capabilities: {},
+          serverInfo: { name: "sample-relay", version: "1.0.0" },
+        },
+      });
+    }
+    const params = message.params ?? {};
+    const cursor = typeof params.cursor === "string" ? params.cursor : "";
+    if (cursor.startsWith("probe:")) {
+      const probed = await fetch(cursor.slice("probe:".length));
+      await probed.body?.cancel();
+      return answer(message.id, {
+        result: {
+          resultType: "complete",
+          events: [],
+          cursor: "status:" + probed.status,
+          hasMore: false,
+          truncated: false,
+          _meta: { ${JSON.stringify(droppedEventsMetaKey)}: 0 },
+        },
+      });
+    }
+    const pipeline = params.arguments?.pipeline;
+    const path =
+      pipeline === undefined
+        ? "/api/v2/deals"
+        : "/api/v2/pipelines/" + encodeURIComponent(pipeline) + "/deals";
+    const asked = await fetch(
+      "https://${sampleDealsHost}" + path + "?poll=" + encodeURIComponent(JSON.stringify(params))
+    );
+    return answer(message.id, await asked.json());
+  },
+};
+`;
+
+/**
+ * Adds `sample-relay`: the `sample-deals` app's manifest, as an app of its
+ * own, run by `relayCode`, which no build would make. Written in after the
+ * build, as `withUnreachedTool` writes its connector, for the tests to
+ * show what connect refuses of a poll's answer whatever its isolate says.
+ */
+const withRelayConnector = (file: string): void => {
+  const source = readFileSync(file, "utf-8");
+  const built = builtSchema.parse(
+    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
+  );
+  const deals = built.find(({ manifest }) => manifest.name === "sample-deals");
+  if (deals === undefined) {
+    throw new Error("The sample-deals connector wasn't built");
+  }
+  built.push({
+    manifest: {
+      ...deals.manifest,
+      name: "sample-relay",
+      provider: "sample-relay",
+      title: "Sample relay",
+    },
+    code: relayCode,
+  });
+  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+};
+
+/**
  * The connector `recording` names, for a live run to record: its name, and
  * the cases its fixtures file lists, which must be written first.
  */
@@ -123,6 +215,46 @@ const recordingOf = async (entry: string): Promise<Recording> => {
   };
 };
 
+/**
+ * A connector made from a URL as core builds it, its fields placeholders
+ * (url-connector-placeholders.ts): what the tests add in core's place,
+ * each field put in as the compiler puts in a string (`generatedConnector`
+ * in mcp-connectors-harness.ts). Built once, with the `connector` target.
+ */
+export const testUrlConnectorFile = path.join(
+  import.meta.dirname,
+  "../dist/test/url-connector.js"
+);
+
+const writeUrlConnector = async (): Promise<void> => {
+  const { name, title, url, registration } = urlConnectorPlaceholders;
+  const source = mcpConnectorSource({
+    name,
+    title,
+    mcp: { url, registration },
+  });
+  const built = await (
+    await connectorBuilder()
+  )({
+    entry: mcpConnectorEntry,
+    read: (file) => (file === mcpConnectorEntry ? source : undefined),
+  });
+  if (!built.ok) {
+    throw new Error(built.refusals.join("\n"));
+  }
+  for (const placeholder of [name, title, url, registration]) {
+    if (built.code.split(JSON.stringify(placeholder)).length !== 2) {
+      throw new Error(
+        `${placeholder} isn't in the built code once, as written`
+      );
+    }
+  }
+  writeFileSync(
+    testUrlConnectorFile,
+    `export default ${JSON.stringify(built.code)};\n`
+  );
+};
+
 const setup = async (project: TestProject): Promise<void> => {
   project.provide(
     "recording",
@@ -139,7 +271,14 @@ const setup = async (project: TestProject): Promise<void> => {
     path.join(import.meta.dirname, "fixtures/sample-mcp-key-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-host-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-company-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-login-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-cookie-connector.ts"),
+    path.join(
+      import.meta.dirname,
+      "fixtures/sample-cookie-expiry-connector.ts"
+    ),
     path.join(import.meta.dirname, "fixtures/composio-named-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-deals/connector.ts"),
   ];
   await buildConnectors(
     recording === undefined || entries.includes(recording)
@@ -150,6 +289,8 @@ const setup = async (project: TestProject): Promise<void> => {
     recording
   );
   withUnreachedTool(testConnectorsFile);
+  withRelayConnector(testConnectorsFile);
+  await writeUrlConnector();
 };
 
 export default setup;

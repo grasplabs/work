@@ -114,22 +114,6 @@ Where the App is shows in Grasp's address, so Back, Forward, a reload and a shar
 
 Anyone the App is shared with can open any of its routes from a link, with any parameters. So a Page changes nothing as it loads, in its component, an effect or a loader: it writes, sends or starts something only when the person acts on it. Who may do what is decided in your server functions, on every call.
 
-## Where Grasp shows a Page
-
-A Page without parameters can also show elsewhere in Grasp: as an entry in the sidebar, or as the App's own settings. Its file says so:
-
-```tsx src/routes/settings.tsx
-import { createFileRoute } from "@tanstack/react-router";
-
-export const surface = { kind: "settings", title: "Options" };
-
-const Settings = () => <main className="p-6">Options</main>;
-
-export const Route = createFileRoute("/settings")({ component: Settings });
-```
-
-`kind` is `sidebar` or `settings`, and both values are written out: Grasp reads them without running your code.
-
 ## Who is using it
 
 `useUser` returns who is using the Page: their name, email and roles in the App. Use it to show things, never to decide what someone may do: that belongs in a server function, with `ctx.auth.getUser()`, which a Page can't change.
@@ -142,7 +126,7 @@ A Page can use any npm package the App's builder approved. Ask for it with `env.
 import { formatDistanceToNow } from "date-fns";
 ```
 
-It is bundled into the App's build and runs on the kit's React. An import of a package that isn't approved is refused when the Page compiles, saying to ask for it. So is one that is approved but can't run in a Page, saying why: a package made for Node.js needs its modules (`fs`, `stream`), which a Page doesn't have, so look for a browser build of it or another package. A package reported as malware is refused, and one revoked later stops the App's Pages and server functions until it is removed.
+It is bundled into the App's build, down to what the App's code imports of it, and runs on the kit's React: import the names you use rather than the whole package (`import * as`), which takes all of it. A CommonJS package (lodash) is imported the same way, by name, by default or whole; `export * from` it is refused, as its names are only known once it runs, so re-export it by name. An import of a name an ES module package doesn't export is refused when the Page compiles. A CommonJS package's names exist only once it runs, so a name it doesn't have isn't refused: check its spelling, as it is `undefined` when the Page runs. An import of a package that isn't approved is refused when the Page compiles, saying to ask for it. So is one that is approved but can't run in a Page, saying why: a package made for Node.js needs its modules (`fs`, `stream`), which a Page doesn't have, so look for a browser build of it or another package. A package reported as malware is refused, and one revoked later stops the App's Pages and server functions until it is removed.
 
 ## How Pages look
 

@@ -126,8 +126,8 @@ import type { WorkContext } from "./work.ts";
 // until its files are gone; nothing yet reads that record to say whether an
 // erasure is finished (the staff's erasure lookup is to, once it lands).
 //
-// The files outlive the store's record of them when its storage is lost or
-// rolled back and its bucket kept. So each part's holdings are written
+// The files outlive the store's record of them when its storage is lost
+// and its bucket kept. So each part's holdings are written
 // beside it (`partHoldsFileOf`), and the sweep of `exports/` (`sweepWork`)
 // deletes every export it has no row of whose manifest or holdings are
 // gone, or whose holdings the ledger names: the same rule. A pass of the
@@ -314,23 +314,20 @@ export const memoryLineSchema = z.strictObject({
   retiredAt: z.int().nonnegative().nullable(),
   /**
    * The change that retired it (`RetiredMemory.change`): null when it
-   * isn't retired, or was retired before changes were kept. Absent from
-   * an export an older release wrote, which kept none.
+   * isn't retired, or was retired before changes were kept.
    */
-  retiredChange: z.string().nullable().optional(),
+  retiredChange: z.string().nullable(),
   access: accessSchema,
   /**
    * The calls that drew it from its source (extractors.ts): null for a
    * memory extraction didn't draw. In the company's export alone, never in
-   * a person's own (nothing of it is shown to a member); absent from an
-   * export an older release wrote, which kept none.
+   * a person's own (nothing of it is shown to a member).
    */
   extractor: extractorSchema.nullable().optional(),
   /**
    * The memories it replaces (contract.ts `NewMemory.replaces`), each one
    * the export holds, by id, with when an undo of it ended that (in
-   * milliseconds), if one did by the export's moment: absent for none, and
-   * from an export an older release wrote, which kept none.
+   * milliseconds), if one did by the export's moment: absent for none.
    */
   replaces: z
     .array(
@@ -450,9 +447,8 @@ export const manifestSchema = z.strictObject({
 export type Manifest = z.infer<typeof manifestSchema>;
 
 /**
- * An export being written by this release: started with the stamp and the
- * bound of change keys it takes (`startExport`). One an older release
- * started has neither, and is failed (`writePart`).
+ * An export being written: started with the stamp and the bound of change
+ * keys it takes (`startExport`). A restored export has neither.
  */
 type WritingRow = ExportRow & { stamp: number; changes_up_to: number };
 
@@ -1236,9 +1232,8 @@ const sweepDue = (sql: SqlStorage): boolean =>
  * of, may be dropped, by what that one file says (a run reads only it, and
  * for a part's holdings whether the manifest is there): a manifest that is
  * missing, isn't JSON, or, read loosely, isn't an export of that id and
- * of the store's own scope (nothing can serve or restore it); never for its format, so a build
- * rolled back to an older release keeps what a newer one wrote, and the
- * other way round, each judged by its holdings as below; a
+ * of the store's own scope (nothing can serve or restore it); never for its
+ * format, each judged by its holdings as below; a
  * part's holdings without a manifest beside them (an export never
  * finished), or that can't be read, or that the ledger names; a part
  * without its holdings beside it (it can't be judged). Answers how
@@ -1745,8 +1740,7 @@ const partRowsOf = (sql: SqlStorage, id: string): PartRow[] =>
 
 /**
  * The parts of export `id` as its manifest names them, in order: none
- * when a part has no count of memories, recorded by an older release that
- * wrote none (exports.ts `exportFormat`), so it is never taken as zero.
+ * when a part has no count of memories, so it is never taken as zero.
  */
 export const manifestPartsOf = (
   sql: SqlStorage,
@@ -2047,8 +2041,8 @@ const writePart = async (
     return;
   }
   const { stamp, changes_up_to: changesUpTo } = found;
-  // Started by an older release, which took no memories: it would finish
-  // as whole without them. Failed; the admin starts a new one.
+  // Without them it would finish as whole without memories. Failed; the
+  // admin starts a new one.
   if (stamp === null || changesUpTo === null) {
     fail(storage, id);
     return;

@@ -21,6 +21,54 @@ export const organizationNameSchema = z
   // as one line.
   .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u);
 
+/**
+ * The name migration 0318 seeds the organization with, before anyone said
+ * what the company is called: never shown as its name (`companyNameOf`).
+ */
+export const placeholderOrganizationName = "Organization";
+
+/** Second-level labels that are part of a country's suffix, as in `acme.co.uk`. */
+const suffixLabels = new Set(["ac", "co", "com", "gov", "net", "org"]);
+
+/**
+ * A company's name as its email domain spells it: `noordkade.nl` gives
+ * "Noordkade", `acme.co.uk` and `mail.acme.com` "Acme", `van-dijk.nl`
+ * "Van Dijk". Null when the domain gives no name.
+ */
+export const nameOfDomain = (domain: string): string | null => {
+  const labels = domain.trim().toLowerCase().split(".").slice(0, -1);
+  if (labels.length > 1 && suffixLabels.has(labels.at(-1) ?? "")) {
+    labels.pop();
+  }
+  const label = labels.at(-1) ?? "";
+  if (!/^[\p{L}\p{N}-]+$/u.test(label)) {
+    return null;
+  }
+  const words = label.split("-").filter((word) => word !== "");
+  return words.length === 0
+    ? null
+    : words
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(" ");
+};
+
+/**
+ * What the company is called, for what people read: the organization's
+ * own name, or, while it has only the one core gave it, the name its
+ * first sign-in domain spells. Null when neither gives one.
+ */
+export const companyNameOf = (
+  name: string,
+  domains: readonly string[]
+): string | null => {
+  const own = name.trim();
+  if (own !== "" && own !== placeholderOrganizationName) {
+    return own;
+  }
+  const [domain] = domains;
+  return domain === undefined ? null : nameOfDomain(domain);
+};
+
 /** An IANA time zone the runtime knows, such as `Europe/Amsterdam`. */
 export const organizationTimeZoneSchema = z.string().max(64).refine(isTimeZone);
 
@@ -80,7 +128,7 @@ export interface OrganizationChanges {
 
 /**
  * The organization's own settings, over `/rpc`. Everyone reads them;
- * only the organization's own admins (never Grasp staff) change them.
+ * only its admins change them, Grasp staff among them.
  */
 export interface OrganizationApi {
   get: () => Promise<Organization>;
@@ -90,14 +138,14 @@ export interface OrganizationApi {
    * Sets the organization's logo from an image's bytes: a PNG, JPEG or
    * WebP of at most {@link organizationLogoMaxBytes} and
    * {@link organizationLogoMaxPixels} pixels a side, and returns the
-   * result. Its own admins only.
+   * result. Its admins only.
    */
   setLogo: (image: Uint8Array) => Promise<Organization>;
-  /** Takes the logo away, so the initials stand in again. Its own admins only. */
+  /** Takes the logo away, so the initials stand in again. Its admins only. */
   removeLogo: () => Promise<Organization>;
   /**
    * The organization's teams, by name, for choosing one (a collection's,
-   * a person's); for admins and builders, never Grasp staff.
+   * a person's); for admins and builders.
    */
   teams: () => Promise<{ id: string; name: string }[]>;
 }
@@ -105,7 +153,7 @@ export interface OrganizationApi {
 /** Why a change to the organization was refused. */
 export const organizationErrors = defineErrorFamily({
   "organization.name_invalid":
-    "Give the organization a name of up to 80 characters, on one line.",
+    "Enter a company name of up to 80 characters, on one line.",
   "organization.time_zone_invalid": "That isn't a time zone Grasp knows.",
   "organization.logo_invalid": "Choose a PNG, JPEG or WebP image.",
   "organization.logo_too_large": "Choose an image of at most 512 KB.",

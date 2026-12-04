@@ -5,16 +5,14 @@ import type {
   ReportedEntry,
 } from "@grasp-os/shared/pages";
 
-// An App's error log: what went wrong in its pages, and what its server
-// code wrote with `console` (server-logs.ts), for the builders and the
-// agent who fix it. It lives in the App's own Durable Object (in the EU
-// with the App), outside the facet its code runs in.
+// An App's error log: what went wrong in its pages, for the builders and
+// the agent who fix it. It lives in the App's own Durable Object (in the
+// EU with the App), outside the facet its code runs in.
 //
-// A page writes its reports itself, and the App's code its lines, so
-// the log is bounded whatever they send: the same problem (or line) is one
-// entry with a count, only the newest different ones are kept, and what
-// comes in past the rate the host allows (app.ts, `admitReport` and
-// `logServer`) is only counted, in one number.
+// A page writes its reports itself, so the log is bounded whatever it
+// sends: the same problem is one entry with a count, only the newest
+// different ones are kept, and what comes in past the rate the host
+// allows (app.ts, `admitReport`) is only counted, in one number.
 
 /**
  * Where the log keeps the number of its newest entry. The stored name
@@ -29,33 +27,17 @@ const entryPrefix = "error-log:";
 const entryKey = (sequence: number): string =>
   `${entryPrefix}${String(sequence).padStart(12, "0")}`;
 
-/** A problem or line as reported, before the log counts it. */
+/** A problem as reported, before the log counts it. */
 export type ReportedProblem = ReportedEntry;
 
-/** Whether two reports are of the same problem (or line), in the same place. */
-const sameProblem = (
-  kept: AppErrorEntry,
-  reported: ReportedProblem
-): boolean => {
-  if (kept.source === "page" && reported.source === "page") {
-    return (
-      kept.kind === reported.kind &&
-      kept.message === reported.message &&
-      kept.stack === reported.stack &&
-      kept.version === reported.version &&
-      kept.path === reported.path
-    );
-  }
-  if (kept.source === "server" && reported.source === "server") {
-    return (
-      kept.level === reported.level &&
-      kept.message === reported.message &&
-      kept.method === reported.method &&
-      kept.version === reported.version
-    );
-  }
-  return false;
-};
+/** Whether two reports are of the same problem, in the same place. */
+const sameProblem = (kept: AppErrorEntry, reported: ReportedProblem): boolean =>
+  kept.kind === reported.kind &&
+  kept.code === reported.code &&
+  kept.message === reported.message &&
+  kept.stack === reported.stack &&
+  kept.version === reported.version &&
+  kept.path === reported.path;
 
 /** Waits for `promise` to settle, whichever way. */
 const settled = async (promise: Promise<unknown>): Promise<void> => {
@@ -171,7 +153,12 @@ export class ErrorLog {
       });
       const stored = (await this.#storage.get<number>(suppressedKey)) ?? 0;
       return {
-        entries: [...entries.values()],
+        // Pages' problems alone: a line of a live App's server code, which
+        // its log kept between 6 and 31 October 2026 (#283 to #1560),
+        // isn't one, and nothing writes one now.
+        entries: [...entries.values()].filter(
+          (entry) => Reflect.get(entry, "source") !== "server"
+        ),
         suppressed: stored + this.#pending,
       };
     });

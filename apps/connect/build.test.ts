@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { recordedFixtures } from "@grasp-os/runtime/connector";
@@ -10,7 +16,7 @@ import type {
 } from "@grasp-os/runtime/connector";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { buildConnectors } from "./build.ts";
+import { buildConnectors, importRefusal, oldKitBundle } from "./build.ts";
 
 // Connect's build holds a connector to its recorded vendor answers
 // (fixtures.json beside its entry): each case replayed on workerd, in the
@@ -18,6 +24,13 @@ import { buildConnectors } from "./build.ts";
 
 const scratch = path.join(import.meta.dirname, "dist/test");
 const folders: string[] = [];
+
+/** Removes the folders the tests built connectors in. */
+const removeFolders = (): void => {
+  for (const folder of folders) {
+    rmSync(folder, { recursive: true, force: true });
+  }
+};
 
 /** A connector of one API's items: a list that pages, an item, and a check it reads twice. */
 const connector = `import { auth, defineConnector, page, tool, v } from "@grasp-os/sdk/connector";
@@ -160,11 +173,7 @@ describe(
   "connect's build, replaying a connector's recorded vendor answers",
   { timeout: 60_000 },
   () => {
-    afterAll(() => {
-      for (const folder of folders) {
-        rmSync(folder, { recursive: true, force: true });
-      }
-    });
+    afterAll(removeFolders);
 
     it("builds a connector whose every case replays as recorded", async () => {
       await expect(buildWith(recorded())).resolves.toBeUndefined();
@@ -242,7 +251,7 @@ describe(
             },
           ],
         },
-        { credential: "test-key-0123456789", personal: [], secret: [] }
+        { credentials: ["test-key-0123456789"], personal: [], secret: [] }
       );
       // The outputs a recording run makes of what is kept, as the tool
       // answers from it.
@@ -433,3 +442,388 @@ describe(
     });
   }
 );
+
+/** A release connector serving the MCP server `mcp` declares, as `name`. */
+const served = (name: string, mcp: string): string =>
+  `import { defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "${name}",
+  title: "Tracker",
+  mcp: ${mcp},
+});
+`;
+
+/** Builds the release connector `source`, alone. */
+const buildServed = async (source: string): Promise<void> => {
+  mkdirSync(scratch, { recursive: true });
+  const folder = mkdtempSync(path.join(scratch, "served-"));
+  folders.push(folder);
+  writeFileSync(path.join(folder, "connector.ts"), source);
+  await buildConnectors(
+    [path.join(folder, "connector.ts")],
+    path.join(folder, "connectors.js")
+  );
+};
+
+describe(
+  "connect's build, of a release connector serving an MCP server",
+  { timeout: 60_000 },
+  () => {
+    afterAll(removeFolders);
+
+    it("refuses one named, signing in or reached as only a connector made from a URL is", async () => {
+      const url = '"https://mcp.tracker.test/mcp"';
+      const urlOnly =
+        "is named or signs in as only a connector made from a URL does";
+      const [dcr, idNamed, client, inside] = await Promise.allSettled([
+        buildServed(served("tracker", `{ url: ${url}, registration: "dcr" }`)),
+        buildServed(
+          served(
+            `mcp_${"a".repeat(32)}`,
+            `{ url: ${url}, registration: "dcr" }`
+          )
+        ),
+        buildServed(
+          served("tracker", `{ url: ${url}, registration: "client" }`)
+        ),
+        buildServed(
+          served(
+            "tracker",
+            '{ url: "http://10.0.0.8:8080/mcp", registration: { header: "x-api-key" }, network: "company" }'
+          )
+        ),
+      ]);
+      const refusedWith = (result: PromiseSettledResult<void>) =>
+        result.status === "rejected" && result.reason instanceof Error
+          ? result.reason.message.includes(urlOnly)
+          : result.status;
+      expect({
+        dcr: dcr.status,
+        idNamed: refusedWith(idNamed),
+        client: refusedWith(client),
+        inside: refusedWith(inside),
+      }).toStrictEqual({
+        dcr: "fulfilled",
+        idNamed: true,
+        client: true,
+        inside: true,
+      });
+    });
+  }
+);
+
+const connectors = path.join(import.meta.dirname, "../../packages/connectors");
+
+/** Where the connector `name`'s own file `file` is. */
+const fileOf = (name: string, file: string): string =>
+  path.join(connectors, name, "src", file);
+
+/**
+ * Whether `file` of the connector `name` may import `source` while it is
+ * bundled on the old kit: true, or the refusal's reason.
+ */
+const mayImport = (name: string, file: string, source: string) => {
+  const why = importRefusal(
+    path.join(connectors, name),
+    source,
+    fileOf(name, file)
+  );
+  return why === undefined || why.slice(why.indexOf(": ") + 2);
+};
+
+/** A declared connector whose one tool runs `load` first. */
+const loading = (load: string): string =>
+  `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "loading",
+  title: "Loading",
+  hosts: ["api.loading.test"],
+  base: "/v1",
+  auth: auth.apiKey({
+    header: "x-api-key",
+    account: { url: "https://api.loading.test/v1/me", id: "/id" },
+  }),
+  tools: {
+    "items.get": tool({
+      description: "Gets an item",
+      readOnly: true,
+      reach: "company",
+      routes: ["GET /items/{id}"],
+      args: { id: v.string().segment() },
+      returns: v.object({ id: v.string() }),
+      handler: async ({ id }) => {
+        ${load}
+        return { id };
+      },
+    }),
+  },
+});
+`;
+
+/** Bundles `source` as the old kit bundles a connector, `declared` or not. */
+const bundled = async (source: string, declared: boolean): Promise<string> => {
+  mkdirSync(scratch, { recursive: true });
+  const folder = mkdtempSync(path.join(scratch, "loading-"));
+  folders.push(folder);
+  writeFileSync(path.join(folder, "connector.ts"), source);
+  try {
+    await oldKitBundle(path.join(folder, "connector.ts"), declared);
+    return "built";
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+describe(
+  "connect's build, of a declared connector its native syncs keep on the old kit",
+  { timeout: 60_000 },
+  () => {
+    afterAll(removeFolders);
+
+    it("lets a declared tool's file import the SDK, its readers of formats and its own files, never a file of the old kit's or a parser of its own", () => {
+      const oldKitOnly =
+        "only the old kit's own files import it, so a declared tool brings none of the runtime.";
+      const sdkOnly =
+        "a connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.";
+      expect({
+        sdk: mayImport(
+          "google-workspace",
+          "sheets.ts",
+          "@grasp-os/sdk/connector"
+        ),
+        formats: mayImport(
+          "microsoft-365",
+          "word.ts",
+          "@grasp-os/sdk/connector/formats"
+        ),
+        own: mayImport("google-workspace", "sheets.ts", "./drive.ts"),
+        googleSyncs: mayImport(
+          "google-workspace",
+          "sheets.ts",
+          "./google-sync.ts"
+        ),
+        googleEntry: mayImport("google-workspace", "gmail.ts", "./index.ts"),
+        graphSyncs: mayImport("microsoft-365", "mail.ts", "./graph-sync.ts"),
+        upAndBack: mayImport("microsoft-365", "mail.ts", "../src/mail-sync.ts"),
+        runtime: mayImport(
+          "microsoft-365",
+          "mail.ts",
+          "@grasp-os/runtime/connector"
+        ),
+        socket: mayImport(
+          "google-workspace",
+          "sheets.ts",
+          "cloudflare:sockets"
+        ),
+        toolParser: mayImport("microsoft-365", "mail.ts", "parse5"),
+        textReader: mayImport("microsoft-365", "onenote.ts", "./text.ts"),
+        wordReader: mayImport("microsoft-365", "files.ts", "./word.ts"),
+        textParser: mayImport("microsoft-365", "text.ts", "parse5"),
+        wordParsers: [
+          mayImport("microsoft-365", "word.ts", "fflate"),
+          mayImport("microsoft-365", "word.ts", "saxes"),
+        ],
+        runtimeFormats: mayImport(
+          "microsoft-365",
+          "text.ts",
+          "@grasp-os/runtime/connector/formats"
+        ),
+        readerZod: mayImport("microsoft-365", "text.ts", "zod"),
+        readerSyncs: mayImport("microsoft-365", "word.ts", "./graph-sync.ts"),
+        syncsEachOther: mayImport(
+          "microsoft-365",
+          "mail-sync.ts",
+          "./graph-sync.ts"
+        ),
+        syncRuntime: mayImport(
+          "google-workspace",
+          "gmail-sync.ts",
+          "@grasp-os/runtime/connector"
+        ),
+      }).toStrictEqual({
+        sdk: true,
+        formats: true,
+        own: true,
+        googleSyncs: oldKitOnly,
+        googleEntry: oldKitOnly,
+        graphSyncs: oldKitOnly,
+        upAndBack: oldKitOnly,
+        runtime: sdkOnly,
+        socket: sdkOnly,
+        toolParser: sdkOnly,
+        textReader: true,
+        wordReader: true,
+        textParser: sdkOnly,
+        wordParsers: [sdkOnly, sdkOnly],
+        runtimeFormats: sdkOnly,
+        readerZod: sdkOnly,
+        readerSyncs: oldKitOnly,
+        syncsEachOther: true,
+        syncRuntime: true,
+      });
+    });
+
+    it("refuses a declared connector whose bundle imports a module as it runs, as the connector target does", async () => {
+      const asItRuns =
+        "It imports a module as it runs: a connector imports nothing but the SDK and its own files, as it is built.";
+      const computed =
+        'const name = ["cloudflare", "sockets"].join(":");\n        await import(name);';
+      const [plain, socket, computedDeclared, computedKit] = await Promise.all([
+        bundled(loading(""), true),
+        bundled(loading('await import("cloudflare:sockets");'), true),
+        bundled(loading(computed), true),
+        bundled(loading(computed), false),
+      ]);
+      expect({
+        plain,
+        // Left out of the bundle as the runtime's are, before any resolver
+        // sees it: refused as it is left in.
+        socket: socket.endsWith(asItRuns),
+        computedDeclared: computedDeclared.endsWith(asItRuns),
+        computedKit,
+      }).toStrictEqual({
+        plain: "built",
+        socket: true,
+        computedDeclared: true,
+        computedKit: "built",
+      });
+    });
+  }
+);
+
+/** A suite's connector: its sign-in pins the organization's tenant, for the provider `suite`. */
+const suiteApp = `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  name: "suite-app",
+  provider: "suite",
+  title: "Suite",
+  hosts: ["api.suite.test"],
+  auth: auth.oauth2({
+    authorizeUrl: "https://login.suite.test/{tenant}/oauth2/authorize",
+    tokenUrl: "https://login.suite.test/{tenant}/oauth2/token",
+    scopes: { openid: "Sign you in", "Items.Read": "Read your items" },
+    tenant: "guid",
+    idToken: {
+      issuer: "https://login.suite.test/{tenant}/v2.0",
+      subject: "oid",
+      email: ["email"],
+      claims: { tid: "{tenant}" },
+    },
+  }),
+  tools: {
+    "items.get": tool({
+      description: "Gets an item",
+      readOnly: true,
+      reach: "own",
+      scopes: ["Items.Read"],
+      routes: ["GET /v1/items/{id}"],
+      args: { id: v.string().segment() },
+      returns: v.object({ id: v.string() }),
+      handler: async ({ id }) => ({ id }),
+    }),
+  },
+});
+`;
+
+/** Builds the connectors at `entries` and `sources`, each written to a file of its own, as one release. */
+const buildRelease = async (
+  entries: readonly string[],
+  sources: readonly string[]
+): Promise<void> => {
+  mkdirSync(scratch, { recursive: true });
+  const folder = mkdtempSync(path.join(scratch, "release-"));
+  folders.push(folder);
+  const written = sources.map((source, at) => {
+    const own = path.join(folder, `connector-${at}`);
+    mkdirSync(own);
+    writeFileSync(path.join(own, "connector.ts"), source);
+    return path.join(own, "connector.ts");
+  });
+  await buildConnectors(
+    [...entries, ...written],
+    path.join(folder, "connectors.js")
+  );
+};
+
+describe(
+  "connect's build, of a release as a whole",
+  { timeout: 60_000 },
+  () => {
+    afterAll(removeFolders);
+
+    it("refuses a connector without a provider record that no suite's record signs in for", async () => {
+      // Connect's sample connector of the old kit runs on Microsoft 365's
+      // connections: a release without that suite has nothing it signs in with.
+      await expect(
+        buildRelease(
+          [path.join(import.meta.dirname, "test/fixtures/sample-connector.ts")],
+          [suiteApp]
+        )
+      ).rejects.toThrow(
+        "sample carries no provider record, and no suite's signs in for it"
+      );
+    });
+
+    it("refuses a connector serving an MCP server under a suite's name, beside the suite's connector", async () => {
+      await expect(buildRelease([], [suiteApp])).resolves.toBeUndefined();
+      await expect(
+        buildRelease(
+          [],
+          [
+            suiteApp,
+            served(
+              "suite",
+              '{ url: "https://mcp.suite.test/mcp", registration: "dcr" }'
+            ),
+          ]
+        )
+      ).rejects.toThrow(
+        "suite serves an MCP server under another connector's provider"
+      );
+    });
+  }
+);
+
+describe("connect's build, holding a connector to the mirror rule", () => {
+  afterAll(() => {
+    for (const folder of folders) {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a connector held to its vendor's spec that keeps the vendor's operation names beside it too", async () => {
+    mkdirSync(scratch, { recursive: true });
+    const folder = mkdtempSync(path.join(scratch, "named-"));
+    folders.push(folder);
+    const pipedrive = path.join(import.meta.dirname, "test/fixtures/pipedrive");
+    writeFileSync(
+      path.join(folder, "connector.ts"),
+      `export { default } from ${JSON.stringify(path.join(pipedrive, "connector.ts"))};\n`
+    );
+    copyFileSync(
+      path.join(pipedrive, "openapi.yaml"),
+      path.join(folder, "openapi.yaml")
+    );
+    writeFileSync(
+      path.join(folder, "operations.json"),
+      JSON.stringify({
+        sources: [
+          {
+            url: "https://developers.example.test/openapi.yaml",
+            sha256: "0".repeat(64),
+          },
+        ],
+        operations: {},
+      })
+    );
+    await expect(
+      buildConnectors(
+        [path.join(folder, "connector.ts")],
+        path.join(folder, "connectors.js")
+      )
+    ).rejects.toThrow("keep no operations.json beside it");
+  });
+});

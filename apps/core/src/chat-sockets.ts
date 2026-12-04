@@ -23,12 +23,15 @@ import {
 //
 // What the page is sent goes by position: each socket carries the last
 // message it was sent (`after`), so a woken object sends each one what
-// was kept after it, from the chat's own transcript, never from memory,
-// and a socket the Worker opens again from where the page got to is sent
-// nothing twice and nothing missed. Each update is the whole of what the
-// page shows besides the messages (chat-updates.ts `ChatUpdates`): what the
-// answer being written gained, the step's output, the calls of its code,
-// whether it runs, what waits, its provenance.
+// the chat shows after it, from pi's log (chat-transcript.ts), never from
+// memory, and a socket the Worker opens again from where the page got to
+// is sent nothing twice and nothing missed. When that is more than one
+// frame, it is sent the newest window in place of what it had, which the
+// page reads back from as its person scrolls (chat-session.ts `#flush`).
+// Each update is the whole of what the page shows besides the messages
+// (chat-updates.ts `ChatUpdates`): what the answer being written gained,
+// the step's output, the calls of its code, whether it runs, what waits,
+// its provenance.
 
 /**
  * Most of one person's pages that follow the chat at once: past it their
@@ -44,9 +47,8 @@ const followerSchema = personWatcherSchema.extend({
 });
 
 /**
- * How far a frame of `messages` went: the newest of them (a message
- * replaced since it was sent goes again, older), or `after`, the last
- * message it went through, shown or not, when that is later.
+ * How far a frame of `messages` went: the newest of them, or `after`, the
+ * last message it went through, shown or not, when that is later.
  */
 const lastOf = (messages: readonly ChatMessage[], after: number): number =>
   Math.max(after, ...messages.map(({ id }) => id));
@@ -54,9 +56,9 @@ const lastOf = (messages: readonly ChatMessage[], after: number): number =>
 /**
  * Accepts a socket of `personId`'s, whose chat it is, and sends it its
  * first update, `first`, which went through the message with ID `after`
- * (or the last it carries): how far it got is kept with it. Call it with no await between it and
- * reading `first`, so a message kept meanwhile is in it or sent after it.
- * The socket, and the upgrade's answer.
+ * (or the last it carries): how far it got is kept with it. The caller
+ * flushes again should the chat show more since it read `first`
+ * (chat-session.ts `fetch`). The socket, and the upgrade's answer.
  */
 export const acceptChatWatcher = (
   ctx: DurableObjectState,
@@ -74,23 +76,23 @@ export const acceptChatWatcher = (
 };
 
 /**
- * Sends each follower its next update (`updateOf`, with the messages kept
- * after the last it was sent, and the last message it went through), and
- * keeps how far it got with it.
+ * Sends each follower `updates` holds its next update (with the messages
+ * shown after the last it was sent, and the last message it went
+ * through), and keeps how far it got with it.
  */
 export const pushChatUpdates = (
   ctx: DurableObjectState,
-  updateOf: (
-    socket: WebSocket,
-    after: number
-  ) => { update: ChatUpdate; through: number }
+  updates: ReadonlyMap<WebSocket, { update: ChatUpdate; through: number }>
 ): void => {
   for (const { socket, state } of watchersOf(ctx, followerSchema)) {
-    const { update, through } = updateOf(socket, state.after);
-    sendFrame(socket, update);
+    const next = updates.get(socket);
+    if (next === undefined) {
+      continue;
+    }
+    sendFrame(socket, next.update);
     setWatcherState(socket, {
       ...state,
-      after: lastOf(update.messages, through),
+      after: lastOf(next.update.messages, next.through),
     });
   }
 };

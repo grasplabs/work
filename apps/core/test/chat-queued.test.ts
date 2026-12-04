@@ -9,10 +9,19 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { ChatSession } from "../src/chat-session.ts";
+import { AgentConversation } from "../src/agent-conversation.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
-import { chatOf, model, pausedReply, says, transcript } from "./agent-chat.ts";
+import {
+  chatOf,
+  model,
+  pausedReply,
+  queueIn,
+  says,
+  transcript,
+} from "./agent-chat.ts";
+import { withMembershipReads } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
@@ -224,11 +233,11 @@ describe("a question sent while the agent answers", slow, () => {
     // flags, never a promise: the chat's object runs in its own context.
     const germanyCall = { reached: false, held: true };
     // oxlint-disable-next-line typescript/unbound-method -- called with its object below
-    const queueing = ChatSession.prototype.queueQuestion;
+    const queueing = AgentConversation.prototype.queueQuestion;
     const queueQuestion = vi
-      .spyOn(ChatSession.prototype, "queueQuestion")
+      .spyOn(AgentConversation.prototype, "queueQuestion")
       .mockImplementation(async function queueQuestion(
-        this: ChatSession,
+        this: AgentConversation,
         turnId,
         question
       ) {
@@ -304,66 +313,74 @@ describe("a question sent while the agent answers", slow, () => {
 
   it("is queued when it comes while the first is still being prepared, and answered after it", async () => {
     const ann = await signedInApi(idp, "user");
+    const paris = pausedReply(says("Paris."), 2);
     const provider = await fakeProvider(
       says("Hello."),
-      says("Paris."),
+      paris.reply,
       says("Berlin.")
     );
     const chat = await startedChat(ann, "Preparing");
     const tab = await follow(ann, chat.id);
-    // A chat's first message has no analysis beside its recall: one first.
     await ann.api.chats.send(chat.id, { text: "Hi?", model });
     await settled(tab);
-    // The next question's recall, before it reaches pi, waits on its
-    // analysis, held until the second question has come.
-    const recalling = Promise.withResolvers<boolean>();
-    provider.analysisReplies.push({
-      text: JSON.stringify({ query: null }),
-      inputTokens: 10,
-      outputTokens: 5,
-      pause: { at: 1, until: recalling.promise },
+    // The next question is held on its way to pi, at its setup's check of
+    // its person (the second read of them: the press's own check is the
+    // first), until the second question is being taken into it (that
+    // one's check of the person, the third); and its answer until the
+    // second is taken, so it can't end first. The hold is let go of from
+    // the chat's object, where it waits: a promise the test settled would
+    // carry the test's context into the object's.
+    const taking = Promise.withResolvers<boolean>();
+    const now = { preparing: false, askedMeanwhile: -1 };
+    await withMembershipReads(
+      chatSession(env, {
+        workspaceId: personalWorkspaceId(ann.userId),
+        chatId: chatIdSchema.parse(chat.id),
+      }),
+      async (read) => {
+        if (read === 2) {
+          now.preparing = true;
+          await taking.promise;
+        } else if (read === 3) {
+          now.askedMeanwhile = provider.requests.length;
+          taking.resolve(true);
+        }
+      },
+      async () => {
+        const first = ann.api.chats.send(chat.id, { text: "France?", model });
+        await vi.waitFor(
+          () => {
+            expect(now.preparing).toBeTruthy();
+          },
+          { timeout: 10_000 }
+        );
+        await ann.api.chats.send(chat.id, { text: "Germany?", model });
+        await first;
+      }
+    );
+    paris.release();
+    await vi.waitFor(() => {
+      expect(tab.shown()).toHaveLength(6);
     });
-    try {
-      await ann.api.chats.send(chat.id, { text: "France?", model });
-      await vi.waitFor(
-        () => {
-          expect(provider.analyses).toHaveLength(1);
-        },
-        { timeout: 10_000 }
-      );
-      // Taken once the first is in pi.
-      const second = ann.api.chats.send(chat.id, {
-        text: "Germany?",
-        model,
-      });
-      const askedMeanwhile = provider.requests.length;
-      recalling.resolve(true);
-      await second;
-      await vi.waitFor(() => {
-        expect(tab.shown()).toHaveLength(6);
-      });
-      await settled(tab);
-      const records = await turnRecordsOf(chat.id, 2);
-      expect({
-        askedMeanwhile,
-        shown: tab.shown(),
-        records: records.map(({ queued }) => queued),
-      }).toStrictEqual({
-        askedMeanwhile: 1,
-        shown: [
-          { role: "user", text: "Hi?" },
-          { role: "assistant", text: "Hello." },
-          { role: "user", text: "France?" },
-          { role: "assistant", text: "Paris." },
-          { role: "user", text: "Germany?" },
-          { role: "assistant", text: "Berlin." },
-        ],
-        // One turn took both.
-        records: [0, 1],
-      });
-    } finally {
-      recalling.resolve(true);
-    }
+    await settled(tab);
+    const records = await turnRecordsOf(chat.id, 2);
+    expect({
+      askedMeanwhile: now.askedMeanwhile,
+      shown: tab.shown(),
+      records: records.map(({ queued }) => queued),
+    }).toStrictEqual({
+      askedMeanwhile: 1,
+      shown: [
+        { role: "user", text: "Hi?" },
+        { role: "assistant", text: "Hello." },
+        { role: "user", text: "France?" },
+        { role: "assistant", text: "Paris." },
+        { role: "user", text: "Germany?" },
+        { role: "assistant", text: "Berlin." },
+      ],
+      // One turn took both.
+      records: [0, 1],
+    });
   });
 
   it("is dropped unanswered when the person stops the answer", async () => {
@@ -467,16 +484,15 @@ describe("a question sent while the agent answers", slow, () => {
       sentAt: Date.now(),
       scope: {
         workspaceId: id,
-        agentId: chat.agentId,
+        agentId: chatAgentId,
         chatId: chat.id,
         personId: userId,
-        via: chat.via,
+        via: "web",
       },
       question: { text: "First?", model, files: [] },
       shared: false,
       personal: true,
       context: { skills: [] },
-      capture: { attended: true },
     };
     const queued = { id: "question-b", text: "Second?", files: [] };
     try {
@@ -489,9 +505,7 @@ describe("a question sent while the agent answers", slow, () => {
         },
         { timeout: 10_000 }
       );
-      await expect(
-        session().queueQuestion("turn-a", queued)
-      ).resolves.toBeTruthy();
+      await expect(queueIn(session(), "turn-a", queued)).resolves.toBeTruthy();
       await restart(session());
       // As its Workspace asks again once its call broke: the turn, and the
       // question it queued, sent again until the turn takes it.
@@ -499,7 +513,7 @@ describe("a question sent while the agent answers", slow, () => {
       await vi.waitFor(
         async () => {
           await expect(
-            session().queueQuestion("turn-a", queued)
+            queueIn(session(), "turn-a", queued)
           ).resolves.toBeTruthy();
         },
         { timeout: 10_000 }
@@ -552,16 +566,15 @@ describe("a question sent while the agent answers", slow, () => {
       sentAt: Date.now(),
       scope: {
         workspaceId: id,
-        agentId: chat.agentId,
+        agentId: chatAgentId,
         chatId: chat.id,
         personId: userId,
-        via: chat.via,
+        via: "web",
       },
       question: { text: "First?", model, files: [] },
       shared: false,
       personal: true,
       context: { skills: [] },
-      capture: { attended: true },
     };
     try {
       void session()
@@ -574,7 +587,7 @@ describe("a question sent while the agent answers", slow, () => {
         { timeout: 10_000 }
       );
       await expect(
-        session().queueQuestion("turn-now", {
+        queueIn(session(), "turn-now", {
           id: "question-now",
           text: "Second?",
           files: [],

@@ -1,3 +1,4 @@
+import { interviewFeedbackLimit } from "../interview-links.ts";
 import { interviewLocales } from "../onboarding.ts";
 import type { InterviewLocale as Locale } from "../onboarding.ts";
 import type { DocumentReading } from "./document-reading.ts";
@@ -189,8 +190,10 @@ export const NEW_CLIENT: ClientRecord = {
 export interface RosterTeam {
   id: string;
   name: string;
-  /** Its lead, by person. */
+  /** Its lead, by person: with several, the first. */
   lead: string | null;
+  /** Who else leads it, by person, where the organization names more than one lead, as Grasp's core does. */
+  coLeads?: string[];
   /** What it does, once its lead said so. */
   does: string;
   /** Not taking part: nobody in it gets a link. */
@@ -259,42 +262,7 @@ export interface LinkRecord {
   sent: string | null;
   opened: string | null;
   reminded: string | null;
-  /**
-   * The mark of the key of the device that opened the link first (`keyMark`). From then on only
-   * that device opens the interview on it: the link alone, which the company's admin handed out
-   * and may still hold, opens nothing that was said. None before anyone opened it.
-   */
-  key?: string;
 }
-
-/** The mark of a device's key, as the store keeps it: the key itself is only ever on that device. */
-export const keyMark = async (key: string): Promise<string> => {
-  const bytes = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(key)
-  );
-  return [...new Uint8Array(bytes)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-};
-
-/**
- * Whose a link is, for one request: `mine` when it comes from the device that opened it first,
- * `new` when no device opened it yet, and `elsewhere` for anyone else who holds the link, the
- * company's admin among them. `mark` is the mark of the key the request came with, none when it
- * came with none. An interview that was agreed to before devices were told apart has no key and
- * never gets one: it is closed to the link alone.
- */
-export const opensFor = (
-  link: Pick<LinkRecord, "key">,
-  mark: string | null,
-  agreedBefore: boolean
-): "mine" | "new" | "elsewhere" => {
-  if (present(link.key)) {
-    return mark !== null && mark === link.key ? "mine" : "elsewhere";
-  }
-  return agreedBefore ? "elsewhere" : "new";
-};
 
 /** Where someone's interview is: the same as the page keeps while they talk. */
 export interface InterviewProgress {
@@ -311,6 +279,8 @@ export interface InterviewProgress {
   addedAt: number;
   /** How they found talking to Stephen, from 1 to 5, when they said so at the end: it is theirs to give or not. */
   rating?: number;
+  /** What they wrote with their rating, about talking to Stephen, when they wrote something. */
+  feedback?: string;
 }
 
 export const NOTHING_SAID: InterviewProgress = {
@@ -460,6 +430,9 @@ export const parseProgress = (value: unknown): InterviewProgress | null => {
     ...(typeof raw.rating === "number" && raw.rating >= 1 && raw.rating <= 5
       ? { rating: Math.round(raw.rating) }
       : {}),
+    ...(typeof raw.feedback === "string" && raw.feedback.trim() !== ""
+      ? { feedback: raw.feedback.slice(0, interviewFeedbackLimit) }
+      : {}),
   };
 };
 
@@ -486,14 +459,6 @@ export interface HeldInterview {
    * took out in the read-back. With it, `progress` holds no lines or facts, and none are missing.
    */
   counted?: { facts: number; out: number };
-  /**
-   * Which Stephen held its last turn: one name for every text of a release
-   * (`stephenVersion` in core's onboarding/lab-marks.ts), from the client's
-   * core. None where it isn't known.
-   */
-  stephen?: string;
-  /** The language its last turn was held in, from the client's core. None where it isn't known. */
-  language?: string;
 }
 
 /** Where one interview stands, without what was said in it: all the plan, the links and the numbers need, cheap to read on every change. */

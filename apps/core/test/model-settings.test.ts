@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { modelUsage } from "../src/db/core/schema.ts";
 import { monthSpend } from "../src/model-spend.ts";
-import { modelForRole, models, modelSettings } from "../src/models.ts";
+import { defaultModelOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall, ModelsNow } from "../src/models.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -103,8 +103,8 @@ const lastDayAt = async (now: string) => {
 
 /** The model each role gets. */
 const roleIn = (settings: ModelsNow) => ({
-  quick: modelForRole(settings, "quick"),
-  careful: modelForRole(settings, "careful"),
+  quick: defaultModelOf(settings),
+  careful: defaultModelOf(settings),
 });
 
 /** Core's env, counting in its own month. */
@@ -662,7 +662,7 @@ describe("model settings", { timeout: 60_000 }, () => {
     });
   });
 
-  it("refused to Grasp staff, whatever role their access gives", async () => {
+  it("read by Grasp staff, as an admin", async () => {
     await choose(mistral);
     const coreEnv = envWith();
     const session = await signedIn(idp, "grasp-staff", staffPerson());
@@ -672,8 +672,6 @@ describe("model settings", { timeout: 60_000 }, () => {
       staff: true,
       role: "admin",
     });
-    await expect(outcome(staff.models.settings())).resolves.toBe(
-      "role.forbidden"
-    );
+    await expect(outcome(staff.models.settings())).resolves.toBe("ok");
   });
 });

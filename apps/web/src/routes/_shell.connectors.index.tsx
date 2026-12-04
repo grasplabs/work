@@ -67,15 +67,15 @@ import type {
   Integration,
   IntegrationSections,
 } from "../connections/integrations.ts";
-import { PartNotLoaded } from "../connections/part-not-loaded.tsx";
 import { RecommendedApps } from "../connections/recommended-apps.tsx";
-import { nothingKnown, recommendedOf } from "../connections/recommended.ts";
+import { recommendedOf } from "../connections/recommended.ts";
 import { RequestAppDialog } from "../connections/request-app-dialog.tsx";
 import { RequestedApps } from "../connections/requested-apps.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
@@ -466,7 +466,7 @@ const Returned = ({
   );
 };
 
-/** What the page must say before its tiles: a failed flow, staff's limits, Composio down, revokes to make. */
+/** What the page must say before its tiles: a failed flow, Composio down, revokes to make. */
 const Notices = ({
   connectionError,
   support,
@@ -492,7 +492,7 @@ const Notices = ({
       {connectionError === undefined ? null : (
         <Alert variant="destructive">
           <AlertTitle>{connectionErrorMessage(connectionError)}</AlertTitle>
-          {identity.staff || isAdmin(identity.role) ? (
+          {isAdmin(identity.role) ? (
             <SupportDetails
               {...supportOf({
                 reason: support.connectionReason,
@@ -503,14 +503,9 @@ const Notices = ({
           ) : null}
         </Alert>
       )}
-      {identity.staff ? (
-        <Alert>
-          <AlertTitle>{t`Grasp staff can't connect accounts or change what is offered here: that is for the organization's own people.`}</AlertTitle>
-        </Alert>
-      ) : null}
       {unlisted ? (
         <Alert variant="warning">
-          <AlertTitle>{t`Composio's toolkits can't be listed right now. Try again shortly.`}</AlertTitle>
+          <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
         </Alert>
       ) : null}
       <RevocationsByHand
@@ -822,23 +817,21 @@ export const Route = createFileRoute("/_shell/connectors/")({
     // What Recommended's reasons are read from comes with the catalog, so
     // the kinds never lose an app under the reader's eyes; each read has
     // core's deadline, and one that fails only leaves its reasons out.
-    // None for Grasp staff, who connect nothing here.
     const [integrations, known] = await Promise.all([
       loadIntegrations(core, identity, { held: false }),
-      identity.staff ? nothingKnown : knownOf(core, identity, requests),
+      knownOf(core, identity, requests),
     ]);
     return {
       ...integrations,
       known,
       requests,
-      // Admins' and Grasp staff's only, and never waited for either.
-      toRevoke:
-        identity.staff || isAdmin(identity.role)
-          ? loadFromCore(
-              core,
-              async (session) => await session.connections.revocationsByHand()
-            )
-          : undefined,
+      // Admins' only, and never waited for.
+      toRevoke: isAdmin(identity.role)
+        ? loadFromCore(
+            core,
+            async (session) => await session.connections.revocationsByHand()
+          )
+        : undefined,
     };
   },
   pendingComponent: IntegrationsSkeleton,

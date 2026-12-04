@@ -94,6 +94,7 @@ import {
   releaseImportProgress,
   releases,
 } from "../db/schema.ts";
+import { heldManifest } from "../deploy/release.ts";
 import { toEdge } from "../rollout/channels.ts";
 import {
   ImportRefusedError,
@@ -365,57 +366,78 @@ const gate = (capacity: number) => {
 };
 
 /**
- * The manifest at `id`'s key, checked to be release `id`'s, and its text:
- * strict UTF-8, a byte-order mark kept (and refused by the JSON parser).
+ * The manifest at `id`'s key, checked to be release `id`'s: strict UTF-8,
+ * a byte-order mark kept (and refused by the JSON parser).
  */
-const parseManifest = (
-  id: string,
-  bytes: Bytes
-): { manifest: ReleaseManifest; text: string } => {
-  let parsed: { manifest: ReleaseManifest; text: string };
+const parseManifest = (id: string, bytes: Bytes): ReleaseManifest => {
+  let manifest: ReleaseManifest;
   try {
     const text = new TextDecoder("utf-8", {
       fatal: true,
       ignoreBOM: true,
     }).decode(bytes);
-    parsed = { manifest: releaseManifestSchema.parse(JSON.parse(text)), text };
+    manifest = releaseManifestSchema.parse(JSON.parse(text));
   } catch (error) {
     throw refusal("manifest_unreadable", error);
   }
-  if (parsed.manifest.releaseId !== id) {
+  if (manifest.releaseId !== id) {
     throw new ImportRefusedError(
       "manifest_other_release",
-      `The manifest at ${manifestKey(id)} names release ${parsed.manifest.releaseId}`
+      `The manifest at ${manifestKey(id)} names release ${manifest.releaseId}`
     );
   }
-  return parsed;
+  return manifest;
 };
 
 /**
  * What the newest imported release checked of each of its blobs
  * (`checksOf`), by key: a release shares most of its blobs with the one
  * before it. Its import read and hashed each, or found it checked the
- * same way by the release before it, and so on back. Nothing when no
- * release is imported, or its manifest no longer parses as this admin's
- * (another manifest version): then every blob is read.
+ * same way by the release before it, and so on back. Its manifest is read
+ * from the bucket, held to the SHA-256 its import recorded. Nothing when
+ * no release is imported, or its manifest is gone, changed or no longer
+ * parses as this admin's (another manifest version): then every blob is
+ * read.
  */
 const checkedBefore = async (
+  reader: Reader,
   db: AdminDatabase
 ): Promise<Map<string, ReadonlySet<string>>> => {
   const [newest] = await db
-    .select({ manifest: releases.manifest })
+    .select({ id: releases.id, manifestSha256: releases.manifestSha256 })
     .from(releases)
     .orderBy(desc(releases.importedAt))
     .limit(1);
-  const parsed =
-    newest === undefined
+  if (newest === undefined) {
+    return new Map();
+  }
+  let bytes: Bytes | undefined;
+  try {
+    bytes = await reader.read(
+      manifestKey(newest.id),
+      (size) => size <= MAX_MANIFEST_BYTES,
+      `at most ${MAX_MANIFEST_BYTES}`,
+      "manifest_too_large"
+    );
+  } catch (error) {
+    // Replaced by one larger than any manifest: changed, so nothing.
+    if (
+      error instanceof ImportRefusedError &&
+      error.code === "manifest_too_large"
+    ) {
+      return new Map();
+    }
+    throw error;
+  }
+  const manifest =
+    bytes === undefined
       ? undefined
-      : releaseManifestSchema.safeParse(JSON.parse(newest.manifest));
-  if (parsed?.success !== true) {
+      : await heldManifest(bytes, newest.manifestSha256);
+  if (manifest === undefined) {
     return new Map();
   }
   return new Map(
-    blobsOf(parsed.data).map((blob) => [blob.key, new Set(checksOf(blob))])
+    blobsOf(manifest).map((blob) => [blob.key, new Set(checksOf(blob))])
   );
 };
 
@@ -570,7 +592,7 @@ const importRelease = async (
   if (manifestBytes === undefined) {
     return "absent";
   }
-  const { manifest, text } = parseManifest(id, manifestBytes);
+  const manifest = parseManifest(id, manifestBytes);
   const blobs = blobsOf(manifest);
   if (blobs.length > MAX_BLOBS_PER_RELEASE) {
     throw new ImportRefusedError(
@@ -586,7 +608,7 @@ const importRelease = async (
     );
   }
   const manifestSha256 = await sha256OfBytes(manifestBytes);
-  const before = await checkedBefore(db);
+  const before = await checkedBefore(reader, db);
   let failure: Error | undefined;
   for (
     let at = Math.min(await resumeAt(db, id, manifestSha256), blobs.length);
@@ -626,7 +648,7 @@ const importRelease = async (
       .values({
         id,
         commitSha: manifest.commit,
-        manifest: text,
+        notes: manifest.notes,
         manifestSha256,
         builtAt: new Date(manifest.createdAt),
         importedAt: new Date(),

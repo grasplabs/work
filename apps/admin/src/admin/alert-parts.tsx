@@ -4,6 +4,11 @@
  * (src/alerts/channels.ts). A channel switched on that isn't set up says
  * so: nothing is sent there until it is.
  */
+import type {
+  AlertChannel,
+  AlertChannelState,
+  TestOutcome,
+} from "@grasp-os/shared/deployer/platform";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Field,
@@ -18,9 +23,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type { AlertChannel } from "../alerts/alert-channels.ts";
-import type { AlertChannelState, TestOutcome } from "../alerts/channels.ts";
-import { sendTestAlertFn, switchAlertChannelFn } from "../alerts/functions.ts";
+import { notThroughWords } from "../use-action.ts";
+import { sendTestAlertFn, switchAlertChannelFn } from "./deployer-acts.ts";
 import { PagePart } from "./page-part.tsx";
 import { addSecretStep } from "./words.ts";
 
@@ -67,7 +71,7 @@ const testWords = (outcome: TestOutcome): string => {
     return "Not set up, so nothing was sent.";
   }
   if (outcome === "failed") {
-    return "That didn’t work. Try again.";
+    return notThroughWords;
   }
   return `The channel refused it (${outcome}).`;
 };
@@ -96,7 +100,7 @@ const ChannelRow = ({ state }: { state: AlertChannelState }) => {
         </FieldContent>
         <Switch
           defaultChecked={state.on}
-          errorText="That didn’t work. Try again."
+          errorText="Not switched. Try again."
           onSave={async (on) => {
             await switchAlertChannelFn({
               data: { channel: state.channel, on },

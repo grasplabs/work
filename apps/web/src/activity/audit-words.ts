@@ -1,6 +1,7 @@
+import type { AuditEvent } from "@grasp-os/shared/audit";
 import { actionHasPrefix } from "@grasp-os/shared/audit-log";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, plural, t } from "@lingui/core/macro";
 
 // What each audit entry did, in words, as the prototype's audit trail says
 // it (`routes/settings/audit.tsx`): a sentence per action, read under who
@@ -34,6 +35,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   {
     action: "connection.needs_reauth",
     text: msg`A connection needs signing in again`,
+  },
+  {
+    action: "connection.session_renewed",
+    text: msg`Signed a connection in again with its login`,
   },
   {
     action: "connection.revoked",
@@ -180,6 +185,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Read restricted sources, and is held to them`,
   },
   { action: "staff.session", text: msg`Grasp staff signed in` },
+  {
+    action: "org_settings.staff_access",
+    text: msg`Changed whether Grasp staff may sign in`,
+  },
   { action: "app.data.read", text: msg`Read records of a sensitive table` },
   { action: "app.call", text: msg`Called another App` },
   { action: "app.called", text: msg`Was called by another App` },
@@ -373,6 +382,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Changed the default and fallback models`,
   },
   {
+    action: "ai_provider.small_model_set",
+    text: msg`Changed the model for small tasks`,
+  },
+  {
     action: "ai_provider.source_set",
     text: msg`Chose between Grasp's AI and the organization's own key`,
   },
@@ -436,6 +449,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   { action: "admin.brain.read", text: msg`Read the Brain's report` },
   { action: "admin.command", text: msg`Sent a change from Grasp's admin` },
   { action: "admin.kickoff.read", text: msg`Read the onboarding kickoff` },
+  {
+    action: "admin.opportunity_deck.read",
+    text: msg`Read the opportunity map`,
+  },
   {
     action: "admin.snapshot.read",
     text: msg`Read a snapshot of the workspace`,
@@ -569,10 +586,6 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     action: "onboarding.hr_read",
     text: msg`Read the HR system for the onboarding`,
   },
-  {
-    action: "onboarding.staff_access.ended",
-    text: msg`Ended Grasp staff's access`,
-  },
   { action: "opportunity.dismissed", text: msg`Dismissed an opportunity` },
   {
     action: "opportunity.restored",
@@ -595,6 +608,60 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   { action: "version.published", text: msg`Published a version` },
   { action: "version.rolled_back", text: msg`Went back to an earlier version` },
 ];
+
+/** `detail[key]`, where it is a whole number above 0. */
+const countIn = (
+  detail: AuditEvent["detail"],
+  key: string
+): number | undefined => {
+  const value = detail[key];
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : undefined;
+};
+
+/**
+ * What an entry whose words depend on its detail did, in words, read as
+ * it is shown: connect's events left out of a poll, or dropped, by why
+ * and how many (connect's events.ts). Undefined for any other: its
+ * action's words say it (`actionWords`).
+ */
+export const detailWords = ({
+  action,
+  detail,
+}: Pick<AuditEvent, "action" | "detail">): string | undefined => {
+  if (action === "connection.events.read") {
+    const dropped = countIn(detail, "dropped");
+    return dropped === undefined
+      ? undefined
+      : plural(dropped, {
+          one: "Read what changed at a connection, and left out # event that didn't fit the connection's connector",
+          other:
+            "Read what changed at a connection, and left out # events that didn't fit the connection's connector",
+        });
+  }
+  if (action !== "connection.events.dropped") {
+    return undefined;
+  }
+  const count = countIn(detail, "count");
+  if (detail.reason === "not_declared" && count !== undefined) {
+    return plural(count, {
+      one: "Left out # event that didn't fit the connection's connector",
+      other: "Left out # events that didn't fit the connection's connector",
+    });
+  }
+  if (detail.reason === "disconnected" && count !== undefined) {
+    return plural(count, {
+      one: "Dropped # event of a connection disconnected before a workflow took it",
+      other:
+        "Dropped # events of a connection disconnected before a workflow took them",
+    });
+  }
+  if (countIn(detail, "attempts") !== undefined) {
+    return t`Dropped an event after delivering it kept failing`;
+  }
+  return undefined;
+};
 
 /**
  * What `action` did, in words: those of the longest action or prefix of

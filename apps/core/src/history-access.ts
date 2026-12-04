@@ -11,6 +11,7 @@ import type { AgentScope } from "./agent-scope.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
+import { connectionOfSource } from "./brain-next-origins.ts";
 import {
   erasedForGoodAs,
   memoryKeyOf,
@@ -26,6 +27,7 @@ import type {
   SourceVersionRef,
 } from "./brain-next.ts";
 import { audienceOf } from "./chat-audiences.ts";
+import type { OutsideRead } from "./code-mode.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import { personErasures } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
@@ -511,7 +513,7 @@ const pinnedPeople = async (
     erased
       ? sql`SELECT value AS id FROM json_each(${ids})
           WHERE EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = value)`
-      : sql`SELECT value AS id FROM json_each(${ids}) WHERE ${activeMember(sql`value`)}`
+      : sql`SELECT value AS id FROM json_each(${ids}) WHERE ${activeMember(env, sql`value`)}`
   );
   const kept = new Set(rows.map(({ id }) => id));
   return pins.flatMap(({ source, userId }) =>
@@ -776,7 +778,7 @@ const readableApps = async (
   }
   const [permissions, person] = await Promise.all([
     grantedPermissions(env, chatAuthority(scope)),
-    memberOf(env.DB, scope.personId),
+    memberOf(env, scope.personId),
   ]);
   if (person === undefined) {
     return [];
@@ -799,15 +801,6 @@ const readableApps = async (
 };
 
 /**
- * The pin of the agent's `brain` grant that releases before every agent
- * read the Brain with no grant (GRA-2203) recorded with a run that read
- * it. Nothing writes it now, but a release before this one still may,
- * while a client can roll back to it: so it is accepted without a check,
- * and goes, with its rows, in the next release (GRA-2205).
- */
-const obsoleteBrainGrantPin = "brain-grant";
-
-/**
  * Of `sourceIds`, those the chat's agent may read for its person now: a
  * connection call a grant the agent holds in this chat now covers, on a
  * connection still readable (`stillReadable`) that the person may use
@@ -818,8 +811,7 @@ const obsoleteBrainGrantPin = "brain-grant";
  * the company, for what code's recall handed over); a memory of the new
  * Brain, while the person (or, as the company read it, the company) may
  * read it and its writer has not retired it, replaced or expired or not;
- * a person a run was told of, while they are an active member; the
- * obsolete pin of the Brain grant, always (`obsoleteBrainGrantPin`).
+ * a person a run was told of, while they are an active member.
  * Anything else, an unknown source or a bare connection included, is
  * not. With why the chat's audience cuts what a recall as the company
  * handed over, when it holds any (`audience`). Throws what the reads
@@ -868,7 +860,6 @@ export const readableSources = async (
     ...memories,
     ...companyMemories,
     ...people,
-    ...sourceIds.filter((source) => source === obsoleteBrainGrantPin),
   ]);
   return audience === undefined ? { readable } : { readable, audience };
 };
@@ -892,6 +883,38 @@ const memoryPinOf = (source: string): MemoryPin | undefined =>
   brainMemoryOf(source, brainRestingMemoryPrefix) ??
   brainMemoryOf(source, brainCompanyMemoryPrefix);
 
+/**
+ * The outside system a run's source names, if it hands over what a
+ * connection gave: a connection call's read, granted (`connectionRead`)
+ * or not (`ungrantedRead`); or, without the run calling it, what the
+ * Brain kept of it (`connectionOfSource`), a version recalled or a memory
+ * handed over drawn from one. What a run's result names as read from
+ * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
+ * record, never from anything it read: with no connection for a source
+ * kept from one under a key that names none. A memory a read rests on
+ * but didn't hand over (`brainRestingMemoryRead`) hands over nothing.
+ */
+export const outsideReadOf = (source: string): OutsideRead | undefined => {
+  const granted = connectionReadOf(source);
+  if (granted !== undefined) {
+    return { connectionId: granted.connectionId, action: granted.action };
+  }
+  const ungranted = ungrantedReadOf(source);
+  if (ungranted !== undefined) {
+    return { connectionId: ungranted, action: null };
+  }
+  const kept =
+    versionPinOf(source)?.source ??
+    (source.startsWith(brainRestingMemoryPrefix)
+      ? undefined
+      : memoryPinOf(source)?.basis?.source);
+  const connectionId =
+    kept === undefined || kept === null ? undefined : connectionOfSource(kept);
+  return connectionId === undefined
+    ? undefined
+    : { connectionId, told: "brain" };
+};
+
 /** A pinned version's source, as one string. */
 const sourceKey = ({ producer, id }: SourceVersionRef["source"]): string =>
   JSON.stringify([producer, id]);
@@ -902,7 +925,7 @@ const sourceKey = ({ producer, id }: SourceVersionRef["source"]): string =>
  * version whose source was erased, a memory an erasure deleted; and the
  * people a run was told of whose erasure was asked for. What a
  * chat of `personId`'s shows of a run resting on one is replaced
- * (workspace.ts `#replaceErased`); one only no longer readable (narrowed,
+ * (agent-conversation.ts `withholdErased`); one only no longer readable (narrowed,
  * retired, the person out of a team) never is, as the person saw it while
  * they could. Any other source, or a pin that names nothing, is not
  * erased here: its run is withheld from the model all the same

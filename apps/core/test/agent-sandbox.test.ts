@@ -1,5 +1,4 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -12,6 +11,7 @@ import {
   says,
   setObjectEnv,
   transcript,
+  transcriptIn,
   returnedOf,
   returnedText,
   failedText,
@@ -358,18 +358,21 @@ describe("chat agent sandbox", () => {
   });
 
   it("keeps a run whose output is all characters JSON must escape, within its limits", async () => {
-    // Each \u0001 is six characters as JSON: the most a character grows.
+    // Each \u0001, a control character, shows as its escape `\u{1}`
+    // (unseen-shown.ts), six bytes as JSON.
     const result = await runEnded(
       "export default async () => { console.log('\\x01'.repeat(65_535)); return '\\x01'.repeat(65_536); };"
     );
 
     expect(result.status).toBe("completed");
-    // What it returned comes first, cut to fit, and says so.
+    // What it returned comes first, as much as fits, and says it was cut.
     const { returned, cut } = readResult(result.text);
     expect({
       returned:
         typeof returned === "string" &&
-        returned.startsWith("\u0001".repeat(100)),
+        /^(?:\\u\{1\})+$/u.test(returned) &&
+        // Nothing but its closing and a cut-short escape left out.
+        utf8Bytes(result.text ?? "") > codeLimits.outputBytes - 32,
       cut,
     }).toStrictEqual({ returned: true, cut: true });
   });
@@ -575,16 +578,11 @@ describe("chat agent sandbox", () => {
       // What the model read is the run's own output, cut to what it reads.
       const [result] = await codeResults(stub, chat.id);
       expect(result?.text).toMatch(read);
-      const [row] = await runInDurableObject(
-        chatObjectOf(stub, chat.id),
-        (_instance, state) =>
-          state.storage.sql
-            .exec<{ longest: number }>(
-              "SELECT max(length(message)) AS longest FROM messages"
-            )
-            .toArray()
+      const shown = await transcriptIn(chatObjectOf(stub, chat.id));
+      const longest = Math.max(
+        ...shown.map((message) => JSON.stringify(message).length)
       );
-      expect(row?.longest).toBeLessThan(codeLimits.outputBytes + 2000);
+      expect(longest).toBeLessThan(codeLimits.outputBytes + 2000);
     }
   );
 });

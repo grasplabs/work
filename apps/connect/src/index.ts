@@ -31,6 +31,8 @@ import type {
   ConnectCall,
   ConnectionOwner,
   ConnectorToolView,
+  ConnectionToolChoice,
+  ToolChoice,
   PersonalAccount,
   ConnectionPerson,
   ConnectionSummary,
@@ -43,10 +45,12 @@ import type {
   RevocationsByHand,
   ErasePersonal,
   FinishConnection,
+  FlowReturn,
   HeldCall,
   HeldIn,
   HeldOutcome,
   OutboxedConnectorEvent,
+  ConnectionEvent,
   PendingAction,
   StartConnection,
   ConnectWithKey,
@@ -148,6 +152,7 @@ import {
 } from "./document-places.ts";
 import {
   ackConnectorEvents,
+  connectionEvents,
   syncEventSources,
   takeConnectorEvents,
 } from "./events.ts";
@@ -156,7 +161,6 @@ import { createHttpConnection } from "./http-connections.ts";
 import { catalogLogo } from "./logos.ts";
 import {
   addConnector,
-  blockConnectorTool,
   connectorToolClasses,
   connectorTools,
   keepToolList,
@@ -170,6 +174,7 @@ import {
 } from "./npm.ts";
 import {
   abandonFlow,
+  flowReturn,
   connectWithKey,
   disconnect,
   disconnectPersonal,
@@ -184,14 +189,11 @@ import {
   refuseResolution,
   resolveOutcome,
   unknownOutcomeFor,
-  unresolvedUnder,
 } from "./outcomes.ts";
 import {
-  anyPending,
   auditRefusedDecision,
   callOf,
   decidedCallOf,
-  dropForEndedRun,
   dropForBinding,
   dropForEndedRuns,
   dropForRemovedApp,
@@ -217,7 +219,17 @@ import {
   readSyncPage,
   syncPlaceChoices,
 } from "./sync.ts";
+import { microsoftTenantOf } from "./tenant-discovery.ts";
 import { requireUnpaused } from "./tokens.ts";
+import {
+  allowReadTools,
+  blockConnectorTool,
+  blockSuiteTool,
+  setToolChoices,
+  suiteTools,
+  toolChoicesFor,
+  toolChoicesView,
+} from "./tool-choices.ts";
 import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
@@ -307,20 +319,9 @@ const statedOf = ({
 const detailsOf = (error: unknown): ErrorPayload["details"] =>
   isExpectedError(error) ? error.details : undefined;
 
-/**
- * `connect.outcome_unknown`, with `details`: a native connector's marked
- * as waiting for its person to resolve it (`awaitsResolution`), so a
- * workflow run waits on it. A Composio tool's error, whose text nobody is
- * shown yet, fails the run's step instead.
- */
-const unknownOutcome = (
-  progress: CallProgress,
-  details?: ErrorPayload["details"]
-): Error =>
-  connectErrors.create(
-    "connect.outcome_unknown",
-    progress.native === true ? { ...details, awaitsResolution: true } : details
-  );
+/** `connect.outcome_unknown`, with `details`. */
+const unknownOutcome = (details?: ErrorPayload["details"]): Error =>
+  connectErrors.create("connect.outcome_unknown", details);
 
 const codeOf = (error: unknown): string | undefined =>
   connectErrors.codeOf(error) ?? capabilityErrors.codeOf(error);
@@ -418,6 +419,10 @@ export default class Connect
     await ackConnectorEvents(this.env, ack);
   }
 
+  async connectionEvents(connectionId: unknown): Promise<ConnectionEvent[]> {
+    return await connectionEvents(this.env, connectionId);
+  }
+
   // Connecting accounts (src/oauth.ts). Core calls these for a signed-in
   // person, whom it names; none of them returns a token.
 
@@ -483,6 +488,34 @@ export default class Connect
     await blockConnectorTool(this.env, request);
   }
 
+  async toolChoices(
+    connectionIds: unknown
+  ): Promise<Record<string, Record<string, ToolChoice | "blocked">>> {
+    return await toolChoicesFor(this.env, connectionIds);
+  }
+
+  async connectionToolChoices(
+    request: unknown
+  ): Promise<ConnectionToolChoice[]> {
+    return await toolChoicesView(this.env, request);
+  }
+
+  async setToolChoices(request: unknown): Promise<void> {
+    await setToolChoices(this.env, request);
+  }
+
+  async allowReadTools(request: unknown): Promise<{ allowed: number }> {
+    return await allowReadTools(this.env, request);
+  }
+
+  async suiteTools(request: unknown): Promise<ConnectorToolView[]> {
+    return await suiteTools(this.env, request);
+  }
+
+  async blockSuiteTool(request: unknown): Promise<void> {
+    await blockSuiteTool(this.env, request);
+  }
+
   async personalAccounts(userId: unknown): Promise<PersonalAccount[]> {
     return await personalAccounts(this.env.DB, userId);
   }
@@ -526,6 +559,10 @@ export default class Connect
 
   async abandonFlow(state: string): Promise<void> {
     await abandonFlow(this.env, state);
+  }
+
+  async flowReturn(request: FlowReturn): Promise<string | undefined> {
+    return await flowReturn(this.env, request);
   }
 
   // Connecting a Composio toolkit (src/composio-connections.ts), for an
@@ -698,6 +735,14 @@ export default class Connect
 
   async lookUpInDirectory(request: unknown): Promise<DirectoryLookup> {
     return await lookUpInDirectory(this.env, request);
+  }
+
+  // The Entra tenant a domain belongs to (src/tenant-discovery.ts), for the
+  // onboarding to connect another Microsoft account, in core, only. RPC
+  // exposes prototype methods only, so this can't be static.
+  // oxlint-disable-next-line class-methods-use-this
+  async microsoftTenant(domain: unknown): Promise<string> {
+    return await microsoftTenantOf(domain);
   }
 
   // The directory's groups (src/directory-groups.ts): for an admin to map
@@ -895,10 +940,6 @@ export default class Connect
     return outcome;
   }
 
-  async dropForEndedRun(request: unknown): Promise<void> {
-    await dropForEndedRun(this.env, request);
-  }
-
   async dropForEndedRuns(request: unknown): Promise<void> {
     await dropForEndedRuns(this.env, request);
   }
@@ -913,13 +954,6 @@ export default class Connect
 
   async dropStaleBinding(request: unknown): Promise<void> {
     await dropStaleBinding(this.env, request);
-  }
-
-  async anyPending(request: unknown): Promise<boolean> {
-    return (
-      (await anyPending(this.env, request)) ||
-      (await unresolvedUnder(this.env, request))
-    );
   }
 
   // Calls of unknown outcome (src/outcomes.ts). Core names the person from
@@ -1110,7 +1144,7 @@ export default class Connect
         http: progress.http,
       });
       throw reason === "connect.outcome_unknown"
-        ? unknownOutcome(progress, lost ? undefined : detailsOf(error))
+        ? unknownOutcome(lost ? undefined : detailsOf(error))
         : error;
     }
     // Nothing is returned, or stored for a repeat, that the audit log
@@ -1151,7 +1185,7 @@ export default class Connect
       });
       // Sent, unrecorded: as any lost answer, a native one waits for its
       // person to resolve it.
-      throw unknownOutcome(progress);
+      throw unknownOutcome();
     }
     if (done.failed) {
       throw connectErrors.create("connect.action_failed", {
@@ -1162,18 +1196,6 @@ export default class Connect
       return done.keep === undefined
         ? done.result
         : { ...done.result, keep: done.keep };
-    }
-    // A run's step can't carry on with an answer that says "held": it ends
-    // as held, and core waits for the person's decision before running it
-    // again under the same key (workflows/host.ts), which then finds the
-    // answer, or `connect.declined`.
-    // RELEASE WINDOW (contract #2926: what a run's held call feeds goes;
-    // this answer stays for a call signed as a run's). Nothing may change
-    // the run-held path until then.
-    if (claims.authority.mode === "workflow") {
-      throw connectErrors.create("connect.held", {
-        pendingActionId: done.pending.id,
-      });
     }
     return { ...done.result, pending: done.pending };
   }

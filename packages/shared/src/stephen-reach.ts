@@ -1,15 +1,15 @@
 import { z } from "zod";
 
 import { toolClassTeamsMax } from "./connect.ts";
-import type { CompanyToolClass, ToolClassAudience } from "./connect.ts";
+import type { ToolClassAudience } from "./connect.ts";
 import { identifierSchema } from "./ids.ts";
 
 // Settings › Stephen: who can reach the company's assistant in its chat
-// apps (Teams first), what each place lets him do, and how each app
-// narrows the classes of tools the company turned on (connect.ts). Not
-// the onboarding interviewer, who is also called Stephen
-// (`StephenSetup`): this is the assistant people chat with. A place or an
-// app only ever narrows what is set above it, never widens it.
+// apps (Teams first), and what each place lets him do. Not the
+// onboarding interviewer, who is also called Stephen (`StephenSetup`):
+// this is the assistant people chat with. A place only ever narrows what
+// is set above it, never widens it. What each tool of a suite or a
+// connector may do is chosen on each connection's page (GRA-2383).
 
 const nobody = z.strictObject({ who: z.literal("nobody") });
 const everyone = z.strictObject({ who: z.literal("everyone") });
@@ -32,8 +32,9 @@ export const placeAudienceSchema = z.discriminatedUnion("who", [
 export type PlaceAudience = z.infer<typeof placeAudienceSchema>;
 
 /**
- * For whom an app has a class on: as the company has the class
- * (`asClass`), or fewer: nobody, or the people in some teams it is on for.
+ * For whom one of the company's agents has a class on (agents.ts): as
+ * the company has the class (`asClass`), or fewer: nobody, or the people
+ * in some teams it is on for.
  */
 export const appClassAudienceSchema = z.discriminatedUnion("who", [
   z.strictObject({ who: z.literal("asClass") }),
@@ -49,9 +50,6 @@ export type AppClassAudience = z.infer<typeof appClassAudienceSchema>;
  */
 export const stephenPlaces = ["teams"] as const;
 
-/** A native app, by its connector's provider (`microsoft`). */
-export const stephenAppSchema = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
-
 /** One place, as the company has it now. */
 export interface StephenPlaceSetting {
   place: string;
@@ -64,18 +62,13 @@ export interface StephenPlaceSetting {
   changedAt: string | null;
 }
 
-/** One class of one app, as the company has it now. */
-export interface StephenAppClassSetting {
-  toolClass: CompanyToolClass;
-  audience: AppClassAudience;
-  changedBy: string | null;
-  changedAt: string | null;
-}
-
-/** An app Stephen can act in, with each class its tools have. */
+/**
+ * An app Stephen can act in, a native suite by its provider: what each of
+ * its tools may do is chosen on each connection's page (GRA-2383), not
+ * here.
+ */
 export interface StephenAppSetting {
   app: string;
-  classes: StephenAppClassSetting[];
 }
 
 /** Settings › Stephen, as the company has it now. */
@@ -100,7 +93,7 @@ export interface StephenFor {
   acts: boolean;
 }
 
-/** Settings › Stephen over `/rpc`, on `connections`: admins only, never Grasp staff for changes; every change audited. */
+/** Settings › Stephen over `/rpc`, on `connections`: admins only; every change audited. */
 export interface StephenReachApi {
   stephenReach: () => Promise<StephenReach>;
   /** Turns him on or off in every chat app, and says who may reach him. */
@@ -110,11 +103,5 @@ export interface StephenReachApi {
     place: string,
     audience: PlaceAudience,
     acts: boolean
-  ) => Promise<void>;
-  /** Narrows for whom one app has one class on. */
-  setAppToolClass: (
-    app: string,
-    toolClass: CompanyToolClass,
-    audience: AppClassAudience
   ) => Promise<void>;
 }

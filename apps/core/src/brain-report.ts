@@ -29,7 +29,7 @@ import {
   brainStaffReport,
 } from "./brain-next.ts";
 import { syncForStaff } from "./brain-sync.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { adminSigned } from "./console-signed.ts";
 import type { ConsoleRefusal } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { brainErasureStateOf } from "./person-erasure.ts";
@@ -68,8 +68,9 @@ import { brainErasureStateOf } from "./person-erasure.ts";
 //   answer is the state and, once erased, when: what was never erased
 //   answers as what never existed (the store reads its ledger alone).
 //
-// Not gated by the company's staff window, unlike the snapshot: the
-// report names nobody, and it is how Grasp runs the platform it operates.
+// Not gated by the company's staff access switch (staff-access.ts),
+// unlike the snapshot: the report names nobody, and it is how Grasp runs
+// the platform it operates.
 
 /** What a refused signed request answers: 401 when unsigned or signed otherwise, else 403. */
 const refused = (reason: ConsoleRefusal, requestId: string): Response => {
@@ -109,7 +110,7 @@ export const brainReportResponse = async (
   if (request.method !== "POST") {
     return notFound(requestId);
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: brainReportPurpose,
     schema: brainReportRequestSchema,
     maxBytes: brainReportMaxBytes,
@@ -148,7 +149,7 @@ export const brainActionResponse = async (
   if (request.method !== "POST") {
     return notFound(requestId);
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: brainActionPurpose,
     schema: brainActionRequestSchema,
     maxBytes: brainReportMaxBytes,
@@ -258,7 +259,7 @@ export const brainErasureResponse = async (
   if (request.method !== "POST") {
     return notFound(requestId);
   }
-  const asked = await consoleSigned(request, env, {
+  const asked = await adminSigned(request, env, {
     purpose: brainErasurePurpose,
     schema: brainErasureRequestSchema,
     maxBytes: brainErasureMaxBytes,

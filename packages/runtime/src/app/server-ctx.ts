@@ -137,8 +137,8 @@ export interface Auth {
   /**
    * Who the call is for (`User`): their ID, name, address and roles in
    * the App (`builder`, `user`). A workflow run's call is for the person
-   * the run acts for. Read once as the call starts, from core's own
-   * record of who is signed in.
+   * the run acts for. Read the first time the call asks, from core's own
+   * record of who is signed in, and kept for the rest of the call.
    */
   readonly getUser: () => Promise<User>;
 }

@@ -5,17 +5,13 @@
  * API), live, as staff leave it once its operation is done
  * (src/hosting/operation.ts).
  */
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 
 import { act } from "../src/db/act.ts";
-import {
-  clientRuns,
-  clients,
-  clientWorkers,
-  releases,
-} from "../src/db/schema.ts";
+import { clientRuns, clients, clientWorkers } from "../src/db/schema.ts";
 import { deployContext } from "../src/deploy/context.ts";
 import { placeClient } from "../src/hosting/inventory.ts";
 import {
@@ -27,13 +23,12 @@ import {
   ensureStageDestination,
   stageDestinationId,
 } from "../src/hosting/placement.ts";
-import type { Channel } from "../src/rollout/channel-ids.ts";
 import { claimRun } from "../src/runners.ts";
 import type { AccountState, CoreState } from "./cloudflare-api-kit.ts";
 import type { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { graspAccount, testStage } from "./grasp-account.ts";
 import { db, staff } from "./hosting.ts";
-import { buildRelease, putBlobs } from "./releases.ts";
+import { buildRelease, putBlobs, recordImported } from "./releases.ts";
 import type { ReleaseSpec } from "./releases.ts";
 
 /**
@@ -75,14 +70,7 @@ export const placedRelease = async (
   };
   await putBlobs(release);
   built = Math.max(built + 1000, Date.now());
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: new Date(built),
-    importedAt: new Date(built),
-  });
+  await recordImported(manifest, new Date(built));
   return manifest.releaseId;
 };
 
@@ -193,8 +181,11 @@ export const deployPlaced = async (
     .from(clients)
     .where(eq(clients.id, clientId));
   await (client?.status === "active"
-    ? startClientRelease(db, staff, held, { releaseId, again: true })
-    : startClientProvision(db, staff, held, releaseId));
+    ? startClientRelease(db, env.RELEASES, staff, held, {
+        releaseId,
+        again: true,
+      })
+    : startClientProvision(db, env.RELEASES, staff, held, releaseId));
   await runClientProvision(await deployContext(env), held);
 };
 

@@ -22,7 +22,6 @@
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { runnerOf } from "./background-calls.ts";
 import { forgetUnanswered } from "./open-sockets.ts";
 
 /**
@@ -123,34 +122,30 @@ const wakeStorage = async (): Promise<void> => {
 };
 
 /**
- * Forgets what the reset cut off: the module lookups and the requests
- * and D1 statements of the objects it aborted, which never get an answer.
- *
- * Vite's module runner asks Vitest about a module at every import of it,
- * loaded or not, and has each import of that module meanwhile wait on the
- * same question (`concurrentModuleNodePromises`), until it is answered.
- * An object the reset aborts mid-question never gets that answer, and the
- * question stayed: every later import of the module in the runtime waited
- * on it forever. The first file's reset comes while the clock's first
- * run, which the built-ins' first request arms (builtins-first.ts), is
- * under way; its token key sweep makes an Auth, which imports
- * `@better-auth/sso` (auth/auth.ts). Cut off there, it held every sign-in
- * after it in the runtime (CI run 42041457441, shards 1 and 5 of 13, and
- * #1973's own run). Nothing but an aborted object can still be asking
- * here: this file's setup waits for the reset, so a lookup forgotten is
- * at worst asked again.
+ * Deletes the alarm of every object reached since the last reset, as a
+ * file's tests end. A change to many of core's objects sets their alarm
+ * for later, a person's own Brain store's a minute on (packages/brain-next
+ * store.ts `#armAlarm`), and nothing in a file's tests runs or clears it.
+ * Left set, it fired after the file's last test, and its call into the
+ * object imported core's main module over the file's channel to Vitest,
+ * which Vitest was closing: the run failed on "Closing rpc while
+ * "resolve" was pending" though every test passed (background-calls.ts;
+ * merge queue, December 2026). An alarm a test means to see it sets and
+ * runs inside that test. An alarm already running is left to finish: the
+ * quiet wait that follows waits for it (`backgroundCallsQuiet`). Bounded
+ * as the reset's wakes are: an object still busy with a request a test
+ * left going is reset with the rest by the next file.
  */
-const forgetCutOff = (): void => {
-  const runner = runnerOf();
-  const asking: unknown =
-    runner === undefined
-      ? undefined
-      : Reflect.get(runner, "concurrentModuleNodePromises");
-  if (!(asking instanceof Map)) {
-    throw new Error("Expected the module runner's lookups, by URL");
-  }
-  asking.clear();
-  forgetUnanswered();
+export const clearAlarms = async (): Promise<void> => {
+  const cleared = Promise.allSettled(
+    [...reached.values()].map(async ({ namespace, id }) => {
+      await runInDurableObject(namespace.get(id), async (_object, state) => {
+        await state.storage.deleteAlarm();
+      });
+    })
+  );
+  // `scheduler.wait`, which a test's fake timers leave alone.
+  await Promise.race([cleared, scheduler.wait(wakeTimeoutMs)]);
 };
 
 /**
@@ -160,5 +155,7 @@ const forgetCutOff = (): void => {
 export const resetStorage = async (): Promise<void> => {
   await wakeStorage();
   await reset();
-  forgetCutOff();
+  // The requests and D1 statements of the objects it aborted, which never
+  // get an answer.
+  forgetUnanswered();
 };

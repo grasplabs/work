@@ -1,10 +1,12 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/chat";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
 import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
 import type { CoreApi } from "@grasp-os/shared/rpc";
+import { i18n } from "@lingui/core";
 import { RpcSession, RpcStub, RpcTarget } from "capnweb";
 import {
   afterEach,
@@ -18,6 +20,7 @@ import {
 import { CoreConnection } from "../core-connection.ts";
 import { wait } from "../core.ts";
 import type { Session } from "../core.ts";
+import { messages as dutch } from "../locales/nl/messages.po";
 import { coreStandIn } from "../test-core.ts";
 import {
   appPage,
@@ -28,7 +31,7 @@ import {
   previewTarget,
 } from "./page-host.ts";
 import type {
-  DraftRevisions,
+  DraftTellings,
   FrameLocation,
   PageOpening,
   PageState,
@@ -723,7 +726,6 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
     person: async () => await Promise.resolve("ada"),
   };
   let problems = 0;
-  let stale = 0;
   // The revision the frame's reports are of, as its updates say.
   const reporting = { at: 1 };
   // SAFETY: a preview's calls, reports and live queries reach only these
@@ -739,9 +741,6 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
       problem: () => {
         problems += 1;
       },
-      testDataStale: () => {
-        stale += 1;
-      },
       followUpdates: () => {
         // The frame's receiver isn't handed over here.
       },
@@ -754,7 +753,6 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
     relays,
     reporting,
     problems: () => problems,
-    stale: () => stale,
   };
 };
 
@@ -808,6 +806,52 @@ describe("a preview's frame as its draft changes", () => {
     });
   });
 
+  it("hands the frame a function's failure, from a call's answer or a stream's result, in the page's words for its code", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const failed = {
+      ok: false,
+      error: { code: "data.access_denied", message: "Core's English." },
+    };
+    const called = previewOver({ result: failed });
+    const answered = await called.target.callFunction("{}");
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        await Promise.resolve(
+          new Response(
+            `${JSON.stringify({ type: "result", result: failed })}\n`
+          )
+        )
+    );
+    const frames: unknown[] = [];
+    const ended = Promise.withResolvers<boolean>();
+    await called.target.streamFunction(
+      "stream",
+      "{}",
+      async (sent) => {
+        frames.push(sent);
+        await Promise.resolve();
+      },
+      () => {
+        ended.resolve(true);
+      }
+    );
+    await ended.promise;
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    const inDutch = {
+      ok: false,
+      error: {
+        code: "data.access_denied",
+        message: "Je hebt geen toegang tot deze gegevens.",
+      },
+    };
+    expect({ answered, frames }).toStrictEqual({
+      answered: { result: inDutch },
+      frames: [{ type: "result", result: inDutch }],
+    });
+  });
+
   it("counts a call the draft's own code failed as a problem, and not a refusal that isn't its fault", async () => {
     const failed = previewOver({
       result: { ok: false, error: { code: "contract.invalid_output" } },
@@ -818,31 +862,6 @@ describe("a preview's frame as its draft changes", () => {
     });
     await refused.target.callFunction("{}");
     expect([failed.problems(), refused.problems()]).toStrictEqual([1, 0]);
-  });
-
-  it("says the test data doesn't fit once a call or a live query is refused for it, and not for any other refusal", async () => {
-    const misfit = previewOver({
-      result: { ok: false, error: { code: "migration.required" } },
-    });
-    await misfit.target.callFunction("{}");
-    const other = previewOver({
-      result: { ok: false, error: { code: "contract.invalid_output" } },
-    });
-    await other.target.callFunction("{}");
-    const watched = previewOver({ result: { ok: true } });
-    await watched.target.watchQuery(
-      "{}",
-      new RpcStub(async () => {
-        await Promise.resolve();
-      })
-    );
-    await watched.relays[0]?.({
-      revision: 1,
-      result: { ok: false, error: { code: "migration.backfill_failed" } },
-    });
-    expect([misfit.stale(), other.stale(), watched.stale()]).toStrictEqual([
-      1, 0, 1,
-    ]);
   });
 
   it("hands the frame every data change of a live query across page writes, each numbered past the last it was handed", async () => {
@@ -910,47 +929,52 @@ describe("a preview's frame as its draft changes", () => {
   });
 });
 
-// The tab's connection to core dropping while a preview asks core for the
-// draft's last write: Grasp's turn may end then, so nothing names a newer
-// revision afterwards, and the frame must still take that write once the
-// connection is back. Core stands in as connections signed in as Ada, each
-// answering `apps.preview.update`, the first breaking as it is asked for
-// revision 2, as a socket that drops does.
+// A preview takes the builds core pushes on the draft's watch the page
+// already follows (`DraftTellings`), asking core nothing for them: core
+// stands in as connections signed in as Ada, answering only the open. A
+// page that follows the draft again (its connection back after a drop)
+// is told the latest build once more, which converges the frame without
+// handing it twice.
 
-/** The draft's pages at `revision`, as core answers them. */
+/** The token of the preview's modules, as core hands it. */
+const moduleToken = "1800000000000.modules";
+
+/** The draft's pages at `revision`, as core pushes them. */
 const pagesAt = (revision: number): PreviewRefresh => ({
   revision,
   entry: `desk-${revision}`,
   modules: { [`desk-${revision}`]: 10 },
   css: "",
   kit: [],
+  kitOpened: 0,
 });
 
-/** The tab's connection to core as Ada, the first dropping on its first update. */
-const droppingOnce = () => {
+/** The build of the draft at `revision`, as the watch tells it. */
+const builtAt = (revision: number): Required<DraftTold> => ({
+  revision,
+  preview: { refresh: pagesAt(revision), moduleToken },
+});
+
+/** The tab's connection to core as Ada, each call it is asked recorded. */
+const answeringOpens = () => {
   const asked: string[] = [];
-  const tab = tabAsAda((connection, broke) => ({
+  const tab = tabAsAda((connection) => ({
     apps: {
       preview: {
-        update: async (app: string, revision: number) => {
-          asked.push(`${revision} on ${connection}`);
-          await Promise.resolve();
-          if (connection === 1) {
-            // The socket drops: what was on its way fails without a code.
-            broke();
-            throw new Error("Peer closed WebSocket: 1006");
-          }
-          return { app, refresh: pagesAt(revision) };
+        open: async (app: string) => {
+          asked.push(`open on ${connection}`);
+          return await Promise.resolve({
+            app,
+            name: "Notes",
+            artifact: "artifact",
+            frameToken: "token",
+            lease: "lease",
+            revision: 1,
+            refresh: pagesAt(1),
+            moduleToken,
+          });
         },
       },
-    },
-    pages: {
-      watchVersion: async () =>
-        await Promise.resolve({
-          release: async () => {
-            await Promise.resolve();
-          },
-        }),
     },
   }));
   return { ...tab, asked };
@@ -962,135 +986,109 @@ const openedOn = async (
   open: (session: Session) => Promise<PreviewBundle>
 ): Promise<PreviewBundle> => await link.retrying(open);
 
+/** A preview of the notes App following `tellings`, opened on `link`, the entries its frame was handed. */
+const previewFollowing = async (link: FrameLink, tellings: DraftTellings) => {
+  const { source } = previewPage(
+    { app: bundle.app },
+    atRoot,
+    () => {
+      // The frame's state isn't asked about here.
+    },
+    tellings
+  );
+  const opened = await openedOn(link, source.open);
+  const cleanups: (() => void)[] = [];
+  const { target } = source.connect(
+    link,
+    opened,
+    () => {
+      // Core never refuses the build here.
+    },
+    cleanups
+  );
+  const handed: string[] = [];
+  target.followUpdates?.(async ({ entry }) => {
+    handed.push(entry);
+    return await Promise.resolve("applied");
+  });
+  return {
+    handed,
+    close: () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    },
+  };
+};
+
 describe("a preview on the tab's connection", () => {
-  it("opens, and takes the draft's next write, on the connection the shell has, opening no other", async () => {
-    const asked: string[] = [];
-    const tab = tabAsAda((connection) => ({
-      apps: {
-        preview: {
-          open: async (app: string) => {
-            asked.push(`open on ${connection}`);
-            return await Promise.resolve({
-              app,
-              name: "Notes",
-              artifact: "artifact",
-              frameToken: "token",
-              lease: "lease",
-              revision: 1,
-              refresh: pagesAt(1),
-            });
-          },
-          update: async (app: string, revision: number) => {
-            asked.push(`${revision} on ${connection}`);
-            return await Promise.resolve({ app, refresh: pagesAt(revision) });
-          },
-        },
-      },
-      pages: {
-        watchVersion: async () =>
-          await Promise.resolve({
-            release: async () => {
-              await Promise.resolve();
-            },
-          }),
-      },
-    }));
-    const revisions: DraftRevisions = { latest: 1, listener: undefined };
-    const { source } = previewPage(
-      { app: bundle.app },
-      atRoot,
-      () => {
-        // The frame's state isn't asked about here.
-      },
-      revisions
-    );
-    const opened = await openedOn(tab.link, source.open);
-    const cleanups: (() => void)[] = [];
-    const { target } = source.connect(
-      tab.link,
-      opened,
-      () => {
-        // Core never refuses the build here.
-      },
-      cleanups
-    );
-    const handed: string[] = [];
-    target.followUpdates?.(async ({ entry }) => {
-      handed.push(entry);
-      return await Promise.resolve("applied");
-    });
-    revisions.listener?.(2);
+  it("opens on the connection the shell has, and takes the draft's next write as the watch pushes its build, asking core nothing for it", async () => {
+    const tab = answeringOpens();
+    const tellings: DraftTellings = {
+      latest: 1,
+      built: undefined,
+      listener: undefined,
+    };
+    const preview = await previewFollowing(tab.link, tellings);
+    tellings.listener?.({ revision: 2 });
+    tellings.listener?.(builtAt(2));
     await vi.waitFor(() => {
-      expect(handed).toStrictEqual(["desk-2"]);
+      expect(preview.handed).toStrictEqual(["desk-2"]);
     });
-    for (const cleanup of cleanups) {
-      cleanup();
-    }
+    preview.close();
     tab.leave();
-    expect({ asked, connections: tab.connections() }).toStrictEqual({
-      asked: ["open on 1", "2 on 1"],
+    expect({ asked: tab.asked, connections: tab.connections() }).toStrictEqual({
+      asked: ["open on 1"],
       connections: 1,
     });
   });
-});
 
-describe("a preview whose connection drops as the draft's last write comes", () => {
-  afterEach(() => {
-    vi.useRealTimers();
+  it("takes a build pushed while its frame opened, and once only as the page follows the draft again and is told it once more, converging on the newest", async () => {
+    const tab = answeringOpens();
+    // Pushed while the frame opened: the page heard it first.
+    const tellings: DraftTellings = {
+      latest: 2,
+      built: builtAt(2),
+      listener: undefined,
+    };
+    const preview = await previewFollowing(tab.link, tellings);
+    await vi.waitFor(() => {
+      expect(preview.handed).toStrictEqual(["desk-2"]);
+    });
+    // The connection dropped and is back: the page follows the draft
+    // again and is told the latest, the same build; then a newer write's,
+    // the one it missed while it was down.
+    tellings.listener?.(builtAt(2));
+    tellings.listener?.(builtAt(3));
+    await vi.waitFor(() => {
+      expect(preview.handed).toStrictEqual(["desk-2", "desk-3"]);
+    });
+    preview.close();
+    tab.leave();
+    expect(tab.asked).toStrictEqual(["open on 1"]);
   });
 
-  it("takes that write once the connection is back, though nothing names a newer one", async () => {
-    vi.useFakeTimers();
-    const tab = droppingOnce();
-    const revisions: DraftRevisions = { latest: 1, listener: undefined };
-    const opened: PreviewBundle = {
-      app: bundle.app,
-      name: "Notes",
-      artifact: "artifact",
-      frameToken: "token",
-      lease: "lease",
-      revision: 1,
-      refresh: pagesAt(1),
+  it("shows the newest build pushed when it comes once the page knows a newer revision, which then doesn't build", async () => {
+    const tab = answeringOpens();
+    const tellings: DraftTellings = {
+      latest: 1,
+      built: undefined,
+      listener: undefined,
     };
-    const { source } = previewPage(
-      { app: bundle.app },
-      atRoot,
-      () => {
-        // The frame's state isn't asked about here.
-      },
-      revisions
-    );
-    const cleanups: (() => void)[] = [];
-    const { target } = source.connect(
-      tab.link,
-      opened,
-      () => {
-        // Core never refuses the build here.
-      },
-      cleanups
-    );
-    const handed: string[] = [];
-    target.followUpdates?.(async ({ entry }) => {
-      handed.push(entry);
-      return await Promise.resolve("applied");
+    const preview = await previewFollowing(tab.link, tellings);
+    // The page knows of revision 3 before revision 2's build comes; then
+    // revision 3 doesn't build.
+    tellings.listener?.({ revision: 3 });
+    tellings.listener?.(builtAt(2));
+    tellings.listener?.({
+      revision: 3,
+      preview: { failed: "page.build_failed" },
     });
-    // Grasp's last write, named once.
-    revisions.listener?.(2);
-    await vi.advanceTimersByTimeAsync(60_000);
-    for (const cleanup of cleanups) {
-      cleanup();
-    }
+    await vi.waitFor(() => {
+      expect(preview.handed).toStrictEqual(["desk-2"]);
+    });
+    preview.close();
     tab.leave();
-    // Once, on the tab's connection made again: no other connection.
-    expect({
-      asked: tab.asked,
-      handed,
-      connections: tab.connections(),
-    }).toStrictEqual({
-      asked: ["2 on 1", "2 on 2"],
-      handed: ["desk-2"],
-      connections: 2,
-    });
   });
 });
 

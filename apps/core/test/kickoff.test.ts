@@ -4,7 +4,7 @@ import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { modelForRole } from "../src/models.ts";
+import { defaultModelOf } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { mockIdp } from "./idp.ts";
@@ -191,13 +191,13 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const chosen = { models: [mistral, euModel] };
     let unchosen;
     try {
-      modelForRole({ models: [] }, "careful");
+      defaultModelOf({ models: [] });
     } catch (error) {
       unchosen = modelErrors.codeOf(error);
     }
     expect({
-      quick: modelForRole(chosen, "quick"),
-      careful: modelForRole(chosen, "careful"),
+      quick: defaultModelOf(chosen),
+      careful: defaultModelOf(chosen),
       unchosen,
     }).toStrictEqual({
       quick: mistral,
@@ -275,7 +275,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     });
   });
 
-  it("gives the company's admin the suites and places the company named, and Stephen's words about its work, only as far as the kickoff said it", async () => {
+  it("gives the company's admin the suites, places and HR platform the company named, and Stephen's words about its work, only as far as the kickoff said it", async () => {
     const staff = adminKickoff();
     const { api: admin } = await signedInApi(idp, "admin");
     const example = {
@@ -320,7 +320,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const namedBy = async (said: string) => {
       await staff.answerKickoff("systems", said);
       const { context: named } = await admin.onboarding.view();
-      return [named.suites, named.sources];
+      return [named.suites, named.sources, named.hr];
     };
     expect({
       before: [before.suites, before.sources],
@@ -329,14 +329,18 @@ describe("the kickoff", { timeout: 60_000 }, () => {
       mixed: await namedBy("Microsoft 365 for mail, our files in gdrive."),
       // "Google" alone names no suite.
       analytics: await namedBy("Google Analytics and Microsoft 365."),
+      // Of two HR platforms, the one said first.
+      hr: await namedBy("Salaries run in Loket, leave in AFAS Profit."),
     }).toStrictEqual({
       // Salesforce and Excel name no suite and no place.
       before: [[], []],
-      mixed: [["microsoft", "google"], ["drive"]],
-      analytics: [["microsoft"], []],
+      mixed: [["microsoft", "google"], ["drive"], null],
+      analytics: [["microsoft"], [], null],
+      hr: [[], [], "Loket"],
       context: {
         suites: ["google"],
         sources: ["notion"],
+        hr: null,
         words: {
           en: {
             business: "",

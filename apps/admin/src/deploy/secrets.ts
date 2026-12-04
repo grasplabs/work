@@ -3,8 +3,9 @@
  *
  * A client's own secrets are derived, never stored: each is
  * `HMAC(masterKey, "<purpose>:<clientId>:<generation>")`
- * (`deriveClientSecret`), the router secret under `ROUTER_KEY` and the
- * rest under `CLIENT_KEY`, both from Secrets Store. Everything else a
+ * (`deriveClientSecret`), the router secret under `ROUTER_KEY`, the
+ * secret the admin's calls are signed from under `ADMIN_KEY`, and the
+ * rest under `CLIENT_KEY`, all from Secrets Store. Everything else a
  * Worker needs is shared by every client (the OAuth apps' secrets, the
  * Composio key), and the caller passes it.
  *
@@ -17,6 +18,7 @@
  * so, `clients.rotation_live_at`) and for `rotationWindowMs` after, the
  * keys that support rotation also get the previous generation's value: core accepts the
  * previous router secret while every router isolate moves to the new one,
+ * and the admin's calls signed from the previous admin call secret,
  * connect checks capabilities signed with the previous key, and its cron
  * seals tokens again under the new vault key. Connect's previous vault
  * key stays after the window (`keptAfterWindow`). Rotating also changes
@@ -26,6 +28,10 @@
 import "@tanstack/react-start/server-only";
 import { deriveClientSecret } from "@grasp-os/shared/client-secrets";
 import type { SecretEncoding } from "@grasp-os/shared/client-secrets";
+import {
+  adminCallEncoding,
+  adminCallPurpose,
+} from "@grasp-os/shared/deployer/admin-call";
 import type { WorkerEntry } from "@grasp-os/shared/release";
 
 import type { Secret } from "../cloudflare/workers.ts";
@@ -46,6 +52,8 @@ export interface DeploySecrets {
   routerKey: string;
   /** `CLIENT_KEY`: each client's other secrets are derived from it. */
   clientKey: string;
+  /** `ADMIN_KEY`: each client's admin call secret is derived from it. */
+  adminKey: string;
   /**
    * The secrets shared by every client, by app (`core`, `connect`), then
    * by name. Never a reserved name (`reservedSecretNames`).
@@ -58,7 +66,7 @@ interface DerivedSecret {
   name: string;
   /** The label it's derived under. */
   purpose: string;
-  master: "routerKey" | "clientKey";
+  master: "routerKey" | "clientKey" | "adminKey";
   /** As the Worker parses it. */
   encoding: SecretEncoding;
   /** Where the previous generation's value goes, for a key its Worker rotates. */
@@ -77,6 +85,20 @@ const routerSecret: DerivedSecret = {
   master: "routerKey",
   encoding: "hex",
   previous: "ROUTER_SECRET_PREVIOUS",
+};
+
+/**
+ * What the admin's calls to core are signed from (core's
+ * src/console-signed.ts, `adminSigned`), and nothing else: 64 hex
+ * characters. Under `ADMIN_KEY`, so the admin signs its calls without
+ * `CLIENT_KEY`, which every other secret of core's derives from.
+ */
+const adminCallSecret: DerivedSecret = {
+  name: "ADMIN_CALL_SECRET",
+  purpose: adminCallPurpose,
+  master: "adminKey",
+  encoding: adminCallEncoding,
+  previous: "ADMIN_CALL_SECRET_PREVIOUS",
 };
 
 /** Core's auth secret (core's src/auth/auth.ts): 64 hex characters. */
@@ -117,7 +139,7 @@ const tokenEncryptionKey: DerivedSecret = {
 
 /** Each app's derived secrets. */
 const derivedSecrets: Readonly<Record<string, readonly DerivedSecret[]>> = {
-  core: [routerSecret, authSecret, capabilityKey()],
+  core: [routerSecret, authSecret, capabilityKey(), adminCallSecret],
   connect: [
     capabilityKey("CAPABILITY_SIGNING_KEY_PREVIOUS"),
     tokenEncryptionKey,
@@ -125,17 +147,29 @@ const derivedSecrets: Readonly<Record<string, readonly DerivedSecret[]>> = {
 };
 
 /**
+ * The generation `client`'s core and the router's map are at: the one
+ * before a raised generation, until the deploy that publishes it makes it
+ * live (`rotationLiveAt`, set as the map takes the new one); during that
+ * deploy core holds both (`previous`).
+ */
+export const liveGeneration = ({
+  generation,
+  rotationLiveAt,
+}: Pick<ClientGeneration, "generation" | "rotationLiveAt">): number =>
+  generation > 1 && rotationLiveAt === null ? generation - 1 : generation;
+
+/**
  * Client `clientId`'s core auth secret at `generation`, as its core has
- * it: what the admin signs what it asks core with keys derived from
- * (src/clients/onboarding.ts).
+ * it: what the deployer signs its probes with keys derived from
+ * (src/hosting/probe.ts).
  */
 export const clientAuthSecret = async (
-  secrets: Pick<DeploySecrets, "routerKey" | "clientKey">,
+  secrets: Pick<DeploySecrets, "clientKey">,
   clientId: string,
   generation: number
 ): Promise<string> =>
   await deriveClientSecret(
-    secrets[authSecret.master],
+    secrets.clientKey,
     authSecret.purpose,
     clientId,
     generation,
@@ -196,7 +230,7 @@ export interface ClientGeneration {
  */
 export const derivedWorkerSecrets = async (
   app: string,
-  keys: Pick<DeploySecrets, "routerKey" | "clientKey">,
+  keys: Pick<DeploySecrets, "routerKey" | "clientKey" | "adminKey">,
   client: ClientGeneration,
   now: Date
 ): Promise<Map<string, string>> => {

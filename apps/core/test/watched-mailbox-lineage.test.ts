@@ -6,9 +6,11 @@ import { z } from "zod";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import {
+  askedAnd,
   consentCode,
   graphControlUrl,
   graphSentUrl,
+  stephenGoogleUrl,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -22,7 +24,7 @@ import {
 import type { Person } from "./json-workflow-apps.ts";
 import { runMinuteTasks, runQuarterHourTasks } from "./maintenance.ts";
 import { configuredLimits } from "./quota-limits.ts";
-import { acmeTenant } from "./sign-in-config.ts";
+import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { routed, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -138,30 +140,71 @@ const enveloped = (text: string): string => {
   return JSON.stringify({ format: "json", document });
 };
 
+/** A step's argument a workflow writes: a value, or an expression. */
+type StepArg = Readonly<Record<string, unknown>>;
+
 /**
- * A catalog contract of `admin`'s of exactly `mail.send`, as connect
- * serves it to `connectionId` (`microsoft-365.mail@1`): its key.
+ * A provider's send as a workflow calls it: its tool, the contract it is
+ * in, and its arguments, as its vendor names them, for mail from `from`
+ * to `to`, its subject `subject`, its body "Again.".
+ */
+interface MailSend {
+  contract: string;
+  tool: string;
+  args: (from: string, to: string, subject: StepArg) => StepArg;
+}
+
+/** Microsoft 365's send, as Graph's sendMail takes its message. */
+const graphSend: MailSend = {
+  contract: "microsoft-365.users@1",
+  tool: "users.sendMail",
+  args: (from, to, subject) => ({
+    mailbox: from,
+    message: {
+      toRecipients: [{ emailAddress: { address: to } }],
+      subject,
+      body: { content: "Again." },
+    },
+  }),
+};
+
+/** Gmail's send, named as Google names it. */
+const gmailSend: MailSend = {
+  contract: "google-workspace.gmail.users.messages@1",
+  tool: "gmail.users.messages.send",
+  args: (from, to, subject) => ({
+    userId: from,
+    to: [to],
+    subject,
+    body: "Again.",
+  }),
+};
+
+/**
+ * A catalog contract of `admin`'s of exactly `sending`'s tool, as connect
+ * serves it to `connectionId`: its key.
  */
 const sendContract = async (
   admin: Person,
-  connectionId: string
+  connectionId: string,
+  sending: MailSend = graphSend
 ): Promise<string> => {
   const served = await env.CONNECT.connectorContract({
-    contract: "microsoft-365.mail@1",
+    contract: sending.contract,
     connectionId,
   });
   const send = Object.values(served.actions).find(
-    ({ tool }) => tool === "mail.send"
+    ({ tool }) => tool === sending.tool
   );
   if (send === undefined) {
-    throw new Error("Expected mail.send in the contract");
+    throw new Error(`Expected ${sending.tool} in the contract`);
   }
   const key = `mail-${unique()}`;
   await admin.api.workflowResources.publishContract({
     key,
     kind: "connector",
     operations: {
-      "mail.send": {
+      [sending.tool]: {
         input: enveloped(send.input),
         output: enveloped(send.output),
         // As its connector declares it: a send may attach run files.
@@ -180,38 +223,35 @@ const echoInput = {
 
 /**
  * The `echo` workflow, through catalog contract `key`: on mail arriving
- * in a mailbox its trigger watches, it mails `to` from `from`, with the
- * same subject, and returns the event's ID, and the stamp its input was
- * handed, if any (`unstamped` otherwise).
+ * in a mailbox its trigger watches, it mails `to` from `from` by
+ * `sending`, with the same subject, and returns the event's ID, and the
+ * stamp its input was handed, if any (`unstamped` otherwise).
  */
-const echoOf = (key: string, from: string, to: string) => (): string =>
-  JSON.stringify({
-    $schema: workflowSchemaUrl,
-    args: objectSchema(echoInput),
-    returns: objectSchema({
-      id: { kind: "string" },
-      stamp: { kind: "string" },
-    }),
-    result: {
-      id: { $expr: "args.id" },
-      stamp: { $expr: "args.stamp" },
-    },
-    permissions: { connections: { mail: { contract: key } } },
-    steps: [
-      {
-        id: "send",
-        type: "call",
-        connection: "mail",
-        action: "mail.send",
-        args: {
-          mailbox: from,
-          to: [to],
-          subject: { $expr: "args.subject" },
-          body: "Again.",
-        },
+const echoOf =
+  (key: string, from: string, to: string, sending: MailSend = graphSend) =>
+  (): string =>
+    JSON.stringify({
+      $schema: workflowSchemaUrl,
+      args: objectSchema(echoInput),
+      returns: objectSchema({
+        id: { kind: "string" },
+        stamp: { kind: "string" },
+      }),
+      result: {
+        id: { $expr: "args.id" },
+        stamp: { $expr: "args.stamp" },
       },
-    ],
-  });
+      permissions: { connections: { mail: { contract: key } } },
+      steps: [
+        {
+          id: "send",
+          type: "call",
+          connection: "mail",
+          action: sending.tool,
+          args: sending.args(from, to, { $expr: "args.subject" }),
+        },
+      ],
+    });
 
 /**
  * A connector trigger of `admin`'s starting `workflow` on mail received
@@ -251,7 +291,7 @@ const triggerOn = async (
   await requestGranted(idp, admin, {
     subject,
     object: { type: "connection", ...connection },
-    actions: ["mail.list"],
+    actions: ["users.messages.list"],
     binding: `HEAR_${unique().toUpperCase()}`,
   });
   return id;
@@ -319,7 +359,7 @@ const watchingWorkflow = async (
       connectionId: watched.id,
       ...(named === undefined ? {} : { resource: named }),
     },
-    actions: ["mail.send"],
+    actions: ["users.sendMail"],
     binding: `MAIL_${unique().toUpperCase()}`,
   });
   await admin.api.workflowResources.approveBinding(workflow, {
@@ -327,7 +367,7 @@ const watchingWorkflow = async (
     target: {
       kind: "connector",
       permissionId,
-      contract: "microsoft-365.mail@1",
+      contract: "microsoft-365.users@1",
     },
     reviewed: { version: 1 },
   });
@@ -502,6 +542,84 @@ const followHops = async (
     );
   }
 };
+
+/**
+ * A shared Google Workspace account `admin` connects, as `subject`, that
+ * may send mail: its address, at the tests' Google
+ * (stephen-google-fake.ts), which keeps what it sends unsent.
+ */
+const connectSharedGmail = async (admin: Person, subject: string) => {
+  const { url } = await admin.api.connections.start({
+    provider: "google",
+    scope: "shared",
+  });
+  const authorization = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(
+      authorization,
+      signInConfig.google.hostedDomain,
+      subject,
+      askedAnd(
+        authorization,
+        [
+          "openid",
+          "https://www.googleapis.com/auth/userinfo.email",
+          "https://www.googleapis.com/auth/userinfo.profile",
+          "https://www.googleapis.com/auth/gmail.send",
+        ].join(" ")
+      )
+    ),
+    state: authorization.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: admin.session },
+  });
+  const address = `${subject}@${signInConfig.google.hostedDomain}`;
+  const listed = await admin.api.connections.list();
+  const connection = listed.find(({ accountName }) => accountName === address);
+  if (connection === undefined) {
+    throw new Error("Expected the shared Google connection");
+  }
+  // Google answers only for a mailbox the test set.
+  await providers().fetch(stephenGoogleUrl, {
+    method: "POST",
+    body: JSON.stringify({ mailbox: address, events: [], messages: [] }),
+  });
+  return { id: connection.id, address };
+};
+
+const googleWritesSchema = z.object({
+  writes: z.array(
+    z.object({ method: z.string(), path: z.string(), body: z.string() })
+  ),
+});
+
+/** The stamp of the message Gmail was asked to send from `address`, once it was. */
+const gmailStamp = async (address: string): Promise<string> =>
+  await vi.waitFor(
+    async () => {
+      const response = await providers().fetch(stephenGoogleUrl);
+      const { writes } = googleWritesSchema.parse(await response.json());
+      const send = writes.find(
+        ({ path }) =>
+          decodeURIComponent(path) ===
+          `/gmail/v1/users/${address}/messages/send`
+      );
+      const { raw } = z
+        .object({ raw: z.string() })
+        .parse(JSON.parse(send?.body ?? "{}"));
+      const mime = atob(raw.replaceAll("-", "+").replaceAll("_", "/"));
+      const [head = ""] = mime.split("\r\n\r\n");
+      const stamp = head
+        .split("\r\n")
+        .find((line) => line.startsWith("X-Grasp-Stamp:"))
+        ?.slice("X-Grasp-Stamp:".length)
+        .trim();
+      expect(stamp).toBeDefined();
+      return stamp ?? "";
+    },
+    { timeout: 20_000, interval: 200 }
+  );
 
 describe(
   "runs a run's mail to a watched mailbox starts",
@@ -752,6 +870,59 @@ describe(
         to: [`${watching.user}@acme.test`],
         places: ["root", "child"],
       });
+    });
+
+    it("join its lineage when it mails the watched mailbox through Gmail", async () => {
+      const admin = await signedIn("admin");
+      const subject = `team-${crypto.randomUUID()}`;
+      const watched = await connectShared(admin, subject);
+      const address = `${subject}@acme.test`;
+      const gmail = await connectSharedGmail(
+        admin,
+        `sender-${crypto.randomUUID()}`
+      );
+      const key = await sendContract(admin, gmail.id, gmailSend);
+      const { id: workflow } = await publishedWorkflow(
+        admin,
+        echoOf(key, gmail.address, address, gmailSend)
+      );
+      const permissionId = await requestGranted(idp, admin, {
+        subject: { type: "workflow", workflowId: workflow },
+        object: { type: "connection", connectionId: gmail.id },
+        actions: [gmailSend.tool],
+        binding: `MAIL_${unique().toUpperCase()}`,
+      });
+      await admin.api.workflowResources.approveBinding(workflow, {
+        alias: "mail",
+        target: {
+          kind: "connector",
+          permissionId,
+          contract: gmailSend.contract,
+        },
+        reviewed: { version: 1 },
+      });
+      await triggerOn(admin, workflow, watched.id);
+      await runMinuteTasks();
+      const mailSubject = `Ping ${crypto.randomUUID()}`;
+
+      await arrive(
+        subject,
+        inboxMessage({ subject: mailSubject, from: "ann@customer.test" })
+      );
+      await runsEnded(admin, workflow, 1);
+      // Gmail delivers the run's mail to the watched mailbox, its stamp
+      // kept, from the Gmail address it was sent from.
+      const stamp = await gmailStamp(gmail.address);
+      await arrive(
+        subject,
+        inboxMessage({ subject: mailSubject, from: gmail.address, stamp })
+      );
+      await runsEnded(admin, workflow, 2);
+
+      expect({
+        stamped: /^[0-9a-f]{32}$/u.test(stamp),
+        places: await placesOf(workflow),
+      }).toStrictEqual({ stamped: true, places: ["root", "child"] });
     });
 
     it("forget a run's stamps, and what claimed them, once its details are removed", async () => {

@@ -21,7 +21,8 @@ import { ChatThread } from "./thread.tsx";
 
 // A failed answer as the thread shows it: why it failed in people's
 // words for every code the model gateway sends, never the gateway's own
-// message, and Grasp could not be reached for anything else.
+// message; cut off where those words would only say to try again, and for
+// anything else; and the way to pick the turn up where it stopped.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -37,6 +38,7 @@ const everyCode: Readonly<Record<ModelErrorCode, true>> = {
   "model.provider_unavailable": true,
   "model.not_allowed": true,
   "model.rate_limited": true,
+  "model.provider_out_of_credit": true,
   "model.answer_too_long": true,
   "model.failed": true,
   "model.request_refused": true,
@@ -82,13 +84,13 @@ const failedWith = (failures: readonly unknown[]): ChatMessage[] =>
 let root: Root | undefined;
 
 /** Someone signed in, as the app's frame knows them. */
-const signedIn = (role: Identity["role"], staff = false): Identity => ({
+const signedIn = (role: Identity["role"]): Identity => ({
   userId: "ada",
   email: "ada@acme.test",
   name: "Ada",
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: "2026-10-23T00:00:00.000Z",
 });
 
@@ -98,7 +100,8 @@ const showThread = async (
   identity: Identity = signedIn("user"),
   onRetry: () => void = () => {
     // The test reads what the thread says, not a retry.
-  }
+  },
+  onContinue?: () => void
 ): Promise<void> => {
   const rootRoute = createRootRoute();
   const shell = createRoute({
@@ -116,6 +119,7 @@ const showThread = async (
         loaded
         messages={messages}
         onRetry={onRetry}
+        onContinue={onContinue}
         output={null}
         partial={null}
         running={false}
@@ -199,7 +203,13 @@ const noProviderFor = async (identity: Identity, failure = noProvider) => {
 /** A gateway error code, as "model.rate_limited". */
 const gatewayCode = /model\.[a-z_]+/u;
 
-const unreachable = "Grasp could not be reached. Try again.";
+const cutOff = "The answer was cut off.";
+
+/** The ways on a failed answer offers: its buttons' words. */
+const waysOn = (): string[] =>
+  [...document.querySelectorAll("button")]
+    .map((button) => button.textContent.trim())
+    .filter((words) => ["Continue", "Try again", "Ask again"].includes(words));
 
 describe("a failed answer", () => {
   afterEach(() => {
@@ -215,26 +225,16 @@ describe("a failed answer", () => {
       (code) => code !== noProvider && code !== unconfigured
     );
     const said = await alertsFor(failedWith(errors));
-    const gatewayWords = new Set(
-      errors.map((code) => modelErrors.create(code).message)
-    );
 
     expect(said).toHaveLength(Object.keys(everyCode).length - 2);
     expect(
-      said.filter(
-        (words) =>
-          words === "" ||
-          words === unreachable ||
-          gatewayCode.test(words) ||
-          gatewayWords.has(words)
-      )
+      said.filter((words) => words === "" || gatewayCode.test(words))
     ).toStrictEqual([]);
   });
 
-  it("shows the way to connect an AI provider while none is, never an error: to Settings for the organization's own admin, who to ask for anyone else", async () => {
+  it("shows the way to connect an AI provider while none is, never an error: to Settings for the organization's admin, who to ask for anyone else", async () => {
     const admin = await noProviderFor(signedIn("admin"));
     const member = await noProviderFor(signedIn("user"));
-    const staff = await noProviderFor(signedIn("admin", true));
     // Models not set up at all: the same way out, never "have Grasp set them up".
     const unset = await noProviderFor(signedIn("admin"), unconfigured);
 
@@ -242,10 +242,11 @@ describe("a failed answer", () => {
     expect(admin.text).toContain("Connect an AI provider");
     expect(unset).toMatchObject({ alerts: 0, link: "Go to AI providers" });
     expect(unset.text).not.toContain("have Grasp");
-    for (const other of [member, staff]) {
-      expect(other).toMatchObject({ alerts: 0, link: null });
-      expect(other.text).toContain("Ask your admin to connect an AI provider.");
-    }
+    expect({
+      alerts: member.alerts,
+      link: member.link,
+      asks: member.text.includes("Ask your admin to connect an AI provider."),
+    }).toStrictEqual({ alerts: 0, link: null, asks: true });
   });
 
   it("still asks the question again once a provider is connected, without typing it again", async () => {
@@ -266,68 +267,108 @@ describe("a failed answer", () => {
     });
   });
 
-  it("says the AI provider is refusing the key, with the way to check or replace it for the organization's own admins and who to ask for anyone else", async () => {
+  it("says the AI provider is refusing the key, with the way to check or replace it for the organization's admins and who to ask for anyone else", async () => {
     const failed = failedWith(["model.provider_key_failed"]);
 
     const shown = {
       admin: await shownFor(failed, signedIn("admin")),
       member: await shownFor(failed, signedIn("user")),
-      staff: await shownFor(failed, signedIn("admin", true)),
     };
 
-    const askAdmin = {
-      said: [
-        "Your AI provider is refusing your key. Ask your admin to check or replace it in Settings › AI providers.",
-      ],
-      links: [],
-    };
     expect(shown).toStrictEqual({
       admin: {
         said: [
-          "Your AI provider is refusing your key. Check or replace it in Settings › AI providers",
+          "Your AI provider is refusing your company's key. Check or replace it in Settings › AI and spend",
         ],
         links: ["/settings/ai-providers"],
       },
-      member: askAdmin,
-      staff: askAdmin,
+      member: {
+        said: [
+          "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.",
+        ],
+        links: [],
+      },
     });
   });
 
-  it("offers Try again only where asking the same again may mend it: never under a decline, or a chat past the model's window", async () => {
+  it("picks a turn cut off up where it stopped: Continue under an answer cut off, Try again under one whose words say what else helps first (a rate limit, the provider's outage or silence), and nothing under a decline or a chat past the model's window", async () => {
+    let continued = 0;
     const offered = async (failure: ModelErrorCode) => {
-      await showThread(failedWith([failure]));
-      const alert = document.querySelector('[role="alert"]');
-      const again = [...document.querySelectorAll("button")].some(
-        (button) => button.textContent.trim() === "Try again"
+      await showThread(
+        failedWith([failure]),
+        signedIn("user"),
+        undefined,
+        () => {
+          continued += 1;
+        }
       );
-      const shown = { said: alert?.textContent.trim(), again };
+      const shown = {
+        said: document.querySelector('[role="alert"]')?.textContent.trim(),
+        ways: waysOn(),
+      };
+      for (const button of document.querySelectorAll("button")) {
+        if (shown.ways.includes(button.textContent.trim())) {
+          act(() => {
+            button.click();
+          });
+        }
+      }
       cleared();
       return shown;
     };
 
     expect({
+      failed: await offered("model.failed"),
+      timeout: await offered("model.timeout"),
+      rateLimited: await offered("model.rate_limited"),
+      outage: await offered("model.provider_unavailable"),
       declined: await offered("model.declined"),
       tooLong: await offered("model.context_too_long"),
-      timeout: await offered("model.timeout"),
-      outage: await offered("model.provider_unavailable"),
+      continued,
     }).toStrictEqual({
-      declined: { said: "The model declined to answer this.", again: false },
-      tooLong: {
-        said: "This chat is too long for the model. Start a new chat to go on.",
-        again: false,
-      },
+      failed: { said: cutOff, ways: ["Continue"] },
       timeout: {
-        said: "Your AI provider sent nothing for too long, so Grasp gave up on this answer. Try again.",
-        again: true,
+        said: "The AI model took too long to answer. Try again.",
+        ways: ["Try again"],
+      },
+      rateLimited: {
+        said: "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
+        ways: ["Try again"],
       },
       outage: {
-        said: "Your AI provider isn't answering. This is usually an outage on their side; try again in a while.",
-        again: true,
+        said: "The AI model isn't responding, probably because of an outage. Try again later.",
+        ways: ["Try again"],
       },
+      declined: {
+        said: "The AI model declined to answer this. Try asking in a different way.",
+        ways: [],
+      },
+      tooLong: {
+        said: "This chat has become too long. Start a new chat to continue.",
+        ways: [],
+      },
+      continued: 4,
     });
   });
 
-  it("says Grasp could not be reached for a code it doesn't know, or none", async () => {
+  it("offers no way on under a failed answer its turn can't pick up, nor asks the question again from there", async () => {
+    await showThread(failedWith(["model.failed", "model.rate_limited"]));
+
+    expect({
+      said: [...document.querySelectorAll('[role="alert"]')].map((alert) =>
+        alert.textContent.trim()
+      ),
+      ways: waysOn(),
+    }).toStrictEqual({
+      said: [
+        cutOff,
+        "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.",
+      ],
+      ways: [],
+    });
+  });
+
+  it("says an answer a code it doesn't know ended, or none, was cut off", async () => {
     await expect(
       alertsFor(
         failedWith([
@@ -336,6 +377,6 @@ describe("a failed answer", () => {
           undefined,
         ])
       )
-    ).resolves.toStrictEqual([unreachable, unreachable, unreachable]);
+    ).resolves.toStrictEqual([cutOff, cutOff, cutOff]);
   });
 });

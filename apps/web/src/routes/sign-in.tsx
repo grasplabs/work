@@ -106,6 +106,8 @@ const otherSession = async (): Promise<{
 interface WaysInProps {
   connected: boolean;
   signInOptions: readonly SignInOption[];
+  /** A guest signs in here with a code sent by email. */
+  guestSignIn: boolean;
   interviewOnly: boolean;
   error: string | undefined;
   returnTo: string;
@@ -114,7 +116,8 @@ interface WaysInProps {
 /**
  * The website's log-in (frame/sign-in): a button for each way this
  * deployment offers, Grasp staff's own way after them, why the last sign-in
- * was refused over them, and the language at its foot. A chosen way asks
+ * was refused over them, and the language at its foot, with a guest's way
+ * in by code where Grasp sends email. A chosen way asks
  * core where to go at the press and leaves for its identity provider once
  * the door has opened, coming back to `returnTo`; never once the page has
  * gone (the person went Back, or to the code).
@@ -122,6 +125,7 @@ interface WaysInProps {
 const WaysIn = ({
   connected,
   signInOptions,
+  guestSignIn,
   interviewOnly,
   error,
   returnTo,
@@ -155,7 +159,7 @@ const WaysIn = ({
       again={failed}
       foot={
         <>
-          {connected ? (
+          {connected && guestSignIn ? (
             <Text as="p" color="muted" size="sm">
               {t`Invited as a guest?`}{" "}
               <Link href={codePath}>{t`Sign in with a code`}</Link>
@@ -198,7 +202,7 @@ const WaysIn = ({
  * nothing of theirs to see yet.
  */
 const SignIn = () => {
-  const { connected, signInOptions, interviewOnly, guest } =
+  const { connected, signInOptions, guestSignIn, interviewOnly, guest } =
     Route.useLoaderData();
   const { error, returnTo, by } = Route.useSearch();
   const { core } = Route.useRouteContext();
@@ -210,7 +214,8 @@ const SignIn = () => {
       </OnboardingFrame>
     );
   }
-  if (by === "code" && connected) {
+  // The code is a way in only where Grasp sends email: elsewhere the ways in.
+  if (by === "code" && connected && guestSignIn) {
     return (
       <OnboardingFrame>
         {/* The page's title, heard and not shown: the form is the whole page. */}
@@ -229,6 +234,7 @@ const SignIn = () => {
     <WaysIn
       connected={connected}
       error={error}
+      guestSignIn={guestSignIn}
       interviewOnly={interviewOnly}
       returnTo={returnTo}
       signInOptions={signInOptions}

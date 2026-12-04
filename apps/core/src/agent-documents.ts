@@ -7,7 +7,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { changeableAgent, firstAgentId, readableAgent } from "./agents.ts";
+import { changeableAgent, firstAgentId } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { readChatFile } from "./chat-files.ts";
 import { agentDocuments, agents } from "./db/core/schema.ts";
@@ -23,8 +23,8 @@ import type { LocalExtractorEnv } from "./files/extract.ts";
 // `chatAgentId`), so nothing hands a document to a model: it is kept for
 // when agents work again, and the pages list, add and remove it.
 //
-// The company's own admins add and remove a company agent's documents,
-// never Grasp staff, who read their names only. A person's own agent's
+// The company's own admins add and remove a company agent's documents.
+// A person's own agent's
 // documents are that person's alone, to read, add and remove
 // (agents.ts). Each change is audited with the document's
 // ID, type and size, never its name or text.
@@ -66,7 +66,7 @@ const documentOf = (row: {
 
 /**
  * The documents of the agent `agentId`, the oldest first, without their
- * text: for the company's admins, and Grasp staff, who read only. Throws
+ * text: for the company's admins. Throws
  * `agent.unknown`.
  */
 export const listAgentDocuments = async (
@@ -74,7 +74,7 @@ export const listAgentDocuments = async (
   identity: Identity,
   agentId: unknown
 ): Promise<AgentDocument[]> => {
-  const { id } = await readableAgent(env, identity, agentId);
+  const { id } = await changeableAgent(env, identity, agentId);
   const rows = await drizzle(env.DB)
     .select(card)
     .from(agentDocuments)
@@ -220,7 +220,7 @@ export const addAgentDocument = async (
     await auditedBatch(env, db, [
       db.insert(agentDocuments).select(
         sql`SELECT ${document.id}, ${id}, ${document.name}, ${document.type},
-            ${document.bytes}, ${read.text.length}, ${read.text}, ${identity.userId},
+            ${document.bytes}, ${read.text}, ${identity.userId},
             ${document.addedAt.getTime()} WHERE ${holds}`
       ),
       outboxedIfChanged(db, {

@@ -5,19 +5,42 @@
  * content to install: it fails on any failure core or workerd logs before
  * that. Then opens the frontend through the on-prem profile's assets
  * service, and delivers signed raw mail to core's ingress, as the router
- * does in the cloud and a mail bridge on-prem. Keeps the code on-prem
- * ready: only platform APIs that also run on workerd.
+ * does in the cloud and a mail bridge on-prem. Connect, built as it ships,
+ * runs beside core with an install's three networks (workerd-smoke-config
+ * .ts), and the run waits for core's clock to reach it over core's
+ * `CONNECT` binding: every task of core's clock run, those that call
+ * connect among them, and connect's own clock armed by one of them and
+ * every one of its tasks run on its D1, with nothing failing meanwhile.
+ * Keeps the code on-prem ready: only platform APIs that also run on
+ * workerd.
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
+import { setTimeout as sleep } from "node:timers/promises";
 
+import { z } from "zod";
+
+import { bundleCore } from "../apps/core/bundle.ts";
+import { brotliTwinPath } from "../packages/compiler/src/brotli.ts";
+import { compilerAssets, kitFilePath } from "../packages/compiler/src/kit.ts";
 import {
   mailIngressRequest,
   mailRejectedStatus,
@@ -25,6 +48,7 @@ import {
   signMail,
 } from "../packages/shared/src/mail-ingress.ts";
 import type { RawMail } from "../packages/shared/src/mail-ingress.ts";
+import { pageKitPath } from "../packages/shared/src/page-limits.ts";
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
 import { writeAssetsService } from "./workerd-assets.ts";
 import { d1DatabasesOf, writeD1Service } from "./workerd-d1.ts";
@@ -33,17 +57,28 @@ import { writeR2Service } from "./workerd-r2.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import {
+  connectWranglerConfig,
   coreWranglerConfig,
   smokeConfig,
   smokeHostname,
 } from "./workerd-smoke-config.ts";
-import { coreStarted, installedOnWorkerd } from "./workerd-smoke-start.ts";
+import {
+  checkedOnWorkerd,
+  coreStarted,
+  installedOnWorkerd,
+} from "./workerd-smoke-start.ts";
 import type { KnownGap } from "./workerd-smoke-start.ts";
 
 const ROUTER_SECRET = "smoke-router-secret";
 const ATTEMPTS = 50;
 const RETRY_DELAY_MS = 100;
 const INSTALL_TIMEOUT_MS = 120_000;
+/**
+ * How long core's and connect's clocks may take to run once: core arms its
+ * own clock on its first request and runs its tasks a second later, one of
+ * which arms connect's, whose tasks run a second after that.
+ */
+const CLOCKS_TIMEOUT_MS = 60_000;
 
 /**
  * What the on-prem profile can't do yet, so the install can't complete:
@@ -52,13 +87,20 @@ const INSTALL_TIMEOUT_MS = 120_000;
  * be complete.
  */
 const knownGaps: KnownGap[] = [];
-const core = path.join(import.meta.dirname, "../apps/core");
+const core = path.dirname(coreWranglerConfig);
+const connect = path.dirname(connectWranglerConfig);
 const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
+// Connect's bundle, in a directory of its own beside core's.
+const connectOut = path.join(out, "connect");
 
-// The same build core's deploy runs, so the bundle below is what ships.
+// The same build and bundle core's release runs, so what's served below
+// is what ships. First: bundling core empties `out`.
 execFileSync("vp", ["run", "build"], { cwd: core, stdio: "inherit" });
-execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", out], {
-  cwd: core,
+await bundleCore(out);
+// And connect's, which its release bundles with Wrangler's dry run.
+execFileSync("vp", ["run", "build"], { cwd: connect, stdio: "inherit" });
+execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", connectOut], {
+  cwd: connect,
   stdio: "inherit",
 });
 
@@ -77,16 +119,20 @@ const freePort = async (): Promise<number> => {
 };
 const PORT = await freePort();
 
-// Durable Object migrations, the Grasp skills and oxc-parse.wasm are
-// bundled next to index.js (`bundledModules`).
+// Core's chunks, its Durable Object migrations, the Grasp skills and
+// oxc-parse.wasm are bundled next to index.js (`bundledModules`).
 const modules = [
   `(name = "index.js", esModule = embed "index.js")`,
   ...bundledModules(out),
 ];
-checkMinified(out);
+await checkMinified(out);
 
-// The on-prem profile's D1 service, and core's D1 migrations for it.
-writeD1Service(out, d1DatabasesOf(coreWranglerConfig));
+// The on-prem profile's D1 service, and core's and connect's D1 migrations
+// for it.
+writeD1Service(out, [
+  ...d1DatabasesOf(coreWranglerConfig),
+  ...d1DatabasesOf(connectWranglerConfig),
+]);
 // And its R2 service, and its assets service (over apps/web/dist, which
 // `vp run --filter @grasp-os/web build` fills and core's build adds the
 // compiler to).
@@ -97,6 +143,9 @@ writeAssetsService(out);
 // with the rest of `out`.
 const storage = path.join(out, "storage");
 mkdirSync(storage);
+// And connect's, apart from core's: both have a class named `Clock`.
+const connectStorage = path.join(out, "connect-storage");
+mkdirSync(connectStorage);
 // And the R2 service its objects' bodies, as files.
 const files = path.join(out, "files");
 mkdirSync(files);
@@ -212,6 +261,145 @@ const frontendServed = async (origin: string): Promise<void> => {
   }
 };
 
+/**
+ * A file of the kit, as a frame imports it through core and the on-prem
+ * assets service: compressed as the release built it, under the length
+ * of what it built, to a client that takes Brotli, and as it is to one
+ * that doesn't, each decoding to the bytes its name is the hash of.
+ * Node's `fetch` decodes Brotli.
+ */
+const kitServed = async (origin: string): Promise<void> => {
+  const version = /"(?<version>[0-9a-f]+)"/u.exec(
+    readFileSync(
+      path.join(import.meta.dirname, "../packages/compiler/dist/version.js"),
+      "utf-8"
+    )
+  )?.groups?.version;
+  const release = path.join(
+    import.meta.dirname,
+    "../apps/web/dist",
+    compilerAssets.directory(version ?? "")
+  );
+  const [file = ""] = Object.values(
+    z
+      .object({ files: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(release, compilerAssets.kitFiles), "utf-8")
+        )
+      ).files
+  );
+  const twinBytes = statSync(
+    path.join(release, brotliTwinPath(kitFilePath(file)))
+  ).size;
+  for (const accept of ["gzip, deflate, br", "gzip, deflate"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    const response = await fetch(new URL(`${pageKitPath}/${file}.js`, origin), {
+      headers: {
+        [routerSecretHeader]: ROUTER_SECRET,
+        "accept-encoding": accept,
+      },
+    });
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const encoding = response.headers.get("content-encoding");
+    const length = Number(response.headers.get("content-length"));
+    const served = {
+      named: createHash("sha256").update(bytes).digest("hex") === file,
+      encoding,
+      length:
+        encoding === "br" ? length === twinBytes : length === bytes.length,
+    };
+    const expected = {
+      named: true,
+      encoding: accept.includes("br") ? "br" : null,
+      length: true,
+    };
+    if (!response.ok || JSON.stringify(served) !== JSON.stringify(expected)) {
+      throw new Error(
+        `the kit's file ${file} for ${accept}: core answered ${String(response.status)} ${JSON.stringify(served)}`
+      );
+    }
+  }
+};
+
+/** A task's row in a clock's own database (@grasp-os/workerflow/clock). */
+const clockTaskSchema = z.object({
+  name: z.string(),
+  outcome: z.string().nullable(),
+});
+
+/** SQLite's `SQLITE_BUSY`: a writer holds the database for now. */
+const sqliteBusy = 5;
+
+/**
+ * Whether reading a clock's database failed only because it isn't ready:
+ * its table not made yet (it comes with the clock's first alarm), or a
+ * write in progress. Anything else is the smoke's failure.
+ */
+const notReadYet = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.message === "no such table: clock_tasks" ||
+    Reflect.get(error, "errcode") === sqliteBusy);
+
+/**
+ * The tasks the clock whose Durable Objects are in `objects` has recorded
+ * in its object's database on disk, read only: none until something armed
+ * it and its alarm ran.
+ */
+const clockTasksIn = (objects: string): z.infer<typeof clockTaskSchema>[] => {
+  const dir = path.join(objects, "Clock");
+  const file = existsSync(dir)
+    ? readdirSync(dir).find((name) => name.endsWith(".sqlite"))
+    : undefined;
+  if (file === undefined) {
+    return [];
+  }
+  const db = new DatabaseSync(path.join(dir, file), { readOnly: true });
+  try {
+    return z
+      .array(clockTaskSchema)
+      .parse(db.prepare("SELECT name, outcome FROM clock_tasks").all());
+  } catch (error) {
+    if (notReadYet(error)) {
+      return [];
+    }
+    throw error;
+  } finally {
+    db.close();
+  }
+};
+
+/**
+ * Resolves once core reached connect over its `CONNECT` binding and both
+ * ran on plain workerd: core's clock ran every one of its tasks once, among
+ * them those that call connect (its `connect.clock` task calls connect's
+ * `ensureClock`, the only call that arms connect's clock here; others take
+ * connect's audit events and connector events and read its reader groups),
+ * and connect's clock ran every one of its own, on its D1. Rejects on a
+ * task that failed.
+ */
+const clocksRan = async (signal: AbortSignal): Promise<void> => {
+  const clocks = { core: storage, connect: connectStorage };
+  while (!signal.aborted) {
+    const ran = Object.entries(clocks).map(([worker, dir]) => {
+      const tasks = clockTasksIn(dir);
+      const failed = tasks.filter(({ outcome }) => outcome === "failed");
+      if (failed.length > 0) {
+        throw new Error(
+          `${worker}'s clock tasks failed: ${failed.map(({ name }) => name).join(", ")}`
+        );
+      }
+      return tasks.length > 0 && tasks.every(({ outcome }) => outcome === "ok");
+    });
+    if (ran.every(Boolean)) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- polled one after the other
+    await sleep(RETRY_DELAY_MS);
+  }
+};
+
 // Everything from here runs inside the scope that stops the sandbox
 // supervisor and core and removes `out`, however the run ends.
 let sandbox: SandboxSupervisor | undefined;
@@ -227,8 +415,15 @@ try {
       port: PORT,
       sandboxSocket: sandbox.socket,
       routerSecret: ROUTER_SECRET,
+      // Fresh for the run, as an install makes its own: 32 random bytes.
+      capabilitySigningKey: randomBytes(32).toString("base64"),
+      tokenEncryptionKey: randomBytes(32).toString("base64"),
       modules,
+      connectModules: [
+        `(name = "index.js", esModule = embed "connect/index.js")`,
+      ],
       storage,
+      connectStorage,
       files,
     })
   );
@@ -251,6 +446,10 @@ try {
     });
   }
   const lines = createInterface({ input: output })[Symbol.asyncIterator]();
+  // Read by one check after another: none may close it when it stops.
+  const workerdLines = {
+    [Symbol.asyncIterator]: () => ({ next: async () => await lines.next() }),
+  };
 
   await coreStarted(coreProcess, {
     url: `http://127.0.0.1:${PORT}/health`,
@@ -261,7 +460,7 @@ try {
   });
   const excused = await installedOnWorkerd(
     coreProcess,
-    { [Symbol.asyncIterator]: () => lines },
+    workerdLines,
     knownGaps,
     INSTALL_TIMEOUT_MS
   );
@@ -269,11 +468,20 @@ try {
     console.warn(`known on-prem gap: ${why}`);
   }
   await frontendServed(`http://127.0.0.1:${PORT}`);
+  await kitServed(`http://127.0.0.1:${PORT}`);
   await mailDelivered(`http://127.0.0.1:${PORT}`);
+  await checkedOnWorkerd(
+    coreProcess,
+    workerdLines,
+    knownGaps,
+    "core's and connect's clocks had run",
+    clocksRan,
+    CLOCKS_TIMEOUT_MS
+  );
   console.info(
     excused.length === 0
-      ? "core runs on workerd, its built-in content installed, it serves the frontend, and it takes signed mail"
-      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend, and it takes signed mail"
+      ? "core runs on workerd, its built-in content installed, it serves the frontend and the kit, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
+      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend and the kit, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
   );
 } finally {
   server?.kill();

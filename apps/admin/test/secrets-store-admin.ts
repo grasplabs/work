@@ -38,6 +38,7 @@ export const adminSecrets = (tokens: {
   [env.DEPLOYER_API_TOKEN, tokens.deployer],
   [env.ROUTER_KEY, "test-router-key"],
   [env.CLIENT_KEY, "test-client-key"],
+  [env.ADMIN_KEY, "test-admin-key"],
   [env.ENTRA_CLIENT_SECRET, "entra-secret"],
   [env.MICROSOFT_CLIENT_SECRET, "microsoft-secret"],
   [env.GOOGLE_CLIENT_SECRET, "google-secret"],
@@ -51,6 +52,11 @@ export const adminSecrets = (tokens: {
   [env.ANTHROPIC_API_KEY, ""],
   [env.MISTRAL_API_KEY, ""],
   [env.OPENROUTER_API_KEY, ""],
+  // The directory's own OAuth apps likewise (test/deploy-context.test.ts).
+  [env.GOOGLE_DIRECTORY_CLIENT_ID, ""],
+  [env.GOOGLE_DIRECTORY_CLIENT_SECRET, ""],
+  [env.MICROSOFT_DIRECTORY_CLIENT_ID, ""],
+  [env.MICROSOFT_DIRECTORY_CLIENT_SECRET, ""],
   // Empty, as a store nobody put Stripe's key in reads: a test that
   // reads Stripe sets it (test/admin-billing.test.ts).
   [env.STRIPE_RESTRICTED_KEY, ""],

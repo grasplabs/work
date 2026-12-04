@@ -16,6 +16,7 @@ import path from "node:path";
 import { build } from "vite-plus";
 import type { InlineConfig, Rolldown } from "vite-plus";
 
+import { buildConnectorSdk } from "./build-connectors.ts";
 import { compilerAssets } from "./src/kit.ts";
 
 const root = import.meta.dirname;
@@ -41,22 +42,37 @@ export const chunksOf = (
     .flatMap((output) => ("output" in output ? output.output : []))
     .filter((file) => file.type === "chunk");
 
+/** Where the package builder's code imports the SDK's connector modules. */
+const connectorSdkImport = "#connector-sdk";
+const connectorSdkId = "\0connector-sdk-module";
+
 /**
  * The package builder's module (src/packages/worker.ts), which core runs
  * in an isolate of its own for each use. It runs without Node.js
- * compatibility: nothing it bundles may import Node's built-ins.
+ * compatibility: nothing it bundles may import Node's built-ins. It
+ * carries the SDK's connector entries as their modules, which it builds a
+ * connector with (`buildConnectorSdk`).
  */
 export const buildPackageBuilder = async (): Promise<string> => {
+  const sdkModules = await buildConnectorSdk();
   const config: InlineConfig = {
     configFile: false,
     root,
     logLevel: "warn",
     mode: "production",
+    plugins: [
+      {
+        name: "connector-sdk",
+        enforce: "pre",
+        resolveId: (id) => (id === connectorSdkImport ? connectorSdkId : null),
+        load: (id) =>
+          id === connectorSdkId
+            ? `export default ${JSON.stringify(sdkModules)};`
+            : null,
+      },
+    ],
     resolve: {
       conditions: ["workerd", "worker", "browser"],
-      // Node's CommonJS lexer as JavaScript: its default build compiles
-      // WebAssembly from bytes, which the builder's isolate can't.
-      alias: { "cjs-module-lexer": require.resolve("cjs-module-lexer") },
     },
     ssr: { noExternal: true, target: "webworker" },
     define: production,

@@ -6,13 +6,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch } from "../audit-outbox.ts";
-import {
-  accounts,
-  auditOutbox,
-  members,
-  organizations,
-  users,
-} from "../db/core/schema.ts";
+import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { entraSubject, isErasedSubject } from "../erased-people.ts";
 import { mayAct, organizationId } from "./auth.ts";
@@ -109,7 +103,7 @@ export const madeMemberStatements = (
     db
       .insert(members)
       .select(
-        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}, NULL, NULL, NULL
+        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}, NULL, NULL
           FROM json_each(${made}) WHERE ${madeNow} AND ${mayAct(sql`value ->> 1`)}`
       )
       .onConflictDoNothing(),
@@ -165,15 +159,6 @@ export const memberFromDirectory = async (
     WHERE ${accounts.providerId} = ${directoryProviderId}
       AND ${accounts.accountId} = ${oid}
   )`;
-  await db
-    .insert(organizations)
-    .values({
-      id: organizationId,
-      name: "Organization",
-      slug: organizationId,
-      createdAt: now,
-    })
-    .onConflictDoNothing();
   // One batch: the user, their account and membership, and its event, all
   // or none; nothing at all when another message made them first. The
   // tenant is the deployment's own, the only one its directory is read in

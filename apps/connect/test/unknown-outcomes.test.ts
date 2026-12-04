@@ -8,13 +8,13 @@ import type {
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
 import {
   agentFor,
   appFor,
   auditEvents,
   callAs,
+  classesNow,
   connectAccount,
   originOf,
   outcome,
@@ -26,12 +26,12 @@ import { invoices } from "./fixtures/graph.ts";
 import { fakeGraph } from "./graph-api.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 import { claimedAgo, parsedRequests, callTool as call } from "./tool-calls.ts";
-import type { Connection } from "./tool-calls.ts";
+import type { Connection, Input } from "./tool-calls.ts";
 
 // Calls of unknown outcome resolved by the person they acted for (spec
 // 14.3), through connect's real call path against Graph's recorded
 // answers. What can go wrong, first: someone else resolves it (another
-// person, staff, an ordinary call's capability, one for the other choice);
+// person, an ordinary call's capability, one for the other choice);
 // a resolution capability used to make a call; "it didn't happen" letting
 // the call go twice, or with other input; "it happened" letting it go
 // again; a resolution racing a recovery, either way round; and anything
@@ -48,11 +48,24 @@ const connected = async (): Promise<Connection> => {
   return { id, person };
 };
 
+/** An email, as a draft is made of it. */
 const email = {
   mailbox: invoices,
   subject: "Payment of invoice 2026-0041",
-  body: "Paid today.",
-  to: ["billing@northwind.example.org"],
+  body: { content: "Paid today." },
+  toRecipients: [
+    { emailAddress: { address: "billing@northwind.example.org" } },
+  ],
+};
+
+/** The same email, as it is sent. */
+const sent = {
+  mailbox: invoices,
+  message: {
+    subject: email.subject,
+    body: email.body,
+    toRecipients: email.toRecipients,
+  },
 };
 
 /** The writes that reached Graph. */
@@ -61,14 +74,14 @@ const writes = () =>
     ({ host, method }) => host === "graph.microsoft.com" && method !== "GET"
   );
 
-const send = async (connection: Connection, key: string, input = email) =>
-  await call(connection, "mail.send", input, {
+const send = async (connection: Connection, key: string, input: Input = sent) =>
+  await call(connection, "users.sendMail", input, {
     resource: invoices,
     idempotencyKey: key,
   });
 
 const draft = async (connection: Connection, key: string) =>
-  await call(connection, "mail.createDraft", email, {
+  await call(connection, "users.messages.create", email, {
     resource: invoices,
     idempotencyKey: key,
   });
@@ -110,6 +123,7 @@ const resolutionCapability = async (
   const { claim = await claimOf(key), ...signed } = extra;
   return await signCapability(env.CAPABILITY_SIGNING_KEY, authority, {
     origin: originOf(authority),
+    classesOn: classesNow.classes,
     connectionId: key.connectionId,
     resource: invoices,
     action: key.action,
@@ -183,25 +197,21 @@ describe("a call of unknown outcome", () => {
     const listed = await exports.default.listUnknownOutcomes(connection.person);
     const one = await exports.default.unknownOutcome({
       person: connection.person,
-      key: keyOf(connection, "mail.send", "run-1:send"),
+      key: keyOf(connection, "users.sendMail", "run-1:send"),
     });
     expect({
       lost,
       listed,
       same: one,
       others: await exports.default.listUnknownOutcomes(someone()),
-      staff: await exports.default.listUnknownOutcomes({
-        ...connection.person,
-        staff: true,
-      }),
     }).toMatchObject({
       lost: "connect.outcome_unknown",
       listed: [
         {
-          key: keyOf(connection, "mail.send", "run-1:send"),
+          key: keyOf(connection, "users.sendMail", "run-1:send"),
           resource: invoices,
           description: { title: "Send an email" },
-          input: JSON.stringify(email),
+          input: JSON.stringify(sent),
           origin: {
             mode: "workflow",
             appVersion: null,
@@ -211,11 +221,10 @@ describe("a call of unknown outcome", () => {
       ],
       same: listed[0],
       others: [],
-      staff: [],
     });
   });
 
-  it("is listed for the organization's own admins without what was sent, its key or its origin, and refused to anyone else, staff included", async () => {
+  it("is listed for the organization's own admins without what was sent, its key or its origin, and refused to anyone else", async () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-admins:send"));
@@ -245,15 +254,12 @@ describe("a call of unknown outcome", () => {
       builder: await outcome(
         exports.default.listAllUnknownOutcomes(someone("builder"))
       ),
-      staff: await outcome(
-        exports.default.listAllUnknownOutcomes({ ...admin, staff: true })
-      ),
     }).toMatchObject({
       theirs: [
         {
           onBehalfOf: connection.person.userId,
           connectionId: connection.id,
-          action: "mail.send",
+          action: "users.sendMail",
           title: "Send an email",
           resource: invoices,
         },
@@ -262,7 +268,6 @@ describe("a call of unknown outcome", () => {
       leaked: false,
       user: "role.forbidden",
       builder: "role.forbidden",
-      staff: "role.forbidden",
     });
   });
 
@@ -293,7 +298,7 @@ describe("a call of unknown outcome", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-2:send"));
-    const key = keyOf(connection, "mail.send", "run-2:send");
+    const key = keyOf(connection, "users.sendMail", "run-2:send");
     await resolve(connection.person, key, "happened");
     expect({
       repeats: [
@@ -335,11 +340,14 @@ describe("a call of unknown outcome", () => {
     await outcome(send(connection, "run-3:send"));
     await resolve(
       connection.person,
-      keyOf(connection, "mail.send", "run-3:send"),
+      keyOf(connection, "users.sendMail", "run-3:send"),
       "not_happened"
     );
     const other = await outcome(
-      send(connection, "run-3:send", { ...email, subject: "Something else" })
+      send(connection, "run-3:send", {
+        ...sent,
+        message: { ...sent.message, subject: "Something else" },
+      })
     );
     const raced = await Promise.all([
       outcome(send(connection, "run-3:send")),
@@ -374,16 +382,12 @@ describe("a call of unknown outcome", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-4:send"));
-    const key = keyOf(connection, "mail.send", "run-4:send");
+    const key = keyOf(connection, "users.sendMail", "run-4:send");
     const owner = agentFor(connection.person.userId);
     const stranger = someone();
     const refused = {
       // Another person, with a capability signed for them.
       stranger: await outcome(resolve(stranger, key, "not_happened")),
-      // Grasp staff, as the person.
-      staff: await outcome(
-        resolve({ ...connection.person, staff: true }, key, "not_happened")
-      ),
       // A capability for an ordinary call, not a resolution.
       ordinary: await outcome(
         resolve(
@@ -422,8 +426,8 @@ describe("a call of unknown outcome", () => {
           {
             connectionId: connection.id,
             resource: invoices,
-            action: "mail.send",
-            input: email,
+            action: "users.sendMail",
+            input: sent,
             idempotencyKey: "run-4:send",
           },
           {
@@ -439,7 +443,7 @@ describe("a call of unknown outcome", () => {
         exports.default.heldOutcome({
           connectionId: connection.id,
           resource: invoices,
-          action: "mail.send",
+          action: "users.sendMail",
           idempotencyKey: "run-4:send",
           capability: await resolutionCapability(key, "not_happened", owner),
         })
@@ -453,7 +457,6 @@ describe("a call of unknown outcome", () => {
     }).toStrictEqual({
       refused: {
         stranger: "connect.outcome_not_found",
-        staff: "connect.outcome_not_found",
         ordinary: "capability.invalid",
         otherChoice: "capability.invalid",
         otherSubject: "capability.invalid",
@@ -463,7 +466,6 @@ describe("a call of unknown outcome", () => {
       writes: 1,
       stillListed: 1,
       recorded: [
-        ["connection.call.resolve_refused", "connect.outcome_not_found"],
         ["connection.call.resolve_refused", "connect.outcome_not_found"],
         ["connection.call.resolve_refused", "capability.invalid"],
         ["connection.call.resolve_refused", "capability.invalid"],
@@ -490,7 +492,7 @@ describe("a call of unknown outcome", () => {
     const lateResolution = await outcome(
       resolve(
         connection.person,
-        keyOf(connection, "mail.createDraft", "run-5:draft"),
+        keyOf(connection, "users.messages.create", "run-5:draft"),
         "happened"
       )
     );
@@ -522,7 +524,7 @@ describe("a call of unknown outcome", () => {
               resolved = await outcome(
                 resolve(
                   connection.person,
-                  keyOf(connection, "mail.createDraft", "run-5:other"),
+                  keyOf(connection, "users.messages.create", "run-5:other"),
                   "happened"
                 )
               );
@@ -559,61 +561,7 @@ describe("a call of unknown outcome", () => {
       ],
     });
   });
-
-  it("holds a run's step while unresolved and connect can't recover it now, and no longer once resolved or recoverable", async () => {
-    const connection = await connected();
-    graph.loseWriteAnswer();
-    await outcome(send(connection, "run-6:send"));
-    graph.loseWriteAnswer();
-    await outcome(draft(connection, "run-6:draft"));
-    const pending = async (idempotencyKey: string) =>
-      await exports.default.anyPending({
-        onBehalfOf: connection.person.userId,
-        idempotencyKey,
-      });
-    const before = {
-      email: await pending("run-6:send"),
-      // Its call may still be out: not yet recoverable.
-      draft: await pending("run-6:draft"),
-      otherPerson: await exports.default.anyPending({
-        onBehalfOf: someone().userId,
-        idempotencyKey: "run-6:send",
-      }),
-    };
-    await claimedAgo(connection);
-    const recoverable = await pending("run-6:draft");
-    await resolve(
-      connection.person,
-      keyOf(connection, "mail.send", "run-6:send"),
-      "happened"
-    );
-    expect({
-      before,
-      recoverable,
-      resolved: await pending("run-6:send"),
-    }).toStrictEqual({
-      before: { email: true, draft: true, otherPerson: false },
-      recoverable: false,
-      resolved: false,
-    });
-  });
 });
-
-/** The details of the error `promise` failed with. */
-const detailsOf = async (
-  promise: Promise<unknown>
-): Promise<Record<string, unknown>> => {
-  try {
-    await promise;
-  } catch (error) {
-    return (
-      z
-        .object({ details: z.record(z.string(), z.unknown()).optional() })
-        .parse(error).details ?? {}
-    );
-  }
-  throw new Error("The call didn't fail");
-};
 
 /** The binding an App's call came through, as core signs it. */
 const binding = {
@@ -623,53 +571,23 @@ const binding = {
 };
 
 describe("a native connector's call of unknown outcome", () => {
-  it("says a run waits on it for its person to resolve, whenever it is asked", async () => {
-    const connection = await connected();
-    graph.loseWriteAnswer();
-    expect({
-      first: await detailsOf(send(connection, "run-8:send")),
-      repeat: await detailsOf(send(connection, "run-8:send")),
-    }).toStrictEqual({
-      first: { awaitsResolution: true },
-      repeat: { awaitsResolution: true },
-    });
-  });
-
-  it("refused recovery for the confirmation it needs now, keeps a run waiting rather than tell it to run again", async () => {
+  it("refuses a recovery that needs its person's confirmation now, and sends nothing again", async () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(draft(connection, "run-9:draft"));
     await claimedAgo(connection);
-    const pending = async () =>
-      await exports.default.anyPending({
-        onBehalfOf: connection.person.userId,
+    // The same call, its person there now: they must confirm it.
+    const confirming = await outcome(
+      callAs(agentFor(connection.person.userId, "agent-chat", "interactive"), {
+        connectionId: connection.id,
+        resource: invoices,
+        action: "users.messages.create",
+        input: email,
         idempotencyKey: "run-9:draft",
-      });
-    const recoverable = await pending();
-    // As a core a release behind signs it for a context in the retired
-    // restricted mode: its person must confirm.
-    const restricted = await outcome(
-      callAs(
-        agentFor(connection.person.userId),
-        {
-          connectionId: connection.id,
-          resource: invoices,
-          action: "mail.createDraft",
-          input: email,
-          idempotencyKey: "run-9:draft",
-        },
-        { restricted: true }
-      )
+      })
     );
-    expect({
-      recoverable,
-      restricted,
-      after: await pending(),
-      writes: writes().length,
-    }).toStrictEqual({
-      recoverable: false,
-      restricted: "connect.outcome_unknown",
-      after: true,
+    expect({ confirming, writes: writes().length }).toStrictEqual({
+      confirming: "connect.outcome_unknown",
       writes: 1,
     });
   });
@@ -687,7 +605,7 @@ describe("a native connector's call of unknown outcome", () => {
     // Any later claim sweeps it, as it sweeps expired answers.
     await outcome(send(connection, "chat-2:send"));
     const after = await exports.default.listUnknownOutcomes(connection.person);
-    const key = keyOf(connection, "mail.send", "chat-1:send");
+    const key = keyOf(connection, "users.sendMail", "chat-1:send");
     expect({
       before: before.map(({ input }) => input),
       after: after.map(({ input }) => input),
@@ -699,7 +617,7 @@ describe("a native connector's call of unknown outcome", () => {
       happened: await outcome(resolve(connection.person, key, "happened")),
       writes: writes().length,
     }).toStrictEqual({
-      before: [JSON.stringify(email)],
+      before: [JSON.stringify(sent)],
       after: [null],
       notHappened: "connect.outcome_not_kept",
       happened: "ok",
@@ -717,8 +635,8 @@ describe("a native connector's call of unknown outcome", () => {
         {
           connectionId: connection.id,
           resource: invoices,
-          action: "mail.send",
-          input: email,
+          action: "users.sendMail",
+          input: sent,
           idempotencyKey: "run-10:send",
         },
         { origin: { ...originOf(app), binding } }
@@ -727,7 +645,7 @@ describe("a native connector's call of unknown outcome", () => {
     const [listed] = await exports.default.listUnknownOutcomes(
       connection.person
     );
-    const key = keyOf(connection, "mail.send", "run-10:send");
+    const key = keyOf(connection, "users.sendMail", "run-10:send");
     const appKey = { ...key, subject: app.subject };
     const resolveAs = async (authority: Authority, signed: Signed) =>
       await outcome(
@@ -764,12 +682,12 @@ describe("a native connector's call of unknown outcome", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-11:send"));
-    const key = keyOf(connection, "mail.send", "run-11:send");
+    const key = keyOf(connection, "users.sendMail", "run-11:send");
     const owner = agentFor(connection.person.userId);
     const never = await outcome(
       resolve(
         connection.person,
-        keyOf(connection, "mail.send", "run-11:never"),
+        keyOf(connection, "users.sendMail", "run-11:never"),
         "happened"
       )
     );
@@ -839,7 +757,7 @@ describe("two resolutions that it didn't happen, at once", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-12:send"));
-    const key = keyOf(connection, "mail.send", "run-12:send");
+    const key = keyOf(connection, "users.sendMail", "run-12:send");
     // Both read, and signed for, the claim the person was shown.
     const shown = await claimOf(key);
     const capabilities = await Promise.all([
@@ -888,7 +806,7 @@ describe("two resolutions that it didn't happen, at once", () => {
 });
 
 describe("a native connector's call whose audit couldn't be recorded", () => {
-  it("says a run waits on it for its person to resolve, as any lost answer", async () => {
+  it("is of unknown outcome, as any lost answer", async () => {
     const connection = await connected();
     // The call's second batch is its answer with its audit events: it
     // fails, after Graph sent the mail.
@@ -901,56 +819,17 @@ describe("a native connector's call whose audit couldn't be recorded", () => {
       }
       return await batch(statements);
     });
-    const failed = await detailsOf(send(connection, "run-13:send"));
+    const failed = await outcome(send(connection, "run-13:send"));
     vi.restoreAllMocks();
     expect({
       failed,
       repeat: await outcome(send(connection, "run-13:send")),
       writes: writes().length,
     }).toStrictEqual({
-      failed: { awaitsResolution: true },
+      failed: "connect.outcome_unknown",
       repeat: "connect.outcome_unknown",
       writes: 1,
     });
-  });
-});
-
-describe("a run's step key with many calls of unknown outcome", () => {
-  it("waits while any of them waits for its person, however many come before it", async () => {
-    const connection = await connected();
-    // A draft connect may recover now, under the step's key...
-    graph.loseWriteAnswer();
-    await outcome(draft(connection, "run-14:step"));
-    await claimedAgo(connection);
-    const columns = await env.DB.prepare("PRAGMA table_info(connections)").all<{
-      name: string;
-    }>();
-    const names = columns.results.map(({ name }) => name);
-    const copies = Array.from(
-      { length: 11 },
-      () => `connection-${crypto.randomUUID()}`
-    );
-    // ...the same on ten more connections, and, last, an email nothing
-    // recovers, all under it.
-    for (const [index, copy] of copies.entries()) {
-      const action =
-        index === copies.length - 1 ? "mail.send" : "mail.createDraft";
-      // oxlint-disable-next-line no-await-in-loop -- in order: the email last
-      await env.DB.batch([
-        env.DB.prepare(
-          `INSERT INTO connections (${names.join(", ")}) SELECT ${names.map((name) => (name === "id" || name === "account_id" ? "?1" : name)).join(", ")} FROM connections WHERE id = ?2`
-        ).bind(copy, connection.id),
-        env.DB.prepare(
-          "INSERT INTO idempotent_calls (subject_type, subject_id, on_behalf_of, connection_id, action, idempotency_key, input_hash, state, output, provenance, created_at, claimed_at, connector_version, resource, input, origin) SELECT subject_type, subject_id, on_behalf_of, ?1, ?2, idempotency_key, input_hash, state, output, provenance, created_at, claimed_at, connector_version, resource, input, origin FROM idempotent_calls WHERE connection_id = ?3"
-        ).bind(copy, action, connection.id),
-      ]);
-    }
-    await expect(
-      exports.default.anyPending({
-        onBehalfOf: connection.person.userId,
-        idempotencyKey: "run-14:step",
-      })
-    ).resolves.toBeTruthy();
   });
 });
 

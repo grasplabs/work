@@ -36,18 +36,20 @@ import {
   linearToolErrorUrl,
 } from "./linear-service.ts";
 import { mailServerScript } from "./mail-server.ts";
+import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
 import { sampleSyncControlUrl, sampleSyncFake } from "./sample-sync-fake.ts";
 import { stephenGoogleFake } from "./stephen-google-fake.ts";
 import { stephenGraphFake } from "./stephen-graph-fake.ts";
 
 /**
- * Grasp's own keys at OpenAI, Anthropic and Mistral, for platform
+ * Grasp's own keys at OpenAI, Anthropic, Mistral and ElevenLabs, for platform
  * features, as set on connect in the tests; none for the other providers,
  * which aren't offered for them.
  */
 export const platformOpenAiKey = "test-platform-openai-key-0001";
 export const platformAnthropicKey = "test-platform-anthropic-key-0001";
 export const platformMistralKey = "test-platform-mistral-key-0001";
+export const platformElevenLabsKey = "test-platform-elevenlabs-key-0001";
 
 /**
  * The vendors that answer from their connectors' recorded answers
@@ -131,6 +133,13 @@ export const documentsControlUrl = "https://graph-control.test/documents";
 /** What the documents' Entra app is granted, as Entra's token answer says. */
 export const documentsGranted =
   "openid profile email User.Read Files.Read.All Sites.Read.All";
+
+/**
+ * A grant of what the consent at `url` asked for, which connect holds a
+ * suite's consent to (the classes on need it), and `rights` besides.
+ */
+export const askedAnd = (url: URL, rights: string): string =>
+  [url.searchParams.get("scope") ?? "", rights].join(" ");
 
 /** In a code in place of what was granted: what the consent asked for. */
 const asAsked = "-";
@@ -380,12 +389,20 @@ export const botConnectorUninstallUrl =
   "https://bot-connector-control.test/uninstall";
 
 /**
- * Where tests make Teams fail one post: POST `{ conversation, holding }`;
- * the Bot Connector answers 502, once, to the next post in that
- * conversation whose body holds `holding`.
+ * Where tests make Teams fail one post: POST `{ conversation, holding,
+ * status }`; the Bot Connector answers `status` (429, as it throttles, or
+ * 502), once, to the next post in that conversation whose body holds
+ * `holding`.
  */
 export const botConnectorFailOnceUrl =
   "https://bot-connector-control.test/fail-once";
+
+/**
+ * Where tests make Teams slow on one post: POST `{ conversation, holding }`
+ * holds back the next post in that conversation whose body holds
+ * `holding`, and `{ conversation }` alone lets what it holds there go.
+ */
+export const botConnectorHoldUrl = "https://bot-connector-control.test/hold";
 
 /** Where tests read the paths the fake npm registry was asked for, in order. */
 export const npmAskedUrl = "https://npm-control.test/asked";
@@ -598,6 +615,7 @@ const stephenGraph = (${stephenGraphFake.toString()})();
 const stephenGoogle = (${stephenGoogleFake.toString()})();
 const driveSync = (${driveSyncFake.toString()})();
 const sampleSync = (${sampleSyncFake.toString()})();
+const sampleDeals = (${sampleDealsFake.toString()})();
 const recorded = (${fixtureVendor.toString()})(${JSON.stringify(recordedExchanges)});
 const graphSent = [];
 const graphLosing = new Map();
@@ -1105,12 +1123,21 @@ const handler = {
       return new Response(null, { status: 204 });
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorFailOnceUrl)}) {
+      const { conversation, holding, status } = await request.json();
+      botConnector.failOnce(conversation, holding, status);
+      return new Response(null, { status: 204 });
+    }
+    if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorHoldUrl)}) {
       const { conversation, holding } = await request.json();
-      botConnector.failOnce(conversation, holding);
+      if (holding === undefined) {
+        botConnector.letGo(conversation);
+      } else {
+        botConnector.holdOnce(conversation, holding);
+      }
       return new Response(null, { status: 204 });
     }
     if (url.href === ${JSON.stringify(botConnectorPostedUrl)}) {
-      return Response.json({ posted: botConnector.posted, asked: botConnector.asked });
+      return Response.json({ posted: botConnector.posted, asked: botConnector.asked, refused: botConnector.refused, held: botConnector.held });
     }
     if (url.hostname === "login.botframework.com") {
       return botFramework.answer(request);
@@ -1129,6 +1156,13 @@ const handler = {
     if (fromSampleSync !== undefined) {
       return fromSampleSync;
     }
+    if (url.origin + url.pathname === ${JSON.stringify(sampleDealsControlUrl)}) {
+      return await sampleDeals.control(request);
+    }
+    const fromSampleDeals = sampleDeals.answer(request, url);
+    if (fromSampleDeals !== undefined) {
+      return fromSampleDeals;
+    }
     if (url.href === ${JSON.stringify(recordedControlUrl)}) {
       return Response.json(recorded.received);
     }
@@ -1145,6 +1179,21 @@ const handler = {
       while (googleHold?.held === true) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
+    }
+    if (request.method === "GET" && url.hostname === "gmail.googleapis.com" && url.pathname === "/gmail/v1/users/me/settings/sendAs") {
+      // Gmail's send-as addresses, as connect reads them on connecting
+      // (account-addresses.ts): the token's account's own address alone,
+      // its primary, which Google lists without a verification status.
+      // Reading them takes a Gmail scope that reads settings.
+      const account = googleAccounts.get(subjectOf(request));
+      if (account === undefined || account.email === null) {
+        return Response.json({ error: { code: 401, status: "UNAUTHENTICATED" } }, { status: 401 });
+      }
+      const reads = ["gmail.readonly", "gmail.modify", "gmail.settings.basic"].map((scope) => "https://www.googleapis.com/auth/" + scope);
+      if (!(account.scope ?? "").split(" ").some((scope) => reads.includes(scope) || scope === "https://mail.google.com/")) {
+        return Response.json({ error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason: "insufficientPermissions" }] } }, { status: 403 });
+      }
+      return Response.json({ sendAs: [{ sendAsEmail: account.email, isPrimary: true }] });
     }
     const fromStephenGoogle = await stephenGoogle.answer(request, url);
     if (fromStephenGoogle !== undefined) {

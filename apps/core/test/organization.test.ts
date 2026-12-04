@@ -3,34 +3,29 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
 import { signInConfig } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // The organization's name and time zone: everyone in it reads them, only
-// its own admins change them. These tests start from the ways it can fail:
-// someone other than an admin (Grasp staff included) changing them, a name
+// its admins change them. These tests start from the ways it can fail:
+// someone other than an admin changing them, a name
 // or time zone that breaks what shows them, a change that leaves no
 // record, and a record that carries the name.
 
 const idp = mockIdp();
 
 describe("the organization", () => {
+  // A new organization is named after its first sign-in domain: acme.test
+  // gives Acme, never the placeholder "Organization".
   afterEach(async () => {
     await env.DB.prepare(
-      "UPDATE organizations SET name = 'Organization', time_zone = NULL"
+      "UPDATE organizations SET name = 'Acme', time_zone = NULL"
     ).run();
   });
 
   it("reads the same for everyone: its name, UTC until set, its region and sign-in domains", async () => {
     const person = await signedInApi(idp, "user");
     await expect(person.api.organization.get()).resolves.toStrictEqual({
-      name: "Organization",
+      name: "Acme",
       timeZone: "UTC",
       dataRegion: "eu",
       signInDomains: signInConfig.domains,
@@ -59,21 +54,14 @@ describe("the organization", () => {
     });
   });
 
-  it("can't be changed by anyone but its own admins", async () => {
+  it("can't be changed by anyone but its admins", async () => {
     const builder = await signedInApi(idp, "builder");
     await expect(
       outcome(builder.api.organization.update({ name: "Mine now" }))
     ).resolves.toBe("role.forbidden");
 
-    const staff = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(staff);
-    using api = core.authenticate();
-    await expect(
-      outcome(api.organization.update({ timeZone: "Europe/London" }))
-    ).resolves.toBe("role.forbidden");
-
     await expect(builder.api.organization.get()).resolves.toMatchObject({
-      name: "Organization",
+      name: "Acme",
       timeZone: "UTC",
     });
   });
@@ -99,7 +87,7 @@ describe("the organization", () => {
       "organization.time_zone_invalid",
     ]);
     await expect(admin.api.organization.get()).resolves.toMatchObject({
-      name: "Organization",
+      name: "Acme",
       timeZone: "UTC",
     });
   });
@@ -140,7 +128,7 @@ describe("the organization", () => {
       new Set(["organization.changes_invalid"])
     );
     await expect(api.update({})).resolves.toMatchObject({
-      name: "Organization",
+      name: "Acme",
     });
   });
 

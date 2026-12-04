@@ -418,11 +418,7 @@ export const indexWords = (
  * not pay, so chunks added before it mention no day until the next
  * rebuild and are found by their words alone, as before. A store's
  * number is 0 when its indexes were made anew and empty (migration 0006,
- * GRA-1729), so it rebuilds them whatever the rules. A store marked
- * current stays so: rolled back to a release with older rules, it indexes
- * new chunks by those, and the release after does not rebuild them, since
- * the store reads current; they are recalled by the older rules until the
- * number is bumped again (nothing leaks).
+ * GRA-1729), so it rebuilds them whatever the rules.
  */
 export const wordsVersion = 2;
 

@@ -1,13 +1,10 @@
-import {
-  deployedModelKey,
-  modelBlobKey,
-  releaseManifestSchema,
-} from "@grasp-os/shared/release";
+import { deployedModelKey, modelBlobKey } from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clientProvisions, releases } from "../src/db/schema.ts";
+import { clientProvisions } from "../src/db/schema.ts";
+import { importedManifest } from "../src/deploy/release.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { graspAccount } from "./grasp-account.ts";
@@ -25,8 +22,8 @@ import { useStoreSecrets } from "./secrets-store.ts";
 //   core binds for them.
 // - Every deploy copies 100 MB again.
 // - Old files pile up, or a file goes while the release running, or the
-//   one a failed probe rolls back to, still names it; or one that went
-//   isn't there when an older release is deployed again.
+//   one before it that a failed rollout restores, still names it; or one
+//   that went isn't there when an older release is deployed again.
 
 const token = "test-deployer-token-model-files-4b7e21";
 const cloudflare = mockCloudflareApi(token);
@@ -40,12 +37,8 @@ const model = (tag: string): Record<string, string> => ({
 
 /** The hashes of a release's model files. */
 const hashesOf = async (releaseId: string): Promise<string[]> => {
-  const [row] = await db
-    .select({ manifest: releases.manifest })
-    .from(releases)
-    .where(eq(releases.id, releaseId));
-  const manifest = releaseManifestSchema.parse(JSON.parse(row?.manifest ?? ""));
-  return manifest.modelFiles.map(({ sha256 }) => sha256);
+  const manifest = await importedManifest(db, env.RELEASES, releaseId);
+  return manifest?.modelFiles.map(({ sha256 }) => sha256) ?? [];
 };
 
 /** A model whose tokens file is `size` bytes: read from R2 in several pieces. */
@@ -151,7 +144,7 @@ describe("a release's model files in each deployment", () => {
     await deployPlaced(clientId, first);
     const afterFirstAgain = keys();
 
-    // The new model beside the one a failed probe would roll back to.
+    // The new model beside the one a failed rollout would restore.
     expect(afterSecond).toStrictEqual(
       [...(await keysOf(first)), ...(await keysOf(second))].toSorted()
     );

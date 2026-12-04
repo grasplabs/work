@@ -57,13 +57,13 @@ const desk: ViewedApp = {
   link: null,
 };
 
-const person = (role: Identity["role"], staff = false): Identity => ({
+const person = (role: Identity["role"]): Identity => ({
   userId: "user-ann",
   email: "ann@acme.test",
   name: "Ann",
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: "2026-11-01T09:00:00.000Z",
 });
 
@@ -220,7 +220,7 @@ const shown = async (
   const rootRoute = createRootRoute({
     component: () => (
       <DraftHistory
-        builds={buildsApp(desk, viewer) && !desk.archived}
+        builds={buildsApp(desk) && !desk.archived}
         identity={viewer}
         live={desk.currentVersion}
         subject={{ kind: "app", id: desk.id }}
@@ -473,18 +473,10 @@ describe("An App's releases, revoked or held, for its admins", () => {
     }).toStrictEqual({ listed: [], actions: undefined });
   });
 
-  it("offers none of it to a builder who isn't an admin, or to Grasp staff", async () => {
-    const seen = {
-      builder: await seenBy(person("builder")),
-      staff: await seenBy(person("admin", true)),
-    };
-
-    expect(seen).toStrictEqual({
-      builder: {
-        asked: [],
-        menu: ["See this version", "Restore"],
-      },
-      staff: { asked: [], menu: null },
+  it("offers none of it to a builder who isn't an admin", async () => {
+    await expect(seenBy(person("builder"))).resolves.toStrictEqual({
+      asked: [],
+      menu: ["See this version", "Restore"],
     });
   });
 });

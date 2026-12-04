@@ -14,7 +14,7 @@
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterAll, afterEach, aroundEach, vi } from "vite-plus/test";
+import { afterAll, afterEach, aroundEach, inject, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -30,15 +30,16 @@ import { installBuiltinsFirst } from "./builtins-first.ts";
 import { configuredEnv } from "./configured-env.ts";
 import { traceD1Calls } from "./d1-calls.ts";
 import { stopModelProviders } from "./model-provider.ts";
+import { loadEachImportItself } from "./module-loads.ts";
 import { endTest, waitingOnNow } from "./open-sockets.ts";
-import { resetStorage } from "./reset-storage.ts";
+import { clearAlarms, resetStorage } from "./reset-storage.ts";
 import { inAttempt } from "./test-attempts.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
-// Every module core loads on first use rather than at startup (each
-// `await import(` under src),
-// loaded here up front, for two reasons. A core module that adds one adds
-// it here.
+// Each import loads for itself, never waiting on another object's or
+// request's (module-loads.ts); then every module core loads on first use
+// rather than at startup (each `import("…")` under src, found by
+// lazy-imports.ts), loaded here up front, for two reasons.
 //
 // Transform time: Vite transforms a module the first time a test imports
 // it, seconds for some, which would land in the middle of a test's timing.
@@ -47,45 +48,18 @@ import { connectDb, testBinding } from "./test-env.ts";
 // together, long enough that a streamed answer's first words missed their
 // 15 s (channels-stream.test.ts).
 //
-// Imports cut off mid-load: a module whose first import starts inside a
-// Durable Object can never load at all. A workflow step imports
-// postal-mime, a workspace imports the agent loop at a chat's first
-// turn. The module runner keeps that import's
-// promise for every later import of the module in this runtime, but the
-// next file's reset (reset-storage.ts) aborts the object mid-import, so
-// the promise never settles: each later import, such as a test running
-// the quarter-hour tasks itself (maintenance.ts), waited until its test
-// timed out. Loaded here, in the runner's own context and before any
-// object runs, they are already evaluated when one asks.
-await Promise.all([
-  // models.ts (model-catalog.ts)
-  import("@earendil-works/pi-ai/api/anthropic-messages"),
-  import("@earendil-works/pi-ai/api/openai-responses"),
-  import("@earendil-works/pi-ai/api/openai-completions"),
-  // auth/auth.ts
-  import("@better-auth/sso"),
-  // channels/teams.ts
-  import("../src/channels/teams-adapter.ts"),
-  // entry.ts, clock.ts, agent-workflows.ts
-  import("../src/channels/door.ts"),
-  import("../src/channels/answer.ts"),
-  import("../src/channels/workflow-offers.ts"),
-  // workflows/kept-email.ts
-  import("postal-mime"),
-  // chat-session.ts
-  import("../src/chat-harness.ts"),
-  // workspace.ts
-  import("../src/agent.ts"),
-  import("../src/agent-thinking.ts"),
-  // builtins.ts
-  import("#blueprints"),
-  // apps.ts, lazy because these modules import it back
-  import("../src/app-schema.ts"),
-  import("../src/app-tests.ts"),
-  import("../src/app-publish.ts"),
-  import("../src/app-releases.ts"),
-  import("../src/page-references.ts"),
-]);
+// Evaluations cut off: a module evaluates once, and every import of it
+// waits on its first evaluation. One that starts inside a Durable Object
+// the next reset aborts (reset-storage.ts) never ends, and each later
+// import of the module waited until its test timed out. Loaded here, in
+// the runner's own context and before any object runs, they are already
+// evaluated when one asks.
+loadEachImportItself();
+await Promise.all(
+  inject("lazyImports").map(async (specifier) => {
+    await import(specifier);
+  })
+);
 
 /** Migrations, read by vite.config.ts into bindings. */
 const migrationsSchema = z.array(
@@ -181,3 +155,8 @@ afterAll(stopModelProviders);
 // hooks are done, it waits for the calls they left going
 // (background-calls.ts).
 afterAll(backgroundCallsQuiet, quietHookMs);
+
+// Before that wait (Vitest runs a file's afterAll hooks last registered
+// first): the alarms the file's objects still have set, which would fire
+// once it ended (reset-storage.ts).
+afterAll(clearAlarms);

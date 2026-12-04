@@ -406,10 +406,23 @@ const registryVersionSchema = z.looseObject({
   os: lenient(z.array(shortText(32)).max(32)),
   cpu: lenient(z.array(shortText(32)).max(32)),
   deprecated: z.unknown().optional(),
+  types: z.unknown().optional(),
+  typings: z.unknown().optional(),
+  exports: z.unknown().optional(),
   dist: z.looseObject({ integrity: z.string().optional() }),
 });
 
 const integrityPattern = /^sha512-[A-Za-z0-9+/]{86}==$/u;
+
+/** Whether `exports` names types anywhere in it: a `types` condition. */
+const exportsTypes = (value: unknown, depth = 0): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  depth < 8 &&
+  Object.entries(value).some(
+    ([condition, target]) =>
+      condition === "types" || exportsTypes(target, depth + 1)
+  );
 
 /** Whether a version bundles dependencies, in any way npm reads the field. */
 const bundles = (value: unknown): boolean =>
@@ -469,12 +482,17 @@ const toVersion = (
   cpu: entry.cpu ?? [],
   deprecated:
     typeof entry.deprecated === "string" && entry.deprecated.length > 0,
+  typed:
+    (typeof entry.types === "string" && entry.types !== "") ||
+    (typeof entry.typings === "string" && entry.typings !== "") ||
+    exportsTypes(entry.exports),
 });
 
 const packumentSchema = z.looseObject({
   name: z.string(),
   versions: z.record(z.string(), z.unknown()),
   time: lenient(z.record(z.string(), z.unknown())),
+  "dist-tags": lenient(z.looseObject({ latest: lenient(exactVersionSchema) })),
 });
 
 /**
@@ -571,7 +589,7 @@ const parsedMetadata = async (
     log.warn("npm.unreadable", { package: name });
     throw packageErrors.create("package.registry_unavailable");
   }
-  const { versions, time } = packument.data;
+  const { versions, time, "dist-tags": tags } = packument.data;
   const published = (key: string): string | null =>
     publicationTime(time?.[key]);
   // Ranked by the instant a valid time names; a version without one ranks
@@ -604,7 +622,11 @@ const parsedMetadata = async (
   if (dropped > 0) {
     log.info("npm.versions_dropped", { package: name, dropped });
   }
-  return npmMetadataSchema.parse({ name, versions: kept });
+  return npmMetadataSchema.parse({
+    name,
+    versions: kept,
+    latest: tags?.latest ?? null,
+  });
 };
 
 /** `name`'s metadata, read and parsed down to what is passed on. */

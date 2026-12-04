@@ -48,6 +48,7 @@ import {
   signedInApi,
   signedInWithRole,
 } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's staff asking whether a source or a person was erased from this
 // client's Brain (src/brain-report.ts `brainErasureResponse`), as the
@@ -83,7 +84,7 @@ const signatureOf = async (
   body: string,
   purpose = brainErasurePurpose
 ): Promise<string> => {
-  const key = await hkdfHmacKey(env.BETTER_AUTH_SECRET, purpose, ["sign"]);
+  const key = await hkdfHmacKey(adminCallSecret(), purpose, ["sign"]);
   return toHex(
     new Uint8Array(
       await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))

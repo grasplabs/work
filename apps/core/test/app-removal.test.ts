@@ -17,15 +17,7 @@ import { requestPermission } from "../src/permissions.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import { published } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Removing an App (app-removal.ts), from its threat model: someone without
 // the right removes it; its work outlives it; it is reached afterwards;
@@ -59,7 +51,7 @@ const archivedApp = async (
 ): Promise<string> => {
   const { id } = await owner.api.apps.create({ name: `Desk ${unique()}` });
   await published(id);
-  await owner.api.apps.setVersionPicture(id, 1, realPng);
+  await owner.api.apps.setPicture(id, 1, realPng);
   for (const { person, role } of members) {
     // oxlint-disable-next-line no-await-in-loop -- one share at a time
     await owner.api.apps.members.add(id, {
@@ -75,15 +67,14 @@ const archivedApp = async (
 /** `person` as core's functions take a caller. */
 const acting = (
   person: Person,
-  role: Role,
-  staff = false
+  role: Role
 ): Acting & { email: string; name: string; expiresAt: string } => ({
   userId: person.userId,
   email: `${person.userId}@acme.test`,
   name: "Person",
   role,
   teams: [],
-  staff,
+  staff: false,
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
@@ -293,16 +284,12 @@ const settlingStop = (app: string): D1PreparedStatement[] => {
 };
 
 describe("removing an App", slow, () => {
-  it("is for its owner or an admin, never staff, a builder who isn't its owner, or anyone while it isn't archived", async () => {
+  it("is for its owner or an admin, never a builder who isn't its owner, or anyone while it isn't archived", async () => {
     const [owner, builder, admin] = await Promise.all([
       personApi("builder"),
       personApi("builder"),
       personApi("admin"),
     ]);
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
     const { id: live } = await owner.api.apps.create({
       name: `Live ${unique()}`,
     });
@@ -313,12 +300,10 @@ describe("removing an App", slow, () => {
     expect({
       notArchived: await outcome(owner.api.apps.remove(live)),
       byBuilder: await outcome(builder.api.apps.remove(archived)),
-      byStaff: await outcome(staff.apps.remove(archived)),
       byAdmin: await outcome(admin.api.apps.remove(archived)),
     }).toStrictEqual({
       notArchived: "app.remove_unarchived",
       byBuilder: "app.remove_forbidden",
-      byStaff: "role.forbidden",
       byAdmin: "ok",
     });
   });
@@ -389,34 +374,6 @@ describe("removing an App", slow, () => {
       pictures: [1, 0],
       draftErased: 1,
     });
-  });
-
-  it("takes the central draft a release before kept of it", async () => {
-    const owner = await personApi("builder");
-    const app = await archivedApp(owner);
-    // As a Worker of a release before kept it, before the draft moved
-    // into the App's object.
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('app', ?, 1, 7, NULL, ?, ?)"
-      ).bind(app, Date.now(), owner.userId),
-      env.DB.prepare(
-        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('app', ?, 'notes.md', 'Secret')"
-      ).bind(app),
-    ]);
-
-    await owner.api.apps.remove(app);
-
-    expect({
-      drafts: await rowCount(
-        "SELECT count(*) AS n FROM drafts WHERE subject_kind = 'app' AND subject_id = ?",
-        app
-      ),
-      files: await rowCount(
-        "SELECT count(*) AS n FROM draft_files WHERE subject_kind = 'app' AND subject_id = ?",
-        app
-      ),
-    }).toStrictEqual({ drafts: 0, files: 0 });
   });
 
   it("ends the pages that follow its draft as gone", async () => {
@@ -592,7 +549,7 @@ describe("removing an App", slow, () => {
     });
   });
 
-  it("leaves its store to the organization's admins, never staff or its owner, so its records are never stuck", async () => {
+  it("leaves its store to the organization's admins, never its owner, so its records are never stuck", async () => {
     const [owner, admin] = await Promise.all([
       personApi("builder"),
       personApi("admin"),
@@ -603,13 +560,9 @@ describe("removing an App", slow, () => {
     // Its owner still builds in the organization, yet manages it no more.
     expect({
       byOwner: await outcome(deleteStore(env, acting(owner, "builder"), store)),
-      byStaff: await outcome(
-        deleteStore(env, acting(admin, "admin", true), store)
-      ),
       byAdmin: await outcome(deleteStore(env, acting(admin, "admin"), store)),
     }).toStrictEqual({
       byOwner: "data.store_unavailable",
-      byStaff: "role.forbidden",
       byAdmin: "ok",
     });
   });

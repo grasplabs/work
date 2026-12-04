@@ -14,7 +14,7 @@ import type {
 } from "@grasp-os/shared/provision-probe";
 
 import { clock } from "./clock.ts";
-import { consoleSigned } from "./console-signed.ts";
+import { deployerSigned } from "./console-signed.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { holdsModelFiles } from "./embedder.ts";
 import { startsClosed } from "./onboarding/gate.ts";
@@ -43,9 +43,10 @@ import { callSandboxed } from "./sandboxed.ts";
 //   the signature verifies.
 // - Leaking what the answer is about: binding and task names from core's
 //   own code, each with a yes or no, core's and connect's version ids, the
-//   release and the client id the admin deployed, and the name of the last
-//   migration of each database, a file of core's own release. No resource
-//   id, no error message, no secret and nothing a client's people entered.
+//   release and the client id the admin deployed, the name of the last
+//   migration of each database, a file of core's own release, and how
+//   many members may use it. No resource id, no error message, no secret,
+//   nothing a client's people entered and no one by name.
 
 /** What a bucket is asked for: a key nothing writes, so the answer is "none". */
 const absentKey = "platform/probe";
@@ -117,7 +118,12 @@ const registration = async (
  * The sandbox's no-op: a fresh isolate of a module that answers one
  * constant, on whichever sandbox this deployment runs App code in (the
  * Loader on Cloudflare, the sandbox host elsewhere: sandboxed.ts). It
- * reaches nothing: no env, no network.
+ * reaches nothing: no env, no network. Fresh on purpose, one billed
+ * Dynamic Worker a probe: the admin probes only to let a deploy go live
+ * (its provisioning step 7), and only a cold start proves the sandbox
+ * can still load code. A bound `LOADER` can refuse to (Dynamic Workers
+ * off for the account, the sandbox's limits refused), and a warm isolate
+ * would answer all the same: it proves only that the Loader answers.
  */
 const sandboxProbe = {
   mainModule: "probe.js",
@@ -174,6 +180,7 @@ const objectNamespaces = (
   ACTION_INVOCATIONS: env.ACTION_INVOCATIONS,
   CHAT_STATE: env.CHAT_STATE,
   CHAT_SESSIONS: env.CHAT_SESSIONS,
+  CHANNEL_CONVERSATIONS: env.CHANNEL_CONVERSATIONS,
   BRAIN_STORE: env.BRAIN_STORE,
   EMBEDDER: env.EMBEDDER,
 });
@@ -217,6 +224,32 @@ const lastMigration = async (
   }
 };
 
+/**
+ * How many members the organization has who may use it, a suspended one
+ * not (`members.suspended_at`): how many people a deploy reaches, the
+ * order a rollout takes organizations in. Read from core's own database,
+ * as `lastMigration` is; undefined when it didn't answer, logged by its
+ * error's kind only.
+ */
+const memberCount = async (
+  database: D1Database
+): Promise<number | undefined> => {
+  try {
+    return (
+      (await database
+        .prepare(
+          "SELECT count(*) AS members FROM members WHERE suspended_at IS NULL"
+        )
+        .first<number>("members")) ?? undefined
+    );
+  } catch (error) {
+    log.warn("probe.members_failed", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
+    return undefined;
+  }
+};
+
 /** A bucket's no-op: the head of a key nothing writes. */
 const r2 = (bucket: R2Bucket) => async () => await bucket.head(absentKey);
 
@@ -235,9 +268,9 @@ const modelFiles = (bucket: R2Bucket) => async () => {
 
 /**
  * Core as the probe finds it: the release its deploy named; each private
- * binding asked its no-op; its database's last migration; connect asked
- * to arm its clock, which also says its binding answers; core's own clock
- * armed.
+ * binding asked its no-op; its database's last migration and how many
+ * members may use it; connect asked to arm its clock, which also
+ * says its binding answers; core's own clock armed.
  */
 const probed = async (env: Env): Promise<ProvisionProbe> => {
   const namespaces = Object.entries(objectNamespaces(env));
@@ -253,6 +286,7 @@ const probed = async (env: Env): Promise<ProvisionProbe> => {
     connect,
     core,
     dbSchema,
+    people,
     ...namespaced
   ] = await Promise.all([
     answers("DB", d1(env.DB)),
@@ -266,6 +300,7 @@ const probed = async (env: Env): Promise<ProvisionProbe> => {
     registration("connect", async () => await env.CONNECT.ensureClock()),
     registration("core", async () => await clock(env).ensureRegistered()),
     lastMigration("DB", env.DB),
+    memberCount(env.DB),
     ...namespaces.map(
       async ([name, namespace]) => await answers(name, objects(env, namespace))
     ),
@@ -303,6 +338,7 @@ const probed = async (env: Env): Promise<ProvisionProbe> => {
       "connect.CLOCK": connect !== null,
     },
     startsClosed: startsClosed(env),
+    ...(people === undefined ? {} : { people }),
     clocks: { core, connect },
   };
 };
@@ -320,7 +356,7 @@ export const provisionProbeResponse = async (
   if (request.method !== "POST") {
     return undefined;
   }
-  const asked = await consoleSigned(request.clone(), env, {
+  const asked = await deployerSigned(request.clone(), env, {
     purpose: provisionProbePurpose,
     schema: provisionProbeRequestSchema,
     maxBytes: provisionProbeMaxBytes,
@@ -351,7 +387,7 @@ export const connectVersionResponse = async (
   if (request.method !== "POST") {
     return undefined;
   }
-  const asked = await consoleSigned(request.clone(), env, {
+  const asked = await deployerSigned(request.clone(), env, {
     purpose: connectVersionPurpose,
     schema: provisionProbeRequestSchema,
     maxBytes: provisionProbeMaxBytes,

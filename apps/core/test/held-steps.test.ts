@@ -1,4 +1,5 @@
-import type { ChatUpdate } from "@grasp-os/shared/chat";
+import { waitingOf } from "@grasp-os/shared/chat";
+import type { ChatUpdate, ChatWaits } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -7,6 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
+  askIn,
   chatOf,
   codeResults,
   codeStep,
@@ -19,7 +21,8 @@ import {
   waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { followedChat } from "./chat-follow.ts";
+import { followedChat, heldStepOf, stepIn, waitsOf } from "./chat-follow.ts";
+import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
@@ -114,16 +117,16 @@ const decline = ({ id }: PendingAction) => ({
 });
 
 /**
- * What the turn `asked` in `chat` ends in: its ask answers as its step
- * waits on its person, and the turn goes on in the chat's object once
- * they decided, with nobody's call waiting on it (`turnEnded`).
+ * What the turn `asked` in `chat` ends in: its ask answered as its step
+ * waited on its person, before they decided, and the turn goes on in the
+ * chat's object once they did, with nobody's call waiting on it
+ * (`turnEnded`).
  */
 const endOf = async (
   chat: Awaited<ReturnType<typeof setUp>>["chat"],
-  asked: Promise<{ outcome: string }>
+  asked: { outcome: string }
 ): Promise<string> => {
-  const waiting = await asked;
-  expect(waiting.outcome).toBe("waiting");
+  expect(asked.outcome).toBe("waiting");
   return await turnEnded(chat);
 };
 
@@ -134,34 +137,50 @@ const heldAnswers = async (chat: Awaited<ReturnType<typeof setUp>>["chat"]) => {
 };
 
 /**
- * How often the chat's pages were told to read its waiting step again
- * (`ChatUpdate.held`), as a page following the chat's own object hears it.
+ * How each of the chat's calls stood in each step its pages were sent
+ * (`ChatWaits.step`), as a page following the chat hears it: none for no
+ * step.
  */
-const heldTold = async (
+const stepsTold = async (
   person: Awaited<ReturnType<typeof setUp>>["person"],
   chatId: string
-): Promise<() => number> => {
-  let heard = 0;
-  await person.api.chats.watch(chatId, null, (update: ChatUpdate) => {
-    heard = update.held;
+): Promise<() => (string[] | null)[]> => {
+  const told: (string[] | null)[] = [];
+  await person.api.chats.watch(chatId, null, ({ waits }: ChatUpdate) => {
+    const read = waits && waitingOf(waits, "step");
+    if (read !== undefined && "found" in read) {
+      told.push(
+        read.found[0]?.calls.map(
+          ({ state, reason }) =>
+            `${state}${reason === null ? "" : `: ${reason}`}`
+        ) ?? null
+      );
+    }
   });
-  return () => heard;
+  return () => told;
 };
 
-/** Waits until `told` says more than `than`; what it says then. */
-const toldAfter = async (told: () => number, than: number): Promise<number> =>
+/** How each call of the step that waits in `waits` stands; none for no step. */
+const states = (waits: ChatWaits) =>
+  stepIn(waits)?.calls.map(({ state }) => state) ?? null;
+
+/** Waits until the last step `told` says stands as `now`. */
+const toldNow = async (
+  told: () => (string[] | null)[],
+  now: string[] | null
+): Promise<void> => {
   await vi.waitFor(
     () => {
-      expect(told()).toBeGreaterThan(than);
-      return told();
+      expect(told().at(-1)).toStrictEqual(now);
     },
     { timeout: 20_000, interval: 50 }
   );
+};
 
 describe("a step that held calls", setUpTime, () => {
   it("asks the model nothing until its last call is decided, then once, with every call's answer", async () => {
     const { person, mail, chat } = await setUp(sendStep(), says("All sent."));
-    const asked = chat.ask("Send Ben the three mails.");
+    const asked = await chat.ask("Send Ben the three mails.");
 
     const {
       step,
@@ -182,14 +201,14 @@ describe("a step that held calls", setUpTime, () => {
 
     expect({
       decided: [first, second, third].map((each) =>
-        each.map(({ outcome }) => outcome)
+        each.decided.map(({ outcome }) => outcome)
       ),
       asked: meanwhile - before,
       after: chat.provider.requests.length - before,
       answer,
       held: await heldAnswers(chat),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       decided: [["decided"], ["decided"], ["decided"]],
       asked: 0,
@@ -207,7 +226,7 @@ describe("a step that held calls", setUpTime, () => {
 
   it("goes on once with Approve all, and runs each call once", async () => {
     const { person, mail, chat } = await setUp(sendStep(), says("Sent."));
-    const asked = chat.ask("Send Ben the three mails.");
+    const asked = await chat.ask("Send Ben the three mails.");
 
     const { step, held } = await waitingStep(person, chat.chat.id, 3);
     const decided = await person.api.chats.decide(
@@ -219,7 +238,7 @@ describe("a step that held calls", setUpTime, () => {
 
     const results = await codeResults(chat.stub, chat.chat.id);
     expect({
-      decided: decided.map(({ outcome }) => outcome),
+      decided: decided.decided.map(({ outcome }) => outcome),
       sent: await mail.did(),
       results: results.length,
     }).toStrictEqual({
@@ -231,7 +250,7 @@ describe("a step that held calls", setUpTime, () => {
 
   it("runs what was approved, and hands the model a plain refusal for what was declined", async () => {
     const { person, mail, chat } = await setUp(sendStep(), says("Two sent."));
-    const asked = chat.ask("Send Ben the three mails.");
+    const asked = await chat.ask("Send Ben the three mails.");
 
     const {
       step,
@@ -250,7 +269,7 @@ describe("a step that held calls", setUpTime, () => {
     expect({
       held: await heldAnswers(chat),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       held: [
         { id: one.id, action: "mail.send", output: answered },
@@ -262,13 +281,13 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("tells the chat's pages each time its waiting step changes: it waits, a call decided in the chat, and the step gone on", async () => {
+  it("sends the chat's pages its waiting step each time it changes: it waits, a call decided in the chat, and the step gone on", async () => {
     const { person, chat } = await setUp(
       sendStep(mails.slice(0, 2)),
       says("Sent.")
     );
-    const told = await heldTold(person, chat.chat.id);
-    const asked = chat.ask("Send Ben the two mails.");
+    const told = await stepsTold(person, chat.chat.id);
+    const asked = await chat.ask("Send Ben the two mails.");
     const {
       step,
       held: [one, two],
@@ -276,23 +295,25 @@ describe("a step that held calls", setUpTime, () => {
     if (one === undefined || two === undefined) {
       throw new Error("Expected two held calls");
     }
-    const waits = await toldAfter(told, 0);
+    await toldNow(told, ["waiting", "waiting"]);
     await person.api.chats.decide(chat.chat.id, step.step, [approve(one)]);
-    const afterOne = await toldAfter(told, waits);
+    await toldNow(told, ["decided", "waiting"]);
     await person.api.chats.decide(chat.chat.id, step.step, [approve(two)]);
     await endOf(chat, asked);
-    await toldAfter(told, afterOne);
+    await toldNow(told, null);
 
-    await expect(person.api.chats.heldStep(chat.chat.id)).resolves.toBeNull();
+    await expect(
+      heldStepOf(person.api.chats, chat.chat.id)
+    ).resolves.toBeNull();
   });
 
-  it("tells the chat's pages as a call is decided outside the chat, and as one waits again with why", async () => {
+  it("sends the chat's pages a call decided outside the chat, and one that waits again with why", async () => {
     const { person, admin, chat, grant } = await setUp(
       sendStep(mails.slice(0, 2)),
       says("Not all sent.")
     );
-    const told = await heldTold(person, chat.chat.id);
-    const asked = chat.ask("Send Ben the two mails.");
+    const told = await stepsTold(person, chat.chat.id);
+    const asked = await chat.ask("Send Ben the two mails.");
     const {
       step,
       held: [one, two],
@@ -300,28 +321,20 @@ describe("a step that held calls", setUpTime, () => {
     if (one === undefined || two === undefined) {
       throw new Error("Expected two held calls");
     }
-    const waits = await toldAfter(told, 0);
+    await toldNow(told, ["waiting", "waiting"]);
     // Declined on a Teams card or in the Inbox: connect decides it, and
     // the step reads it (pending-actions.ts `tellChat`).
     await person.api.pendingActions.decline(one.id);
-    const outside = await toldAfter(told, waits);
+    await toldNow(told, ["decided", "waiting"]);
     // Approved once its permission went: it waits again, with why.
     await admin.api.permissions.revoke(grant);
     await person.api.chats.decide(chat.chat.id, step.step, [approve(two)]);
-    await vi.waitFor(
-      async () => {
-        const read = await person.api.chats.heldStep(chat.chat.id);
-        expect(read?.calls.find(({ id }) => id === two.id)?.reason).toBe(
-          "permission.denied"
-        );
-      },
-      { timeout: 20_000, interval: 50 }
-    );
-    const why = await toldAfter(told, outside);
+    await toldNow(told, ["decided", "waiting: permission.denied"]);
     await person.api.chats.decide(chat.chat.id, step.step, [decline(two)]);
     await endOf(chat, asked);
+    await toldNow(told, null);
 
-    expect(why).toBeGreaterThan(outside);
+    expect(told()).toContainEqual(["decided", "waiting: permission.denied"]);
   });
 
   it("keeps one decision, from a second press or a second tab, and shows it to each", async () => {
@@ -329,7 +342,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 2)),
       says("Sent.")
     );
-    const asked = chat.ask("Send Ben the two mails.");
+    const asked = await chat.ask("Send Ben the two mails.");
 
     const {
       step,
@@ -348,14 +361,16 @@ describe("a step that held calls", setUpTime, () => {
     ]);
     // What a reload or another tab reads meanwhile: one decided, one
     // waiting, the turn still at that step.
-    const read = await person.api.chats.heldStep(chat.chat.id);
+    const read = await heldStepOf(person.api.chats, chat.chat.id);
     const before = await mail.did();
     await person.api.chats.decide(chat.chat.id, step.step, [approve(two)]);
     await endOf(chat, asked);
 
     expect({
-      presses: presses.flatMap((each) => each.map(({ outcome }) => outcome)),
-      otherTab: otherTab.map(({ outcome }) => outcome),
+      presses: presses.flatMap((each) =>
+        each.decided.map(({ outcome }) => outcome)
+      ),
+      otherTab: otherTab.decided.map(({ outcome }) => outcome),
       read: read?.calls.map(({ id, state }) => ({ id, state })),
       before,
       sent: await mail.did(),
@@ -371,12 +386,61 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
+  it("answers a decision with the change from which its pages are sent it, which a restart never takes back", async () => {
+    const { person, chat } = await setUp(
+      sendStep(mails.slice(0, 2)),
+      says("Sent.")
+    );
+    const asked = await chat.ask("Send Ben the two mails.");
+    const {
+      step,
+      held: [one, two],
+    } = await waitingStep(person, chat.chat.id, 2);
+    if (one === undefined || two === undefined) {
+      throw new Error("Expected two held calls");
+    }
+    const sent: ChatWaits[] = [];
+    await person.api.chats.watch(chat.chat.id, null, ({ waits }) => {
+      if (waits !== undefined) {
+        sent.push(waits);
+      }
+    });
+    const { at } = await person.api.chats.decide(chat.chat.id, step.step, [
+      approve(one),
+    ]);
+    const shown = await vi.waitFor(
+      () => {
+        const first = sent.find((waits) => waits.at >= at);
+        expect(first).toBeDefined();
+        return first && states(first);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // The chat's object restarts, as an eviction or a deploy does.
+    await runInDurableObject(sessionOf(chat), (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    const after = await waitsOf(person.api.chats, chat.chat.id);
+    await person.api.chats.decide(chat.chat.id, step.step, [approve(two)]);
+    await endOf(chat, asked);
+
+    expect({
+      shown,
+      after: { later: after.at >= at, states: states(after) },
+    }).toStrictEqual({
+      shown: ["decided", "waiting"],
+      after: { later: true, states: ["decided", "waiting"] },
+    });
+  });
+
   it("declines what still waits when the person writes instead, and answers what they wrote in the same turn", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Here is the draft instead.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
 
     await waitingStep(person, chat.chat.id, 1);
     // Sent as the page sends it while the turn runs: queued into it.
@@ -391,7 +455,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       held: await heldAnswers(chat),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
       steered: sentToModel.includes("No, show me the draft first."),
     }).toStrictEqual({
       answer: "Here is the draft instead.",
@@ -411,7 +475,7 @@ describe("a step that held calls", setUpTime, () => {
       visitStep,
       says("The page lists it.")
     );
-    const asked = chat.ask("Look the invoice up.");
+    const asked = await chat.ask("Look the invoice up.");
 
     const {
       step,
@@ -433,13 +497,13 @@ describe("a step that held calls", setUpTime, () => {
     expect({
       visits: held.visits,
       before: before.searched,
-      decided: decided.map(({ outcome }) => outcome),
+      decided: decided.decided.map(({ outcome }) => outcome),
       asked: chat.provider.requests.length - before.requests,
       answer,
       results: results.length,
       held: await heldAnswers(chat),
       searched: await mail.searched(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       visits: [visited],
       before: [],
@@ -464,7 +528,7 @@ describe("a step that held calls", setUpTime, () => {
       visitStep,
       says("I won't open it.")
     );
-    const asked = chat.ask("Look the invoice up.");
+    const asked = await chat.ask("Look the invoice up.");
 
     const {
       held: [held],
@@ -480,7 +544,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       held: await heldAnswers(chat),
       searched: await mail.searched(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       visits: [visited],
       answer: "I won't open it.",
@@ -500,14 +564,14 @@ describe("a step that held calls", setUpTime, () => {
     const { person, mail, chat } = await setUp(sendStep(mails.slice(0, 2)));
     const asked = chat.ask("Send Ben the two mails.");
 
-    const told = await heldTold(person, chat.chat.id);
+    const told = await stepsTold(person, chat.chat.id);
     await waitingStep(person, chat.chat.id, 2);
     const waiting = await asked;
-    const waits = await toldAfter(told, 0);
+    await toldNow(told, ["waiting", "waiting"]);
     const stopped = await person.api.chats.cancel(chat.chat.id);
     await turnEnded(chat);
-    // Its pages read the step again: it no longer waits.
-    await toldAfter(told, waits);
+    // Its pages are sent the step again: it no longer waits.
+    await toldNow(told, null);
 
     expect({
       outcome: waiting.outcome,
@@ -515,7 +579,7 @@ describe("a step that held calls", setUpTime, () => {
       // Its step ended where it stood, as pi ends a call it stopped.
       results: await codeResults(chat.stub, chat.chat.id),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       outcome: "waiting",
       stopped: { dropped: [] },
@@ -591,12 +655,12 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("goes on with the answer connect has when a page of the release before confirms through pendingActions", async () => {
+  it("goes on with the answer connect has when the Inbox confirms through pendingActions", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Sent.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
 
     const {
       held: [held],
@@ -616,12 +680,12 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("hands on what a call answered when the person writes instead just as a page of the release before confirms it", async () => {
+  it("hands on what a call answered when the person writes instead just as the Inbox confirms it", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Done.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       held: [held],
     } = await waitingStep(person, chat.chat.id, 1);
@@ -682,7 +746,7 @@ describe("a step that held calls", setUpTime, () => {
       },
       { timeout: 20_000, interval: 50 }
     );
-    const heldMeanwhile = await person.api.pendingActions.list();
+    const heldMeanwhile = await inboxHeld(person);
     await runInDurableObject(sessionOf(chat), (_instance, state) => {
       state.abort("Restarted by the test");
     }).catch(() => {
@@ -698,7 +762,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       results: await codeResults(chat.stub, chat.chat.id),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       heldMeanwhile: ["mail.send"],
       answer: "It was cut off.",
@@ -718,7 +782,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("Sent.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       step,
       held: [held],
@@ -730,11 +794,13 @@ describe("a step that held calls", setUpTime, () => {
 
     // Another chat of theirs knows no step of this one's.
     const other = await chat.stub.createChat("Questions", person.userId);
-    await chat.stub.ask(other.id, { text: "Hi.", model }).catch(() => null);
+    await askIn(chat.stub, other.id, { text: "Hi.", model }).catch(() => null);
     const refused = await person.api.chats.decide(other.id, step.step, [
       { id: crypto.randomUUID(), decision: "decline" },
     ]);
-    expect(refused.map(({ outcome }) => outcome)).toStrictEqual(["refused"]);
+    expect(refused.decided.map(({ outcome }) => outcome)).toStrictEqual([
+      "refused",
+    ]);
   });
 
   it("waits again, with why, on a call whose permission went between the decision and its run, and never runs it", async () => {
@@ -742,7 +808,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("It wasn't sent.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       step,
       held: [held],
@@ -755,7 +821,7 @@ describe("a step that held calls", setUpTime, () => {
     await person.api.chats.decide(chat.chat.id, step.step, [approve(held)]);
     const again = await vi.waitFor(
       async () => {
-        const read = await person.api.chats.heldStep(chat.chat.id);
+        const read = await heldStepOf(person.api.chats, chat.chat.id);
         expect(read?.calls[0]?.reason).toBeTruthy();
         return read;
       },
@@ -792,7 +858,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("Sent.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       step,
       held: [held],
@@ -835,7 +901,7 @@ describe("a step that held calls", setUpTime, () => {
       answer,
       held: await heldAnswers(chat),
       calls: did.calls,
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       answer: "Sent.",
       held: [
@@ -938,7 +1004,7 @@ describe("a step that held calls", setUpTime, () => {
       asked,
       held: await heldAnswers({ ...chat, stub: workspace(env, chat.id) }),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       opened: true,
       told: { until: true, last: false },
@@ -957,7 +1023,7 @@ describe("a step that held calls", setUpTime, () => {
       sendStep(mails.slice(0, 1)),
       says("It ended.")
     );
-    const asked = chat.ask("Send Ben the mail.");
+    const asked = await chat.ask("Send Ben the mail.");
     const {
       step,
       held: [held],
@@ -976,7 +1042,7 @@ describe("a step that held calls", setUpTime, () => {
     expect({
       held: await heldAnswers(chat),
       sent: await mail.did(),
-      waiting: await person.api.pendingActions.list(),
+      waiting: await inboxHeld(person),
     }).toStrictEqual({
       held: [
         {

@@ -8,7 +8,7 @@ import {
   brainRecordSchema,
 } from "@grasp-os/shared/brain-records";
 import { issuesOf } from "@grasp-os/shared/errors";
-import { isMemberAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -37,9 +37,9 @@ import { onboardingStore } from "./onboarding/store.ts";
 // (the design is on GRA-527, the chat that answers from it on GRA-531):
 //
 // - Someone asking about or closing a gap who shouldn't: the company's own
-//   admins alone ask, close one unanswered and redact an answer; Grasp staff, admins too, never decide
-//   a client's gaps. Every member may answer, in their own words, as the
-//   brain is theirs to fill in; staff may not. Each answer is audited.
+//   admins alone ask, close one unanswered and redact an answer. Every
+//   member may answer, in their own words, as the brain is theirs to fill
+//   in. Each answer is audited.
 // - An answerer's name frozen at write: an answer keeps who gave it by
 //   user id, and the brain shows that person's name as it is now.
 // - An answer that can't be erased: an admin redacts one; a person's
@@ -194,7 +194,7 @@ export const openGaps = async (
   gaps: readonly Gap[]
 ): Promise<Gap[]> => {
   const open = gaps.filter(({ closedAt }) => closedAt === undefined);
-  if (isMemberAdmin(person) || open.length === 0) {
+  if (isAdmin(person.role) || open.length === 0) {
     return open;
   }
   const asked = await drizzle(env.DB)
@@ -208,13 +208,6 @@ export const openGaps = async (
     );
   const ofThem = new Set(asked.map(({ gap }) => gap));
   return open.filter(({ id }) => ofThem.has(id));
-};
-
-/** Refuses anyone but the company's own admins: never Grasp staff. */
-const requireMemberAdmin = (person: Identity): void => {
-  if (!isMemberAdmin(person)) {
-    throw roleErrors.create("role.forbidden");
-  }
 };
 
 /** Most people one ask reaches: those holding the role, by name. */
@@ -252,7 +245,7 @@ const ownersOf = async (env: Env, owner: string): Promise<string[]> => {
       and(
         // Every email as one bound parameter: D1 binds at most 100.
         sql`lower(${users.email}) IN (SELECT value FROM json_each(${JSON.stringify(emails)}))`,
-        activeMember(users.id)
+        activeMember(env, users.id)
       )
     )
     .orderBy(asc(users.name), asc(users.id))
@@ -276,7 +269,7 @@ export const askAboutGap = async (
   person: Identity,
   gapId: unknown
 ): Promise<Gap> => {
-  requireMemberAdmin(person);
+  requireAdmin(person);
   const gap = await gapOf(env, gapId);
   const before = await readGap(env, gap);
   if (before.closedAt !== undefined) {
@@ -290,7 +283,7 @@ export const askAboutGap = async (
   const db = drizzle(env.DB);
   const now = Date.now();
   const anyOwner = sql.join(
-    owners.map((owner) => activeMember(owner)),
+    owners.map((owner) => activeMember(env, owner)),
     sql` OR `
   );
   const event = createAuditEvent(
@@ -313,7 +306,7 @@ export const askAboutGap = async (
     db
       .insert(notifications)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${owner}, 'gap_asked', NULL, NULL, ${gap.id}, ${now}, ${now}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${storedEvent(event.id)} AND ${activeMember(owner)}`
+        sql`SELECT ${crypto.randomUUID()}, ${owner}, 'gap_asked', NULL, NULL, ${gap.id}, ${now}, ${now}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE ${storedEvent(event.id)} AND ${activeMember(env, owner)}`
       )
       .onConflictDoUpdate({
         target: [notifications.personId, notifications.gapId],
@@ -394,10 +387,6 @@ export const answerGap = async (
   gapId: unknown,
   answer: unknown
 ): Promise<Gap> => {
-  // Grasp's staff never answer for the company.
-  if (person.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const parsed = brainGapAnswerSchema.safeParse(answer);
   if (!parsed.success) {
     throw brainGapErrors.create("brain.gap_invalid", {
@@ -414,7 +403,7 @@ export const closeGap = async (
   person: Identity,
   gapId: unknown
 ): Promise<Gap> => {
-  requireMemberAdmin(person);
+  requireAdmin(person);
   const gap = await gapOf(env, gapId);
   return await close(env, person, gap, null);
 };
@@ -428,7 +417,7 @@ export const redactGapAnswer = async (
   person: Identity,
   gapId: unknown
 ): Promise<Gap> => {
-  requireMemberAdmin(person);
+  requireAdmin(person);
   const gap = await gapOf(env, gapId);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [

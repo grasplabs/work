@@ -5,13 +5,12 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { shownAt } from "@grasp-os/shared/chat";
 import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { authErrors, errorPayloadSchema } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
 import {
   appFunctionPath,
   pageErrors,
-  pageFrameMessage,
-  pageFramePath,
   pageLeaseHeader,
   pageLimits,
   pagePersonHeader,
@@ -23,16 +22,11 @@ import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
+import { answerInWords, codeText, inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
-import {
-  inTime,
-  isMounted,
-  readyOf,
-  stage,
-  StageTimeoutError,
-} from "./frame-stages.ts";
-import type { ExpectedStart } from "./frame-stages.ts";
+import { inTime, StageTimeoutError } from "./frame-stages.ts";
+import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
 import { frameGesture, openFilePort } from "./page-files.ts";
@@ -129,7 +123,11 @@ export type PageState =
    * newest change is on its way: it comes in place once built.
    */
   | { status: "behind" }
-  | { status: "updated" }
+  /**
+   * Another version to show, or the App's preview starting afresh: `full`
+   * once its frame took what one frame takes (preview-updates.ts).
+   */
+  | { status: "updated"; full?: true }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -186,12 +184,11 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "page.invalid": "not-found",
   "app.not_running": "not-running",
   "page.build_failed": "broken",
-  "page.not_sealed": "broken",
   "page.build_slow": "timed-out",
   "page.unreviewed": "unreviewed",
   "page.revoked": "revoked",
   "auth.principal_changed": "principal-changed",
-  // A sealed version's page, refused as it is opened (`sealedPage`).
+  // A sealed version's page, refused as it is opened (`sealedPages`).
   "version.artifact_corrupt": "corrupt",
   "version.manifest_corrupt": "corrupt",
   "version.not_sealed": "not-sealed",
@@ -505,7 +502,8 @@ export const callFunction = async (
     throw callFailed();
   }
   if (response.ok) {
-    return answer;
+    // An App function's own failure comes back in a 200 answer.
+    return answerInWords(answer);
   }
   const payload = errorPayloadSchema.safeParse(answer);
   if (!payload.success) {
@@ -514,10 +512,15 @@ export const callFunction = async (
   // Of the details, only how long to wait before asking again: what the
   // page's client needs to wait for its budget.
   const retryAfterMs = payload.data.details?.retryAfterMs;
-  throw Object.assign(new Error(payload.data.message), {
-    code: payload.data.code,
-    ...(typeof retryAfterMs === "number" ? { details: { retryAfterMs } } : {}),
-  });
+  throw Object.assign(
+    new Error(codeText(payload.data.code, payload.data.message)),
+    {
+      code: payload.data.code,
+      ...(typeof retryAfterMs === "number"
+        ? { details: { retryAfterMs } }
+        : {}),
+    }
+  );
 };
 
 /** What core pushes a query's subscriber: a refusal ends it. */
@@ -561,7 +564,7 @@ const seeingRefusals = (
       if (refusal !== undefined) {
         sawRefusal(refusal);
       }
-      return await toFrame(push);
+      return await toFrame(answerInWords(push));
     },
     {
       [Symbol.dispose]: () => {
@@ -669,7 +672,7 @@ const appTarget = (
       // capability is bound to its connection's session, whose person
       // never changes; someone else's cookie shows on a connection made
       // again (core-connection.ts) or a plain request (`plain`).
-      throw error;
+      throw inWords(error);
     }
   };
   /**
@@ -688,7 +691,7 @@ const appTarget = (
       if (authErrors.codeOf(error) === "auth.principal_changed") {
         refused("principal-changed");
       }
-      throw error;
+      throw inWords(error);
     }
   };
   return {
@@ -742,7 +745,7 @@ const appTarget = (
         return review.decision;
       }
       if (!(await confirm(review))) {
-        throw decisionErrors.create("decision.cancelled");
+        throw inWords(decisionErrors.create("decision.cancelled"));
       }
       const { confirmation } = await framed(
         async (frame) =>
@@ -788,7 +791,7 @@ const appTarget = (
  */
 const refusedInPreview = async (): Promise<never> => {
   await Promise.resolve();
-  throw appErrors.create("app.preview_side_effect");
+  throw inWords(appErrors.create("app.preview_side_effect"));
 };
 
 /**
@@ -799,12 +802,6 @@ const refusedInPreview = async (): Promise<never> => {
  */
 export interface PreviewFollow {
   problem: () => void;
-  /**
-   * A call or query was refused as the preview's test data doesn't fit
-   * the draft's data model (`testDataRefusals`): resetting it lets the
-   * change apply.
-   */
-  testDataStale?: () => void;
   followUpdates: NonNullable<FrameTarget["followUpdates"]>;
   /** The build of the page code the frame runs now (preview-updates.ts). */
   runningAt: () => PreviewAt;
@@ -818,25 +815,6 @@ const failedByDraft = (answer: unknown): boolean => {
       ? Reflect.get(error, "code")
       : undefined;
   return typeof code === "string" && isDraftFault(code);
-};
-
-/**
- * How the preview's store refuses a change of the draft's data model its
- * test data doesn't fit: until a builder resets the test data.
- */
-const testDataRefusals: ReadonlySet<string> = new Set([
-  "migration.required",
-  "migration.backfill_failed",
-]);
-
-/** Whether `answer`, a preview call's or push, was refused as its test data doesn't fit. */
-const refusedForTestData = (answer: unknown): boolean => {
-  const error = refusalOf(answer);
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
-  return typeof code === "string" && testDataRefusals.has(code);
 };
 
 /** A live query the frame follows in a preview, followed again at each revision. */
@@ -912,7 +890,7 @@ export const previewTarget = (
   /** The frame's hold and lease: a version opened read-only calls nothing. */
   const leased = (): { lease: string; frame: FrameHold } => {
     if (hold === undefined) {
-      throw appErrors.create("app.preview_outdated");
+      throw inWords(appErrors.create("app.preview_outdated"));
     }
     return hold;
   };
@@ -956,9 +934,6 @@ export const previewTarget = (
         if (!current()) {
           return null;
         }
-        if (refusedForTestData(push)) {
-          follow?.testDataStale?.();
-        }
         const numbered = renumbered(push, after);
         const at: unknown =
           typeof numbered === "object" && numbered !== null
@@ -967,7 +942,7 @@ export const previewTarget = (
         if (typeof at === "number") {
           watch.handed = Math.max(watch.handed, at);
         }
-        return await watch.toFrame(numbered);
+        return await watch.toFrame(answerInWords(numbered));
       },
       {
         [Symbol.dispose]: () => {
@@ -1020,9 +995,6 @@ export const previewTarget = (
       );
       if (failedByDraft(answer)) {
         follow?.problem();
-      }
-      if (refusedForTestData(answer)) {
-        follow?.testDataStale?.();
       }
       return answer;
     },
@@ -1171,8 +1143,6 @@ const runFrame = <Bundle extends FrameCode>(
 ): (() => void) => {
   const stopped = new AbortController();
   const cleanups: (() => void)[] = [];
-  const frameWindow = (): unknown => frame.contentWindow;
-
   // How long each stage of the start took, from its start, told once
   // with how it ended (`FrameSource.started`).
   const begun = performance.now();
@@ -1268,10 +1238,6 @@ const runFrame = <Bundle extends FrameCode>(
   );
 
   const start = async (): Promise<void> => {
-    // Made up here for this start, and read back from the frame only to
-    // compare: which load of the frame, and which start of it.
-    const load = crypto.randomUUID();
-    const generation = crypto.randomUUID();
     // The frame's document holds the build core opened, so it loads once
     // core said which.
     const bundle = await inTime(
@@ -1285,100 +1251,68 @@ const runFrame = <Bundle extends FrameCode>(
     if (stopped.signal.aborted) {
       return;
     }
-    // Whether the frame's browser enforces what keeps a page from making
-    // a document of its own (core's page-frame.ts): one that doesn't
-    // starts nothing, and the page says the browser is too old.
-    let supported = true;
-    const ready = stage(
-      "ready",
-      (message) => {
-        const said = readyOf(message, frameWindow, load);
-        supported = said?.supported ?? supported;
-        return said !== undefined;
+    let running: Connected["running"];
+    const started = await startFrame(frame, bundle, stopped.signal, {
+      ready: () => {
+        took.readyMs = since();
       },
-      window,
-      stopped.signal
-    );
-    // Only now: the page listens before the frame can say it's ready.
-    frame.src = `${pageFramePath}?${new URLSearchParams({
-      load,
-      artifact: bundle.artifact,
-      token: bundle.frameToken,
-      // The page's language, which the kit's helpers in the frame speak.
-      lang: document.documentElement.lang,
-    })}`;
-    await ready;
-    took.readyMs = since();
-    if (stopped.signal.aborted) {
-      return;
-    }
-    if (!supported) {
+      ports: () => {
+        // The person's acts in the frame over a port of their own, which
+        // only the frame's bootstrap holds (frame-acts.ts).
+        const actPorts = new MessageChannel();
+        const acts = frameActs(actPorts.port1, () => performance.now());
+        cleanups.push(acts.close);
+        const connected = source.connect(
+          link,
+          bundle,
+          refused,
+          cleanups,
+          acts.take
+        );
+        ({ running } = connected);
+        const { target, files: channel, links } = connected;
+        const { port1, port2 } = new MessageChannel();
+        cleanups.push(
+          openBridge(port1, target, () => {
+            fail({ status: "failed", reason: "disconnected" });
+          })
+        );
+        // The frame's files go over a port of their own, as `Blob`s, never
+        // in the bridge's text (page-files.ts).
+        const files = new MessageChannel();
+        // Asked for by the person in this frame: a click (activation) with
+        // the frame focused, never one elsewhere on the page.
+        const gesture = frameGesture(frame, {
+          events: window,
+          active: () => navigator.userActivation.isActive,
+          focused: () => document.activeElement,
+          now: () => performance.now(),
+        });
+        // Its links over a third port: the page alone decides whether the
+        // person asked, and opens (page-links.ts).
+        const linkPorts = new MessageChannel();
+        cleanups.push(
+          gesture.close,
+          openFilePort(files.port1, channel, gesture.take),
+          openLinkPort(linkPorts.port1, links?.channel, {
+            take: gesture.take,
+            active: () => navigator.userActivation.isActive,
+            confirm: async (asked) =>
+              links === undefined ? false : await links.confirm(asked),
+            open: openOutside,
+          })
+        );
+        return [port2, files.port2, linkPorts.port2, actPorts.port2];
+      },
+      posted: () => {
+        onOpened(bundle.name);
+      },
+    });
+    if (started === "unsupported") {
       fail({ status: "failed", reason: "unsupported" });
       return;
     }
-    const expected: ExpectedStart = {
-      load,
-      artifact: bundle.artifact,
-      generation,
-    };
-    // The person's acts in the frame over a port of their own, which only
-    // the frame's bootstrap holds (frame-acts.ts).
-    const actPorts = new MessageChannel();
-    const acts = frameActs(actPorts.port1, () => performance.now());
-    cleanups.push(acts.close);
-    const {
-      target,
-      running,
-      files: channel,
-      links,
-    } = source.connect(link, bundle, refused, cleanups, acts.take);
-    const { port1, port2 } = new MessageChannel();
-    cleanups.push(
-      openBridge(port1, target, () => {
-        fail({ status: "failed", reason: "disconnected" });
-      })
-    );
-    // The frame's files go over a port of their own, as `Blob`s, never in
-    // the bridge's text (page-files.ts).
-    const files = new MessageChannel();
-    // Asked for by the person in this frame: a click (activation) with the
-    // frame focused, never one elsewhere on the page.
-    const gesture = frameGesture(frame, {
-      events: window,
-      active: () => navigator.userActivation.isActive,
-      focused: () => document.activeElement,
-      now: () => performance.now(),
-    });
-    // Its links over a third port: the page alone decides whether the
-    // person asked, and opens (page-links.ts).
-    const linkPorts = new MessageChannel();
-    cleanups.push(
-      gesture.close,
-      openFilePort(files.port1, channel, gesture.take),
-      openLinkPort(linkPorts.port1, links?.channel, {
-        take: gesture.take,
-        active: () => navigator.userActivation.isActive,
-        confirm: async (asked) =>
-          links === undefined ? false : await links.confirm(asked),
-        open: openOutside,
-      })
-    );
-    const mounted = stage(
-      "mounted",
-      (message) => isMounted(message, frameWindow, expected),
-      window,
-      stopped.signal
-    );
-    frame.contentWindow?.postMessage(
-      { type: pageFrameMessage, ...expected },
-      "*",
-      [port2, files.port2, linkPorts.port2, actPorts.port2]
-    );
-    onOpened(bundle.name);
-    // Running only once the page has rendered, never because its frame
-    // was started.
-    await mounted;
-    if (stopped.signal.aborted) {
+    if (started === "stopped") {
       return;
     }
     took.mountedMs = since();
@@ -1558,15 +1492,16 @@ export const runPage = (
   );
 
 /**
- * The newest revision of an App's draft as the page hears of it, for the
- * preview open now to take (`runPreview`): `latest`, and who hears of
- * each newer one, while a preview takes them.
+ * What the page hears of an App's draft (`DraftTold`), for the preview
+ * open now to take (`runPreview`): the newest revision (`latest`), the
+ * newest build of its preview core pushed (`built`), and who hears of
+ * each newer one while a preview takes them.
  */
-export interface DraftRevisions {
+export interface DraftTellings {
   latest: number | undefined;
-  listener: ((revision: number) => void) | undefined;
-  /** Told the preview's test data doesn't fit the draft's data model (`PreviewFollow`). */
-  onTestDataStale?: (() => void) | undefined;
+  /** The newest telling that carried a build (`DraftTold.preview`). */
+  built: DraftTold | undefined;
+  listener: ((told: DraftTold) => void) | undefined;
 }
 
 /**
@@ -1578,7 +1513,7 @@ export const previewPage = (
   { app, point, version }: PreviewOpening,
   location: FrameLocation,
   onState: (state: PageState) => void,
-  revisions?: DraftRevisions
+  tellings?: DraftTellings
 ): {
   source: Omit<FrameSource<PreviewBundle>, "core">;
   stateOf: (state: PageState) => void;
@@ -1604,65 +1539,42 @@ export const previewPage = (
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
       connect: (link, bundle, _refused, cleanups) => {
-        const opened = bundle.refresh;
-        if (opened === undefined || revisions === undefined) {
+        if (bundle.refresh === undefined || tellings === undefined) {
           const target = previewTarget(link, bundle, location);
           cleanups.push(target.close);
           return { target };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
         const updates = new PreviewUpdates(
-          bundle.app,
-          opened,
+          bundle.refresh,
           {
-            // What the frame shows: the App's version, if one. Asked
-            // again on the connection made after one that dropped:
-            // nothing may name this revision again, as when it was
-            // Grasp's last write.
-            fetch: async (revision, appVersion) =>
-              await link.retrying(
-                async ({ apps }) =>
-                  await apps.preview.update(
-                    bundle.app,
-                    revision,
-                    appVersion === undefined ? {} : { appVersion }
-                  )
-              ),
             health: (next) => {
               health = next;
               if (running) {
                 onState(healthOf());
               }
             },
-            reset: () => {
-              onState({ status: "updated" });
+            reset: (why) => {
+              onState(
+                why === "full"
+                  ? { status: "updated", full: true }
+                  : { status: "updated" }
+              );
             },
             moved: (next) => {
               moves.to?.(next);
             },
           },
           {
+            token: bundle.moduleToken,
             fallback: bundle.fallback === true,
             behind: bundle.behind === true,
           }
         );
         ({ health } = updates);
-        // The App's version, as the tab's one subscription of it pushes it
-        // (app-versions.ts): a frame showing a version of the App opens
-        // afresh on another committed since. Its first push too, which may
-        // tell of one committed while the frame opened: core answers
-        // `unchanged` for the one it shows.
-        const stopFollowing = link.followVersion(bundle.app, (push) => {
-          if (push.type === "current") {
-            updates.again();
-          }
-        });
         const target = previewTarget(link, bundle, location, {
           problem: () => {
             updates.problem();
-          },
-          testDataStale: () => {
-            revisions?.onTestDataStale?.();
           },
           followUpdates: (toFrame) => {
             updates.follow(toFrame);
@@ -1670,14 +1582,23 @@ export const previewPage = (
           runningAt: () => updates.runningAt(),
         });
         moves.to = target.moved;
-        revisions.listener = (next) => {
-          updates.revise(next);
+        // What the draft's watch tells from now on, after what it told
+        // while the frame opened: a build pushed then is taken now.
+        const take = ({ revision, preview }: DraftTold): void => {
+          if (preview === undefined) {
+            updates.revise(revision);
+          } else {
+            updates.built(revision, preview);
+          }
         };
-        updates.revise(revisions.latest ?? opened.revision);
+        tellings.listener = take;
+        updates.revise(tellings.latest ?? bundle.refresh.revision);
+        if (tellings.built !== undefined) {
+          take(tellings.built);
+        }
         cleanups.push(() => {
-          revisions.listener = undefined;
+          tellings.listener = undefined;
           updates.close();
-          stopFollowing();
           target.close();
         });
         return { target };
@@ -1705,7 +1626,7 @@ const reportStart = async (
       ...(refresh === undefined
         ? {}
         : {
-            modules: Object.keys(refresh.modules).length + refresh.kit.length,
+            modules: Object.keys(refresh.modules).length + refresh.kitOpened,
           }),
       ...(cold === true ? { cold } : {}),
     });
@@ -1718,8 +1639,8 @@ const reportStart = async (
  * Runs the pages of the draft of `app` in `frame`, as a preview
  * (`runFrame`), over the tab's connection `core`, at `location`: of the
  * draft's checkpoint `point`, or of the App's version `version`,
- * read-only. The draft as it is now takes each newer revision
- * `revisions` names in the frame it has open (preview-updates.ts); one
+ * read-only. The draft as it is now takes each build of a newer revision
+ * `tellings` pushes in the frame it has open (preview-updates.ts); one
  * that can't come in that way starts the frame afresh, as a new version
  * of an App does (`updated`). It starts on the open its route began as
  * the App became known (preview-opens.ts), if one is there for it, and
@@ -1732,14 +1653,9 @@ export const runPreview = (
   location: FrameLocation,
   onState: (state: PageState) => void,
   onOpened: (appName: string) => void,
-  revisions?: DraftRevisions
+  tellings?: DraftTellings
 ): (() => void) => {
-  const { source, stateOf } = previewPage(
-    opening,
-    location,
-    onState,
-    revisions
-  );
+  const { source, stateOf } = previewPage(opening, location, onState, tellings);
   // Taken by the frame's first open, never by a frame stopped before it
   // opened (as React's first mount of it in development is): its open
   // opens afresh when there was none, or it failed, and so does each try

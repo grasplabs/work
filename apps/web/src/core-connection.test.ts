@@ -15,6 +15,7 @@ import {
 
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { slotOf } from "./chat/chat-subject.ts";
+import { reconnectQuietMs } from "./chat/reconnecting.ts";
 import {
   CoreConnection,
   frameReadMs,
@@ -27,6 +28,7 @@ import {
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
 import { changeFailureText } from "./core-dropped-error.ts";
 import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
+import { keptKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
 import { coreStandIn } from "./test-core.ts";
@@ -79,9 +81,11 @@ interface Fake {
 
 /**
  * A tab on a stand-in core: `answers` says who each new connection finds
- * signed in, in turn, the last for every connection after.
+ * signed in, in turn, the last for every connection after. With
+ * `pageEvents`, it hears the document's own events, and reads whether it
+ * is shown from the document, in place of `page`.
  */
-const tab = (answers: Answer[]) => {
+const tab = (answers: Answer[], { pageEvents = false } = {}) => {
   /**
    * Whether the tab is in front, what a fresh request to core finds, and
    * how long core takes to say it.
@@ -180,6 +184,7 @@ const tab = (answers: Answer[]) => {
           asked.push("signInOptions");
           return await Promise.resolve([]);
         },
+        guestSignIn: async () => await Promise.resolve(true),
         onRpcBroken: (onBroken: (error: unknown) => void) => {
           broken = onBroken;
         },
@@ -189,11 +194,20 @@ const tab = (answers: Answer[]) => {
       });
       return stub;
     },
-    watchPage: (onBack, onOffline) => {
-      back = onBack;
-      offline = onOffline;
-    },
-    clock: { now: () => Date.now(), visible: () => page.visible },
+    ...(pageEvents
+      ? {
+          clock: {
+            now: () => Date.now(),
+            visible: () => document.visibilityState === "visible",
+          },
+        }
+      : {
+          watchPage: (onBack: () => void, onOffline: () => void) => {
+            back = onBack;
+            offline = onOffline;
+          },
+          clock: { now: () => Date.now(), visible: () => page.visible },
+        }),
     signedOut: (api) => signedOut.has(api),
     checkHost: async () => {
       const said = Promise.withResolvers<HostCheck>();
@@ -239,6 +253,14 @@ const refusal = async (promise: Promise<unknown>): Promise<unknown> => {
 
 const one = { userId: "one" };
 const two = { userId: "two" };
+
+/** What the document says of whether the tab is shown, saying nothing of it. */
+const shownAs = (state: DocumentVisibilityState): void => {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => state,
+  });
+};
 
 describe("the tab's one connection to core", () => {
   beforeEach(() => {
@@ -428,6 +450,29 @@ describe("the tab's one connection to core", () => {
     );
   });
 
+  it("forgets the setup an admin left half done, with the message they wrote to their employees, when they sign out", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => await Promise.resolve(new Response("{}")))
+    );
+    const { core } = tab([one]);
+    await core.session();
+    const draft = JSON.stringify({ reached: 3, message: "Hi all, ..." });
+    localStorage.setItem(keptKey("their-account"), draft);
+    localStorage.setItem(keptKey("an-earlier-account"), draft);
+    localStorage.setItem("grasp.voice.on", "off");
+
+    await signOut(core);
+
+    expect({
+      theirs: localStorage.getItem(keptKey("their-account")),
+      earlier: localStorage.getItem(keptKey("an-earlier-account")),
+      // What isn't anyone's words stays.
+      voice: localStorage.getItem("grasp.voice.on"),
+    }).toStrictEqual({ theirs: null, earlier: null, voice: "off" });
+    localStorage.clear();
+  });
+
   it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more", async () => {
     const { core, opened, ended } = tab([one]);
     await core.session();
@@ -544,6 +589,26 @@ describe("the tab's one connection to core", () => {
       "checking",
       "reachable",
     ]);
+  });
+
+  it("connects again by itself when core's end of an idle connection is cut, back before the chat would say it is reconnecting, and the next call answers there", async () => {
+    const { core, opened, ended } = tab([one, one]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    const seen: string[] = [];
+    core.watchReach(() => {
+      seen.push(core.reach);
+    });
+
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(reconnectQuietMs - 1);
+
+    expect({ connections: opened.length, seen, ended }).toStrictEqual({
+      connections: 2,
+      seen: ["unreachable", "checking", "reachable"],
+      ended: [],
+    });
+    await expect(core.session()).resolves.toBe(opened[1]?.session);
   });
 
   it("finds a connection that died without saying so within seconds while something depends on it, and asks nothing once nothing does", async () => {
@@ -811,6 +876,152 @@ describe("the tab's one connection to core", () => {
       }
     }
     expect(attempts).toStrictEqual([1, 3, 7, 15, 31]);
+  });
+
+  it("keeps a hidden tab's open connection, connects no more once it drops there, however a followed chat or a frame asks, and connects again the moment the tab is shown, where they follow again", async () => {
+    const { core, page, opened, comeBack } = tab([one, one]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    let answered = 0;
+    core.onConnected(() => {
+      answered += 1;
+    });
+    const frame = frameOn(core);
+
+    // In the back for an hour, its connection open: left as it is.
+    page.visible = false;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const keptOpen = { disposed: opened[0]?.disposed, reach: core.reach };
+
+    // The browser closes it; a followed chat asks again at once, with no
+    // deadline, and a frame waits for the next connection.
+    opened[0]?.break();
+    const stopping = new AbortController();
+    const followed = core.session(stopping.signal);
+    const waiting = frame.link.session();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const whileHidden = { opened: opened.length, reach: core.reach, answered };
+
+    // Shown: it connects at once, and both are served there.
+    page.visible = true;
+    comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({
+      keptOpen,
+      whileHidden,
+      opened: opened.length,
+      reach: core.reach,
+      answered,
+      served: await Promise.all([followed, waiting]),
+    }).toStrictEqual({
+      keptOpen: { disposed: false, reach: "reachable" },
+      whileHidden: { opened: 1, reach: "unreachable", answered: 0 },
+      opened: 2,
+      reach: "reachable",
+      answered: 1,
+      served: [opened[1]?.session, opened[1]?.session],
+    });
+  });
+
+  it("stops trying while the tab is hidden when core was out of reach, and tries again at once as it is shown, not as the browser comes online", async () => {
+    const { core, page, opened, comeBack } = tab([one, "down", one]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    opened[0]?.break();
+    // In front, it tries after its first pause, and core is down.
+    await vi.advanceTimersByTimeAsync(1000);
+    const inFront = opened.length;
+
+    page.visible = false;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const hidden = opened.length;
+    // Online again while still hidden, as a flaky network says often: no try.
+    comeBack();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const online = opened.length;
+
+    page.visible = true;
+    comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({ inFront, hidden, online, shown: opened.length }).toStrictEqual({
+      inFront: 2,
+      hidden: 2,
+      online: 2,
+      shown: 3,
+    });
+    await expect(core.session()).resolves.toBe(opened[2]?.session);
+  });
+
+  it("connects again as a person asks in front while it still waits for the tab to be shown, as when the browser showed it without saying so", async () => {
+    const { core, page, opened } = tab([one, one]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    page.visible = false;
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const hidden = opened.length;
+
+    // Shown, and nothing said so: the person's next call connects.
+    page.visible = true;
+    const asked = core.session();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({ hidden, opened: opened.length }).toStrictEqual({
+      hidden: 1,
+      opened: 2,
+    });
+    await expect(asked).resolves.toBe(opened[1]?.session);
+  });
+
+  it("connects again as the browser restores the page without saying the tab is shown", async () => {
+    onTestFinished(() => {
+      shownAs("visible");
+    });
+    const { core, opened } = tab([one, one], { pageEvents: true });
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    shownAs("hidden");
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    const hidden = opened.length;
+
+    // Restored from the page kept for Back: `pageshow`, no
+    // `visibilitychange`.
+    shownAs("visible");
+    window.dispatchEvent(new Event("pageshow"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({ hidden, opened: opened.length }).toStrictEqual({
+      hidden: 1,
+      opened: 2,
+    });
+    core.end("signed-out");
+  });
+
+  it("ends the page as the tab is shown again when the person's session ran out while it was hidden and its connection dropped", async () => {
+    const { core, page, opened, ended, comeBack } = tab([
+      one,
+      { userId: "one", gone: true },
+    ]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(1);
+    const frame = frameOn(core);
+    page.visible = false;
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(8 * 3_600_000);
+    const hidden = { opened: opened.length, ended: [...ended] };
+
+    page.visible = true;
+    comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({ hidden, ended, told: frame.told }).toStrictEqual({
+      hidden: { opened: 1, ended: [] },
+      ended: ["page reloads"],
+      told: ["signed-out"],
+    });
   });
 });
 
@@ -1087,9 +1298,10 @@ class CoreOnConnection extends RpcTarget {
 /**
  * A tab on a core whose connections, in turn, do with each call as
  * `outcomes` says, the last for every connection after: what core took,
- * by connection, and whether the page ended.
+ * by connection, and whether the page ended. `tabIs` says whether the tab
+ * is shown, as it changes; shown when not given.
  */
-const tabOverSockets = (outcomes: Outcome[]) => {
+const tabOverSockets = (outcomes: Outcome[], tabIs?: { visible: boolean }) => {
   const took: string[] = [];
   const signedOut = new WeakSet<object>();
   /** What the page hears of coming back, and of going offline. */
@@ -1112,7 +1324,8 @@ const tabOverSockets = (outcomes: Outcome[]) => {
           return await Promise.resolve(`${call} answered on ${index}`);
         }
         if (outcome === "hangs") {
-          // As a socket the network died under: nothing comes back.
+          // Nothing comes back: core too slow to answer, or a socket the
+          // network died under, which look the same to the page.
           return await Promise.withResolvers<never>().promise;
         }
         if (outcome === "ends") {
@@ -1132,12 +1345,15 @@ const tabOverSockets = (outcomes: Outcome[]) => {
       pageEvents.back = onBack;
       pageEvents.offline = onOffline;
     },
+    // In front unless `tabIs` says otherwise.
+    clock: { now: () => Date.now(), visible: () => tabIs?.visible ?? true },
     signedOut: (api) => signedOut.has(api),
   });
   return {
     core,
     took,
     ended: () => ended,
+    connections: () => made,
     goOffline: () => {
       pageEvents.offline?.();
     },
@@ -1202,6 +1418,25 @@ describe("a call on its way when the tab's connection drops", () => {
     });
   });
 
+  it("says Grasp is taking longer than usual, not that it can't be reached, when the read went out on an open connection and no answer came in time", async () => {
+    const { core, took } = tabOverSockets(["hangs"]);
+
+    const reading = outcomeOf(
+      readWithin(core, async (session) => await session.chats.list())
+    );
+    await vi.advanceTimersByTimeAsync(timeoutMs);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: {
+        refused: "CoreTimeoutError",
+        message: "Grasp is taking longer than usual. Try again in a moment.",
+        code: undefined,
+        asChange: "Grasp is taking longer than usual. Try again in a moment.",
+      },
+      took: ["chats.list on 0"],
+    });
+  });
+
   it("fails a change once, saying it may have gone through, and never makes it again by itself", async () => {
     const { core, took } = tabOverSockets(["drops", "answers"]);
 
@@ -1249,6 +1484,40 @@ describe("a call on its way when the tab's connection drops", () => {
     expect({ asked: await asking, took }).toStrictEqual({
       asked: { answer: undefined },
       took: ["setName Ada on 0", "setName Ada on 1"],
+    });
+  });
+
+  it("still connects again in a hidden tab while a question is on its way, so it goes through, and connects no more once nothing is", async () => {
+    const page = { visible: true };
+    const { core, took, connections, goOffline } = tabOverSockets(
+      ["drops late", "answers"],
+      page
+    );
+    // A question goes, kept alive while it is on its way (use-ask.ts), and
+    // the person switches tab while its files go up.
+    const letGo = core.keepAlive();
+    const asking = outcomeOf(
+      core.withSession(
+        async (session) => {
+          await session.setName("Ada");
+        },
+        undefined,
+        { repeatable: true }
+      )
+    );
+    page.visible = false;
+    await vi.advanceTimersByTimeAsync(lateMs + 1000);
+    const asked = await asking;
+    letGo();
+
+    // Lost again once nothing depends on it: it waits for the tab.
+    goOffline();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+
+    expect({ asked, took, connections: connections() }).toStrictEqual({
+      asked: { answer: undefined },
+      took: ["setName Ada on 0", "setName Ada on 1"],
+      connections: 2,
     });
   });
 

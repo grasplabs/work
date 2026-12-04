@@ -1,6 +1,7 @@
-import type { Draft } from "@grasp-os/shared/drafts";
+import type { ChatWork } from "@grasp-os/shared/chat";
+import type { Draft, DraftTold } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { follow } from "../chat/follow-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -14,10 +15,13 @@ import { useCore } from "../use-core.ts";
 // itself (`reread`). So another builder's writes come into the page at
 // once, an App's preview and a workflow's Flow alike. The watch tells the
 // revision each write made: that is handed on at once (`revision`), so a
-// preview takes the write without waiting for the draft to be read again,
-// and a revision the page has read already reads nothing. A telling
-// past what a fresh read finds reads once and is dropped: it can't make
-// the page read again and again.
+// preview knows a write is on its way without waiting for the draft to be
+// read again, and a revision the page has read already reads nothing. A
+// telling past what a fresh read finds reads once and is dropped: it
+// can't make the page read again and again. A page that hosts an App's
+// preview frame (`builds`) is told each build of its preview too, handed
+// on as it comes (`built`), which the frame takes without asking core
+// for it; any other is told revisions alone.
 
 /**
  * Whether the draft has changes only its builders see: files, or an
@@ -27,16 +31,18 @@ export const hasChanges = (draft: Draft | undefined): boolean =>
   draft !== undefined && (draft.changed.length > 0 || draft.definitionChanged);
 
 /**
- * Follows the draft of `subject` over `core`: `onTold` hears the revision
- * of each write, and `onDropped` that the follow ended by itself, so what
- * was written while it wasn't followed is read (follow-chat.ts `follow`,
- * which follows again as it says). A refusal (no longer a builder of it)
- * ends it, as the other reads still come. Returns what stops it.
+ * Follows the draft of `subject` over `core`: `onTold` hears what core
+ * tells of each write (`DraftTold`), and the latest as it follows again,
+ * and `onDropped` that the follow ended by itself, so what was written
+ * while it wasn't followed is read (follow-chat.ts `follow`, which follows
+ * again as it says). A refusal (no longer a builder of it) ends it, as the
+ * other reads still come. Returns what stops it.
  */
 const followDraft = (
   core: CoreConnection,
   subject: Subject,
-  onTold: (revision: number) => void,
+  builds: boolean,
+  onTold: (told: DraftTold) => void,
   onDropped: () => void
 ): (() => void) =>
   follow(
@@ -45,11 +51,12 @@ const followDraft = (
       await session.drafts.watch(
         subject,
         Object.assign(
-          (revision: number) => {
-            onTold(revision);
+          (told: DraftTold) => {
+            onTold(told);
           },
           { [Symbol.dispose]: ended }
-        )
+        ),
+        builds ? { builds } : {}
       ),
     () => {
       // Refused or out of reach: the chat's writes and the page's own
@@ -71,7 +78,8 @@ interface DraftReader {
  * Reads `subject`'s draft over `core` into `onRead`, one read at a time:
  * one asked for while another is on its way follows it, once, however
  * many asked. Each telling of a revision newer than the one read reads
- * once, and is handed on until a read covers it (`onAhead`); a read never
+ * once, a telling of it again while that read is on its way nothing, and
+ * is handed on until a read covers it (`onAhead`); a read never
  * starts by itself. A read that started after every telling so far is the
  * draft as it is: a told revision past it was never this draft's
  * (revisions count per store), so it is dropped, nothing newer coming.
@@ -124,7 +132,12 @@ const draftReader = (
   return {
     read,
     told: (revision) => {
-      if (revision <= have) {
+      // Read already, or told again (a write's build after the write)
+      // while the read that telling started is on its way.
+      if (
+        revision <= have ||
+        (reading && ahead !== undefined && revision <= ahead)
+      ) {
         return;
       }
       tellings += 1;
@@ -140,6 +153,9 @@ const draftReader = (
   };
 };
 
+/** What a page with no chat beside it passes as what the chat worked on: nothing, ever. */
+export const noChatWork: readonly ChatWork[] = [];
+
 /** A revision of one subject's draft. */
 interface Revision {
   kind: string;
@@ -148,18 +164,40 @@ interface Revision {
 }
 
 /**
- * The subject's draft as read last, and the newest revision of it the
- * page knows (`revision`: the watch's, ahead of the read of it); both
- * undefined until the first lands, and for no subject (`undefined`: one
- * the person doesn't build), which reads nothing.
+ * What the page heard of an App's draft, for its preview's frame: the
+ * newest revision it knows, and the newest build of its preview core
+ * pushed (`DraftTold.preview`), whatever its revision, which the frame
+ * orders itself (web's preview-updates.ts).
+ */
+export interface DraftHeard {
+  revision: number;
+  built?: DraftTold;
+}
+
+/** A build of one App's draft's preview core pushed, with the revision it was told at. */
+interface Built {
+  kind: string;
+  id: string;
+  told: Required<DraftTold>;
+}
+
+/**
+ * The subject's draft as read last, the newest revision of it the page
+ * knows (`revision`: the watch's, ahead of the read of it), and what it
+ * heard of it (`told`): that revision, with the newest build of its
+ * preview core pushed to a page that hosts the preview's frame
+ * (`builds`); each undefined until the first lands, and for no subject
+ * (`undefined`: one the person doesn't build), which reads nothing.
  */
 export const useDraft = (
   subject: Subject | undefined,
-  /** The count of the chat's writes (`ChatState.worked`): a change reads again. */
-  worked: number
+  /** What the chat beside it worked on (`ChatUpdate.worked`): a change reads again. */
+  worked: readonly ChatWork[],
+  { builds = false }: { builds?: boolean } = {}
 ): {
   draft: Draft | undefined;
   revision: number | undefined;
+  told: DraftHeard | undefined;
   reread: () => void;
 } => {
   const core = useCore();
@@ -167,6 +205,7 @@ export const useDraft = (
   const id = subject?.id;
   const [read, setRead] = useState<Draft>();
   const [told, setTold] = useState<Revision>();
+  const [built, setBuilt] = useState<Built>();
   const reader = useRef<DraftReader | null>(null);
   useEffect(() => {
     if (kind === undefined || id === undefined) {
@@ -182,8 +221,12 @@ export const useDraft = (
     const stopFollowing = followDraft(
       core,
       { kind, id },
-      (revision) => {
+      builds,
+      ({ revision, preview }) => {
         reading.told(revision);
+        if (preview !== undefined) {
+          setBuilt({ kind, id, told: { revision, preview } });
+        }
       },
       reading.read
     );
@@ -194,7 +237,7 @@ export const useDraft = (
         reader.current = null;
       }
     };
-  }, [core, kind, id]);
+  }, [core, kind, id, builds]);
   const seenWorked = useRef(worked);
   useEffect(() => {
     if (seenWorked.current !== worked) {
@@ -209,12 +252,28 @@ export const useDraft = (
     told !== undefined && told.kind === kind && told.id === id
       ? told.revision
       : undefined;
+  const revision =
+    draft === undefined && heard === undefined
+      ? undefined
+      : Math.max(draft?.revision ?? -1, heard ?? -1);
+  const ofSubject =
+    built !== undefined && built.kind === kind && built.id === id
+      ? built.told
+      : undefined;
+  const heardOf = useMemo(
+    (): DraftHeard | undefined =>
+      revision === undefined
+        ? undefined
+        : {
+            revision,
+            ...(ofSubject === undefined ? {} : { built: ofSubject }),
+          },
+    [revision, ofSubject]
+  );
   return {
     draft,
-    revision:
-      draft === undefined && heard === undefined
-        ? undefined
-        : Math.max(draft?.revision ?? -1, heard ?? -1),
+    revision,
+    told: heardOf,
     reread: () => {
       reader.current?.read();
     },

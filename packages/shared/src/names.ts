@@ -60,6 +60,14 @@ export const platformWorkerName = (
 export const adminDatabaseName = (stage: Stage): string =>
   platformWorkerName("admin", stage);
 
+/**
+ * The R2 bucket the gateway's package builder keeps npm tarballs in, by
+ * their integrity (apps/gateway/src/builder.ts), in `stage`: created in
+ * the EU jurisdiction before the gateway's first deploy (deploy-platform).
+ */
+export const packagesBucketName = (stage: Stage): string =>
+  staged(`${namePrefix}packages`, stage);
+
 /** The R2 bucket the admin imports releases from, in `stage`. */
 export const releasesBucketName = (stage: Stage): string =>
   staged(`${namePrefix}releases`, stage);
@@ -107,6 +115,24 @@ export const authRelayHost = (stage: Stage): string =>
 
 /** The Cloudflare zone every stage's hostnames are in: production's domain. */
 export const platformZone = productionDomain;
+
+/**
+ * Who every organization's mail is from in `stage`: one sender for all of
+ * them, on a sending domain onboarded to Cloudflare's Email Sending in
+ * Grasp's account (message preview off). The gateway sends it
+ * (apps/gateway, its `Mail` entrypoint), and refuses any other sender;
+ * each mail's own reply-to says whom answers go to. Each organization's
+ * core is told it as its `MAIL_FROM` (the admin's src/deploy/core-config.ts).
+ */
+export const platformMailSender = (
+  stage: Stage
+): { name: string; address: string } => ({
+  name: "Grasp",
+  address:
+    stage === "staging"
+      ? "onboarding@mail.staging.joingrasp.app"
+      : "onboarding@mail.joingrasp.app",
+});
 
 /**
  * Where a platform Worker answers in `stage`, as its wrangler.jsonc

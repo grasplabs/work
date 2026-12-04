@@ -42,8 +42,7 @@ export type Grantee =
  * reach (`reached(kind, id)`, Apps and workflows alike):
  *
  * - an App or a workflow holding an active `start` grant on a workflow
- *   reaches that workflow, and so does a live workflow any of whose
- *   versions binds it: what it reads comes back to what started it;
+ *   reaches that workflow: what it reads comes back to what started it;
  * - a workflow holding an active grant to `call` one of an App's
  *   functions (workflows/app-calls.ts) and that App reach each other:
  *   what the App reads comes back to the workflow, and on to what starts
@@ -80,12 +79,6 @@ const reachingSql = (grantee: Grantee): SQL => {
   WHERE held.status = 'active' AND held.object_type = 'app'
     AND held.resource IS NOT NULL
     AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'call')
-  UNION
-  SELECT 'workflow', bound.resource_id FROM sdk_resource_bindings AS bound
-    JOIN reached ON reached.kind = 'workflow' AND bound.kind = 'workflow'
-      AND bound.target_id = reached.id
-    JOIN workflow_resources AS binder ON binder.id = bound.resource_id
-  WHERE binder.deleted_at IS NULL
 ),
 reaching(app_id) AS (SELECT id FROM reached WHERE kind = 'app')`;
 };

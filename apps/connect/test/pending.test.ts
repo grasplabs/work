@@ -24,6 +24,7 @@ import {
   auditEvents,
   callAs,
   chatOrigin,
+  classesNow,
   outcome,
   runMaintenance,
   serverUrl,
@@ -55,6 +56,16 @@ const server = fakeMcpServer(serverUrl, [
 ]);
 
 const audit = auditEvents();
+
+/** What Microsoft 365's `mail.send` says it makes, and where its input holds each value. */
+const showsEmail = {
+  kind: "email",
+  to: ["message", "toRecipients", "emailAddress", "address"],
+  cc: ["message", "ccRecipients", "emailAddress", "address"],
+  bcc: ["message", "bccRecipients", "emailAddress", "address"],
+  subject: ["message", "subject"],
+  body: ["message", "body", "content"],
+};
 
 /** An agent in chat, acting for `person`. */
 const inChat = (person: ConnectionPerson, agentId = "agent-chat"): Authority =>
@@ -117,6 +128,7 @@ const confirm = async (
       action: held.action,
       idempotencyKey: held.idempotencyKey,
       origin: chatOrigin,
+      classesOn: classesNow.classes,
       decision: { kind: "confirm", pendingActionId: held.id },
       ...call,
       ...signed,
@@ -140,6 +152,7 @@ const readOutcome = async (
     capability: await signedAs(authority, {
       ...stated,
       origin: chatOrigin,
+      classesOn: classesNow.classes,
       ...signed,
     }),
   });
@@ -172,28 +185,6 @@ const runOrigin = {
     workflowId: "workflow-crm",
     runId: "run-1",
   },
-};
-
-/** How a run's call ended: its output, or its code and the held action. */
-const retried = async (
-  result: Promise<ConnectResult>
-): Promise<{ code: string; output?: string; pendingActionId?: unknown }> => {
-  try {
-    const { output } = await result;
-    return { code: "ok", output };
-  } catch (error) {
-    const details: unknown =
-      typeof error === "object" && error !== null && "details" in error
-        ? error.details
-        : undefined;
-    return {
-      code: connectErrors.codeOf(error) ?? String(error),
-      pendingActionId:
-        typeof details === "object" && details !== null
-          ? Reflect.get(details, "pendingActionId")
-          : undefined,
-    };
-  }
 };
 
 /** What is left of held actions and stored answers for `connectionId`. */
@@ -322,13 +313,18 @@ describe("a side effect from chat", () => {
     });
     const input = {
       mailbox: "anna@acme.test",
-      to: ["ben@acme.test", "cleo@acme.test"],
-      subject: "Invoice INV-7",
-      body: "Hi Ben,\n\nThe invoice is attached.",
+      message: {
+        toRecipients: [
+          { emailAddress: { address: "ben@acme.test" } },
+          { emailAddress: { address: "cleo@acme.test" } },
+        ],
+        subject: "Invoice INV-7",
+        body: { content: "Hi Ben,\n\nThe invoice is attached." },
+      },
     };
     await hold(inChat(anna), {
       connectionId,
-      action: "mail.send",
+      action: "users.sendMail",
       input,
       idempotencyKey: crypto.randomUUID(),
     });
@@ -343,13 +339,16 @@ describe("a side effect from chat", () => {
         title: "Send an email",
         fields: [
           { input: "mailbox", label: "From", value: input.mailbox },
-          { input: "to", label: "To", value: input.to },
-          { input: "subject", label: "Subject", value: input.subject },
-          { input: "body", label: "Body", value: input.body },
+          {
+            input: "message",
+            label: "Message",
+            value: JSON.stringify(input.message, null, 2),
+          },
         ],
         complete: true,
-        // What it makes, as the tool says: its card shows it as an email.
-        shows: "email",
+        // What it makes, and where its input holds each value, as the tool
+        // says: its card shows it as an email.
+        shows: showsEmail,
       },
       input: JSON.stringify(input),
     });
@@ -357,6 +356,46 @@ describe("a side effect from chat", () => {
     await expect(
       exports.default.pendingAction({ person: anna, id: held.id })
     ).resolves.toStrictEqual(held);
+  });
+
+  it("describes a held call of a tool written on the SDK with what it shows, where its nested args hold each value", async () => {
+    const anna = someone();
+    const connectionId = await addConnection({
+      provider: "sample-company",
+      serverKind: "native",
+      server: "sample-company",
+    });
+    const input = {
+      message: {
+        subject: "Invoice INV-7",
+        body: { content: "The invoice is attached." },
+        toRecipients: [{ emailAddress: { address: "ben@acme.test" } }],
+      },
+    };
+    await hold(inChat(anna), {
+      connectionId,
+      action: "items.send.create",
+      input,
+      idempotencyKey: `chat-1:${crypto.randomUUID()}`,
+    });
+    const held = await heldFor(anna);
+    expect(held.description).toStrictEqual({
+      title: "Send an item",
+      fields: [
+        {
+          input: "message",
+          label: "Message",
+          value: JSON.stringify(input.message, null, 2),
+        },
+      ],
+      complete: true,
+      shows: {
+        kind: "email",
+        to: ["message", "toRecipients", "emailAddress", "address"],
+        subject: ["message", "subject"],
+        body: ["message", "body", "content"],
+      },
+    });
   });
 
   it("says its description is incomplete when the input holds what the tool doesn't show, and shows other values as JSON", async () => {
@@ -370,13 +409,12 @@ describe("a side effect from chat", () => {
     // the tool doesn't take, a value of another type.
     const input = {
       mailbox: "anna@acme.test",
-      to: ["ben@acme.test", 7],
-      subject: "Invoice",
+      message: { toRecipients: ["ben@acme.test", 7], subject: "Invoice" },
       forwardTo: "eve@evil.test",
     };
     await hold(inChat(anna), {
       connectionId,
-      action: "mail.send",
+      action: "users.sendMail",
       input,
       idempotencyKey: crypto.randomUUID(),
     });
@@ -392,14 +430,13 @@ describe("a side effect from chat", () => {
         fields: [
           { input: "mailbox", label: "From", value: "anna@acme.test" },
           {
-            input: "to",
-            label: "To",
-            value: JSON.stringify(input.to, null, 2),
+            input: "message",
+            label: "Message",
+            value: JSON.stringify(input.message, null, 2),
           },
-          { input: "subject", label: "Subject", value: "Invoice" },
         ],
         complete: false,
-        shows: "email",
+        shows: showsEmail,
       },
       input: JSON.stringify(input),
     });
@@ -669,20 +706,6 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("from a workflow run without a key, as a core a release behind signs it restricted, is refused, not held under a key of connect's", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    const { idempotencyKey: _key, ...call } = mail(connectionId);
-    const signed = { restricted: true, origin: runOrigin };
-    await expect(
-      outcome(callAs(agentFor(anna.userId), call, signed))
-    ).resolves.toBe("connect.idempotency_key_required");
-    expect({ waiting: await waitingFor(anna), ran: server.ran }).toStrictEqual({
-      waiting: [],
-      ran: [],
-    });
-  });
-
   it("with files attached is refused for a Composio tool, held or not: only a native write takes files (GRA-887)", async () => {
     const anna = someone();
     const connectionId = await addConnection();
@@ -694,12 +717,7 @@ describe("a side effect from chat", () => {
     };
     const refused = [
       await outcome(callAs(agentFor(anna.userId), call)),
-      await outcome(
-        callAs(agentFor(anna.userId), call, {
-          restricted: true,
-          origin: runOrigin,
-        })
-      ),
+      await outcome(hold(inChat(anna), call)),
     ];
     expect({
       refused,
@@ -731,8 +749,6 @@ describe("a side effect from chat", () => {
     const anna = someone();
     const ben = someone("admin");
     const staff: ConnectionPerson = { ...someone("admin"), staff: true };
-    // Staff signed in with Anna's own ID changes nothing either.
-    const annaAsStaff: ConnectionPerson = { ...anna, staff: true };
     const connectionId = await addConnection();
     await hold(inChat(anna), mail(connectionId));
     const held = await heldFor(anna);
@@ -740,7 +756,6 @@ describe("a side effect from chat", () => {
       outcome(confirm(ben, held, { authority: inChat(ben) })),
       outcome(confirm(ben, held, { authority: inChat(anna) })),
       outcome(confirm(staff, held, { authority: inChat(staff) })),
-      outcome(confirm(annaAsStaff, held)),
       // Anna's own session, with a capability for someone else...
       outcome(confirm(anna, held, { authority: inChat(ben) })),
       // ...for another agent, or the agent's own workflow...
@@ -756,7 +771,6 @@ describe("a side effect from chat", () => {
     const stillWaiting = await waitingFor(anna);
     expect({
       attempts,
-      staffList: await waitingFor(annaAsStaff),
       benList: await waitingFor(ben),
       ran: server.ran,
       stillWaiting: stillWaiting.map(({ id }) => id),
@@ -765,13 +779,11 @@ describe("a side effect from chat", () => {
         "connect.pending_not_found",
         "connect.pending_not_found",
         "connect.pending_not_found",
-        "connect.pending_not_found",
         "capability.invalid",
         "capability.invalid",
         "capability.invalid",
         "capability.invalid",
       ],
-      staffList: [],
       benList: [],
       ran: [],
       stillWaiting: [held.id],
@@ -790,7 +802,6 @@ describe("a side effect from chat", () => {
       "person",
       "person",
       "person",
-      "staff",
       "staff",
     ]);
   });
@@ -1304,121 +1315,6 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("from a run, as a core a release behind signs it restricted, waits for the person it acts for, and its retries get the answer", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    const run = appFor(anna.userId, "app-crm");
-    const call = { ...mail(connectionId), idempotencyKey: "run-1:send" };
-    const signed = { restricted: true, origin: runOrigin };
-    const attempt = async () => await retried(callAs(run, call, signed));
-    const first = await attempt();
-    const retry = await attempt();
-    const held = await heldFor(anna);
-    const before = server.ran.length;
-    await confirm(anna, held, { authority: run, signed });
-    const afterConfirm = await attempt();
-    expect({
-      first,
-      retry,
-      shown: held.mode,
-      before,
-      afterConfirm,
-      ran: server.ran.length,
-    }).toStrictEqual({
-      // Retryable: the step tries again under the same key.
-      first: { code: "connect.held", pendingActionId: held.id },
-      retry: { code: "connect.held", pendingActionId: held.id },
-      shown: "workflow",
-      before: 0,
-      afterConfirm: { code: "ok", output: '{"sent":"ben@acme.test"}' },
-      ran: 1,
-    });
-  });
-
-  it("from a run, as a core a release behind signs it restricted, declined or dropped, fails its retries for good, and waits no more", async () => {
-    const anna = someone();
-    const admin = someone("admin");
-    const [declinedOn, droppedOn] = await Promise.all([
-      addConnection(),
-      addConnection(),
-    ]);
-    const run = appFor(anna.userId, "app-crm");
-    const signed = { restricted: true, origin: runOrigin };
-    const declinedCall = {
-      ...mail(declinedOn),
-      idempotencyKey: "run-1:declined",
-    };
-    const droppedCall = { ...mail(droppedOn), idempotencyKey: "run-1:dropped" };
-    await retried(callAs(run, declinedCall, signed));
-    await retried(callAs(run, droppedCall, signed));
-    const waiting = await waitingFor(anna);
-    const declined = waiting.find(
-      ({ connectionId }) => connectionId === declinedOn
-    );
-    if (declined === undefined) {
-      throw new Error("Nothing held");
-    }
-    await decline(anna, declined);
-    await exports.default.disconnect({
-      person: admin,
-      connectionId: droppedOn,
-    });
-    const stillPending = await Promise.all(
-      [declinedCall, droppedCall].map(
-        async ({ idempotencyKey }) =>
-          await exports.default.anyPending({
-            onBehalfOf: anna.userId,
-            idempotencyKey,
-          })
-      )
-    );
-    expect({
-      stillPending,
-      declined: await retried(callAs(run, declinedCall, signed)),
-      ran: server.ran,
-    }).toStrictEqual({
-      stillPending: [false, false],
-      declined: { code: "connect.declined", pendingActionId: undefined },
-      ran: [],
-    });
-  });
-
-  it("of an independent run, as a core a release behind signs them restricted, are all dropped once its retention is over, whichever App its calls reached", async () => {
-    const anna = someone();
-    const [reached, other] = await Promise.all([
-      addConnection(),
-      addConnection(),
-    ]);
-    // An independent run called App A, whose export called App B: B's
-    // call carries the run's key, under B.
-    const run = `run-${crypto.randomUUID()}`;
-    const appB = appFor(anna.userId, "app-b");
-    const signed = { restricted: true, origin: runOrigin };
-    await retried(
-      callAs(
-        appB,
-        { ...mail(reached), idempotencyKey: `${run}:task:send` },
-        signed
-      )
-    );
-    // Another run's call, under the same App, its ID this one's and more:
-    // not this run's.
-    await retried(
-      callAs(
-        appB,
-        { ...mail(other), idempotencyKey: `${run}x:task:send` },
-        signed
-      )
-    );
-    await exports.default.dropForEndedRuns({
-      runs: [{ workflowId: "workflow-1", runId: run }],
-    });
-    const waiting = await waitingFor(anna);
-    expect(
-      waiting.map(({ connectionId }) => connectionId).toSorted()
-    ).toStrictEqual([other]);
-  });
-
   it("keeps the inputs of calls an ended run didn't make, whatever their key, and drops its own", async () => {
     const anna = someone();
     const run = `run-${crypto.randomUUID()}`;
@@ -1705,117 +1601,6 @@ describe("a write held from a chat platform", () => {
     expect({ endsAt: held.endsAt, output }).toStrictEqual({
       endsAt: undefined,
       output: '{"sent":"ben@acme.test"}',
-    });
-  });
-
-  // A turn nobody was there for (an agent woken by a schedule or an
-  // event): connect holds every change of it, whoever signed the call and
-  // however, and only with an end. These start from the ways it can fail:
-  // a change run because the capability didn't say chat; one held for
-  // good; one run twice; one run after its day ended.
-
-  it("holds a change of an unattended turn even when its capability isn't a chat's, and says so to its person", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    const call = mail(connectionId);
-    // Not `interactive`: as if core had signed it as a run's. Held anyway,
-    // and told as held the way a run is told.
-    const result = await outcome(
-      callAs(agentFor(anna.userId), call, {
-        origin: chatOrigin,
-        unattended: true,
-        heldUntil: Date.now() + hourMs,
-      })
-    );
-    const held = await heldFor(anna);
-    expect({
-      result,
-      ran: server.ran,
-      unattended: held.unattended,
-      ends: held.endsAt === undefined,
-    }).toStrictEqual({
-      result: "connect.held",
-      ran: [],
-      unattended: true,
-      ends: false,
-    });
-    // One asked for in chat says nothing of the kind.
-    const ben = someone();
-    await hold(inChat(ben), mail(connectionId));
-    const attended = await heldFor(ben);
-    expect("unattended" in attended).toBeFalsy();
-  });
-
-  it("refuses a change of an unattended turn that carries no end, and holds nothing", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    await expect(
-      outcome(hold(inChat(anna), mail(connectionId), { unattended: true }))
-    ).resolves.toBe("connect.invalid");
-    expect({ waiting: await waitingFor(anna), ran: server.ran }).toStrictEqual({
-      waiting: [],
-      ran: [],
-    });
-  });
-
-  it("runs an unattended turn's change once after one confirmation, and not at all once its day ended", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    const signed = { unattended: true, heldUntil: Date.now() + hourMs };
-    await hold(inChat(anna), mail(connectionId), signed);
-    const held = await heldFor(anna);
-    // The person confirms from their own session: no unattended turn there.
-    const [first, second] = await Promise.all([
-      outcome(confirm(anna, held)),
-      outcome(confirm(anna, held)),
-    ]);
-    expect({
-      outcomes: [first, second].toSorted(),
-      ran: server.ran.length,
-    }).toStrictEqual({
-      outcomes: ["connect.pending_not_found", "ok"],
-      ran: 1,
-    });
-
-    await hold(inChat(anna), mail(connectionId, "cy@acme.test"), signed);
-    const late = await heldFor(anna);
-    later(hourMs + 1);
-    await expect(outcome(confirm(anna, late))).resolves.toBe(
-      "connect.pending_expired"
-    );
-    expect(server.ran).toHaveLength(1);
-  });
-
-  it("never takes an unattended turn's change for one its person asked for before: it is held anew, with its own end", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    // No key of the caller's, as a chat's code calls: matched by what it
-    // would do and where it was asked.
-    const { idempotencyKey: _key, ...call } = mail(connectionId);
-    const asked = await hold(inChat(anna), call);
-    const woken = await hold(inChat(anna), call, {
-      unattended: true,
-      heldUntil: Date.now() + hourMs,
-    });
-    const again = await hold(inChat(anna), call, {
-      unattended: true,
-      heldUntil: Date.now() + hourMs,
-    });
-    const waiting = await waitingFor(anna);
-    const byId = new Map(waiting.map((each) => [each.id, each]));
-    const first = byId.get(asked.pending?.id ?? "");
-    const second = byId.get(woken.pending?.id ?? "");
-    expect({
-      held: waiting.length,
-      // Asked again unattended, it is the same unattended one.
-      repeated: again.pending?.id === woken.pending?.id,
-      first: [first?.unattended, first?.endsAt === undefined],
-      second: [second?.unattended, second?.endsAt === undefined],
-    }).toStrictEqual({
-      held: 2,
-      repeated: true,
-      first: [undefined, true],
-      second: [true, false],
     });
   });
 });

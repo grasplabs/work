@@ -98,7 +98,6 @@ export const aiWaitStarted = async (
     .insert(workflowAiWaits)
     .values({
       runId,
-      runKind: "resource",
       stepHash,
       provider,
       trouble,

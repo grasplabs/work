@@ -3,14 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Sharing an independent workflow from its page (GRA-1304), over the
 // session RPC its Share dialog uses: whom it may be shared with, sharing
@@ -33,14 +26,6 @@ const workflowOf = async (owner: Person): Promise<string> => {
   return created.id;
 };
 
-/** Grasp staff, signed in, through the RPC. */
-const staffApi = async () => {
-  const { core } = await openRpc(
-    await signedIn(idp, "grasp-staff", staffPerson())
-  );
-  return await core.authenticate();
-};
-
 describe("sharing an independent workflow", { timeout: 60_000 }, () => {
   it("offers whoever may share it the organization's people and teams, by name alone, and nobody else", async () => {
     const admin = await personApi("admin");
@@ -58,7 +43,6 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
       id: user.userId,
       role: "user",
     });
-    const staff = await staffApi();
 
     const offered =
       await owner.api.workflowResources.members.candidates(workflow);
@@ -78,15 +62,11 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
       byStranger: await outcome(
         stranger.api.workflowResources.members.candidates(workflow)
       ),
-      byStaff: await outcome(
-        staff.workflowResources.members.candidates(workflow)
-      ),
     }).toStrictEqual({
       person: ["id", "name"],
       team: ["id", "name"],
       byUser: "role.forbidden",
       byStranger: "workflow.resource_unavailable",
-      byStaff: "role.forbidden",
     });
   });
 

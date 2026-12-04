@@ -573,6 +573,7 @@ const call = async (
     { manifest, run },
     {
       principal: by.userId,
+      origin: "page",
       actor: { type: "person", userId: by.userId },
       // A test of the host, on a store only it reaches.
       sensitiveReads: null,
@@ -1230,7 +1231,8 @@ export const Route = createFileRoute("/")({ component: Requests });
         JSON.stringify({
           reference: { name: path, kind: "mutation" },
           args: input,
-        })
+        }),
+        "workflow"
       );
       if (!answer.result.ok) {
         throw new Error(`${path} failed: ${answer.result.error.code}`);
@@ -1305,7 +1307,7 @@ export const Route = createFileRoute("/")({ component: Requests });
             row: 0,
             column: null,
             field: null,
-            message: "You can't change records of this table.",
+            message: "You aren't allowed to change this data.",
           },
         ],
         more: false,

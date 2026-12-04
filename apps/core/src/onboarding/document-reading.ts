@@ -8,7 +8,4 @@ export const storedDocumentReadingSchema = z.object({
   tools: z.array(z.string()),
   teams: z.array(z.string()),
   unclear: z.array(z.string()),
-  ask: z
-    .object({ question: z.string(), options: z.array(z.string()) })
-    .nullable(),
 });

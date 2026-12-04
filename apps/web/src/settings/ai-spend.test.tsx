@@ -55,7 +55,7 @@ describe("Settings › AI and spend › Spend", () => {
     document.body.innerHTML = "";
   });
 
-  it("says the Apps' spend couldn't be read, and why, rather than leaving it out unsaid", () => {
+  it("says the Apps' spend couldn't be loaded, and why, rather than leaving it out unsaid", () => {
     const text = shown(
       { state: "ready", data: quietMonth },
       { state: "refused", message: "Core refused the read." }
@@ -64,7 +64,7 @@ describe("Settings › AI and spend › Spend", () => {
     expect({
       total: text.includes("$0.00"),
       said: text.includes(
-        "What the Apps spent couldn't be read, so it is left out here. Core refused the read."
+        "What Apps spent couldn't be loaded, so it's left out here. Core refused the read."
       ),
     }).toStrictEqual({ total: true, said: true });
   });
@@ -82,6 +82,6 @@ describe("Settings › AI and spend › Spend", () => {
       }
     );
 
-    expect(text).not.toContain("couldn't be read");
+    expect(text).not.toContain("couldn't be loaded");
   });
 });

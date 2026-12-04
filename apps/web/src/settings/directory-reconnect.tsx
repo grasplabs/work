@@ -12,6 +12,7 @@ import { useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 
+import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 
 // Connecting the directory again after the onboarding (GRA-2171), under
@@ -57,6 +58,7 @@ export const DirectoryReconnect = ({
   const core = useCore();
   const search: unknown = useSearch({ strict: false });
   const [state, setState] = useState<"idle" | "starting" | "failed">("idle");
+  const [failure, setFailure] = useState<string>();
   const returned = returnedSchema.safeParse(search);
   // Beside the button, never instead of it: the address keeps saying so
   // on a reload, when a later read may have failed again.
@@ -73,7 +75,10 @@ export const DirectoryReconnect = ({
           )
       );
       window.location.assign(url);
-    } catch {
+    } catch (error) {
+      // Core's reason, with its reference: the sign-in never started, so
+      // nothing reached the directory yet.
+      setFailure(failureText(error));
       setState("failed");
     }
   };
@@ -98,11 +103,7 @@ export const DirectoryReconnect = ({
       </Button>
       {state === "failed" ? (
         <div role="alert">
-          <Text size="sm">
-            <Trans>
-              {name} couldn’t be reached just now. Try again in a moment.
-            </Trans>
-          </Text>
+          <Text size="sm">{failure}</Text>
         </div>
       ) : null}
     </div>

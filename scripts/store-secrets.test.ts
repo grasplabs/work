@@ -69,10 +69,12 @@ const required = [
   "DEPLOYER_API_TOKEN",
   "ROUTER_KEY",
   "CLIENT_KEY",
+  "ADMIN_KEY",
   "ENTRA_CLIENT_SECRET",
   "MICROSOFT_CLIENT_SECRET",
   "GOOGLE_CLIENT_SECRET",
   "COMPOSIO_API_KEY",
+  "RELAY_SIGNING_KEY",
 ];
 const optional = [...optionalSecrets];
 

@@ -14,7 +14,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -33,6 +33,23 @@ import type { ModelChange, ModelOperation } from "./data-model-changes.tsx";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
+
+/** How many times the person asked the App's chat for test data. */
+let fills = 0;
+
+/** The pages of test records read, by the cursor each was read from. */
+let recordReads: (string | null)[] = [];
+
+/** That the test data was emptied as the data model changed, as core says. */
+let emptied: { id: string; tables: string[] } | null = null;
+
+/** Whether the next read of the first page of test records fails, once. */
+let failFirstPage = false;
+
+/** Starts or ends the chat's agent's turn on the Data view shown. */
+let agentTurn: (running: boolean) => void = () => {
+  throw new Error("Nothing is shown");
+};
 
 const nothingPlanned: DefinitionPlan = {
   accepted: true,
@@ -119,7 +136,11 @@ const settled = async (): Promise<void> => {
 const shown = async (
   model: DataModel,
   answer: Answer,
-  { running = false, uses = [] }: { running?: boolean; uses?: IndexUse[] } = {}
+  {
+    running = false,
+    uses = [],
+    unavailable,
+  }: { running?: boolean; uses?: IndexUse[]; unavailable?: string } = {}
 ) => {
   const sent: Sent[] = [];
   let held = model;
@@ -148,14 +169,42 @@ const shown = async (
         },
       ];
     },
-    records: async () => {
+    // A second page past the notes, which nothing here scrolls to.
+    records: async (_app: string, _table: string, cursor: string | null) => {
       await Promise.resolve();
-      return { records: notes, cursor: null };
+      recordReads.push(cursor);
+      if (failFirstPage && cursor === null) {
+        failFirstPage = false;
+        throw new Error("The records couldn't be read.");
+      }
+      return { records: notes, cursor: cursor === null ? "page-2" : null };
     },
     resetData: async () => {
       await Promise.resolve();
       notes = [];
+      emptied = null;
     },
+    testDataEmptied: async () => {
+      await Promise.resolve();
+      return emptied;
+    },
+  };
+  // Asked for test data, the App's agent adds a note in its turn.
+  const fill = async (): Promise<boolean> => {
+    await Promise.resolve();
+    fills += 1;
+    notes = [
+      ...notes,
+      {
+        id: "note-2",
+        owner: "user-1",
+        revision: 1,
+        createdAt: "2026-11-09T10:00:00.000Z",
+        updatedAt: "2026-11-09T10:00:00.000Z",
+        fields: { title: "Pay the rent" },
+      },
+    ];
+    return true;
   };
   // The draft's revision, which each change moves on. The page is shown
   // at revision 1 and never reads the draft again here, as a page whose
@@ -177,7 +226,7 @@ const shown = async (
       if (revision !== revisionNow) {
         throw Object.assign(
           new Error(
-            "Someone else changed the draft at the same time. Read it again and retry."
+            "Someone else changed this at the same time. Check the changes, then try again."
           ),
           { code: "draft.conflict" }
         );
@@ -212,11 +261,22 @@ const shown = async (
       action: (session: { apps: typeof apps }) => Promise<T>
     ): Promise<T> => await action({ apps }),
   };
-  const rootRoute = createRootRoute({
-    component: () => (
-      <AppDataModel app="app-1" revision={1} running={running} />
-    ),
-  });
+  const Shown = () => {
+    const [working, setWorking] = useState(running);
+    useEffect(() => {
+      agentTurn = setWorking;
+    }, []);
+    return (
+      <AppDataModel
+        app="app-1"
+        fillUnavailable={unavailable}
+        onFillTestData={fill}
+        revision={1}
+        running={working}
+      />
+    );
+  };
+  const rootRoute = createRootRoute({ component: Shown });
   const router = createRouter({
     routeTree: rootRoute,
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -381,6 +441,10 @@ describe("an App's data model, changed in its workspace", () => {
       root?.unmount();
     });
     root = undefined;
+    fills = 0;
+    recordReads = [];
+    emptied = null;
+    localStorage.clear();
     document.body.replaceChildren();
   });
 
@@ -1039,6 +1103,144 @@ describe("an App's data model, changed in its workspace", () => {
       sent: [],
       after: false,
     });
+  });
+
+  it("asks the App's chat for test data from an empty table once, however often pressed, and shows what its agent added once its turn ends", async () => {
+    const sent = await shown(notesModel(), () => {
+      throw new Error("Nothing is defined");
+    });
+    const offered = button("Add test data") !== undefined;
+    await press(button("Reset test data"));
+    await press(confirmation());
+
+    await press(button("Add test data"));
+    // Pressed again before the agent's turn shows as running.
+    await press(button("Add test data"));
+    const asked = fills;
+    const before = document.body.textContent.includes("Pay the rent");
+    await act(async () => {
+      agentTurn(true);
+      await Promise.resolve();
+    });
+    await settled();
+    const whileWorking = button("Add test data")?.hasAttribute("disabled");
+    await act(async () => {
+      agentTurn(false);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      offered,
+      asked,
+      before,
+      whileWorking,
+      sent,
+      after: document.body.textContent.includes("Pay the rent"),
+    }).toStrictEqual({
+      // Only under a table with no test records.
+      offered: false,
+      asked: 1,
+      // Read again only once the agent's turn is over.
+      before: false,
+      whileWorking: true,
+      sent: [],
+      after: true,
+    });
+  });
+
+  it("can't ask for test data without an AI provider, and says why", async () => {
+    await shown(
+      notesModel(),
+      () => {
+        throw new Error("Nothing is defined");
+      },
+      { unavailable: "Connect an AI provider to start asking" }
+    );
+    await press(button("Reset test data"));
+    await press(confirmation());
+
+    await press(button("Add test data"));
+
+    expect({
+      // Kept in reach, for its tooltip to say why.
+      disabled: button("Add test data")?.getAttribute("aria-disabled"),
+      asked: fills,
+    }).toStrictEqual({ disabled: "true", asked: 0 });
+  });
+
+  it("keeps a half-typed field, and the table's records, as the chat's agent's turn ends", async () => {
+    await shown(notesModel(), () => {
+      throw new Error("Nothing is sent");
+    });
+    await showFields();
+    await press(button("Add field"));
+    await press(
+      [
+        ...document.querySelectorAll(
+          '[aria-label="Kinds of field"] [data-row-press]'
+        ),
+      ].find((each) => each.textContent.startsWith("Text"))
+    );
+    await type("Field name", "priority");
+
+    await act(async () => {
+      agentTurn(true);
+      await Promise.resolve();
+    });
+    await settled();
+    await act(async () => {
+      agentTurn(false);
+      await Promise.resolve();
+    });
+    await settled();
+
+    const box = labelled("Field name");
+    expect(box instanceof HTMLInputElement ? box.value : null).toBe("priority");
+  });
+
+  it("reads the first page again on Try again when reading the records afresh after a turn failed", async () => {
+    await shown(notesModel(), () => {
+      throw new Error("Nothing is sent");
+    });
+    failFirstPage = true;
+    await act(async () => {
+      agentTurn(true);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      agentTurn(false);
+      await Promise.resolve();
+    });
+    await settled();
+    const failed = button("Try again") !== undefined;
+
+    await press(button("Try again"));
+
+    expect({ failed, reads: recordReads }).toStrictEqual({
+      failed: true,
+      // The first read, the one after the turn that failed, and Try again.
+      reads: [null, null, null],
+    });
+  });
+
+  it("says plainly which tables' change emptied the test data, until it is closed", async () => {
+    emptied = { id: "emptied-1", tables: ["notes", "tags"] };
+    await shown(notesModel(), () => {
+      throw new Error("Nothing is sent");
+    });
+    const said = document.body.textContent.includes(
+      "The change to notes and tags couldn't keep the test data, so it is empty again. The live data isn't touched."
+    );
+    const titled = document.body.textContent.includes("Test data emptied");
+
+    await press(document.querySelector("[data-slot=alert-close] button"));
+
+    expect({
+      said,
+      titled,
+      closed: !document.body.textContent.includes("Test data emptied"),
+    }).toStrictEqual({ said: true, titled: true, closed: true });
   });
 
   it("changes nothing while the chat's agent works on the App", async () => {

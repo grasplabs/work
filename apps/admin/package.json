@@ -9,8 +9,7 @@
     "build": "vp build",
     "preview": "vp preview",
     "typegen": "wrangler types --include-runtime=false --strict-vars=false",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "wrangler d1 migrations apply DB --remote"
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "@cfworker/json-schema": "catalog:",
@@ -18,7 +17,6 @@
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/ui": "workspace:*",
     "@grasp-os/workerflow": "workspace:*",
-    "@mistralai/mistralai": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
     "@stylexjs/stylex": "catalog:",
     "@tanstack/react-router": "catalog:",
@@ -27,7 +25,6 @@
     "drizzle-orm": "catalog:",
     "fflate": "catalog:",
     "jose": "catalog:",
-    "livekit-client": "catalog:",
     "mime": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

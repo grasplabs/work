@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -43,6 +43,10 @@ import {
 
 /** Signs session cookies on the test stack only; never a real secret. */
 export const testAuthSecret = "e2e-only-better-auth-secret-of-32-chars-or-more";
+
+/** What the admin's calls to the stack's core are signed from. */
+export const testAdminCallSecret =
+  "e2e-only-admin-call-secret-of-32-chars-or-more";
 
 /**
  * Signs the capabilities core gives connect for each connector call, on
@@ -104,8 +108,8 @@ const coreBackWithinMs = 30_000;
 const coreAskedEveryMs = 250;
 
 /**
- * Resolves once core answers its health check (`/health`, which the stack
- * serves without the router's secret) through the dev server again; throws,
+ * Resolves once core answers its health check (`/health`) through the
+ * router's stand-in (e2e/router-stand-in.ts) again; throws,
  * with what it last met and `why` the retry was needed, when it hasn't
  * within `coreBackWithinMs`. A dropped request is tried again only after
  * this, so the retry doesn't fall in the same outage.
@@ -274,7 +278,7 @@ export interface Person {
 /** A connection to `/rpc` from Node, with the person's session cookie. */
 const rpcSocket = (person: Pick<Person, "cookie">): WebSocket => {
   const url = new URL("/rpc", origin);
-  url.protocol = "ws:";
+  url.protocol = "wss:";
   const headers = {
     origin,
     cookie: `${sessionCookie}=${encodeURIComponent(person.cookie)}`,
@@ -349,7 +353,7 @@ export const teamMemberAddedBy = async (
 const upgradeAnswer = async (
   person: Pick<Person, "cookie">
 ): Promise<{ status: number; said: string }> => {
-  const asked = httpRequest(new URL("/rpc", origin), {
+  const asked = httpsRequest(new URL("/rpc", origin), {
     headers: {
       origin,
       cookie: `${sessionCookie}=${encodeURIComponent(person.cookie)}`,
@@ -470,9 +474,10 @@ export const apiOf = (person: Pick<Person, "cookie">) => {
 };
 
 /**
- * Grasp's staff member of the stack, signed in now through Grasp's own
- * tenant (the stack's staff window, apps/core/test/sign-in-config.ts):
- * not a member of the company, and never signed out by the gate.
+ * Grasp's staff member of the stack, signed in now with Google through
+ * Grasp's Workspace (apps/core/test/sign-in-config.ts), as the company
+ * lets staff in until its admins turn that off: an admin, not a member of
+ * the company, and never signed out by the gate.
  */
 export const signInStaff = async (): Promise<Person> => {
   const cookie = await signInAs(localStaff, "grasp-staff");
@@ -488,8 +493,6 @@ export const signInStaff = async (): Promise<Person> => {
 /**
  * The admin the deployment names, signed in now: let in while the
  * platform waits for Grasp's go, and never signed out by the gate.
- * Grasp's staff have nothing to do in the workspace (apps/web's
- * routes/staff.tsx).
  */
 export const signInConfiguredAdmin = async (): Promise<Person> => {
   const cookie = await signInAs(localAdmin);
@@ -542,7 +545,7 @@ const cast = {
   },
   notesApp: { builder: "builder" },
   pageNavigation: { builder: "builder" },
-  appSurfaces: { builder: "builder", user: "user" },
+  appUnshared: { builder: "builder", user: "user" },
   notesAppSwitch: { first: "builder", next: "user" },
   notesAppTwoTabs: { first: "builder", next: "user" },
   notesAppSignedOut: { first: "builder" },
@@ -574,6 +577,7 @@ const cast = {
   chartPackages: { builder: "builder" },
   inbox: { admin: "admin" },
   chatPreview: { builder: "builder" },
+  cardPictures: { builder: "builder" },
   blueprints: { owner: "builder", maker: "builder" },
   appBuilt: { builder: "builder", user: "user" },
   dataModel: { builder: "builder" },
@@ -796,70 +800,16 @@ export const peopleIn = <S extends Scene>(
   return people as Record<keyof (typeof cast)[S], Person>;
 };
 
-/**
- * Carries a page's `/rpc` connection, and its pages' function calls
- * (`/api/app-functions/`, plain requests, not the socket), through Node,
- * which adds the person's session cookie. Only for WebKit, which keeps a
- * Secure cookie from `http://localhost` where Chromium and Firefox send
- * it: the stack runs without TLS, so its pages would be signed out there.
- * Everything the page and core say to each other passes as it is.
- */
-const carrySession = async (
-  context: BrowserContext,
-  person: Person
-): Promise<void> => {
-  await context.route("**/api/app-functions/**", async (route) => {
-    const response = await route.fetch({
-      headers: {
-        ...route.request().headers(),
-        cookie: `${sessionCookie}=${encodeURIComponent(person.cookie)}`,
-      },
-    });
-    await route.fulfill({ response });
-  });
-  await context.routeWebSocket("**/rpc", (page) => {
-    const core = rpcSocket(person);
-    const waiting: string[] = [];
-    core.addEventListener("open", () => {
-      for (const message of waiting) {
-        core.send(message);
-      }
-      waiting.length = 0;
-    });
-    core.addEventListener("message", (event: MessageEvent<string>) => {
-      page.send(event.data);
-    });
-    core.addEventListener("close", (event) => {
-      void page.close({ code: event.code, reason: event.reason });
-    });
-    page.onMessage((message) => {
-      if (core.readyState === WebSocket.OPEN) {
-        core.send(String(message));
-      } else {
-        waiting.push(String(message));
-      }
-    });
-    page.onClose(() => {
-      core.close();
-    });
-  });
-};
-
 /** Gives a browser context the person's session. */
 export const signInTo = async (
   context: BrowserContext,
   person: Person
 ): Promise<void> => {
-  if (context.browser()?.browserType().name() === "webkit") {
-    await carrySession(context, person);
-  }
   await context.addCookies([
     {
       name: sessionCookie,
       value: encodeURIComponent(person.cookie),
-      // Chrome sends Secure cookies to http://localhost too; the cookie
-      // store takes one only for a secure URL.
-      url: "https://localhost",
+      url: origin,
       secure: true,
       httpOnly: true,
       sameSite: "Lax",

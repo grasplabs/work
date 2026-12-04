@@ -1,5 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import type { AuditEntry } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import {
   appIdSchema,
   identifierSchema,
@@ -13,7 +13,7 @@ import type {
   ErasurePreview,
   RemovedPeoplePage,
 } from "@grasp-os/shared/members";
-import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -33,6 +33,7 @@ import {
 } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
+import { isStaffUser } from "./auth/identity.ts";
 import { eraseGapAnswerer } from "./brain-gaps.ts";
 import {
   erasePerson as eraseFromBrain,
@@ -41,6 +42,7 @@ import {
   stillDeletingTooLong,
 } from "./brain-next.ts";
 import { endHandOversOf } from "./brain-sources.ts";
+import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
   accounts,
@@ -49,6 +51,7 @@ import {
   erasedSubjects,
   channelAccounts,
   channelConversations,
+  channelThreads,
   channelLinks,
   chatWorkflowOffers,
   invitations,
@@ -65,8 +68,6 @@ import {
   skillDecisions,
   skillDeletions,
   skillShares,
-  stephenSummaries,
-  stephenSummaryReaders,
   teamMembers,
   teamPins,
   users,
@@ -80,7 +81,12 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { forgetDirectoryPeople } from "./directory-ties.ts";
-import { appPreview, workspace, inJurisdiction } from "./durable-objects.ts";
+import {
+  appPreview,
+  channelConversation,
+  workspace,
+  inJurisdiction,
+} from "./durable-objects.ts";
 import {
   emailHashOf,
   emailKeyVersion,
@@ -95,6 +101,7 @@ import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/new-brain.ts";
 import { onboardingStore } from "./onboarding/store.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
+import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
 import { stopRunsFor } from "./workflows/resource-runs.ts";
 import { erasedChatPin } from "./workflows/run-evidence.ts";
@@ -327,6 +334,19 @@ const identity: ErasureStep = {
 };
 
 /**
+ * Who asked for an erasure, as each of its later audit entries names them
+ * (`actorOf`): one of Grasp's staff named so, read from their account,
+ * as nothing else of theirs is kept with it.
+ */
+const requesterOf = async (
+  env: Env,
+  { requestedBy }: { requestedBy: string }
+): Promise<AuditActor> =>
+  actorOf({
+    userId: requestedBy,
+    staff: await isStaffUser(env.DB, requestedBy),
+  });
+/**
  * What core holds of them for the Brain beside their own store (the
  * `brain_sources` area): their skill shares, who answered a gap if it was
  * them (the answers stay, as the company's, said by no one). Knowledge
@@ -363,11 +383,7 @@ const brain: ErasureStep = {
         .set({ decidedBy: null })
         .where(eq(skillDecisions.decidedBy, userId)),
     ]);
-    await eraseGapAnswerer(
-      env,
-      { type: "person", userId: erasure.requestedBy },
-      userId
-    );
+    await eraseGapAnswerer(env, await requesterOf(env, erasure), userId);
     await completed(db, userId, "brain");
   },
 };
@@ -437,8 +453,11 @@ const runs: ErasureStep = {
     if (erasure === undefined) {
       return;
     }
-    const by = { userId: erasure.requestedBy, staff: false };
-    const stopped = await stopRunsFor(env, actorOf(by), userId);
+    const stopped = await stopRunsFor(
+      env,
+      await requesterOf(env, erasure),
+      userId
+    );
     if (stopped.unasked > 0) {
       throw new Error("Runs of theirs are still to be asked to end");
     }
@@ -542,8 +561,11 @@ const interview: ErasureStep = {
  * that was theirs, found by its keyed hash (`person_erasures`), so
  * whichever area runs first, their notifications, and their teams.
  * And what Stephen kept of what they asked him outside Grasp (labels, no
- * words: channels/stephen-requests.ts), with where their weekly summary
- * of it went.
+ * words: channels/stephen-requests.ts).
+ * Their conversations with the platform's assistant in chat apps
+ * (channel-conversation.ts) each erase what they hold first, refused
+ * while a turn works there (`agent.busy`, asked again later), then their
+ * rows go, with who was in each.
  * Removing them took out their chat accounts, notifications and teams
  * already; this takes them out again, in case any came back since.
  */
@@ -560,6 +582,10 @@ const channels: ErasureStep = {
       .where(eq(personErasures.userId, userId));
     if (erasure === undefined) {
       return;
+    }
+    for (const ref of await channelThreadsOf(env, userId)) {
+      // oxlint-disable-next-line no-await-in-loop -- one conversation at a time
+      await channelConversation(env, ref).eraseFor(userId);
     }
     // Under the key their hash was made with only: one made with an older
     // key matches no address hashed now (erased-people.ts), so their
@@ -604,6 +630,10 @@ const channels: ErasureStep = {
       db
         .delete(channelConversations)
         .where(eq(channelConversations.userId, userId)),
+      db.delete(channelThreads).where(eq(channelThreads.userId, userId)),
+      db
+        .delete(chatAudiences)
+        .where(eq(chatAudiences.workspaceId, channelWorkspaceId(userId))),
       db
         .delete(chatWorkflowOffers)
         .where(eq(chatWorkflowOffers.userId, userId)),
@@ -626,10 +656,6 @@ const channels: ErasureStep = {
           )
         ),
       db.delete(stephenRequests).where(eq(stephenRequests.personId, userId)),
-      db
-        .delete(stephenSummaryReaders)
-        .where(eq(stephenSummaryReaders.personId, userId)),
-      db.delete(stephenSummaries).where(eq(stephenSummaries.personId, userId)),
       completed(db, userId, "channels"),
     ]);
   },
@@ -696,10 +722,7 @@ const workspaceArea: ErasureStep = {
 
 /**
  * What they left in the company's Apps that is theirs alone (GRA-1184):
- * what App preferences kept of them in every App's store
- * (`sdk_preferences`, which nothing writes since they were removed, until
- * GRA-1550 drops it), what the forms they sent held in each
- * store's outbox for its webhooks, and the deliveries of the
+ * what the forms they sent held in each store's outbox for its webhooks, and the deliveries of the
  * forms they sent to the Apps' webhooks (app-webhooks.ts): one still
  * waiting carries what they sent out of the company, so it goes unsent,
  * and one settled names them by ID only, so it goes too. None is queued
@@ -711,7 +734,7 @@ const workspaceArea: ErasureStep = {
  * there ever was is listed; one never set up holds nothing. So are the
  * stores of every App's preview, its test data, shared by its builders
  * (app-preview.ts): its records the App's, kept as an App's store keeps
- * them, their preferences and the values of their changes theirs, gone.
+ * them, the values of their changes theirs, gone.
  */
 const apps: ErasureStep = {
   area: "apps",
@@ -840,14 +863,6 @@ const steps: readonly ErasureStep[] = [
   brain,
   brainSources,
 ];
-
-/** Refuses anyone but one of the client's admins, as members.ts does. */
-const requireMemberAdmin = (by: Identity): void => {
-  if (by.staff || !isAdmin(by.role)) {
-    log.warn("member.refused", { actor: by.userId, reason: "role.forbidden" });
-    throw roleErrors.create("role.forbidden");
-  }
-};
 
 /** The person an admin names: an ID, never the admin themselves. */
 const targetOf = (by: Identity, userId: unknown): string => {
@@ -1032,7 +1047,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
     return;
   }
   const done: AuditEntry = {
-    actor: { type: "person", userId: erasure.requestedBy },
+    actor: await requesterOf(env, erasure),
     action: "member.erased",
     target: { type: "member", id: userId },
     detail: { userId },
@@ -1121,7 +1136,7 @@ export const erasurePreview = async (
   by: Identity,
   userId: unknown
 ): Promise<ErasurePreview> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = targetOf(by, userId);
   const person = await personOf(env, target);
   if (person === undefined) {
@@ -1153,7 +1168,7 @@ export const erasePerson = async (
   userId: unknown,
   name: unknown
 ): Promise<Erasure> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const target = targetOf(by, userId);
   const person = await personOf(env, target);
   if (person === undefined) {
@@ -1168,7 +1183,7 @@ export const erasePerson = async (
   const db = drizzle(env.DB);
   const now = new Date();
   const emailHash = await emailHashOf(env, person.email);
-  const asked = sql`${activeMember(by.userId, ["admin"])}
+  const asked = sql`${activeMember(env, by.userId, ["admin"])}
     AND NOT ${notRemoved(target)}
     AND NOT EXISTS (
       SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${target}
@@ -1258,7 +1273,9 @@ const releaseOnTheList = async (
     db
       .select({ userId: users.id })
       .from(users)
-      .where(and(eq(users.id, by.userId), activeMember(by.userId, ["admin"]))),
+      .where(
+        and(eq(users.id, by.userId), activeMember(env, by.userId, ["admin"]))
+      ),
     db
       .select({ userId: personErasureAreas.userId })
       .from(personErasureAreas)
@@ -1292,7 +1309,7 @@ export const releaseAddress = async (
   by: Identity,
   email: unknown
 ): Promise<{ released: boolean }> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   if (typeof email !== "string" || email.trim() === "") {
     throw memberErrors.create("member.invite_email");
   }
@@ -1319,7 +1336,7 @@ export const releaseAddress = async (
         and(
           eq(personErasures.userId, erased.userId),
           erasedAddress(hash),
-          activeMember(by.userId, ["admin"]),
+          activeMember(env, by.userId, ["admin"]),
           stepDone
         )
       )
@@ -1372,15 +1389,16 @@ const pageBefore = (
 
 /**
  * The people admins removed, most recently first, with where each one's
- * erasure stands, for one of the client's admins: whom they may erase. The
- * latest page, or the page before `before`.
+ * erasure stands, for an admin (Grasp's staff among them): whom they may
+ * erase. The latest
+ * page, or the page before `before`.
  */
 export const removedPeople = async (
   env: Env,
   by: Identity,
   before?: unknown
 ): Promise<RemovedPeoplePage> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const after = pageBefore(
     before,
     memberRemovals.removedAt,

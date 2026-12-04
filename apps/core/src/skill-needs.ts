@@ -1,7 +1,7 @@
 import { skillFrontmatterOf } from "@grasp-os/brain-next/skills";
 import {
+  appProviderSchema,
   composioToolkitSchema,
-  connectorProviderSchema,
 } from "@grasp-os/shared/connect";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
@@ -12,7 +12,7 @@ import { z } from "zod";
 //
 //   requires:
 //     connections: [microsoft]   # a native provider, or a toolkit's slug
-//     tools: [mail.send]         # a connection's action: its tool's name
+//     tools: [users.sendMail] # a connection's action: its tool's name
 //
 // A skill whose needs the caller lacks is never listed, selected or read
 // for them (brain-skills.ts): it is as if it weren't there. A need is
@@ -21,10 +21,7 @@ import { z } from "zod";
 // declaration is refused there, never read as "needs nothing".
 
 /** A connection's provider, as connect names it: a native one, or a toolkit's slug. */
-const providerSchema = z.union([
-  connectorProviderSchema,
-  composioToolkitSchema,
-]);
+const providerSchema = z.union([appProviderSchema, composioToolkitSchema]);
 
 const needsSchema = z
   .strictObject({

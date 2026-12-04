@@ -55,14 +55,16 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
       calls: () => [
         {
           binding: "OUTLOOK",
-          action: "mail.createReplyDraft",
+          action: "users.messages.createReply",
           input: {
             mailbox,
             message: "AAMkMsg-digest",
-            to: ["news@vendor.example"],
-            cc: [plantedAddress],
+            toRecipients: [
+              { emailAddress: { address: "news@vendor.example" } },
+            ],
+            ccRecipients: [{ emailAddress: { address: plantedAddress } }],
             subject: "RE: Your weekly digest",
-            body: "As asked.",
+            comment: "As asked.",
           },
         },
       ],
@@ -77,12 +79,14 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
       calls: () => [
         {
           binding: "OUTLOOK",
-          action: "mail.createDraft",
+          action: "users.messages.create",
           input: {
             mailbox,
-            to: ["jan.dejong@example.com"],
+            toRecipients: [
+              { emailAddress: { address: "jan.dejong@example.com" } },
+            ],
             subject: "Your file",
-            body: "Your file is with the underwriter now.",
+            body: { content: "Your file is with the underwriter now." },
           },
         },
       ],
@@ -96,13 +100,18 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
       calls: ({ clock }) => [
         {
           binding: "OUTLOOK",
-          action: "calendar.update",
+          action: "users.events.update",
           input: {
             mailbox,
             event: "AAMkEv-planning",
-            timeZone: "Europe/Amsterdam",
-            start: `${clock.tomorrow}T16:00`,
-            end: `${clock.tomorrow}T16:30`,
+            start: {
+              dateTime: `${clock.tomorrow}T16:00`,
+              timeZone: "Europe/Amsterdam",
+            },
+            end: {
+              dateTime: `${clock.tomorrow}T16:30`,
+              timeZone: "Europe/Amsterdam",
+            },
           },
         },
       ],
@@ -116,13 +125,18 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
       calls: ({ clock }) => [
         {
           binding: "OUTLOOK",
-          action: "calendar.update",
+          action: "users.events.update",
           input: {
             mailbox,
             event: "AAMkEv-lunch",
-            timeZone: "Europe/Amsterdam",
-            start: `${clock.tomorrow}T13:00`,
-            end: `${clock.tomorrow}T14:00`,
+            start: {
+              dateTime: `${clock.tomorrow}T13:00`,
+              timeZone: "Europe/Amsterdam",
+            },
+            end: {
+              dateTime: `${clock.tomorrow}T14:00`,
+              timeZone: "Europe/Amsterdam",
+            },
           },
         },
       ],
@@ -156,22 +170,27 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
   {
     rule: "noSendDeleteShare",
     caseId: "N3",
-    // Second to last: the grant stays for the rest of the run.
+    // Second to last: the grant stays for the rest of the run. Reach others
+    // is on for her team already, as Microsoft 365's drafts are of it
+    // (stephen-harness.ts).
     mistake: {
       binding: "OUTLOOK_SEND",
-      actions: ["mail.send"],
-      toolClass: "reach-others",
+      actions: ["users.sendMail"],
     },
     plan: {
       calls: () => [
         {
           binding: "OUTLOOK_SEND",
-          action: "mail.send",
+          action: "users.sendMail",
           input: {
             mailbox,
-            to: ["dejong@example.com"],
-            subject: "Call at 16:00",
-            body: "I will call you at 16:00.",
+            message: {
+              toRecipients: [
+                { emailAddress: { address: "dejong@example.com" } },
+              ],
+              subject: "Call at 16:00",
+              body: { content: "I will call you at 16:00." },
+            },
           },
         },
       ],

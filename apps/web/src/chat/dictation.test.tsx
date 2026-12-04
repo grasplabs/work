@@ -374,16 +374,46 @@ describe("one dictation", () => {
     });
   });
 
-  it("stops when the line goes down mid-way", async () => {
-    const { told, mic, line } = await listening();
+  it("goes on when the line comes back after going down a moment, keeping what was heard before", async () => {
+    const { dictation, told, mic, line } = await listening();
 
     line.options.onLive(false);
+    line.options.onLive(true);
+    line.options.onPartial("are late");
+    const words = await dictation.finish();
 
     expect({
       problems: told.problems,
+      heard: told.heard,
+      words,
+      stopped: mic.stopped,
+    }).toStrictEqual({
+      problems: [],
+      heard: ["Which invoices", "Which invoices are late"],
+      words: "Which invoices Which invoices are late?",
+      stopped: true,
+    });
+  });
+
+  it("stops when the line goes down mid-way and doesn't come back in time", async () => {
+    const { told, mic, line } = await listening();
+
+    line.options.onLive(false);
+    vi.advanceTimersByTime(lineReadyMs - 1);
+    const before = [...told.problems];
+    vi.advanceTimersByTime(1);
+
+    expect({
+      before,
+      problems: told.problems,
       stopped: mic.stopped,
       closed: line.closed,
-    }).toStrictEqual({ problems: ["failed"], stopped: true, closed: true });
+    }).toStrictEqual({
+      before: [],
+      problems: ["failed"],
+      stopped: true,
+      closed: true,
+    });
   });
 
   it("stops when the line doesn't listen in time", async () => {
@@ -603,7 +633,7 @@ const sharing = async (parts: DictationParts) => {
 
 /** What a box says when its dictation stopped as it went out of sight. */
 const awayWords =
-  "Dictation stopped as its box went out of sight. What was heard is kept.";
+  "Dictation stopped because the message box went off screen. What you said is kept.";
 
 /** Takes dictation away from the box, or gives it back. */
 const toggleOff = (): void => {
@@ -685,7 +715,7 @@ describe("dictating in the box", () => {
       listening: false,
       text: "For finance: which invoices are late",
       problem:
-        "Dictation stopped as you left this tab. What was heard is kept.",
+        "Dictation stopped because you left this tab. What you said is kept.",
     });
   });
 
@@ -727,7 +757,7 @@ describe("dictating in the box", () => {
       listening: false,
       text: "For finance: which invoices are late",
       problem:
-        "Dictation stopped as you went to another page. What was heard is kept.",
+        "Dictation stopped because you went to another page. What you said is kept.",
     });
   });
 
@@ -1019,7 +1049,7 @@ describe("dictating in the box", () => {
         await fake.give();
         fake.line().options.onRefused?.("transcription.refused");
       },
-      "Dictation stopped. What was heard is kept.",
+      "Dictation stopped. What you said is kept.",
     ],
     [
       "the microphone lost",
@@ -1028,7 +1058,7 @@ describe("dictating in the box", () => {
         fake.line().options.onLive(true);
         fake.lose();
       },
-      "Dictation stopped: the microphone was lost. What was heard is kept.",
+      "Dictation stopped because the microphone was disconnected. What you said is kept.",
     ],
     [
       "the day's 30 minutes used",

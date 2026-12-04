@@ -123,9 +123,6 @@ export interface AgentSettings {
   classes: { toolClass: CompanyToolClass; audience: AppClassAudience }[];
 }
 
-/** Most agents of their own one person keeps. */
-export const ownAgentsMax = 10;
-
 /**
  * Most text one agent's documents hold together, in UTF-8 bytes. It
  * protects core's database, which keeps every document's text and which
@@ -242,8 +239,8 @@ export interface OwnAgentsUsage {
 }
 
 /**
- * The agents over `/rpc`, on `connections`: the company's own admins
- * only, never Grasp staff; every change audited.
+ * The agents over `/rpc`, on `connections`: the company's admins
+ * only; every change audited.
  */
 export interface AgentsApi {
   /** Every agent of the company, the first one first, then by name. */
@@ -261,7 +258,7 @@ export interface AgentsApi {
   /**
    * Makes an agent of the person's own, for anyone: on, theirs alone, in
    * Grasp's own chat only, doing at most what the company lets its first
-   * agent do for them. Up to {@link ownAgentsMax} a person.
+   * agent do for them. Up to `ownAgentsMax` (agent-limits.ts) a person.
    */
   makeOwnAgent: (input: AgentInput) => Promise<Agent>;
   /**
@@ -276,7 +273,7 @@ export interface AgentsApi {
    * Takes on an agent offered to the company: it becomes one of the
    * company's, on, reaching nobody and with every class for nobody until
    * an admin says otherwise, as one an admin makes. Its owner no longer
-   * changes it. The company's own admins only.
+   * changes it. The company's admins only.
    */
   adoptAgent: (agentId: string) => Promise<void>;
   /** Declines an agent offered to the company: it stays its owner's. */

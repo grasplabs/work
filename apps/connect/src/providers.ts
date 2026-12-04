@@ -1,15 +1,12 @@
 import {
   filledHost,
   hostTemplateOf,
+  openIdScopes,
   tenantKinds,
   withTenant,
 } from "@grasp-os/runtime/connector";
 import type { AccountLookup, IdTokenCheck } from "@grasp-os/runtime/connector";
-import {
-  connectorProviderSchema,
-  oauthProviderSchema,
-} from "@grasp-os/shared/connect";
-import type { OAuthProvider } from "@grasp-os/shared/connect";
+import { appProviderSchema } from "@grasp-os/shared/connect";
 import { directoryProviderSchema } from "@grasp-os/shared/directory";
 import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { placesProviderSchema } from "@grasp-os/shared/document-places";
@@ -29,38 +26,37 @@ import {
   idTokenClaims,
   lookupAccount,
   maxAccountField,
+  readCapped,
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import {
   classesOnByDefault,
-  googleRights,
-  microsoftRights,
   rightKey,
   rightsFor,
   rightsHeld,
 } from "./provider-rights.ts";
+import { logIn, sessionCredential } from "./session-login.ts";
+import type { LoginAnswer } from "./session-login.ts";
 
 // The providers people connect accounts from, as config records: one
 // generic OAuth flow (src/oauth.ts) runs them all, and one API-key sign-in
 // those that take a key.
 //
-// The suites, Microsoft 365 and Google Workspace, are configured here.
-// Grasp owns one multi-tenant app per suite; its client ID and secret are
-// Worker secrets on connect (threat model Q1), and a suite whose secrets
-// are unset can't be connected. Every suite is pinned to the
-// organization's own tenant, from the deployment's sign-in config: the
+// The suites and every other app are described by the provider record
+// their native connector carries
+// (runtime/connector's sign-in.ts), and nothing here changes for a new
+// one. Its client ID and secret, for OAuth, are its entry in
+// `APP_OAUTH_CLIENTS`, found by its provider's name alone, so no record
+// reaches another app's secret (AP6). Its account is the one the app's own
+// lookup names, or its OpenID ID token. A suite's record pins its flow to
+// the organization's own tenant, from the deployment's sign-in config: the
 // flow asks the provider for that tenant only where the provider can do
-// so, and the account in the ID token must be in it (threat model CN5).
-// Accounts outside the organization can't be connected, personal ones
-// included.
+// so, and the account in the ID token must be in it (threat model CN5,
+// AP10 to AP18). Accounts outside the organization can't be connected,
+// personal ones included.
 //
-// Every other app is described by the provider record its native
-// connector carries (runtime/connector's sign-in.ts), and nothing here
-// changes for a new one. Its client ID and secret, for OAuth, are its
-// entry in `APP_OAUTH_CLIENTS`, found by its provider's name alone, so no
-// record reaches another app's secret (AP6). Its account is the one the
-// app's own lookup names, or its OpenID ID token; a record may pin its flow
-// to the organization's tenant as the suites' are (AP10 to AP18).
+// The directory's and the documents' read-only admin connections sign in
+// as their suite's record says, each with a client of its own.
 
 /** The client credentials of Grasp's app at a provider. */
 export interface OAuthClientCredentials {
@@ -70,13 +66,14 @@ export interface OAuthClientCredentials {
 
 /** The account a token is for, from its ID token. */
 export interface ProviderAccount {
-  /** Stable at the provider: an Entra object ID, a Google subject. */
+  /** Stable at the provider: the ID token's subject, or the lookup's ID. */
   id: string;
   /** For people: an email address or user principal name. */
   name: string | null;
   /**
-   * Its email address, as the provider vouches for it: Google's verified
-   * email, or the address the organization's own tenant gives it.
+   * Its email address, as the provider vouches for it: one its sign-in's
+   * claims say is verified, or the address the organization's own tenant
+   * gives it.
    */
   email: string | null;
 }
@@ -127,11 +124,17 @@ export interface OAuthProviderConfig {
   /** RFC 7009 revocation; none where the provider has no such endpoint. */
   revocationEndpoint?: string;
   /**
+   * Where an account's owner removes Grasp's access by hand, as its
+   * sign-in declares; none where that is in the app's own settings.
+   */
+  revokeByHand?: string;
+  /**
    * Where one grant covers every token of an account with one of Grasp's
    * OAuth clients, the group of providers that share it: revoking any
-   * token of the account revokes them all. Google's grant is the account's
-   * with a client, so each Google client is a group of its own (Workspace,
-   * the directory and documents each have theirs). Unset where each token
+   * token of the account revokes them all: a sign-in declaring its grant
+   * the account's (`grant: "account"`) is a group of its own, and so is
+   * each admin connection signing in as it with a client of its own (the
+   * directory's, the documents'). Unset where each token
    * is a grant of its own (RFC 7009), which revoking one token leaves the
    * rest of (src/revocations.ts).
    */
@@ -150,10 +153,15 @@ export interface OAuthProviderConfig {
   grantListed?: boolean;
   /**
    * A prefix the provider's token answer may put on a scope, which is
-   * stripped from its start as scopes are compared: Graph's
-   * `https://graph.microsoft.com/`.
+   * stripped from its start as scopes are compared, as its sign-in
+   * declares it (`scopePrefix`).
    */
   scopePrefix?: string;
+  /**
+   * Other names its token answer may give a scope, as its sign-in
+   * declares them: read for the OpenID scopes (`signInScopesOf`).
+   */
+  scopeAliases?: Readonly<Record<string, readonly string[]>>;
   /**
    * The access a token must be granted, exactly: tokens granted more than
    * `allowed`, or less than `required`, are refused
@@ -183,6 +191,16 @@ export interface OAuthProviderConfig {
   sharedOnly?: boolean;
   /** Parameters the authorization request adds to the standard ones. */
   authorizationParams: (tenant: string) => Record<string, string>;
+  /**
+   * A directory's connection only: how a flow started for any organization
+   * (`anyTenant`) signs in, at the tenant `at` of the provider's endpoints,
+   * and the organization its tokens are then for (`of`), which the account
+   * check then holds them to as it holds a pinned flow's. `null` for none.
+   */
+  openTenant?: {
+    at: string;
+    of: (tokens: TokenSet) => string | null;
+  };
   /**
    * Parameters every token request adds to the standard ones: an MCP
    * server's `resource` (RFC 8707), so its tokens are for it alone.
@@ -226,18 +244,30 @@ export interface OAuthProviderConfig {
     owner: string
   ) => Promise<ProviderAccount | null>;
   /**
-   * For a provider whose reader lists name accounts by address (Google's),
-   * the address the provider confirms, at a renewal, for the account
-   * `accountId` in `tenant`, by the same rules as when it was connected;
-   * `null` when it confirms none. Core counts a connection's address as
-   * proved only while the last renewal confirmed it (connections.ts
+   * For a provider whose reader lists name accounts by address (one whose
+   * ID token check declares a `userinfo` endpoint), the address the
+   * provider confirms, at a renewal, for the account `accountId` in
+   * `tenant`, by the same rules as when it was connected; `null` when it
+   * confirms none. Core counts a connection's address as proved only
+   * while the last renewal confirmed it (connections.ts
    * `personalAccounts`). None where reader lists name an account by a
-   * stable ID (Entra's object ID).
+   * stable ID.
    */
   confirmAddress?: (
     tokens: TokenSet,
     tenant: string,
     clientId: string,
+    accountId: string
+  ) => Promise<string | null>;
+  /**
+   * The address the provider's userinfo endpoint confirms for
+   * `accessToken` now, for the account `accountId` in `tenant`, by the same
+   * rules; `null` when it confirms none. Set with `confirmAddress`, which
+   * falls back to it where a renewal brings no ID token.
+   */
+  userinfo?: (
+    accessToken: string,
+    tenant: string,
     accountId: string
   ) => Promise<string | null>;
 }
@@ -281,7 +311,41 @@ export interface ApiKeyProviderConfig {
   companyNetwork?: string;
 }
 
-export type ProviderConfig = OAuthProviderConfig | ApiKeyProviderConfig;
+/**
+ * An app people connect with the fields its login asks for (a user name
+ * and a password, say), which connect logs in with, and logs in with again
+ * when the session runs out (session-login.ts, tokens.ts).
+ */
+export interface LoginProviderConfig {
+  kind: "login";
+  id: string;
+  server: string;
+  /** The fields, by name: `account` names the account, the rest are secret. */
+  fields: readonly string[];
+  account: string;
+  /** The session, as a call's requests carry it. */
+  credential: (session: string) => Credential;
+  /**
+   * Logs in with `fields`, sent by `send`, the login's host filled with
+   * `hosts`: the session, or why there is none.
+   */
+  logIn: (
+    fields: Readonly<Record<string, string>>,
+    send: Outbound,
+    hosts: Readonly<Record<string, string>>
+  ) => Promise<LoginAnswer>;
+  /** As an API key's (`ApiKeyProviderConfig`). */
+  hostTemplates?: readonly string[];
+  /** Always: a login's connection is the organization's (`appProvider`). */
+  sharedOnly: true;
+  connector?: never;
+  companyNetwork?: never;
+}
+
+export type ProviderConfig =
+  | OAuthProviderConfig
+  | ApiKeyProviderConfig
+  | LoginProviderConfig;
 
 const credentials = (
   id: string | undefined,
@@ -290,316 +354,6 @@ const credentials = (
   id === undefined || id === "" || secret === undefined || secret === ""
     ? undefined
     : { id, secret };
-
-/** Just the subject of an ID token, however the rest of it looks. */
-const oidOnly = z.object({ oid: z.string().min(1) });
-const subOnly = z.object({ sub: z.string().min(1) });
-
-const microsoftClaims = z.object({
-  iss: z.string(),
-  aud: z.string(),
-  tid: z.string(),
-  oid: z.string().min(1),
-  /** Set for a B2B guest: the tenant that really signed them in. */
-  idp: z.string().optional(),
-  email: z.string().optional(),
-  preferred_username: z.string().optional(),
-});
-
-const googleClaims = z.object({
-  iss: z.string(),
-  aud: z.string(),
-  sub: z.string().min(1),
-  hd: z.string().optional(),
-  email: z.string().optional(),
-  email_verified: z.boolean().optional(),
-});
-
-const googleIssuers = new Set([
-  "https://accounts.google.com",
-  "accounts.google.com",
-]);
-
-const microsoftLogin = "https://login.microsoftonline.com";
-
-/** How Entra may prefix a Microsoft Graph scope in a token's answer. */
-const graphScopePrefix = "https://graph.microsoft.com/";
-
-/**
- * The Entra account an ID token is for, if it comes from Entra for the
- * client `clientId` and the account is homed in `tenant`.
- */
-// oxlint-disable-next-line require-await -- an app's lookup is async
-const entraAccount: OAuthProviderConfig["account"] = async (
-  { idToken },
-  tenant,
-  clientId
-) => {
-  const parsed = microsoftClaims.safeParse(idTokenClaims(idToken));
-  if (!parsed.success) {
-    return null;
-  }
-  const {
-    iss,
-    aud,
-    tid,
-    oid,
-    idp,
-    email,
-    preferred_username: name,
-  } = parsed.data;
-  // A guest is homed in another tenant: not an account of the organization.
-  const inTenant =
-    tid.toLowerCase() === tenant &&
-    iss.toLowerCase() === `${microsoftLogin}/${tenant}/v2.0` &&
-    (idp === undefined || idp === iss) &&
-    aud === clientId;
-  return inTenant
-    ? { id: oid, name: name ?? null, email: email ?? name ?? null }
-    : null;
-};
-
-/**
- * Microsoft 365, through Entra ID's v2 endpoints for the organization's own
- * tenant, so the sign-in page offers only its accounts. Entra has no token
- * revocation endpoint: disconnecting deletes the tokens, and they lapse.
- */
-const microsoft: OAuthProviderConfig = {
-  kind: "oauth",
-  id: "microsoft",
-  server: "microsoft-365",
-  pinned: true,
-  isTenant: (tenant) => tenantKinds.guid.test(tenant),
-  authorizationEndpoint: (tenant) =>
-    `${microsoftLogin}/${tenant}/oauth2/v2.0/authorize`,
-  tokenEndpoint: (tenant) => `${microsoftLogin}/${tenant}/oauth2/v2.0/token`,
-  // Those of the classes on by default; a consent asks those of the classes
-  // the company turned on (`rightsFor`, GRA-717).
-  scopes: microsoftRights(classesOnByDefault),
-  // Asked for since the connector writes workbooks: a connection made
-  // before can't, and is reconnected in place. Change own asks for it.
-  renewalRequires: ["Files.ReadWrite.All"],
-  scopeSeparator: " ",
-  grantListed: true,
-  scopePrefix: graphScopePrefix,
-  authorizationParams: () => ({ response_mode: "query" }),
-  clientAuthentication: "client_secret_post",
-  client: (env) =>
-    credentials(env.MICROSOFT_CLIENT_ID, env.MICROSOFT_CLIENT_SECRET),
-  subject: ({ idToken }) => oidOnly.safeParse(idTokenClaims(idToken)).data?.oid,
-  account: entraAccount,
-};
-
-/** Google's userinfo endpoint, as its discovery document names it. */
-const googleUserinfo = "https://openidconnect.googleapis.com/v1/userinfo";
-
-/** What a userinfo answer must hold for its address to count, as an ID token's would. */
-const googleUserinfoSchema = z.object({
-  sub: z.string().min(1),
-  email: z.string().min(1),
-  email_verified: z.literal(true),
-  hd: z.string(),
-});
-
-/** How long a userinfo read may take before its address counts as unconfirmed. */
-const userinfoTimeoutMs = 10_000;
-
-/**
- * The address Google's userinfo endpoint confirms for `accessToken`: only
- * for the account `accountId` under the hosted domain `tenant`, marked
- * verified; `null` for anything else, an error included.
- */
-export const googleUserinfoAddress = async (
-  accessToken: string,
-  tenant: string,
-  accountId: string
-): Promise<string | null> => {
-  try {
-    const response = await fetch(googleUserinfo, {
-      headers: { authorization: `Bearer ${accessToken}` },
-      redirect: "manual",
-      signal: AbortSignal.timeout(userinfoTimeoutMs),
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      return null;
-    }
-    const info = googleUserinfoSchema.safeParse(await response.json());
-    return info.success &&
-      info.data.sub === accountId &&
-      info.data.hd.toLowerCase() === tenant
-      ? info.data.email.toLowerCase()
-      : null;
-  } catch {
-    return null;
-  }
-};
-
-/** The account Google's ID token names, if it is for Grasp's app in `tenant`. */
-// oxlint-disable-next-line require-await -- an app's lookup is async
-const googleAccount = async (
-  { idToken }: TokenSet,
-  tenant: string,
-  clientId: string
-): Promise<ProviderAccount | null> => {
-  const parsed = googleClaims.safeParse(idTokenClaims(idToken));
-  if (!parsed.success) {
-    return null;
-  }
-  const { iss, aud, sub, hd, email, email_verified: verified } = parsed.data;
-  const inTenant =
-    googleIssuers.has(iss) &&
-    aud === clientId &&
-    hd?.toLowerCase() === tenant &&
-    verified === true;
-  return inTenant
-    ? { id: sub, name: email ?? null, email: email ?? null }
-    : null;
-};
-
-/**
- * Google Workspace. Google can only hint at the domain (`hd`), so the ID
- * token's `hd` is what counts. `access_type=offline` with `prompt=consent`
- * is how Google gives a refresh token every time.
- */
-const google: OAuthProviderConfig = {
-  kind: "oauth",
-  id: "google",
-  server: "google-workspace",
-  pinned: true,
-  isTenant: (tenant) => tenantKinds.domain.test(tenant),
-  authorizationEndpoint: () => "https://accounts.google.com/o/oauth2/v2/auth",
-  tokenEndpoint: () => "https://oauth2.googleapis.com/token",
-  revocationEndpoint: "https://oauth2.googleapis.com/revoke",
-  // Google revokes the account's whole grant with this client.
-  accountWideGrant: "google",
-  // Those of the classes on by default; a consent asks those of the classes
-  // the company turned on (`rightsFor`, GRA-756). A connection granted
-  // before the connector wrote events is marked for reconnecting on its
-  // first refused write (tokens.ts `markIfGrantLacks`).
-  scopes: googleRights(classesOnByDefault),
-  scopeSeparator: " ",
-  grantListed: true,
-  authorizationParams: (tenant) => ({
-    access_type: "offline",
-    prompt: "consent",
-    hd: tenant,
-  }),
-  clientAuthentication: "client_secret_post",
-  client: (env) => credentials(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
-  subject: ({ idToken }) => subOnly.safeParse(idTokenClaims(idToken)).data?.sub,
-  account: googleAccount,
-  confirmAddress: async (tokens, tenant, clientId, accountId) => {
-    // The renewal's ID token, which Google returns from a refresh
-    // (https://developers.google.com/identity/openid-connect/openid-connect,
-    // "an ID token is returned from a token refresh"), checked as at
-    // connecting; else the userinfo endpoint of Google's discovery document,
-    // for the token just renewed, with the same checks.
-    const fromToken = await googleAccount(tokens, tenant, clientId);
-    if (fromToken !== null) {
-      return fromToken.id === accountId
-        ? (fromToken.email?.toLowerCase() ?? null)
-        : null;
-    }
-    return await googleUserinfoAddress(tokens.accessToken, tenant, accountId);
-  },
-};
-
-/** What the directory's Microsoft connection reads Graph with, and only that. */
-const microsoftDirectoryScopes = [
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "User.Read",
-  // Everyone's department, job title and manager: `User.ReadBasic.All`
-  // holds names and addresses only.
-  "User.Read.All",
-  // The groups an admin maps to teams, and their members, nested groups'
-  // included (GRA-2056, directory-groups.ts): asked of every company when
-  // it connects, so mapping a group never needs a second consent.
-  // `GroupMember.ReadBasic.All` reads members only, not the groups
-  // themselves, which a search and a group's properties need.
-  "Group.ReadBasic.All",
-] as const;
-
-/**
- * The directory's read-only admin connection to Entra (GRA-369), for the
- * onboarding to know who works where. It signs in with an Entra app
- * registration of its own
- * (`MICROSOFT_DIRECTORY_CLIENT_*`), since Entra puts every scope a person
- * ever granted an app into each token for it, and a token granted
- * anything beyond these scopes, or short of the read, is refused.
- */
-const microsoftDirectory: OAuthProviderConfig = {
-  ...microsoft,
-  id: "microsoft-directory",
-  // Read-only: the write a Microsoft 365 renewal must still hold isn't
-  // asked for here, so its renewal requires nothing of it.
-  renewalRequires: [],
-  // No connector: its connection takes no calls, only core's read uses it.
-  server: "microsoft-directory",
-  scopes: microsoftDirectoryScopes,
-  granted: {
-    allowed: new Set(
-      microsoftDirectoryScopes.map((scope) => scope.toLowerCase())
-    ),
-    required: ["User.Read.All", "Group.ReadBasic.All"],
-  },
-  sharedOnly: true,
-  client: (env) =>
-    credentials(
-      env.MICROSOFT_DIRECTORY_CLIENT_ID,
-      env.MICROSOFT_DIRECTORY_CLIENT_SECRET
-    ),
-};
-
-/** Google's directory, read-only: its users, and nothing of Gmail or Drive. */
-const googleDirectoryScope =
-  "https://www.googleapis.com/auth/admin.directory.user.readonly";
-
-/**
- * The directory's read-only admin connection to Google's directory
- * (GRA-369), through the Admin SDK, which only a Workspace admin's account
- * reads. It has an OAuth client of its own (`GOOGLE_DIRECTORY_CLIENT_*`):
- * Google revokes the whole grant of an account and client whichever of
- * its tokens is revoked, so disconnecting it can never disconnect the
- * same admin's Gmail. Google names the sign-in scopes by their full URIs
- * in its answer.
- */
-const googleDirectory: OAuthProviderConfig = {
-  ...google,
-  id: "google-directory",
-  // A client of its own (below), so a grant of its own.
-  accountWideGrant: "google-directory",
-  server: "google-directory",
-  scopes: ["openid", "email", "profile", googleDirectoryScope],
-  granted: {
-    allowed: new Set([
-      "openid",
-      "email",
-      "profile",
-      "https://www.googleapis.com/auth/userinfo.email",
-      "https://www.googleapis.com/auth/userinfo.profile",
-      googleDirectoryScope,
-    ]),
-    required: [googleDirectoryScope],
-  },
-  sharedOnly: true,
-  client: (env) =>
-    credentials(
-      env.GOOGLE_DIRECTORY_CLIENT_ID,
-      env.GOOGLE_DIRECTORY_CLIENT_SECRET
-    ),
-};
-
-/** The directory's connections, by provider. */
-const directoryProviders: Readonly<
-  Record<DirectoryProvider, OAuthProviderConfig>
-> = {
-  "microsoft-directory": microsoftDirectory,
-  "google-directory": googleDirectory,
-};
 
 /**
  * HiBob, the HR platform's read-only connection (GRA-371), for the
@@ -626,106 +380,9 @@ const hrProviders: Readonly<Record<HrProvider, ApiKeyProviderConfig>> = {
   "hibob-hr": hibobHr,
 };
 
-/** What the documents' Microsoft connection reads with, and only that. */
-const microsoftDocumentsScopes = [
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "User.Read",
-  // The files the admin can open, in OneDrive and SharePoint, read only.
-  "Files.Read.All",
-  // The SharePoint sites they can open, to list them as places.
-  "Sites.Read.All",
-] as const;
-
-/**
- * The documents' read-only admin connection to SharePoint and OneDrive
- * (GRA-370), for the onboarding's documents step: the admin picks files
- * there instead of downloading and dropping them. As the directory's, it
- * signs in with an Entra app registration of its own
- * (`MICROSOFT_DOCUMENTS_CLIENT_*`), since Entra puts every scope a person
- * ever granted an app into each token for it; a token granted anything
- * beyond these scopes, a write among them, or short of the reads, is
- * refused. Delegated: it opens what the admin who connected it can open,
- * and nothing more.
- */
-const microsoftDocuments: OAuthProviderConfig = {
-  ...microsoft,
-  id: "microsoft-documents",
-  // Read-only: the write a Microsoft 365 renewal must still hold isn't
-  // asked for here, so its renewal requires nothing of it.
-  renewalRequires: [],
-  // No connector: its connection takes no calls, only core's reads use it.
-  server: "microsoft-documents",
-  scopes: microsoftDocumentsScopes,
-  granted: {
-    allowed: new Set(
-      microsoftDocumentsScopes.map((scope) => scope.toLowerCase())
-    ),
-    required: ["Files.Read.All", "Sites.Read.All"],
-  },
-  sharedOnly: true,
-  client: (env) =>
-    credentials(
-      env.MICROSOFT_DOCUMENTS_CLIENT_ID,
-      env.MICROSOFT_DOCUMENTS_CLIENT_SECRET
-    ),
-};
-
-/** Google Drive, read-only: its files, and nothing of Gmail or the calendar. */
-const googleDocumentsScope = "https://www.googleapis.com/auth/drive.readonly";
-
-/**
- * The documents' read-only admin connection to Google Drive (GRA-370). It
- * has an OAuth client of its own (`GOOGLE_DOCUMENTS_CLIENT_*`), for the
- * directory's reason: Google revokes the whole grant of an account and
- * client whichever of its tokens is revoked, so disconnecting it never
- * disconnects the same admin's Gmail. Google's Picker, which grants only
- * the files picked (`drive.file`), would need the token in the browser,
- * and tokens stay in connect; so the folders are listed here, read-only.
- */
-const googleDocuments: OAuthProviderConfig = {
-  ...google,
-  id: "google-documents",
-  // A client of its own (below), so a grant of its own.
-  accountWideGrant: "google-documents",
-  server: "google-documents",
-  scopes: ["openid", "email", "profile", googleDocumentsScope],
-  granted: {
-    allowed: new Set([
-      "openid",
-      "email",
-      "profile",
-      "https://www.googleapis.com/auth/userinfo.email",
-      "https://www.googleapis.com/auth/userinfo.profile",
-      googleDocumentsScope,
-    ]),
-    required: [googleDocumentsScope],
-  },
-  sharedOnly: true,
-  client: (env) =>
-    credentials(
-      env.GOOGLE_DOCUMENTS_CLIENT_ID,
-      env.GOOGLE_DOCUMENTS_CLIENT_SECRET
-    ),
-};
-
-/** The documents' connections, by provider. */
-const placesProviders: Readonly<Record<PlacesProvider, OAuthProviderConfig>> = {
-  "microsoft-documents": microsoftDocuments,
-  "google-documents": googleDocuments,
-};
-
-/** The suites, by provider. */
-export const providers: Readonly<Record<OAuthProvider, OAuthProviderConfig>> = {
-  microsoft,
-  google,
-};
-
 /**
  * Grasp's OAuth apps at the apps, by provider: one Worker secret, JSON,
- * which the admin delivers as it does the suites' secrets. Each entry
+ * which the admin delivers. Each entry
  * is read on its own, so one that's broken leaves only its own app unset.
  */
 const appClientsSchema = z.record(z.string(), z.unknown());
@@ -770,6 +427,23 @@ const appClient = (
 };
 
 /**
+ * `account` as the account at the hosts a connection signed in with: one
+ * with the same ID at another host is another account.
+ */
+export const atHosts = (
+  account: ProviderAccount,
+  hosts: Readonly<Record<string, string>>
+): ProviderAccount => {
+  const templates = Object.keys(hosts).toSorted();
+  return templates.length === 0
+    ? account
+    : {
+        ...account,
+        id: `${account.id}@${templates.map((template) => hosts[template]).join(",")}`,
+      };
+};
+
+/**
  * The account an app's lookup names, with `credential`, sent by `send`,
  * its host filled with the connection's (`hosts`) where it is a template;
  * none if it has no host that fits. An account at hosts set per
@@ -793,18 +467,29 @@ const accountAt = async (
     credential,
     send
   );
-  const templates = Object.keys(hosts).toSorted();
-  return found === null || templates.length === 0
-    ? found
-    : {
-        ...found,
-        id: `${found.id}@${templates.map((template) => hosts[template]).join(",")}`,
-      };
+  return found === null ? null : atHosts(found, hosts);
 };
 
 /** A claim's value, when it's there: `undefined` when it isn't. */
 const claimOf = (claims: Record<string, unknown>, name: string): unknown =>
   Object.hasOwn(claims, name) ? claims[name] : undefined;
+
+/**
+ * Whether `claims` hold every claim `check` names as it says: a string,
+ * `{tenant}` filled and compared without case, or `true`.
+ */
+const claimsHold = (
+  check: IdTokenCheck,
+  claims: Record<string, unknown>,
+  tenant: string
+): boolean =>
+  Object.entries(check.claims ?? {}).every(([name, wanted]) => {
+    const value = claimOf(claims, name);
+    return wanted === true
+      ? value === true
+      : typeof value === "string" &&
+          value.toLowerCase() === withTenant(wanted, tenant).toLowerCase();
+  });
 
 /**
  * The account an ID token names as `check` says (`IdTokenCheck`), if it
@@ -848,14 +533,9 @@ const idTokenAccount = (
         value === undefined ||
         (typeof value === "string" && value.length <= maxAccountField)
     );
-  const holds = Object.entries(check.claims ?? {}).every(([name, wanted]) => {
-    const value = claimOf(claims, name);
-    return wanted === true
-      ? value === true
-      : typeof value === "string" &&
-          value.toLowerCase() === withTenant(wanted, tenant).toLowerCase();
-  });
-  // Entra's B2B guest is signed in by another tenant's issuer (`idp`).
+  const holds = claimsHold(check, claims, tenant);
+  // A guest signed in by another issuer names it in a claim the record
+  // declares (`sameIssuer`).
   const ownIssuer = (check.sameIssuer ?? []).every((name) => {
     const value = claimOf(claims, name);
     return value === undefined || value === iss;
@@ -865,6 +545,57 @@ const idTokenAccount = (
     : null;
 };
 
+/** How long a userinfo read may take before its address counts as unconfirmed. */
+const userinfoTimeoutMs = 10_000;
+
+/**
+ * The address the OpenID userinfo endpoint `url` (OpenID Connect Core
+ * §5.3) confirms for `accessToken`, as `check` reads an ID token: only for
+ * the account `accountId`, with every claim `check` names as it says
+ * (`{tenant}` filled with `tenant`); `null` for anything else, an error
+ * included. Its answer has no issuer or audience to check: the token it
+ * was sent with is what it answers for.
+ */
+const userinfoAddress = async (
+  check: IdTokenCheck,
+  url: string,
+  accessToken: string,
+  tenant: string,
+  accountId: string
+): Promise<string | null> => {
+  try {
+    const response = await fetch(url, {
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${accessToken}`,
+      },
+      // A redirect would take the token along.
+      redirect: "manual",
+      signal: AbortSignal.timeout(userinfoTimeoutMs),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    const claims: unknown = JSON.parse(await readCapped(response));
+    if (
+      !isRecord(claims) ||
+      claimOf(claims, check.subject) !== accountId ||
+      !claimsHold(check, claims, tenant)
+    ) {
+      return null;
+    }
+    const email = (check.email ?? [])
+      .map((name) => claimOf(claims, name))
+      .find((value) => value !== undefined);
+    return typeof email === "string" && email.length <= maxAccountField
+      ? email.toLowerCase()
+      : null;
+  } catch {
+    return null;
+  }
+};
+
 /** An app, as its record describes it. */
 export const appProvider = ({
   provider,
@@ -872,14 +603,31 @@ export const appProvider = ({
   signIn,
   hosts,
 }: AppRecord): ProviderConfig => {
+  const templates = hosts.filter((host) => hostTemplateOf(host) !== undefined);
+  // A whole host is an admin's to give: on a shared connection alone.
+  const sharedOnly = templates.some(
+    (host) => hostTemplateOf(host)?.suffix === null
+  );
+  if (signIn.kind === "login") {
+    return {
+      kind: "login",
+      id: provider,
+      server,
+      fields: signIn.fields,
+      account: signIn.account,
+      credential: (session) => sessionCredential(signIn.token, session),
+      logIn: async (fields, send, given) =>
+        await logIn(provider, signIn, fields, send, given),
+      hostTemplates: templates,
+      // An account a login names has no address to prove a person's own.
+      sharedOnly: true,
+    };
+  }
   if (signIn.kind === "api_key") {
     const credential = (key: string): Credential => ({
       header: signIn.header,
       value: `${signIn.prefix ?? ""}${key}`,
     });
-    const templates = hosts.filter(
-      (host) => hostTemplateOf(host) !== undefined
-    );
     return {
       kind: "api_key",
       id: provider,
@@ -888,13 +636,22 @@ export const appProvider = ({
       account: async (key, _owner, send, given) =>
         await accountAt(signIn.account, credential(key), send, given),
       hostTemplates: templates,
-      // A whole host is an admin's to give: on a shared connection alone.
-      ...(templates.some((host) => hostTemplateOf(host)?.suffix === null)
-        ? { sharedOnly: true }
-        : {}),
+      ...(sharedOnly ? { sharedOnly } : {}),
     };
   }
   const { account, idToken, tenant } = signIn;
+  const userinfoUrl = idToken?.userinfo;
+  const userinfo =
+    idToken === undefined || userinfoUrl === undefined
+      ? undefined
+      : async (accessToken: string, each: string, accountId: string) =>
+          await userinfoAddress(
+            idToken,
+            userinfoUrl,
+            accessToken,
+            each,
+            accountId
+          );
   return {
     kind: "oauth",
     id: provider,
@@ -909,6 +666,9 @@ export const appProvider = ({
     ...(signIn.revocationEndpoint === undefined
       ? {}
       : { revocationEndpoint: signIn.revocationEndpoint }),
+    ...(signIn.revokeByHand === undefined
+      ? {}
+      : { revokeByHand: signIn.revokeByHand }),
     ...(signIn.grant === "account" ? { accountWideGrant: provider } : {}),
     // Without rights by class, all of its scopes; with them, as a suite's,
     // those of the classes on by default (`rightsFor`).
@@ -918,6 +678,9 @@ export const appProvider = ({
     ...(signIn.scopePrefix === undefined
       ? {}
       : { scopePrefix: signIn.scopePrefix }),
+    ...(signIn.scopeAliases === undefined
+      ? {}
+      : { scopeAliases: signIn.scopeAliases }),
     ...(signIn.renewalRequires === undefined
       ? {}
       : { renewalRequires: signIn.renewalRequires }),
@@ -961,8 +724,269 @@ export const appProvider = ({
             await Promise.resolve(
               idTokenAccount(idToken, token, each, clientId)
             ),
+          ...(userinfo === undefined
+            ? {}
+            : {
+                userinfo,
+                confirmAddress: async (
+                  tokens: TokenSet,
+                  each: string,
+                  clientId: string,
+                  accountId: string
+                ) => {
+                  // The renewal's ID token, checked as at connecting, where
+                  // the provider returns one from a refresh; else its
+                  // userinfo endpoint, for the token just renewed.
+                  const renewed = idTokenAccount(
+                    idToken,
+                    tokens.idToken,
+                    each,
+                    clientId
+                  );
+                  if (renewed !== null) {
+                    return renewed.id === accountId
+                      ? (renewed.email?.toLowerCase() ?? null)
+                      : null;
+                  }
+                  return await userinfo(tokens.accessToken, each, accountId);
+                },
+              }),
         }),
   };
+};
+
+/**
+ * The organization the claim `name` of `idToken` names, when it is a
+ * tenant of the `kind` its provider has: what a directory's flow for any
+ * organization is then held to (`openTenant`). The account check reads the
+ * rest of the token as for a pinned flow.
+ */
+const tenantClaim = (
+  idToken: string | undefined,
+  name: string,
+  kind: keyof typeof tenantKinds
+): string | null => {
+  const claims = idTokenClaims(idToken);
+  const value = isRecord(claims) ? claimOf(claims, name) : undefined;
+  const tenant = typeof value === "string" ? value.toLowerCase() : undefined;
+  return tenant !== undefined && tenantKinds[kind].test(tenant) ? tenant : null;
+};
+
+/**
+ * A suite's sign-in, as its connector declares it (`provider`'s record):
+ * the directory's and the documents' connections to it sign in the same
+ * way, each with a client of its own. None while the release has no such
+ * connector, and then neither of them.
+ */
+const suiteSignIn = (provider: string): OAuthProviderConfig | undefined => {
+  const record = appRecord(provider);
+  const config = record === undefined ? undefined : appProvider(record);
+  return config?.kind === "oauth" ? config : undefined;
+};
+
+const microsoft365 = suiteSignIn("microsoft");
+const googleWorkspace = suiteSignIn("google");
+
+/** Google's directory, read-only: its users, and nothing of Gmail or Drive. */
+const googleDirectoryScope =
+  "https://www.googleapis.com/auth/admin.directory.user.readonly";
+
+/**
+ * The directory's read-only admin connection to Google's directory
+ * (GRA-369), through the Admin SDK, which only a Workspace admin's account
+ * reads. It has an OAuth client of its own (`GOOGLE_DIRECTORY_CLIENT_*`):
+ * Google revokes the whole grant of an account and client whichever of
+ * its tokens is revoked, so disconnecting it can never disconnect the
+ * same admin's Gmail. Google names the sign-in scopes by their full URIs
+ * in its answer.
+ */
+const googleDirectory: OAuthProviderConfig | undefined = googleWorkspace && {
+  ...googleWorkspace,
+  id: "google-directory",
+  // A client of its own (below), so a grant of its own.
+  accountWideGrant: "google-directory",
+  server: "google-directory",
+  scopes: ["openid", "email", "profile", googleDirectoryScope],
+  granted: {
+    allowed: new Set([
+      "openid",
+      "email",
+      "profile",
+      "https://www.googleapis.com/auth/userinfo.email",
+      "https://www.googleapis.com/auth/userinfo.profile",
+      googleDirectoryScope,
+    ]),
+    required: [googleDirectoryScope],
+  },
+  sharedOnly: true,
+  // Another company's Workspace, for its people only: any account, whose
+  // hosted domain (`hd`, never a personal account's) is the tenant. The
+  // sign-in its connector declares stays held to the domain the flow names.
+  authorizationParams: (tenant) =>
+    tenant === ""
+      ? { access_type: "offline", prompt: "select_account consent" }
+      : googleWorkspace.authorizationParams(tenant),
+  openTenant: {
+    at: "",
+    of: ({ idToken }) => tenantClaim(idToken, "hd", "domain"),
+  },
+  client: (env) =>
+    credentials(
+      env.GOOGLE_DIRECTORY_CLIENT_ID,
+      env.GOOGLE_DIRECTORY_CLIENT_SECRET
+    ),
+};
+
+/** What the directory's Microsoft connection reads Graph with, and only that. */
+const microsoftDirectoryScopes = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+  "User.Read",
+  // Everyone's department, job title and manager: `User.ReadBasic.All`
+  // holds names and addresses only.
+  "User.Read.All",
+  // The groups an admin maps to teams, and their members, nested groups'
+  // included (GRA-2056, directory-groups.ts): asked of every company when
+  // it connects, so mapping a group never needs a second consent.
+  // `GroupMember.ReadBasic.All` reads members only, not the groups
+  // themselves, which a search and a group's properties need.
+  "Group.ReadBasic.All",
+] as const;
+
+/**
+ * The directory's read-only admin connection to Entra (GRA-369), for the
+ * onboarding to know who works where. It signs in with an Entra app
+ * registration of its own (`MICROSOFT_DIRECTORY_CLIENT_*`), since Entra
+ * puts every scope a person ever granted an app into each token for it,
+ * and a token granted anything beyond these scopes, or short of the read,
+ * is refused.
+ */
+const microsoftDirectory: OAuthProviderConfig | undefined = microsoft365 && {
+  ...microsoft365,
+  id: "microsoft-directory",
+  // No connector: its connection takes no calls, only core's read uses it.
+  server: "microsoft-directory",
+  scopes: microsoftDirectoryScopes,
+  granted: {
+    allowed: new Set(
+      microsoftDirectoryScopes.map((scope) => scope.toLowerCase())
+    ),
+    required: ["User.Read.All", "Group.ReadBasic.All"],
+  },
+  sharedOnly: true,
+  // Another company's tenant, for its people only: Entra's sign-in for
+  // work accounts of any organization, the tenant the ID token's `tid`
+  // names. The sign-in its connector declares, and the documents', stay
+  // held to the tenant the flow names.
+  openTenant: {
+    at: "organizations",
+    of: ({ idToken }) => tenantClaim(idToken, "tid", "guid"),
+  },
+  client: (env) =>
+    credentials(
+      env.MICROSOFT_DIRECTORY_CLIENT_ID,
+      env.MICROSOFT_DIRECTORY_CLIENT_SECRET
+    ),
+};
+
+/** The directory's connections, by provider. */
+const directoryProviders: Readonly<
+  Partial<Record<DirectoryProvider, OAuthProviderConfig>>
+> = {
+  "microsoft-directory": microsoftDirectory,
+  "google-directory": googleDirectory,
+};
+
+/** Google Drive, read-only: its files, and nothing of Gmail or the calendar. */
+const googleDocumentsScope = "https://www.googleapis.com/auth/drive.readonly";
+
+/**
+ * The documents' read-only admin connection to Google Drive (GRA-370). It
+ * has an OAuth client of its own (`GOOGLE_DOCUMENTS_CLIENT_*`), for the
+ * directory's reason: Google revokes the whole grant of an account and
+ * client whichever of its tokens is revoked, so disconnecting it never
+ * disconnects the same admin's Gmail. Google's Picker, which grants only
+ * the files picked (`drive.file`), would need the token in the browser,
+ * and tokens stay in connect; so the folders are listed here, read-only.
+ */
+const googleDocuments: OAuthProviderConfig | undefined = googleWorkspace && {
+  ...googleWorkspace,
+  id: "google-documents",
+  // A client of its own (below), so a grant of its own.
+  accountWideGrant: "google-documents",
+  server: "google-documents",
+  scopes: ["openid", "email", "profile", googleDocumentsScope],
+  granted: {
+    allowed: new Set([
+      "openid",
+      "email",
+      "profile",
+      "https://www.googleapis.com/auth/userinfo.email",
+      "https://www.googleapis.com/auth/userinfo.profile",
+      googleDocumentsScope,
+    ]),
+    required: [googleDocumentsScope],
+  },
+  sharedOnly: true,
+  client: (env) =>
+    credentials(
+      env.GOOGLE_DOCUMENTS_CLIENT_ID,
+      env.GOOGLE_DOCUMENTS_CLIENT_SECRET
+    ),
+};
+
+/** What the documents' Microsoft connection reads with, and only that. */
+const microsoftDocumentsScopes = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+  "User.Read",
+  // The files the admin can open, in OneDrive and SharePoint, read only.
+  "Files.Read.All",
+  // The SharePoint sites they can open, to list them as places.
+  "Sites.Read.All",
+] as const;
+
+/**
+ * The documents' read-only admin connection to SharePoint and OneDrive
+ * (GRA-370), for the onboarding's documents step: the admin picks files
+ * there instead of downloading and dropping them. As the directory's, it
+ * signs in with an Entra app registration of its own
+ * (`MICROSOFT_DOCUMENTS_CLIENT_*`), since Entra puts every scope a person
+ * ever granted an app into each token for it; a token granted anything
+ * beyond these scopes, a write among them, or short of the reads, is
+ * refused. Delegated: it opens what the admin who connected it can open,
+ * and nothing more.
+ */
+const microsoftDocuments: OAuthProviderConfig | undefined = microsoft365 && {
+  ...microsoft365,
+  id: "microsoft-documents",
+  // No connector: its connection takes no calls, only core's reads use it.
+  server: "microsoft-documents",
+  scopes: microsoftDocumentsScopes,
+  granted: {
+    allowed: new Set(
+      microsoftDocumentsScopes.map((scope) => scope.toLowerCase())
+    ),
+    required: ["Files.Read.All", "Sites.Read.All"],
+  },
+  sharedOnly: true,
+  client: (env) =>
+    credentials(
+      env.MICROSOFT_DOCUMENTS_CLIENT_ID,
+      env.MICROSOFT_DOCUMENTS_CLIENT_SECRET
+    ),
+};
+
+/** The documents' connections, by provider. */
+const placesProviders: Readonly<
+  Partial<Record<PlacesProvider, OAuthProviderConfig>>
+> = {
+  "microsoft-documents": microsoftDocuments,
+  "google-documents": googleDocuments,
 };
 
 /**
@@ -970,10 +994,6 @@ export const appProvider = ({
  * HR platform's, or an app of this release.
  */
 export const providerFor = (id: string): ProviderConfig | undefined => {
-  const suite = oauthProviderSchema.safeParse(id);
-  if (suite.success) {
-    return providers[suite.data];
-  }
   const directory = directoryProviderSchema.safeParse(id);
   if (directory.success) {
     return directoryProviders[directory.data];
@@ -986,9 +1006,7 @@ export const providerFor = (id: string): ProviderConfig | undefined => {
   if (hr.success) {
     return hrProviders[hr.data];
   }
-  // A suite's own config, above, is never replaced by a record: one for
-  // its name is read only once connect has none for it.
-  const record = connectorProviderSchema.safeParse(id).success
+  const record = appProviderSchema.safeParse(id).success
     ? appRecord(id)
     : undefined;
   return record === undefined ? undefined : appProvider(record);
@@ -996,7 +1014,7 @@ export const providerFor = (id: string): ProviderConfig | undefined => {
 
 /**
  * The scopes a token answer lists, as compared (`rightKey`): without the
- * provider's prefix, as Entra may name Graph's scopes by their full URI.
+ * provider's prefix (`scopePrefix`), which an answer may put on them.
  */
 const scopesOf = (
   { scopePrefix }: Pick<OAuthProviderConfig, "scopePrefix">,
@@ -1049,17 +1067,27 @@ export const grantedAsAsked = (
 };
 
 /**
- * The OpenID scopes, which a provider's answer may name or leave out:
- * Google's answer names email and profile by their full URIs.
+ * The OpenID scopes, which `provider`'s answer may leave out, by their
+ * names and the other names its sign-in declares for them
+ * (`scopeAliases`), as compared (`rightKey`).
  */
-const signInScopes: ReadonlySet<string> = new Set([
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "https://www.googleapis.com/auth/userinfo.email",
-  "https://www.googleapis.com/auth/userinfo.profile",
-]);
+const signInScopesOf = ({
+  scopeAliases = {},
+  scopePrefix,
+}: Pick<
+  OAuthProviderConfig,
+  "scopeAliases" | "scopePrefix"
+>): ReadonlySet<string> =>
+  new Set(
+    openIdScopes.flatMap((scope) =>
+      [
+        scope,
+        ...(Object.hasOwn(scopeAliases, scope)
+          ? (scopeAliases[scope] ?? [])
+          : []),
+      ].map((each) => rightKey(each, scopePrefix))
+    )
+  );
 
 /**
  * Whether a renewal's `tokens` hold what their connection was granted,
@@ -1086,9 +1114,10 @@ export const renewedAsGranted = (
   }
   const scopes = scopesOf(provider, scope);
   const held = [...scopesOf(provider, before)];
+  const signIn = signInScopesOf(provider);
   return (
     [...scopes].every((each) => granted.allowed.has(each)) &&
-    held.every((each) => signInScopes.has(each) || scopes.has(each))
+    held.every((each) => signIn.has(each) || scopes.has(each))
   );
 };
 
@@ -1112,8 +1141,9 @@ export const scopesLacking = (
   scope: string
 ): string[] => {
   const granted = scopesOf(provider, scope);
+  const signIn = signInScopesOf(provider);
   return provider.scopes.filter((each) => {
     const asked = rightKey(each);
-    return !(signInScopes.has(asked) || granted.has(asked));
+    return !(signIn.has(asked) || granted.has(asked));
   });
 };

@@ -1,24 +1,35 @@
 import { auditIdentifierMaxLength } from "@grasp-os/shared/audit";
 import {
+  actionShowsSchema,
   appProviderSchema,
+  catalogGroups,
   connectorKeyHeaderSchema,
-  connectorProviderSchema,
+  connectorTitleSchema,
   connectorUrlMaxLength,
-  oauthProviderSchema,
   toolReachSchema,
+  urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
+import { isRecord } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { syncCursorSchema, syncItemKindSchema } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
 import { isBatchSegment } from "../common/value-formats.ts";
+import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
+  droppedEventsMetaKey,
   httpMethods,
+  isEventTimestamp,
+  maxEventCursorBytes,
+  maxEventDataBytes,
+  maxEventIdLength,
+  maxPollEvents,
   maxProvenanceItems,
   parameterSegment,
   readAs,
+  utf8Bytes,
 } from "./protocol.ts";
 import { endpointHost, signInSchema } from "./sign-in.ts";
 import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
@@ -86,8 +97,8 @@ export const hostSchema = z.string().regex(hostPattern);
 
 /**
  * Hosts a redirect may lead to, as `*.<host>`: the `*` stands for exactly
- * one DNS label, such as a SharePoint tenant's `contoso` in
- * `contoso.sharepoint.com`.
+ * one DNS label, such as a tenant's `contoso` in
+ * `contoso.files.example`.
  */
 const redirectHostSchema = z
   .string()
@@ -119,8 +130,8 @@ export const redirectHostMatches = (
  * redirect of its answer to, itself, without the token or any of the
  * connector's headers, and never a second one. That is how a download
  * works where the provider answers with a redirect to a pre-authenticated
- * URL on its storage hosts (Graph to SharePoint). Every other redirect is
- * refused.
+ * URL on its storage hosts, another host than its API's. Every other
+ * redirect is refused.
  */
 export const routeSchema = z
   .strictObject({
@@ -159,11 +170,47 @@ const actionDescribeSchema = z.strictObject({
     .max(32),
   /**
    * What the call makes, when it makes something a person knows by its
-   * look (`ActionShows`): its card shows it as that thing.
+   * look, and where its input holds each value (`ActionShows`): its card
+   * shows it as that thing.
    */
-  shows: z.enum(["email", "event", "task"]).optional(),
+  shows: actionShowsSchema.optional(),
 });
 export type ActionDescribe = z.infer<typeof actionDescribeSchema>;
+
+/**
+ * Whether `path` reaches a text in what the JSON Schema `node` allows,
+ * through any list, as a card reads it (`ActionShows`), in one branch of
+ * each union at least. A text is a string, or one fixed string (`const`,
+ * as `jsonSchemaOf` writes a literal).
+ */
+const reachesText = (node: unknown, path: readonly string[]): boolean => {
+  if (!isRecord(node)) {
+    return false;
+  }
+  const branches = [node.anyOf, node.oneOf].flatMap((each): unknown[] =>
+    Array.isArray(each) ? each : []
+  );
+  if (branches.some((branch) => reachesText(branch, path))) {
+    return true;
+  }
+  if (node.items !== undefined) {
+    return reachesText(node.items, path);
+  }
+  const [name, ...rest] = path;
+  if (name === undefined) {
+    return (
+      typeof node.const === "string" ||
+      (Array.isArray(node.type)
+        ? node.type.includes("string")
+        : node.type === "string")
+    );
+  }
+  return (
+    isRecord(node.properties) &&
+    Object.hasOwn(node.properties, name) &&
+    reachesText(node.properties[name], rest)
+  );
+};
 
 /** A JSON Schema of a tool's input or output, as plain JSON data. */
 const jsonSchemaObject = z.record(z.string(), z.json());
@@ -216,9 +263,9 @@ const actionManifestSchema = z.strictObject({
    * It reads or changes email (`true`), or mails someone: a write whose
    * `recipients` input properties hold the addresses it mails. Mail tools
    * are held by the platform's mail rules: a chat's agent reaches only its
-   * person's own mailbox or one pointed at for them (with resource
-   * `mailbox`), a card says the turn read mail, and a run's mail is
-   * stamped with its recipients (core's workflows/mail-stamps.ts).
+   * person's own mailbox or one pointed at for them (a mail tool's
+   * resource is its mailbox), a card says the turn read mail, and a run's
+   * mail is stamped with its recipients (core's workflows/mail-stamps.ts).
    */
   mail: z
     .union([
@@ -247,10 +294,18 @@ export type ActionManifest = z.infer<typeof actionManifestSchema>;
 /** Most hosts one connector may reach. */
 const maxHosts = 16;
 
-/** A connector's name: its package's, and its app's slug. */
-export const connectorNameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,62}$/u);
+/**
+ * A connector's name: its package's, and its app's slug; or the ID of
+ * one made from a URL, which the source generated for it names it by
+ * (`urlConnectorIdSchema`). A release's connector never takes that form
+ * (connect's build.ts).
+ */
+export const connectorNameSchema = z.union([
+  z.string().regex(/^[a-z][a-z0-9-]{0,62}$/u),
+  urlConnectorIdSchema,
+]);
 
-/** A sync's name, as core asks for it: `drive`, `gmail`, `calendar`. */
+/** A sync's name, as core asks for it: `drive`, `mail`, `calendar`. */
 export const syncNameSchema = z.string().regex(/^[a-z][a-z\d-]{0,63}$/u);
 
 /**
@@ -319,33 +374,184 @@ export const syncParamsSchema = z.strictObject({
 export type SyncParams = z.infer<typeof syncParamsSchema>;
 
 /**
- * The vendor's own MCP server a connector serves (`defineConnector`'s
- * `mcp`): its URL, https and as the URL parser writes it, with no
- * credentials, query or fragment; and how Grasp gets a client there.
- * `dcr`: the server registers it (RFC 7591, or a client metadata
- * document). `{ header }`: each person's key goes in that header.
+ * An event's name, as `events/list` names it and a poll asks for it:
+ * lowercase words joined by `.`, `_` or `-`, such as `deal.won`; never a
+ * name every object has (`constructor`), which a lookup in a plain object
+ * would find where no event is.
  */
-export const mcpManifestSchema = z.strictObject({
-  url: z
-    .url({ protocol: /^https$/u })
-    .max(connectorUrlMaxLength)
-    .refine((url) => {
-      const parsed = new URL(url);
-      return (
-        parsed.href === url &&
-        parsed.username === "" &&
-        parsed.password === "" &&
-        parsed.search === "" &&
-        parsed.hash === ""
-      );
-    }, "Not a server URL: https, as the URL parser writes it, without credentials, query or fragment"),
-  registration: z.union([
-    z.literal("dcr"),
-    z.strictObject({ header: connectorKeyHeaderSchema }),
-  ]),
+export const eventNameSchema = z
+  .string()
+  .max(64)
+  .regex(/^[a-z][a-z\d]*(?:[._-][a-z\d]+)*$/u)
+  .refine((name) => !(name in Object.prototype), "Not an event's name");
+
+/**
+ * An event a connector declares (MCP's Events extension, SEP-3415), as
+ * connect decides by it: what it says happened, the connector's read-only
+ * action (tool) whose permission carries it, and its arguments and data
+ * as JSON Schemas, data only. Only whoever may run that action hears the
+ * event, as they could read what it says with it; a poll of it reaches
+ * exactly the action's routes, and the connection's credential goes only
+ * where a call of the action's would (`credentialHosts`). `input` names
+ * its arguments (filters), among which the action's resource, if it has
+ * one, so a permission held to one resource is held to it in a poll too.
+ */
+export const eventManifestSchema = z.strictObject({
+  description: z.string().min(1),
+  action: permissionActionSchema,
+  input: z.array(z.string().min(1).max(128)).max(128),
+  contract: z
+    .strictObject({ input: jsonSchemaObject, payload: jsonSchemaObject })
+    .refine(
+      ({ input, payload }) =>
+        [input, payload].every(
+          (schema) => schema.type === "object" && isClosed(schema)
+        ),
+      // As the event's definition is refused (event.ts): checked again here
+      // for a manifest connect takes, however it was made.
+      "An event's arguments and payload are closed object schemas: each names its properties and refuses any other, throughout"
+    ),
 });
+export type EventManifest = z.infer<typeof eventManifestSchema>;
+
+/**
+ * Whether a JSON Schema of an object requires `property` as a string, as
+ * a read action's resource must be in an event's arguments.
+ */
+const requiresText = (
+  schema: Readonly<Record<string, unknown>>,
+  property: string
+): boolean => {
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const declared = Object.hasOwn(properties, property)
+    ? properties[property]
+    : undefined;
+  return (
+    Array.isArray(schema.required) &&
+    schema.required.includes(property) &&
+    isRecord(declared) &&
+    declared.type === "string"
+  );
+};
+
+/** An event's cursor, opaque: at most `maxEventCursorBytes`. */
+const eventCursorSchema = z
+  .string()
+  .min(1)
+  .refine((cursor) => cursor.isWellFormed(), "Not well-formed text")
+  .refine(
+    (cursor) => utf8Bytes(cursor) <= maxEventCursorBytes,
+    `At most ${maxEventCursorBytes} bytes`
+  );
+
+/**
+ * What a connector answers to `events/poll`, as connect takes it: never
+ * the isolate's word for it. At most `maxPollEvents` events, each with
+ * its ID (its record's version in it), the polled event's name, when it
+ * happened and its data, an object of at most `maxEventDataBytes` of
+ * JSON; and where the next poll goes on from, which a connector always
+ * names (none of Grasp's events is without replay). `hasMore` asks to be
+ * polled again at once, which connect does at its next sync.
+ *
+ * Beyond this schema, connect checks (its declared-events.ts) that each
+ * event's `name` is the one it polled, and that a poll from a null cursor
+ * answered no events, `hasMore` or `truncated` (no backfill). It looks an
+ * event up by name with `Object.hasOwn`, never as a plain object's key.
+ * `truncated: true` may come with events: those after the skip, which it
+ * passes on, recording the gap. Each event's `data` is checked against
+ * the payload the event declares by the connector's own server
+ * (event.ts), not again by connect. That server leaves out an occurrence
+ * that isn't what its event declares, alone, and says in `_meta` how many
+ * it left out (`droppedEventsMetaKey`), always: no more than the poll
+ * answered with those it kept, which connect records.
+ */
+export const eventPollResultSchema = z
+  .strictObject({
+    resultType: z.literal("complete"),
+    events: z
+      .array(
+        z.strictObject({
+          eventId: z.string().min(1).max(maxEventIdLength),
+          name: eventNameSchema,
+          timestamp: z
+            .string()
+            .refine(isEventTimestamp, "Not an RFC 3339 time"),
+          data: z
+            .record(z.string(), z.json())
+            .refine(
+              (data) => utf8Bytes(JSON.stringify(data)) <= maxEventDataBytes,
+              `At most ${maxEventDataBytes} bytes of JSON`
+            ),
+        })
+      )
+      .max(maxPollEvents),
+    cursor: eventCursorSchema,
+    hasMore: z.boolean(),
+    truncated: z.boolean(),
+    _meta: z.strictObject({
+      [droppedEventsMetaKey]: z.number().int().nonnegative(),
+    }),
+  })
+  .refine(
+    (result) =>
+      result.events.length + result._meta[droppedEventsMetaKey] <=
+      maxPollEvents,
+    `At most ${maxPollEvents} events, those left out with those kept`
+  );
+export type EventPollResult = z.infer<typeof eventPollResultSchema>;
+
+/**
+ * The vendor's own MCP server a connector serves (`defineConnector`'s
+ * `mcp`): its URL, as the URL parser writes it, with no credentials,
+ * query or fragment; how Grasp gets a client there; and where it sits.
+ * `dcr`: the server registers it (RFC 7591, or a client metadata
+ * document). `client`: an admin enters the client its vendor issued,
+ * kept as the connector's state, never in its source. `{ header }`:
+ * each person's key goes in that header. `network: "company"`: inside
+ * the company's own network, reached through the deployment's company
+ * network at its URL's origin alone, so plain http is taken there, and
+ * only there; its sign-in can't be learned from the internet, so it
+ * takes a key in a header.
+ */
+export const mcpManifestSchema = z
+  .strictObject({
+    url: z
+      .url({ protocol: /^https?$/u })
+      .max(connectorUrlMaxLength)
+      .refine((url) => {
+        const parsed = new URL(url);
+        // Its origin and path alone: no credentials, query or fragment,
+        // not even empty ones.
+        return url === `${parsed.origin}${parsed.pathname}`;
+      }, "Not a server URL: as the URL parser writes it, without credentials, query or fragment"),
+    registration: z.union([
+      z.literal("dcr"),
+      z.literal("client"),
+      z.strictObject({ header: connectorKeyHeaderSchema }),
+    ]),
+    network: z.literal("company").optional(),
+  })
+  .refine(
+    ({ url, registration, network }) =>
+      network === "company"
+        ? typeof registration === "object"
+        : new URL(url).protocol === "https:",
+    'A server takes https, or plain http inside the company\'s network (`network: "company"`), where it takes a key in a header'
+  );
 export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;
+
+/**
+ * How the catalog shows a release's connector: its group among Grasp's kinds
+ * of app, its categories, and the products it reaches, by their own names,
+ * which a routine naming one of them is in.
+ */
+const connectorCatalogSchema = z.strictObject({
+  group: z.enum(catalogGroups),
+  categories: z.array(z.string().min(1).max(128)).max(8).default([]),
+  products: z.array(z.string().min(1).max(64)).max(16).default([]),
+});
+export type ConnectorCatalogInput = z.input<typeof connectorCatalogSchema>;
 
 export const connectorManifestSchema = z
   .strictObject({
@@ -354,16 +560,19 @@ export const connectorManifestSchema = z
      * Its vendor's name, as people read it (`Tracker`): what the catalog
      * shows of a connector without a provider record to name it.
      */
-    title: z.string().min(1).max(80).optional(),
+    title: connectorTitleSchema.optional(),
+    /** How the catalog shows it; none for one made from a URL. */
+    catalog: connectorCatalogSchema.optional(),
     /**
      * Whose token or key a call gets: a connection with this provider's.
-     * A suite (`microsoft`, `google`) or an app with its own record.
+     * An app with its own record (a suite's among them: `isSuite`).
      */
-    provider: connectorProviderSchema,
+    provider: z.union([appProviderSchema, urlConnectorIdSchema]),
     /**
      * An app's provider record: how a person signs in to it (sign-in.ts).
-     * Required for an app; a suite's connector may leave it to connect's
-     * own config for the suite, which wins while connect has one.
+     * Required for an app; a connector of the old kit may leave it to the
+     * suite whose connections it runs on, whose connector in the release
+     * carries it (`recordlessConnectors`).
      */
     signIn: signInSchema.optional(),
     /** The OAuth scopes its actions need, all among those connect asks for. */
@@ -394,7 +603,45 @@ export const connectorManifestSchema = z
      * none for a connector that syncs nothing.
      */
     syncs: z.record(syncNameSchema, syncManifestSchema).optional(),
+    /**
+     * Each event (SEP-3415) by name, and the read action that carries it:
+     * none for a connector that declares none.
+     */
+    events: z.record(eventNameSchema, eventManifestSchema).optional(),
+    /**
+     * How its OAuth sign-in reads the account's own mail addresses with
+     * the token it just got (`accountAddressesMethod`): the only requests
+     * it may send, reads on the hosts the credential goes to.
+     */
+    addresses: z
+      .strictObject({
+        routes: z
+          .array(routeSchema)
+          .min(1)
+          .max(maxRoutes)
+          .refine(
+            (routes) => routes.every(({ method }) => method === "GET"),
+            "Reading the account's addresses only reads: its routes are GETs"
+          ),
+      })
+      .optional(),
   })
+  .refine(
+    ({ signIn, credentialHosts, addresses }) =>
+      addresses === undefined ||
+      (signIn?.kind === "oauth2" &&
+        addresses.routes.every(({ host }) => credentialHosts.includes(host))),
+    // It reads with the token: only an OAuth sign-in's, where it goes.
+    "An OAuth sign-in reads the account's addresses, on hosts the credential goes to"
+  )
+  .refine(
+    ({ addresses, actions }) =>
+      addresses === undefined ||
+      Object.values(actions).some(({ mail }) => mail !== undefined),
+    // Core counts mail at them as the account's own mailbox and senders:
+    // only a connector that reaches a mailbox says which they are.
+    "Only a connector with a mail tool reads the account's addresses"
+  )
   .refine(
     ({ mcp, hosts }) => mcp !== undefined || hosts.length > 0,
     "A connector reaches at least one host, or serves an MCP server"
@@ -402,25 +649,40 @@ export const connectorManifestSchema = z
   .refine(
     ({ name, title, provider, signIn, mcp }) =>
       mcp === undefined
-        ? signIn !== undefined ||
-          oauthProviderSchema.safeParse(provider).success
+        ? !urlConnectorIdSchema.safeParse(name).success &&
+          !urlConnectorIdSchema.safeParse(provider).success
         : provider === name &&
-          appProviderSchema.safeParse(name).success &&
+          (appProviderSchema.safeParse(name).success ||
+            urlConnectorIdSchema.safeParse(name).success) &&
           signIn === undefined &&
           title !== undefined,
     // An MCP server's sign-in is its own, learned from it: the connection
-    // is to the connector, by its name, which is never a suite's or
-    // another reserved provider's.
-    "An app's connector carries its provider record, and one serving an MCP server none, as its own provider by an app's name, with its title"
+    // is to the connector, by its name, which is never a reserved
+    // provider's (nor, in a release, another connector's provider:
+    // `shadowingConnectors`). A connector made from a URL is one of these,
+    // by its ID, which no other connector takes as its name or its
+    // provider. Whether a connector without a record has a suite's to run
+    // on is the release's to say (`recordlessConnectors`).
+    "A connector serving an MCP server carries no provider record, as its own provider by an app's name or a URL-made connector's ID, with its title"
   )
   .refine(
-    ({ mcp, hosts, scopes, actions, syncs = {} }) =>
+    ({ mcp, hosts, scopes, actions, syncs = {}, events = {} }) =>
       mcp === undefined ||
       (hosts.length === 0 &&
         scopes.length === 0 &&
         Object.keys(actions).length === 0 &&
-        Object.keys(syncs).length === 0),
-    "A connector serving an MCP server has no hosts, scopes, actions or syncs of its own"
+        Object.keys(syncs).length === 0 &&
+        Object.keys(events).length === 0),
+    "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
+  )
+  .refine(
+    ({ name, catalog }) =>
+      catalog === undefined || !urlConnectorIdSchema.safeParse(name).success,
+    // One made from a URL is what core generates from what an admin typed,
+    // its name and its server alone (mcp-connectors.ts `addConnector`):
+    // the catalog lists it by its title. A group, categories or products,
+    // which a routine is matched to, are a release's to say.
+    "A connector made from a URL has no catalog entry of its own"
   )
   .refine(
     ({ signIn, scopes }) =>
@@ -428,7 +690,7 @@ export const connectorManifestSchema = z
       (signIn.kind === "oauth2"
         ? scopes.every((scope) => signIn.scopes.includes(scope))
         : scopes.length === 0),
-    "A connector's scopes are among those its record asks for; an API key has none"
+    "A connector's scopes are among those its record asks for; an API key or a login has none"
   )
   .refine(
     ({ mcp, credentialHosts }) =>
@@ -443,9 +705,25 @@ export const connectorManifestSchema = z
   .refine(
     ({ signIn, credentialHosts }) =>
       signIn?.account === undefined ||
+      typeof signIn.account === "string" ||
       credentialHosts.includes(endpointHost(signIn.account.url) ?? ""),
     // The lookup carries the token or key: only where the credential goes.
     "The account lookup goes to one of the hosts the credential goes to"
+  )
+  .refine(
+    ({ signIn, credentialHosts }) =>
+      signIn?.kind !== "login" ||
+      credentialHosts.includes(endpointHost(signIn.request.url) ?? ""),
+    // It carries the password: only where the session it answers goes.
+    "The login goes to one of the hosts the credential goes to"
+  )
+  .refine(
+    ({ signIn, credentialHosts }) =>
+      signIn?.kind !== "oauth2" ||
+      signIn.idToken?.userinfo === undefined ||
+      credentialHosts.includes(endpointHost(signIn.idToken.userinfo) ?? ""),
+    // It carries the token, as the lookup does.
+    "The userinfo endpoint is on one of the hosts the credential goes to"
   )
   .refine(
     ({ signIn, hosts }) =>
@@ -454,14 +732,16 @@ export const connectorManifestSchema = z
         return (
           template === undefined ||
           signIn?.kind === "api_key" ||
+          signIn?.kind === "login" ||
           (signIn?.kind === "oauth2" &&
             template.suffix !== null &&
             Object.hasOwn(signIn.hostsFrom ?? {}, host))
         );
       }),
-    // Given with the key when a connection signs in, or named by the token
-    // response under a fixed name: a whole host only an admin types.
-    "A host template is filled by an API key's sign-in, or by the token response (hostsFrom) under a fixed name"
+    // Given with the key or the login's fields when a connection signs
+    // in, or named by the token response under a fixed name: a whole host
+    // only an admin types.
+    "A host template is filled by an API key's sign-in or a login's, or by the token response (hostsFrom) under a fixed name"
   )
   .refine(
     ({ hosts }) => {
@@ -494,6 +774,42 @@ export const connectorManifestSchema = z
     "An action's resource must be one of its input properties"
   )
   .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, input, contract }) => {
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        return (
+          read?.readOnly === true &&
+          (read.resource === null ||
+            (input.includes(read.resource) &&
+              requiresText(contract.input, read.resource)))
+        );
+      }),
+    // Whoever may run the action hears the event, so it is one that only
+    // reads, of the connector's own; and a permission held to one of its
+    // resources holds every poll to it too, so no poll leaves it out.
+    "An event is carried by one of the connector's own read-only actions, and requires that action's resource as an argument"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, contract }) => {
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        const { required } = contract.input;
+        return (
+          read === undefined ||
+          !Array.isArray(required) ||
+          required.every((property) => property === read.resource)
+        );
+      }),
+    // Connect sends a poll its read action's resource and nothing else, so
+    // an event that required more could never be polled. One whose action
+    // is missing is refused above.
+    "An event requires no argument but its read action's resource: a poll is sent that alone"
+  )
+  .refine(
     ({ actions }) =>
       Object.values(actions).every(
         ({ describe, input }) =>
@@ -503,6 +819,16 @@ export const connectorManifestSchema = z
               describe.fields.length)
       ),
     "An action describes only its own input properties, each once"
+  )
+  .refine(
+    ({ actions }) =>
+      Object.values(actions).every(({ describe, contract }) =>
+        Object.values(describe?.shows ?? {}).every(
+          (path) =>
+            typeof path === "string" || reachesText(contract.input, path)
+        )
+      ),
+    "An action shows only texts its own input holds"
   )
   .refine(
     ({ actions }) =>
@@ -578,10 +904,51 @@ export const connectorManifestSchema = z
 export type ConnectorManifest = z.infer<typeof connectorManifestSchema>;
 
 /**
+ * Whether `manifest`'s record pins its sign-in to the organization's own
+ * tenant (sign-in.ts `tenant`): its provider is then a suite, the
+ * organization's own place to sign in to, which the platform offers by
+ * that tenant. The release's suites are its connectors that say so, and
+ * no list of the platform's.
+ */
+export const isSuite = ({
+  signIn,
+}: Pick<ConnectorManifest, "signIn">): boolean =>
+  signIn?.kind === "oauth2" && signIn.tenant !== undefined;
+
+/**
+ * The connectors among `manifests` with no provider record that no suite's
+ * record among them signs in for: one of the old kit runs on a suite's
+ * connections, which name it as their server (connect's sample
+ * connectors, until GRA-2329), and any other would have no way to sign
+ * in. A release holds none (connect's build.ts).
+ */
+export const recordlessConnectors = (
+  manifests: readonly ConnectorManifest[]
+): string[] =>
+  manifests
+    .filter(
+      ({ provider, signIn, mcp }) =>
+        signIn === undefined &&
+        mcp === undefined &&
+        !manifests.some(
+          (other) => other.provider === provider && isSuite(other)
+        )
+    )
+    .map(({ name }) => name);
+
+/**
  * The connectors among `manifests` that serve an MCP server under a name
  * another connector has as its provider: a connection to one, by its
  * name, would be taken for a connection to that provider. A release holds
- * none (connect's build.ts).
+ * none (connect's build.ts, and again as connect loads it).
+ *
+ * A suite's name is an app's, and only the release says which names are
+ * suites: a release without a suite's connector holds none of its
+ * connections' provider to compare with, so this can't refuse an MCP
+ * connector taking that name there. No rule without a list of vendors'
+ * names closes that, so it stays a release check: connector code an
+ * organization writes (GRA-1378) must be held to these checks against the
+ * release it runs beside before any of it is loaded.
  */
 export const shadowingConnectors = (
   manifests: readonly ConnectorManifest[]
@@ -652,7 +1019,7 @@ const contractActionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
  * The contracts `manifest` generates (spec 12): one per family of its
  * tools, `<connector>.<family>@1`, holding each tool of the family under
  * its name after the family (`users.messages.list` is `list` of
- * `microsoft-365.users.messages@1`). The family is all of the name but its last
+ * `mail.users.messages@1`). The family is all of the name but its last
  * part, as the mirror rule names a tool (`deals.followers.list` is `list`
  * of `crm.deals.followers@1`). Connect serves contracts from this, and the
  * SDK's connector catalog is typed from it, so both name the same

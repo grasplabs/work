@@ -1,0 +1,36 @@
+{
+  "sources": [
+    {
+      "url": "https://www.googleapis.com/discovery/v1/apis/gmail/v1/rest",
+      "sha256": "236808d5026cb7cbbc1597267cf8ff5802d83488a0fe7be37334579d98fd1113"
+    },
+    {
+      "url": "https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest",
+      "sha256": "96d4f5ec3a02394bb9fcd77560107daec8b6471e3996ad1bc812a4960fffd29d"
+    },
+    {
+      "url": "https://www.googleapis.com/discovery/v1/apis/drive/v3/rest",
+      "sha256": "1f856063f5f62e618fe7217e17225396b702cd349359020623f2da98f958d632"
+    },
+    {
+      "url": "https://www.googleapis.com/discovery/v1/apis/sheets/v4/rest",
+      "sha256": "9831746ac3be934e9dbd53ea213c1320ddb2f8a1d9251c9b44edd12f7d48aae3"
+    }
+  ],
+  "operations": {
+    "GET gmail.googleapis.com/gmail/v1/users/{userId}/labels": "gmail.users.labels.list",
+    "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages": "gmail.users.messages.list",
+    "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages/{id}": "gmail.users.messages.get",
+    "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages/{messageId}/attachments/{id}": "gmail.users.messages.attachments.get",
+    "GET sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}": "sheets.spreadsheets.get",
+    "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events": "calendar.events.list",
+    "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}": "calendar.events.get",
+    "GET www.googleapis.com/drive/v3/files": "drive.files.list",
+    "GET www.googleapis.com/drive/v3/files/{fileId}": "drive.files.get",
+    "POST gmail.googleapis.com/gmail/v1/users/{userId}/drafts": "gmail.users.drafts.create",
+    "POST gmail.googleapis.com/gmail/v1/users/{userId}/messages/{id}/modify": "gmail.users.messages.modify",
+    "POST gmail.googleapis.com/gmail/v1/users/{userId}/messages/send": "gmail.users.messages.send",
+    "POST www.googleapis.com/calendar/v3/calendars/{calendarId}/events": "calendar.events.insert",
+    "POST www.googleapis.com/upload/drive/v3/files": "drive.files.create"
+  }
+}

@@ -285,7 +285,7 @@ export interface DirectoryGroupMapping {
 
 /**
  * The directory's groups as teams' source, over `/rpc`, for the
- * organization's admins only (never Grasp staff): an admin maps a group
+ * organization's admins only: an admin maps a group
  * of the Entra directory to a members' team, and the daily read places the
  * group's members in it.
  */
@@ -318,6 +318,30 @@ export interface OnboardingDirectory {
   status: "active" | "needs_reauth";
 }
 
+/**
+ * One account's directory connected for the onboarding's roster: the
+ * company's own, or another of its accounts (a second Microsoft tenant, a
+ * Google domain of a daughter company), read into the same roster only;
+ * signing in stays the company's own account's.
+ */
+export interface OnboardingDirectoryAccount {
+  id: string;
+  suite: DirectorySuite;
+  /** The tenant's id at Microsoft, or the domain at Google. */
+  tenant: string;
+  /** The company's own account, the one people sign in with. */
+  own: boolean;
+  status: "active" | "needs_reauth";
+}
+
+/** A domain as the admin names another account by: `acme.example`. */
+export const accountDomainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(253)
+  .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u);
+
 /** Everyone in the onboarding's directory, read just now. */
 export interface DirectoryPeople {
   suite: DirectorySuite;
@@ -328,6 +352,19 @@ export interface DirectoryPeople {
 export interface OnboardingDirectoryApi {
   /** The directory connected for the onboarding; null before one is. */
   directory: () => Promise<OnboardingDirectory | null>;
+  /** Every account's directory connected for the onboarding's roster, the company's own first. */
+  directoryAccounts: () => Promise<OnboardingDirectoryAccount[]>;
+  /**
+   * Starts connecting another account's directory of `suite`, for the
+   * roster only: where to send the browser. With `domain` null, whichever
+   * organization the admin signs in to; else the one connected before
+   * under that tenant, signed in to again.
+   */
+  connectOtherDirectory: (
+    suite: DirectorySuite,
+    domain: string | null,
+    returnTo: string
+  ) => Promise<{ url: string }>;
   /**
    * Starts connecting the directory of `suite`: where to send the browser,
    * which comes back to `returnTo` once the admin consented.
@@ -338,44 +375,50 @@ export interface OnboardingDirectoryApi {
   ) => Promise<{ url: string }>;
   /** Reads everyone in the connected directory, on the record. */
   readDirectory: () => Promise<DirectoryPeople>;
+  /** Reads everyone in the directory of connection `connectionId`, one of `directoryAccounts`, on the record. */
+  readDirectoryAccount: (connectionId: string) => Promise<DirectoryPeople>;
 }
 
 /** Why a directory couldn't be read. */
 export const directoryErrors = defineErrorFamily({
   "directory.not_found":
-    "There's no directory connection with that ID: a connection of another kind is read by nobody here.",
-  "directory.not_connected": "No directory is connected yet.",
+    "This directory connection no longer exists. Reload the page.",
+  "directory.not_connected": "No company directory is connected yet.",
   "directory.inactive":
-    "An admin must connect the directory again before it can be read: its access ran out, or Grasp now asks for access it wasn't given.",
+    "Grasp can no longer read your company directory. An admin needs to connect it again.",
   "directory.cursor_invalid": "That cursor isn't one the provider handed back.",
-  "directory.throttled": "The provider is throttling reads: try again later.",
-  "directory.provider_failed": "The provider didn't answer the read.",
+  "directory.throttled":
+    "Your company directory is limiting how often Grasp can read it. Try again in a few minutes.",
+  "directory.provider_failed":
+    "Your company directory didn't respond. Try again in a few minutes.",
   "directory.other_tenant":
-    "This directory is another organization's, not the one Grasp signs in with.",
+    "This isn't the directory your company signs in to Grasp with. Connect that one instead.",
   "directory.too_large":
-    "This directory holds more people than an onboarding takes.",
+    "Your company directory has more people than Grasp can read at once. Contact Grasp support.",
   "directory.invalid": "That isn't a valid directory request.",
   "directory.read_too_long":
-    "The directory's daily read took longer than the clock gives it: nothing it read was kept.",
+    "The daily directory update took too long, so nothing changed. Grasp tries again by itself.",
   "directory.read_failed":
-    "The directory's daily read failed: nothing it read was kept.",
+    "The daily directory update failed, so nothing changed. Grasp tries again by itself.",
   "directory.not_admin":
-    "The account that connected the directory can't read it: connect it with an admin account of the Workspace.",
+    "The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.",
   // The directory's answer alone, Microsoft's or Google's: what came of the
   // read is the reader's to say (core's directory-people.ts `deletedOf`),
   // as it differs by page.
   "directory.deleted_refused":
-    "The directory refused to list its deleted accounts.",
+    "Your company directory didn't let Grasp list its deleted accounts.",
   "directory.deleted_unsupported":
-    "The directory's list of its deleted accounts didn't answer as a list.",
-  "directory.group_gone": "That group is no longer in the directory.",
+    "Grasp couldn't read your company directory's list of deleted accounts.",
+  "directory.group_gone": "This group is no longer in your company directory.",
   "directory.group_refused":
-    "Microsoft refused to read the directory's groups for this connection.",
+    "Microsoft didn't let Grasp read your directory's groups. Connect the directory again with an admin account.",
   "directory.groups_not_granted":
-    "Grasp can't read your directory's groups yet: the directory was connected before Grasp asked for that permission. An admin connects the directory again from Settings › Members, with the same account, to grant it.",
+    "Grasp isn't allowed to read your directory's groups yet. An admin can connect the directory again in Settings › Members and roles, with the same account, to allow it.",
   "directory.group_not_mappable":
-    "That group can't be a team's: anyone can join it, its members can't all be read, or Microsoft didn't say which.",
-  "directory.team_not_found": "There's no such team.",
+    "This group can't be used as a team: anyone can join it, or Grasp can't see all its members. Choose another group.",
+  "directory.team_not_found": "This team no longer exists. Reload the page.",
+  "directory.unknown_domain":
+    "No Microsoft organization uses this domain. Check how it's spelled.",
 });
 
 /** A code of the directory's errors (`directoryErrors`). */

@@ -5,7 +5,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import {
   dependencyDecisionSchema,
   dependencyErrors,
-  packageKey,
 } from "@grasp-os/shared/dependencies";
 import type {
   DependencyFinding,
@@ -31,8 +30,14 @@ import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
-import { preparePreview } from "../drafts.ts";
-import { callObject, chatSession, workspace } from "../durable-objects.ts";
+import { packagesApproved } from "../drafts.ts";
+import {
+  callObject,
+  channelConversation,
+  chatSession,
+  workspace,
+} from "../durable-objects.ts";
+import { isChannelWorkspace } from "../personal-workspace.ts";
 import {
   latest,
   ofSubject,
@@ -60,7 +65,7 @@ import {
 //   only on a person's own `/rpc` session, with the session's identity.
 // - Someone who doesn't build the App deciding: the decider
 //   must build the request's own subject (`builtSubject`), never one they
-//   name; Grasp staff never decide.
+//   name.
 // - An approval replayed for another graph: the decision names the graph
 //   hash its person reviewed, and the one update that takes it lands only
 //   while that request is pending with exactly that graph. A request
@@ -137,10 +142,24 @@ const chatsOf = (
   row.requestedIn ?? (row.requestedVia === null ? [] : [row.requestedVia]);
 
 /**
+ * What the agent that asked for packages is told of how they were
+ * decided: a notice for its turn under way or its next (`tellChats`).
+ */
+export const packagesDecidedNote: Readonly<
+  Record<"approved" | "denied", string>
+> = {
+  approved:
+    "The npm packages you asked for were approved: code that imports them builds now.",
+  denied:
+    "The npm packages you asked for were denied. Don't ask for them again unless the person says so.",
+};
+
+/**
  * Tells `chats`, whose agents asked for a request, that something about
  * it changed: each page shows the card at once, mid-turn too, and with
- * `decided` each agent is told how it was decided. A failure is logged:
- * what changed stands.
+ * `decided` each agent is told how it was decided; a chat app's
+ * conversation, which has no page, only that. A failure is logged: what
+ * changed stands.
  */
 const tellChats = async (
   env: Env,
@@ -158,6 +177,15 @@ const tellChats = async (
         // Again on a stub of its own should the object reset under the
         // call: a second notice of the same decision tells nothing new.
         await callObject(async () => {
+          if (isChannelWorkspace(ref.workspaceId)) {
+            if (decided !== undefined) {
+              await channelConversation(env, ref).packagesDecided(
+                via.onBehalfOf,
+                decided
+              );
+            }
+            return;
+          }
           await chatSession(env, ref).heldChanged(via.onBehalfOf);
           if (decided !== undefined) {
             await workspace(env, ref.workspaceId).packagesDecided(
@@ -250,35 +278,20 @@ export const propose = async (
       id: crypto.randomUUID(),
       subjectType: subject.type,
       subjectId: subject.id,
-      sourceRevision: "",
       graphHash,
-      targets: "[]",
       purpose,
       snapshot: JSON.stringify({ lock, findings, removed }),
-      summary: {
-        direct: Object.entries(lock.direct).map(([name, version]) =>
-          packageKey({ name, version })
-        ),
-        findings: findings.slice(0, 5),
-      },
-      direct: Object.keys(lock.direct).length,
       packages: Object.keys(lock.packages).length,
       findings: findings.length,
-      refused: 0,
-      previous: null,
       status: "pending",
       requestedBy: by.userId,
       requestedVia: by.via ?? null,
       requestedIn: by.via === undefined ? null : [by.via],
       requestedAt: new Date(),
-      policyGeneration: 0,
       decidedBy: null,
       decidedAt: null,
-      decidedGeneration: null,
       reason: null,
-      endedBy: null,
       endedAt: null,
-      endedGeneration: null,
       endedReason: null,
       malwareCheckedAt: null,
       malwareAttemptedAt: null,
@@ -436,7 +449,7 @@ const requireDecider = async (env: Env, by: Acting, row: Row) => {
 /**
  * Approves or denies a pending request for `by`, once, as a builder of
  * its App, from their own session: never an agent acting for
- * them, nor Grasp staff. One conditional update is the decision: it lands
+ * them. One conditional update is the decision: it lands
  * only while the request is pending with the graph `by` reviewed. The
  * person who asked may decide (the chat's card asks them): the audit
  * event says so (`selfDecided`).
@@ -447,7 +460,7 @@ export const decideDependency = async (
   input: unknown,
   decision: unknown
 ): Promise<DependencyRequest> => {
-  if (by.staff || by.actor !== undefined || by.via !== undefined) {
+  if (by.actor !== undefined || by.via !== undefined) {
     throw dependencyErrors.create("dependency.forbidden");
   }
   const { approved, graphHash, reason } = dependencyErrors.parse(
@@ -496,7 +509,6 @@ export const decideDependency = async (
         status,
         decidedBy: by.userId,
         decidedAt,
-        decidedGeneration: 0,
         reason: reason ?? null,
         advisories: approved ? [...new Set(known)] : null,
       })
@@ -507,7 +519,7 @@ export const decideDependency = async (
           eq(dependencyRequests.graphHash, graphHash),
           // Still a builder, read here: the malware check above can take a
           // while, and a role taken away meanwhile decides nothing.
-          buildsNowSql(subject, by)
+          buildsNowSql(env, subject, by)
         )
       )
       .returning(),
@@ -551,9 +563,10 @@ export const decideDependency = async (
     throw dependencyErrors.create("dependency.stale");
   }
   await tellChats(env, decided, status);
-  // What the App's draft builds with changed: its preview builds it anew.
+  // What the App's draft builds with changed: its preview builds it anew,
+  // and again once their types are ready.
   if (approved && subject.type === "app") {
-    waitUntil(preparePreview(env, subject.id, { packages: true }));
+    waitUntil(packagesApproved(env, subject.id, graphHash));
   }
   return await toRequest(env, decided);
 };

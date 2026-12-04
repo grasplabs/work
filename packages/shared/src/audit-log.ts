@@ -65,6 +65,9 @@ const typeRules: readonly {
   { action: "connector.tools.changed", type: "config" },
   { action: "connector.tool.blocked", type: "config" },
   { action: "connector.tool.unblocked", type: "config" },
+  // An admin, or a personal connection's owner, choosing what one of its
+  // tools may do in chats: Never, Read or Write (GRA-2383).
+  { action: "connection.tool.chosen", type: "config" },
   { action: "connector.moved", type: "config" },
   // An admin changing which tools a connected app allows (GRA-993).
   { action: "connection.tools", type: "config" },
@@ -123,6 +126,9 @@ const typeRules: readonly {
   { action: "connection.app.pointed", type: "config" },
   // A connection's tokens stopped working: it needs signing in again.
   { action: "connection.needs_reauth", type: "config" },
+  // Connect logging a session login's connection in again, because its
+  // session ran out or the vendor refused it (connect's tokens.ts).
+  { action: "connection.session_renewed", type: "config" },
   // A renewal of a connection's tokens found its account's address changed,
   // or no longer confirmed (connect's tokens.ts, GRA-1761).
   { action: "connection.account_changed", type: "config" },
@@ -130,8 +136,13 @@ const typeRules: readonly {
   // triggers, dropping an event it couldn't deliver, and starting or
   // stopping listening there, being refused it, or failing to read it.
   { action: "connection.events.read", type: "read" },
-  // An event dropped after its last try: a workflow it would have started
-  // didn't start.
+  // Connect dropping events no workflow will start on: a poll's events its
+  // connector left out, each not what its event declares (`not_declared`,
+  // with their `count`, and `droppingSince`, as a read's `dropped` has it:
+  // when its source began leaving them out, by which the owners of its
+  // triggers are told once); a connection's events not taken before it
+  // was disconnected (`disconnected`, with their `count`); and one event
+  // core refused (`invalid`) or that ran out of deliveries (`attempts`).
   { action: "connection.events.dropped", type: "action" },
   { action: "connection.events", type: "config" },
   // Event sources (core's src/event-sources.ts): an admin reading the
@@ -238,10 +249,12 @@ const typeRules: readonly {
   { action: "admin.brain.action", type: "action" },
   // A command Grasp's admin gives the deployment, whatever came of it
   // (core's admin-command.ts), and Grasp staff reading the deployment's
-  // snapshot and its kickoff (admin-snapshot.ts, admin-kickoff.ts).
+  // snapshot, its kickoff and its opportunity map (admin-snapshot.ts,
+  // admin-kickoff.ts, admin-deck.ts).
   { action: "admin.command", type: "action" },
   { action: "admin.snapshot.read", type: "read" },
   { action: "admin.kickoff.read", type: "read" },
+  { action: "admin.opportunity_deck.read", type: "read" },
   { action: "knowledge.search", type: "read" },
   // Sharing a skill with the company (GRA-1754), by the share's ID or the
   // skill's name, never its text. A person asking; an admin's decision
@@ -727,5 +740,5 @@ export const auditErrors = defineErrorFamily({
   "audit.export_interrupted":
     "Older events were archived while exporting. Export again.",
   "audit.archive_unreadable":
-    "Part of the audit log's archive can't be read. Verify the chain to see where.",
+    "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where.",
 });

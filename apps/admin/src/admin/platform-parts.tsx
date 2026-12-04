@@ -4,12 +4,14 @@
  * and `platform-words.ts`): how a company stands, and the admin's own
  * records in words staff read.
  */
+import type {
+  AttentionReason,
+  NotStarted,
+} from "@grasp-os/shared/deployer/hosting";
+import type { StaffEvent } from "@grasp-os/shared/deployer/platform";
+import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
 import { Badge } from "@grasp-os/ui/components/badge";
 
-import type { AttentionReason } from "../hosting/attention.ts";
-import type { NotStarted } from "../hosting/placement.ts";
-import type { ClientProgress } from "../rollout/progress.ts";
-import type { StaffEvent } from "./platform-reads.ts";
 import type { PlatformNeed, Standing } from "./platform.ts";
 
 /** Where a company stands against its channel. */
@@ -113,7 +115,9 @@ export const eventWords = (
     "client.sign_in": `changed how ${company}'s people sign in`,
     "client.sealed_secret": `set one of ${company}'s secrets`,
     "client.teams_bot": `changed ${company}'s Teams bot`,
-    "client.staff_window": `opened or closed Grasp's staff window at ${company}`,
+    "client.mail_cap": `changed ${company}'s daily mail limit`,
+    "client.mail_stop": `stopped ${company}'s mail`,
+    "client.mail_start": `started ${company}'s mail again`,
     "alerts.on": `switched the alerts to ${target} on`,
     "alerts.off": `switched the alerts to ${target} off`,
     "alerts.test": `sent a test alert to ${target}`,

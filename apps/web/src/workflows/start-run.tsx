@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { roleSchema } from "@grasp-os/shared/roles";
 import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
@@ -39,6 +38,7 @@ import { useEffect, useId, useState } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
+import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { roleLabel } from "../labels.ts";
 import { usePeopleApart } from "../people/people-apart.ts";
@@ -493,7 +493,7 @@ export const StartIndependentRun = ({
     return null;
   }
   if (unread !== undefined) {
-    return <ErrorText>{t`Can't offer Run: ${unread}`}</ErrorText>;
+    return <ErrorText>{t`Run isn't available: ${unread}`}</ErrorText>;
   }
   const version = form?.version ?? null;
   if (version === null) {

@@ -1,25 +1,57 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { Message } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import type {
+  EntryId,
   ToolExecutionApi,
   ToolRegistration,
 } from "@earendil-works/pi-durable";
+import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { Schema, Static } from "@earendil-works/pi-schema";
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
+import type { ChatHeldStep, ChatOutput } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
+import {
+  chatIdSchema,
+  chatKeyOf,
+  workspaceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { BuildApi } from "../src/agent-builds.ts";
+import type { AgentConversation } from "../src/agent-conversation.ts";
 import { isMessage } from "../src/agent-messages.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
+import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
+import { resultRunId } from "../src/agent.ts";
+import type { ChannelConversation } from "../src/channel-conversation.ts";
+import { outputOf } from "../src/chat-code-runs.ts";
+import { questionKind, ShownDoc } from "../src/chat-entries.ts";
+import type { TurnStop } from "../src/chat-harness.ts";
+import type { ChatSession } from "../src/chat-session.ts";
+import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
+import { turnStopError } from "../src/chat-turn.ts";
+import type { Question } from "../src/chat-turn.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import {
+  channelConversation,
+  chatSession,
+  conversation,
+  workspace,
+} from "../src/durable-objects.ts";
+import {
+  channelWorkspaceId,
+  isChannelWorkspace,
+  personOfWorkspace,
+} from "../src/personal-workspace.ts";
+import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
+import type { Frame } from "./chat-follow.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
 
@@ -116,11 +148,249 @@ export type WorkspaceStub = ReturnType<typeof workspace>;
  * the object of: where its turns' state lives, its code runs, what they
  * read, its held writes and its follow.
  */
+/**
+ * The bindings of conversations' objects as they were before `callsInto`
+ * noted calls through them: what this file's own reads use, so a test's
+ * reads are never taken for calls the object's work made.
+ */
+let unnoted: Partial<Pick<Env, "CHAT_SESSIONS" | "CHANNEL_CONVERSATIONS">> = {};
+
+/** The test's env, its conversations' bindings unnoted (`unnoted`). */
+const testEnv = (): Env => ({ ...env, ...unnoted });
+
 export const chatObjectOf = (stub: WorkspaceStub, chatId: string) =>
-  chatSession(env, {
+  chatSession(testEnv(), {
     workspaceId: workspaceIdSchema.parse(stub.id.name),
     chatId: chatIdSchema.parse(chatId),
   });
+
+/**
+ * The object of `stub`'s person's conversation `chatId`: their chat app
+ * conversation's, when one of theirs has that ID (channel-threads.ts),
+ * else their chat's in Grasp.
+ */
+const objectOf = async (stub: WorkspaceStub, chatId: string) => {
+  const personId = personOfWorkspace(stub.id.name) ?? "";
+  const channel = await env.DB.prepare(
+    "SELECT 1 FROM channel_threads WHERE user_id = ? AND chat_id = ?"
+  )
+    .bind(personId, chatId)
+    .first();
+  return channel === null
+    ? chatObjectOf(stub, chatId)
+    : channelConversation(testEnv(), {
+        workspaceId: channelWorkspaceId(personId),
+        chatId: chatIdSchema.parse(chatId),
+      });
+};
+
+/** The conversation a conversation's object composes (agent-conversation.ts). */
+export const conversationIn = (instance: unknown): AgentConversation =>
+  // SAFETY: both conversation objects compose theirs as `conversation`.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  (instance as { conversation: AgentConversation }).conversation;
+
+/**
+ * The code step of the chat on `object` that waits on `personId`'s
+ * decision, if one does, as the object holds it (`ChatWaits.step`).
+ */
+export const heldStepIn = async (
+  object: DurableObjectStub<ChatSession>,
+  personId: string
+): Promise<ChatHeldStep | null> =>
+  await runInDurableObject(
+    object,
+    async (instance) => await conversationIn(instance).heldStep(personId)
+  );
+
+/**
+ * The turn the chat on `object` runs, as its own object holds it
+ * (`AgentConversation.activeTurn`): opening pi for it, as a call does.
+ */
+export const activeTurnIn = async (
+  object: DurableObjectStub<ChatSession>
+): Promise<string | undefined> =>
+  await runInDurableObject(
+    object,
+    async (instance) => await conversationIn(instance).activeTurn()
+  );
+
+/**
+ * Queues `question` into turn `turnId` of the chat on `object`, as a
+ * question sent while it runs is (`AgentConversation.queueQuestion`).
+ */
+export const queueIn = async (
+  object: DurableObjectStub<ChatSession>,
+  turnId: string,
+  question: Parameters<AgentConversation["queueQuestion"]>[1]
+): Promise<boolean> =>
+  await runInDurableObject(
+    object,
+    async (instance) =>
+      await conversationIn(instance).queueQuestion(turnId, question)
+  );
+
+/** The code step running now's output on `object`, as its follow shows it; none between steps. */
+export const outputIn = async (
+  object: DurableObjectStub<ChatSession>
+): Promise<ChatOutput | null> =>
+  await runInDurableObject(object, (instance) =>
+    outputOf(conversationIn(instance).runs.output)
+  );
+
+/**
+ * The transcript of the conversation whose object is `object`, oldest
+ * first, as it shows it from pi's log (chat-transcript.ts): what its
+ * person reads of it, each result of a run an erasure took shown withheld.
+ */
+export const transcriptIn = async (
+  object:
+    | DurableObjectStub<ChatSession>
+    | DurableObjectStub<ChannelConversation>
+): Promise<Message[]> =>
+  await runInDurableObject(object, async (instance) => {
+    const kept = conversationIn(instance);
+    const { transcript: shown } = kept;
+    if (shown.facts === undefined) {
+      return [];
+    }
+    // What an erasure took as the chat counted it: not what no check has
+    // cleared yet in this object's life, which a page shows withheld
+    // only until one does (`shownWithheld`).
+    const withheld = kept.erasedRuns();
+    const read = await shown.between();
+    return read.map(({ shown: { message } }) => {
+      const run = resultRunId(message);
+      return run !== undefined && withheld.has(run)
+        ? withheldCopy(message)
+        : message;
+    });
+  });
+
+/** The chat's transcript (`transcriptIn`), by its person's workspace and its ID. */
+export const transcript = async (
+  stub: WorkspaceStub,
+  chatId: string
+): Promise<Message[]> => await transcriptIn(await objectOf(stub, chatId));
+
+/** How a question a test asked ended (`askIn`), as its turn's record has it. */
+export interface Asked {
+  outcome: string;
+  /** The answer, when it answered; what it said so far, when its step waits. */
+  answer: string;
+  /** Why it failed: the gateway's code, as its turn's record keeps it. */
+  error?: string;
+  /** What the chat's answers rest on: every source its runs read. */
+  provenance: { sources: string[] };
+}
+
+/** What stops a turn short of an answer, as its record names it (`TurnStop`). */
+const stops = new Set<string>([
+  "history_revoked",
+  "history_unchecked",
+  "person_inactive",
+  "unreadable",
+  "overdue",
+  "lost",
+] satisfies TurnStop[]);
+
+const isStop = (code: string | null): code is TurnStop =>
+  code !== null && stops.has(code);
+
+/** The records of chat `chatId`'s turns in workspace `workspaceId` (turn-records.ts). */
+const turnRecordsOf = async (workspaceId: string, chatId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT id, outcome, code FROM chat_turns WHERE workspace_id = ? AND chat_id = ?"
+  )
+    .bind(workspaceId, chatId)
+    .all<{ id: string; outcome: string; code: string | null }>();
+  return results;
+};
+
+/** The words of the last answer in `messages`. */
+const lastAnswerIn = (messages: readonly Message[]): string => {
+  const last = messages.findLast(({ role }) => role === "assistant");
+  return last?.role === "assistant"
+    ? last.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("")
+    : "";
+};
+
+/**
+ * Asks `question` in chat `chatId` of `stub`'s person, as their page sends
+ * it (`Workspace.send`), and waits for its turn to end, or for its step
+ * to wait on them: how it ended, from its turn's record, with the answer
+ * the transcript holds. Refused as `send` refuses one that can't start; a
+ * turn its guard stopped throws what stopped it, as the page shows it. A
+ * turn its guard refused as it was set up keeps no record: with `page`, the
+ * chat's follow opened before, it throws what the page was shown instead.
+ */
+export const askIn = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  question: Question,
+  page?: { frames: readonly Frame[] }
+): Promise<Asked> => {
+  const workspaceId = stub.id.name ?? "";
+  const personId = personOfWorkspace(workspaceId) ?? "";
+  const earlier = await turnRecordsOf(workspaceId, chatId);
+  const before = new Set(earlier.map(({ id }) => id));
+  const shownBefore = page?.frames.length ?? 0;
+  await stub.send(chatId, personId, question);
+  const ended = await vi.waitFor(
+    async () => {
+      const records = await turnRecordsOf(workspaceId, chatId);
+      const record = records.find(({ id }) => !before.has(id));
+      if (record !== undefined) {
+        return record;
+      }
+      const { stopped } =
+        page?.frames
+          .slice(shownBefore)
+          .findLast((frame) => frame.stopped !== null) ?? {};
+      if (typeof stopped === "string") {
+        return { stopped };
+      }
+      // A stub of its own each time: one that saw the object restart is
+      // broken for good.
+      if ((await heldStepIn(chatObjectOf(stub, chatId), personId)) !== null) {
+        return "waiting" as const;
+      }
+      throw new Error("The turn is still under way");
+    },
+    { timeout: 30_000, interval: 20 }
+  );
+  const said = lastAnswerIn(await transcript(stub, chatId));
+  const provenance = {
+    sources: await runInDurableObject(
+      chatObjectOf(stub, chatId),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ source_id: string }>("SELECT source_id FROM sources")
+          .toArray()
+          .map((row) => row.source_id)
+    ),
+  };
+  if (ended === "waiting") {
+    return { outcome: "waiting", answer: said, provenance };
+  }
+  if ("stopped" in ended) {
+    const stop = [...stops]
+      .filter(isStop)
+      .find((each) => turnStopError(each).message === ended.stopped);
+    throw stop === undefined ? new Error(ended.stopped) : turnStopError(stop);
+  }
+  if (isStop(ended.code)) {
+    throw turnStopError(ended.code);
+  }
+  return {
+    outcome: ended.outcome,
+    answer: ended.outcome === "answered" ? said : "",
+    ...(ended.code === null ? {} : { error: ended.code }),
+    provenance,
+  };
+};
 
 /**
  * A new chat of `personId`'s in their own workspace (`id`), answered by
@@ -133,7 +403,8 @@ export const chatOf = async (personId: string, ...replies: ProviderReply[]) => {
   const agent = { type: "agent" as const, agentId: chatAgentId };
   const chat = await stub.createChat("Questions", personId);
   const provider = await fakeProvider(...replies);
-  const ask = async (text: string) => await stub.ask(chat.id, { text, model });
+  const ask = async (text: string) =>
+    await askIn(stub, chat.id, { text, model });
   return { id, stub, chat, personId, provider, ask, agent };
 };
 
@@ -153,7 +424,7 @@ export const personalChatsOf = async (
   const newChat = async () => {
     const chat = await stub.createChat("Questions", personId);
     const ask = async (text: string) =>
-      await stub.ask(chat.id, { text, model });
+      await askIn(stub, chat.id, { text, model });
     return { chat, ask };
   };
   return { id, stub, provider, agent, newChat };
@@ -162,40 +433,36 @@ export const personalChatsOf = async (
 /** What reads and decides a chat's held calls: its person's session. */
 interface HeldDecider {
   api: {
-    chats: {
-      heldStep: (chatId: string) => Promise<ChatHeldStep | null>;
+    chats: Parameters<typeof waitsOf>[0] & {
       decide: (
         chatId: string,
         step: string,
         decisions: { id: string; decision: "decline" }[]
       ) => Promise<unknown>;
     };
-    pendingActions: { list: () => Promise<PendingAction[]> };
   };
 }
 
 /**
  * The code step of chat `chatId` once it waits on `count` held calls, as
- * its person reads it (`ChatsApi.heldStep`), with those calls' held
- * actions, in the step's order.
+ * its person's page is sent it (`ChatWaits.step`), with what connect
+ * holds of those calls, in the step's order.
  */
 export const waitingStep = async (
   person: HeldDecider,
   chatId: string,
   count = 1
 ): Promise<{ step: ChatHeldStep; held: PendingAction[] }> => {
-  const step = await vi.waitFor(
-    async () => {
-      const found = await person.api.chats.heldStep(chatId);
-      expect(found?.calls.length).toBe(count);
-      return found ?? { step: "", calls: [] };
-    },
-    { timeout: 20_000, interval: 50 }
+  const waits = await waitsOf(
+    person.api.chats,
+    chatId,
+    (now) => stepIn(now)?.calls.length === count
   );
-  const listed = await person.api.pendingActions.list();
+  const found = stepIn(waits);
+  const listed = actionsIn(waits);
   return {
-    step,
-    held: step.calls.flatMap(
+    step: found ?? { step: "", calls: [] },
+    held: (found?.calls ?? []).flatMap(
       ({ id }) => listed.find((action) => action.id === id) ?? []
     ),
   };
@@ -208,29 +475,6 @@ interface AskedChat {
   stub: WorkspaceStub;
   chat: { id: string };
 }
-
-/** A message as pi keeps it, told apart by its role. */
-const messageSchema = z.custom<Message>(
-  (value) =>
-    typeof value === "object" &&
-    value !== null &&
-    isMessage(z.object({ role: z.unknown() }).parse(value))
-);
-
-/**
- * The chat's transcript, oldest first, as its own object keeps it
- * (chat-transcript.ts): what its person reads of it.
- */
-export const transcript = async (
-  stub: WorkspaceStub,
-  chatId: string
-): Promise<Message[]> =>
-  await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) =>
-    state.storage.sql
-      .exec<{ message: string }>("SELECT message FROM messages ORDER BY id")
-      .toArray()
-      .map(({ message }) => messageSchema.parse(JSON.parse(message)))
-  );
 
 /**
  * The last words of chat `chat`'s agent once its Workspace no longer shows
@@ -280,7 +524,7 @@ export const askSettled = async (
   const object = chatObjectOf(chat.stub, chat.chat.id);
   const step = await vi.waitFor(
     async () => {
-      const found = await object.heldStep(chat.personId);
+      const found = await heldStepIn(object, chat.personId);
       expect(found).not.toBeNull();
       return found ?? { step: "", calls: [] };
     },
@@ -345,11 +589,53 @@ export const askDeclining = async (
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
+/** The kind of pi entry a stored message of each role is (chat-harness.ts `shownOf`). */
+const kindOf: Record<string, string> = {
+  user: questionKind,
+  assistant: "pi.assistant",
+  toolResult: "pi.tool-result",
+};
+
+/** A stored message (`StoredMessage`) as pi takes it: checked as far as its role. */
+const messageOf = (message: StoredMessage): Message =>
+  z
+    .custom<Message>(
+      (value) =>
+        typeof value === "object" &&
+        value !== null &&
+        isMessage(z.object({ role: z.unknown() }).parse(value))
+    )
+    .parse(message);
+
+/** `value`, a test's JSON, as pi takes JSON. */
+const jsonOf = (value: object): JsonValue => z.json().parse(value);
+
+/** Why `storedInChat` restarts a chat's object, as its abort says. */
+const toStore = "Restarted to store messages";
+
+/** Restarts the chat's object `object` (`storedInChat`): a stub that stays broken. */
+const restartedToStore = async (
+  object: DurableObjectStub<ChatSession>
+): Promise<void> => {
+  try {
+    await runInDurableObject(object, (_instance, state) => {
+      state.abort(toStore);
+    });
+  } catch (error) {
+    if (!String(error).includes(toStore)) {
+      throw error;
+    }
+  }
+};
+
 /**
  * Keeps `messages` in `personId`'s chat `chatId` of `stub`'s workspace as
- * its own object stores them, each with the Build it it is (`built`) if
- * any, as nothing a model was asked for, and told to its person's list. The IDs they
- * were kept by, in order.
+ * its own object keeps them, in pi's log, each question with the Build it
+ * it is (`built`) if any, as nothing a model was asked for, shown, and told
+ * to its person's list. pi is written as its own commits write it, by a
+ * Harness of the test's own, opened over the object's storage while the
+ * object's own is closed (the object restarted first). The IDs they are
+ * shown by, in order.
  */
 export const storedInChat = async (
   stub: WorkspaceStub,
@@ -358,22 +644,59 @@ export const storedInChat = async (
   messages: readonly { message: StoredMessage; built?: object }[]
 ): Promise<number[]> => {
   const object = chatObjectOf(stub, chatId);
-  await object.firstPage(personId, null);
+  // Its facts and tables made, pi left as it is.
+  await object.files(personId);
+  await restartedToStore(object);
   const now = Date.now();
-  const ids = await runInDurableObject(object, (_instance, state) =>
-    messages.map(
-      ({ message, built }) =>
-        state.storage.sql
-          .exec<{ id: number }>(
-            "INSERT INTO messages (role, message, created_at, built) VALUES (?, ?, ?, ?) RETURNING id",
-            message.role,
-            JSON.stringify(message),
-            now,
-            built === undefined ? null : JSON.stringify(built)
-          )
-          .one().id
-    )
+  // A stub of its own: one an object restarted through stays broken.
+  const ids = await runInDurableObject(
+    chatObjectOf(stub, chatId),
+    async (_instance, state) => {
+      const harness = await Harness.open(
+        await openDurableObjectSqliteStorage(state.storage, { prefix: "pi_" }),
+        { models: createModels(), registry: createRegistry() },
+        BACKGROUND_CONTEXT
+      );
+      try {
+        const root = await harness.root(BACKGROUND_CONTEXT);
+        return await root.commit(async (tx) => {
+          const kept: number[] = [];
+          const entries: EntryId[] = [];
+          for (const { message, built } of messages) {
+            // oxlint-disable-next-line no-await-in-loop -- in order
+            const entry = await tx.appendEntry(root.id, {
+              kind: kindOf[message.role] ?? message.role,
+              model: [messageOf(message)],
+              ...(message.role === "user"
+                ? {
+                    data: {
+                      files: [],
+                      ...(built === undefined ? {} : { built: jsonOf(built) }),
+                    },
+                  }
+                : {}),
+            });
+            kept.push(messageIdOf(entry.id, 0));
+            entries.push(entry.id);
+          }
+          // Nothing a model was asked for, nor reads: each left out of its
+          // context, as pi leaves out an entry a later one edits away.
+          const unasked = await tx.appendEntry(root.id, {
+            kind: "test.unasked",
+            edits: entries.map((target) => ({ target, action: "omit" })),
+          });
+          // Shown as far as they go (chat-harness.ts `ShownDoc`).
+          const shown = await tx.doc(ShownDoc);
+          shown.after = unasked.id;
+          return kept;
+        }, BACKGROUND_CONTEXT);
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT);
+      }
+    }
   );
+  // And again, so the object opens its own pi on what the test's wrote.
+  await restartedToStore(chatObjectOf(stub, chatId));
   // Told to the list as the chat's own object tells it what it kept.
   const answers = ids.filter(
     (_id, at) => messages[at]?.message.role === "assistant"
@@ -399,7 +722,7 @@ export const storedInChat = async (
  */
 export const keptAnswersOf = async (personId: string): Promise<string[][]> => {
   const stub = workspace(env, personalWorkspaceId(personId));
-  const chatIds = await runInDurableObject(stub, (_instance, state) =>
+  const inGrasp = await runInDurableObject(stub, (_instance, state) =>
     state.storage.sql
       .exec<{ id: string }>(
         "SELECT id FROM chats WHERE person_id = ? ORDER BY created_at",
@@ -408,6 +731,13 @@ export const keptAnswersOf = async (personId: string): Promise<string[][]> => {
       .toArray()
       .map(({ id }) => id)
   );
+  // And their chat app conversations (channel-threads.ts), after.
+  const { results } = await env.DB.prepare(
+    "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? ORDER BY created_at"
+  )
+    .bind(personId)
+    .all<{ id: string }>();
+  const chatIds = [...inGrasp, ...results.map(({ id }) => id)];
   const kept: string[][] = [];
   for (const chatId of chatIds) {
     // oxlint-disable-next-line no-await-in-loop -- chat by chat
@@ -681,6 +1011,78 @@ export const setObjectEnv = async <O extends Rpc.DurableObjectBranded>(
   };
 };
 
+/**
+ * `namespace`, noting in `entered` each call made into the object named
+ * `name` through a stub of it: the method called. A call an object makes
+ * in process, never through a stub, is not one.
+ */
+const noting = (namespace: object, name: string, entered: string[]): object =>
+  new Proxy(namespace, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: unknown[]): unknown => {
+        const made: unknown = Reflect.apply(value, target, args);
+        if (typeof made !== "object" || made === null) {
+          return made;
+        }
+        if (property === "jurisdiction") {
+          return noting(made, name, entered);
+        }
+        if (property !== "getByName" || args[0] !== name) {
+          return made;
+        }
+        return new Proxy(made, {
+          get: (stub, method): unknown => {
+            const own: unknown = Reflect.get(stub, method);
+            return typeof own !== "function" || typeof method !== "string"
+              ? own
+              : (...called: unknown[]): unknown => {
+                  entered.push(method);
+                  return Reflect.apply(own, stub, called);
+                };
+          },
+        });
+      };
+    },
+  });
+
+/**
+ * Runs `during`, and answers each call made meanwhile into conversation
+ * `chatId` of workspace `workspaceId`'s own object (a chat's, or a chat
+ * app conversation's) through a stub of it, by its method, in order: from
+ * its Workspace or its door, and from anything else, its own turn included,
+ * never this file's own reads (`unnoted`).
+ */
+export const callsInto = async (
+  workspaceId: string,
+  chatId: string,
+  during: () => Promise<unknown>
+): Promise<string[]> => {
+  const entered: string[] = [];
+  const ref = {
+    workspaceId: workspaceIdSchema.parse(workspaceId),
+    chatId: chatIdSchema.parse(chatId),
+  };
+  const binding = isChannelWorkspace(workspaceId)
+    ? "CHANNEL_CONVERSATIONS"
+    : "CHAT_SESSIONS";
+  const before = { [binding]: env[binding] };
+  const restore = await setObjectEnv(conversation(env, ref), {
+    [binding]: noting(env[binding], chatKeyOf(ref), entered),
+  });
+  unnoted = before;
+  try {
+    await during();
+  } finally {
+    unnoted = {};
+    await restore();
+  }
+  return entered;
+};
+
 /** Whether what a chat's object told its list (`TurnTold`) says a turn runs. */
 const toldRunning = (turn: unknown): boolean =>
   typeof turn === "object" &&
@@ -799,7 +1201,7 @@ export const buildingApisIn = async (
     runId: await openTestRun(chat.stub, chatId, chat.personId),
   };
   return {
-    build: exports.BuildApi({ props: scope }),
-    workflowBuild: exports.WorkflowBuildApi({ props: scope }),
+    build: new BuildApi(env, scope),
+    workflowBuild: new WorkflowBuildApi(env, scope),
   };
 };

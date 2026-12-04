@@ -32,6 +32,7 @@ import {
   writerApproval,
 } from "./resource-bindings-harness.ts";
 import { failure, person } from "./sealed-apps.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // An App's declared resources reach real providers only through bindings
 // an admin approved, and the live grant each names, through core's
@@ -77,7 +78,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     const [sent] = provider.requests;
     // The declared token bound, the instructions as the system prompt.
     expect(sent?.body).toMatchObject({
-      max_completion_tokens: 300,
+      max_tokens: 300,
       messages: [
         { role: "system", content: "Be brief." },
         { role: "user", content: "Hi" },
@@ -119,7 +120,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       refused: "permission.model_too_small",
       bound: 0,
       tagged: { tags: ["launch"] },
-      sent: [expect.objectContaining({ max_completion_tokens: 32_768 })],
+      sent: [expect.objectContaining({ max_tokens: 32_768 })],
     });
   });
 
@@ -137,7 +138,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       sent: provider.requests.map(({ body }) => body),
     }).toStrictEqual({
       drafted: "A long draft.",
-      sent: [expect.objectContaining({ max_completion_tokens: 65_536 })],
+      sent: [expect.objectContaining({ max_tokens: 65_536 })],
     });
   });
 
@@ -170,8 +171,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       .slice(0, 2)
       .map(
         ({ body }) =>
-          z.object({ max_completion_tokens: z.number() }).parse(body)
-            .max_completion_tokens
+          z.object({ max_tokens: z.number() }).parse(body).max_tokens
       );
     expect(ceilings).toStrictEqual([150, 150]);
     // The model was told the descriptor's JSON Schema, and why its first
@@ -251,22 +251,14 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     });
   });
 
-  it("are approved by admins only, never staff or builders", async () => {
+  it("are approved by admins only, never builders", async () => {
     const sealed = await sealedApp(modelFiles());
-    const staff = { ...(await person("admin")), staff: true };
     const approval = writerApproval(sealed);
-    const refused = {
-      builder: await failure(
+    await expect(
+      failure(
         async () => await approveResourceBinding(env, sealed.owner, approval)
-      ),
-      staff: await failure(
-        async () => await approveResourceBinding(env, staff, approval)
-      ),
-    };
-    expect(refused).toStrictEqual({
-      builder: "role.forbidden",
-      staff: "role.forbidden",
-    });
+      )
+    ).resolves.toBe("role.forbidden");
   });
 
   it("bind only what the reviewed version declares, to what may serve it", async () => {
@@ -414,6 +406,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     const secrets = [
       env.CAPABILITY_SIGNING_KEY,
       env.BETTER_AUTH_SECRET,
+      adminCallSecret(),
       env.ROUTER_SECRET,
       provider.key,
       "Bearer",
@@ -563,7 +556,8 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       withProvider,
       user,
       sealed.app,
-      requestFor(sealed.release, "assist.twice", {})
+      requestFor(sealed.release, "assist.twice", {}),
+      "workflow"
     );
     while (provider.requests.length === 0) {
       // oxlint-disable-next-line no-await-in-loop -- until the first request is out
@@ -613,7 +607,8 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       withProvider,
       guest,
       sealed.app,
-      requestFor(sealed.release, "assist.draft", { prompt: "Hi" })
+      requestFor(sealed.release, "assist.draft", { prompt: "Hi" }),
+      "workflow"
     );
     expect(outcomeOf(result)).toBe("A short draft.");
   });
@@ -640,6 +635,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       sealed.owner,
       sealed.app,
       requestFor(sealed.release, "assist.twice", {}),
+      "workflow",
       Date.now() + 60_000,
       stillAllowed
     );

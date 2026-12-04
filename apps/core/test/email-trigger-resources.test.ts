@@ -41,8 +41,10 @@ import {
   mapping,
   objectOf,
   own,
+  routedBy,
   runsOf,
   storedObjects,
+  stringOrNull,
 } from "./email-triggers.ts";
 import type { Person, Starting } from "./email-triggers.ts";
 import { mockIdp } from "./idp.ts";
@@ -231,14 +233,32 @@ const stampOf = async (
     { run, stepKey: `step-${unique()}` },
     {
       connectionId,
-      action: "mail.send",
-      input: { mailbox, to: [to], subject: "Again", body: "Again." },
+      action: "users.sendMail",
+      input: {
+        mailbox,
+        message: {
+          toRecipients: [{ emailAddress: { address: to } }],
+          subject: "Again",
+          body: { content: "Again." },
+        },
+      },
     }
   );
   if (stamp === undefined) {
     throw new Error("Expected the mail stamped");
   }
   return stamp;
+};
+
+/** How deep each run trigger `id` started is in its lineage, by its subject. */
+const depthsOf = async (id: string) => {
+  const runs = await runsOf(id);
+  return Object.fromEntries(
+    runs.map(({ input, depth }) => [
+      z.object({ subject: z.string() }).parse(inputOf(input)).subject,
+      depth,
+    ])
+  );
 };
 
 /** Run `runId`'s files, as core keeps them, oldest first. */
@@ -399,6 +419,54 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     }).toStrictEqual({ statuses: [422, 422], runs: 0, addressAudited: 0 });
   });
 
+  it("refuse a message with no sender, audited, where the workflow takes its sender as an email address", async () => {
+    // A From RFC 5322's grammar doesn't read, and no SPF pass of the
+    // envelope sender to stand in for it: the run's `from` is empty, which
+    // an argument held to be an email address refuses.
+    const { trigger, address } = await emailTrigger({
+      definition: () =>
+        JSON.stringify({
+          $schema: workflowSchemaUrl,
+          args: objectOf({
+            subject: { kind: "string" },
+            from: { kind: "string", email: true },
+            stored: stringOrNull,
+            attachments: { kind: "array", item: attachment },
+          }),
+          returns: objectOf({ subject: { kind: "string" } }),
+          result: { subject: { $expr: "args.subject" } },
+          steps: [],
+        }),
+    });
+
+    const readable = await post(
+      address,
+      invoiceMail({ to: address, subject: "Readable" })
+    );
+    const unreadable = await post(
+      address,
+      invoiceMail({
+        to: address,
+        subject: "Unreadable",
+        from: "Doe, Ben <ben@acme.test>",
+      })
+    );
+    const runs = await runsOf(trigger.id);
+
+    expect({
+      statuses: [readable.status, unreadable.status],
+      runs: runs.map(
+        ({ input }) =>
+          z.object({ subject: z.string() }).parse(inputOf(input)).subject
+      ),
+      refused: await refusalsOf(trigger.id),
+    }).toStrictEqual({
+      statuses: [202, 202],
+      runs: ["Readable"],
+      refused: ["workflow.start_invalid"],
+    });
+  });
+
   it("drop mail sent automatically or from the deployment's own domain, audited, never bounced, and take a forged From for untrusted data only", async () => {
     const { trigger, address } = await emailTrigger();
 
@@ -539,7 +607,7 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
             to: address,
             from: mailbox,
             messageId: `hop-${unique()}@acme.test`,
-            headers: [`X-Grasp-Stamp: ${stamp}`],
+            headers: [...routedBy(mailbox, "pass"), `X-Grasp-Stamp: ${stamp}`],
           }),
           { envelopeFrom: mailbox }
         );
@@ -564,35 +632,70 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     });
   });
 
-  it("take a run's stamp only from that run's own sender, to the address it mailed", async () => {
+  it("take a run's stamp only from that run's own sender, as Email Routing's SPF check passed it, to the address it mailed", async () => {
     const { trigger, address } = await emailTrigger();
     const other = await emailTrigger();
     const mailbox = `ops-${unique()}@acme.test`;
     const shared = await connection(mailbox);
-    await post(address, invoiceMail({ to: address }));
+    await post(address, invoiceMail({ to: address, subject: "outside" }));
     const [first] = await runsOf(trigger.id);
     const stamp = await stampOf(first?.id ?? "", shared, mailbox, address);
-    const stamped = (to: string) =>
+    const stamped = (subject: string, to: string, routed: string[]) =>
       invoiceMail({
+        subject,
         to,
         from: mailbox,
         messageId: `copy-${unique()}@acme.test`,
-        headers: [`X-Grasp-Stamp: ${stamp}`],
+        headers: [...routed, `X-Grasp-Stamp: ${stamp}`],
       });
+    const delivered = async (
+      subject: string,
+      envelopeFrom: string,
+      routed: string[],
+      to = address
+    ) => {
+      await deliver(to, stamped(subject, to, routed), { envelopeFrom });
+    };
 
     // Its From written as the run's mailbox, sent from elsewhere.
-    await post(address, stamped(address), { envelopeFrom: "eve@evil.test" });
+    await delivered(
+      "fromElsewhere",
+      "eve@evil.test",
+      routedBy("eve@evil.test", "pass")
+    );
+    // The run's mailbox named as its envelope sender by a sender whose own
+    // domain signs it, which Email Routing takes on DKIM alone, though SPF
+    // didn't pass that address.
+    await delivered(
+      "envelopeForged",
+      mailbox,
+      routedBy(mailbox, "softfail", "evil.test")
+    );
+    // The same, with no result of Email Routing's at all.
+    await delivered("unrouted", mailbox, []);
     // The run's own mail, carried on to another trigger's address.
-    await post(other.address, stamped(other.address), {
-      envelopeFrom: mailbox,
-    });
-    const runs = await runsOf(trigger.id);
-    const others = await runsOf(other.trigger.id);
+    await delivered(
+      "carriedOn",
+      mailbox,
+      routedBy(mailbox, "pass"),
+      other.address
+    );
+    // The run's own mail, its envelope sender passed by SPF.
+    await delivered("own", mailbox, routedBy(mailbox, "pass"));
 
     expect({
-      depths: runs.map(({ depth }) => depth),
-      others: others.map(({ depth }) => depth),
-    }).toStrictEqual({ depths: [0, 0], others: [0] });
+      depths: await depthsOf(trigger.id),
+      others: await depthsOf(other.trigger.id),
+    }).toStrictEqual({
+      depths: {
+        outside: 0,
+        fromElsewhere: 0,
+        envelopeForged: 0,
+        unrouted: 0,
+        own: 1,
+      },
+      others: { carriedOn: 0 },
+    });
   });
 
   it("hold mail past the trigger's hourly limit, refusals and loop drops included, and drop it after a day, audited once", async () => {
@@ -656,7 +759,7 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
           to: address,
           from: mailbox,
           messageId: `copy-${copy}-${unique()}@acme.test`,
-          headers: [`X-Grasp-Stamp: ${stamp}`],
+          headers: [...routedBy(mailbox, "pass"), `X-Grasp-Stamp: ${stamp}`],
         }),
         { envelopeFrom: mailbox }
       );
@@ -1030,7 +1133,7 @@ describe(
         byTrigger,
         async () =>
           await env.DB.prepare(
-            "INSERT INTO trigger_resources (id, owner_id, kind, current_version, enabled, created_at, email_address) VALUES (?, ?, 'email', 1, 1, ?, ?)"
+            "INSERT INTO trigger_resources (id, owner_id, kind, enabled, created_at, email_address) VALUES (?, ?, 'email', 1, ?, ?)"
           )
             .bind(crypto.randomUUID(), builder.userId, Date.now(), byTrigger)
             .run()

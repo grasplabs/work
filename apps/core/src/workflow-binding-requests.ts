@@ -1,16 +1,14 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import {
-  catalogBindingKinds,
-  workflowBindingTargetSchema,
-} from "@grasp-os/shared/workflow-resources";
+import { workflowBindingTargetSchema } from "@grasp-os/shared/workflow-resources";
 import type {
   EventIngressKind,
   ListedWorkflowBindingApproval,
   PendingWorkflowBindings,
   WorkflowBindingTarget,
 } from "@grasp-os/shared/workflow-resources";
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "./auth/identity.ts";
@@ -21,7 +19,6 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { modelSettings } from "./models.ts";
-import { requireMemberAdmin } from "./permissions.ts";
 import {
   approvalOf,
   approvalServing,
@@ -39,8 +36,7 @@ import { ingressOf } from "./workflows/run-inboxes.ts";
 // wrong, and what stops it:
 //
 // - Someone else learning which workflows reach what: the organization's
-//   own admins only, never Grasp staff, as for approving one
-//   (workflow-bindings.ts).
+//   admins only, as for approving one (workflow-bindings.ts).
 // - Offering a target that wouldn't serve: each offered target is checked
 //   as an approval of it is (`requireTargetServes`), so approving one the
 //   admin was offered passes that same check, read again as it lands.
@@ -358,7 +354,7 @@ export const pendingWorkflowBindings = async (
   env: Env,
   by: Identity
 ): Promise<PendingWorkflowBindings[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const rows = await drizzle(env.DB)
     .select({
       id: workflowResources.id,
@@ -394,7 +390,7 @@ export const workflowPendingBindings = async (
   by: Identity,
   id: unknown
 ): Promise<PendingWorkflowBindings[]> => {
-  requireMemberAdmin(by);
+  requireAdmin(by);
   const workflow = await requireWorkflowRole(env, by, id, "user");
   return await waitingOf(env, workflow, workflow.currentVersion, true);
 };
@@ -436,11 +432,7 @@ export const listWorkflowBindings = async (
       .where(
         and(
           eq(workflowBindingApprovals.workflowResourceId, workflow.id),
-          eq(workflowBindingApprovals.status, "active"),
-          // Of a kind still served: migration 0252 removed the rows of
-          // kinds there are no more, and this holds for a row an older
-          // core writes after a roll back.
-          inArray(workflowBindingApprovals.kind, [...catalogBindingKinds])
+          eq(workflowBindingApprovals.status, "active")
         )
       )
       .orderBy(asc(workflowBindingApprovals.alias)),

@@ -40,7 +40,7 @@ const deployFailed: AlertEvent = {
   kind: "deploy_failed",
   clientId: "acme",
   releaseId: "26.11.7",
-  code: "release_rolled_back",
+  code: "d1_migration_failed",
 };
 
 /** `text` as Discord shows it: each escape its character. */
@@ -249,13 +249,13 @@ describe("the Discord alert card", () => {
     expect(read(embed(factsOf(deployFailed)))).toStrictEqual({
       title: "Deploy failed: Acme",
       description: [
-        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. It failed its signed health check once live, so it was put back on the release before by itself: find out why before releasing it again.",
+        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. A database migration failed to apply: release a fix.",
         "Someone needs to retry it on its Setup page once what stopped it is fixed.",
         `[Open in the admin dashboard](${link})`,
       ].join("\n\n"),
       fields: [
         "Organization ID: `acme`",
-        "Code: `release_rolled_back`",
+        "Code: `d1_migration_failed`",
         "Stage: staging",
       ],
       color: red,
@@ -449,6 +449,96 @@ describe("the Discord alert card", () => {
     ]);
   });
 
+  it("says that setting an organization up needs a person, by why, and once it's set up", () => {
+    const since = failedAt.getTime() - 45 * 60_000;
+    const kinds: AlertFacts[] = [
+      factsOf({
+        kind: "setup_needs_person",
+        clientId: "acme",
+        reason: "stuck",
+        code: "probe_unanswered",
+        since,
+      }),
+      factsOf({
+        kind: "setup_needs_person",
+        clientId: "acme",
+        reason: "needs_person",
+        code: "resource_outside_jurisdiction",
+        since,
+      }),
+      factsOf({
+        kind: "setup_needs_person",
+        clientId: "acme",
+        reason: "release",
+        code: "release_behind_migration",
+        since,
+      }),
+      factsOf({
+        kind: "setup_needs_person",
+        clientId: "acme",
+        reason: "not_started",
+        code: "no_release",
+        since,
+      }),
+      factsOf(
+        { kind: "set_up", clientId: "acme", failedAt: since },
+        { at: recoveredAt }
+      ),
+    ];
+
+    expect(
+      kinds.map((facts) => {
+        const { title, description, color } = read(embed(facts));
+        return {
+          title,
+          description: description.split("\n\n").slice(0, 2),
+          color,
+        };
+      })
+    ).toStrictEqual([
+      {
+        title: "Setup needs a person: Acme",
+        description: [
+          "Acme still isn't set up, 45 minutes after it was last started. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+          "Grasp keeps trying by itself. Someone needs to look at its Setup page.",
+        ],
+        color: red,
+      },
+      {
+        title: "Setup needs a person: Acme",
+        description: [
+          "Setting up Acme stopped at <t:1795851192:t> for something Grasp can't fix by itself. Cloudflare reports a resource outside the jurisdiction the inventory records.",
+          "Someone needs to fix what its Setup page says, then press Retry now.",
+        ],
+        color: red,
+      },
+      {
+        title: "Setup needs a person: Acme",
+        description: [
+          "Setting up Acme stopped at <t:1795851192:t>: its release can't go there. That release lacks a Durable Object migration the client's scripts ran, which they never go back past: pick a later release.",
+          "It resumes by itself once a release that fixes this reaches its channel.",
+        ],
+        color: red,
+      },
+      {
+        title: "Setup needs a person: Acme",
+        description: [
+          "Acme hasn't started being set up since <t:1795848492:f>.",
+          "Not started: its channel has no release yet. Promote a release to it first, from Platform.",
+        ],
+        color: red,
+      },
+      {
+        title: "Set up: Acme",
+        description: [
+          "Acme was set up at <t:1795857820:t>, after needing a person for 2 hours 35 minutes.",
+          "Nobody needs to do anything.",
+        ],
+        color: green,
+      },
+    ]);
+  });
+
   it("shows a code only when it is one: never an error's class name or a sentence", () => {
     const codes = [
       "Error",
@@ -464,6 +554,21 @@ describe("the Discord alert card", () => {
         )
       )
     ).toStrictEqual([undefined, undefined, undefined, "Code: `unexpected`"]);
+  });
+
+  it("says why in the Setup page's words, never what a deploy stopped with word for word", () => {
+    const whyOf = (code: string) =>
+      read(embed(factsOf({ ...deployFailed, code }))).description.split(
+        "\n\n"
+      )[0];
+
+    expect([
+      whyOf("store_secret_missing: CLIENT_KEY"),
+      whyOf("The manifest at r2://x is broken"),
+    ]).toStrictEqual([
+      "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Secrets Store has no CLIENT_KEY, so nothing was started: add it (Deploy platform copies the store's secrets from 1Password), then resume.",
+      "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. The deploy stopped on an error it didn't expect: the admin Worker's logs in Cloudflare from then say what it was.",
+    ]);
   });
 
   it("marks a test three ways: its title, grey, and its first line", () => {

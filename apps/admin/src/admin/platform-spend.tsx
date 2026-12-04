@@ -61,7 +61,9 @@ const featureWords: Record<PlatformAiFeature, string> = {
   conversion: "Document conversion",
   transcription: "Transcription",
   speech: "Speech",
+  interview: "Interviews",
   conversation: "Voice interviews",
+  opportunity_map: "Opportunity maps",
   organization: "The company’s own AI, on Grasp’s key",
 };
 

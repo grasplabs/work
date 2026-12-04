@@ -169,6 +169,27 @@ describe("Opportunities", () => {
     });
   });
 
+  it("says what a range of cases a week runs between: people's own counts, or an older drawing's quiet and busy week", async () => {
+    await shown([
+      {
+        ...proposed(1, "answering tickets", "workflow", 9),
+        casesRange: { low: 140, high: 280, between: "people" },
+      },
+      {
+        ...proposed(2, "planning the rota", "workflow", 8),
+        casesRange: { low: 20, high: 40, between: "weeks" },
+      },
+    ]);
+    const text = document.body.textContent;
+
+    expect({
+      people: text.includes(
+        "140–280, going by the quietest to the busiest person"
+      ),
+      weeks: text.includes("20–40, quiet to busy week"),
+    }).toStrictEqual({ people: true, weeks: true });
+  });
+
   it("offers no Draft it on an opportunity only seen in activity while nothing is proposed for it", async () => {
     await shown([
       {

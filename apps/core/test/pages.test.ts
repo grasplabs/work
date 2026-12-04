@@ -9,7 +9,12 @@ import { env } from "cloudflare:workers";
 import { parse } from "es-module-lexer/js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { buildKeepMs, buildPages, sweepBuilds } from "../src/pages.ts";
+import {
+  buildKeepMs,
+  buildPages,
+  requestKeyPart,
+  sweepBuilds,
+} from "../src/pages.ts";
 import { evaluate, reexported } from "./page-frames.ts";
 
 /** A sample App: two pages on the kit, sharing one of its own components. */
@@ -39,18 +44,20 @@ export const Route = createFileRoute("/")({ component: Desk });
 `,
   "src/routes/inbox.tsx": `import { createFileRoute } from "@tanstack/react-router"; import { Badge } from "@grasp-os/app-kit/components/badge";
 import { Input } from "@grasp-os/app-kit/components/input";
-import { type LucideProps, InboxIcon } from "lucide-react";
+import { type LucideProps, InboxIcon, LucideIcon } from "lucide-react";
 
 import { Greeting } from "../components/greeting";
 import { Mail } from "../components/icons";
 
 const iconProps: LucideProps = { "aria-hidden": true };
+// LucideIcon is a type imported as a value: compiling drops it, as TypeScript's emit does.
+const Badged: LucideIcon = InboxIcon;
 
 function Inbox() {
   return (
     <main className="flex flex-col gap-4 p-6">
       <Greeting name="inbox" />
-      <Badge variant="secondary"><InboxIcon {...iconProps} /> 3 new</Badge>
+      <Badge variant="secondary"><Badged {...iconProps} /> 3 new</Badge>
       <Mail {...iconProps} />
       <Input placeholder="Search" />
     </main>
@@ -158,6 +165,34 @@ const sweptAt = async (at: number): Promise<void> => {
 };
 
 // Every build starts an isolate with the compiler in it.
+describe("a type check's key", () => {
+  it("names each file by its bytes' digest, and refuses a file that isn't bytes", async () => {
+    const options = { strict: true };
+    const keyed = await requestKeyPart({
+      files: { "src/a.ts": new TextEncoder().encode("export const a = 1;\n") },
+      options,
+    });
+    expect(keyed).toStrictEqual({
+      options,
+      files: [
+        [
+          "src/a.ts",
+          // SHA-256 of the file's UTF-8: `printf 'export const a = 1;\n' | shasum -a 256`.
+          "037ecd1db38c230c248787e60fd7bfc0cb0101b187b59535b6e7483be762d350",
+        ],
+      ],
+    });
+    // A file sent as text, as the compiler once sent it, would hash as an
+    // empty file's bytes: refused instead.
+    await expect(
+      requestKeyPart({
+        files: { "src/a.ts": "export const a = 1;\n" },
+        options,
+      })
+    ).rejects.toThrow("The type check's src/a.ts isn't bytes.");
+  });
+});
+
 describe("page builds", { timeout: 60_000 }, () => {
   it("builds every page into modules that run on the kit's", async () => {
     const built = await buildPages(env, sampleApp, "app-test");
@@ -535,7 +570,6 @@ export const Route = createFileRoute("/")({ component: Desk });
         'src/routes/index.tsx:3 imports: "@grasp-os/app-kit/components/nope" is outside the kit'
       ),
       'src/routes/index.tsx:4 imports: "../../outside" is not a file in this App.',
-      'src/routes/index.tsx:5 imports: "NotAnIcon" is not a lucide-react icon.',
       expect.stringContaining(
         "src/routes/index.tsx:6 imports: import or export icons from lucide-react by name"
       ),
@@ -545,6 +579,9 @@ export const Route = createFileRoute("/")({ component: Desk });
       expect.stringContaining(
         'src/routes/index.tsx:9 imports: "https://example.com/remote.js" is outside the kit'
       ),
+      // Which names are icons, the compiled code says, once nothing else
+      // stops it; lucide-react's declarations say it has no such name.
+      `src/routes/index.tsx:5 TS2305: Module '"lucide-react"' has no exported member 'NotAnIcon'.`,
     ]);
   });
 
@@ -729,6 +766,7 @@ export declare const more: readonly string[];
         LOADER: noBuilds,
         FILES: {
           get: env.FILES.get.bind(env.FILES),
+          head: env.FILES.head.bind(env.FILES),
           put: async (...args: Parameters<R2Bucket["put"]>) => {
             writes += 1;
             return await env.FILES.put(...args);

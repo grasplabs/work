@@ -313,7 +313,7 @@ const RevokeBinding = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Revoke ${alias}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t`Its next start is refused until an admin approves ${alias} again, and runs already started fail at their next call through it.`}
+            {t`It can't start until an admin approves ${alias} again. Runs already going fail when they next use it.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

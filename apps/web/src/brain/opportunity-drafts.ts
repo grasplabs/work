@@ -120,7 +120,20 @@ const figureLinesOf = (opportunity: Opportunity, i18n: I18n): string[] => {
   const lines: string[] = [];
   if (opportunity.casesPerWeek !== null) {
     const cases = formatDecimal(opportunity.casesPerWeek);
-    lines.push(i18n._(msg`Cases a week: ${cases}.`));
+    const range = opportunity.casesRange;
+    if (range === null || range === undefined) {
+      lines.push(i18n._(msg`Cases a week: ${cases}.`));
+    } else {
+      const low = formatDecimal(range.low);
+      const high = formatDecimal(range.high);
+      lines.push(
+        i18n._(
+          range.between === "people"
+            ? msg`Cases a week: about ${cases} (${low} if everyone worked like the quietest person, ${high} like the busiest).`
+            : msg`Cases a week: about ${cases} (${low} in a quiet week to ${high} in a busy one).`
+        )
+      );
+    }
   }
   if (opportunity.hoursPerWeek !== null) {
     const hours = formatDecimal(opportunity.hoursPerWeek);

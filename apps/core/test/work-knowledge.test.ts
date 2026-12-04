@@ -192,14 +192,13 @@ describe("a piece of work's knowledge", () => {
   it("tells a drawn piece of work as its newest drawing does, and lets go of what a drawing drawn again no longer says", async () => {
     const member = await signedInApi(idp, "user");
     const workflow = `onb-wf-${unique().replaceAll("-", "").slice(0, 32)}`;
-    const drawing = (people: number, decides: string, date: string) => ({
+    const drawing = (decides: string, date: string) => ({
       type: "workflowVersion",
       id: `onb-wv-${unique().replaceAll("-", "").slice(0, 32)}`,
       workflowId: workflow,
       sourceId: "onb-src-0123456789abcdef0123456789abcdef",
       date,
       state: "saturating",
-      people,
       starts: "An invoice arrives by email.",
       steps: [
         {
@@ -229,7 +228,7 @@ describe("a piece of work's knowledge", () => {
     const held = { workflow, team: "unknown", name: "Paying invoices" };
     await drawingHeld({
       ...held,
-      drawing: drawing(6, "The controller decides above the limit.", day),
+      drawing: drawing("The controller decides above the limit.", day),
     });
     const first = await member.api.brain.work(workflow);
     expect({
@@ -265,7 +264,7 @@ describe("a piece of work's knowledge", () => {
     });
     // Drawn again once someone was erased: nobody decides. It stands, so
     // it is heard, however few told it (GRA-1987).
-    await drawingHeld({ ...held, drawing: drawing(4, "", "2026-10-21") });
+    await drawingHeld({ ...held, drawing: drawing("", "2026-10-21") });
     const again = await member.api.brain.work(workflow);
     expect({
       decides: again.sentences.some(({ about }) => about === "rule"),

@@ -51,10 +51,13 @@ export const recordEvents = async (
   await db.batch([stored, ...alsoStored, ...alongside]);
 };
 
-/** One change, recorded only if a row of `from` matches `where`. */
+/**
+ * One change, recorded only if a row of `from` matches `where`: a table,
+ * or `oneRow` for a condition about no table's row in particular.
+ */
 export interface GuardedChange {
   entry: AuditEntry;
-  from: SQLiteTable;
+  from: SQLiteTable | SQL;
   where: SQL;
   /** The change: statements the same condition guards. */
   writes: readonly BatchItem<"sqlite">[];
@@ -65,6 +68,9 @@ export interface GuardedChange {
    */
   counted?: Record<string, SQL>;
 }
+
+/** A source of one row, for a `GuardedChange` whose `where` names no table's. */
+export const oneRow: SQL = sql`(SELECT 1)`;
 
 /** `event` as JSON text, with `counted` set into its detail in SQL. */
 const eventText = (
@@ -138,6 +144,33 @@ export const recordEventsIf = async (
     at += 1 + writes.length;
     return Array.isArray(inserted) && inserted.length > 0;
   });
+};
+
+/**
+ * Makes `writes`, then records one event only if a row of `from` matches
+ * `where`, its `counted` read after them, all in one transaction: for a
+ * change whose event says what the writes did (how many rows they took),
+ * which only after them is known. Whether it was recorded, and each
+ * write's result (the rows a `returning` write gave back).
+ */
+export const recordEventAfter = async (
+  env: Env,
+  writes: readonly [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+  entry: AuditEntry,
+  { from, where, counted }: Pick<GuardedChange, "from" | "where" | "counted">
+): Promise<{ recorded: boolean; written: unknown[] }> => {
+  const db = drizzle(env.DB);
+  const [first, ...rest] = writes;
+  const results: unknown[] = await db.batch([
+    first,
+    ...rest,
+    guardedEvent(db, entry, { from, where, counted }),
+  ]);
+  const inserted = results.at(-1);
+  return {
+    recorded: Array.isArray(inserted) && inserted.length > 0,
+    written: results.slice(0, -1),
+  };
 };
 
 /**
@@ -225,7 +258,7 @@ export interface CallRecord {
 const provenanceBytesPerEvent = 4096;
 
 /** Splits IDs into groups small enough for one event each. */
-const provenanceGroups = (ids: readonly string[]): string[][] => {
+export const provenanceGroups = (ids: readonly string[]): string[][] => {
   const groups: string[][] = [[]];
   let bytes = 0;
   for (const id of ids) {

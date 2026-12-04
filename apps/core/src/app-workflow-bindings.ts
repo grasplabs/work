@@ -32,7 +32,6 @@ import type { Acting } from "./auth/identity.ts";
 import { versionEventContract } from "./bound-workflows.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import { appHost } from "./durable-objects.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { liveWorkflow, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
 import type { StartingAgent } from "./workflow-starts.ts";
@@ -61,7 +60,7 @@ import type { StartFiles } from "./workflows/start-files.ts";
 //   as its version is committed), and whoever makes a version current
 //   must have a role in each workflow it binds anew (`requireMayBind`), an
 //   older version's restored and published included: its author may have
-//   left the workflow, or the company, since. Grasp staff bind nothing (`role.forbidden`).
+//   left the workflow, or the company, since.
 // - A new version breaking the App: the App declares the events it
 //   sends, the listen tasks waiting on them and the decisions it answers
 //   (`permission.workflow`), and its references name them. Each binding
@@ -153,7 +152,6 @@ export const bindableContract = async (
   contract: WorkflowEventContract;
   bound: { workflowId: string };
 }> => {
-  requireNotStaff(by);
   const workflow = await bindableWorkflow(env, by, id);
   const { complete, ...contract } = await versionEventContract(
     env,
@@ -381,9 +379,6 @@ export const requireRecordableBindings = async (
   parent: AppDefinition | null
 ): Promise<void> => {
   const own = ownWorkflowBindings(definition, parent);
-  if (own.length > 0) {
-    requireNotStaff(by);
-  }
   for (const { workflowId } of own) {
     // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
     await requireMayBind(env, by, workflowId);
@@ -419,10 +414,9 @@ export interface BindingSwitch {
  * another now or none, at its live version, `by` holding a role in it
  * (`workflow.app_version_binding_unavailable` otherwise, and for a
  * workflow deleted since); and the end of each binding under an alias it
- * seals nothing under. Grasp staff change none (`role.forbidden`). The
- * live version of each workflow it binds must give everything the App
- * version declares of it (`workflow.app_binding_contract_changed`,
- * naming what it lacks).
+ * seals nothing under. The live version of each workflow it binds must
+ * give everything the App version declares of it
+ * (`workflow.app_binding_contract_changed`, naming what it lacks).
  */
 export const versionBindingChanges = async (
   env: Env,
@@ -487,9 +481,6 @@ export const versionBindingChanges = async (
   const removals = active.filter(
     ({ alias }) => !release.workflows.some((sealed) => sealed.alias === alias)
   );
-  if (changes.length > 0 || removals.length > 0) {
-    requireNotStaff(by);
-  }
   for (const change of changes) {
     // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
     await requireMayBind(env, by, change.workflowId);
@@ -658,16 +649,15 @@ export const bindingChangeStatements = (
 };
 
 /**
- * The active bindings of App `app`, by alias, for `by`, who must build it
- * and isn't Grasp staff. An archived App's are listed too: it keeps them
- * for when it is restored.
+ * The active bindings of App `app`, by alias, for `by`, who must build
+ * it. An archived App's are listed too: it keeps them for when it is
+ * restored.
  */
 export const listAppWorkflowBindings = async (
   env: Env,
   by: Acting,
   app: unknown
 ): Promise<AppWorkflowBinding[]> => {
-  requireNotStaff(by);
   const found = await appFor(env, by, app, "builder");
   const rows = await drizzle(env.DB)
     .select()

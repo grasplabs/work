@@ -1,4 +1,5 @@
-import { addressesOf, stampHeader } from "@grasp-os/runtime/connector";
+import { stampHeader } from "@grasp-os/runtime/connector";
+import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
 import { z } from "zod";
 
 import {
@@ -13,10 +14,11 @@ import {
 } from "./event-kinds.ts";
 import type {
   EventKind,
+  PollAnswer,
+  PollContext,
+  PollRequest,
   ProviderAccess,
   ReadEvent,
-  ReadEvents,
-  SourceRead,
 } from "./event-kinds.ts";
 
 // Google Workspace's events, read with the connection's token, which stays
@@ -26,13 +28,14 @@ import type {
 // Nothing but Google's API hosts is ever sent the token. Gmail's message and Drive's file IDs don't change as a
 // message is labelled or a file edited, and Gmail's history only reports
 // a message once as added, so nothing is reported twice for a change.
-// Neither reads on from a time, only from a position: a source takes
-// where the mailbox's history or the drive's changes stand as soon as it
-// starts (`prime`), so a first read that comes late misses nothing. Nor
-// can either replay what came before a position: while a source has none
-// (its prime failing, or its history ID or page token gone), what comes
-// isn't reported. Priming is tried again within five minutes, and a late
-// one is recorded (`connection.events.primed_late`, events.ts).
+// Neither reads on from a time, only from a position: a poll from now
+// (`cursor: null`) takes where the mailbox's history or the drive's
+// changes stand, and a source is polled from now as soon as it starts
+// (`primed`), so a first read that comes late misses nothing. Nor can
+// either replay what came before a position: while a source has none (its
+// prime failing, or its history ID or page token gone), what comes isn't
+// reported. Priming is tried again within five minutes, and a late one is
+// recorded (`connection.events.primed_late`, events.ts).
 //
 // A mailbox is its address, as the connector's Gmail tools take it: the
 // one a permission names, or, for a permission on the whole connection,
@@ -71,9 +74,11 @@ const isDrive = (resource: string): boolean =>
   resource.length <= 256 && /^[\w-]+$/u.test(resource);
 
 /** The mailbox a source reads: the one it names, or the account's own. */
-const mailboxOf = ({ source, connection }: SourceRead): string => {
-  const mailbox =
-    source.resource === "" ? connection.accountName : source.resource;
+const mailboxOf = (
+  { resource }: PollRequest,
+  { connection }: PollContext
+): string => {
+  const mailbox = resource === "" ? connection.accountName : resource;
   if (mailbox === null || !isMailbox(mailbox)) {
     throw new SourceError("The connection names no mailbox");
   }
@@ -126,7 +131,11 @@ const messagesPerBatch = 50;
 /** Longest subject an event carries, in characters. */
 const subjectMaxLength = 1000;
 
-/** Most of a From header an event reads, in characters. */
+/**
+ * Longest From header an event reads its sender from, in characters: a
+ * longer one names no sender, as a cut header can name another mailbox
+ * (a padded comment before `billing@corp.example.evil.example`).
+ */
 const fromMaxLength = 4096;
 
 /** When Gmail received a message, from its `internalDate` (ms), in ISO. */
@@ -142,7 +151,9 @@ const mailEventOf = (mailbox: string, body: unknown): ReadEvent => {
     message.payload?.headers?.find(
       (each) => each.name.toLowerCase() === name.toLowerCase()
     )?.value;
-  const [from] = addressesOf(header("From")?.slice(0, fromMaxLength));
+  const fromHeader = header("From") ?? "";
+  const [from] =
+    fromHeader.length > fromMaxLength ? [] : addressesOf(fromHeader);
   const stamp = stampOf(message.payload?.headers);
   return {
     id: message.id,
@@ -312,7 +323,7 @@ const takeMessages = (
  * `google.mail.received`: mail that reached the mailbox's inbox after the
  * source started, by Gmail's history of messages added with the INBOX
  * label, from where the mailbox's history stood as the source started
- * (`prime`). Gmail's history reports a message as added once, when it
+ * (`primed`). Gmail's history reports a message as added once, when it
  * arrives: a message moved into the inbox later isn't reported.
  *
  * A read takes at most `readMaxItems` messages, and goes on next time
@@ -325,33 +336,40 @@ const takeMessages = (
 const mailReceived: EventKind = {
   provider: "google",
   server: "google-workspace",
+  action: "gmail.users.messages.list",
+  description: "New mail arrives in a mailbox",
   isResource: isMailbox,
   wholeConnection: true,
-  prime: async (read): Promise<string> => {
-    const mailbox = mailboxOf(read);
-    const { historyId } = profileSchema.parse(
-      await google(read.access, gmail(mailbox, "/profile"))
-    );
-    return historyFrom(mailbox, historyId);
-  },
-  read: async (read): Promise<ReadEvents> => {
-    const mailbox = mailboxOf(read);
-    if (read.source.cursor === null) {
-      throw new SourceError("The mailbox's history position isn't taken yet");
+  primed: true,
+  poll: async (request, context): Promise<PollAnswer> => {
+    const mailbox = mailboxOf(request, context);
+    const { cursor: from } = request;
+    if (from === null) {
+      const { historyId } = profileSchema.parse(
+        await google(context.access, gmail(mailbox, "/profile"))
+      );
+      return {
+        events: [],
+        cursor: historyFrom(mailbox, historyId),
+        hasMore: false,
+      };
     }
-    const marked = read.source.cursor.indexOf(skipMark);
-    const start =
-      marked === -1 ? read.source.cursor : read.source.cursor.slice(0, marked);
+    const marked = from.indexOf(skipMark);
+    const start = marked === -1 ? from : from.slice(0, marked);
     const skip =
-      marked === -1
-        ? 0
-        : Number(read.source.cursor.slice(marked + skipMark.length));
+      marked === -1 ? 0 : Number(from.slice(marked + skipMark.length));
     if (!Number.isSafeInteger(skip) || skip < 0) {
-      throw new SourceError("The cursor's record position isn't one", {
-        resync: true,
-      });
+      // A position inside a record that isn't one: nothing to read on from,
+      // and no fresh position to give without asking Gmail where it stands.
+      return {
+        events: [],
+        cursor: null,
+        hasMore: false,
+        truncated: true,
+        reason: "The cursor's record position isn't one",
+      };
     }
-    const walked = await read.pages(async (access, url) => {
+    const walked = await context.pages(async (access, url) => {
       const page = historySchema.parse(await google(access, url));
       const next = new URL(url);
       if (page.nextPageToken !== null && page.nextPageToken !== undefined) {
@@ -379,10 +397,10 @@ const mailReceived: EventKind = {
       };
     }, start);
     const taken = takeMessages(walked.items, skip);
-    let { cursor, more } = walked;
+    let { cursor, hasMore } = walked;
     if (taken.stop !== undefined) {
       const { record, offset, previous } = taken.stop;
-      more = true;
+      hasMore = true;
       // After the record when it's all read; else inside it, from the
       // record before it, or from where this read began when it was the
       // first.
@@ -394,8 +412,10 @@ const mailReceived: EventKind = {
           : insideRecord(before, offset);
     }
     const { ids } = taken;
-    const events = await mailEventsOf(read.access, mailbox, [...new Set(ids)]);
-    return { events, cursor, more };
+    const events = await mailEventsOf(context.access, mailbox, [
+      ...new Set(ids),
+    ]);
+    return { events, cursor, hasMore };
   },
 };
 
@@ -450,44 +470,49 @@ const changesFrom = (drive: string, pageToken: string): string =>
 /**
  * `google.file.created`: files created in the shared drive after the
  * source started, in any folder of it, by Drive's changes of that drive,
- * from where they stood as the source started (`prime`).
+ * from where they stood as the source started (`primed`).
  */
 const fileCreated: EventKind = {
   provider: "google",
   server: "google-workspace",
+  action: "drive.files.list",
+  description: "A new file is created in a shared drive",
   isResource: isDrive,
   wholeConnection: false,
-  prime: async (read): Promise<string> => {
-    const drive = read.source.resource;
-    const { startPageToken } = z
-      .object({ startPageToken: z.string().min(1) })
-      .parse(
-        await google(
-          read.access,
-          `https://${apisHost}/drive/v3/changes/startPageToken?${queryOf(sharedDrive(drive))}`
-        )
-      );
-    return changesFrom(drive, startPageToken);
-  },
-  read: async (read): Promise<ReadEvents> => {
-    const { source } = read;
-    const drive = source.resource;
-    if (source.cursor === null) {
-      throw new SourceError("The drive's position isn't taken yet");
-    }
-    const { items, cursor, more } = await read.pages(async (access, url) => {
-      const page = changesSchema.parse(await google(access, url));
-      const { nextPageToken, newStartPageToken } = page;
+  primed: true,
+  poll: async (request, context): Promise<PollAnswer> => {
+    const drive = request.resource;
+    if (request.cursor === null) {
+      const { startPageToken } = z
+        .object({ startPageToken: z.string().min(1) })
+        .parse(
+          await google(
+            context.access,
+            `https://${apisHost}/drive/v3/changes/startPageToken?${queryOf(sharedDrive(drive))}`
+          )
+        );
       return {
-        items: page.changes ?? [],
-        ...(nextPageToken !== null && nextPageToken !== undefined
-          ? { next: changesFrom(drive, nextPageToken) }
-          : {}),
-        ...(newStartPageToken !== null && newStartPageToken !== undefined
-          ? { end: changesFrom(drive, newStartPageToken) }
-          : {}),
+        events: [],
+        cursor: changesFrom(drive, startPageToken),
+        hasMore: false,
       };
-    }, source.cursor);
+    }
+    const { items, cursor, hasMore } = await context.pages(
+      async (access, url) => {
+        const page = changesSchema.parse(await google(access, url));
+        const { nextPageToken, newStartPageToken } = page;
+        return {
+          items: page.changes ?? [],
+          ...(nextPageToken !== null && nextPageToken !== undefined
+            ? { next: changesFrom(drive, nextPageToken) }
+            : {}),
+          ...(newStartPageToken !== null && newStartPageToken !== undefined
+            ? { end: changesFrom(drive, newStartPageToken) }
+            : {}),
+        };
+      },
+      request.cursor
+    );
     const events = items.flatMap(({ removed, file }): ReadEvent[] =>
       removed !== true &&
       file !== null &&
@@ -495,7 +520,7 @@ const fileCreated: EventKind = {
       file.trashed !== true &&
       !notFiles.has(file.mimeType ?? "") &&
       file.driveId === drive &&
-      isSince(file.createdTime, newSince(source))
+      isSince(file.createdTime, newSince(request))
         ? [
             {
               id: file.id,
@@ -516,7 +541,7 @@ const fileCreated: EventKind = {
           ]
         : []
     );
-    return { events, cursor, more };
+    return { events, cursor, hasMore };
   },
 };
 

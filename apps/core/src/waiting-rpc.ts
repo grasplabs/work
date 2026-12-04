@@ -3,13 +3,14 @@ import {
   unknownOutcomeListLimit,
 } from "@grasp-os/shared/connect";
 import type {
+  PendingAction,
   UnknownOutcome,
   UnknownOutcomeCursor,
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Permission } from "@grasp-os/shared/permissions";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   waitingErrors,
@@ -17,6 +18,7 @@ import {
   waitingVerdictSchema,
 } from "@grasp-os/shared/waiting";
 import type {
+  StoppedEventsItem,
   WaitingApi,
   WaitingFeed,
   WaitingItem,
@@ -43,19 +45,22 @@ import type { WorkflowResourcesRpc } from "./workflow-resources-rpc.ts";
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
 // keeps nothing of its own: each part is read through the namespace the
 // person reaches it by anyway, with that namespace's checks, so the feed
-// can't show anyone more than those do; a verdict is that namespace's own
+// can't show anyone more than those do; what connect holds for them is
+// read as their chats' follows read it (pending-actions.ts `heldInGrasp`); a verdict is that namespace's own
 // call, which checks again and audits as it always does. What the feed
 // decides itself is only whom a kind waits on, where its namespace
 // lists more than that: permission requests (listed for builders too)
-// and apps to approve wait on the organization's own admins, never Grasp
-// staff; a connection on whoever may sign in to it again; a version up
-// for review on the member who answers for its App; a share of a skill on
-// the organization's admins. Not audited: reading it shows a person what
+// and apps to approve wait on the organization's admins; a connection on
+// whoever may sign in to it again; a version up for review on the member
+// who answers for its App; a share of a skill on the organization's
+// admins. Not audited: reading it shows a person what
 // they may already see, as the parts do.
 
 /** The namespaces the feed is read from and acts through: the session's own. */
 export interface WaitingSources {
-  pendingActions: PendingActionsRpc;
+  /** What connect holds for the person (pending-actions.ts `heldInGrasp`). */
+  held: (person: Identity) => Promise<PendingAction[]>;
+  pendingActions: Pick<PendingActionsRpc, "confirm" | "decline">;
   unknownOutcomes: UnknownOutcomesRpc;
   permissions: PermissionsRpc;
   apps: AppsRpc;
@@ -74,7 +79,7 @@ interface Reader {
   person: Identity;
   /** The item waits on the reader themself. */
   forMe: { type: "person"; userId: string };
-  /** One of the organization's own admins, never Grasp staff. */
+  /** One of the organization's admins. */
   admin: boolean;
 }
 
@@ -155,18 +160,35 @@ const requestItems = async (
   };
 };
 
-/** The latest page of the person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing for their triggers, what core found of their approved packages, and what Apps told them. */
+/** The latest page of the person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing or began leaving out for their triggers, what core found of their approved packages, and what Apps told them. */
 const notificationItems = async (
   { notifications, connections }: WaitingSources,
   { forMe }: Reader
 ): Promise<PartRead> => {
   const page = await notifications.list();
   // Named by their accounts as the person may see them: read only when a
-  // source connect stopped hearing is among them.
-  const named = page.notifications.some(({ type }) => type === "events_stopped")
+  // source connect stopped hearing or began leaving out is among them.
+  const named = page.notifications.some(
+    ({ type }) => type === "events_stopped" || type === "events_dropped"
+  )
     ? await connections.list()
     : [];
   const connectionsById = new Map(named.map((listed) => [listed.id, listed]));
+  /** The account `connection` is of, while the person may see it. */
+  const accountOf = (connection: string): StoppedEventsItem["account"] => {
+    const listed = connectionsById.get(connection);
+    // An HTTP connection, or one to a connector made from a URL, listens
+    // for no events: never one of these.
+    return listed === undefined ||
+      listed.source === "http" ||
+      listed.source === "connector"
+      ? null
+      : {
+          name: listed.accountName,
+          source: listed.source,
+          provider: listed.provider,
+        };
+  };
   return {
     items: page.notifications.map((notification): WaitingItem => {
       const base = { at: notification.at, urgent: false, waitsOn: forMe };
@@ -199,25 +221,23 @@ const notificationItems = async (
           };
         }
         case "events_stopped": {
-          const connection = connectionsById.get(notification.connection);
           return {
             ...base,
             kind: "stoppedEvents",
             id: `stoppedEvents:${notification.id}`,
             verdicts: [],
             notification,
-            // An HTTP connection, or one to a connector made from a URL,
-            // listens for no events: never one of these.
-            account:
-              connection === undefined ||
-              connection.source === "http" ||
-              connection.source === "connector"
-                ? null
-                : {
-                    name: connection.accountName,
-                    source: connection.source,
-                    provider: connection.provider,
-                  },
+            account: accountOf(notification.connection),
+          };
+        }
+        case "events_dropped": {
+          return {
+            ...base,
+            kind: "droppedEvents",
+            id: `droppedEvents:${notification.id}`,
+            verdicts: [],
+            notification,
+            account: accountOf(notification.connection),
           };
         }
         case "package_revoked":
@@ -300,8 +320,8 @@ const connectionItems = async (
 };
 
 const parts: Parts = {
-  held: async ({ pendingActions }, { forMe }) => {
-    const held = await pendingActions.list();
+  held: async (sources, { person, forMe }) => {
+    const held = await sources.held(person);
     return {
       items: held.map((action) => ({
         kind: "heldWrite",
@@ -310,9 +330,7 @@ const parts: Parts = {
         // What asked for it waits on the answer.
         urgent: true,
         waitsOn: forMe,
-        // Nobody approves what they can't read (`withheld`).
-        verdicts:
-          action.withheld === undefined ? ["approve", "decline"] : ["decline"],
+        verdicts: ["approve", "decline"],
         action,
       })),
     };
@@ -447,7 +465,7 @@ const feedOf = async (
   const reader: Reader = {
     person,
     forMe: { type: "person", userId: person.userId },
-    admin: isMemberAdmin(person),
+    admin: isAdmin(person.role),
   };
   const read = await Promise.all(
     waitingParts.map(

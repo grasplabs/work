@@ -34,8 +34,9 @@
  *   a time limit: the caller gets a code, logs it and tries again later.
  */
 import "@tanstack/react-start/server-only";
-import { ifStored, storeSecret } from "../deploy/context.ts";
-import type { AlertChannel } from "./alert-channels.ts";
+import type { AlertChannel } from "@grasp-os/shared/deployer/platform";
+
+import { ifStored, storeSecret } from "../secrets-store.ts";
 import { discordPostsOf } from "./discord.ts";
 import type { AlertMessage } from "./message.ts";
 

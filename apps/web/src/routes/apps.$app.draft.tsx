@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { useDraft } from "../drafts/use-draft.ts";
+import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import { useAppAddress } from "../pages/app-address.ts";
 import { PreviewFrame } from "../pages/page-frame.tsx";
 
@@ -25,7 +25,9 @@ const DraftPage = () => {
   const draft = `/apps/${app}/draft`;
   const address = useAppAddress({ root: draft, sub: draft });
   // Each write of the draft comes into the frame, as in the workspace.
-  const { revision } = useDraft({ kind: "app", id: app }, 0);
+  const { told } = useDraft({ kind: "app", id: app }, noChatWork, {
+    builds: true,
+  });
   return (
     <main aria-label={t`Your version of the App`} {...stylex.props(page.main)}>
       <PreviewFrame
@@ -35,7 +37,7 @@ const DraftPage = () => {
         key={app}
         onMoved={address.handleMoved}
         ownPath={address.own}
-        {...(revision === undefined ? {} : { revision })}
+        told={told}
       />
     </main>
   );

@@ -11,15 +11,7 @@ import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { racingDb } from "./racing-db.ts";
 import { calledAs } from "./sealed-apps.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -30,8 +22,8 @@ import { connectDb } from "./test-env.ts";
 // settings or people coming along, a grant
 // coming along instead of a request, a request naming a connection or
 // another App the creator may not see, a blueprint made of a version
-// nobody marked, someone without a role in the App (or who doesn't build,
-// or staff) copying it, and a change nobody recorded. Gone with App
+// nobody marked, someone without a role in the App (or who doesn't
+// build) copying it, and a change nobody recorded. Gone with App
 // workflows: a copy's own workflows typed by the bindings the code it
 // copies was written for.
 
@@ -395,17 +387,11 @@ describe("blueprints", { timeout: 60_000 }, () => {
     const source = await notesApp(owner);
     await share(owner, source, builder, "builder");
     await share(owner, source, user, "user");
-    const { core } = await openRpc(
-      await signedIn(idp, "grasp-staff", staffPerson())
-    );
-    const staff = core.authenticate();
 
     let marks: string[] = [];
     let id = "";
     const events = await auditedDuring(async () => {
       marks = [
-        // Grasp staff don't decide which of a client's Apps get copied.
-        await outcome(staff.apps.blueprints.mark(source, 1)),
         await outcome(user.api.apps.blueprints.mark(source, 1)),
         await outcome(builder.api.apps.blueprints.mark(source, 9)),
       ];
@@ -414,16 +400,13 @@ describe("blueprints", { timeout: 60_000 }, () => {
       const again = await owner.api.apps.blueprints.mark(source, 1);
       marks.push(
         again.id === id ? "same" : "another",
-        await outcome(staff.apps.blueprints.unmark(id)),
         await outcome(user.api.apps.blueprints.unmark(id))
       );
     });
     expect(marks).toStrictEqual([
       "role.forbidden",
-      "role.forbidden",
       "app.version_not_found",
       "same",
-      "role.forbidden",
       "role.forbidden",
     ]);
     await expect(
@@ -431,14 +414,12 @@ describe("blueprints", { timeout: 60_000 }, () => {
         outcome(owner.api.apps.blueprints.create(`${id}-not`, named)),
         outcome(outsider.api.apps.blueprints.create(id, named)),
         outcome(user.api.apps.blueprints.create(id, named)),
-        outcome(staff.apps.blueprints.create(id, named)),
         outcome(builder.api.apps.blueprints.create(id, { name: " " })),
       ])
     ).resolves.toStrictEqual([
       "app.blueprint_not_found",
       "app.not_found",
       // The organization's users don't create Apps.
-      "role.forbidden",
       "role.forbidden",
       "app.invalid",
     ]);
@@ -551,7 +532,7 @@ describe("blueprints", { timeout: 60_000 }, () => {
       await storedGrant(
         { type: "app", id: app },
         { type: "connection", id: mailbox },
-        ["mail.list"],
+        ["users.messages.list"],
         "MAILBOX"
       );
     };

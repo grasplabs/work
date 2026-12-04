@@ -1,12 +1,19 @@
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { recordEvents } from "../src/brain-next.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/new-brain.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
 import { proposerOf } from "../src/opportunities.ts";
 import { consentCode } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -274,6 +281,19 @@ const eachTook = (
     { key: crypto.randomUUID(), personId, ...then, item: null, at: new Date() },
   ]);
 
+/**
+ * Holds the store's alarm for a test that restarts the store: on the
+ * class, as the restart makes a new object, which the hold on the object
+ * (`aloneInTheStore`) doesn't reach. Its own alarm would otherwise run in
+ * the restarted object amid the test, and its calls past it.
+ */
+const holdAlarmAcrossRestarts = (): void => {
+  const alarm = vi.spyOn(Onboarding.prototype, "alarm").mockResolvedValue();
+  onTestFinished(() => {
+    alarm.mockRestore();
+  });
+};
+
 /** Past the claim on a proposal being asked (five minutes). */
 const proposeClaimPastMs = 5 * 60_000 + 1000;
 
@@ -323,6 +343,100 @@ describe("opportunities", { timeout: 120_000 }, () => {
       },
       listCalls: 0,
     });
+  });
+
+  it("size a routine people counted only for themselves by the middle of their counts times how many do it, ranging from the quietest person to the busiest, saying how many it rests on", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    // Each of the five gave their own count, never the team's: 30 to 34 quiet, 50 to 54 busy.
+    await answering(
+      [fiveToldReply(ids)],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    const doers = await onboardingStore(env).doersOfWorkflows();
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    const doing = doers[tickets?.routine ?? ""] ?? 0;
+    expect({
+      doing: doing > 1,
+      casesPerWeek: tickets?.casesPerWeek,
+      casesRange: tickets?.casesRange,
+      countFrom: tickets?.countFrom,
+    }).toStrictEqual({
+      doing: true,
+      // Each one's own week is the middle of their quiet and busy one: 40 to 44, 42 in the middle.
+      casesPerWeek: 42 * doing,
+      casesRange: { low: 40 * doing, high: 44 * doing, between: "people" },
+      countFrom: 5,
+    });
+  });
+
+  it("size a routine from one person's own count, leaving out anyone whose own figure is more than a working week", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    // Max gave 10 to 20 a week at 30 minutes; Mia 300 to 400, which is no one's week.
+    const reply = fiveToldReply(ids);
+    if (!("text" in reply)) {
+      throw new Error("A drawing is a text reply.");
+    }
+    const drawn = z
+      .object({ numbers: z.array(z.record(z.string(), z.unknown())) })
+      .loose()
+      .parse(JSON.parse(reply.text));
+    // Max didn't say whose count it is: taken as his own.
+    const numbers = [
+      { person: ids.max, quiet: 10, busy: 20, minutes: [20, 30, 40], of: "" },
+      { person: ids.mia, quiet: 300, busy: 400, minutes: [20, 30, 40] },
+    ].map((given) => ({ of: "me", per: "week", wrong: -1, ...given }));
+    await answering(
+      [{ ...reply, text: JSON.stringify({ ...drawn, numbers }) }],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    const doers = await onboardingStore(env).doersOfWorkflows();
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    const doing = doers[tickets?.routine ?? ""] ?? 0;
+    expect({
+      casesPerWeek: tickets?.casesPerWeek,
+      hoursPerWeek: tickets?.hoursPerWeek,
+      countFrom: tickets?.countFrom,
+      // One person's count spans nothing.
+      casesRange: tickets?.casesRange,
+    }).toStrictEqual({
+      casesPerWeek: 15 * doing,
+      hoursPerWeek: 7.5 * doing,
+      countFrom: 1,
+      casesRange: null,
+    });
+  });
+
+  it("size no routine from own counts the interviews don't back", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    // Each of the five gave their own count, but no fact of theirs says it.
+    await answering(
+      [fiveToldReply(ids)],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(
+      ids,
+      [zendeskClaim],
+      (part) => !part.startsWith("They themselves do about")
+    );
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    expect({
+      casesPerWeek: tickets?.casesPerWeek,
+      countFrom: tickets?.countFrom,
+    }).toStrictEqual({ casesPerWeek: null, countFrom: null });
   });
 
   it("list a routine at once with no form proposed yet, two lists at once asking nothing", async () => {
@@ -448,6 +562,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
   });
 
   it("neither ask a proposal twice at once nor lose it when the store stops mid-call", async () => {
+    holdAlarmAcrossRestarts();
     const { ids } = await drawnTeam();
     const { api } = await signedInApi(idp, "admin");
     const store = onboardingStore(env);
@@ -614,6 +729,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
   });
 
   it("erase a proposal written for a drawing that fell while the model answered, though the store stopped right after the write", async () => {
+    holdAlarmAcrossRestarts();
     const { ids } = await drawnTeam();
     const store = onboardingStore(env);
     const standing = await store.standingDrawings();

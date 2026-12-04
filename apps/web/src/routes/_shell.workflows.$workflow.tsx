@@ -1,6 +1,6 @@
 import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { Draft } from "@grasp-os/shared/drafts";
-import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
@@ -157,14 +157,10 @@ const styles = stylex.create({
 
 /**
  * Whether it is paused, as core answered the last change made on the
- * page until the page reads it again, and whether `identity` may pause
- * and resume it (a builder of it, never Grasp staff); `onChange` takes a
- * change.
+ * page until the page reads it again, and whether the reader may pause
+ * and resume it (a builder of it); `onChange` takes a change.
  */
-const usePaused = (
-  resource: WorkflowResource,
-  identity: Pick<Identity, "staff">
-) => {
+const usePaused = (resource: WorkflowResource) => {
   const router = useRouter();
   // As core answered the last change made here, until the next read.
   const [changed, setChanged] = useState<WorkflowResource>();
@@ -179,7 +175,7 @@ const usePaused = (
   };
   return {
     paused: (changed ?? resource).paused,
-    pauses: resource.role === "builder" && !identity.staff,
+    pauses: resource.role === "builder",
     onChange,
   };
 };
@@ -262,11 +258,9 @@ interface WorkflowPageRead {
   blocked: TriggerBlock | null;
   names: Names;
   /** Who reads it: what its History offers them. */
-  identity: Pick<Identity, "userId" | "role" | "staff">;
-  /** Whether the reader is one of the organization's admins. */
+  identity: Pick<Identity, "userId" | "role">;
+  /** Whether the reader is one of the organization's admins, who approve its bindings. */
   admin: boolean;
-  /** Whether they approve its bindings: an admin of its own, not Grasp staff. */
-  approves: boolean;
 }
 
 /** What each builder view is called, in the trail after the workflow's name. */
@@ -307,13 +301,13 @@ const WorkflowBar = ({
 }: {
   resource: WorkflowResource;
   blocked: TriggerBlock | null;
-  /** Whether the reader is an admin who allows triggers: an admin of its own, not Grasp staff. */
+  /** Whether the reader is an admin, who allows triggers. */
   admin: boolean;
   back: Crumb;
   /** The view open; none on its page. */
   view: WorkflowView | undefined;
   paused: boolean;
-  /** Whether the reader may pause and resume it: a builder, not Grasp staff. */
+  /** Whether the reader may pause and resume it: a builder. */
   pauses: boolean;
   builder: boolean;
   /** Its draft, for its builders, as read last. */
@@ -549,7 +543,11 @@ const WorkflowResourceView = ({
   const view = shownView(asked, builder);
   const label = workflowLabel(resource);
   // Grasp's chat about it, docked beside its canvas for its builders, draws it.
-  const chat = useChatAbout(view === undefined ? built : undefined, label);
+  const chat = useChatAbout(
+    view === undefined ? built : undefined,
+    label,
+    resource.currentVersion === null
+  );
   // Its runs beside the canvas, shown as it opens where there is room: its
   // builders' chat stands docked beside it, so for them they wait for Runs.
   const [runsOpen, setRunsOpen] = useState(!builder);
@@ -562,7 +560,7 @@ const WorkflowResourceView = ({
   const [shares, setShares] = useState(0);
   // Whom it is shared with, for one who builds it; none for anyone else.
   const members = useMembers(built, shares);
-  const { paused, pauses, onChange } = usePaused(resource, read.identity);
+  const { paused, pauses, onChange } = usePaused(resource);
   useEffect(() => {
     if (handedOver === undefined) {
       return;
@@ -605,7 +603,7 @@ const WorkflowResourceView = ({
     <ItemShell
       bar={
         <WorkflowBar
-          admin={read.approves}
+          admin={read.admin}
           back={back}
           blocked={read.blocked}
           builder={builder}
@@ -745,7 +743,6 @@ const WorkflowResourcePage = () => {
       key={resource.data.id}
       {...read}
       admin={isAdmin(identity.role)}
-      approves={isMemberAdmin(identity)}
       back={back}
       handedOver={chat}
       identity={identity}

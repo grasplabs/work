@@ -1,3 +1,4 @@
+import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -9,12 +10,21 @@ import { outbound } from "../src/company-network.ts";
 import { connections } from "../src/db/schema.ts";
 import { addConnector } from "../src/mcp-connectors.ts";
 import { connectWithKey } from "../src/oauth.ts";
-import { companyNetworkKey } from "./company-network-fake.ts";
+import {
+  companyLogin,
+  companyNetworkKey,
+  companySession,
+} from "./company-network-fake.ts";
 import type { CompanyRequest } from "./company-network-fake.ts";
-import { auditEvents, clientOrigin, outcome, someone } from "./connect.ts";
+import { auditEvents, outcome, someone } from "./connect.ts";
 import { egressProps } from "./connectors-harness.ts";
 import { sampleErpHost } from "./fixtures/sample-erp-connector.ts";
 import { fakeInternet, json } from "./internet.ts";
+import {
+  builtConnector,
+  generatedConnector,
+  urlConnectorId,
+} from "./mcp-connectors-harness.ts";
 import { callTool } from "./tool-calls.ts";
 
 // A shared connection reached through the company network
@@ -56,6 +66,7 @@ const sentSchema = z.array(
     method: z.string(),
     path: z.string(),
     headers: z.record(z.string(), z.string()),
+    body: z.string(),
   })
 );
 
@@ -104,9 +115,14 @@ const companySystem = (): void => {
     // Each test connects the app's one account afresh.
     await env.DB.batch([
       env.DB.prepare(
-        "DELETE FROM connection_tokens WHERE connection_id IN (SELECT id FROM connections WHERE provider = 'sample-erp')"
+        "DELETE FROM connection_tokens WHERE connection_id IN (SELECT id FROM connections WHERE provider IN ('sample-erp', 'sample-cookie'))"
       ),
-      env.DB.prepare("DELETE FROM connections WHERE provider = 'sample-erp'"),
+      env.DB.prepare(
+        "DELETE FROM connection_tool_choices WHERE connection_id IN (SELECT id FROM connections WHERE provider IN ('sample-erp', 'sample-cookie'))"
+      ),
+      env.DB.prepare(
+        "DELETE FROM connections WHERE provider IN ('sample-erp', 'sample-cookie')"
+      ),
     ]);
   });
 };
@@ -196,15 +212,12 @@ describe("a shared connection reached through the company network", () => {
     });
   });
 
-  it("CN-A: is refused to a member, to a person's own connection, and to staff, and nothing is sent", async () => {
+  it("CN-A: is refused to a member and to a person's own connection, and nothing is sent", async () => {
     const member = someone("user");
     const results = {
       member: await outcome(connectErp(member, { companyNetwork: address })),
       personal: await outcome(
         connectErp(admin(), { scope: "personal", companyNetwork: address })
-      ),
-      staff: await outcome(
-        connectErp({ ...admin(), staff: true }, { companyNetwork: address })
       ),
       notAnAddress: await outcome(
         connectErp(admin(), { companyNetwork: `${address}/api` })
@@ -223,7 +236,6 @@ describe("a shared connection reached through the company network", () => {
     }).toStrictEqual({
       member: "role.forbidden",
       personal: "connection.invalid",
-      staff: "connection.staff_not_allowed",
       notAnAddress: "connection.invalid",
       company: [],
       internet: [],
@@ -410,14 +422,15 @@ describe("a shared connection reached through the company network", () => {
         })
       ),
       server: await outcome(
-        addConnector(hosted, {
-          person,
-          name: "Orders",
-          url: `${address}/mcp`,
-          companyNetwork: true,
-          origin: clientOrigin,
-          auth: { kind: "header", header: "X-Api-Key" },
-        })
+        addConnector(
+          hosted,
+          generatedConnector(person, {
+            name: "Orders",
+            url: `${address}/mcp`,
+            companyNetwork: true,
+            auth: { kind: "header", header: "X-Api-Key" },
+          })
+        )
       ),
       company: await companySent(),
       internet: internet.sent,
@@ -431,21 +444,72 @@ describe("a shared connection reached through the company network", () => {
   });
 });
 
-describe("a connector made from the URL of a server inside the network", () => {
-  const addServer = async (
-    fields: { companyNetwork?: boolean; oauth?: boolean; url?: string } = {}
-  ) =>
-    await exports.default.addConnector({
-      person: admin(),
-      name: "Orders",
-      url: fields.url ?? `${address}/mcp`,
-      ...(fields.companyNetwork === false ? {} : { companyNetwork: true }),
-      origin: clientOrigin,
-      auth:
-        fields.oauth === true
-          ? { kind: "oauth" }
-          : { kind: "header", header: "X-Api-Key" },
+describe("a session login reached through the company network", () => {
+  it("logs in there with its form, sends the session as its cookie there alone, and is audited once", async () => {
+    const person = admin();
+    const { connectionId } = await exports.default.connectWithKey({
+      person,
+      provider: "sample-cookie",
+      scope: "shared",
+      fields: companyLogin,
+      companyNetwork: address,
     });
+    const listed = await callErp(connectionId, person, "orders.list");
+    const events = await eventsOf(audit);
+    const sent = await companySent();
+
+    expect({
+      listed: outputOf(listed),
+      company: sent.map(({ method, path, headers, body }) => ({
+        method,
+        path,
+        cookie: headers.cookie,
+        body,
+      })),
+      internet: internet.sent,
+      events: events.filter(({ action }) => action !== "connection.call"),
+    }).toStrictEqual({
+      listed: { items: [{ id: "order-1", title: "First" }], next: null },
+      company: [
+        {
+          method: "POST",
+          path: "/session/login",
+          cookie: undefined,
+          body: "user=erp-user&secret=erp-secret&client=grasp",
+        },
+        {
+          method: "GET",
+          path: "/session/orders",
+          cookie: `ERPSESSION=${companySession}`,
+          body: "",
+        },
+      ],
+      internet: [],
+      events: [
+        {
+          action: "connection.connect",
+          detail: {
+            provider: "sample-cookie",
+            scope: "shared",
+            companyNetwork: address,
+            outcome: "ok",
+          },
+        },
+      ],
+    });
+  });
+});
+
+describe("a connector made from the URL of a server inside the network", () => {
+  const addServer = async () =>
+    await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Orders",
+        url: `${address}/mcp`,
+        companyNetwork: true,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
 
   beforeEach(async () => {
     await env.DB.prepare("DELETE FROM connectors").run();
@@ -506,9 +570,22 @@ describe("a connector made from the URL of a server inside the network", () => {
   });
 
   it("CN-F: takes plain HTTP and an internal address only through the company network, and a key there, never a sign-in read from the internet", async () => {
+    // As a core that checked nothing would send it, its source generated
+    // for it: the manifest its code makes is refused.
+    const made = async (mcp: McpConnectorFields["mcp"]) =>
+      await outcome(
+        exports.default.addConnector(
+          builtConnector(admin(), {
+            name: urlConnectorId(),
+            title: "Orders",
+            mcp,
+          })
+        )
+      );
+    const url = `${address}/mcp`;
     expect({
-      publicHttp: await outcome(addServer({ companyNetwork: false })),
-      oauth: await outcome(addServer({ oauth: true })),
+      publicHttp: await made({ url, registration: { header: "x-api-key" } }),
+      oauth: await made({ url, registration: "dcr", network: "company" }),
       company: await companySent(),
       internet: internet.sent,
     }).toStrictEqual({

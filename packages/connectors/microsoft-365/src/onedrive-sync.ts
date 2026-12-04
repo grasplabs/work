@@ -17,13 +17,8 @@ import type {
 import { ownPlace } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
-import {
-  downloadHosts,
-  graphFailure,
-  graphHost,
-  graphUrl,
-  v1,
-} from "./graph.ts";
+import { graphFailure, graphUrl } from "./graph-sync.ts";
+import { downloadHosts, graphBase, graphHost } from "./graph.ts";
 
 // Native sync of a person's own OneDrive (GRA-1759): every file in it,
 // then what changed, what went away, and who may open each. A person's own
@@ -904,17 +899,17 @@ export const onedriveSync = defineSync({
   name: "drive",
   kind: "file",
   routes: [
-    { method: "GET", host: graphHost, path: `${v1}${drive}` },
-    { method: "GET", host: graphHost, path: `${v1}${delta}` },
+    { method: "GET", host: graphHost, path: `${graphBase}${drive}` },
+    { method: "GET", host: graphHost, path: `${graphBase}${delta}` },
     {
       method: "GET",
       host: graphHost,
-      path: `${v1}${drive}/items/{item}/permissions`,
+      path: `${graphBase}${drive}/items/{item}/permissions`,
     },
     {
       method: "GET",
       host: graphHost,
-      path: `${v1}${drive}/items/{item}/content`,
+      path: `${graphBase}${drive}/items/{item}/content`,
       redirects: downloadHosts,
     },
   ],

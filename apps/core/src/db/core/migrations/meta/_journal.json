@@ -2143,6 +2143,97 @@
       "when": 1796016633043,
       "tag": "0305_app_draft_erasures",
       "breakpoints": true
+    },
+    {
+      "idx": 306,
+      "version": "6",
+      "when": 1796061077157,
+      "tag": "0306_central_drafts_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 307,
+      "version": "6",
+      "when": 1796089442955,
+      "tag": "0307_drop_restricted_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 308,
+      "version": "6",
+      "when": 1796091757756,
+      "tag": "0308_unused_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 309,
+      "version": "6",
+      "when": 1796097006926,
+      "tag": "0309_channel_threads",
+      "breakpoints": true
+    },
+    {
+      "idx": 310,
+      "version": "6",
+      "when": 1796101268971,
+      "tag": "0310_trigger_bound_columns_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 311,
+      "version": "6",
+      "when": 1796162539860,
+      "tag": "0311_stored_packages",
+      "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "6",
+      "when": 1796226859687,
+      "tag": "0312_version_pictures_cleared",
+      "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "6",
+      "when": 1796248007812,
+      "tag": "0313_package_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "6",
+      "when": 1796250752357,
+      "tag": "0314_trigger_event_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 315,
+      "version": "6",
+      "when": 1796258764977,
+      "tag": "0315_release_leftovers_removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "6",
+      "when": 1796270102360,
+      "tag": "0316_staff_access_ended_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "6",
+      "when": 1796295768073,
+      "tag": "0317_app_tool_classes_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "6",
+      "when": 1796342604130,
+      "tag": "0318_organization_seeded_keeps_an_admin",
+      "breakpoints": true
     }
   ]
 }

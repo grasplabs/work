@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import { hostPattern, hostTemplateOf } from "./hosts.ts";
 
-// How a person signs in to an app that isn't one of the suites connect
-// handles itself (Microsoft 365, Google Workspace): its provider record.
+// How a person signs in to an app that isn't one of the suites whose
+// sign-in connect handles itself: its provider record.
 // A native connector for such an app carries the record in its manifest,
 // so a new app is one connector package, its record included, and never a
 // change to connect: connect runs one generic OAuth 2.0 flow, and one
@@ -30,6 +30,11 @@ import { hostPattern, hostTemplateOf } from "./hosts.ts";
 //   of the connector's own hosts, as its calls do.
 // - An API key goes in the one header the record names, never in the URL,
 //   and never in a header that would carry it somewhere else.
+// - A login's fields go only in its one POST, each the whole of a value
+//   in its body, never spliced into text; the session it answers with goes
+//   in one header, or as its one cookie, as an API key does (the threat
+//   model on GRA-2306, section 6, LG1 to LG9; its attacks are SL1 to SL8
+//   in connect's test/session-login.test.ts).
 //
 // A record may also say what the suites' sign-ins need (AP10 to AP18, in
 // connect's test/declared-sign-in.test.ts):
@@ -56,7 +61,7 @@ const tenantPlaceholder = "{tenant}";
 
 /**
  * The kinds of tenant a sign-in may be pinned to, as connect gets them
- * (lowercase): an Entra tenant ID (a GUID), or a hosted domain (a DNS
+ * (lowercase): a tenant ID that is a GUID, or a hosted domain (a DNS
  * name). Neither holds a `/`, `?`, `#`, `@`, `:` or `%`, or is a dot
  * segment, so filled into a path or a parameter it stays one segment, or
  * one value.
@@ -218,7 +223,8 @@ export type AccountLookup = z.infer<typeof accountLookupSchema>;
 
 /**
  * An OpenID issuer: an HTTPS URL on a DNS name, with no query or fragment,
- * or a bare DNS name (as Google also names itself), compared exactly.
+ * or a bare DNS name (as some issuers also name themselves), compared
+ * exactly.
  * `{tenant}` may stand in its path, never in its host.
  */
 const isIssuer = (value: string): boolean => {
@@ -265,6 +271,14 @@ const claimNameSchema = z
  * each of `sameIssuer` absent or the issuer itself. `subject` names the
  * account's stable ID; `name` and `email` the claims its name and its
  * address are read from, the first that is there.
+ *
+ * With `userinfo`, the address counts as the account's only while each
+ * renewal confirms it again: the renewal's ID token, checked as at
+ * connecting, or else the OpenID userinfo endpoint (OpenID Connect Core
+ * §5.3) for the token just renewed, whose answer must name the same
+ * subject and hold the same `claims`. Core counts a connection's address
+ * as proved only while the last renewal confirmed it, which matters where
+ * people are named by address rather than by a stable ID.
  */
 const idTokenSchema = z.strictObject({
   issuer: z.union([issuerSchema, z.array(issuerSchema).min(1).max(8)]),
@@ -278,8 +292,20 @@ const idTokenSchema = z.strictObject({
     )
     .optional(),
   sameIssuer: z.array(claimNameSchema).min(1).max(4).optional(),
+  userinfo: plainEndpointSchema.optional(),
 });
 export type IdTokenCheck = z.infer<typeof idTokenSchema>;
+
+/**
+ * The OpenID scopes (OpenID Connect Core §5.4, §11), which a token
+ * answer may leave out, or name otherwise (`scopeAliases`).
+ */
+export const openIdScopes: readonly string[] = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+];
 
 /** Scopes, each once. */
 const scopeListSchema = z
@@ -359,6 +385,12 @@ const oauth2SignInSchema = z
     tokenEndpoint: plainEndpointTemplateSchema,
     /** RFC 7009; without one, disconnecting deletes the tokens only. */
     revocationEndpoint: plainEndpointSchema.optional(),
+    /**
+     * Where an account's owner removes Grasp's access by hand, where the
+     * app has one place for it: shown to admins with a revoke connect
+     * couldn't make. Without one, it is in the app's own settings.
+     */
+    revokeByHand: plainEndpointSchema.optional(),
     scopes: signInScopesSchema,
     /** How the scopes are joined: RFC 6749 says a space; some apps a comma. */
     scopeSeparator: z.enum([" ", ","]).default(" "),
@@ -379,6 +411,12 @@ const oauth2SignInSchema = z
     rights: rightsSchema.optional(),
     /** A prefix a token answer may put on a scope, stripped as they're compared. */
     scopePrefix: endpointSchema.optional(),
+    /**
+     * Other names a token answer may give an OpenID scope among its
+     * scopes (`openIdScopes`), as a vendor may name `email` by a URI of its
+     * own: connect reads them where an answer may leave the scope out.
+     */
+    scopeAliases: z.record(scopeSchema, scopeListSchema).optional(),
     /** Scopes a renewal must hold, or its connection is asked to reconnect. */
     renewalRequires: scopeListSchema.optional(),
     /** `account`: revoking one token revokes the account's whole grant. */
@@ -408,6 +446,12 @@ const oauth2SignInSchema = z
     ({ account, idToken }) =>
       (account === undefined) !== (idToken === undefined),
     "An account lookup or an ID token, one of them"
+  )
+  .refine(
+    ({ idToken }) =>
+      idToken?.userinfo === undefined || idToken.email !== undefined,
+    // Else there is no address to confirm.
+    "A userinfo endpoint confirms an address the ID token names"
   )
   .refine(
     ({ scopes }) =>
@@ -499,6 +543,35 @@ const oauth2SignInSchema = z
         )),
     // Stripped, it would make one scope another's name.
     "A scope prefix is a URL ending in /, which no scope starts with"
+  )
+  .refine(
+    ({ scopes, scopeAliases = {} }) =>
+      Object.keys(scopeAliases).every(
+        (scope) => openIdScopes.includes(scope) && scopes.includes(scope)
+      ),
+    // Connect reads them where an answer may leave a scope out: OpenID's.
+    "Only an OpenID scope among its scopes has aliases"
+  )
+  .refine(
+    ({ scopes, scopeAliases = {}, scopePrefix = "" }) => {
+      const own = new Set(scopes.map((scope) => scope.toLowerCase()));
+      // As connect compares them: without case, and without the prefix.
+      const prefix = scopePrefix.toLowerCase();
+      const aliases = Object.values(scopeAliases)
+        .flat()
+        .map((alias) => {
+          const key = alias.toLowerCase();
+          return prefix !== "" && key.startsWith(prefix)
+            ? key.slice(prefix.length)
+            : key;
+        });
+      return (
+        aliases.every((alias) => !own.has(alias)) &&
+        new Set(aliases).size === aliases.length
+      );
+    },
+    // Else one name would stand for two scopes.
+    "A scope's aliases are other names of one of its scopes, each for that one only"
   );
 
 /**
@@ -528,6 +601,12 @@ export const keyHeaderSchema = z
     "Not a header an API key may go in"
   );
 
+/** Text before a key or token in its header, such as `Bearer `. */
+const keyPrefixSchema = z
+  .string()
+  .regex(/^[!-~]{1,32} ?$/u)
+  .optional();
+
 /**
  * An API key the person gives, sent on every request in one header:
  * `authorization` with a `Bearer ` prefix, say, or `x-api-key` alone.
@@ -536,13 +615,106 @@ const apiKeySignInSchema = z.strictObject({
   kind: z.literal("api_key"),
   name: appNameSchema,
   header: keyHeaderSchema,
-  /** Text before the key in the header, such as `Bearer `. */
-  prefix: z
-    .string()
-    .regex(/^[!-~]{1,32} ?$/u)
-    .optional(),
+  prefix: keyPrefixSchema,
   account: accountLookupSchema,
 });
+
+/** A login field's name, as its placeholder (`{name}`) names it too. */
+const fieldNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+
+/** The field `value` stands for, when it is a placeholder (`{name}`). */
+export const loginPlaceholderOf = (value: unknown): string | undefined =>
+  typeof value === "string" && value.startsWith("{") && value.endsWith("}")
+    ? value.slice(1, -1)
+    : undefined;
+
+/** A name in a login request's body. */
+const bodyNameSchema = z.string().min(1).max(64);
+
+/**
+ * A value in a login request's body: a field's placeholder, which is
+ * replaced by the whole of what the person gave, or a constant without
+ * braces, so nothing is ever spliced into a string.
+ */
+const bodyTextSchema = z
+  .string()
+  .max(256)
+  .refine(
+    (value) =>
+      loginPlaceholderOf(value) !== undefined ||
+      !(value.includes("{") || value.includes("}")),
+    "A field's whole placeholder ({name}), or text without braces"
+  );
+
+/** A cookie's name (RFC 6265 §4.1.1, a token of RFC 7230). */
+const cookieNameSchema = z.string().regex(/^[!#$%&'*+.^`|~\w-]{1,64}$/u);
+
+/**
+ * A sign-in with a call: the fields the person gives (a user name and a
+ * password, say), sent in one POST, as JSON or a form, to an endpoint on
+ * one of the hosts the credential goes to, whose answer holds the session
+ * the connection's calls carry: a token at a pointer, sent in a header, or
+ * a cookie, sent as that cookie alone. Connect makes the call and holds
+ * the fields and the session; a connector's code sees neither.
+ */
+const loginSignInSchema = z
+  .strictObject({
+    kind: z.literal("login"),
+    name: appNameSchema,
+    fields: z
+      .array(fieldNameSchema)
+      .min(1)
+      .max(8)
+      .refine((names) => new Set(names).size === names.length, "A field twice"),
+    /** The field that names the account, which is shown; every other is secret. */
+    account: fieldNameSchema,
+    request: z
+      .strictObject({
+        /** On a host template too, filled as the connection's calls are. */
+        url: z
+          .string()
+          .max(512)
+          .refine(
+            (value) => isEndpoint(value, true) && urlOf(value)?.search === "",
+            "Not an HTTPS endpoint on a DNS name or a host template, without a query string"
+          ),
+        json: z
+          .record(
+            bodyNameSchema,
+            z.union([bodyTextSchema, z.number(), z.boolean(), z.null()])
+          )
+          .optional(),
+        form: z.record(bodyNameSchema, bodyTextSchema).optional(),
+      })
+      .refine(
+        ({ json, form }) => (json === undefined) !== (form === undefined),
+        "A body as JSON or as a form, one of them"
+      ),
+    token: z.union([
+      z.strictObject({
+        /** Where the answer's JSON holds it. */
+        from: pointerSchema,
+        header: keyHeaderSchema,
+        prefix: keyPrefixSchema,
+      }),
+      z.strictObject({ cookie: cookieNameSchema }),
+    ]),
+    /** Where the answer's JSON says, in seconds, how long the session lasts. */
+    expiresIn: pointerSchema.optional(),
+  })
+  .refine(
+    ({ fields, account }) => fields.includes(account),
+    "The account is one of the fields"
+  )
+  .refine(({ fields, request }) => {
+    const used = Object.values(request.json ?? request.form ?? {}).flatMap(
+      (value) => loginPlaceholderOf(value) ?? []
+    );
+    return (
+      used.every((name) => fields.includes(name)) &&
+      fields.every((name) => used.includes(name))
+    );
+  }, "The login request sends each field, and nothing it doesn't declare");
 
 /** The host an endpoint names, once it is one (`isEndpoint`). */
 export const endpointHost = (value: string): string | undefined =>
@@ -552,6 +724,8 @@ export const endpointHost = (value: string): string | undefined =>
 export const signInSchema = z.discriminatedUnion("kind", [
   oauth2SignInSchema,
   apiKeySignInSchema,
+  loginSignInSchema,
 ]);
+export type LoginSignIn = z.output<typeof loginSignInSchema>;
 export type SignIn = z.output<typeof signInSchema>;
 export type SignInInput = z.input<typeof signInSchema>;

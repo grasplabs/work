@@ -3,6 +3,9 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { detectSignInFn } from "../src/admin/create-functions.ts";
+import { startClient } from "../src/admin/deployer-acts.ts";
+import { checkClientIdFn } from "../src/admin/deployer-reads.ts";
 import { cloudflareApi } from "../src/cloudflare/api.ts";
 import {
   clientPlacements,
@@ -17,16 +20,11 @@ import {
   provisionSteps,
 } from "../src/hosting/operation.ts";
 import { cloudLines, provisioningProgress } from "../src/hosting/progress.ts";
-import {
-  checkClientIdFn,
-  detectSignInFn,
-  startClient,
-} from "../src/provision/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { db, onChannel, staff } from "./hosting.ts";
+import { db, onChannel, smoke, staff } from "./hosting.ts";
 import { namespaceRelease } from "./namespace-release.ts";
 import { graspAccount, ownId } from "./own-destination.ts";
 import { callServerFn } from "./pages.ts";
@@ -89,6 +87,7 @@ const standInsForLookups = () => {
 const secrets: DeploySecrets = {
   routerKey: "test-router-key",
   clientKey: "test-client-key",
+  adminKey: "test-admin-key",
   shared: { connect: { COMPOSIO_API_KEY: "composio" } },
 };
 
@@ -249,7 +248,7 @@ describe("creating an organization", () => {
         router: {
           hosts: env.ROUTER_HOSTS,
           domain: "grasp.test",
-          smoke: { retryDelayMs: 0 },
+          smoke,
           namespace: clientsNamespace("production"),
           dispatcher: cloudflare.dispatcher(
             account.id,

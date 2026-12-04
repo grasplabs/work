@@ -1,7 +1,6 @@
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
-import { useRouteContext } from "@tanstack/react-router";
 import {
   createContext,
   use,
@@ -13,7 +12,7 @@ import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { isShortcut } from "../shortcuts.ts";
 import {
@@ -25,7 +24,7 @@ import {
 } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pendingAsk } from "./asked-questions.tsx";
-import { answeredAfterBuild } from "./build-answered.ts";
+import { useAnsweredAfterBuild } from "./build-answered.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import { closeChat, useChatLayout } from "./chat-layout.ts";
@@ -83,10 +82,10 @@ const useMatches = (query: string): boolean =>
 //
 // Where it may show is each page's to say (chat-presence.ts): not at all
 // on Chat's start or a chat's own page (chat-page.tsx), which are where to
-// ask, and the dock doesn't follow the person off them; none for Grasp staff who reach the onboarding alone: core refuses
-// them chats. What it is about is each page's to say too
-// (chat-subject.ts): an App's workspace has the chat that builds the App,
-// a workflow's page the one that draws it, docked beside them.
+// ask, and the dock doesn't follow the person off them. What it is about
+// is each page's to say too (chat-subject.ts): an App's workspace has the
+// chat that builds the App, a workflow's page the one that draws it,
+// docked beside them.
 
 /** The models a question may name, and the efforts each takes. */
 interface Offered {
@@ -124,20 +123,15 @@ export type ModelsUnavailable =
 const useModelsUnavailable = (
   models: Loaded<Offered> | undefined
 ): ModelsUnavailable | undefined => {
-  const { t } = useLingui();
+  const { i18n } = useLingui();
   if (models === undefined || models.state === "ready") {
     return models?.state === "ready" && models.data.models.length === 0
       ? { why: "provider" }
       : undefined;
   }
-  if (models.state === "offline") {
-    return {
-      why: "read",
-      text: t`Grasp can't be reached right now. Try again in a moment.`,
-    };
-  }
-  return models.state === "refused"
-    ? { why: "read", text: models.message }
+  const text = notLoadedText(models, i18n);
+  return models.state !== "missing" && text !== undefined
+    ? { why: "read", text }
     : undefined;
 };
 
@@ -148,19 +142,14 @@ interface ChatWords {
 }
 
 /**
- * Where the chat may show on this page (chat-presence.ts): nowhere for
- * Grasp staff who reach the onboarding alone, whom core refuses chats;
- * docked beside a page about a subject (chat-subject.ts), as part of it,
- * whatever its route says for anyone who isn't building there; on a
- * `phone`, its bar there too, to open it by.
+ * Where the chat may show on this page (chat-presence.ts): docked beside
+ * a page about a subject (chat-subject.ts), as part of it, whatever its
+ * route says for anyone who isn't building there; on a `phone`, its bar
+ * there too, to open it by.
  */
 const usePresenceHere = (phone: boolean): ChatPresence => {
-  const { identity } = useRouteContext({ from: "/_shell" });
   const presence = useChatPresence();
   const about = subjectOf(useShownSlot());
-  if (identity.onboardingOnly === true) {
-    return chatPresence.hidden;
-  }
   if (about === undefined) {
     return presence;
   }
@@ -202,15 +191,12 @@ const useQuestionSubject = (
 };
 
 const useGlobalChatValue = () => {
-  const { identity } = useRouteContext({ from: "/_shell" });
   const phone = useMatches(phoneQuery);
   const presence = usePresenceHere(phone);
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,
-  // and on a chat's own page too, where the dock has no place: anywhere
-  // the person may chat at all (not Grasp staff in the onboarding alone).
-  const chats = identity.onboardingOnly !== true;
-  const { value: models, readAgain } = useFrameRead(readModels, chats);
+  // and on a chat's own page too, where the dock has no place.
+  const { value: models, readAgain } = useFrameRead(readModels);
   const modelsUnavailable = useModelsUnavailable(models);
   const offered = models?.state === "ready" ? models.data : undefined;
   const words = useChatWords();
@@ -222,14 +208,19 @@ const useGlobalChatValue = () => {
   // What each question is about: the page's subject, on the box's bar.
   const subject = useQuestionSubject(slot);
   const { view, failure, gone } = useFollowedChat(chatId);
-  const { composer, ask, box, sendNow } = useAsk(
+  const { composer, ask, box, sendNow, continueTurn } = useAsk(
     chatId,
     offered?.models,
     offered?.efforts,
     slot,
     subject.about === undefined ? undefined : { subject: subject.about }
   );
-  const builds = useChatBuilds(chatId, view.running, view.worked);
+  // Read once the chat's follow said what it worked on, never before.
+  const builds = useChatBuilds(
+    view.loaded ? chatId : undefined,
+    view.running,
+    view.worked
+  );
   const { summary, retitle } = useChatSummary(chatId, view.running);
   // Core has no such chat (deleted, or not the person's): the next question
   // starts one, and a subject's is found again.
@@ -263,7 +254,7 @@ const useGlobalChatValue = () => {
     roomBeside,
     barHere: presence.bar,
   });
-  const { value: names } = useFrameRead(readChatNames, chats);
+  const { value: names } = useFrameRead(readChatNames);
   return {
     chatId,
     view,
@@ -276,6 +267,8 @@ const useGlobalChatValue = () => {
     ask,
     /** Has the agent take the questions queued behind its answer at once. */
     sendNow,
+    /** Picks up the chat's last turn where it was cut off (`ChatView.cutOff`). */
+    continueTurn,
     /** The Apps its agent builds, read as it writes them. */
     builds,
     /** The questions the chat's agent asked last, answered in the person's next message. */
@@ -377,7 +370,12 @@ export const useChatToggles = (): boolean => {
  * often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named.
  */
-export const useChatAbout = (subject: Subject | undefined, name: string) => {
+export const useChatAbout = (
+  subject: Subject | undefined,
+  name: string,
+  /** Whether the subject has no version yet: only then does `built` read the chat back. */
+  fresh = false
+) => {
   const chat = useGlobalChat();
   const slot = subject === undefined ? undefined : slotOf(subject);
   useEffect(() => {
@@ -393,12 +391,17 @@ export const useChatAbout = (subject: Subject | undefined, name: string) => {
   }, [slot, name]);
   const ours = slot !== undefined && chat.slot === slot;
   const running = ours && chat.view.running;
+  const answered = useAnsweredAfterBuild(
+    ours ? chat.chatId : undefined,
+    chat.view,
+    subject,
+    fresh
+  );
   return {
     chatId: ours ? chat.chatId : undefined,
     running,
     busy: running || (ours && chat.view.checking),
-    built:
-      ours && subject !== undefined && answeredAfterBuild(chat.view, subject),
+    built: ours && answered,
     worked: chat.view.worked,
     title: ours ? chat.summary?.title : undefined,
   };

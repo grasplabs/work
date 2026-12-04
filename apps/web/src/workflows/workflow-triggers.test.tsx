@@ -43,6 +43,8 @@ const base = {
   createdAt: "2026-10-30T09:00:00.000Z",
   start: "active" as const,
   events: null,
+  eventAction: null,
+  eventDescription: null,
 };
 
 const stoppedSchedule: WorkflowTrigger = {
@@ -80,6 +82,8 @@ const othersMail: WorkflowTrigger = {
   source: null,
   stopped: false,
   events: "active",
+  eventAction: "users.messages.list",
+  eventDescription: "New mail arrives in a mailbox",
 };
 
 const ownMail: WorkflowTrigger = {
@@ -789,7 +793,7 @@ describe("a workflow's Triggers", () => {
               connectionId: "connection-ms",
               resource: "invoices",
             },
-            actions: ["mail.list"],
+            actions: ["users.messages.list"],
             binding: "EVENTS",
           },
         },
@@ -797,7 +801,7 @@ describe("a workflow's Triggers", () => {
           request: {
             subject: { type: "trigger", triggerId: "trigger-mail-2" },
             object: { type: "connection", connectionId: "connection-ms" },
-            actions: ["mail.list"],
+            actions: ["users.messages.list"],
             binding: "EVENTS",
           },
         },

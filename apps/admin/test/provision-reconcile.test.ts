@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
   beforeAll,
   beforeEach,
@@ -10,20 +10,25 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { retryProvisioningFn } from "../src/admin/deployer-acts.ts";
 import { clientGrid } from "../src/clients/grid.ts";
-import { auditEvents, clientProvisions, releases } from "../src/db/schema.ts";
+import {
+  alerts,
+  auditEvents,
+  clientProvisions,
+  clients,
+} from "../src/db/schema.ts";
+import { failureKind } from "../src/failure-kind.ts";
 import {
   autoResumeAction,
   episodeOf,
   markNeedsAttention,
   needsAttentionAction,
 } from "../src/hosting/attention.ts";
-import { retryProvisioningFn } from "../src/hosting/functions.ts";
 import {
   reconcileClient,
   reconcileProvisioning,
 } from "../src/hosting/reconcile.ts";
-import { failureCause } from "../src/hosting/words.ts";
 import { createClient } from "../src/provision/control.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import worker from "../src/server.ts";
@@ -32,7 +37,9 @@ import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { db, onChannel, release, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
-import { ended, startsOf } from "./runs.ts";
+import { recordImported } from "./releases.ts";
+import { ended, holdSecretReadsOf, startsOf } from "./runs.ts";
+import type { HeldReads } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 import { setupPage } from "./setup-page.ts";
 
@@ -57,21 +64,17 @@ mockAccess();
 
 const hour = 60 * 60 * 1000;
 
-/** Far enough ahead that any backoff has passed. */
+/** Far enough ahead that any backoff, and its half hour, have passed. */
 const later = (): Date => new Date(Date.now() + 5 * hour);
+
+/** A minute ahead: well inside its half hour. */
+const soon = (): Date => new Date(Date.now() + 60_000);
 
 /** A release imported to provision with, built now: newer than any before it. */
 const importedRelease = async (): Promise<string> => {
   const manifest = await release();
   const now = new Date();
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: now,
-    importedAt: now,
-  });
+  await recordImported(manifest, now);
   return manifest.releaseId;
 };
 
@@ -81,6 +84,8 @@ const added = async (
 ): Promise<string> =>
   await createClient(env, staff, {
     hosting,
+    jurisdiction: "eu",
+    onboarding: "full",
     clientId: `acme-${crypto.randomUUID().slice(0, 8)}`,
     name: "Acme",
     signIn: {
@@ -161,6 +166,25 @@ const startedByStaff = async (clientId: string): Promise<string> => {
   }
   return result.runId;
 };
+
+/** What's kept to tell of `id`'s setup. */
+const toldOf = async (id: string) =>
+  await db
+    .select({
+      failing: alerts.failing,
+      event: alerts.event,
+      changedAt: alerts.changedAt,
+      pending: alerts.pending,
+    })
+    .from(alerts)
+    .where(eq(alerts.key, `setup:${id}`))
+    .get();
+
+/** The event a kept alert tells. */
+const eventOf = (row: { event: string } | undefined) =>
+  z
+    .looseObject({ kind: z.string(), reason: z.string(), since: z.number() })
+    .parse(JSON.parse(row?.event ?? "{}"));
 
 describe("provisioning that heals itself", () => {
   useStoreSecrets({ deployer: token });
@@ -249,16 +273,18 @@ describe("provisioning that heals itself", () => {
     }
   });
 
-  it("asks a person to look once its automatic resumes haven't got it through, keeps resuming, and a staff retry clears it", async () => {
+  it("asks a person to look once it isn't set up half an hour after staff last acted, keeps resuming, and a staff retry clears it", async () => {
     const clientId = await added();
     let runId = await startedByStaff(clientId);
     using runs = startsOf(adminWorkflows.provisionPlacedClient);
     const outcomes: string[] = [];
-    for (let tick = 0; tick < 5; tick += 1) {
+    // A minute in, then hours on.
+    const ticks = [soon(), later(), later(), later(), later()];
+    for (const at of ticks) {
       // oxlint-disable-next-line no-await-in-loop -- one tick after another
       await stopped(clientId, runId, "probe_clock_unarmed");
       // oxlint-disable-next-line no-await-in-loop -- one tick after another
-      outcomes.push(await reconcileClient(env, clientId, later()));
+      outcomes.push(await reconcileClient(env, clientId, at));
       runId = runs.started.at(-1) ?? runId;
     }
     await stopped(clientId, runId, "probe_clock_unarmed");
@@ -279,8 +305,8 @@ describe("provisioning that heals itself", () => {
       resumesSinceRetry: resumes.at(-1)?.attempt,
     }).toStrictEqual({
       outcomes: ["resumed", "resumed", "resumed", "resumed", "resumed"],
-      // Once, as its third automatic resume didn't get through.
-      recorded: [{ attempts: 3, code: "probe_clock_unarmed" }],
+      // Once, past its half hour, after its first automatic resume.
+      recorded: [{ attempts: 1, code: "probe_clock_unarmed" }],
       needing: {
         setup: "stuck",
         grid: { state: "needs_attention", reason: "stuck" },
@@ -292,6 +318,335 @@ describe("provisioning that heals itself", () => {
       resumesSinceRetry: 1,
     });
     await terminated(runs.started.at(-1) ?? "");
+  });
+
+  it.each([
+    { recorded: "running", error: null },
+    // An earlier try failed for something passing, and the run retries it.
+    { recorded: "failed", error: "probe_unanswered" },
+  ] as const)(
+    "ends an attempt that made no progress for half an hour, its operation $recorded, and resumes the client",
+    async ({ recorded, error }) => {
+      const clientId = await added();
+      // Each attempt hangs where it reads its client key: stuck where
+      // nothing of it moves, as one whose isolate died there.
+      const held: HeldReads[] = [];
+      using runs = startsOf(
+        adminWorkflows.provisionPlacedClient,
+        async (stub) => {
+          held.push(await holdSecretReadsOf(stub, "CLIENT_KEY"));
+        }
+      );
+      const runId = await startedByStaff(clientId);
+      await held[0]?.reached(1);
+      await db
+        .update(clientProvisions)
+        .set({ status: recorded, error })
+        .where(eq(clientProvisions.clientId, clientId));
+
+      try {
+        const moving = await reconcileClient(env, clientId);
+        const stale = await reconcileClient(
+          env,
+          clientId,
+          new Date(Date.now() + 31 * 60_000)
+        );
+        const first = await adminWorkflow(
+          env,
+          adminWorkflows.provisionPlacedClient
+        )
+          .get(runId)
+          .then(async (run) => await run.status());
+        const resumes = await detailsOf(clientId, autoResumeAction);
+        const view = await getProvisioning(env, clientId);
+
+        expect({
+          // Its run still goes: another run has it.
+          moving:
+            recorded === "running"
+              ? moving === "progressing"
+              : moving === "refused",
+          stale,
+          first: first.status,
+          starts: runs.started.length,
+          after: resumes.map(({ after }) => after),
+          // Its resume runs, as its own: shown working.
+          phase: view?.phase,
+        }).toStrictEqual({
+          moving: true,
+          stale: "resumed",
+          first: "terminated",
+          starts: 2,
+          after: ["run_stale"],
+          phase: "provisioning",
+        });
+      } finally {
+        for (const reads of held) {
+          reads.release();
+        }
+      }
+      await terminated(runs.started.at(-1) ?? "");
+    }
+  );
+
+  it("ends a retry that hangs before its first step, its operation an earlier run's, and resumes the client", async () => {
+    const clientId = await added();
+    // An earlier run stopped, recorded on the operation.
+    await stopped(clientId, await startedByStaff(clientId), "probe_unanswered");
+    // Staff's retry hangs where it reads its client key, before it records
+    // anything of its own.
+    const held: HeldReads[] = [];
+    using runs = startsOf(
+      adminWorkflows.provisionPlacedClient,
+      async (stub) => {
+        held.push(await holdSecretReadsOf(stub, "CLIENT_KEY"));
+      }
+    );
+    const retry = await startedByStaff(clientId);
+    await held[0]?.reached(1);
+
+    try {
+      const stale = await reconcileClient(
+        env,
+        clientId,
+        new Date(Date.now() + 31 * 60_000)
+      );
+      const retried = await adminWorkflow(
+        env,
+        adminWorkflows.provisionPlacedClient
+      )
+        .get(retry)
+        .then(async (run) => await run.status());
+      const resumes = await detailsOf(clientId, autoResumeAction);
+
+      expect({
+        stale,
+        ended: retried.status,
+        starts: runs.started.length,
+        after: resumes.map(({ after }) => after),
+      }).toStrictEqual({
+        stale: "resumed",
+        ended: "terminated",
+        starts: 2,
+        after: ["run_stale"],
+      });
+    } finally {
+      for (const reads of held) {
+        reads.release();
+      }
+    }
+    await terminated(runs.started.at(-1) ?? "");
+  });
+
+  it("waits on a channel with no release yet, starts by itself once one is promoted, and counts its time from then, not from when it was added", async () => {
+    // Added hours ago, on a channel nothing was promoted to yet.
+    const clientId = await added();
+    await db
+      .update(clients)
+      .set({ channel: "beta" })
+      .where(eq(clients.id, clientId));
+    await db
+      .update(auditEvents)
+      .set({ at: new Date(Date.now() - 2 * hour) })
+      .where(
+        and(
+          eq(auditEvents.clientId, clientId),
+          eq(auditEvents.action, "client.create")
+        )
+      );
+    using runs = startsOf(adminWorkflows.provisionPlacedClient);
+
+    const waiting = await reconcileClient(env, clientId, later());
+    const view = await getProvisioning(env, clientId);
+    await onChannel(await importedRelease(), "beta");
+    const started = await reconcileClient(env, clientId, later());
+    // Minutes since it started: nobody is asked to look at it yet.
+    await stopped(clientId, runs.started.at(-1) ?? "", "probe_unanswered");
+    const afterStart = await reconcileClient(
+      env,
+      clientId,
+      new Date(Date.now() + 6 * 60_000)
+    );
+
+    expect({
+      waiting,
+      notStarted: view?.notStarted,
+      started,
+      afterStart,
+      starts: runs.started.length,
+      asked: await detailsOf(clientId, needsAttentionAction),
+    }).toStrictEqual({
+      waiting: "waiting",
+      notStarted: "no_release",
+      started: "resumed",
+      afterStart: "resumed",
+      starts: 2,
+      asked: [],
+    });
+    await terminated(runs.started.at(-1) ?? "");
+  });
+
+  it("tells Discord once an episode that setting an organization up needs a person, again in a new episode, and once one hasn't started for half an hour", async () => {
+    const clientId = await added();
+    await stopped(
+      clientId,
+      await startedByStaff(clientId),
+      "resource_outside_jurisdiction"
+    );
+    using runs = startsOf(adminWorkflows.provisionPlacedClient);
+
+    await reconcileClient(env, clientId, later());
+    const first = await toldOf(clientId);
+    await reconcileClient(env, clientId, later());
+    const again = await toldOf(clientId);
+    // Staff retry: a new episode, stopped the same way.
+    await stopped(
+      clientId,
+      await startedByStaff(clientId),
+      "resource_outside_jurisdiction"
+    );
+    await reconcileClient(env, clientId, later());
+    const newEpisode = await toldOf(clientId);
+    // One that can't start: told past its half hour, not before.
+    const waiting = await added();
+    await db
+      .update(clients)
+      .set({ channel: "edge" })
+      .where(eq(clients.id, waiting));
+    await reconcileClient(env, waiting, soon());
+    const notYet = await toldOf(waiting);
+    await reconcileClient(env, waiting, later());
+    const notStarted = await toldOf(waiting);
+
+    expect({
+      first: { failing: first?.failing, ...eventOf(first), since: 0 },
+      // The same row, never told again.
+      again:
+        again?.event === first?.event &&
+        again?.changedAt.getTime() === first?.changedAt.getTime() &&
+        again?.pending === first?.pending,
+      newEpisode: eventOf(newEpisode).since > eventOf(first).since,
+      notYet,
+      notStarted: {
+        kind: eventOf(notStarted).kind,
+        reason: eventOf(notStarted).reason,
+        code: eventOf(notStarted).code,
+      },
+      starts: runs.started.length,
+    }).toStrictEqual({
+      first: {
+        failing: true,
+        kind: "setup_needs_person",
+        clientId,
+        reason: "needs_person",
+        code: "resource_outside_jurisdiction",
+        since: 0,
+      },
+      again: true,
+      newEpisode: true,
+      notYet: undefined,
+      notStarted: {
+        kind: "setup_needs_person",
+        reason: "not_started",
+        code: "no_release",
+      },
+      // Staff's retry alone: nothing a person must fix is resumed.
+      starts: 1,
+    });
+  });
+
+  it("records a person needed and tells it in one write: one refused leaves neither, and the next look makes both, once", async () => {
+    const clientId = await added();
+    await stopped(
+      clientId,
+      await startedByStaff(clientId),
+      "resource_outside_jurisdiction"
+    );
+    // The first tell is refused, as the database refuses a write.
+    let refused = 0;
+    const refusing = new Proxy(env.DB, {
+      get: (target, name): unknown => {
+        if (name === "prepare") {
+          return (query: string) => {
+            if (refused === 0 && /insert into "alerts"/iu.test(query)) {
+              refused += 1;
+              throw new Error("the write was refused");
+            }
+            return target.prepare(query);
+          };
+        }
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const failed = await reconcileClient(
+      { ...env, DB: refusing },
+      clientId,
+      later()
+    ).then(
+      () => null,
+      (error: unknown) => (error instanceof Error ? error.message : "other")
+    );
+    const lost = {
+      told: await toldOf(clientId),
+      asked: await detailsOf(clientId, needsAttentionAction),
+    };
+    await reconcileClient(env, clientId, later());
+    const told = await toldOf(clientId);
+    await reconcileClient(env, clientId, later());
+    const again = await toldOf(clientId);
+
+    expect({
+      refused,
+      failed,
+      lost,
+      told: told?.failing,
+      once:
+        again?.changedAt.getTime() === told?.changedAt.getTime() &&
+        again?.pending === told?.pending,
+      asked: await detailsOf(clientId, needsAttentionAction),
+    }).toStrictEqual({
+      refused: 1,
+      failed: "the write was refused",
+      lost: { told: undefined, asked: [] },
+      told: true,
+      once: true,
+      asked: [{ attempts: 0, code: "resource_outside_jurisdiction" }],
+    });
+  });
+
+  it("records a person needed, and tells it, only while what it says holds: never for an episode staff started afresh since, nor a client set up since", async () => {
+    const restarted = await added();
+    const stale = await episodeOf(db, restarted);
+    // Staff started it again since that episode was read.
+    await stopped(
+      restarted,
+      await startedByStaff(restarted),
+      "probe_unanswered"
+    );
+    const setUp = await added();
+    const read = await episodeOf(db, setUp);
+    await db
+      .update(clients)
+      .set({ status: "active" })
+      .where(eq(clients.id, setUp));
+    const need = { reason: "stuck" as const, code: "probe_unanswered" };
+
+    expect({
+      restarted: await markNeedsAttention(db, restarted, stale, need),
+      setUp: await markNeedsAttention(db, setUp, read, need),
+      told: [await toldOf(restarted), await toldOf(setUp)],
+      asked: [
+        await detailsOf(restarted, needsAttentionAction),
+        await detailsOf(setUp, needsAttentionAction),
+      ],
+    }).toStrictEqual({
+      restarted: false,
+      setUp: false,
+      told: [undefined, undefined],
+      asked: [[], []],
+    });
   });
 
   it("never starts an organization on its own premises, or asks anyone to look at it", async () => {
@@ -434,9 +789,13 @@ describe("provisioning that heals itself", () => {
   it("records no attention in an episode staff have since started afresh", async () => {
     const clientId = await added();
     await stopped(clientId, await startedByStaff(clientId), "probe_unanswered");
+    // Its episode began an hour ago.
+    await db
+      .update(auditEvents)
+      .set({ at: sql`${auditEvents.at} - ${hour}` })
+      .where(eq(auditEvents.clientId, clientId));
     const stale = await episodeOf(db, clientId);
-    // Staff act on it before the reconciler records anything.
-    await scheduler.wait(2);
+    // Staff act on it again before the reconciler records anything.
     await stopped(clientId, await startedByStaff(clientId), "probe_unanswered");
 
     const recorded = await markNeedsAttention(db, clientId, stale, {
@@ -511,15 +870,22 @@ describe("provisioning that heals itself", () => {
   });
 });
 
-describe("what a stopped provisioning needs", () => {
-  it("is a retry for what passes, the release's for what a release fixes, and a person's for the rest", () => {
+describe("what a failure needs", () => {
+  it("is the platform's for what's never the release's doing, passes for what a retry gets past, is the release's for what a release fixes, and a person's for the rest", () => {
     expect(
       [
+        "cloudflare_429",
+        "d1_overloaded",
+        "run_not_created",
         "probe_unanswered",
         "run_gone",
         "unexpected",
+        "attempt_lost: core",
         "cloudflare_503_10013",
-        "cloudflare_429",
+        "cloudflare_408",
+        "cloudflare_0",
+        "cloudflare_200_7000",
+        "d1_migration_failed",
         "unknown_worker",
         "resource_outside_jurisdiction",
         "foreign_resource",
@@ -527,20 +893,27 @@ describe("what a stopped provisioning needs", () => {
         "cloudflare_403_10000",
         "store_secret_missing: DEPLOYER_API_TOKEN",
         "client_domain_unset",
-      ].map(failureCause)
+      ].map(failureKind)
     ).toStrictEqual([
-      "retry",
-      "retry",
-      "retry",
-      "retry",
-      "retry",
+      "platform",
+      "platform",
+      "platform",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
+      "transient",
       "release",
-      "staff",
-      "staff",
-      "staff",
-      "staff",
-      "staff",
-      "staff",
+      "release",
+      "person",
+      "person",
+      "person",
+      "person",
+      "person",
+      "person",
     ]);
   });
 });

@@ -6,7 +6,7 @@
 
 import type { FlowStep, OnboardingFlow } from "./onboarding-flow.ts";
 
-/** How much each source counts towards what Grasp knows, in percent. */
+/** How much each source counts towards what Grasp knows, against the others (`knownPercent`). */
 export const knownWeights = {
   /** The kickoff with the sponsor, and the website. */
   kickoff: 20,
@@ -16,8 +16,6 @@ export const knownWeights = {
   sources: 5,
   /** The documents shared. */
   documents: 5,
-  /** Pulse: the tools in use. */
-  tools: 5,
   /** Who leads which team. */
   leads: 10,
   /** The interviews: the leads', then everyone else's, half each. */
@@ -33,7 +31,6 @@ const knownSources: readonly KnownSource[] = [
   "people",
   "sources",
   "documents",
-  "tools",
   "leads",
   "conversations",
   "review",
@@ -57,7 +54,6 @@ export const knownSourcesOf = (flow: OnboardingFlow): KnownSource[] => {
     people: on("company"),
     sources: on("sources"),
     documents: on("documents"),
-    tools: on("pulse"),
     leads: on("leads"),
     conversations: on("interviews"),
     review: on("interviews"),
@@ -67,7 +63,7 @@ export const knownSourcesOf = (flow: OnboardingFlow): KnownSource[] => {
 
 /**
  * How much Grasp knows, in percent of what `parts` could come to: of all
- * of it for the whole onboarding, whose weights add up to 100. Where
+ * of it for the whole onboarding. Where
  * nothing is asked, there is nothing left to know.
  */
 export const knownPercent = (
@@ -113,26 +109,9 @@ export interface GateView {
    * taken back since may be given again without waiting to be ready.
    */
   openedAt: string | null;
-  /**
-   * Grasp's staff access, as the company's admin sees it: whether staff
-   * may come in now, what they reach, and until when; null when the
-   * admin opened no window.
-   */
-  staff: {
-    open: boolean;
-    scope: "full" | "onboarding";
-    /** ISO 8601. */
-    until: string;
-  } | null;
 }
 
 /** The gate over `/rpc`: read by the company's admin and staff, moved by staff only. */
 export interface OnboardingGateApi {
   view: () => Promise<GateView>;
-  /**
-   * Ends Grasp's staff access, as the company's admin (never staff): every
-   * staff session ends now, and the window the admin opened lets nobody
-   * in again.
-   */
-  endStaffAccess: () => Promise<GateView>;
 }

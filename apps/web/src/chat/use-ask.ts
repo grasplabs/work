@@ -6,13 +6,13 @@ import {
   seedTitleOf,
 } from "@grasp-os/shared/chat";
 import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
-import { failureText } from "@grasp-os/shared/errors";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
 import { activeChat, setActiveChat } from "./active-chat.ts";
@@ -627,6 +627,24 @@ export const useAsk = (
       await session.chats.sendNow(id);
     });
   };
+  /**
+   * Picks up chat `id`'s last turn where it was cut off, with the model and
+   * effort chosen now: one at a time, as a question goes, so a second press
+   * takes nothing twice.
+   */
+  const continueTurn = async (id: string): Promise<void> => {
+    if (sending.current) {
+      return;
+    }
+    sending.current = true;
+    await run(async (session) => {
+      await session.chats.continueTurn(id, {
+        model,
+        ...(effort === undefined ? {} : { effort }),
+      });
+    });
+    sending.current = false;
+  };
   return {
     composer: {
       text,
@@ -683,5 +701,6 @@ export const useAsk = (
      */
     box,
     sendNow,
+    continueTurn,
   };
 };

@@ -1,10 +1,6 @@
 import { chunkBytes } from "@grasp-os/shared/chunks";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { pageLimits } from "@grasp-os/shared/pages";
-import {
-  maxCapturedLines,
-  maxCapturedMessage,
-} from "@grasp-os/shared/quiet-isolate";
 import type {
   HeldPool,
   RpcAccountingLimits,
@@ -17,7 +13,6 @@ import {
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { RpcSession, WebSocketTransport } from "capnweb";
-import { z } from "zod";
 
 import { sessionMaxRuns } from "./call-limits.ts";
 import { capabilityMarker } from "./on-prem/sandbox-capability.ts";
@@ -29,6 +24,7 @@ import {
   sandboxMemoryHeader,
   sandboxOwnerHeader,
   sandboxParentHeader,
+  sandboxProgramHeader,
   sandboxSubOwnerHeader,
   sandboxWaitHeader,
 } from "./sandbox-headers.ts";
@@ -71,11 +67,11 @@ export type SessionArgument =
 /**
  * A module of the release's own platform code (the App compiler, the
  * package builder, and what they load), as its bytes: JavaScript, a JSON
- * module or a WebAssembly module, which the sandbox host reads a chunk at
- * a time (`platformModules`).
+ * module, a WebAssembly module or a data module (bytes as they are), which
+ * the sandbox host reads a chunk at a time (`platformModules`).
  */
 export interface PlatformModule {
-  readonly type: "js" | "json" | "wasm";
+  readonly type: "js" | "json" | "wasm" | "data";
   readonly bytes: Uint8Array;
 }
 
@@ -99,9 +95,10 @@ export interface SessionCall {
   readonly nodejsCompat?: boolean;
   /**
    * Whether the isolate gets `AsyncLocalStorage` alone (`nodejs_als`), as
-   * workflow code's run bindings need it: what core's Loader gives it off
-   * the sandbox host (workflows/sealed-isolate.ts, `sealedSandbox`), never the rest
-   * of Node.js.
+   * workflow code's run bindings and an App function's call runtime need
+   * it: what core's Loader gives them off the sandbox host
+   * (workflows/sealed-isolate.ts, `sealedSandbox`; release-runner.ts,
+   * `functionSandbox`), never the rest of Node.js.
    */
   readonly asyncContext?: boolean;
   /**
@@ -113,13 +110,6 @@ export interface SessionCall {
   readonly entrypoint: string;
   readonly method: string;
   readonly args: readonly SessionArgument[];
-  /**
-   * Takes what the call writes with `console`, bounded, once it settled
-   * (`consoleLinesOf`): a draft's sealed preview's, for the agent's check
-   * of it, as a Loader tail would on Cloudflare (server-logs.ts). Any
-   * other call's output is dropped (@grasp-os/shared/quiet-isolate).
-   */
-  readonly console?: (lines: ConsoleLine[]) => unknown;
   /** CPU time the call may use: the runtime's limit on Cloudflare. */
   readonly cpuMs: number;
   /** Wall-clock time the call may take, waits included. */
@@ -136,6 +126,14 @@ export interface SessionCall {
    * code's word.
    */
   readonly subOwner?: string;
+  /**
+   * The platform program the call runs, by its key (`programKey`,
+   * platform-sandbox.ts): the supervisor runs it on a process that keeps
+   * it loaded between calls, never on one that ran anything else, and the
+   * sandbox host reads its modules only the first time. Core's own
+   * programs only, never App code.
+   */
+  readonly program?: string;
   /**
    * The session (its call ID) this one is the child of: a call the parent
    * made and waits for (an App function a Code Mode run calls). The
@@ -188,45 +186,8 @@ export const inOrderReader = (
 /** A call made in a session already open, in its process. */
 export type NestedCall = Pick<
   SessionCall,
-  "mainModule" | "modules" | "entrypoint" | "method" | "args" | "console"
+  "mainModule" | "modules" | "entrypoint" | "method" | "args" | "asyncContext"
 >;
-
-/** One line a call wrote with `console`, as the sandbox host records it. */
-export interface ConsoleLine {
-  /** When, in milliseconds since the epoch. */
-  at: number;
-  level: "debug" | "info" | "log" | "warn" | "error";
-  message: string;
-}
-
-const consoleLinesSchema = z
-  .array(
-    z.strictObject({
-      at: z.number(),
-      level: z.enum(["debug", "info", "log", "warn", "error"]),
-      message: z.string().max(maxCapturedMessage),
-    })
-  )
-  .max(maxCapturedLines);
-
-/**
- * `sink` as the call's console sink: what the isolate hands it read as
- * lines, bounded as the sandbox host bounds them, and taken once. It comes
- * from the App's isolate, so anything else is dropped, never trusted.
- */
-export const consoleSinkOf = (
-  sink: (lines: ConsoleLine[]) => unknown
-): ((given: unknown) => Promise<void>) => {
-  let taken = false;
-  return async (given) => {
-    const lines = consoleLinesSchema.safeParse(given);
-    if (taken || !lines.success) {
-      return;
-    }
-    taken = true;
-    await sink(lines.data);
-  };
-};
 
 /**
  * Runs `call` in the open session it was given for, as the session's own
@@ -541,6 +502,14 @@ const endSession = async (
   }
 };
 /**
+ * How core tells the supervisor a call it didn't give up on is over: as
+ * ended, but a program's call that didn't answer as given up on, so the
+ * process the supervisor would keep for the program goes instead.
+ */
+const endingOf = (call: SessionCall, answered: boolean): "end" | "cancel" =>
+  call.program !== undefined && !answered ? "cancel" : "end";
+
+/**
  * Rejects with `error` after `ms`, unless `signal` aborts first: then it
  * resolves, with no rejection left for anyone to handle.
  */
@@ -600,6 +569,9 @@ const openSession = async (
         ...(call.subOwner === undefined
           ? {}
           : { [sandboxSubOwnerHeader]: asOwner(call.subOwner) }),
+        ...(call.program === undefined
+          ? {}
+          : { [sandboxProgramHeader]: call.program }),
       },
       signal:
         signal === undefined
@@ -879,7 +851,10 @@ export const runInSession = async (
   // only what the sandbox host makes of them.
   const callIn = (
     given: NestedCall &
-      Pick<SessionCall, "platformModules" | "nodejsCompat" | "asyncContext">,
+      Pick<
+        SessionCall,
+        "platformModules" | "nodejsCompat" | "asyncContext" | "program"
+      >,
     isCallLive: () => boolean
   ): unknown => {
     const specs: Record<string, { methods: string[] } | { function: true }> =
@@ -896,14 +871,6 @@ export const runInSession = async (
     const args = given.args.map((arg) =>
       "capability" in arg ? { capability: named(arg.capability) } : arg
     );
-    const sink =
-      given.console === undefined
-        ? {}
-        : {
-            consoleSink: named(
-              functionCapability(consoleSinkOf(given.console))
-            ),
-          };
     // Platform modules go as their sizes, read through a reader of their
     // own in their order: the sandbox host takes no more than they are.
     const platform = Object.entries(given.platformModules ?? {});
@@ -943,8 +910,8 @@ export const runInSession = async (
         capabilities: specs,
         nodejsCompat: given.nodejsCompat === true,
         ...(given.asyncContext === true ? { asyncContext: true } : {}),
+        ...(given.program === undefined ? {} : { program: given.program }),
         ...chunked,
-        ...sink,
       },
       stubs,
     ]);
@@ -1040,15 +1007,21 @@ export const runInSession = async (
     if (call.lingerMs !== undefined && !closed) {
       await scheduler.wait(call.lingerMs);
     }
+    // Told the call is over before the socket closes, as only core knows
+    // it has the answer: the supervisor keeps a program's process only on
+    // that word, never on a close it can't tell from core going away
+    // mid-call. A program's call that didn't answer (its program failed to
+    // load, or threw) is ended as given up on, so its process goes rather
+    // than serve the program's next call. Its close alone may never reach
+    // the supervisor either (the handshake waits on the sandbox host): it
+    // frees the process when told.
+    if (!told && !closed) {
+      await endSession(host, id, endingOf(call, answered !== undefined));
+    }
     try {
       socket.close(1000, "The call is over.");
     } catch {
       // Closed already.
-    }
-    // Its close alone may never reach the supervisor (the handshake waits
-    // on the sandbox host): it frees the process when told.
-    if (!told && !closed) {
-      await endSession(host, id, "end");
     }
   }
 };

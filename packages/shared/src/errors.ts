@@ -159,14 +159,15 @@ export const failureText = (error: unknown): string =>
 
 /** Why core refused a request before it reached any feature. */
 export const requestErrors = defineErrorFamily({
-  "request.forbidden": "Forbidden.",
-  "request.not_found": "Not found.",
+  "request.forbidden": "You don't have access to this.",
+  "request.not_found": "This page or item doesn't exist.",
   "request.upgrade_required":
     "This endpoint only accepts WebSocket connections.",
   "request.rate_limited": "Too many requests. Try again in a minute.",
   "request.too_deep": "A value in the request nests deeper than values may.",
   "request.too_large": "A value in the request holds more than a request may.",
-  "request.timeout": "The request took too long to arrive. Try again.",
+  "request.timeout":
+    "This took too long to reach Grasp. Check your internet connection and try again.",
   "request.unsupported_value":
     "A value in the request is of a kind calls don't take.",
   "request.too_expensive":
@@ -176,7 +177,7 @@ export const requestErrors = defineErrorFamily({
 /** Why a call needs a person to sign in (again). */
 export const authErrors = defineErrorFamily({
   "auth.principal_changed":
-    "Someone else signed in on this browser since this page was opened.",
+    "Someone else signed in on this browser. Reload the page to continue as them.",
   "auth.unauthenticated": "Sign in to continue.",
 });
 
@@ -185,7 +186,8 @@ export const authErrors = defineErrorFamily({
  * cause: that stays in the logs.
  */
 export const internalErrors = defineErrorFamily({
-  "internal.unexpected": "Something went wrong.",
+  "internal.unexpected":
+    "Something went wrong. Try again, and contact Grasp support if it keeps happening.",
 });
 
 /**

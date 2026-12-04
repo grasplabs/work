@@ -1,6 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheckpoint } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
 import type { SQL } from "drizzle-orm";
@@ -25,10 +24,8 @@ import { callObject } from "./durable-objects.ts";
 // a workflow's: draft-watch.ts): each call made once its caller's kind
 // let them in (a workflow's: workflow-editor.ts `workflowDrafted`), with
 // what is live of the subject as that check read it. Each call is made
-// again should a restart break it on its way (`callDraft`), which a
-// change's key makes safe; an object still on the release before, which
-// lacks a method, is `draft.unavailable`, to try again: there is no other
-// place a draft is kept.
+// again should a restart break it on its way (`callObject`), which a
+// change's key makes safe: there is no other place a draft is kept.
 
 /**
  * A subject's draft object, as core calls it (draft-store.ts, behind each
@@ -86,25 +83,6 @@ export interface Drafted {
   ) => BatchItem<"sqlite">;
 }
 
-/** How workerd refuses a method an object of the release before lacks. */
-const lacking = "The RPC receiver does not implement the method";
-
-/**
- * Makes `call` to a draft's object (`callObject`): `draft.unavailable`
- * from one still on the release before, for the minutes a deploy takes
- * to reach every object.
- */
-export const callDraft = async <T>(call: () => Promise<T>): Promise<T> => {
-  try {
-    return await callObject(call);
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith(lacking)) {
-      throw draftErrors.create("draft.unavailable");
-    }
-    throw error;
-  }
-};
-
 /** `by` as a draft's object names who calls (`Who`). */
 export const whoOf = (by: Pick<Acting, "userId" | "staff" | "actor">): Who => ({
   personId: by.userId,
@@ -129,21 +107,21 @@ export const draftOfObject = async ({
   live,
   object,
 }: Drafted): Promise<Draft> =>
-  summaryOf(subject, await callDraft(async () => await object().draft(live)));
+  summaryOf(subject, await callObject(async () => await object().draft(live)));
 
 /** The draft of `drafted` whole: every file. */
 export const filesOfObject = async ({
   live,
   object,
 }: Drafted): Promise<DraftFiles> =>
-  await callDraft(async () => await object().files(live));
+  await callObject(async () => await object().files(live));
 
 /** The file at `path` of `drafted`'s draft, read at one revision (draft-store.ts `file`). */
 export const fileOfObject = async (
   { live, object }: Drafted,
   path: string
 ): Promise<DraftFile> =>
-  await callDraft(async () => await object().file(live, path));
+  await callObject(async () => await object().file(live, path));
 
 /**
  * Writes `changes` (and, given, an App's own `definition`) into the draft
@@ -175,7 +153,7 @@ export const writeToObject = async (
   };
   return summaryOf(
     subject,
-    await callDraft(async () => await object().write(live, writer, change))
+    await callObject(async () => await object().write(live, writer, change))
   );
 };
 
@@ -192,7 +170,7 @@ export const keepMadeInObject = async (
 ): Promise<void> => {
   const writer: Writer = { ...whoOf(by), chat, detail: {} };
   const key = crypto.randomUUID();
-  await callDraft(async () => {
+  await callObject(async () => {
     await object().keepMade(live, writer, key);
   });
 };
@@ -207,14 +185,14 @@ export const chatsOfObject = async (
   { live, object }: Drafted,
   workspaceId: string
 ): Promise<string[]> =>
-  await callDraft(async () => await object().chats(live, workspaceId));
+  await callObject(async () => await object().chats(live, workspaceId));
 
 /** The draft's checkpoints, newest first: a page (`DraftsApi.checkpoints`). */
 export const checkpointsOfObject = async (
   { live, object }: Drafted,
   before?: number
 ): Promise<DraftCheckpoint[]> =>
-  await callDraft(async () => await object().checkpoints(live, before));
+  await callObject(async () => await object().checkpoints(live, before));
 
 /**
  * Makes what `from` holds, a checkpoint's content or a version's, the
@@ -227,7 +205,7 @@ export const restoreInObject = async (
   revision: number
 ): Promise<DraftCheckpoint> => {
   const restored = { from, over: revision, key: crypto.randomUUID() };
-  return await callDraft(
+  return await callObject(
     async () => await object().restore(live, whoOf(by), restored)
   );
 };
@@ -239,7 +217,7 @@ export const discardInObject = async (
   revision: number
 ): Promise<void> => {
   const discarded = { over: revision, key: crypto.randomUUID() };
-  await callDraft(
+  await callObject(
     async () => await object().discard(live, whoOf(by), discarded)
   );
 };
@@ -249,11 +227,11 @@ export const stateOfObject = async ({
   live,
   object,
 }: Drafted): Promise<DraftState> =>
-  await callDraft(async () => await object().state(live));
+  await callObject(async () => await object().state(live));
 
 /** What checkpoint `number` of `drafted`'s draft held (`DraftState`). */
 export const checkpointOfObject = async (
   { live, object }: Drafted,
   number: number
 ): Promise<DraftState> =>
-  await callDraft(async () => await object().checkpointState(live, number));
+  await callObject(async () => await object().checkpointState(live, number));

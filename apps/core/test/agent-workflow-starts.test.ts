@@ -1,9 +1,13 @@
+import { agentErrors } from "@grasp-os/shared/agent";
+import { waitingOf } from "@grasp-os/shared/chat";
 import { chatIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
+import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { readSourceVersionAs, workBrain } from "../src/brain-next.ts";
@@ -16,6 +20,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { chatObjectOf, openTestRun, personalChatsOf } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
@@ -43,7 +48,7 @@ type Session = Awaited<ReturnType<typeof signedInApi>>;
  */
 const workflowFor = async (userId: string, shared = true) => {
   const builder = await signedInApi(idp, "builder");
-  const by = await memberOf(env.DB, builder.userId);
+  const by = await memberOf(env, builder.userId);
   if (by === undefined) {
     throw new Error("Expected the builder to be a member");
   }
@@ -97,7 +102,7 @@ const chatOf = async (
       runId,
       ...(via === undefined ? {} : { via }),
     };
-    return exports.WorkflowsApi({ props: scope });
+    return new WorkflowsApi(env, scope);
   };
   return { chatId, workflows: await inRun(), inRun };
 };
@@ -252,6 +257,118 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     });
   });
 
+  it("sends each start its chat's agent holds to the chat's page as it waits, by the workflow's title as the Inbox lists it, and no more once it is confirmed or declined", async () => {
+    const person = await signedInApi(idp, "user");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    // Called where people read it by its title, in the chat as in the Inbox.
+    await builder.api.workflowResources.setTitle(workflow.id, "Greet someone");
+    const { chatId, workflows } = await chatOf(chats, person);
+    const page = await followedChat(
+      chatObjectOf(chats.stub, chatId),
+      person.userId
+    );
+    /** The starts the page was sent last, by what each starts with. */
+    const sent = () => {
+      const waits = page.frames.findLast((frame) => frame.waits)?.waits;
+      const read = waits && waitingOf(waits, "start");
+      return read !== undefined && "found" in read
+        ? read.found.map(({ workflow: id, workflowName, args }) => ({
+            id,
+            workflowName,
+            args,
+          }))
+        : undefined;
+    };
+    /** Waits until the page was sent `starts`. */
+    const sentNow = async (starts: unknown) => {
+      await vi.waitFor(
+        () => {
+          expect(sent()).toStrictEqual(starts);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    };
+    await sentNow([]);
+    const ada = await workflows.start(workflow.id, { who: "Ada" }, "ada");
+    await workflows.start(workflow.id, { who: "Bo" }, "bo");
+    const named = { id: workflow.id, workflowName: "Greet someone" };
+    await sentNow([
+      { ...named, args: { who: "Ada" } },
+      { ...named, args: { who: "Bo" } },
+    ]);
+    await person.api.heldStarts.decline(ada.held);
+    await sentNow([{ ...named, args: { who: "Bo" } }]);
+    const [bo] = await person.api.heldStarts.list();
+    expect(bo?.workflowName).toBe("Greet someone");
+    await person.api.heldStarts.confirm(bo?.id ?? "", bo?.argsHash ?? "");
+    await sentNow([]);
+
+    await expect(runsOf(workflow.id)).resolves.toHaveLength(1);
+  });
+
+  it("takes a start refused just after it was held, an erasure found meanwhile, off its chat's page: its card never stays", async () => {
+    const person = await signedInApi(idp, "user");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    const { chatId, workflows } = await chatOf(chats, person);
+    const page = await followedChat(
+      chatObjectOf(chats.stub, chatId),
+      person.userId
+    );
+    /** How many starts the page was sent last; none before its first. */
+    const shown = () => {
+      const waits = page.frames.findLast((frame) => frame.waits)?.waits;
+      const read = waits && waitingOf(waits, "start");
+      return read !== undefined && "found" in read ? read.found.length : -1;
+    };
+    // The check after it is held finds an erasure, once the page shows its
+    // card: as one found between the two checks would. Told by flags, the
+    // object runs in its own context.
+    // oxlint-disable-next-line typescript/unbound-method -- called with its conversation below
+    const { holdChecked } = AgentConversation.prototype;
+    let checks = 0;
+    const spy = vi
+      .spyOn(AgentConversation.prototype, "holdChecked")
+      .mockImplementation(async function checked(
+        this: AgentConversation,
+        ...args: Parameters<AgentConversation["holdChecked"]>
+      ) {
+        checks += 1;
+        if (checks < 2) {
+          return await holdChecked.apply(this, args);
+        }
+        while (shown() < 1) {
+          // oxlint-disable-next-line no-await-in-loop -- until the page shows the card
+          await scheduler.wait(10);
+        }
+        throw agentErrors.create("agent.erasure_unchecked");
+      });
+    onTestFinished(() => {
+      spy.mockRestore();
+    });
+
+    const refused = await outcome(
+      workflows.start(workflow.id, { who: "Ada" }, "ada")
+    );
+    await vi.waitFor(
+      () => {
+        expect(shown()).toBe(0);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({
+      refused,
+      listed: await person.api.heldStarts.list(),
+    }).toStrictEqual({
+      refused: "agent.erasure_unchecked",
+      listed: [],
+    });
+  });
+
   it("starts the version live as its person confirms it, one published since it was held too", async () => {
     const person = await signedInApi(idp, "user");
     const { workflow, builder } = await workflowFor(person.userId);
@@ -259,7 +376,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await grantStart(builder, chats.agent.agentId, workflow.id);
     const { workflows } = await chatOf(chats, person);
     const held = await workflows.start(workflow.id, { who: "Ada" }, "greet");
-    const by = await memberOf(env.DB, builder.userId);
+    const by = await memberOf(env, builder.userId);
     if (by === undefined) {
       throw new Error("Expected the builder to be a member");
     }
@@ -636,75 +753,6 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     });
   });
 
-  it("refuses a start held under another agent than the chat's, before chats ran as the platform's assistant alone, and starts nothing", async () => {
-    const person = await signedInApi(idp, "user");
-    const { workflow, builder } = await workflowFor(person.userId);
-    const chats = await personalChatsOf(person.userId);
-    await grantStart(builder, chats.agent.agentId, workflow.id);
-    const { workflows } = await chatOf(chats, person);
-    const held = await workflows.start(workflow.id, { who: "Ada" }, "kept");
-    // As the release before kept one an agent of the company's asked for.
-    await env.DB.prepare(
-      "UPDATE agent_held_starts SET agent_id = 'agent-claire' WHERE id = ?"
-    )
-      .bind(held.held)
-      .run();
-    const listed = await person.api.heldStarts.list();
-    const shown = listed.find(({ id }) => id === held.held);
-
-    const confirmed = await outcome(
-      person.api.heldStarts.confirm(held.held, shown?.argsHash ?? "")
-    );
-    const kept = await env.DB.prepare(
-      "SELECT decision, start_id AS start FROM agent_held_starts WHERE id = ?"
-    )
-      .bind(held.held)
-      .first();
-
-    expect({ confirmed, kept }).toStrictEqual({
-      confirmed: "permission.context_invalid",
-      kept: { decision: null, start: null },
-    });
-  });
-
-  it("runs a confirmed start to its end when its chat's run carries the Brain grant's pin an earlier release wrote", async () => {
-    const person = await signedInApi(idp, "user");
-    const { workflow, builder } = await workflowFor(person.userId);
-    const chats = await personalChatsOf(person.userId);
-    await grantStart(builder, chats.agent.agentId, workflow.id);
-    const { chatId, workflows } = await chatOf(chats, person);
-    // What the chat had read before its agent asked, under the grant an
-    // earlier release checked, which its start pins onto the run.
-    await runInDurableObject(
-      chatObjectOf(chats.stub, chatId),
-      (_object, state) => {
-        state.storage.sql.exec(
-          "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', 'brain-grant', NULL)"
-        );
-      }
-    );
-    const held = await workflows.start(workflow.id, { who: "Ada" }, "kept");
-    const listed = await person.api.heldStarts.list();
-    const shown = listed.find(({ id }) => id === held.held);
-    const confirmed = await person.api.heldStarts.confirm(
-      held.held,
-      shown?.argsHash ?? ""
-    );
-    const pinned = await env.DB.prepare(
-      "SELECT DISTINCT source_id AS source FROM run_chat_sources WHERE agent_id = ? AND chat_id = ?"
-    )
-      .bind(chats.agent.agentId, chatId)
-      .all<{ source: string }>();
-
-    expect({
-      ended: await endOf(confirmed.run ?? confirmed.start),
-      pinned: pinned.results,
-    }).toStrictEqual({
-      ended: { status: "completed", code: null },
-      pinned: [{ source: "brain-grant" }],
-    });
-  });
-
   it("hands only how a confirmed start's run ended to its person's Brain, never what it returned, once its chat had read something", async () => {
     const person = await signedInApi(idp, "user");
     const { workflow, builder } = await workflowFor(person.userId);
@@ -732,7 +780,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     );
     const runId = confirmed.run ?? confirmed.start;
     const ending = await endOf(runId);
-    const by = await memberOf(env.DB, person.userId);
+    const by = await memberOf(env, person.userId);
     if (by === undefined) {
       throw new Error("Expected the person to be a member");
     }

@@ -34,10 +34,6 @@ const schemaHash = await manifestHash(tablesManifest("notes"));
 const person = async (role: Role): Promise<Acting> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    // The organization, as the first sign-in makes it.
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -186,15 +182,10 @@ describe("deleting stores", () => {
     const owner = await person("builder");
     const admin = await person("admin");
     const stranger = await person("builder");
-    const staff: Acting = { ...(await person("admin")), staff: true };
-    const [mine, viaAdmin, viaStaff] = await Promise.all(
-      [owner, owner, owner].map(async (by) => await storeOfNewApp(env, by))
+    const [mine, viaAdmin] = await Promise.all(
+      [owner, owner].map(async (by) => await storeOfNewApp(env, by))
     );
-    if (
-      mine === undefined ||
-      viaAdmin === undefined ||
-      viaStaff === undefined
-    ) {
+    if (mine === undefined || viaAdmin === undefined) {
       throw new Error("Stores missing");
     }
 
@@ -209,10 +200,6 @@ describe("deleting stores", () => {
 
     await deleteStore(env, owner, mine);
     await deleteStore(env, admin, viaAdmin);
-    // Whether a client's data is destroyed is the client's decision.
-    await expect(deleteStore(env, staff, viaStaff)).rejects.toMatchObject({
-      code: "role.forbidden",
-    });
     await Promise.all(
       [mine, viaAdmin].map(async (id) => {
         await expect(openStore(env, id)).rejects.toMatchObject({

@@ -1,10 +1,11 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { coreAddressOf } from "../src/clients/core-address.ts";
-import type { CoreAddress } from "../src/clients/core-address.ts";
+import type { CoreAddress } from "../src/core-address.ts";
+import { coreAddressOf } from "../src/deploy/core-address.ts";
 import { registerHostname, smokeAnswering } from "../src/deploy/router.ts";
 import type { RouterHosts } from "../src/deploy/router.ts";
+import { smoke } from "./hosting.ts";
 
 /** Acme's core in the clients' namespace, its script answering as `answer` does. */
 const acmeCore = (answer: typeof fetch): CoreAddress => {
@@ -48,10 +49,59 @@ describe("the smoke check", () => {
     expect(attempts).toBe(2);
   });
 
-  it("fails as smoke_check_failed when every try stalls", async () => {
+  /**
+   * A core whose every answer comes 5 s after the one before on a clock
+   * the check reads (`now`), as its default wait between tries spaces
+   * them: version-1, the one it replaced, until `oldUntilMs`, then
+   * version-2. When each try started, on that clock.
+   */
+  const spacedCore = (oldUntilMs: number) => {
+    let clock = 0;
+    const started: number[] = [];
+    const core = acmeCore(async () => {
+      started.push(clock);
+      const version = clock < oldUntilMs ? "version-1" : "version-2";
+      clock += 5000;
+      return await Promise.resolve(Response.json({ ok: true, version }));
+    });
+    return { core, started, now: () => clock };
+  };
+
+  it("keeps trying while the version it replaced goes on answering for over 72 s, as staging's core did after an upload, and takes the new one inside its 2 minutes", async () => {
+    const { core, started, now } = spacedCore(75_000);
+    const answered = await smokeAnswering(core, "secret", {
+      retryDelayMs: 0,
+      now,
+      refuses: "version-1",
+    });
+
+    expect({ answered, at: started.at(-1) }).toStrictEqual({
+      answered: { version: "version-2", attempts: 16 },
+      at: 75_000,
+    });
+  });
+
+  it("tries no more once its window is up, however quickly each try is refused", async () => {
+    const { core, started, now } = spacedCore(Infinity);
+
+    await expect(
+      smokeAnswering(core, "secret", {
+        retryDelayMs: 0,
+        now,
+        refuses: "version-1",
+      })
+    ).rejects.toMatchObject({ code: "smoke_check_failed" });
+    // A try every 5 s from 0 for its 120 s: the last at 115 s, none at 120.
+    expect({ tries: started.length, last: started.at(-1) }).toStrictEqual({
+      tries: 24,
+      last: 115_000,
+    });
+  });
+
+  it("fails as smoke_check_failed when every try stalls until its time is up", async () => {
     await expect(
       smokeAnswering(acmeCore(hanging), "secret", {
-        retryDelayMs: 0,
+        ...smoke,
         attemptTimeoutMs: 5,
       })
     ).rejects.toMatchObject({ code: "smoke_check_failed" });

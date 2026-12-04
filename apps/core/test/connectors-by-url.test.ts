@@ -1,3 +1,5 @@
+import { compilerVersion } from "@grasp-os/compiler";
+import { mcpConnectorSource } from "@grasp-os/compiler/connector-source";
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { readRelayRequest } from "@grasp-os/shared/oauth-relay";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
@@ -18,6 +20,9 @@ import {
   says,
   returnedText,
 } from "./agent-chat.ts";
+import { allEvents } from "./audit-events.ts";
+import { chooseAudience } from "./brain-audiences.ts";
+import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl, linearToolErrorUrl } from "./linear-service.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -72,6 +77,9 @@ const linear = async (): Promise<string> => {
   return await added;
 };
 
+/** A JSON column's value, or null for none. */
+const parsed = (text = "null"): unknown => JSON.parse(text);
+
 const isFetcher = (value: unknown): value is Fetcher =>
   typeof value === "object" && value !== null && "fetch" in value;
 
@@ -98,12 +106,40 @@ const backFromLinear = async (
     { headers: { cookie: person.session } }
   );
 
-/** Connects `person` to `connector` end to end: the connection's ID. */
+/**
+ * The company's live shared connections to `connector`, as connect holds
+ * them: one at most, an earlier test's (or an earlier attempt's).
+ */
+const liveShared = async (connector: string): Promise<string[]> => {
+  const { results } = await connectDb()
+    .prepare(
+      "SELECT id FROM connections WHERE provider = ? AND scope = 'shared' AND status <> 'disconnected'"
+    )
+    .bind(connector)
+    .all<{ id: string }>();
+  return results.map(({ id }) => id);
+};
+
+/**
+ * Connects `person` to `connector` end to end: the connection's ID. The
+ * company's shared connection to a connector is one account
+ * (connector-providers.ts `ownAccount`), so connect refuses a second while
+ * one is live: an admin connecting it shared first disconnects the one an
+ * earlier test left, so each test connects its own, whatever ran before.
+ * (Not at the test's end: its sockets close in `afterEach`, before
+ * `onTestFinished` runs, and a test cut short leaves it anyway.)
+ */
 const connect = async (
   person: Person,
   connector: string,
   scope: "personal" | "shared" = "personal"
 ): Promise<string> => {
+  if (scope === "shared") {
+    for (const left of await liveShared(connector)) {
+      // oxlint-disable-next-line no-await-in-loop -- one at most
+      await person.api.connections.disconnect(left);
+    }
+  }
   const { url } = await person.api.connections.start({
     provider: connector,
     scope,
@@ -111,11 +147,32 @@ const connect = async (
   });
   const back = await backFromLinear(person, await consentAt(url));
   const location = new URL(back.headers.get("location") ?? "");
-  return location.searchParams.get("connection") ?? "";
+  const connectionId = location.searchParams.get("connection");
+  if (connectionId === null) {
+    throw new Error(
+      `Connecting failed: ${location.searchParams.get("connectionError") ?? location.toString()}`
+    );
+  }
+  return connectionId;
+};
+
+/**
+ * `person` allows reading issues through their own connection
+ * `connectionId` in chats, on its page (GRA-2383): nothing is, until they
+ * do.
+ */
+const readsAllowed = async (
+  person: Person,
+  connectionId: string
+): Promise<void> => {
+  await person.api.connections.setToolChoices({
+    connectionId,
+    choices: [{ tool: "list_issues", choice: "read" }],
+  });
 };
 
 describe("a connector made from a URL", slow, () => {
-  it("is added by an admin, never a member, and listed by its name for everyone, offered", async () => {
+  it("is added by an admin, never a member, whose try is recorded, and listed by its name for everyone, offered", async () => {
     const member = await signedInApi(idp, "user");
     await expect(
       outcome(
@@ -126,6 +183,18 @@ describe("a connector made from a URL", slow, () => {
         })
       )
     ).resolves.toBe("role.forbidden");
+    // Refused by core before anything was generated or built: core
+    // records it, as connect records the refusals it makes.
+    const events = await allEvents();
+    const refused = events.filter(
+      ({ action, actor }) =>
+        action === "connector.added" &&
+        actor?.type === "person" &&
+        actor.userId === member.userId
+    );
+    expect(refused).toMatchObject([
+      { detail: { outcome: "refused", reason: "role.forbidden" } },
+    ]);
     const id = await linear();
 
     const { entries } = await member.api.connections.catalog();
@@ -332,6 +401,91 @@ describe("a connector made from a URL", slow, () => {
     ).toBe("active");
   });
 
+  it("is kept as the platform generated it from its fields, so nothing an admin typed is ever code", async () => {
+    const admin = await signedInApi(idp, "admin");
+    // Each a string whatever it holds: a quote and brackets to end it, a
+    // template's placeholder, and an HTML tag around a script.
+    const name = [
+      'Notes" }); globalThis.taken = true; ({ "</script> `$',
+      "{globalThis.taken}`",
+    ].join("");
+    const url = `${linearCopyOrigin}/notes"}); globalThis.taken = true; //\\x`;
+    const { id } = await admin.api.connections.addConnector({
+      name,
+      url,
+      auth: { kind: "header", header: "X-Api-Key" },
+    });
+    const version = await connectDb()
+      .prepare(
+        "SELECT v.source, v.manifest, v.provenance FROM connectors c JOIN connector_versions v ON v.id = c.version WHERE c.id = ?"
+      )
+      .bind(id)
+      .first<{ source: string; manifest: string; provenance: string }>();
+    const { entries } = await admin.api.connections.catalog();
+    const mcp = {
+      url: new URL(url).href,
+      registration: { header: "x-api-key" },
+    };
+    expect({
+      source: version?.source,
+      manifest: parsed(version?.manifest),
+      provenance: parsed(version?.provenance),
+      listed: entries.find((entry) => entry.id === id)?.name,
+    }).toStrictEqual({
+      source: mcpConnectorSource({ name: id, title: name, mcp }),
+      manifest: {
+        name: id,
+        title: name,
+        provider: id,
+        mcp,
+        scopes: [],
+        hosts: [],
+        credentialHosts: [],
+        actions: {},
+      },
+      provenance: {
+        generatedBy: "platform",
+        from: "url",
+        compiler: compilerVersion,
+      },
+      listed: name,
+    });
+  });
+
+  it("is made for a server inside the company's network only as its manifest takes one: with a key in a header, and plain HTTP nowhere else", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const name = "Orders";
+    const url = "http://10.0.0.8:8080/mcp";
+    const header = { kind: "header", header: "X-Api-Key" } as const;
+    expect({
+      outside: await outcome(
+        admin.api.connections.addConnector({ name, url, auth: header })
+      ),
+      signIn: await outcome(
+        admin.api.connections.addConnector({
+          name,
+          url,
+          companyNetwork: true,
+          auth: { kind: "oauth" },
+        })
+      ),
+      // Made with the network its manifest says, so connect asks for this
+      // deployment's route into it, which it has none of.
+      inside: await outcome(
+        admin.api.connections.addConnector({
+          name,
+          url,
+          companyNetwork: true,
+          auth: header,
+        })
+      ),
+    }).toStrictEqual({
+      outside: "connection.invalid",
+      signIn: "connection.invalid",
+      inside: "connection.company_network_unavailable",
+    });
+  });
+
   it("with a key in a header is connected with the key its person typed, which its server must take", async () => {
     const admin = await signedInApi(idp, "admin");
     // A path of Linear's origin that serves no MCP: no key works there.
@@ -361,6 +515,7 @@ describe("a connector made from a URL", slow, () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(person, id);
+    await readsAllowed(person, connectionId);
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
@@ -374,7 +529,10 @@ describe("a connector made from a URL", slow, () => {
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
-    const [request] = await person.api.chats.connectionRequests(chat.chat.id);
+    const [request] = await connectionRequestsOf(
+      person.api.chats,
+      chat.chat.id
+    );
     expect(request?.name).toBe("Linear");
     await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
     const { provenance } = await chat.ask("Now look.");
@@ -391,6 +549,111 @@ describe("a connector made from a URL", slow, () => {
         .filter(({ id: source }) => provenance.sources.includes(source))
         .map(({ id: source, name }) => ({ source, name }))
     ).toStrictEqual([{ source: connectionId, name: "Linear" }]);
+  });
+
+  it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them (GRA-2383)", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const connectionId = await connect(admin, id, "shared");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    const listing = `export default async (self, env) => { try { const { output } = await env.connections.call(${JSON.stringify(connectionId)}, "list_issues", { limit: 1 }); return output; } catch (error) { return error.message; } };`;
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(listing),
+      says("Nobody allowed it yet."),
+      codeStep(listing),
+      says("Found them.")
+    );
+    const chat = await chats.newChat();
+
+    await chat.ask("Which issues are open in Linear?");
+    const choices = {
+      member: await outcome(
+        person.api.connections.setToolChoices({
+          connectionId,
+          choices: [{ tool: "list_issues", choice: "read" }],
+        })
+      ),
+      admin: await outcome(
+        admin.api.connections.setToolChoices({
+          connectionId,
+          choices: [{ tool: "list_issues", choice: "read" }],
+        })
+      ),
+    };
+    await chat.ask("Now look.");
+
+    const results = await codeResults(chats.stub, chat.chat.id);
+    const [before, after] = results.map(({ text }) => text);
+    expect({ choices, before }).toStrictEqual({
+      choices: { member: "role.forbidden", admin: "ok" },
+      before: returnedText(
+        "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one."
+      ),
+    });
+    expect(after).toContain("ENG-");
+  });
+
+  it("shared, tells the chat of someone outside its audience that it exists and why it can't be used, by its name and provider alone", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const connectionId = await connect(admin, id, "shared");
+    await admin.api.connections.setToolChoices({
+      connectionId,
+      choices: [{ tool: "list_issues", choice: "read" }],
+    });
+    const reading = `export default async (self, env) => {
+      const listed = (await env.connections.list()).filter((each) => each.name === "Linear" || each.name === ${JSON.stringify(connectionId)});
+      const [found] = await env.connections.search({ queries: ["linear issues"] });
+      const offered = (await env.connections.available()).filter((each) => each.connectionId === ${JSON.stringify(connectionId)}).map(({ account, closed }) => ({ account, closed }));
+      return JSON.stringify({ listed, closed: found.closed ?? [], offered });
+    };`;
+    const chats = await personalChatsOf(
+      person.userId,
+      codeStep(reading),
+      says("It isn't open to you yet."),
+      codeStep(reading),
+      says("Now it is.")
+    );
+    const chat = await chats.newChat();
+
+    await chat.ask("Can you read our Linear?");
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    await chat.ask("And now?");
+
+    const results = await codeResults(chats.stub, chat.chat.id);
+    const [before, after] = results.map(({ text }): unknown =>
+      JSON.parse(String(readResult(text).returned))
+    );
+    // A connection to a connector names no account (connect's
+    // connector-providers.ts `ownAccount`): none, open to them or not.
+    const closed = {
+      name: "Linear",
+      provider: id,
+      closed:
+        "It isn't open to your person yet, so this chat can't use it. An admin can open it to them on its page under Connectors: tell them so, and never ask for it.",
+    };
+    expect({ before, after }).toStrictEqual({
+      before: {
+        listed: [closed],
+        closed: [closed],
+        offered: [{ account: null, closed: closed.closed }],
+      },
+      after: {
+        listed: [
+          {
+            name: connectionId,
+            account: null,
+            resource: null,
+            tools: { "read-company": 1 },
+          },
+        ],
+        closed: [],
+        offered: [{ account: null }],
+      },
+    });
   });
 
   it("whose list can't be read leaves its person's other connections askable, and says why when asked for", async () => {
@@ -442,7 +705,7 @@ describe("a connector made from a URL", slow, () => {
     );
     expect(asked).toBe(
       returnedText(
-        "This connection isn't active: it needs to be connected again."
+        "This connection stopped working and needs to be connected again."
       )
     );
   });
@@ -489,7 +752,7 @@ describe("a connector made from a URL", slow, () => {
       offered: "true",
       markedAsItsTools: true,
       asked: returnedText(
-        "This connection isn't active: it needs to be connected again."
+        "This connection stopped working and needs to be connected again."
       ),
     });
   });
@@ -503,11 +766,12 @@ describe("the built-in Linear", slow, () => {
       source: "connector",
       id: "linear",
       name: "Linear",
-      categories: [],
+      categories: ["Issue tracking"],
+      products: [],
       toolCount: null,
       logo: null,
       description: null,
-      group: "Other",
+      group: "Projects and tasks",
       auth: "managed",
       offered: true,
     });
@@ -550,6 +814,7 @@ describe("the built-in Linear", slow, () => {
     ).toStrictEqual([
       { source: "connector", provider: "linear", status: "active" },
     ]);
+    await readsAllowed(person, connectionId);
 
     const chats = await personalChatsOf(
       person.userId,
@@ -564,7 +829,10 @@ describe("the built-in Linear", slow, () => {
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
-    const [request] = await person.api.chats.connectionRequests(chat.chat.id);
+    const [request] = await connectionRequestsOf(
+      person.api.chats,
+      chat.chat.id
+    );
     expect(request?.name).toBe("Linear");
     await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
     const { provenance } = await chat.ask("Now look.");
@@ -592,6 +860,7 @@ const failedListing = async (
 ) => {
   const person = await signedInApi(idp, "user");
   const connectionId = await connect(person, "linear");
+  await readsAllowed(person, connectionId);
   const chats = await personalChatsOf(
     person.userId,
     codeStep(
@@ -607,7 +876,7 @@ const failedListing = async (
   );
   const chat = await chats.newChat();
   await chat.ask("Which issues are open for my team?");
-  const [request] = await person.api.chats.connectionRequests(chat.chat.id);
+  const [request] = await connectionRequestsOf(person.api.chats, chat.chat.id);
   await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
   return {
     look: async () => {
@@ -644,7 +913,7 @@ const failedListing = async (
 const nearlyMiBOfBlanks = " ".repeat(1024 * 1024 - 4096);
 
 /** The lead before what a server said, then one JSON string of it. */
-const lead = "The action reported an error. Its server said: ";
+const lead = "This action didn't work. Its server said: ";
 
 /**
  * Whether `text`, a result the model read or the words a card shows, says

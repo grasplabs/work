@@ -142,12 +142,13 @@ export const Route = createRootRoute();
 const serverModulePath = generatedPaths.server;
 
 /**
- * Whether `path` is App server code the references' types read
- * (`typeof import("../tasks.ts").list`): its config, values, schema and
- * server modules, and the `internal` tree they import; never its
- * migrations or tests. Read by the pages' type check for their types
- * alone, never compiled into a page, and reported by the server's own
- * check (`isTypeOnlyFile`).
+ * Whether `path` is App server code that the references' types may read
+ * (`typeof import("../tasks.ts").list`, for a function that declares no
+ * `returns`): its config, values, schema and server modules, and the
+ * `internal` tree they import; never its migrations or tests. Read by the
+ * pages' type check for their types alone, and only as far as what it
+ * checks imports them, never compiled into a page, and reported by the
+ * server's own check (`isTypeOnlyFile`).
  */
 export const isServerTypeFile = (path: string): boolean =>
   path === "grasp.config.ts" ||
@@ -164,29 +165,58 @@ export const isServerTypeFile = (path: string): boolean =>
 export const isTypeOnlyFile = (path: string): boolean =>
   isServerTypeFile(path) ||
   path === serverModulePath ||
+  path === generatedPaths.dataModel ||
   path === pageDataModel.path;
+
+/** Whether any of `files`' front end names `name`. */
+const frontEndNames = (
+  files: Readonly<Record<string, string>>,
+  name: string
+): boolean =>
+  Object.entries(files).some(
+    ([path, source]) => path.startsWith(sourceFolder) && source.includes(name)
+  );
 
 /**
  * Whether any of `files`' front end names the references
  * (`@server/_generated/api`), so a build of its pages reads them.
  */
-export const importsReferences = (
+const importsReferences = (files: Readonly<Record<string, string>>): boolean =>
+  frontEndNames(files, pageReferences.specifier);
+
+/**
+ * Whether any of `files`' front end names a module the host generates
+ * for the App's server code (`@server/_generated/api`,
+ * `@server/_generated/dataModel`), so a build of its pages reads them.
+ */
+export const importsGenerated = (
   files: Readonly<Record<string, string>>
-): boolean =>
-  Object.entries(files).some(
-    ([path, source]) =>
-      path.startsWith(sourceFolder) && source.includes(pageReferences.specifier)
+): boolean => frontEndNames(files, "@server/_generated/");
+
+/** `files`' own of `paths`, those it has. */
+const picked = (
+  files: Readonly<Record<string, string>>,
+  paths: readonly string[]
+): Record<string, string> =>
+  Object.fromEntries(
+    paths.flatMap((path) => {
+      const source = Object.hasOwn(files, path) ? files[path] : undefined;
+      return source === undefined ? [] : [[path, source]];
+    })
   );
 
 /**
- * The files a build reads: the App's front end and declarations, the
- * references the host generated for the App's server code, which pages
- * import as `@server/_generated/api`, with the release's functions
- * (`pageFunctions`) and, for their types, the server code they name
- * (`isServerTypeFile`) and the server constructors' module; and, for a
- * front end beside a schema, its data model's types (`pageDataModel`),
- * generated here from it as the host generates them, with the default
- * root route (`defaultRoot`) when the App's pages have none. Never a
+ * The files a build reads: the App's front end and declarations; for a
+ * front end that imports them, the modules the host generated for the
+ * App's server code: the references, which pages import as
+ * `@server/_generated/api`, with the release's functions
+ * (`pageFunctions`), and the data model's types (`pageDataModel`); and,
+ * for the types of the references that name the server code, that code
+ * (`isServerTypeFile`) and the modules it imports of what the host
+ * generates, the server constructors and its own data model, the
+ * schema's; with the default root route (`defaultRoot`) when the App's
+ * pages have none. The check reads each type-only file
+ * (`isTypeOnlyFile`) only as far as what it checks imports it. Never a
  * route tree of the App's own: the build writes the one its pages make
  * (route-tree.ts).
  */
@@ -200,52 +230,28 @@ export const buildFiles = (
         (path.startsWith(sourceFolder) || declarationFile.test(path))
     )
   );
-  // Only for a front end: an App of server code alone has no pages to
-  // build. Its references only for one that imports them, so a build
-  // reads the same files whether or not they hold their own copy of
-  // `server/_generated/` (every save writes one).
-  const [schema] = pageDataModel.reads;
-  const frontEnd = Object.keys(own).some((path) =>
-    path.startsWith(sourceFolder)
-  );
-  const read = importsReferences(own)
+  // Only for a front end that imports them, so a build reads the same
+  // files whether or not they hold their own copy of `server/_generated/`
+  // (every save writes one): an App of server code alone has no pages to
+  // build.
+  const dataModel = importsGenerated(own)
+    ? picked(files, [pageDataModel.path])
+    : {};
+  const referenced = importsReferences(own)
     ? {
-        ...own,
+        ...picked(files, [pageReferences.path, pageFunctions.path]),
         ...Object.fromEntries(
-          [pageReferences.path, pageFunctions.path].flatMap((path) => {
-            const source = Object.hasOwn(files, path) ? files[path] : undefined;
-            return source === undefined ? [] : [[path, source]];
-          })
+          Object.entries(files).filter(([path]) => isServerTypeFile(path))
         ),
+        [serverModulePath]: serverModuleSource,
+        [generatedPaths.dataModel]: dataModelSource,
       }
-    : own;
-  const typed =
-    frontEnd && Object.hasOwn(files, schema)
-      ? {
-          ...read,
-          ...Object.fromEntries(
-            pageDataModel.reads.flatMap((path) =>
-              Object.hasOwn(files, path) ? [[path, files[path]]] : []
-            )
-          ),
-          [pageDataModel.path]: dataModelSource,
-        }
-      : read;
-  const referenced =
-    frontEnd && Object.hasOwn(read, pageReferences.path)
-      ? {
-          ...typed,
-          ...Object.fromEntries(
-            Object.entries(files).filter(([path]) => isServerTypeFile(path))
-          ),
-          [serverModulePath]: serverModuleSource,
-          [pageDataModel.path]: dataModelSource,
-        }
-      : typed;
-  const routed = Object.keys(referenced).some((path) => isPageFile(path));
-  return routed && !Object.hasOwn(referenced, rootPage)
-    ? { ...referenced, [rootPage]: defaultRoot }
-    : referenced;
+    : {};
+  const read = { ...own, ...dataModel, ...referenced };
+  const routed = Object.keys(read).some((path) => isPageFile(path));
+  return routed && !Object.hasOwn(read, rootPage)
+    ? { ...read, [rootPage]: defaultRoot }
+    : read;
 };
 
 /**

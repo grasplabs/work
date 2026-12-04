@@ -11,7 +11,8 @@
  * halts it.
  */
 import "@tanstack/react-start/server-only";
-import type { Channel } from "./channel-ids.ts";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import type { ClientState, Promotion } from "@grasp-os/shared/deployer/rollout";
 
 /** The release each channel points at; null before one was promoted to it. */
 export type ChannelReleases = Readonly<Record<Channel, string | null>>;
@@ -21,12 +22,6 @@ export const targetOf = (
   client: { channel: Channel; pinnedReleaseId: string | null },
   releases: ChannelReleases
 ): string | null => client.pinnedReleaseId ?? releases[client.channel];
-
-/** A channel's release as it changed: one promotion, from the audit log. */
-export interface Promotion {
-  channel: Channel;
-  releaseId: string;
-}
 
 /**
  * The channel a release must have been on before it may go to `channel`:
@@ -105,14 +100,6 @@ export interface ClientFacts {
   secretsBehind: boolean;
   deploy: LastDeploy | null;
 }
-
-/** Where a client stands against its target. */
-export type ClientState =
-  | "up_to_date"
-  | "deploying"
-  | "waiting"
-  | "failed"
-  | "no_release";
 
 /**
  * Where `client` stands: deploying while a deploy is out; failed when its

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { AuditActor } from "./audit.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { appDataExportMaxRecords } from "./store-limits.ts";
 
 // An App's data, as its builders and the organization's admins see it from
 // the App's page (core's app-data.ts): its tables, their records a page at
@@ -158,9 +159,6 @@ export const appDataImportLimits = {
   maxColumns: 256,
 } as const;
 
-/** Most records one CSV export holds. */
-export const appDataExportMaxRecords = 50_000;
-
 /** Records one page of the data browser holds. */
 export const appDataPageSize = 50;
 
@@ -201,13 +199,13 @@ export type AppDataImportResult =
   | { ok: false; errors: AppDataImportError[]; more: boolean };
 
 export const appDataErrors = defineErrorFamily({
-  "app_data.no_table": "This App's current version has no such table.",
+  "app_data.no_table": "This table is no longer in the App. Reload the page.",
   "app_data.invalid": "That isn't a valid request for this App's data.",
-  "app_data.export_too_large": `A table exports at most ${appDataExportMaxRecords} records.`,
+  "app_data.export_too_large": `This table has too many records to export. One export holds up to ${appDataExportMaxRecords} records.`,
   "app_data.version_changed":
     "This App changed. Reload to see its current version.",
   "app_data.access_changed":
-    "Your teams changed while this ran, so the rows you may reach did too. Start it again.",
+    "Your access changed while this was running. Try again.",
 });
 
 /** An App's data, through `apps.data`: for its builders and the admins. */

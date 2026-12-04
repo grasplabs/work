@@ -1,4 +1,5 @@
 import { authErrors } from "@grasp-os/shared/errors";
+import { microsoftOrigin } from "@grasp-os/shared/identity-providers";
 import {
   readRelayRequest,
   relayStateValid,
@@ -7,16 +8,18 @@ import {
 import { routerClientIpHeader } from "@grasp-os/shared/router";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import worker from "../src/index.ts";
+import { neverAnswered } from "./app-files.ts";
 import { createIdp } from "./fake-idp.ts";
 import { mockIdp } from "./idp.ts";
 import type { Claims } from "./idp.ts";
 import {
   acmeTenant,
   clientOrigin,
+  entraClient,
   otherTenant,
   signInConfig,
 } from "./sign-in-config.ts";
@@ -26,11 +29,13 @@ import {
   entraPerson,
   finishSignIn,
   googlePerson,
+  keepStaffOut,
   openRpc,
   routed,
   sessionCookieName,
-  signIn,
   signedIn,
+  signedInApi,
+  signIn,
   staffPerson,
   startSignIn,
   whoami,
@@ -126,6 +131,26 @@ describe("signing in", () => {
       coreEnv: withSignIn({ admins: [String(person.email).toUpperCase()] }),
     });
     await expect(whoami(session)).resolves.toMatchObject({ role: "admin" });
+  });
+
+  it("lets a company of more than a hundred people join", async () => {
+    // A hundred members already, more than Better Auth lets in unless told.
+    const now = Date.now();
+    await env.DB.batch(
+      Array.from({ length: 100 }, (_, index) => {
+        const id = `hundred-${index}-${crypto.randomUUID()}`;
+        return [
+          env.DB.prepare(
+            "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
+          ).bind(id, `Person ${index}`, `${id}@acme.test`, now, now),
+          env.DB.prepare(
+            "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'user', ?)"
+          ).bind(crypto.randomUUID(), id, now),
+        ];
+      }).flat()
+    );
+    const session = await signedIn(idp, "google", googlePerson());
+    await expect(whoami(session)).resolves.toMatchObject({ role: "user" });
   });
 
   it("never links an account at the other IdP by its email", async () => {
@@ -238,6 +263,115 @@ describe("signing in", () => {
       .catch((error: unknown) => error);
     expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
     core[Symbol.dispose]();
+  });
+});
+
+/**
+ * Core's env with an Entra tenant of the test's own. Core keeps the keys it
+ * fetched by key endpoint for as long as its isolate lives, and the tests
+ * in a worker share one, so a tenant of its own (Entra's key endpoint is
+ * the tenant's) means the keys core keeps come from that test's sign-ins
+ * alone.
+ */
+const ownTenant = (tenant: string): Env =>
+  withSignIn({ entra: { tenantId: tenant, clientId: entraClient.id } });
+
+/** An IdP of the test's own, which it can rotate, answering core's calls. */
+const ownIdp = () => {
+  const own = createIdp();
+  vi.spyOn(globalThis, "fetch").mockImplementation(own.fetch);
+  return own;
+};
+
+/** Core's clock, stopped now and moved only by the test. */
+const stopClock = () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return Date.now();
+};
+
+describe("the IdP's keys", () => {
+  it("signs in on the keys it fetched before while the IdP's key endpoint doesn't answer", async () => {
+    const tenant = "44444444-4444-4444-8444-444444444444";
+    const coreEnv = ownTenant(tenant);
+    await signedIn(idp, "microsoft", entraPerson(tenant), { coreEnv });
+    // From here the key endpoint never answers, as when Microsoft is slow
+    // or core's isolate is too busy to read the answer: a fetch of it
+    // fails only once its caller gives up.
+    const keys = `${microsoftOrigin}/${tenant}/discovery/v2.0/keys`;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url === keys
+        ? await neverAnswered(init ?? {})
+        : await idp.fetch(input, init);
+    });
+    const person = entraPerson(tenant);
+    const session = await signedIn(idp, "microsoft", person, { coreEnv });
+    await expect(whoami(session)).resolves.toMatchObject({
+      email: person.email,
+    });
+  });
+
+  it("fetches the keys again for a key the IdP rotated to, once 30 s have passed since it last did", async () => {
+    const tenant = "55555555-5555-4555-8555-555555555555";
+    const coreEnv = ownTenant(tenant);
+    const rotating = ownIdp();
+    const start = stopClock();
+    await signedIn(rotating, "microsoft", entraPerson(tenant), { coreEnv });
+    await rotating.rotateKey();
+    vi.setSystemTime(start + 31_000);
+    const person = entraPerson(tenant);
+    const session = await signedIn(rotating, "microsoft", person, {
+      coreEnv,
+    });
+    await expect(whoami(session)).resolves.toMatchObject({
+      email: person.email,
+    });
+  });
+
+  it("refuses a key it doesn't know within 30 s of last fetching the keys, and takes it after", async () => {
+    const tenant = "66666666-6666-4666-8666-666666666666";
+    const coreEnv = ownTenant(tenant);
+    const rotating = ownIdp();
+    const start = stopClock();
+    await signedIn(rotating, "microsoft", entraPerson(tenant), { coreEnv });
+    await rotating.rotateKey();
+    vi.setSystemTime(start + 29_000);
+    const early = await signIn(rotating, "microsoft", entraPerson(tenant), {
+      coreEnv,
+    });
+    expect({ location: early.location, session: early.session }).toStrictEqual({
+      location: "/?error=invalid_provider&error_description=token_not_verified",
+      session: undefined,
+    });
+    vi.setSystemTime(start + 31_000);
+    await signedIn(rotating, "microsoft", entraPerson(tenant), { coreEnv });
+  });
+
+  it("stops taking a key the IdP withdrew once the keys it kept are 10 minutes old", async () => {
+    const tenant = "77777777-7777-4777-8777-777777777777";
+    const coreEnv = ownTenant(tenant);
+    const withdrawing = ownIdp();
+    const start = stopClock();
+    await signedIn(withdrawing, "microsoft", entraPerson(tenant), {
+      coreEnv,
+    });
+    withdrawing.withdrawKey();
+    // Until then core signs in on the keys it kept, the withdrawn one too.
+    vi.setSystemTime(start + 9 * 60_000);
+    await signedIn(withdrawing, "microsoft", entraPerson(tenant), {
+      coreEnv,
+    });
+    vi.setSystemTime(start + 10 * 60_000 + 1000);
+    const late = await signIn(withdrawing, "microsoft", entraPerson(tenant), {
+      coreEnv,
+    });
+    expect({ location: late.location, session: late.session }).toStrictEqual({
+      location: "/?error=invalid_provider&error_description=token_not_verified",
+      session: undefined,
+    });
   });
 });
 
@@ -460,24 +594,8 @@ describe("the client's IP", () => {
   });
 });
 
-const day = 24 * 60 * 60 * 1000;
-
-const staffWindow = (opened: number, until: number) =>
-  withSignIn({
-    staff: {
-      ...signInConfig.staff,
-      opened: new Date(opened).toISOString(),
-      until: new Date(until).toISOString(),
-    },
-  });
-const closedWindow = staffWindow(
-  Date.parse("2000-01-01T00:00:00Z"),
-  Date.parse("2000-01-02T00:00:00Z")
-);
-
 describe("Grasp staff access", () => {
-  it("lets listed staff in through Grasp's tenant, for an hour at most, and logs it", async () => {
-    const startedAt = Date.now();
+  it("lets Grasp's Workspace in with Google, and logs it", async () => {
     let session = "";
     const audited = await auditedDuring(async () => {
       session = await signedIn(idp, "grasp-staff", staffPerson());
@@ -485,9 +603,6 @@ describe("Grasp staff access", () => {
     const identity = await whoami(session);
 
     expect(identity).toMatchObject({ staff: true, role: "admin", teams: [] });
-    expect(Date.parse(identity.expiresAt)).toBeLessThanOrEqual(
-      startedAt + 60 * 60 * 1000 + 1000
-    );
     expect(audited).toContainEqual(
       expect.objectContaining({
         action: "staff.session.started",
@@ -496,115 +611,63 @@ describe("Grasp staff access", () => {
     );
   });
 
-  it("lets in only the staff the window names", async () => {
-    await expect(
-      outcome("grasp-staff", staffPerson({ oid: crypto.randomUUID() }))
-    ).resolves.toStrictEqual(refused("staff_not_listed"));
-  });
-
-  it("ends a staff session when its person is taken off the list", async () => {
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const delisted = withSignIn({
-      staff: { ...signInConfig.staff, oids: [crypto.randomUUID()] },
-    });
-    const refusal = await whoami(session, delisted).catch(
-      (error: unknown) => error
-    );
-    expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
-  });
-
-  it("never lets a staff session outlive the window", async () => {
-    const until = Date.now() + 10 * 60 * 1000;
-    const shortWindow = staffWindow(Date.now() - 60 * 1000, until);
-    const session = await signedIn(idp, "grasp-staff", staffPerson(), {
-      coreEnv: shortWindow,
-    });
-    const identity = await whoami(session, shortWindow);
-    expect(Date.parse(identity.expiresAt)).toBeLessThanOrEqual(until);
-  });
-
-  it("ends staff sessions when the window closes", async () => {
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const refusal = await whoami(session, closedWindow).catch(
-      (error: unknown) => error
-    );
-    expect(authErrors.codeOf(refusal)).toBe("auth.unauthenticated");
-  });
-
-  it("offers and allows no staff sign-in while no window is open", async () => {
-    const noStaff = {
-      providerId: "grasp-staff",
-      label: "Grasp staff",
-      staff: true,
-    };
-    const now = Date.now();
-    const shut = [
-      closedWindow,
-      withSignIn({ staff: undefined }),
-      // Not open yet.
-      staffWindow(now + day, now + 2 * day),
-      // Longer than the seven days allowed, even this close to its end.
-      staffWindow(now - 6 * day, now + 2 * day),
-    ];
-    const offered = await Promise.all(
-      shut.map(async (coreEnv) => {
-        const { core } = await openRpc(undefined, { coreEnv });
-        try {
-          return await core.signInOptions();
-        } finally {
-          core[Symbol.dispose]();
-        }
-      })
-    );
-    for (const options of offered) {
-      expect(options).not.toContainEqual(noStaff);
-    }
-    const started = await Promise.all(
-      shut.map(
-        async (coreEnv) =>
-          await startSignIn("grasp-staff", { coreEnv }).catch(
-            (error: unknown) => error
-          )
-      )
-    );
-    for (const attempt of started) {
-      expect(attempt).toBeInstanceOf(Error);
-    }
-  });
-
-  it("offers and allows no staff sign-in through an open window that names no staff", async () => {
-    const now = Date.now();
-    const adminOnly = withSignIn({
-      staff: {
-        role: "admin",
-        scope: "onboarding",
-        opened: new Date(now - day).toISOString(),
-        until: new Date(now + day).toISOString(),
-      },
-    });
-    const { core } = await openRpc(undefined, { coreEnv: adminOnly });
+  it("ends a staff session eight hours after it starts", async () => {
+    const start = Date.parse("2026-06-01T09:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
     try {
-      await expect(core.signInOptions()).resolves.not.toContainEqual({
-        providerId: "grasp-staff",
-        label: "Grasp staff",
-        staff: true,
-      });
+      const session = await signedIn(idp, "grasp-staff", staffPerson());
+      const { expiresAt } = await whoami(session);
+      expect(Date.parse(expiresAt)).toBe(start + 8 * 60 * 60 * 1000);
     } finally {
-      core[Symbol.dispose]();
+      vi.useRealTimers();
     }
-    const started = await startSignIn("grasp-staff", {
-      coreEnv: adminOnly,
-    }).catch((error: unknown) => error);
-    expect(started).toBeInstanceOf(Error);
   });
 
-  it("won't finish a staff sign-in once the window has closed", async () => {
+  it("lets in no one but Grasp's Workspace, by Google's word, whatever the address", async () => {
+    const outcomes = await Promise.all([
+      // A personal Google account with Grasp's address: no Workspace.
+      outcome("grasp-staff", staffPerson({ hd: undefined })),
+      // Another Workspace's account with Grasp's address.
+      outcome("grasp-staff", staffPerson({ hd: "elsewhere.test" })),
+      // Grasp's Workspace, with an address Google didn't verify.
+      outcome("grasp-staff", staffPerson({ email_verified: false })),
+    ]);
+    expect(outcomes).toStrictEqual([
+      refused("tenant_mismatch"),
+      refused("tenant_mismatch"),
+      refused("email_unverified"),
+    ]);
+  });
+
+  it("keeps Grasp's staff out while the organization says so: signed out at once, refused with its reason, and let in again once it lets them", async () => {
+    const before = await signedIn(idp, "grasp-staff", staffPerson());
+    const { api: admin } = await signedInApi(idp, "admin");
+    await keepStaffOut(admin);
+    const out = {
+      session: await whoami(before).catch(
+        (error: unknown) => authErrors.codeOf(error) ?? error
+      ),
+      signIn: await outcome("grasp-staff", staffPerson()),
+    };
+    await admin.orgSettings.updateStaffAccess({ on: true });
+    const back = await whoami(
+      await signedIn(idp, "grasp-staff", staffPerson())
+    );
+    expect({ out, back: back.staff }).toStrictEqual({
+      out: {
+        session: "auth.unauthenticated",
+        signIn: refused("staff_access_off"),
+      },
+      back: true,
+    });
+  });
+
+  it("won't finish a staff sign-in begun before the organization kept staff out", async () => {
     const started = await startSignIn("grasp-staff");
     const callback = idp.authorize(started.authorizationUrl, staffPerson());
-    const finished = await finishSignIn(callback, {
-      cookie: started.cookie,
-      coreEnv: closedWindow,
-    });
+    const { api: admin } = await signedInApi(idp, "admin");
+    await keepStaffOut(admin);
+    const finished = await finishSignIn(callback, { cookie: started.cookie });
     expect(finished.headers.getSetCookie().join(",")).not.toContain(
       `${sessionCookieName}=`
     );
@@ -612,17 +675,21 @@ describe("Grasp staff access", () => {
 
   it("keeps staff and client sign-ins apart", async () => {
     const outcomes = await Promise.all([
+      outcome("grasp-staff", googlePerson()),
       outcome("grasp-staff", entraPerson(acmeTenant, "grasp.test")),
+      outcome("google", staffPerson()),
       outcome("microsoft", staffPerson()),
     ]);
     expect(outcomes).toStrictEqual([
+      refused("tenant_mismatch"),
+      refused("tenant_mismatch"),
       refused("tenant_mismatch"),
       refused("tenant_mismatch"),
     ]);
   });
 });
 
-describe("local development's stand-in for Entra", () => {
+describe("local development's stand-in for Entra and Google", () => {
   const localOrigin = "http://localhost:8787";
   const standInOrigin = "http://localhost:8788";
   /** Core's env on a local stack pointed at a stand-in at `standIn`. */
@@ -652,12 +719,38 @@ describe("local development's stand-in for Entra", () => {
     }
   });
 
+  it("signs Grasp's staff in with Google on a local stack through the same stand-in", async () => {
+    const standIn = createIdp(standInOrigin);
+    vi.spyOn(globalThis, "fetch").mockImplementation(standIn.fetch);
+    const coreEnv = localEnv();
+    const started = await startSignIn("grasp-staff", {
+      coreEnv,
+      origin: localOrigin,
+    });
+    expect(started.authorizationUrl.origin).toBe(standInOrigin);
+    const session = await signedIn(standIn, "grasp-staff", staffPerson(), {
+      coreEnv,
+      origin: localOrigin,
+    });
+    const { core } = await openRpc(session, { coreEnv, origin: localOrigin });
+    try {
+      using signedInAs = core.authenticate();
+      await expect(signedInAs.whoami()).resolves.toMatchObject({
+        staff: true,
+      });
+    } finally {
+      core[Symbol.dispose]();
+    }
+  });
+
   it("never sends a deployment's sign-in there, whatever the var says", async () => {
     const deployed: Env = { ...env, DEV_IDP_ORIGIN: standInOrigin };
     const started = await startSignIn("microsoft", { coreEnv: deployed });
     expect(started.authorizationUrl.origin).toBe(
       "https://login.microsoftonline.com"
     );
+    const staff = await startSignIn("grasp-staff", { coreEnv: deployed });
+    expect(staff.authorizationUrl.origin).toBe("https://accounts.google.com");
     // Its token and keys come from Microsoft too: the IdP here answers
     // Microsoft's URLs only.
     const session = await signedIn(idp, "microsoft", entraPerson(acmeTenant), {
@@ -782,7 +875,7 @@ describe("in relay mode", () => {
     expect(sessionOf(response)).toBeDefined();
   });
 
-  it("lets listed staff in through the relay too, on Grasp's tenant", async () => {
+  it("lets Grasp's staff in through the relay too, with Google", async () => {
     const started = await startSignIn("grasp-staff", options);
     const callback = idp.authorize(started.authorizationUrl, staffPerson());
     const response = await finishSignIn(await relayed(callback), {

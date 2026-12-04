@@ -351,24 +351,182 @@ export const attachment = (id: string, bare: boolean) => {
   };
 };
 
+/** A folder's ID, as Graph gives one in the mailbox. */
+const folderId = (name: string): string =>
+  `AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAAD${name}=`;
+
+/** The IDs of the mailbox's folders (`mailFolders`). */
+export const folderIds = {
+  /** Above every folder: the mailbox's own root, outside its mail. */
+  mailbox: folderId("Mailbox"),
+  /** Top of Information Store: every mail folder is under it. */
+  root: folderId("Root"),
+  inbox: folderId("Inbox"),
+  archive: folderId("Archive"),
+  /** Inbox, then Invoices, then this. */
+  invoices: folderId("Invoices"),
+  invoices2026: folderId("Invoices2026"),
+  deletedItems: folderId("Deleted"),
+  /** A folder deleted in Outlook: under Deleted Items. */
+  inDeletedItems: folderId("OldProjects"),
+  junkEmail: folderId("Junk"),
+  inJunkEmail: folderId("JunkArchive"),
+  /** The recoverable items, under the mailbox's own root: not mail. */
+  recoverableItems: folderId("RecoverableRoot"),
+  deletions: folderId("Recoverable"),
+  /** A folder in Deleted Items that names it in the long form. */
+  inDeletedItemsByLongId: folderId("OldInvoices"),
+  /** A folder of the person's own, right under the root. */
+  projects: folderId("Projects"),
+  /** A folder right under the root that Graph answers without a name. */
+  unnamed: folderId("Unnamed"),
+  /** A folder of the person's own named "Deleted Items", in the Inbox. */
+  deletedItemsInInbox: folderId("InboxDeleted"),
+  /** Eight folders deep under the Inbox: the deepest the walk places. */
+  deep: folderId("Deep8"),
+  /** Nine folders deep under the Inbox: past the walk's limit. */
+  deepest: folderId("Deep9"),
+} as const;
+
+/**
+ * The long form Graph may give a folder's ID in, as a message's
+ * `parentFolderId` may hold it: it names the same folder.
+ */
+export const longFolderId = (id: string): string =>
+  id.replace(/^AQMk/u, "AAMk");
+
 /** The Archive folder's ID. */
-export const archiveFolderId =
-  "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADArchive=";
+export const archiveFolderId = folderIds.archive;
 
 /** A folder of another mailbox: its ID means nothing in this one. */
 export const foreignFolderId =
   "AQMkADCeoMailboxFolderAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
-/** `GET /mailFolders/{id}`: the Archive folder by name or ID, else none. */
-export const mailFolder = (id: string) =>
-  id === "archive" || id === archiveFolderId
-    ? {
-        "@odata.context":
-          "https://graph.microsoft.com/v1.0/$metadata#users('invoices%40example.com')/mailFolders(id,displayName)/$entity",
-        id: archiveFolderId,
-        displayName: "Archive",
-      }
-    : undefined;
+/**
+ * The mailbox's folders: each by its ID, and its well-known name if it has
+ * one, with the name Outlook shows (none, if Graph answers without one)
+ * and the folder it is in.
+ */
+const folders: readonly {
+  name?: string;
+  id: string;
+  displayName?: string;
+  parentFolderId: string | null;
+}[] = [
+  { id: folderIds.mailbox, displayName: "", parentFolderId: null },
+  { id: folderIds.unnamed, parentFolderId: folderIds.root },
+  {
+    name: "msgfolderroot",
+    id: folderIds.root,
+    displayName: "Top of Information Store",
+    parentFolderId: folderIds.mailbox,
+  },
+  {
+    name: "inbox",
+    id: folderIds.inbox,
+    displayName: "Inbox",
+    parentFolderId: folderIds.root,
+  },
+  {
+    name: "archive",
+    id: folderIds.archive,
+    displayName: "Archive",
+    parentFolderId: folderIds.root,
+  },
+  {
+    id: folderIds.invoices,
+    displayName: "Invoices",
+    parentFolderId: folderIds.inbox,
+  },
+  {
+    id: folderIds.invoices2026,
+    displayName: "2026",
+    parentFolderId: folderIds.invoices,
+  },
+  {
+    name: "deleteditems",
+    id: folderIds.deletedItems,
+    displayName: "Deleted Items",
+    parentFolderId: folderIds.root,
+  },
+  {
+    id: folderIds.inDeletedItems,
+    displayName: "Old projects",
+    parentFolderId: folderIds.deletedItems,
+  },
+  {
+    id: folderIds.inDeletedItemsByLongId,
+    displayName: "Old invoices",
+    parentFolderId: longFolderId(folderIds.deletedItems),
+  },
+  {
+    id: folderIds.projects,
+    displayName: "Projects",
+    parentFolderId: folderIds.root,
+  },
+  {
+    id: folderIds.deletedItemsInInbox,
+    displayName: "Deleted Items",
+    parentFolderId: folderIds.inbox,
+  },
+  {
+    name: "junkemail",
+    id: folderIds.junkEmail,
+    displayName: "Junk Email",
+    parentFolderId: folderIds.root,
+  },
+  {
+    id: folderIds.inJunkEmail,
+    displayName: "Spam to check",
+    parentFolderId: folderIds.junkEmail,
+  },
+  {
+    name: "recoverableitemsroot",
+    id: folderIds.recoverableItems,
+    displayName: "Recoverable Items",
+    parentFolderId: folderIds.mailbox,
+  },
+  {
+    name: "recoverableitemsdeletions",
+    id: folderIds.deletions,
+    displayName: "Deletions",
+    parentFolderId: folderIds.recoverableItems,
+  },
+  ...Array.from({ length: 9 }, (_, at) => ({
+    id: folderId(`Deep${at + 1}`),
+    displayName: `Level ${at + 1}`,
+    parentFolderId: at === 0 ? folderIds.inbox : folderId(`Deep${at}`),
+  })),
+];
+
+/**
+ * `GET /mailFolders/{id}`: one of the mailbox's folders, by its
+ * well-known name (in any case, spaces around, as Graph reads one) or its
+ * ID in either form, else null. Its own ID is in the form it was asked
+ * by, and its parent's as the folder holds it, as Graph's forms can
+ * differ; a `Prefer` for immutable IDs changes neither, as a folder has
+ * none.
+ */
+export const mailFolder = (id: string) => {
+  const found = folders.find(
+    (each) =>
+      each.name === id.trim().toLowerCase() ||
+      each.id === id ||
+      longFolderId(each.id) === id
+  );
+  if (found === undefined) {
+    return null;
+  }
+  return {
+    "@odata.context":
+      "https://graph.microsoft.com/v1.0/$metadata#users('invoices%40example.com')/mailFolders(id,displayName,parentFolderId)/$entity",
+    id: id === longFolderId(found.id) ? id : found.id,
+    ...(found.displayName === undefined
+      ? {}
+      : { displayName: found.displayName }),
+    parentFolderId: found.parentFolderId,
+  };
+};
 
 /** What `POST /messages/{id}/move` returns: the message, with a new ID. */
 export const moved = (mailbox: string, n: number) => ({

@@ -12,15 +12,17 @@ import {
   connectWithKeySchema,
   disconnectPersonalSchema,
   disconnectSchema,
+  anyTenant,
   finishConnectionSchema,
+  flowReturnSchema,
   oauthFlowLifetimeMs,
-  oauthProviderSchema,
   startConnectionSchema,
 } from "@grasp-os/shared/connect";
 import type {
   ConnectionPerson,
   ConnectionScope,
   ConnectionSummary,
+  ConsentAsked,
   FinishConnection,
   OrganizationConnection,
 } from "@grasp-os/shared/connect";
@@ -43,8 +45,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
 import { recordEventIf, recordEvents } from "./audit.ts";
-import { nativeConnector } from "./bundled-connectors.ts";
+import { nativeConnector, suiteRecord } from "./bundled-connectors.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
+import type { Outbound } from "./company-network.ts";
 import {
   abandonToolkitFlow,
   composioAccountStates,
@@ -52,12 +55,9 @@ import {
   dropToolkitFlowsOf,
   revokeAtComposio,
   takeToolkitFlow,
+  toolkitFlowReturnOf,
 } from "./composio-connections.ts";
-import {
-  auditRefusal,
-  connectionEvent,
-  refuseStaff,
-} from "./connection-audit.ts";
+import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import {
   allowedToolNames,
   offeredToolNames,
@@ -75,6 +75,7 @@ import {
 import {
   connections,
   connectionTokens,
+  connectionToolChoices,
   connectionTools,
   httpConnections,
   oauthFlows,
@@ -83,15 +84,16 @@ import {
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { httpSummaries } from "./http-connections.ts";
-import { exchangeCode } from "./oauth-client.ts";
+import { exchangeCode, maxAccountField } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
-import { rightsFor } from "./provider-rights.ts";
-import { grantedAsAsked, renewedAsGranted } from "./providers.ts";
+import { holdsClassRights, rightsFor } from "./provider-rights.ts";
+import { atHosts, grantedAsAsked, renewedAsGranted } from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
   ConnectorServer,
+  LoginProviderConfig,
   OAuthClientCredentials,
   OAuthProviderConfig,
   ProviderAccount,
@@ -227,9 +229,16 @@ const renewsInPlace = (
   provider.kind === "oauth" &&
   directoryProviderSchema.safeParse(provider.id).success;
 
-/** Only admins connect or disconnect what the organization shares. */
-const mayManage = (person: ConnectionPerson, scope: ConnectionScope): boolean =>
-  scope === "personal" || isAdmin(person.role);
+/**
+ * Only admins connect or disconnect what the organization shares; anyone
+ * of the company their own, but never Grasp's staff, who act as admins
+ * and have no personal presence in the company: a connection of theirs
+ * would bring their own accounts in, and nobody would ever take it away.
+ */
+const mayManage = (
+  person: ConnectionPerson,
+  scope: ConnectionScope
+): boolean => (scope === "personal" ? !person.staff : isAdmin(person.role));
 
 interface Ready {
   provider: OAuthProviderConfig;
@@ -307,7 +316,6 @@ export const startConnection = async (
     startConnectionSchema,
     request
   );
-  await refuseStaff(env, person, { provider: providerId, scope });
   if (!mayManage(person, scope)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
@@ -330,11 +338,15 @@ export const startConnection = async (
   // A suite's flow is pinned to the organization's tenant; an app's has
   // none, so it is always "" (`isTenant`).
   const tenant = provider.pinned ? (rest.tenant ?? "").toLowerCase() : "";
+  // A directory's flow for any organization signs in where the provider
+  // offers them all; the one it is for comes with its tokens.
+  const open = tenant === anyTenant ? provider.openTenant : undefined;
+  const at = open === undefined ? tenant : open.at;
   // An MCP server's client is the deployment's own, registered with its
   // own callback (mcp-discovery.ts): never through a relay.
   const relay = isConnectorId(provider.id) ? undefined : callbackOrigin;
   if (
-    !provider.isTenant(tenant) ||
+    !(provider.isTenant(tenant) || open !== undefined) ||
     // Only a stage's relay, for a client hosted in that same stage.
     (relay !== undefined && relayedClientOf(origin, relay) === null)
   ) {
@@ -368,9 +380,9 @@ export const startConnection = async (
     "oauth_flows.user_id"
   );
 
-  const url = new URL(provider.authorizationEndpoint(tenant));
+  const url = new URL(provider.authorizationEndpoint(at));
   const params = {
-    ...provider.authorizationParams(tenant),
+    ...provider.authorizationParams(at),
     response_type: "code",
     client_id: client.id,
     redirect_uri: redirectUri,
@@ -427,6 +439,37 @@ const doneWith = async (env: Env, flow: FlowRow): Promise<void> => {
   await drizzle(env.DB)
     .delete(oauthFlows)
     .where(eq(oauthFlows.stateHash, flow.stateHash));
+};
+
+/**
+ * Where the live flow `request` names was going back to, if the same
+ * person started it: read, never taken, so finishing it is as before. A
+ * flow that fails sends its person back there with why.
+ */
+export const flowReturn = async (
+  env: Env,
+  request: unknown
+): Promise<string | undefined> => {
+  const parsed = flowReturnSchema.safeParse(request);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const { person, state } = parsed.data;
+  const stateHash = await sha256Hex(state);
+  const [flow] = await drizzle(env.DB)
+    .select({
+      userId: oauthFlows.userId,
+      returnTo: oauthFlows.returnTo,
+      expiresAt: oauthFlows.expiresAt,
+    })
+    .from(oauthFlows)
+    .where(eq(oauthFlows.stateHash, stateHash));
+  const found = flow ?? (await toolkitFlowReturnOf(env, stateHash));
+  return found !== undefined &&
+    found.userId === person.userId &&
+    found.expiresAt.getTime() > Date.now()
+    ? found.returnTo
+    : undefined;
 };
 
 /**
@@ -491,7 +534,7 @@ type Kept = Parameters<typeof firstTokens>[2];
 
 /** The address a key was sealed with, of a connection reached through the company network. */
 const companyNetworkOf = (kept: Kept): string | null =>
-  "apiKey" in kept ? (kept.companyNetwork ?? null) : null;
+  "refreshToken" in kept ? null : (kept.companyNetwork ?? null);
 
 /**
  * What a connection's event says of the company network it is reached
@@ -814,6 +857,7 @@ type Refuse = (
 ) => Promise<void>;
 
 type RefusalReason =
+  | "connection.consent_partial"
   | "connection.scopes_refused"
   | "connection.wrong_account"
   | "connection.not_own_account"
@@ -846,6 +890,8 @@ const heldRefusal = async (
     provider.kind === "oauth" &&
     "accessToken" in kept &&
     renewedAsGranted(provider, kept, await grantedScopesOf(env, held.id));
+  // Only the directory's connection renews in place: its grant must be
+  // what it asks for, which an admin consenting for the company gives.
   return asHeld ? undefined : "connection.scopes_refused";
 };
 
@@ -853,8 +899,9 @@ const heldRefusal = async (
  * Keeps what a sign-in got (tokens, or a key) for `account`, once it is
  * known to be an account the person may connect: their own for a personal
  * connection, and held by no other connection, unless by one the person
- * may reconnect (`reconnects`), which gets it. The connection's ID.
- * Whatever isn't kept is dropped (`drop`).
+ * may reconnect (`reconnects`), which gets it; and, for tokens, granted
+ * what `asked` needs where it is asked by class (`holdsClassRights`). The
+ * connection's ID. Whatever isn't kept is dropped (`drop`).
  */
 const keepAccount = async (
   env: Env,
@@ -863,6 +910,8 @@ const keepAccount = async (
   person: ConnectionPerson,
   account: ProviderAccount,
   kept: Kept,
+  /** What a consent's grant must hold; none for a key. */
+  asked: ConsentAsked | undefined,
   /** Drops what was minted for the sign-in; none for a key. */
   drop: ((accountId: string | undefined) => Promise<void>) | undefined,
   refuse: Refuse
@@ -885,13 +934,30 @@ const keepAccount = async (
   if (refused !== undefined) {
     return await refusal(refused);
   }
-  // A suite's account's own addresses, read with the token just issued:
-  // core counts mail to and from them as the account's
-  // (account-addresses.ts). An app has none to read.
-  const suite = oauthProviderSchema.safeParse(provider.id);
+  // Every right the classes on need, in any order, case or prefix, with
+  // more besides: a person may leave a right unticked on Google's consent
+  // screen, and an organization's policy may grant less, and such a grant
+  // would fail at the provider's first call. Asked after the account is
+  // known to be one they may connect: someone signed in with another
+  // account is told that, not to allow more of it.
+  if (
+    asked !== undefined &&
+    "accessToken" in kept &&
+    !holdsClassRights(
+      provider.id,
+      kept.scope ?? null,
+      asked.classes,
+      asked.sharedMailbox
+    )
+  ) {
+    return await refusal("connection.consent_partial");
+  }
+  // The account's own addresses, read with the token just issued where
+  // its connector's sign-in declares a reader: core counts mail to and
+  // from them as the account's (account-addresses.ts).
   const addresses =
-    suite.success && "accessToken" in kept
-      ? await accountAddressesOf(suite.data, kept.accessToken)
+    provider.kind === "oauth" && "accessToken" in kept
+      ? await accountAddressesOf(env, provider, kept)
       : undefined;
   try {
     // Stored as new when there is nothing to reconnect, or no longer:
@@ -952,8 +1018,9 @@ const keepAccount = async (
 /**
  * Keeps the tokens a flow came back with, once they are known to be for an
  * account the person may connect: for a suite, in the organization's
- * tenant; for an app, one the app's lookup names; and as `keepAccount`
- * says. Tokens that aren't kept are dropped (`dropMint`).
+ * tenant; for an app, one the app's lookup names; granted what it asks
+ * where it must hold exactly that (`grantedAsAsked`); and as `keepAccount`
+ * says, with `asked`. Tokens that aren't kept are dropped (`dropMint`).
  */
 const keepTokens = async (
   env: Env,
@@ -961,6 +1028,7 @@ const keepTokens = async (
   flow: FlowRow,
   person: ConnectionPerson,
   tokens: TokenSet,
+  asked: ConsentAsked,
   refuse: Refuse
 ): Promise<string> => {
   const { provider, client } = setUp;
@@ -1022,6 +1090,7 @@ const keepTokens = async (
       scope: tokens.scope,
       ...(tokens.hosts === undefined ? {} : { hosts: tokens.hosts }),
     },
+    asked,
     drop,
     refuse
   );
@@ -1128,6 +1197,13 @@ const stop = async (
         .where(
           sql`${connectionTools.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
         ),
+      // And what its tools were allowed to do: a connection made again is
+      // another, chosen anew.
+      db
+        .delete(connectionToolChoices)
+        .where(
+          sql`${connectionToolChoices.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+        ),
     ]
   );
   const reconnected =
@@ -1205,6 +1281,29 @@ const liveConnectionIds = async (
 };
 
 /**
+ * How a flow for any organization (`anyTenant`) signs in: its provider's
+ * `openTenant`; null for a provider that has none; undefined for a flow
+ * pinned to one.
+ */
+const openOf = (
+  provider: OAuthProviderConfig,
+  { tenant }: Pick<FlowRow, "tenant">
+): OAuthProviderConfig["openTenant"] | null =>
+  tenant === anyTenant ? (provider.openTenant ?? null) : undefined;
+
+/**
+ * The flow as its tokens are held to it: for any organization, the one
+ * they name. None named, or not one of the provider's kind: no account is
+ * in "", so the account check refuses them (`connection.wrong_account`).
+ */
+const heldTo = <Flow extends Pick<FlowRow, "tenant">>(
+  open: OAuthProviderConfig["openTenant"],
+  flow: Flow,
+  tokens: TokenSet
+): Flow =>
+  open === undefined ? flow : { ...flow, tenant: open.of(tokens) ?? "" };
+
+/**
  * Stops the connections of a directory made before `connectionId`, just
  * made (GRA-2171). The directory is read through one connection, and an
  * admin who connects it again with another account (an administrator's
@@ -1244,6 +1343,10 @@ const replaceEarlierDirectories = async (
     .where(
       and(
         eq(connections.provider, made.provider),
+        // Only the same organization's: another company's account is one more list.
+        made.tenant === null
+          ? isNull(connections.tenant)
+          : eq(connections.tenant, made.tenant),
         ne(connections.id, connectionId),
         ne(connections.status, "disconnected"),
         lt(connections.createdAt, made.createdAt)
@@ -1277,7 +1380,16 @@ const finishFlow = async (
   env: Env,
   person: ConnectionPerson,
   flow: FlowRow | undefined,
-  { code, error, iss }: Pick<FinishConnection, "code" | "error" | "iss">
+  {
+    code,
+    error,
+    iss,
+    classes,
+    sharedMailbox,
+  }: Pick<
+    FinishConnection,
+    "code" | "error" | "iss" | "classes" | "sharedMailbox"
+  >
 ): Promise<{ connectionId: string; returnTo: string }> => {
   const refuse: Refuse = async (
     reason,
@@ -1304,10 +1416,6 @@ const finishFlow = async (
     await refuse("connection.flow_invalid");
     throw connectionErrors.create("connection.flow_invalid");
   }
-  await refuseStaff(env, person, {
-    provider: flow.provider,
-    scope: flow.scope,
-  });
   // The role is read again: it may have changed since the flow started.
   if (!mayManage(person, flow.scope)) {
     await refuse("role.forbidden");
@@ -1340,9 +1448,16 @@ const finishFlow = async (
     throw connectionErrors.create("connection.provider_refused");
   }
 
+  // A flow for any organization: exchanged where it signed in, then held,
+  // as a pinned flow is, to the organization its tokens name.
+  const open = openOf(provider, flow);
+  if (open === null) {
+    await refuse("connection.flow_invalid");
+    throw connectionErrors.create("connection.flow_invalid");
+  }
   let tokens: TokenSet;
   try {
-    tokens = await exchangeCode(provider, client, flow.tenant, {
+    tokens = await exchangeCode(provider, client, open?.at ?? flow.tenant, {
       code,
       redirectUri: flow.redirectUri,
       verifier: await vault.open(flow.verifier, flowContext(flow.stateHash)),
@@ -1365,9 +1480,10 @@ const finishFlow = async (
   const connectionId = await keepTokens(
     env,
     setUp,
-    flow,
+    heldTo(open, flow, tokens),
     person,
     tokens,
+    { classes, sharedMailbox },
     refuse
   );
   if (directory && !before.has(connectionId)) {
@@ -1408,17 +1524,18 @@ export const finishConnection = async (
 };
 
 /**
- * Gives a live key connection that holds `account` the new key `key`:
- * a key the person rotated at the app, which an API key's connection
- * otherwise can't take, since nothing tells connect the old one stopped
- * working. Only one of `scope` that the person may manage (their own if
- * personal; any admin's if shared, as checked before), so it keeps its ID
- * and every permission on it. In one write with its event, and only
- * while it is still active. Its ID if this call replaced the key.
+ * Gives a live key or login connection that holds `account` the new key
+ * or fields in `tokens`: a key the person rotated at the app, or a
+ * password changed there, which its connection otherwise can't take,
+ * since nothing tells connect the old one stopped working. Only one of
+ * `scope` that the person may manage (their own if personal; any admin's
+ * if shared, as checked before), so it keeps its ID and every permission
+ * on it. In one write with its event, and only while it is still active.
+ * Its ID if this call replaced the key.
  */
 const replaceKey = async (
   env: Env,
-  { provider, vault }: { provider: ApiKeyProviderConfig; vault: Vault },
+  { provider, vault }: { provider: TypedProviderConfig; vault: Vault },
   target: Target,
   person: ConnectionPerson,
   account: ProviderAccount,
@@ -1454,6 +1571,10 @@ const replaceKey = async (
           generation: row.generation,
           refreshUntil: null,
           updatedAt: now,
+          // A login's pause is connect's own backoff from logins that
+          // didn't work (tokens.ts), which the one just made ends. A
+          // vendor's pause of a key's account stays (`firstTokens`).
+          ...(provider.kind === "login" ? { pausedUntil: null } : {}),
         })
         .where(
           sql`${connectionTokens.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillActive})`
@@ -1496,7 +1617,7 @@ const replaceKey = async (
  */
 const keyCompanyNetwork = async (
   env: Env,
-  provider: ApiKeyProviderConfig,
+  provider: TypedProviderConfig,
   scope: ConnectionScope,
   asked: string | undefined,
   refuse: Refuse
@@ -1526,12 +1647,82 @@ const keyCompanyNetwork = async (
   return companyNetwork;
 };
 
+/** A provider whose sign-in the person types: a key, or a login's fields. */
+type TypedProviderConfig = ApiKeyProviderConfig | LoginProviderConfig;
+
 /**
- * Connects an app that signs in with an API key: the key the person gave,
- * once the app's own lookup takes it and names its account, kept sealed
- * as a connection's tokens are, under the same rules (`keepAccount`). The
- * key is never logged, audited or answered; a key the app refuses is
- * `connection.provider_refused`, and nothing is kept.
+ * Whether the person gave what `provider`'s sign-in asks for: a key, or
+ * each of a login's fields and no other, the one that names the account
+ * no longer than an account's name may be.
+ */
+const givesWhatItAsks = (
+  provider: TypedProviderConfig,
+  key: string | undefined,
+  fields: Readonly<Record<string, string>> | undefined
+): boolean =>
+  provider.kind === "api_key"
+    ? key !== undefined
+    : fields !== undefined &&
+      Object.keys(fields).length === provider.fields.length &&
+      provider.fields.every((name) => Object.hasOwn(fields, name)) &&
+      (fields[provider.account] ?? "").length <= maxAccountField;
+
+/**
+ * Signs in with what the person typed: a key, checked by the app's own
+ * lookup, which names its account; or a login's fields, logged in with,
+ * the account the one its record names, at the connection's hosts. What
+ * is kept, or why nothing is: the app refused it, or couldn't answer.
+ */
+const typedSignIn = async (
+  provider: TypedProviderConfig,
+  { key, fields }: { key?: string; fields?: Readonly<Record<string, string>> },
+  owner: string,
+  send: Outbound,
+  hosts: Readonly<Record<string, string>>
+): Promise<
+  | { account: ProviderAccount; kept: Kept }
+  | {
+      refused:
+        | "connection.provider_refused"
+        | "connection.provider_unavailable";
+    }
+> => {
+  if (provider.kind === "api_key") {
+    const account =
+      key === undefined
+        ? null
+        : await provider.account(key, owner, send, hosts);
+    return account === null || key === undefined
+      ? { refused: "connection.provider_refused" }
+      : { account, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } };
+  }
+  const given = fields ?? {};
+  const answer = await provider.logIn(given, send, hosts);
+  if ("refused" in answer) {
+    return {
+      refused: answer.refused
+        ? "connection.provider_refused"
+        : "connection.provider_unavailable",
+    };
+  }
+  const name = given[provider.account] ?? "";
+  return {
+    account: atHosts({ id: name, name, email: null }, hosts),
+    kept: {
+      login: given,
+      session: answer.session,
+      expiresAt: answer.expiresAt,
+    },
+  };
+};
+
+/**
+ * Connects an app that signs in with what the person typed: an API key,
+ * once the app's own lookup takes it and names its account; or a login's
+ * fields, once the app answers its login with a session (`typedSignIn`).
+ * Kept sealed as a connection's tokens are, under the same rules
+ * (`keepAccount`), and never logged, audited or answered; what the app
+ * refuses is `connection.provider_refused`, and nothing is kept.
  */
 export const connectWithKey = async (
   env: Env,
@@ -1542,6 +1733,7 @@ export const connectWithKey = async (
     provider: providerId,
     scope,
     key,
+    fields,
     companyNetwork: asked,
     hosts: given = {},
   } = connectionErrors.parse(
@@ -1549,7 +1741,6 @@ export const connectWithKey = async (
     connectWithKeySchema,
     request
   );
-  await refuseStaff(env, person, { provider: providerId, scope });
   if (!mayManage(person, scope)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
@@ -1561,14 +1752,22 @@ export const connectWithKey = async (
   }
   // A built-in that signs in at its server takes no key: nothing is
   // learned or registered for one.
-  if (builtIn(providerId)?.mcp.registration === "dcr") {
+  const registration = builtIn(providerId)?.mcp.registration;
+  if (registration !== undefined && typeof registration !== "object") {
     throw connectionErrors.create("connection.provider_unavailable");
   }
   await prepareBuiltIn(env, providerId);
   const provider = await providerConfigFor(env, providerId);
   const vault = await vaultFor(env);
-  if (provider?.kind !== "api_key" || vault === undefined) {
+  if (
+    provider === undefined ||
+    provider.kind === "oauth" ||
+    vault === undefined
+  ) {
     throw connectionErrors.create("connection.provider_unavailable");
+  }
+  if (!givesWhatItAsks(provider, key, fields)) {
+    throw connectionErrors.create("connection.invalid");
   }
   // The HR platform's connection reads the whole company: the
   // organization's, never a person's own.
@@ -1615,19 +1814,20 @@ export const connectWithKey = async (
     asked,
     refuse
   );
-  const account = await provider.account(
-    key,
+  const signedIn = await typedSignIn(
+    provider,
+    { key, fields },
     ownerOf({ scope }, person),
     outbound(env, companyNetwork),
     hosts
   );
-  if (account === null) {
-    await refuse("connection.provider_refused", { outcome: "failed" });
-    throw connectionErrors.create("connection.provider_refused");
+  if (!("kept" in signedIn)) {
+    await refuse(signedIn.refused, { outcome: "failed" });
+    throw connectionErrors.create(signedIn.refused);
   }
+  const { account } = signedIn;
   const kept: Kept = {
-    apiKey: key,
-    expiresAt: apiKeyExpiresAt,
+    ...signedIn.kept,
     ...(companyNetwork === undefined ? {} : { companyNetwork }),
     ...(templates.length === 0 ? {} : { hosts }),
   };
@@ -1652,13 +1852,14 @@ export const connectWithKey = async (
   const connectionId = await keepAccount(
     env,
     { provider, vault } satisfies {
-      provider: ApiKeyProviderConfig;
+      provider: TypedProviderConfig;
       vault: Vault;
     },
     target,
     person,
     account,
     kept,
+    undefined,
     undefined,
     refuse
   );
@@ -1698,6 +1899,8 @@ export const listConnections = async (
     id: row.id,
     source: row.serverKind,
     provider: row.provider,
+    ...(row.serverKind === "native" &&
+      suiteRecord(row.provider) !== undefined && { suite: true }),
     name: http.get(row.id)?.name ?? reachedName({ ...row, connectorName }),
     scope: row.scope,
     status: row.status,
@@ -1803,12 +2006,6 @@ export const disconnect = async (
     await refused("role.forbidden");
     throw roleErrors.create("role.forbidden");
   }
-  // Staff never approve an HTTP connection (`createHttpConnection`), so
-  // they never take one away either.
-  if (connection.serverKind === "http" && person.staff) {
-    await refused("connection.staff_not_allowed");
-    throw connectionErrors.create("connection.staff_not_allowed");
-  }
   if (connection.status === "disconnected") {
     // Already stopped, maybe by a call that failed before it dropped the
     // held actions: dropped now.
@@ -1830,9 +2027,9 @@ export const disconnect = async (
  * none of them finishes into a new connection, and drops every action held
  * for them. For the admin who removed
  * them, or for core itself (`person` null), which retries until a call
- * completes; core calls it only for people it removed. Staff are
- * refused, as they are for connecting. A flow already past its spending
- * when this runs can still finish; core's retry catches that connection.
+ * completes; core calls it only for people it removed. A flow already
+ * past its spending when this runs can still finish; core's retry catches
+ * that connection.
  * Returns how many connections this call stopped.
  */
 export const disconnectPersonal = async (
@@ -1844,7 +2041,7 @@ export const disconnectPersonal = async (
     disconnectPersonalSchema,
     request
   );
-  if (person !== null && (person.staff || !isAdmin(person.role))) {
+  if (person !== null && !isAdmin(person.role)) {
     await auditRefusal(env, person, "connection.disconnect", {
       outcome: "refused",
       reason: "role.forbidden",

@@ -105,6 +105,9 @@ export interface AccountState {
   scriptUploads: { script: string; live: Record<string, string | undefined> }[];
 }
 
+/** How a request reached a client's core: the namespace, the router, or its public address. */
+export type CoreVia = "namespace" | "router" | "public";
+
 /**
  * One client's core, as the fake answers for it wherever its scripts run:
  * what it answers the admin, and what it took. Kept by client, as the
@@ -168,6 +171,11 @@ export interface CoreState {
         asRelease?: string | null;
         /** What it names as each database's last migration instead of what the database has. */
         schemaAt?: Readonly<Record<string, string | null>>;
+        /**
+         * How many members it counts who may use it; absent, it counts none,
+         * as a core from before the count, or one that couldn't read it.
+         */
+        people?: number;
       };
   /**
    * How many more requests for its frontend (`/`) its core answers with
@@ -194,14 +202,19 @@ export interface CoreState {
    */
   summaryHeld?: () => Promise<void>;
   /**
+   * What its core does once the admin's probe arrives, before answering
+   * it: so what it does lands first, whatever the probe's caller then does.
+   */
+  probeHeld?: () => Promise<void>;
+  /**
    * What its core answers the admin's signed admin snapshot request
    * with (@grasp-os/shared/admin-snapshot): a company with nothing begun
    * unless set; `absent` for a core from before the snapshot, which
-   * answers 404; `ended` for one whose company ended Grasp's staff
-   * access, which refuses it (403); `garbled` for one that answers
-   * something that isn't a snapshot.
+   * answers 404; `staff_off` for one whose company turned Grasp staff
+   * access off, which refuses it (403, `org_settings.staff_access_off`);
+   * `garbled` for one that answers something that isn't a snapshot.
    */
-  admin?: AdminSnapshot | "absent" | "ended" | "garbled";
+  admin?: AdminSnapshot | "absent" | "staff_off" | "garbled";
   /** True for a core that answers the AI status request with a redirect elsewhere. */
   aiRedirect?: boolean;
   /**
@@ -218,11 +231,12 @@ export interface CoreState {
    */
   adminHeld?: () => Promise<void>;
   /**
-   * What its core does once any request arrives, before answering it:
+   * What its core does once any request arrives (at `url`, `via` the
+   * namespace, the router or its public address), before answering it:
    * waits, as a slow core does. A request whose caller gives up first
    * ends then, as fetch's does.
    */
-  held?: () => Promise<void>;
+  held?: (url: URL, via: CoreVia) => Promise<void>;
   /** The staff members its core answered a snapshot to, as each signed request named them. */
   adminReaders: string[];
   /**

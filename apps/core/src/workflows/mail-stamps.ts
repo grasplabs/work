@@ -10,6 +10,7 @@ import { z } from "zod";
 import { connectionOwnersOf } from "../connections.ts";
 import { resourceRunMailCalls, runMailStampClaims } from "../db/core/schema.ts";
 import { nativeMailTools } from "../native-tool-classes.gen.ts";
+import { envelopeVouched } from "./authentication-results.ts";
 
 // The runs a run's own mail starts, as its descendants. A run that mails
 // an address an email trigger receives (inbound-email.ts), or a mailbox a
@@ -38,8 +39,28 @@ import { nativeMailTools } from "../native-tool-classes.gen.ts";
 // - A recorded stamp, which every recipient of the run's mail can read,
 //   taken to another address or mailbox: it counts only at one the call
 //   named among its recipients, and only from one of the call's senders:
-//   the envelope sender for inbound mail, which the sending domain's SPF
-//   vouches for, never the From a message says.
+//   for inbound mail the envelope sender, and only when Email Routing's
+//   own SPF check passed exactly that address (`envelopeVouched`), never
+//   the From a message says. Email Routing takes mail that passes SPF or
+//   DKIM, so a sender whose own domain signs its mail can name any
+//   envelope sender; without an SPF pass the envelope sender says nothing,
+//   and a copy of the stamp under it is mail like any other, a root. Nor
+//   does a DKIM pass of the run's own domain count: every recipient holds
+//   the run's signed message, stamp and all, and can send it again from
+//   any server with the run's mailbox as its envelope sender. Its
+//   signature still passes, and a Subject or Message-ID the sender adds on
+//   top is the one core reads, while a verifier checks the bottom-most
+//   (RFC 6376 5.4.2). SPF checks the server that connected, which a replay
+//   can't be.
+//   What it costs: a run's own mail joins its lineage only while its
+//   domain's SPF passes its provider's servers. Microsoft 365 asks a
+//   custom domain for SPF; Google asks ordinary senders for SPF or DKIM,
+//   and recommends SPF. A domain with no SPF record, or one past SPF's 10
+//   DNS lookups (a `permerror`, as a company that adds many outside
+//   senders gets), has its runs' mail to their own email triggers start
+//   new roots, as mail through a Composio toolkit does: such a loop goes
+//   on at each trigger's hourly limit (`triggeredRunsPerHour`, runs.ts),
+//   never stopped by its lineage's.
 // - A copy of it sent on by a recipient, its From forged, to a mailbox
 //   the run mailed too (L2): it may be read with the run's own copy, in
 //   the same read, and ahead of it. So up to `maxClaimsPerSource`
@@ -113,48 +134,52 @@ export interface StampedCall {
 }
 
 /**
- * The input properties holding the addresses a native tool that mails
- * someone mails, by its provider, then its name (its manifest's `mail`
- * `recipients`, `nativeMailTools`): the sends and drafts core stamps.
+ * A native tool that mails someone, as its manifest's `mail` and
+ * `resource` say (`nativeMailTools`): the input property naming the
+ * mailbox it sends from, and those holding the addresses it mails.
  */
-const mailSends: ReadonlyMap<
-  string,
-  ReadonlyMap<string, readonly string[]>
-> = new Map(
+interface MailSend {
+  readonly mailbox: string | null;
+  readonly recipients: readonly string[];
+}
+
+/**
+ * Each native tool that mails someone (`MailSend`), by its provider, then
+ * its name: the sends and drafts core stamps.
+ */
+const mailSends: ReadonlyMap<string, ReadonlyMap<string, MailSend>> = new Map(
   Object.entries(nativeMailTools).map(([provider, tools]) => [
     provider,
     new Map(
-      Object.entries(tools).flatMap(([tool, { recipients }]) =>
-        recipients.length > 0 ? [[tool, recipients] as const] : []
+      Object.entries(tools).flatMap(([tool, send]) =>
+        send.recipients.length > 0 ? [[tool, send] as const] : []
       )
     ),
   ])
 );
 
 /**
- * The call's connection's owner and the recipient properties of `action`
- * as its own provider declares them, if that provider is a native one
- * that mails by it; none otherwise. A name no provider mails by is
- * answered without asking connect whose the connection is.
+ * The call's connection's owner and `action` as its own provider declares
+ * it (`MailSend`), if that provider is a native one that mails by it;
+ * none otherwise. A name no provider mails by is answered without asking
+ * connect whose the connection is.
  */
 const mailingOf = async (
   env: Env,
   connectionId: string,
   action: string
-): Promise<
-  { owner: ConnectionOwner; recipients: readonly string[] } | undefined
-> => {
+): Promise<{ owner: ConnectionOwner; send: MailSend } | undefined> => {
   if (![...mailSends.values()].some((tools) => tools.has(action))) {
     return undefined;
   }
   const [owner] = await connectionOwnersOf(env, [connectionId]);
-  const recipients =
+  const send =
     owner?.source === "native"
       ? mailSends.get(owner.provider)?.get(action)
       : undefined;
-  return owner === undefined || recipients === undefined
+  return owner === undefined || send === undefined
     ? undefined
-    : { owner, recipients };
+    : { owner, send };
 };
 
 /** An address, alone. */
@@ -215,8 +240,7 @@ const sendersOf = (
     owner.accountName,
     owner.accountEmail,
     // Those it receives at among them: Microsoft 365 lists each as both.
-    // None from a connect deployed behind this core, which lacks the field.
-    ...(owner.accountSenders ?? []),
+    ...owner.accountSenders,
   ].flatMap((sender) =>
     sender === null || sender.trim() === "" ? [] : [sender.trim().toLowerCase()]
   );
@@ -254,7 +278,7 @@ export const stampedMail = async (
     // Not a native tool that mails someone: it puts no stamp on mail.
     return { input };
   }
-  const addresses = mailing.recipients.flatMap((field) =>
+  const addresses = mailing.send.recipients.flatMap((field) =>
     stringsOf(input[field]).flatMap((text) => {
       const address = addressOf(text);
       return address === undefined
@@ -282,7 +306,11 @@ export const stampedMail = async (
       .get();
   let decided = await decidedOf();
   if (decided === undefined) {
-    const senders = sendersOf(mailing.owner, input.mailbox);
+    const { mailbox } = mailing.send;
+    const senders = sendersOf(
+      mailing.owner,
+      mailbox === null ? undefined : input[mailbox]
+    );
     await db
       .insert(resourceRunMailCalls)
       .values({
@@ -432,25 +460,36 @@ const claimsStamp = async (
   return claim !== undefined;
 };
 
+/** An inbound message, as `stampedMessageRun` reads it. */
+export interface StampedMessage {
+  /** The stamp it carries (its `stampHeader`), if any. */
+  stamp: string | undefined;
+  /** Its envelope recipient. */
+  address: string;
+  /** Its envelope sender, as Email Routing hands it over. */
+  envelopeFrom: string;
+  /** Its headers, as postal-mime gives them: Email Routing's ARC set among them. */
+  headers: readonly { key: string; value: string }[];
+  /** What makes it one message (inbound-email.ts, `messageKeyOf`). */
+  messageKey: string;
+}
+
 /**
- * The run whose own mail message `messageKey` to `address` is, by the
- * stamp it carries (`stamp`, its `stampHeader`), from the envelope sender
- * `from`: only when core recorded the stamp for a call that named
- * `address` among its recipients and `from` among its senders (which SPF
- * vouches for, unlike its From), and it is one of the first
- * {@link maxClaimsPerSource} messages at the address to name the stamp,
- * as at a watched mailbox (`stampedEventRun`). None otherwise: mail like
- * any other. So an independent workflow's mail to an email trigger's
- * address is a run of its own; a forged copy of a recorded stamp, from
- * one of its senders, charges that run's lineage, never escapes it, and
- * only so many do.
+ * The run whose own mail `message` is, by the stamp it carries: only when
+ * core recorded the stamp for a call that named its envelope recipient
+ * among its recipients and its envelope sender among its senders, that
+ * envelope sender as Email Routing's SPF check passed it
+ * (`envelopeVouched`: never its From, nor an envelope sender a DKIM pass
+ * alone let in), and it is one of the first {@link maxClaimsPerSource}
+ * messages at the address to name the stamp, as at a watched mailbox
+ * (`stampedEventRun`). None otherwise: mail like any other. So an
+ * independent workflow's mail to an email trigger's address is a run of
+ * its own; a forged copy of a recorded stamp, from one of its senders,
+ * charges that run's lineage, never escapes it, and only so many do.
  */
 export const stampedMessageRun = async (
   env: Pick<Env, "DB">,
-  stamp: string | undefined,
-  address: string,
-  from: string,
-  messageKey: string
+  { stamp, address, envelopeFrom, headers, messageKey }: StampedMessage
 ): Promise<StampedRun | undefined> => {
   const call =
     stamp === undefined ? undefined : await stampedCallOf(env, stamp);
@@ -458,7 +497,8 @@ export const stampedMessageRun = async (
     stamp === undefined ||
     call === undefined ||
     !call.recipients.includes(address.toLowerCase()) ||
-    !call.senders.includes(from.toLowerCase())
+    !call.senders.includes(envelopeFrom.toLowerCase()) ||
+    !envelopeVouched(headers, envelopeFrom)
   ) {
     return undefined;
   }

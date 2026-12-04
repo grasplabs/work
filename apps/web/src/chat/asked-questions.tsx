@@ -72,19 +72,38 @@ const focusIn = (room: HTMLElement, to: FocusTo): void => {
 // answer here (`answering`), and its answer reads as text (`answerText`).
 
 /**
+ * What `reply` asked the person: nothing when the tool refused the call,
+ * its result among `messages` failed (core's `refusedCallOf`).
+ */
+export const askedOf = (
+  reply: ChatMessage | undefined,
+  messages: readonly ChatMessage[]
+): ChatAsked | undefined => {
+  if (reply?.role !== "assistant" || reply.asked === undefined) {
+    return undefined;
+  }
+  const { callId } = reply.asked;
+  const refused = messages.some(
+    (message) =>
+      message.role === "result" && message.failed && message.callId === callId
+  );
+  return refused ? undefined : reply.asked;
+};
+
+/**
  * The questions waiting for the person's answers: those the chat's latest
- * reply asked, while nothing runs and nothing was said since.
+ * reply asked (`askedOf`), while nothing runs and nothing was said since.
  */
 export const pendingAsk = (
   messages: readonly ChatMessage[],
   running: boolean
-): ChatAsked | undefined => {
-  if (running) {
-    return undefined;
-  }
-  const last = messages.findLast(({ role }) => role !== "result");
-  return last?.role === "assistant" ? last.asked : undefined;
-};
+): ChatAsked | undefined =>
+  running
+    ? undefined
+    : askedOf(
+        messages.findLast(({ role }) => role !== "result"),
+        messages
+      );
 
 /**
  * What the person answered to one question: the options they picked, by

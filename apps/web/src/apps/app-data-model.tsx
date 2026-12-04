@@ -92,14 +92,18 @@ import { FieldsView } from "./field-editor.tsx";
 import { identifierOf } from "./identifier.ts";
 import { IndexesView } from "./indexes-view.tsx";
 import { ResetTestData } from "./reset-test-data.tsx";
+import { AddTestData, TestDataEmptied, useTurnsEnded } from "./test-data.tsx";
 import { useCoreRead, useHeldCoreRead } from "./use-core-read.ts";
 
 // An App's data model in its workspace's Data view, as a database studio
 // shows one: the tables in a column, each with how many records it holds,
 // and the open one as a table whose column heads are its fields and
 // whose rows are the test records of the draft's preview, which its
-// builders share, loaded as people scroll; Reset test data clears them
-// for everyone (reset-test-data.tsx). Its
+// builders share, loaded as people scroll. They start empty: Add test
+// data, under a table with none, asks the App's chat for some, as Fix
+// with Grasp asks it to fix something, and its agent adds them through
+// the App's own functions, read again in place once its turn ends; Reset
+// test data clears them for everyone (reset-test-data.tsx). Its
 // Fields view lists the fields, each changed in place with room for all
 // it takes, and adds new ones; who reaches the records and the orders
 // they're read in sit behind the bar's two quieter toggles. Whoever builds the App changes it
@@ -117,6 +121,13 @@ const LIST_TALL = "14rem";
 const LIST_WIDE = "15rem";
 
 const styles = stylex.create({
+  page: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+  },
+  notice: { flexShrink: 0 },
   studio: {
     display: "flex",
     flexDirection: { default: "column", [media.md]: "row" },
@@ -155,13 +166,15 @@ const styles = stylex.create({
 
 /**
  * The tables of the draft preview's test data, with their counts: read
- * again at each revision of the draft (`revision`) and each reset
- * (`resets`).
+ * again at each revision of the draft (`revision`), and each time the
+ * test data may have changed besides (`reads`).
  */
-const useTestTables = (app: string, revision: number, resets: number) => {
+const useTestTables = (app: string, revision: number, reads: number) => {
   const read = useCoreRead(
-    `${app}/${revision}/${resets}`,
-    async (session) => await session.apps.preview.tables(app)
+    `${app}/${revision}/${reads}`,
+    async (session) => await session.apps.preview.tables(app),
+    // The last read stays while the next is read: nothing blinks away.
+    app
   );
   return read?.state === "ready" ? read.data : undefined;
 };
@@ -180,7 +193,9 @@ const TableView = ({
   uses,
   disabled,
   onChange,
+  reads,
   reset,
+  fill,
 }: {
   app: string;
   /** The test data's tables; none while read. */
@@ -190,8 +205,12 @@ const TableView = ({
   uses: IndexUse[];
   disabled: boolean;
   onChange: (change: ModelChange) => Promise<boolean>;
+  /** Each time the test data may have changed: its records read again, in place. */
+  reads: number;
   /** Reset test data, at the bar's end. */
   reset: ReactNode;
+  /** Add test data, under a table with no test records. */
+  fill: ReactNode;
 }) => {
   const { t } = useLingui();
   const [showing, setShowing] = useState<Showing>("records");
@@ -233,8 +252,10 @@ const TableView = ({
           ),
         }[showing]
       }
+      emptyAction={fill}
       end={reset}
       label={name}
+      reads={reads}
       source={{ kind: "test" }}
       // The test data's records of this table, once its store has it.
       table={held?.find((each) => each.name === name)}
@@ -460,7 +481,9 @@ const PublishPlan = ({
  * The data model of the App's draft of `app` at its `revision`, changed
  * here (`onChanged` after each change); read only while the chat's agent
  * is `running`. `onTestDataReset` once its test data was reset here, so
- * the preview starts afresh on it.
+ * the preview starts afresh on it; `onFillTestData` asks the App's chat
+ * for test data (true once the question was sent), which can't be asked
+ * while `fillUnavailable` says why.
  */
 export const AppDataModel = ({
   app,
@@ -468,12 +491,16 @@ export const AppDataModel = ({
   running,
   onChanged,
   onTestDataReset,
+  onFillTestData,
+  fillUnavailable,
 }: {
   app: string;
   revision: number;
   running: boolean;
   onChanged?: () => void;
   onTestDataReset?: () => void;
+  onFillTestData: () => Promise<boolean>;
+  fillUnavailable?: string | undefined;
 }) => {
   const { t } = useLingui();
   const { loaded: read, again } = useHeldCoreRead(
@@ -485,7 +512,18 @@ export const AppDataModel = ({
   const [made, setMade] = useState<DraftDataModel & { revision: number }>();
   // Each reset of the test data reads it afresh.
   const [resets, setResets] = useState(0);
-  const held = useTestTables(app, revision, resets);
+  // The end of each turn of the chat's agent, which may have added
+  // records (Add test data), reads its tables and records again in place.
+  const turnsEnded = useTurnsEnded(running);
+  const reads = resets + turnsEnded;
+  const held = useTestTables(app, revision, reads);
+  const fill = (
+    <AddTestData
+      onAsk={onFillTestData}
+      running={running}
+      unavailable={fillUnavailable}
+    />
+  );
   const [picked, setPicked] = useState<string>();
   const [creating, setCreating] = useState(false);
   const changes = useModelChanges({
@@ -547,105 +585,115 @@ export const AppDataModel = ({
     }
   };
   return (
-    <div {...stylex.props(styles.studio)}>
-      <nav aria-label={t`Tables`} {...stylex.props(styles.tables)}>
-        <Button
-          disabled={disabled}
-          onClick={() => {
-            setCreating(true);
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <Icon icon={PlusIcon} />
-          {t`New table`}
-        </Button>
-        <ItemGroup>
-          {model.tables.map((each) => {
-            const records = held?.find(
-              ({ name }) => name === each.name
-            )?.records;
-            return (
-              <Item
-                active={each.id === table?.id}
-                asChild
-                key={each.id}
-                size="sm"
-              >
-                <button
-                  aria-label={each.name}
-                  onClick={() => {
-                    setPicked(each.id);
-                  }}
-                  type="button"
+    <div {...stylex.props(styles.page)}>
+      <TestDataEmptied
+        app={app}
+        reads={reads}
+        revision={revision}
+        style={styles.notice}
+      />
+      <div {...stylex.props(styles.studio)}>
+        <nav aria-label={t`Tables`} {...stylex.props(styles.tables)}>
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              setCreating(true);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <Icon icon={PlusIcon} />
+            {t`New table`}
+          </Button>
+          <ItemGroup>
+            {model.tables.map((each) => {
+              const records = held?.find(
+                ({ name }) => name === each.name
+              )?.records;
+              return (
+                <Item
+                  active={each.id === table?.id}
+                  asChild
+                  key={each.id}
+                  size="sm"
                 >
-                  <ItemMedia>
-                    <Icon icon={TableIcon} />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>
-                      {each.name}
-                      {/* How many test records it holds; none for a table
+                  <button
+                    aria-label={each.name}
+                    onClick={() => {
+                      setPicked(each.id);
+                    }}
+                    type="button"
+                  >
+                    <ItemMedia>
+                      <Icon icon={TableIcon} />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>
+                        {each.name}
+                        {/* How many test records it holds; none for a table
                         the test data doesn't have yet, or whose records
                         each person sees only some of. */}
-                      {records === undefined || records === null ? null : (
-                        <ItemDetail>{formatCompact(records)}</ItemDetail>
-                      )}
-                    </ItemTitle>
-                  </ItemContent>
-                </button>
-              </Item>
-            );
-          })}
-        </ItemGroup>
-        <div {...stylex.props(styles.foot)}>
-          <PublishPlan onAnswer={answer} plan={plan} />
-        </div>
-      </nav>
-      <section aria-label={t`Data model`} {...stylex.props(styles.model)}>
-        {changes.failure === undefined ? null : (
-          <div {...stylex.props(styles.failure)}>
-            <ErrorText>{changes.failure}</ErrorText>
+                        {records === undefined || records === null ? null : (
+                          <ItemDetail>{formatCompact(records)}</ItemDetail>
+                        )}
+                      </ItemTitle>
+                    </ItemContent>
+                  </button>
+                </Item>
+              );
+            })}
+          </ItemGroup>
+          <div {...stylex.props(styles.foot)}>
+            <PublishPlan onAnswer={answer} plan={plan} />
           </div>
-        )}
-        {table === undefined ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia icon={DatabaseIcon} />
-              <EmptyTitle>{t`No tables yet`}</EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <TableView
-            app={app}
-            disabled={disabled}
-            held={held}
-            // Each table its own records, popovers and sheets, read afresh
-            // once the test data was reset.
-            key={`${table.id}/${resets}`}
-            onChange={change}
-            reset={
-              <ResetTestData
-                app={app}
-                onReset={() => {
-                  setResets((before) => before + 1);
-                  onTestDataReset?.();
-                }}
-              />
-            }
-            table={table}
-            tables={tables}
-            uses={shown.uses}
-          />
-        )}
-      </section>
-      <NewTableDialog
-        busy={changes.busy}
-        onAdd={change}
-        onOpenChange={setCreating}
-        open={creating}
-      />
-      {changes.dialog}
+        </nav>
+        <section aria-label={t`Data model`} {...stylex.props(styles.model)}>
+          {changes.failure === undefined ? null : (
+            <div {...stylex.props(styles.failure)}>
+              <ErrorText>{changes.failure}</ErrorText>
+            </div>
+          )}
+          {table === undefined ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia icon={DatabaseIcon} />
+                <EmptyTitle>{t`No tables yet`}</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <TableView
+              app={app}
+              disabled={disabled}
+              held={held}
+              // Each table its own records, popovers and sheets, read afresh
+              // once the test data was reset.
+              key={`${table.id}/${resets}`}
+              fill={fill}
+              onChange={change}
+              reads={turnsEnded}
+              reset={
+                <ResetTestData
+                  app={app}
+                  onReset={() => {
+                    setResets((before) => before + 1);
+                    onTestDataReset?.();
+                  }}
+                />
+              }
+              table={table}
+              tables={tables}
+              uses={shown.uses}
+            />
+          )}
+        </section>
+        <NewTableDialog
+          busy={changes.busy}
+          onAdd={change}
+          onOpenChange={setCreating}
+          open={creating}
+        />
+        {changes.dialog}
+      </div>
     </div>
   );
 };

@@ -7,7 +7,7 @@
  * - The frame reads every client's summary (`fetchClientSummaries`, in
  *   src/routes/__root.tsx): counts only, which no core audits.
  * - A page that shows what only the snapshots hold (Home, Apps asked
- *   for, Stephen Lab, Ask Grasp) reads every client's (`readEveryAdmin`),
+ *   for, Ask Grasp) reads every client's (`readEveryAdmin`),
  *   a few at a time, each core's audit log recording it.
  * - The open organization's page reads its own client alone, within a
  *   shorter deadline (`fetchClientAdmin`), so a slow client elsewhere
@@ -18,9 +18,13 @@
  * Neither ever rejects: a read that fails is a client not answering.
  */
 
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
+
 import type { ClientAdmin } from "../clients/admin.ts";
-import { fetchClientAdmin, fetchClientAdmins } from "../clients/functions.ts";
-import type { GridRow } from "../clients/grid.ts";
+import {
+  fetchClientAdmin,
+  fetchClientAdmins,
+} from "../clients/org-functions.ts";
 import type { OrgRead, OrgReads } from "./org-reads.ts";
 import type { Deferred } from "./settled.tsx";
 
@@ -87,15 +91,13 @@ export const loadEveryAdmin = ({
 const unanswered = (client: GridRow): ClientAdmin => ({
   client,
   state: "unreachable",
-  lastAnsweredAt: null,
   error: "no_answer",
 });
 
 /**
  * Organization `client`'s page as read: an answer the page has while it
- * is fresh, at once, when staff come to the page (a navigation, a
- * preload); otherwise its core asked now, unless only preloaded
- * (undefined: asked once opened).
+ * is fresh, at once, when staff come to the page; otherwise its core
+ * asked now.
  *
  * Coming to the page, an answer kept from before the last change staff
  * made (src/router.tsx) is never shown as current: the page takes a read
@@ -117,7 +119,6 @@ export const readOrganization = async ({
   reads,
   client,
   onIt,
-  preload,
 }: {
   reads: OrgReads;
   client: GridRow;
@@ -127,34 +128,26 @@ export const readOrganization = async ({
    * which the router may count as staying, from another organization.
    */
   onIt: boolean;
-  /** Only pointed at, not opened: what the page has, its core never asked. */
-  preload: boolean;
-}): Promise<{ read: Deferred<OrgRead> | undefined }> => {
-  // Loading on the organization the tab shows: a change, Read again, Try
-  // again, a stale answer. Coming to it takes the answer it has.
-  const anew = onIt && !preload;
-  // An answer kept from before the last change staff made
-  // (src/router.tsx) is never shown as current: a read asked after that
-  // change answers for it, if one is under way, and otherwise its core is
-  // asked alone. One asked after it shows at once.
-  if (!anew) {
+}): Promise<{ read: Deferred<OrgRead> }> => {
+  // Loading on the organization the tab shows (`onIt`): a change, Read
+  // again, Try again, a stale answer. Coming to it takes the answer it
+  // has; one kept from before the last change staff made (src/router.tsx)
+  // is never shown as current: a read asked after that change answers for
+  // it, if one is under way, and otherwise its core is asked alone. One
+  // asked after it shows at once.
+  if (!onIt) {
     const fresh = reads.fresh(client.id, Date.now());
     if (fresh !== undefined && !reads.predates(client.id)) {
       // Still marked stale when reading it again failed since.
       return { read: reads.settle(fresh, Date.now()) };
     }
   }
-  // Every read of a core is audited as staff opening the organization:
-  // a link pointed at, or focused, preloads its shell alone.
-  if (preload) {
-    return { read: undefined };
-  }
   const read = (async () => {
     let admin: ClientAdmin | null = null;
     try {
       // Not answering, the page shows the answer it had, marked stale.
       admin = await readOne(reads, client.id, {
-        anew,
+        anew: onIt,
         after: reads.lastChange(),
       });
     } catch {
@@ -167,5 +160,5 @@ export const readOrganization = async ({
   // it isn't waited on, so the page shows at once and waits for it in
   // place; held in an object, as an async function awaits a promise it
   // returns.
-  return anew ? { read: await read } : { read };
+  return onIt ? { read: await read } : { read };
 };

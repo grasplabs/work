@@ -10,7 +10,7 @@ import { bindings } from "cf/config";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
 
-import { serverOnlyCheck } from "./server-only-check.ts";
+import { browserDeniedFiles, serverOnlyCheck } from "./server-only-check.ts";
 
 /**
  * Damsko's tokens give a colour's light and dark values in one
@@ -59,7 +59,7 @@ export const adminPlugins = (worker: PluginConfig = {}) => [
         // Start's own default (`*.server.*`) as well, which a list of
         // files would otherwise replace; and the tests' helpers, never the
         // app's.
-        files: ["**/*.server.*", "**/src/db/**", "test/**"],
+        files: [...browserDeniedFiles],
       },
     },
   }),

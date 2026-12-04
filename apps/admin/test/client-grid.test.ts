@@ -1,3 +1,4 @@
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import {
@@ -10,22 +11,22 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  clientGrid,
-  defaultLiveOptions,
-  gridLive,
-} from "../src/clients/grid.ts";
-import type { GridRow, LiveOptions } from "../src/clients/grid.ts";
+import { companiesOf } from "../src/admin/platform.ts";
+import { clientGrid } from "../src/clients/grid.ts";
+import { defaultLiveOptions, gridLive } from "../src/clients/org-live.ts";
+import type { LiveOptions } from "../src/clients/org-live.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
 import { clients } from "../src/db/schema.ts";
+import { accessJwt, mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { livePlacedClient, placedRelease, scriptsOf } from "./placed.ts";
+import { livePlacedClient, placedRelease } from "./placed.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 
 const token = "test-deployer-token-grid-4b7d21";
 const cloudflare = mockCloudflareApi(token);
+mockAccess();
 const db = adminDatabase(env.DB);
-const staff = { email: "staff@grasp.test", sub: "sub-staff" };
+const staff = { email: "staff@grasp.test" };
 
 /** A release a placed client runs, imported. */
 const importedRelease = async (notes: string): Promise<string> =>
@@ -115,7 +116,7 @@ describe("the client grid", () => {
     const acme = await liveClient(release);
     const waiting = await recordClient("provisioning");
 
-    const live = await gridLive(env, uncached);
+    const live = await gridLive(env, await accessJwt(staff.email), uncached);
 
     expect({
       acme: live[acme.clientId],
@@ -137,15 +138,14 @@ describe("the client grid", () => {
     });
   });
 
-  it("reaches a core in the clients' dispatch namespace through it, by the script its hostname's entry names, and no other, never a core's own workers.dev", async () => {
-    const release = await importedRelease("feat(core): in the namespace");
+  it("reaches a core through the router, at its hostname, as everyone's request does: no route once the map lacks it, unreachable while the router can't reach it", async () => {
+    const release = await importedRelease("feat(core): through the router");
     const acme = await liveClient(release);
     const host = `${acme.clientId}.grasp.test`;
     const entry = await env.ROUTER_HOSTS.get(host, "json");
     const { generation } = z.object({ generation: z.int() }).parse(entry);
-    const { core: script } = await scriptsOf(acme.clientId);
 
-    const reached = await gridLive(env, uncached);
+    const reached = await gridLive(env, await accessJwt(staff.email), uncached);
     // Then its entry names a script the namespace doesn't have.
     await env.ROUTER_HOSTS.put(
       host,
@@ -155,45 +155,105 @@ describe("the client grid", () => {
         generation,
       })
     );
-    const gone = await gridLive(env, uncached);
-    // Then its entry names a core on its own workers.dev, over the internet.
-    const ownOrigin = "https://grasp-core.grasp-own.workers.dev";
-    await env.ROUTER_HOSTS.put(
-      host,
-      JSON.stringify({
-        clientId: acme.clientId,
-        coreUrl: ownOrigin,
-        generation,
-      })
+    const gone = await gridLive(env, await accessJwt(staff.email), uncached);
+    // Then the map has no entry for it.
+    await env.ROUTER_HOSTS.delete(host);
+    const unmapped = await gridLive(
+      env,
+      await accessJwt(staff.email),
+      uncached
     );
-    const own = await gridLive(env, uncached);
 
-    const dispatched = cloudflare.dispatched();
-    const overTheInternet = vi
-      .mocked(fetch)
-      .mock.calls.filter(
-        ([input]) =>
-          new URL(input instanceof Request ? input.url : input).origin ===
-          ownOrigin
-      );
     expect({
       reached: reached[acme.clientId]?.reach,
       gone: gone[acme.clientId]?.reach,
-      own: own[acme.clientId]?.reach,
-      // To its own script, at its hostname, and never anywhere else.
-      reachedIt: dispatched.some(
-        ({ script: to, url }) => to === script && new URL(url).host === host
-      ),
-      onlyIt: dispatched.every(({ script: to }) => to === script),
-      overTheInternet: overTheInternet.length,
+      unmapped: unmapped[acme.clientId]?.reach,
+      // Its health asked at its hostname, through the router alone.
+      asked: cloudflare
+        .routerCalls()
+        .filter(({ url }) => url === `https://${host}/health`).length,
     }).toStrictEqual({
       reached: "reachable",
       gone: "unreachable",
-      // Never asked: only the namespace reaches a core.
-      own: "unknown",
-      reachedIt: true,
-      onlyIt: true,
-      overTheInternet: 0,
+      unmapped: "no_route",
+      asked: 3,
+    });
+  });
+
+  it("reads the admin key from Secrets Store as often for three clients' cores as for one", async () => {
+    const release = await importedRelease("feat(core): one key a page");
+    const placed = [
+      await liveClient(release),
+      await liveClient(release),
+      await liveClient(release),
+    ];
+    // The admin's env, its ADMIN_KEY counting each read.
+    let reads = 0;
+    const counted: SecretsStoreSecret = {
+      get: async () => {
+        reads += 1;
+        return await env.ADMIN_KEY.get();
+      },
+    };
+    const counting = new Proxy(env, {
+      get: (target, name): unknown =>
+        name === "ADMIN_KEY" ? counted : Reflect.get(target, name),
+    });
+
+    await gridLive(
+      counting,
+      await accessJwt(staff.email),
+      uncached,
+      placed[0]?.clientId
+    );
+    const forOne = reads;
+    reads = 0;
+    const live = await gridLive(
+      counting,
+      await accessJwt(staff.email),
+      uncached
+    );
+
+    expect({
+      reads,
+      reach: placed.map(({ clientId }) => live[clientId]?.reach),
+    }).toStrictEqual({
+      reads: forOne,
+      reach: ["reachable", "reachable", "reachable"],
+    });
+  });
+
+  it("shows a core whose health check doesn't answer in time as not answering, with the warning, though its drift reads", async () => {
+    const release = await importedRelease("feat(core): slow to answer");
+    const acme = await liveClient(release);
+    // Its health check through the router never answers: the admin stops
+    // waiting for it. Drift's own read of its health, over the namespace,
+    // answers.
+    acme.core.held = async (url, via) => {
+      if (url.pathname === "/health" && via === "router") {
+        await Promise.withResolvers<never>().promise;
+      }
+    };
+
+    const grid = await clientGrid(env, acme.clientId);
+    const live = await gridLive(
+      env,
+      await accessJwt(staff.email),
+      uncached,
+      acme.clientId
+    );
+    const [company] = companiesOf(grid, live);
+
+    expect({
+      reach: live[acme.clientId]?.reach,
+      drift: live[acme.clientId]?.drift,
+      standing: company?.standing,
+      needs: company?.needs,
+    }).toStrictEqual({
+      reach: "unreachable",
+      drift: "in_sync",
+      standing: "attention",
+      needs: [{ kind: "unreachable" }],
     });
   });
 
@@ -265,14 +325,14 @@ describe("the client grid", () => {
       cache: true,
     };
 
-    const reading = gridLive(env, options);
+    const reading = gridLive(env, await accessJwt(staff.email), options);
     const first = await reading;
     const peak = cloudflare.peakCores();
     const aborted = cloudflare.abortedCoreRequests();
     // Every core answers at once from here on.
     held.resolve(true);
     const callsBefore = whole.map((client) => requestsTo(client));
-    const again = await gridLive(env, options);
+    const again = await gridLive(env, await accessJwt(staff.email), options);
     const callsAfter = whole.map((client) => requestsTo(client));
 
     expect({
@@ -338,7 +398,7 @@ describe("the client grid", () => {
     };
     older.core.onboarding = "absent";
 
-    const live = await gridLive(env, uncached);
+    const live = await gridLive(env, await accessJwt(staff.email), uncached);
 
     expect({
       onboarding: live[onboarding.clientId]?.onboarding,
@@ -368,7 +428,11 @@ describe("the client grid", () => {
     vi.spyOn(broken, "put").mockRejectedValue(new Error("cache down"));
     vi.spyOn(caches, "open").mockResolvedValue(broken);
 
-    const live = await gridLive(env, defaultLiveOptions);
+    const live = await gridLive(
+      env,
+      await accessJwt(staff.email),
+      defaultLiveOptions
+    );
 
     expect(live[acme.clientId]).toMatchObject({
       drift: "in_sync",
@@ -389,7 +453,7 @@ describe("the client grid", () => {
     // Its core names no version for its connect.
     unread.core.connectAnswering = null;
 
-    const live = await gridLive(env, uncached);
+    const live = await gridLive(env, await accessJwt(staff.email), uncached);
 
     expect({
       down: live[down.clientId],

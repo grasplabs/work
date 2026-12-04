@@ -9,23 +9,15 @@ export { AppPreview } from "./app-preview.ts";
 export { DraftWatch } from "./draft-watch.ts";
 export { Clock } from "./clock.ts";
 export { AuditLog } from "./audit-log.ts";
-export { ChatApi } from "./agent-apis.ts";
-export { AppsApi } from "./agent-apps.ts";
-export { BuildApi } from "./agent-builds.ts";
-export { ConnectionsApi } from "./agent-connections.ts";
-export { BrainAgentApi } from "./agent-brain.ts";
-export { SkillsApi } from "./agent-skills.ts";
-export { WorkflowBuildApi } from "./agent-workflow-build.ts";
-export { WorkflowsApi } from "./agent-workflows.ts";
 export { Builtins } from "./builtins.ts";
 export { Onboarding } from "./onboarding/object.ts";
 export { DataStore } from "./data-store.ts";
 export { Embedder } from "./embedder.ts";
-export { AppTail } from "./server-logs.ts";
 export { ConnectionBinding } from "./bindings.ts";
 export { ActionInvocation } from "./action-invocation.ts";
 export { ChatState } from "@grasp-os/chat/state";
 export { ChatSession } from "./chat-session.ts";
+export { ChannelConversation } from "./channel-conversation.ts";
 // The Brain's store, registered here: the one import of it in core
 // (src/brain-next.ts reaches it through its contract).
 export { BrainStore } from "./brain-store.ts";

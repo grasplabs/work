@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Gap } from "@grasp-os/shared/brain";
+import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -21,11 +22,10 @@ import { BrainQuestions } from "./brain-questions.tsx";
 // The brain's open questions in its chat, against core's brain as the page
 // reaches it over RPC, faked: a closed question isn't shown; a member
 // answers in their own words; only the company's admins ask the owner, or
-// close a question without an answer;
-// Grasp's staff do neither; a refusal is said and the draft kept, and an
-// ask nobody could receive is said and shows nothing as asked. Once one is
-// dealt with, the questions that move up into its place hold Ask and
-// Close a moment.
+// close a question without an answer; a refusal is said and the draft
+// kept, and an ask nobody could receive is said and shows nothing as
+// asked. Once one is dealt with, the questions that move up into its place
+// hold Ask and Close a moment.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -48,19 +48,22 @@ const closed: Gap = {
   answer: "Ann",
 };
 
-type Who = Pick<Identity, "role" | "staff">;
+type Who = Pick<Identity, "role">;
+
+/** A code core refuses a question's change with. */
+type BrainGapCode = Parameters<typeof brainGapErrors.create>[0];
 
 /**
- * Shows `gaps` to `who`, on a core that refuses what `refusal` says; read
+ * Shows `gaps` to `who`, on a core that refuses with `refusal`; read
  * again once one changed, as the brain chat does.
  */
-const shown = async (gaps: Gap[], who: Who, refusal?: string) => {
+const shown = async (gaps: Gap[], who: Who, refusal?: BrainGapCode) => {
   const calls: string[] = [];
   const changed: number[] = [];
   let current = gaps;
   const refuse = (): void => {
     if (refusal !== undefined) {
-      throw new Error(refusal);
+      throw brainGapErrors.create(refusal);
     }
   };
   const change = (id: string, to: Partial<Gap>): void => {
@@ -173,10 +176,7 @@ describe(BrainQuestions, () => {
   });
 
   it("lets a member answer an open question in their own words, and shows no closed one", async () => {
-    const { calls, changed } = await shown([closed, open], {
-      role: "user",
-      staff: false,
-    });
+    const { calls, changed } = await shown([closed, open], { role: "user" });
     const before = {
       text: document.body.textContent,
       buttons: buttons(),
@@ -204,7 +204,7 @@ describe(BrainQuestions, () => {
   it("lets the company's admin have the owner asked, once", async () => {
     const { calls } = await shown(
       [open, { ...open, id: "gap-asked", askedAt: "2026-10-21" }],
-      { role: "admin", staff: false }
+      { role: "admin" }
     );
     const before = buttons();
 
@@ -223,10 +223,7 @@ describe(BrainQuestions, () => {
   });
 
   it("lets the company's admin close a question without an answer, which a member can't", async () => {
-    const { calls, changed } = await shown([open], {
-      role: "admin",
-      staff: false,
-    });
+    const { calls, changed } = await shown([open], { role: "admin" });
 
     await press("Close without an answer");
     const admin = { calls: [...calls], changed: changed.length };
@@ -234,7 +231,7 @@ describe(BrainQuestions, () => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    await shown([open], { role: "user", staff: false });
+    await shown([open], { role: "user" });
 
     expect({ admin, member: buttons() }).toStrictEqual({
       admin: { calls: ["close gap-open"], changed: 1 },
@@ -248,10 +245,7 @@ describe(BrainQuestions, () => {
       id: "gap-next",
       question: "Who signs a quote?",
     };
-    const { calls } = await shown([open, next], {
-      role: "admin",
-      staff: false,
-    });
+    const { calls } = await shown([open, next], { role: "admin" });
     await press("Close without an answer");
     const close = [...document.querySelectorAll("button")].find(
       (each) => each.textContent === "Close without an answer"
@@ -280,7 +274,7 @@ describe(BrainQuestions, () => {
       moved: {
         shown: true,
         held: true,
-        said: "Its answers can be used in a moment, so a press meant for the one before doesn't answer it.",
+        said: "You can answer this in a moment.",
       },
       pressedInThePause: ["close gap-open"],
       calls: ["close gap-open", "close gap-next"],
@@ -290,14 +284,16 @@ describe(BrainQuestions, () => {
   it("says why core didn't ask when nobody holds the role, and changes nothing", async () => {
     const { changed } = await shown(
       [open],
-      { role: "admin", staff: false },
-      "Nobody who can sign in holds that question's role on the staff list, so there is no one to ask yet."
+      { role: "admin" },
+      "brain.gap_no_owner"
     );
 
     await press("Ask Head of finance");
 
     expect({
-      said: document.body.textContent.includes("no one to ask yet"),
+      said: document.body.textContent.includes(
+        "Nobody in this role can sign in to Grasp yet"
+      ),
       changed: changed.length,
       still: buttons(),
     }).toStrictEqual({
@@ -307,26 +303,17 @@ describe(BrainQuestions, () => {
     });
   });
 
-  it("offers Grasp's staff neither, and nothing when no question is open", async () => {
-    await shown([open], { role: "admin", staff: true });
-    const staff = buttons();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    await shown([closed], { role: "user", staff: false });
+  it("shows nothing when no question is open", async () => {
+    await shown([closed], { role: "user" });
 
-    expect({ staff, empty: document.body.textContent }).toStrictEqual({
-      staff: [],
-      empty: "",
-    });
+    expect(document.body.textContent).toBe("");
   });
 
   it("says why core refused an answer, and keeps what was written", async () => {
     const { changed } = await shown(
       [open],
-      { role: "user", staff: false },
-      "That question is closed already."
+      { role: "user" },
+      "brain.gap_closed"
     );
 
     await press("Answer");
@@ -334,7 +321,9 @@ describe(BrainQuestions, () => {
     await press("Send answer");
 
     expect({
-      said: document.body.textContent.includes("closed already"),
+      said: document.body.textContent.includes(
+        "This question is already closed."
+      ),
       kept: document.querySelector("textarea")?.value,
       changed: changed.length,
     }).toStrictEqual({ said: true, kept: "About 400.", changed: 0 });

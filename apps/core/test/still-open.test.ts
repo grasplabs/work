@@ -6,6 +6,7 @@ import { namedIn } from "../src/onboarding/names.ts";
 import { stillOpen } from "../src/onboarding/still-open.ts";
 import { tellsHowItGoes, toldAbout } from "../src/onboarding/told-work.ts";
 import type { ToldParts } from "../src/onboarding/told-work.ts";
+import { compilations } from "./regexp-compilations.ts";
 
 // What an interview still misses (src/onboarding/still-open.ts) and what
 // the team already told about a piece of work (src/onboarding/told-work.ts),
@@ -83,13 +84,11 @@ describe("what an employee's interview still misses", () => {
         "how many in a normal week, and how long one takes",
         "how they know it is done right",
         "when they would stop and ask someone",
-        "one real example to share",
         "whether they use AI for any of this (one short question)",
       ],
       atResult: [
         "how they know it is done right",
         "when they would stop and ask someone",
-        "one real example to share",
         "whether they use AI for any of this (one short question)",
       ],
       afterAi: [],
@@ -201,6 +200,260 @@ describe("a statement the Brain keeps", () => {
     ]).toStrictEqual([
       "Check the price list.",
       "Ask someone for the price list.",
+    ]);
+  });
+});
+
+describe("a statement the Brain keeps, in the company's languages", () => {
+  const clean = withoutNames([
+    "Jan van Dijk",
+    "Anne ter Horst",
+    "Lotte van den Berg",
+    "Klaus von der Heide",
+    "María de la Cruz",
+    "Jean du Pont",
+    "Sofie Van den Broeck",
+    "Pieter De Smet",
+  ]);
+
+  it("keeps a name's small word where it stands alone: van, de, ter, von, der, de la, du", () => {
+    expect([
+      clean("De klant stuurt de factuur van maart ter goedkeuring."),
+      clean("Der Kunde schickt die Rechnung von März."),
+      clean("El cliente manda la factura de la semana."),
+      clean("Le client envoie la facture du mois."),
+    ]).toStrictEqual([
+      "De klant stuurt de factuur van maart ter goedkeuring.",
+      "Der Kunde schickt die Rechnung von März.",
+      "El cliente manda la factura de la semana.",
+      "Le client envoie la facture du mois.",
+    ]);
+  });
+
+  it("keeps a sentence's first word that a name writes with a capital, Van and De", () => {
+    expect([
+      clean("Van maandag tot vrijdag komt de post binnen."),
+      clean("De planner kijkt elke ochtend."),
+    ]).toStrictEqual([
+      "Van maandag tot vrijdag komt de post binnen.",
+      "De planner kijkt elke ochtend.",
+    ]);
+  });
+
+  it("takes out a first or last name that is also one of the small words names are made with", () => {
+    const named = withoutNames([
+      "Linh Le",
+      "Wei Du",
+      "Della Hart",
+      "Di Rossi",
+      "Van Nguyen",
+      "Tom Ten",
+      "Ana Da",
+    ]);
+    expect(
+      [
+        "Ask Le about the file.",
+        "Du checks the invoices.",
+        "Della books the trucks.",
+        "Di approves the quote.",
+        // Could open a Dutch sentence too: better a word lost than a name kept.
+        "Van sends the file.",
+        "Ask Ten for the report.",
+        "Da plans the routes.",
+      ].map(named)
+    ).toStrictEqual([
+      "Ask someone about the file.",
+      "Someone checks the invoices.",
+      "Someone books the trucks.",
+      "Someone approves the quote.",
+      "Someone sends the file.",
+      "Ask someone for the report.",
+      "Someone plans the routes.",
+    ]);
+  });
+
+  it("takes out a surname with its small words only with the surname's capital", () => {
+    const named = withoutNames([
+      "María de la Cruz",
+      "Lotte van den Berg",
+      "Piet de Boer",
+    ]);
+    expect(
+      [
+        "La señal de la cruz es antigua.",
+        "Het huis van den berg staat leeg.",
+        "Vraag het de boer.",
+        "Pregunta a De La Cruz.",
+        "Bel Van den Berg.",
+        "Vraag het de Boer.",
+      ].map(named)
+    ).toStrictEqual([
+      "La señal de la cruz es antigua.",
+      "Het huis van den berg staat leeg.",
+      "Vraag het de boer.",
+      "Pregunta a someone.",
+      "Bel someone.",
+      "Vraag het someone.",
+    ]);
+  });
+
+  it("takes out a one-word name only as the list writes it", () => {
+    expect(
+      withoutNames(["Bo", "Will"])("bo and will stay, Bo and Will go.")
+    ).toBe("bo and will stay, someone and someone go.");
+  });
+
+  it("takes out a name whatever the spacing between its parts, in the text or on the list", () => {
+    const fromLower = withoutNames(["jan van dijk"]);
+    const fromSpaced = withoutNames([" Jan  van   Dijk "]);
+    expect([
+      ...[
+        "Ask jan  van dijk.",
+        "Ask jan\tvan dijk.",
+        "Ask jan\u00A0van dijk.",
+        "Ask jan\u202Fvan dijk.",
+        "Ask jan\nvan dijk.",
+      ].map(fromLower),
+      fromSpaced("Ask Jan van Dijk, or van Dijk."),
+    ]).toStrictEqual([
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone, or someone.",
+    ]);
+  });
+
+  it("takes out a part as the list writes it and with its capital, and an apostrophe either way", () => {
+    expect([
+      withoutNames(["jan de vries"])("Jan asked Vries, and jan asked vries."),
+      withoutNames(["KEES VAN DAMME"])("Ask Damme and Kees, or DAMME."),
+      withoutNames(["Liam O'Brien"])("Ask O’Brien."),
+      withoutNames(["Liam O’Brien"])("Ask O'Brien."),
+    ]).toStrictEqual([
+      "Someone asked someone, and someone asked someone.",
+      "Ask someone and someone, or someone.",
+      "Ask someone.",
+      "Ask someone.",
+    ]);
+  });
+
+  it("takes out all main's rule took out but a name's small word in its middle: each capitalised part alone, and the whole name", () => {
+    const names = [
+      "Jan van Dijk",
+      "Anne ter Horst",
+      "Sofie Van den Broeck",
+      "Linh Le",
+      "Van Nguyen",
+      "María de la Cruz",
+      "Liam O'Brien",
+      "Bo Li",
+    ];
+    // Main's rule: every part of two letters or more, as written.
+    const caught = names.flatMap((name) => {
+      const parts = name.split(" ");
+      return [
+        name,
+        ...parts.filter(
+          (part, at) =>
+            part.length >= 2 &&
+            part !== part.toLowerCase() &&
+            !(
+              at > 0 &&
+              at < parts.length - 1 &&
+              /^(?:van|de|den|la)$/iu.test(part)
+            )
+        ),
+      ];
+    });
+    const cleaned = withoutNames(names);
+    expect(
+      caught.filter(
+        (words) => cleaned(`Ask ${words} today.`) !== "Ask someone today."
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("takes out a part in capitals as written and with a capital after a hyphen or apostrophe, a short one only as written", () => {
+    expect([
+      withoutNames(["MARIE-CLAIRE DUBOIS"])("Ask Marie-Claire."),
+      withoutNames(["anne-marie smit"])("Ask Anne-Marie."),
+      withoutNames(["SEAN O'BRIEN"])("Ask O'Brien."),
+      withoutNames(["PIET DE BOER"])("A boer asked BOER and Boer."),
+      withoutNames(["IT Smith"])("Ask it, or IT, or It."),
+    ]).toStrictEqual([
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "A boer asked someone and someone.",
+      "Ask it, or someone, or It.",
+    ]);
+  });
+
+  it("reads an unseen character between words as a space and inside a word as nothing", () => {
+    const unseenIn = withoutNames(["Jan van Dijk"]);
+    expect([
+      unseenIn("Ask Jan\u200Bvan\u200BDijk."),
+      unseenIn("Ask Jan\u2060van Dijk."),
+      unseenIn("Ask Jan\uFEFFvan Dijk."),
+      unseenIn("Ask Di\u00ADjk, or Dij\u200Ck, or Di\u200Djk.\u00AD"),
+    ]).toStrictEqual([
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone.",
+      "Ask someone, or someone, or someone.\u00AD",
+    ]);
+  });
+
+  it("takes out a name of a part written in capitals as written, and a first name with its capital", () => {
+    const cased = withoutNames(["Don Smith", "Alice DON"]);
+    expect([
+      cased("Don the protective gloves."),
+      cased("Alice DON checks it."),
+      cased("DON checks it."),
+      cased("Put the gloves on, don."),
+    ]).toStrictEqual([
+      "Someone the protective gloves.",
+      "Someone checks it.",
+      "Someone checks it.",
+      "Put the gloves on, don.",
+    ]);
+  });
+
+  it("makes its pattern once for a staff list, however many texts it cleans", () => {
+    const made = compilations(() => {
+      const cleaning = withoutNames([
+        "Jan van Dijk",
+        "Anne ter Horst",
+        "Bo Li",
+      ]);
+      for (let line = 0; line < 50; line += 1) {
+        cleaning(`Line ${line}: Jan asked Horst.`);
+      }
+    });
+    expect(made).toBeLessThanOrEqual(1);
+  });
+
+  it("leaves a text alone for an erased entry's empty name", () => {
+    expect(withoutNames(["", " "])("Tickets arrive in Zendesk.")).toBe(
+      "Tickets arrive in Zendesk."
+    );
+  });
+
+  it("still takes out each name, whole or a part of it", () => {
+    expect([
+      clean("Vraag het aan Jan van Dijk of aan Horst."),
+      clean("Frag Klaus von der Heide."),
+      clean("Pregunta a María de la Cruz."),
+      clean("Demande à Dupont, pas à Jean du Pont."),
+      clean("Sofie Van den Broeck en De Smet plannen."),
+    ]).toStrictEqual([
+      "Vraag het aan someone of aan someone.",
+      "Frag someone.",
+      "Pregunta a someone.",
+      "Demande à Dupont, pas à someone.",
+      "Someone en someone plannen.",
     ]);
   });
 });

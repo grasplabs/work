@@ -202,7 +202,7 @@ describe("an organization's records", () => {
     return { html: opened.html() };
   };
 
-  it("says in the Brain's Data what is kept of the interviews, who had theirs deleted, and what the company sees, only for a team big enough", async () => {
+  it("says in the Brain's Data what is kept of the interviews, who had theirs deleted, and what the company sees of every team", async () => {
     const bakery = await liveClient();
     bakery.core.admin = bakerySnapshot("Bakkerij");
 
@@ -228,9 +228,9 @@ describe("an organization's records", () => {
       ),
       sees: [
         "Sales 5 people 5 2 1 40%",
-        "Operations 2 people Too small to show 2 – – –",
-        // Operations is too small to show, so it adds nothing to everyone's numbers.
-        "Everyone 5 people 5 2 1 40%",
+        "Operations 2 people 2 0 0 0%",
+        // Operations counts in everyone's numbers, small as it is.
+        "Everyone 7 people 7 2 1 29%",
       ].map((line) => sees.includes(line)),
     }).toStrictEqual({
       toCome: false,

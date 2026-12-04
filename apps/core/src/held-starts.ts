@@ -5,14 +5,17 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ConfirmedStart, HeldStart } from "@grasp-os/shared/held-starts";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   coreStartKeyPrefix,
+  workflowLabel,
   workflowResourceErrors,
 } from "@grasp-os/shared/workflow-resources";
 import {
   and,
   asc,
+  count,
   eq,
   gt,
   inArray,
@@ -35,6 +38,7 @@ import {
   workflowResources,
   workflowStartReceipts,
 } from "./db/core/schema.ts";
+import { chatSession } from "./durable-objects.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import {
@@ -82,6 +86,11 @@ import { startResourceRun } from "./workflows/resource-runs.ts";
 //   (`sweepHeldStartInputs`); and the rows go with their chat
 //   (`dropHeldStarts`, workspace.ts) and their person's erasure
 //   (person-erasure.ts).
+// - A start whose input came from what its chat can no longer read: once
+//   the chat finds something it read erased (agent-conversation.ts
+//   `withholdErased`), its open held starts are withdrawn
+//   (`withdrawHeldStarts`), as its held App writes are, and a confirmation
+//   has the chat check first (`erasureChecked`).
 // - A decision nobody can trace: holding is audited as the agent's
 //   (`workflow.start.held`), confirming and declining as the person's
 //   (`workflow.start.confirmed`, `workflow.start.declined`), with the
@@ -206,6 +215,22 @@ const standingOf = (row: Row, now: number): AgentStart => {
 };
 
 /**
+ * Tells the chat of held start `row` (one in Grasp: a chat app's chat
+ * offers starts instead) what waits in it changed: its page reads it
+ * again. Never fails what told it: its chat may be gone.
+ */
+const tellChat = async (
+  env: Env,
+  row: Pick<Row, "workspaceId" | "chatId" | "personId">
+) => {
+  try {
+    await chatSession(env, row).heldChanged(row.personId);
+  } catch (error) {
+    log.warn("workflow.start_held_untold", errorFields(error));
+  }
+};
+
+/**
  * Holds a start of workflow `workflowId` with `input` that the agent of
  * `scope` asks for under `key`, for `person` (its person) to confirm:
  * checked first as a start of the version live now would be, so one that
@@ -283,6 +308,7 @@ export const holdStart = async (
     // Its chat deleted meanwhile, its held starts with it.
     throw workflowResourceErrors.create("workflow.start_held_gone");
   }
+  await tellChat(env, held);
   return standingOf(held, now);
 };
 
@@ -297,39 +323,63 @@ const inputOf = (row: Row) => {
   return z.json().parse(JSON.parse(row.input));
 };
 
-/** The starts waiting for `by`, oldest first. */
+/** That a held start waits for `by`, in chat `chat` when given, on a workflow not deleted, as SQL. */
+const waitsFor = (by: Identity, chat?: ChatRef) =>
+  and(
+    eq(agentHeldStarts.personId, by.userId),
+    chat === undefined ? undefined : ofChat(agentHeldStarts, chat),
+    openSql(),
+    isNull(workflowResources.deletedAt)
+  );
+
+/** The starts waiting for `by`, oldest first: in chat `chat` only, its first `page`, when given. */
 export const heldStartsOf = async (
   env: Env,
-  by: Identity
+  by: Identity,
+  chat?: ChatRef,
+  page?: number
 ): Promise<HeldStart[]> => {
-  const rows = await drizzle(env.DB)
+  const listed = drizzle(env.DB)
     .select({
       row: agentHeldStarts,
-      workflowName: workflowResources.name,
+      name: workflowResources.name,
+      title: workflowResources.title,
     })
     .from(agentHeldStarts)
     .innerJoin(
       workflowResources,
       eq(workflowResources.id, agentHeldStarts.workflowResourceId)
     )
-    .where(
-      and(
-        eq(agentHeldStarts.personId, by.userId),
-        openSql(),
-        isNull(workflowResources.deletedAt)
-      )
-    )
+    .where(waitsFor(by, chat))
     .orderBy(asc(agentHeldStarts.createdAt));
-  return rows.map(({ row, workflowName }) => ({
+  const rows = await (page === undefined ? listed : listed.limit(page));
+  return rows.map(({ row, name, title }) => ({
     id: row.id,
     workflow: row.workflowResourceId,
-    workflowName,
+    workflowName: workflowLabel({ name, title }),
     args: inputOf(row),
     argsHash: row.inputHash,
     chatId: row.chatId,
     requestedAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
   }));
+};
+
+/** How many starts wait for `by` in chat `chat` (`heldStartsOf`). */
+export const heldStartsWaiting = async (
+  env: Env,
+  by: Identity,
+  chat: ChatRef
+): Promise<number> => {
+  const [counted] = await drizzle(env.DB)
+    .select({ waiting: count() })
+    .from(agentHeldStarts)
+    .innerJoin(
+      workflowResources,
+      eq(workflowResources.id, agentHeldStarts.workflowResourceId)
+    )
+    .where(waitsFor(by, chat));
+  return counted?.waiting ?? 0;
 };
 
 /** Held start `id` of `by`'s that is still open to them, or `workflow.start_held_gone`. */
@@ -366,28 +416,26 @@ const stillWaiting = (id: string) =>
 const stillOpen = (id: string) => and(eq(agentHeldStarts.id, id), openSql());
 
 /**
- * Starts `by`'s held start `id`, with exactly the args of `argsHash`, as
- * its agent acting for them, on the workflow's version live now: decided
- * once, then started through `startWorkflow`, everything read again as it
- * is admitted, the input checked against that version. A start
- * refused for good then is noted with why (`refusal`), which its agent is
- * told; one that stopped on the way (a failure of core's) stays open, and
- * confirming it again starts it under the same key: the same start if it
- * had been admitted.
+ * That held start `row`'s start was never admitted, noted yet or not, as
+ * SQL: once it is, the start stands.
  */
-export const confirmHeldStart = async (
+const notAdmitted = (
+  row: Pick<Row, "agentId" | "personId" | "chatId" | "key">
+) =>
+  sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.invokerType} = 'agent' AND ${workflowStartReceipts.invokerId} = ${row.agentId} AND ${workflowStartReceipts.principalId} = ${row.personId} AND ${workflowStartReceipts.idempotencyKey} = ${startKeyOf(row.chatId, row.key)})`;
+
+/** `confirmHeldStart`, of `row`, still open to `by`. */
+const confirmedStart = async (
   env: Env,
   by: Identity,
-  id: unknown,
+  row: Row,
   argsHash: unknown
 ): Promise<ConfirmedStart> => {
-  const row = await waitingFor(env, by, id);
   if (argsHash !== row.inputHash) {
     throw workflowResourceErrors.create("workflow.start_held_changed");
   }
   // Only the chat's agent works in it, as for a held App write or action:
-  // one held under any other agent, before chats ran as the platform's
-  // assistant alone, is refused (`permission.context_invalid`).
+  // one held under any other agent is refused (`permission.context_invalid`).
   await requireWorkContext(env, chatAuthority(row), chatContext(row));
   const db = drizzle(env.DB);
   if (row.decision === null) {
@@ -481,6 +529,35 @@ export const confirmHeldStart = async (
   return { start: started.id, run: started.runId };
 };
 
+/**
+ * Starts `by`'s held start `id`, with exactly the args of `argsHash`, as
+ * its agent acting for them, on the workflow's version live now: decided
+ * once, then started through `startWorkflow`, everything read again as it
+ * is admitted, the input checked against that version. A start
+ * refused for good then is noted with why (`refusal`), which its agent is
+ * told; one that stopped on the way (a failure of core's) stays open, and
+ * confirming it again starts it under the same key: the same start if it
+ * had been admitted.
+ */
+export const confirmHeldStart = async (
+  env: Env,
+  by: Identity,
+  id: unknown,
+  argsHash: unknown
+): Promise<ConfirmedStart> => {
+  const found = await waitingFor(env, by, id);
+  try {
+    // Never started with what an erasure took, as a held App write isn't:
+    // the chat checks what it read first, and withdraws its held starts if
+    // anything is gone (`AgentConversation.erasureChecked`).
+    await chatSession(env, found).erasureChecked(found.personId);
+    const row = await waitingFor(env, by, found.id);
+    return await confirmedStart(env, by, row, argsHash);
+  } finally {
+    await tellChat(env, found);
+  }
+};
+
 /** Declines `by`'s held start `id`: it never starts. */
 export const declineHeldStart = async (
   env: Env,
@@ -489,13 +566,11 @@ export const declineHeldStart = async (
 ): Promise<void> => {
   const row = await waitingFor(env, by, id);
   const db = drizzle(env.DB);
-  // Never once its start is admitted, noted yet or not: the start stands.
-  const notAdmitted = sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts} WHERE ${workflowStartReceipts.invokerType} = 'agent' AND ${workflowStartReceipts.invokerId} = ${row.agentId} AND ${workflowStartReceipts.principalId} = ${row.personId} AND ${workflowStartReceipts.idempotencyKey} = ${startKeyOf(row.chatId, row.key)})`;
   const [decided] = await auditedBatch(env, db, [
     db
       .update(agentHeldStarts)
       .set({ decision: "declined", decidedAt: new Date(), input: null })
-      .where(and(stillOpen(row.id), notAdmitted))
+      .where(and(stillOpen(row.id), notAdmitted(row)))
       .returning({ id: agentHeldStarts.id }),
     outboxedIfChanged(db, {
       actor: actorOf(by),
@@ -507,6 +582,68 @@ export const declineHeldStart = async (
   if (decided.length === 0) {
     throw workflowResourceErrors.create("workflow.start_held_gone");
   }
+  await tellChat(env, row);
+};
+
+/** What a delete of `withdrawHeldStarts` returned: the IDs it deleted. */
+const withdrawnSchema = z.array(z.object({ id: z.string() }));
+
+/** That a held start keeps its input and was never started, as SQL. */
+const unstartedSql = () =>
+  and(isNotNull(agentHeldStarts.input), isNull(agentHeldStarts.startId));
+
+/**
+ * Withdraws the held starts of chat `chat` (only `id`, when given) that
+ * keep their input and were never admitted, lapsed or not: deleted with
+ * that input, which may come from what the chat can no longer read, each
+ * recorded (`workflow.start.withdrawn`), as a held App write is withdrawn
+ * (`ChatHeldCalls.withdraw`), all in one batch, its chat told. Asked
+ * again, the same start is held afresh. The IDs it withdrew.
+ */
+export const withdrawHeldStarts = async (
+  env: Env,
+  chat: ChatRef,
+  id?: string
+): Promise<string[]> => {
+  const db = drizzle(env.DB);
+  const rows = await db
+    .select()
+    .from(agentHeldStarts)
+    .where(
+      and(
+        ofChat(agentHeldStarts, chat),
+        unstartedSql(),
+        id === undefined ? undefined : eq(agentHeldStarts.id, id)
+      )
+    );
+  const [first, ...rest] = rows.flatMap((row) => [
+    db
+      .delete(agentHeldStarts)
+      .where(
+        and(eq(agentHeldStarts.id, row.id), unstartedSql(), notAdmitted(row))
+      )
+      .returning({ id: agentHeldStarts.id }),
+    outboxedIfChanged(db, {
+      actor: { type: "system" },
+      action: "workflow.start.withdrawn",
+      target: { type: "workflow_resource", id: row.workflowResourceId },
+      detail: { held: row.id, workspace: chat.workspaceId, chat: chat.chatId },
+    }),
+  ]);
+  if (first === undefined) {
+    return [];
+  }
+  const results = await auditedBatch(env, db, [first, ...rest]);
+  const withdrawn = results.flatMap(
+    (result) =>
+      withdrawnSchema.safeParse(result).data?.map(({ id: gone }) => gone) ?? []
+  );
+  // Its page reads what waits again, without them.
+  const [row] = rows;
+  if (row !== undefined && withdrawn.length > 0) {
+    await tellChat(env, row);
+  }
+  return withdrawn;
 };
 
 /** Most lapsed held starts emptied at once. */

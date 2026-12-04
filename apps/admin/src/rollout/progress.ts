@@ -12,127 +12,45 @@
  * their place in line, then the rest.
  */
 import "@tanstack/react-start/server-only";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import { runSteps } from "@grasp-os/shared/deployer/rollout";
+import type {
+  ChannelProgress,
+  ClientProgress,
+  DeployLength,
+  DeployStep,
+  MoveEstimate,
+  Promotion,
+  PromotionEvent,
+  Rollout,
+  RolloutProgress,
+} from "@grasp-os/shared/deployer/rollout";
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys, clientRuns, clients, rollouts } from "../db/schema.ts";
-import { operationErrorWords } from "../hosting/words.ts";
-import { listDeployableReleases } from "../releases/queries.ts";
-import { channelIds } from "./channel-ids.ts";
-import type { Channel } from "./channel-ids.ts";
+import { needsNewerAdmin } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
+import { listEveryRelease } from "../releases/queries.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
-import type { PromotionEvent } from "./channels.ts";
 import { deployLengthOf, measuredDeploys } from "./deploy-length.ts";
-import type { DeployLength } from "./deploy-length.ts";
 import { promotableReleases, stateOf } from "./desired.ts";
-import type { ChannelReleases, ClientState, Promotion } from "./desired.ts";
-import { runSteps } from "./org-rollout.ts";
-import type { RunStep } from "./org-rollout.ts";
+import type { ChannelReleases } from "./desired.ts";
 import { isPlatformFault, queueOf, rolloutLimits, standingOf } from "./plan.ts";
-import type { Organization, Rollout, Standing } from "./plan.ts";
+import type { Organization, Standing } from "./plan.ts";
 import { clientRowOf, eachPage } from "./scheduler.ts";
 import { desiredShared } from "./shared-secrets.ts";
 import { channelReleases } from "./targets.ts";
 import { nextWindowOpening } from "./windows.ts";
 
-/** A deploy's step, as the status screens name it: its run's (src/rollout/org-rollout.ts). */
-export type DeployStep = RunStep;
-
-/** One client of a channel, as its progress shows it. */
-export interface ClientProgress {
-  id: string;
-  name: string;
-  /**
-   * Where it stands (`standingOf`); `pinned` for a client on a release of
-   * its own, `window` for one that waits for its maintenance window to
-   * open, `set_aside` for one its rollout passed over after platform
-   * faults.
-   */
-  state: ClientState | "pinned" | "window" | "set_aside";
-  /** Its place in its rollout's line, from 1, while it waits its turn; else null. */
-  place: number | null;
-  /** Whether it waits for its halted rollout to resume: nothing starts it until then. */
-  held: boolean;
-  /** The step its deploy is at (`runSteps`, src/rollout/org-rollout.ts), while it deploys; else null. */
-  step: DeployStep | null;
-  /** When its deploy started, while it deploys; else null. */
-  since: Date | null;
-  /**
-   * How long a deploy usually takes, when its deploy has run past when one
-   * is late (and isn't putting the release before back); else null.
-   */
-  late: DeployLength | null;
-  /** Why it failed or was set aside, in plain words; else null. */
-  reason: string | null;
-  /** When its maintenance window next opens, while it waits for it; else null. */
-  windowOpensAt: Date | null;
-  /** The release its Workers run; null when they don't run one. */
-  running: string | null;
-  /** The release it's pinned to; null when it follows the channel. */
-  pinnedReleaseId: string | null;
-  /** Why its last deploy failed, as a code; null unless it did. */
-  error: string | null;
-  /**
-   * Why the pass tries it again by itself though its last deploy of its
-   * release failed: a platform fault (a 429), or that deploy wasn't this
-   * rollout's. It waits, not failed. Null otherwise.
-   */
-  retrying: "platform_fault" | "outside_rollout" | null;
-}
-
-/** A channel's current rollout, as the status screens show it. */
-export interface RolloutProgress {
-  status: Rollout["status"];
-  releaseId: string;
-  startedAt: Date;
-  /** Who started it: a staff member, or `system` for Edge. */
-  startedBy: string;
-  done: number;
-  following: number;
-  /** Of those deploying, how many put the release before back: they won't have it. */
-  restoring: number;
-  deploying: number;
-  waiting: number;
-  /** Organizations that failed on it, waiting for staff to retry them. */
-  failed: number;
-  /** Organizations waiting for their maintenance window. */
-  windows: number;
-  /** When the first of their windows opens; null for none. */
-  nextWindowAt: Date | null;
-  /** Organizations set aside after platform faults, waiting for staff. */
-  setAside: number;
-  /** How long a deploy usually takes; null with too few measured. */
-  usual: DeployLength | null;
-}
-
-/** A channel, as its progress shows it. */
-export interface ChannelProgress {
-  channel: Channel;
-  /** Its release; null before one was promoted to it. */
-  releaseId: string | null;
-  /** That release's note, as CI wrote it: what it holds. Empty without one. */
-  notes: string;
-  /** Its active clients, pinned ones included. */
-  total: number;
-  /** Of those, the ones that run the channel's release, pinned ones not counted. */
-  upToDate: number;
-  /** Of those, the ones that follow it (not pinned). */
-  following: number;
-  /** Whether its rollout halted: nothing new starts until staff resume it. */
-  halted: boolean;
-  clients: ClientProgress[];
-  /** The releases it may be set to, newest first; `back` for one it had before. */
-  promotable: { releaseId: string; back: boolean }[];
-  /** Its current rollout; null before its first. */
-  rollout: RolloutProgress | null;
-  /** When this was read: what its times are said against (today's or another day's). */
-  readAt: Date;
-}
-
 /** What the rows are classified against: the channels' releases and rollouts, the runs' steps, how long deploys take, and the time. */
 export interface StatusRead {
   releases: ChannelReleases;
+  /** Whether each release read waits for the admin to be updated (`needsNewerAdmin`). */
+  waits: ReadonlyMap<string, boolean>;
   current: ReadonlyMap<Channel, Rollout>;
   steps: ReadonlyMap<string, DeployStep>;
   length: DeployLength | null;
@@ -157,16 +75,24 @@ const shownOf = (
     : standing;
 };
 
-/** Why the pass tries `client` again by itself, its last deploy of its release failed; null when it doesn't. */
+/**
+ * Why `client` waits though the pass would deploy it: its release needs a
+ * newer admin, or its last deploy of its release failed and the pass tries
+ * it again by itself; null when neither.
+ */
 const retryOf = (
   client: StatusOrganization,
-  releases: ChannelReleases,
+  { releases, waits }: Pick<StatusRead, "releases" | "waits">,
   standing: Standing
 ): ClientProgress["retrying"] => {
-  if (
-    (standing !== "waiting" && standing !== "window" && standing !== "held") ||
-    stateOf(client, releases) !== "failed"
-  ) {
+  if (standing !== "waiting" && standing !== "window" && standing !== "held") {
+    return null;
+  }
+  const target = client.pinnedReleaseId ?? releases[client.channel];
+  if (target !== null && waits.get(target) === true) {
+    return "waits_for_admin";
+  }
+  if (stateOf(client, releases) !== "failed") {
     return null;
   }
   return isPlatformFault(client.deploy?.error ?? null)
@@ -318,7 +244,7 @@ const rowOf = (
     running: client.running,
     pinnedReleaseId: client.pinnedReleaseId,
     error: shown === "failed" ? error : null,
-    retrying: retryOf(client, releases, standing),
+    retrying: retryOf(client, read, standing),
   };
 };
 
@@ -446,7 +372,7 @@ const progressOf = (
     imported: readonly string[];
     notes: ReadonlyMap<string, string>;
   }
-): ChannelProgress => {
+): Omit<ChannelProgress, "waitsForAdmin"> => {
   const { releases } = read;
   const { rows, rollout } = channelView(read, channel, organizations, {
     names,
@@ -481,6 +407,49 @@ const progressOf = (
   };
 };
 
+/** Whether each of `releaseIds` waits for the admin to be updated (`needsNewerAdmin`), each read once. */
+const waitsByRelease = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releaseIds: readonly (string | null)[]
+): Promise<Map<string, boolean>> => {
+  const distinct = [
+    ...new Set(releaseIds.filter((id): id is string => id !== null)),
+  ];
+  const waits = await Promise.all(
+    distinct.map(async (id) => await needsNewerAdmin(db, store, id))
+  );
+  return new Map(distinct.map((id, at) => [id, waits[at] === true]));
+};
+
+/** The releases active organizations are pinned to, each once. */
+const pinnedReleases = async (db: AdminDatabase): Promise<string[]> => {
+  const rows = await db
+    .selectDistinct({ releaseId: clients.pinnedReleaseId })
+    .from(clients)
+    .where(
+      and(eq(clients.status, "active"), isNotNull(clients.pinnedReleaseId))
+    );
+  return rows.flatMap(({ releaseId }) =>
+    releaseId === null ? [] : [releaseId]
+  );
+};
+
+/**
+ * Whether each release the page names waits for the admin to be updated:
+ * every channel's, and every one an organization is pinned to, each read
+ * once.
+ */
+const pageWaits = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releases: ChannelReleases
+): Promise<Map<string, boolean>> =>
+  await waitsByRelease(db, store, [
+    ...Object.values(releases),
+    ...(await pinnedReleases(db)),
+  ]);
+
 /** Every channel's progress at `now`, Edge first, and the latest changes of a channel's release. */
 export const channelsProgress = async (
   env: Env,
@@ -488,6 +457,8 @@ export const channelsProgress = async (
 ): Promise<{ channels: ChannelProgress[]; history: PromotionEvent[] }> => {
   const db = adminDatabase(env.DB);
   const releases = await channelReleases(db);
+  // Each release the page names read once, beside the rest of its reads.
+  const waiting = pageWaits(db, env.RELEASES, releases);
   const desired = await desiredShared(env);
   const byChannel = new Map<Channel, StatusOrganization[]>();
   for (const channel of channelIds) {
@@ -502,6 +473,7 @@ export const channelsProgress = async (
   const started = await currentRollouts(db, releases);
   const read: StatusRead = {
     releases,
+    waits: await waiting,
     current: started,
     steps: await stepsOf(
       db,
@@ -514,9 +486,8 @@ export const channelsProgress = async (
     length: await lengthOf(db),
     now,
   };
-  // A release whose bundle is gone can't be deployed, so isn't offered.
-  const deployable = await listDeployableReleases(db);
-  const imported = deployable.map(({ id }) => id);
+  const every = await listEveryRelease(db);
+  const imported = every.map(({ id }) => id);
   const named = await db
     .select({ id: clients.id, name: clients.name })
     .from(clients)
@@ -525,15 +496,16 @@ export const channelsProgress = async (
     names: new Map(named.map(({ id, name }) => [id, name])),
     history: await channelsOfReleases(db, imported),
     imported,
-    notes: new Map(deployable.map(({ id, notes }) => [id, notes])),
+    notes: new Map(every.map(({ id, notes }) => [id, notes])),
   };
   return {
-    channels: channelIds.map((channel) =>
-      progressOf(read, channel, byChannel.get(channel) ?? [], {
+    channels: channelIds.map((channel) => ({
+      ...progressOf(read, channel, byChannel.get(channel) ?? [], {
         ...page,
         started: started.get(channel) ?? null,
-      })
-    ),
+      }),
+      waitsForAdmin: read.waits.get(releases[channel] ?? "") === true,
+    })),
     history: await promotionHistory(db, { limit: historyShown }),
   };
 };
@@ -542,11 +514,14 @@ export const channelsProgress = async (
  * Where client `clientId` stands at `now`; null when it isn't an active
  * placed client. Its own row only: its facts, its channel's rollout, and
  * its run's step; no place in line, which would take its whole channel.
+ * Whether its release waits for the admin is `known` when the caller read
+ * it already (Setup, clients/setup.ts), so both say the same.
  */
 export const clientProgressOf = async (
   env: Env,
   clientId: string,
-  now: Date
+  now: Date,
+  known?: ReadonlyMap<string, boolean>
 ): Promise<ClientProgress | null> => {
   const db = adminDatabase(env.DB);
   const client = await clientRowOf(db, clientId, await desiredShared(env));
@@ -554,15 +529,18 @@ export const clientProgressOf = async (
     return null;
   }
   const releases = await channelReleases(db);
-  const rollout = await currentRollout(
-    db,
-    client.channel,
-    releases[client.channel]
-  );
+  const [rollout, waits] = await Promise.all([
+    currentRollout(db, client.channel, releases[client.channel]),
+    known ??
+      waitsByRelease(db, env.RELEASES, [
+        client.pinnedReleaseId ?? releases[client.channel],
+      ]),
+  ]);
   return rowOf(
     client,
     {
       releases,
+      waits,
       current: new Map(rollout === null ? [] : [[client.channel, rollout]]),
       steps: await stepsOf(
         db,
@@ -574,19 +552,6 @@ export const clientProgressOf = async (
     { name: clientId, place: null }
   );
 };
-
-/**
- * What a move of a channel would leave out, as its confirmation says it:
- * how many wait for their window, how many the new rollout passes over
- * (set aside, or failed and waiting for staff), and how long a deploy
- * usually takes.
- */
-export interface MoveEstimate {
-  windows: number;
-  setAside: number;
-  failed: number;
-  usual: DeployLength | null;
-}
 
 /**
  * What moving `channel` to `releaseId` at `now` would leave out: its

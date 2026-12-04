@@ -1,5 +1,7 @@
-import type { ChatConnectionRequest } from "@grasp-os/shared/chat";
-import { messageOf } from "@grasp-os/shared/errors";
+import type {
+  ChatConnectionRequest,
+  ChatWaitsPart,
+} from "@grasp-os/shared/chat";
 import {
   Confirmation,
   ConfirmationActions,
@@ -12,14 +14,13 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
-import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
+import { failureText } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";
 
@@ -29,29 +30,6 @@ import { FailureLine } from "./failure-line.tsx";
 // asked for in a chat: its audience decides who may use it
 // (connection-audience.tsx). The card shows the request exactly as stored,
 // and granting names only its ID: what is granted is what it shows.
-
-/** What the page read of the chat's requests. */
-type Requests =
-  | { state: "loading" }
-  | { state: "refused"; message: string }
-  | { state: "ready"; requests: ChatConnectionRequest[] };
-
-/** The chat's requests. Outside the component, as the React Compiler can't compile `try`. */
-const readRequests = async (
-  core: CoreConnection,
-  chatId: string
-): Promise<Requests> => {
-  try {
-    const requests = await core.withSession(
-      async (session) => await session.chats.connectionRequests(chatId),
-      undefined,
-      { repeatable: true }
-    );
-    return { state: "ready", requests };
-  } catch (error) {
-    return { state: "refused", message: messageOf(error) };
-  }
-};
 
 const styles = stylex.create({
   details: {
@@ -114,7 +92,8 @@ const ConnectionRequest = ({
   request: ChatConnectionRequest;
   /** Held a moment after an answer in the chat moved this card into place. */
   pause: AnswersPause;
-  onDecided: () => void;
+  /** Told once it was decided here: whether core took the decision. */
+  onDecided: (taken: boolean) => void;
 }) => {
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
@@ -122,13 +101,14 @@ const ConnectionRequest = ({
   const pauseId = useId();
   const pausedBy = pause.held ? pauseId : undefined;
   const note = pause.held ? <PauseNote id={pauseId} /> : null;
-  // Read again however it went: a failed decision may have changed
-  // something too (decided elsewhere, say).
   const decide = async (
     decision: (session: Session) => Promise<unknown>
   ): Promise<void> => {
-    await run(decision);
-    onDecided();
+    const taken = await run(async (session) => {
+      await decision(session);
+      return true;
+    });
+    onDecided(taken === true);
     // Core notes the decision in the chat, which moves it up the chat
     // list: the list is read again so it shows under its new time.
     await router.invalidate();
@@ -176,65 +156,42 @@ const ConnectionRequest = ({
 };
 
 /**
- * The chat's connection requests, each with its decision. Read again when
- * `version` changes (`ChatUpdate.held`: something waits, or no longer
- * does) and after each decision.
+ * The chat's connection requests, each with its decision, as core sends
+ * them (`ChatWaitingKinds.connection`); none before it has.
  */
 export const ConnectionRequests = ({
   chatId,
-  version,
+  requests,
   pause,
 }: {
   chatId: string;
-  version: number;
+  requests: ChatWaitsPart<ChatConnectionRequest[]> | undefined;
   /** The pause the chat's answers share (`WaitingForYou`): each decision here holds them all. */
   pause: AnswersPause;
 }) => {
   const { t } = useLingui();
-  const [read, setRead] = useState<Requests>({ state: "loading" });
-  const readBefore = useRef(false);
-  const holdAnswers = useEffectEvent(() => {
-    pause.hold();
-  });
-  const core = useCore();
-  const [reads, setReads] = useState(0);
-  useEffect(() => {
-    let current = true;
-    const load = async (): Promise<void> => {
-      const found = await readRequests(core, chatId);
-      // A read for another chat, or an older one, doesn't show. Any read
-      // after the first may move the cards (one decided goes, often before
-      // its decision has answered: core says so as it takes it; another
-      // comes): every answer in the chat holds a moment.
-      if (current) {
-        if (readBefore.current) {
-          holdAnswers();
-        }
-        readBefore.current = true;
-        setRead(found);
-      }
-    };
-    void load();
-    return () => {
-      current = false;
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `version` and `reads` say when to read again
-  }, [core, chatId, version, reads]);
-  if (read.state === "refused") {
-    return <FailureLine>{read.message}</FailureLine>;
+  // Decided here: gone at once, whether or not core sends so.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  if (requests !== undefined && "refused" in requests) {
+    // The chat's own requests, read by its person alone.
+    return <FailureLine>{failureText(requests.refused, "own")}</FailureLine>;
   }
-  if (read.state === "loading" || read.requests.length === 0) {
+  const shown = requests?.found.filter(({ id }) => !gone.has(id)) ?? [];
+  if (shown.length === 0) {
     return null;
   }
   return (
     <section aria-label={t`Connection requests`} {...stylex.props(styles.list)}>
-      {read.requests.map((request) => (
+      {shown.map((request) => (
         <ConnectionRequest
           chatId={chatId}
           key={request.id}
-          onDecided={() => {
+          onDecided={(taken) => {
             pause.hold();
-            setReads(reads + 1);
+            if (taken) {
+              // To the set as it is then: another may have gone meanwhile.
+              setGone((before) => new Set([...before, request.id]));
+            }
           }}
           pause={pause}
           request={request}

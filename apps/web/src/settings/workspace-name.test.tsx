@@ -43,7 +43,7 @@ const fakeOrganization = (first: string, refuses = false) => {
       await Promise.resolve();
       asked.push(name ?? "");
       if (refuses) {
-        throw new Error("Your role doesn't allow that.");
+        throw new Error("You don't have permission to do this.");
       }
       current = { ...current, name: name ?? current.name };
       return current;
@@ -201,7 +201,9 @@ describe("Settings › Workspace › Name", () => {
 
     expect({
       sidebar: sidebar(),
-      said: document.body.textContent.includes("Your role doesn't allow that."),
+      said: document.body.textContent.includes(
+        "You don't have permission to do this."
+      ),
     }).toStrictEqual({ sidebar: "Noordkade Finance", said: true });
   });
 });

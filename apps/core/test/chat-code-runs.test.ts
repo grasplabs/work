@@ -11,8 +11,16 @@ import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { codeLimits, cutMarker, utf8Bytes } from "../src/code-mode.ts";
 import { chatSession } from "../src/durable-objects.ts";
-import { chatOf, personalChatsOf, says, testRunOpening } from "./agent-chat.ts";
+import {
+  chatOf,
+  outputIn,
+  personalChatsOf,
+  says,
+  testRunOpening,
+  transcriptIn,
+} from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { followChat, openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
 
@@ -61,7 +69,7 @@ describe("a chat's code runs in its own object", () => {
     // Open: admitted. Ended (completed, cancelled, timed out): refused.
     const ended = await chat.open();
     const first = await admitted(ended);
-    await chat.object.closeCodeRun(chat.userId, ended, "wall_expired");
+    await chat.object.endTurnRun(chat.userId, ended, "wall_expired");
     // Revoked while open: refused as revoked, however it then ends.
     const revoked = await chat.open();
     await chat.object.revokeCodeRun(chat.userId, revoked);
@@ -71,7 +79,9 @@ describe("a chat's code runs in its own object", () => {
       afterEnd: await admitted(ended),
       afterRevoke: await admitted(revoked),
       unknownRun: await admitted(crypto.randomUUID()),
-      ending: await chat.object.closeCodeRun(chat.userId, revoked, "completed"),
+      ending: await chat.object
+        .endTurnRun(chat.userId, revoked, "completed")
+        .then(({ status }) => status),
     }).toStrictEqual({
       first: "open",
       afterEnd: "ended",
@@ -89,24 +99,39 @@ describe("a chat's code runs in its own object", () => {
   it("keep no more closed leases than they may, however many runs end", async () => {
     const chat = await chatFor();
     const runs = endedRunsKept + 50;
-    const ids: string[] = [];
-    for (let run = 0; run < runs; run += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one run after another, as a turn's
-      const id = await chat.open();
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await chat.object.closeCodeRun(chat.userId, id, "completed");
-      ids.push(id);
-    }
+    // Inside the object, one call of the test's: over its stub, each a
+    // round trip of its own, they took up to two minutes on a busy runner.
+    const late = await runInDurableObject(chat.object, async (instance) => {
+      const ids: string[] = [];
+      for (let run = 0; run < runs; run += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another, as a turn's
+        const id = await instance.openCodeRun(
+          chat.userId,
+          crypto.randomUUID(),
+          testRunOpening
+        );
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await instance.endTurnRun(chat.userId, id, "completed");
+        ids.push(id);
+      }
+      // A late call of each: a closed lease kept answers its first as its
+      // own (`first`); one forgotten answers as ended, unlogged.
+      const calls = [];
+      for (const id of ids) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another
+        calls.push(await instance.callFromCodeRun(chat.userId, id));
+      }
+      return calls;
+    });
 
     expect({
-      retention: await runInDurableObject(chat.object, (instance) =>
-        instance.codeRunRetention()
-      ),
-      // The oldest are forgotten, and answer as ended, unlogged.
-      oldest: await chat.object.callFromCodeRun(chat.userId, ids[0] ?? ""),
-      newest: await chat.object.callFromCodeRun(chat.userId, ids.at(-1) ?? ""),
+      kept: late.filter(({ first }) => first).length,
+      open: late.filter(({ call }) => call !== "ended").length,
+      oldest: late[0],
+      newest: late.at(-1),
     }).toStrictEqual({
-      retention: { open: 0, closed: endedRunsKept, outputs: 0 },
+      kept: endedRunsKept,
+      open: 0,
       oldest: { call: "ended", first: false },
       newest: { call: "ended", first: true },
     });
@@ -139,10 +164,6 @@ describe("a chat's code runs in its own object", () => {
         "connection-1",
       ]),
       reads: await chat.object.recordRunReads(chat.userId, run, ["handbook"]),
-      read: await chat.object.keepRead(chat.userId, run, ["text"], {
-        read: "record",
-        where: "salesforce",
-      }),
       told: await chat.object.noteOutsideText(chat.userId, run, [
         { connectionId: "connection-1", told: "account" },
       ]),
@@ -150,7 +171,6 @@ describe("a chat's code runs in its own object", () => {
     }).toStrictEqual({
       sources: "ended",
       reads: "ended",
-      read: "ended",
       told: "ended",
       held: [],
     });
@@ -218,11 +238,14 @@ describe("a chat's code runs in its own object", () => {
       open: await outcome(
         chat.object.openCodeRun(other, crypto.randomUUID(), testRunOpening)
       ),
-      output: await outcome(chat.object.runOutput(other)),
+      // What a run shows reaches anyone only through a follow of the chat.
+      follow: await followChat(chat.object, other).then((follow) =>
+        "refused" in follow ? follow.refused : "followed"
+      ),
     }).toStrictEqual({
       admit: "agent.chat_not_found",
       open: "agent.chat_not_found",
-      output: "agent.chat_not_found",
+      follow: 404,
     });
   });
 });
@@ -245,7 +268,7 @@ describe("a chat's code output in its own object", () => {
     // Every line it may log, then the marker that more was cut.
     await vi.waitFor(
       async () => {
-        const output = await chat.object.runOutput(chat.userId);
+        const output = await outputIn(chat.object);
         const text = output?.text ?? "";
         expect(text.endsWith(cutMarker)).toBeTruthy();
         expect(text.slice(0, -cutMarker.length).split("\n")).toHaveLength(
@@ -275,7 +298,7 @@ describe("a chat's code output in its own object", () => {
 
       const text = await vi.waitFor(
         async () => {
-          const output = await chat.object.runOutput(chat.userId);
+          const output = await outputIn(chat.object);
           const shown = output?.text ?? "";
           expect(shown.endsWith(cutMarker)).toBeTruthy();
           return shown;
@@ -315,7 +338,7 @@ describe("a chat's code output in its own object", () => {
     );
     const shown = await vi.waitFor(
       async () => {
-        const output = await chat.object.runOutput(chat.userId);
+        const output = await outputIn(chat.object);
         expect(output).not.toBeNull();
         return output;
       },
@@ -329,7 +352,7 @@ describe("a chat's code output in its own object", () => {
 
     expect({
       shown,
-      after: await chat.object.runOutput(chat.userId),
+      after: await outputIn(chat.object),
     }).toStrictEqual({
       shown: { callId: "call_test", text: "key [redacted]" },
       after: { callId: "call_test", text: "key [redacted]" },
@@ -392,12 +415,7 @@ const recalled = async () => {
   const object = chatSession(env, ref);
   /** Whether the chat's transcript in its object holds `marker`. */
   const held = async () =>
-    await runInDurableObject(object, (_instance, state) =>
-      state.storage.sql
-        .exec<{ message: string }>("SELECT message FROM messages")
-        .toArray()
-        .some(({ message }) => message.includes(marker))
-    );
+    JSON.stringify(await transcriptIn(object)).includes(marker);
   return { object, marker, held, erase, userId: person.userId, ref };
 };
 
@@ -435,7 +453,7 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
     slow,
     async () => {
       const { object, marker, held, userId } = await recalledAndErased();
-      const { messages } = await object.firstPage(userId, null);
+      const { messages } = await openedChat(object, userId);
 
       expect({
         results: resultsOf(messages),
@@ -502,39 +520,6 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
         unseen: "agent.erasure_unchecked",
         after: [after.id],
         withdrawn: [before.id],
-      });
-    }
-  );
-
-  it(
-    "drops what its chat read that its writes are traced to once a source it read is erased, and keeps no read landing after until its model is kept from it",
-    slow,
-    async () => {
-      const { object, marker, erase, userId } = await recalled();
-      const runId = await object.openCodeRun(
-        userId,
-        crypto.randomUUID(),
-        testRunOpening
-      );
-      const check = { read: "record" as const, where: "notes" };
-      const kept = await object.keepRead(
-        userId,
-        runId,
-        [`Code ${marker}`],
-        check
-      );
-      await erase();
-      // Any check of what the chat read finds it, here the chat opened.
-      await object.firstPage(userId, null);
-      const late = await object.keepRead(userId, runId, [marker], check);
-      const trace = await runInDurableObject(object, (_instance, state) =>
-        state.storage.kv.get("trace")
-      );
-
-      expect({ kept, late, trace }).toStrictEqual({
-        kept: "open",
-        late: "revoked",
-        trace: undefined,
       });
     }
   );

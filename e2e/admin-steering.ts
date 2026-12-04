@@ -2,8 +2,9 @@
  * Grasp's admin steering the stack's onboarding, for end-to-end tests: a
  * command delivered as the admin delivers it (apps/admin's
  * src/clients/commands.ts), and the snapshot it reads back, each signed
- * with the key the admin derives from the stack's auth secret for that
- * purpose alone. A local stack takes them without the router's secret.
+ * with the key the admin derives from the stack's admin call secret for that
+ * purpose alone. The router's stand-in adds the router's secret
+ * (e2e/router-stand-in.ts).
  */
 import { randomUUID } from "node:crypto";
 
@@ -22,7 +23,7 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 
-import { testAuthSecret } from "./people.ts";
+import { testAdminCallSecret } from "./people.ts";
 import { origin } from "./stack.ts";
 
 /** The staff member Access would have let into the admin. */
@@ -34,7 +35,7 @@ const signedPost = async (
   purpose: string,
   body: string
 ): Promise<Response> => {
-  const key = await hkdfHmacKey(testAuthSecret, purpose, ["sign"]);
+  const key = await hkdfHmacKey(testAdminCallSecret, purpose, ["sign"]);
   const signature = toHex(
     new Uint8Array(
       await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))

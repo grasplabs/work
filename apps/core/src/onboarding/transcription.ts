@@ -6,7 +6,6 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
-import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import {
   transcriptionCloseCodes,
   transcriptionCommitSchema,
@@ -27,9 +26,12 @@ import { models } from "../models.ts";
 import type { Listening, ListeningCall, ListeningOutcome } from "../models.ts";
 import { jsonOf } from "../request-body.ts";
 import { isOwnOrigin } from "../rpc.ts";
-import { reachesWorkspace, sessionRecheckMs } from "../session-check.ts";
+import { sessionRecheckMs } from "../session-check.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
-import { platformTranscription, transcriptionModel } from "../transcription.ts";
+import {
+  liveTranscriptionModel,
+  platformTranscription,
+} from "../transcription.ts";
 import { interviewCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
@@ -54,8 +56,7 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   {"secret"}}` (`transcriptionStartSchema`). With `link`, someone's own
 //   interview link, for the account it belongs to, by the session cookie
 //   the upgrade carried (interview-caller.ts); without, whoever is signed
-//   in, by that cookie: a member dictating, or Grasp's staff at the
-//   onboarding.
+//   in, by that cookie, dictating.
 // - Core answers `{"type": "ready", "session", "maxSeconds"}` once the
 //   upstream is open, or an `error` frame and closes.
 // - Then the page sends binary frames of audio, 16-bit little-endian PCM,
@@ -99,7 +100,7 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   the rules as any model call; once it closed, it is charged the
 //   seconds it heard, and audited as a model call, never with anything
 //   heard.
-// - Tell the company who talked, and when: a session on a link is noted
+// - Name someone in the company's records: a session on a link is noted
 //   in the onboarding's own log, which only staff read; one of Grasp's
 //   staff is in the audit log, opened and closed, with its ID and
 //   seconds. The gateway's `model.call` for a session on a link is the
@@ -114,10 +115,9 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   signed in, a removed or erased member, a session for an interview
 //   alone (GRA-1790) and anyone before Grasp's go but its admins have no
 //   identity and are refused. A deployment holds one organization: a
-//   member of another has no session here. Grasp's staff get no more
-//   than before: only as admins, each ask in the client's audit log
-//   (`auditStaffRoute`), and theirs stays the onboarding's, the only
-//   place a staff session reaches.
+//   member of another has no session here. Grasp's staff dictate as the
+//   admins they are here, each ask in the client's audit log
+//   (`auditStaffRoute`).
 // - One person running up Grasp's bill, which is every member's now, not
 //   a few admins': each person has the half hour a day an admin had
 //   (`heardBudgets.person`), counted by their user ID alone, so no role
@@ -186,8 +186,8 @@ export const heardBudgets = { link: 60 * 60, person: 30 * 60 } as const;
 
 /**
  * What the gateway is told a socket is for, and where it works: the
- * onboarding's, on a link or for Grasp's staff; or a member's dictation,
- * counted as theirs and never as the onboarding's.
+ * onboarding's, on a link; or a signed-in person's dictation, counted as
+ * theirs and never as the onboarding's.
  */
 const onboardingListening = {
   purpose: "onboarding.transcription",
@@ -259,15 +259,6 @@ const linkStill = async (
 };
 
 /**
- * Whether `person`, signed in, may listen: every member; of Grasp's
- * staff, who reach the onboarding alone, its admins, as before any member
- * could.
- */
-const mayListen = (
-  person: Parameters<typeof reachesWorkspace>[0] & { role: string }
-): boolean => reachesWorkspace(person) || isAdmin(person.role);
-
-/**
  * Why someone signed in no longer may listen, or `undefined`: their
  * session ended, or they were removed, and `identify` finds nobody.
  */
@@ -277,10 +268,9 @@ const signedInStill = async (
   userId: string
 ): Promise<CodedError | undefined> => {
   const person = await identify(env, headers);
-  if (person?.userId !== userId) {
-    return authErrors.create("auth.unauthenticated");
-  }
-  return mayListen(person) ? undefined : roleErrors.create("role.forbidden");
+  return person?.userId === userId
+    ? undefined
+    : authErrors.create("auth.unauthenticated");
 };
 
 /** Whom a session on someone's link is for, or why their link refuses it. */
@@ -325,9 +315,8 @@ const onLink = async (
 };
 
 /**
- * Whom a session without a link is for, or why it is refused: a member
- * signed in, dictating; or Grasp's staff, who reach the onboarding alone,
- * so theirs is the onboarding's.
+ * Whom a session without a link is for, or why it is refused: someone
+ * signed in, dictating, Grasp's staff included.
  */
 const forSignedIn = async (
   env: Env,
@@ -339,9 +328,6 @@ const forSignedIn = async (
   }
   // A staff member's view is in the client's audit log (staff-audit.ts).
   await auditStaffRoute(env, person, "onboarding.transcription");
-  if (!mayListen(person)) {
-    return roleErrors.create("role.forbidden");
-  }
   // One budget a person, by their user ID, whatever their role.
   const { who, heard } = await onboardingStore(env).heardForUser(person.userId);
   return {
@@ -349,13 +335,7 @@ const forSignedIn = async (
     heard,
     budget: heardBudgets.person,
     by: actorOf(person),
-    ...(reachesWorkspace(person)
-      ? { listening: dictationListening }
-      : {
-          listening: onboardingListening,
-          // As the lines said for an admin's own onboarding are counted.
-          onboarding: { counted: "reading" },
-        }),
+    listening: dictationListening,
     still: async () => await signedInStill(env, headers, person.userId),
   };
 };
@@ -597,7 +577,7 @@ class Relay {
     let listening: Listening;
     try {
       listening = await models(this.#env).listen({
-        model: transcriptionModel,
+        model: liveTranscriptionModel,
         seconds,
         // Open at most `maxOpenMs`, ended by the check after it.
         openMs: maxOpenMs + sessionRecheckMs,

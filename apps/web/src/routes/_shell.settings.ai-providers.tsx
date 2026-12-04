@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -11,8 +11,8 @@ import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 
 // Settings › AI and spend, for admins: the organization's own AI provider
 // keys, the models its calls use (settings/ai-providers.tsx), and what they
-// cost this month (settings/ai-spend.tsx). Grasp staff read it; only the
-// organization's own admins change it, as core checks on every call.
+// cost this month (settings/ai-spend.tsx). Only the organization's admins
+// change it, as core checks on every call.
 
 const AiProvidersPage = () => {
   const { t } = useLingui();
@@ -34,7 +34,7 @@ const AiProvidersPage = () => {
   return (
     <>
       <AiProvidersSettings
-        editable={isMemberAdmin(identity)}
+        editable={isAdmin(identity.role)}
         listing={page.data}
       />
       {unanswered ? null : <SpendCard settings={settings} spend={spend} />}

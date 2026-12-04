@@ -39,6 +39,7 @@ const adminSecrets = [
   "DEPLOYER_API_TOKEN",
   "ROUTER_KEY",
   "CLIENT_KEY",
+  "ADMIN_KEY",
   "ENTRA_CLIENT_SECRET",
   "MICROSOFT_CLIENT_SECRET",
   "GOOGLE_CLIENT_SECRET",
@@ -75,7 +76,7 @@ const consumer = (name: string) => [
 ];
 
 describe("the admin's Worker for cf", () => {
-  it("names every resource for its stage, from the stage's view of wrangler.jsonc", () => {
+  it("names every resource for its stage, and traces its stage's share of requests, from the stage's view of wrangler.jsonc", () => {
     const production = cfWorker(wranglerText, "production", deployed);
     const staging = cfWorker(wranglerText, "staging", deployed);
     expect({
@@ -85,6 +86,15 @@ describe("the admin's Worker for cf", () => {
         bindingOf(production, "DISPATCHER")?.namespace,
         bindingOf(staging, "DISPATCHER")?.namespace,
       ],
+      routers: [
+        bindingOf(production, "ROUTER")?.worker,
+        bindingOf(staging, "ROUTER")?.worker,
+      ],
+      // The gateway's named entrypoint, not its default (connect's door).
+      mailControls: [production, staging].map((worker) => {
+        const binding = bindingOf(worker, "MAIL_CONTROL");
+        return [binding?.worker, binding?.exportName];
+      }),
       routerKeys: [
         bindingOf(production, "ROUTER_KEY")?.secretName,
         bindingOf(staging, "ROUTER_KEY")?.secretName,
@@ -110,6 +120,9 @@ describe("the admin's Worker for cf", () => {
       crons: staging.triggers?.filter((each) => each.type === "scheduled")
         .length,
       redacted: staging.observability?.redactQueryString,
+      traced: [production, staging].map(
+        (worker) => worker.observability?.traces?.headSamplingRate
+      ),
     }).toStrictEqual({
       names: ["grasp-admin", "grasp-admin-staging"],
       databases: [
@@ -117,6 +130,11 @@ describe("the admin's Worker for cf", () => {
         { type: "d1", name: "grasp-admin-staging" },
       ],
       namespaces: ["grasp-clients", "grasp-clients-staging"],
+      routers: ["grasp-router", "grasp-router-staging"],
+      mailControls: [
+        ["grasp-connect-gateway", "MailControl"],
+        ["grasp-connect-gateway-staging", "MailControl"],
+      ],
       routerKeys: ["ROUTER_KEY", "ROUTER_KEY_STAGING"],
       deployers: ["DEPLOYER_API_TOKEN", "DEPLOYER_API_TOKEN_STAGING"],
       runs: ["grasp-admin", "grasp-admin-staging"],
@@ -138,8 +156,9 @@ describe("the admin's Worker for cf", () => {
           },
         ],
       ],
-      crons: 2,
+      crons: 1,
       redacted: true,
+      traced: [0.1, 1],
     });
   });
 

@@ -59,6 +59,7 @@ export type InboxKind =
   | "workflowChanged"
   | "packageNotice"
   | "stoppedEvents"
+  | "droppedEvents"
   | "appMessage"
   | "bindingApproval"
   | "skillShare"
@@ -100,6 +101,7 @@ export type InboxSource =
     }
   | { type: "packageNotice"; notification: PackageNotification }
   | { type: "stoppedEvents"; notification: EventsStoppedNotification }
+  | { type: "droppedEvents"; notification: EventsDroppedNotification }
   | { type: "appMessage"; notification: AppMessageNotification }
   | { type: "decision"; decision: DecisionView };
 
@@ -146,19 +148,11 @@ const heldName = (action: PendingAction): string => {
   return t`${title} on ${connection}`;
 };
 
-/**
- * Where a held write came from: its chat, or its App (its own or a run
- * of its workflow's). An independent workflow's run has no page to go to.
- */
-const heldAbout = ({ context }: PendingAction): Target | undefined => {
-  if (context.type === "chat") {
-    return { kind: "chat", chat: context.chatId };
-  }
-  if (context.type === "workflowRun") {
-    return undefined;
-  }
-  return { kind: "app", app: context.appId };
-};
+/** Where a held write came from: its chat, or its App. */
+const heldAbout = ({ context }: PendingAction): Target =>
+  context.type === "chat"
+    ? { kind: "chat", chat: context.chatId }
+    : { kind: "app", app: context.appId };
 
 /** A change an agent or App wants to make, held until the person approves it. */
 const heldItems = (
@@ -426,7 +420,7 @@ const packageNoticeItems = (
         body: [
           revoked
             ? t`${found} was reported as malware, so Grasp revoked the packages approved with it: nothing of ${name} that uses them is built or started. Remove the package, then ask for a new set to be approved.`
-            : t`${found}, approved for ${name}, has an advisory it didn't have when it was approved. The approval stands: decide whether to update or remove the package.`,
+            : t`${found}, approved for ${name}, now has a known security issue. It stays approved until you update or remove it.`,
         ],
         facts: [
           { label: t`Package`, value: found },
@@ -502,6 +496,63 @@ const stoppedEventsItems = (
         date: at,
         urgent: true,
         source: { type: "stoppedEvents", notification },
+      },
+    ];
+  });
+
+/** Connect began leaving out a source's records: what the notification says of it. */
+type EventsDroppedNotification = Extract<
+  NotificationsPage["page"]["notifications"][number],
+  { type: "events_dropped" }
+>;
+
+/**
+ * A source the person's triggers listen to whose records connect began
+ * leaving out, as they don't fit what its connector says the event holds.
+ */
+const droppedEventsItems = (
+  notifications: NotificationsPage,
+  me: string
+): InboxItem[] =>
+  notifications.page.notifications.flatMap((notification): InboxItem[] => {
+    if (notification.type !== "events_dropped") {
+      return [];
+    }
+    const { at, resource } = notification;
+    // The connector's words for it, as the person's trigger keeps them;
+    // its type once they have none there.
+    const event = notification.description ?? notification.event;
+    const account = notifications.accounts?.get(notification.connection);
+    const name = account?.name ?? undefined;
+    return [
+      {
+        id: `droppedEvents:${notification.id}`,
+        kind: "droppedEvents",
+        title:
+          name === undefined
+            ? t`Your triggers missed events at a connection`
+            : t`Your triggers missed events at ${name}`,
+        context: name ?? event,
+        body: [
+          t`Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand.`,
+        ],
+        facts: [
+          { label: t`Event`, value: event },
+          ...(resource === null ? [] : [{ label: t`Where`, value: resource }]),
+          { label: t`Since`, value: formatDateTime(at) },
+        ],
+        ...(account === undefined
+          ? {}
+          : {
+              about: {
+                kind: "integration",
+                integration: integrationKey(account.source, account.provider),
+              },
+            }),
+        forWhom: { person: me },
+        date: at,
+        urgent: true,
+        source: { type: "droppedEvents", notification },
       },
     ];
   });
@@ -641,7 +692,7 @@ const readyOf = <T>(part: Loaded<T> | undefined): T | undefined =>
   part?.state === "ready" ? part.data : undefined;
 
 /**
- * Everyone's open calls of unknown outcome, for the organization's own
+ * Everyone's open calls of unknown outcome, for the organization's
  * admins to follow up with each person: only that person can say what
  * became of it, so there is nothing here to decide and nothing it blocks.
  * The admin's own are theirs to answer already (`outcomeItems`), so
@@ -651,7 +702,7 @@ const everyonesOutcomeItems = (
   waiting: Waiting,
   viewer: Viewer
 ): InboxItem[] => {
-  // The organization's own admins alone, as `readWaiting` reads them for.
+  // The organization's admins alone, as `readWaiting` reads them for.
   const everyones = decidesRequests(viewer)
     ? readyOf(waiting.everyonesOutcomes)
     : undefined;
@@ -753,6 +804,9 @@ export const inboxItems = (
     ...(notifications === undefined
       ? []
       : stoppedEventsItems(notifications, me)),
+    ...(notifications === undefined
+      ? []
+      : droppedEventsItems(notifications, me)),
     ...(notifications === undefined ? [] : appMessageItems(notifications, me)),
     ...reconnect,
   ].toSorted(order);

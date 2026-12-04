@@ -1,25 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import type { AnySchema } from "../../src/common/value-schema.ts";
 import type { ApiRequest } from "../../src/connector/api.ts";
 import {
   attachedFiles,
   attachments,
   auth,
+  classByRules,
   contentAs,
   defineConnector,
-  event,
   page,
   sync,
   tool,
   v,
 } from "../../src/connector/connector.ts";
+import type { ConnectorTool } from "../../src/connector/connector.ts";
 import {
   connectorManifestSchema,
   shadowingConnectors,
   sharedMcpServers,
 } from "../../src/connector/manifest.ts";
 import {
+  accountAddressesMethod,
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
@@ -351,6 +354,43 @@ const tracker = (name: string, url = "https://mcp.tracker.test/mcp") =>
     mcp: { url, registration: { header: "X-Api-Key" } },
   });
 
+/** A label change as a mail connector names it from its route. */
+const relabelName = "gmail.users.messages.modify";
+const relabelModify = "POST /v1/boxes/{box}/messages/{id}/modify";
+const relabelSend = "POST /v1/boxes/{box}/messages/{id}/send";
+
+/**
+ * A write of a message's labels in the mailbox `box`, a name no rule reads
+ * as people, sent to `route`.
+ */
+const labelChange = (
+  route: typeof relabelModify | typeof relabelSend = relabelModify
+) =>
+  ({
+    description: "Changes a message's labels",
+    readOnly: false,
+    reach: "own",
+    routes: [route],
+    args: {
+      box: v.string().segment(),
+      id: v.string().segment(),
+      addLabelIds: v.array(v.string()).optional(),
+    },
+    resource: "box",
+    returns: Stock,
+    handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
+  }) as const;
+
+/** The message `define` throws, if it throws. */
+const refusalOf = (define: () => unknown): string | undefined => {
+  try {
+    define();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
 describe("a connector's definition", () => {
   const withTool =
     (each: ReturnType<typeof tool>, hosts = [host]) =>
@@ -482,6 +522,93 @@ describe("a connector's definition", () => {
         declared({ ...write, routes: ["POST /v1/notices"], args: {} })
       )
     ).not.toThrow();
+  });
+
+  it("reads a mail tool's mailbox, which connect holds its call to, as no one a change reaches, and nothing else", () => {
+    const relabel = (args: Record<string, ReturnType<typeof v.string>>) =>
+      ({
+        description: "Relabels a message",
+        readOnly: false,
+        reach: "own",
+        routes: ["POST /v1/users/{userId}/labels"],
+        args: { userId: v.string().segment(), ...args },
+        resource: "userId",
+        returns: Stock,
+        handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
+      }) as const;
+    expect(
+      named("labels.update", tool({ ...relabel({}), mail: true }))
+    ).not.toThrow();
+    // Not a mail tool: its user is someone a change acts on.
+    expect(named("labels.update", tool(relabel({})))).toThrow(
+      "labels.update: its input names people or places it reaches"
+    );
+    // Any other user it names still is.
+    expect(
+      named(
+        "labels.update",
+        tool({ ...relabel({ assignee: v.string() }), mail: true })
+      )
+    ).toThrow("labels.update: its input names people or places it reaches");
+  });
+
+  it("reads a mail tool with a mailbox that mails no one as sorting its own mail, whatever its name's words", () => {
+    const sorting = named(relabelName, tool({ ...labelChange(), mail: true }));
+    expect(sorting).not.toThrow();
+    expect(sorting().manifest.actions[relabelName]).toMatchObject({
+      readOnly: false,
+      reach: "own",
+    });
+  });
+
+  it("reads the same write as writing where people talk once it isn't mail, mails someone or has no mailbox, and as reaching others by a path that delivers", () => {
+    const others =
+      "its input names people or places it reaches, or it writes where people talk";
+    const refused = (define: () => unknown): boolean =>
+      refusalOf(define)?.includes(others) === true;
+    const { resource: _resource, ...unbound } = labelChange();
+    expect({
+      notMail: refused(named(relabelName, tool(labelChange()))),
+      // However its recipients are named.
+      mailsSomeone: refused(
+        named(
+          relabelName,
+          tool({ ...labelChange(), mail: { recipients: ["addLabelIds"] } })
+        )
+      ),
+      noMailbox: refused(named(relabelName, tool({ ...unbound, mail: true }))),
+    }).toStrictEqual({
+      notMail: true,
+      mailsSomeone: true,
+      noMailbox: true,
+    });
+    // Its path delivers: it reaches others by that, mail that it is.
+    expect(
+      named(relabelName, tool({ ...labelChange(relabelSend), mail: true }))
+    ).toThrow("a route's path delivers to people, so it reaches others");
+  });
+
+  it("classes a server's tool by its name and input alone: one shaped as a native mail tool reaches others", () => {
+    // A server's tool, an MCP server's or a Composio one, declares neither
+    // `mail` nor a resource the rules could read: only a native connector's
+    // manifest does.
+    expect(
+      classByRules(
+        {
+          name: "gmail.users.messages.modify",
+          inputSchema: {
+            type: "object",
+            properties: {
+              userId: { type: "string" },
+              id: { type: "string" },
+              addLabelIds: { type: "array", items: { type: "string" } },
+            },
+          },
+          annotations: {},
+        },
+        "personal"
+      )
+    ).toBe("reach-others");
   });
 
   it("refuses a benign name for a route whose path names what Grasp never does, but not for a parameter's name", () => {
@@ -726,6 +853,23 @@ describe("a connector's definition", () => {
     );
   });
 
+  it("refuses a batch endpoint as a route, literal or around a parameter", () => {
+    const read = { readOnly: true, reach: "own", args: {} } as const;
+    const routes = [
+      "GET /v1.0/$batch",
+      "GET /batch/stock/v1",
+      "GET /v1/$batch{id}",
+    ] as const;
+    const notATemplate: unknown = expect.stringContaining(
+      '"message": "Not a path template"'
+    );
+    expect(
+      routes.map((route) =>
+        refusalOf(withTool(declared({ ...read, routes: [route] })))
+      )
+    ).toStrictEqual(routes.map(() => notATemplate));
+  });
+
   it("sends its credential to its one host, and with several, only to those its sign-in names", () => {
     const files = "files.stock.test";
     expect(stock.manifest.credentialHosts).toStrictEqual([host]);
@@ -746,6 +890,59 @@ describe("a connector's definition", () => {
     expect(several(["evil.test"])).toThrow("only to hosts of the connector's");
     // The account lookup carries the key: only where the key goes.
     expect(several([files])).toThrow("one of the hosts the credential goes to");
+  });
+
+  it("signs in with a login connect makes, of plain text fields it sends whole, only where the session goes", () => {
+    const login = (
+      overrides: { url?: string; fields?: Record<string, AnySchema> } = {}
+    ) =>
+      defineConnector({
+        name: "stock",
+        title: "Stock",
+        hosts: [host, "files.stock.test"],
+        auth: auth.login({
+          hosts: [host],
+          fields: overrides.fields ?? {
+            user: v.string(),
+            password: v.string(),
+          },
+          account: "user",
+          request: {
+            url: overrides.url ?? `https://${host}/api/login`,
+            json: { user: "{user}", password: "{password}", remember: true },
+          },
+          token: { from: "/token", header: "authorization", prefix: "Bearer " },
+          expiresIn: "/expiresIn",
+        }),
+        tools: {},
+      });
+    expect(login().manifest.signIn).toStrictEqual({
+      kind: "login",
+      name: "Stock",
+      fields: ["user", "password"],
+      account: "user",
+      request: {
+        url: `https://${host}/api/login`,
+        json: { user: "{user}", password: "{password}", remember: true },
+      },
+      token: { from: "/token", header: "authorization", prefix: "Bearer " },
+      expiresIn: "/expiresIn",
+    });
+    expect(() =>
+      login({ fields: { user: v.string(), password: v.number() } })
+    ).toThrow("password: a login field is a plain v.string()");
+    // The login carries the password: only where the session goes.
+    expect(() => login({ url: "https://files.stock.test/api/login" })).toThrow(
+      "The login goes to one of the hosts the credential goes to"
+    );
+    expect(() => login({ url: `https://${host}/api/login?as=admin` })).toThrow(
+      "without a query string"
+    );
+    expect(() =>
+      login({
+        fields: { user: v.string(), password: v.string(), code: v.string() },
+      })
+    ).toThrow("The login request sends each field");
   });
 
   it("takes a host set per connection as a template, and refuses one that isn't", () => {
@@ -895,18 +1092,7 @@ describe("a connector's definition", () => {
     ).toThrow("scopes");
   });
 
-  it("takes events and syncs as typed, and refuses one that reads off its hosts", () => {
-    const restocked = event({
-      description: "A product is back in stock",
-      filter: { location: v.string() },
-      payload: Stock,
-      id: ({ sku }) => sku,
-      poll: {
-        routes: ["GET /v1/restocks"],
-        handler: async (_filter, cursor) =>
-          await Promise.resolve({ events: [], cursor }),
-      },
-    });
+  it("takes syncs as typed, and refuses one that reads off its hosts", () => {
     const stockAt = (route: `GET ${string}`) =>
       sync({
         model: Stock,
@@ -930,7 +1116,6 @@ describe("a connector's definition", () => {
         hosts: [host],
         auth: keyAuth,
         tools: { "stock.get": getStock },
-        events: { restocked },
         syncs,
       });
     const writing = { ...products };
@@ -941,59 +1126,34 @@ describe("a connector's definition", () => {
     expect(() => withSyncs({ products: writing })).toThrow("only reads");
   });
 
-  it("refuses an event or a sync whose path delivers to people, as it would on every run, in its definition and its manifest", () => {
-    const withReaders = (route: `GET ${string}`) => [
-      () =>
-        defineConnector({
-          name: "stock",
-          title: "Stock",
-          hosts: [host],
-          auth: keyAuth,
-          tools: { "stock.get": getStock },
-          events: {
-            restocked: event({
-              description: "A product is back in stock",
-              filter: {},
-              payload: Stock,
-              id: ({ sku }) => sku,
-              poll: {
-                routes: [route],
-                handler: async (_filter, cursor) =>
-                  await Promise.resolve({ events: [], cursor }),
-              },
-            }),
-          },
-        }),
-      () =>
-        defineConnector({
-          name: "stock",
-          title: "Stock",
-          hosts: [host],
-          auth: keyAuth,
-          tools: { "stock.get": getStock },
-          syncs: {
-            products: sync({
-              model: Stock,
-              id: ({ sku }) => sku,
-              mode: "full",
-              routes: [route],
-              handler: async () =>
-                await Promise.resolve({
-                  upserts: [],
-                  deletes: [],
-                  checkpoint: {},
-                  more: false,
-                }),
-            }),
-          },
-        }),
-    ];
-    for (const define of withReaders("GET /api/chat.postMessage")) {
-      expect(define).toThrow("its path may not deliver to people");
-    }
-    for (const define of withReaders("GET /v1/stock/{sku}/export")) {
-      expect(define).not.toThrow();
-    }
+  it("refuses a sync whose path delivers to people, as it would on every run, in its definition and its manifest", () => {
+    const withSync = (route: `GET ${string}`) => () =>
+      defineConnector({
+        name: "stock",
+        title: "Stock",
+        hosts: [host],
+        auth: keyAuth,
+        tools: { "stock.get": getStock },
+        syncs: {
+          products: sync({
+            model: Stock,
+            id: ({ sku }) => sku,
+            mode: "full",
+            routes: [route],
+            handler: async () =>
+              await Promise.resolve({
+                upserts: [],
+                deletes: [],
+                checkpoint: {},
+                more: false,
+              }),
+          }),
+        },
+      });
+    expect(withSync("GET /api/chat.postMessage")).toThrow(
+      "its path may not deliver to people"
+    );
+    expect(withSync("GET /v1/stock/{sku}/export")).not.toThrow();
     expect(
       connectorManifestSchema
         .safeParse({
@@ -1100,12 +1260,14 @@ describe("a connector's definition", () => {
         .error?.issues.some(
           ({ message }) =>
             message ===
-            "A connector serving an MCP server has no hosts, scopes, actions or syncs of its own"
+            "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
         ) === true;
     expect(manifest.mcp?.registration).toStrictEqual({ header: "x-api-key" });
-    expect(() => tracker("google")).toThrow("by an app's name");
+    expect(() => tracker("google-directory")).toThrow(
+      "A reserved provider name"
+    );
     expect(() => tracker("tracker", "http://mcp.tracker.test/mcp")).toThrow(
-      "Invalid URL"
+      "A server takes https"
     );
     expect(() =>
       tracker("tracker", "https://mcp.tracker.test/mcp?key=1")
@@ -1126,7 +1288,37 @@ describe("a connector's definition", () => {
     }).toStrictEqual({ tools: true, hosts: true, scopes: true, syncs: true });
   });
 
-  it("finds a connector serving an MCP server under another connector's provider", () => {
+  it("takes how the catalog shows a connector of the release, its own tools or its vendor's MCP server, and none for one made from a URL", () => {
+    const catalog = { group: "CRM" as const, products: ["Stock"] };
+    const madeFromUrl = `mcp_${"0".repeat(32)}`;
+    const shown = { group: "CRM", categories: [], products: ["Stock"] };
+    expect({
+      own: connectorManifestSchema.parse({ ...stock.manifest, catalog })
+        .catalog,
+      mcp: defineConnector({
+        name: "tracker",
+        title: "Tracker",
+        catalog,
+        mcp: { url: "https://mcp.tracker.test/mcp", registration: "dcr" },
+      }).manifest.catalog,
+      madeFromUrl: connectorManifestSchema
+        .safeParse({
+          ...tracker("tracker").manifest,
+          name: madeFromUrl,
+          provider: madeFromUrl,
+          catalog,
+        })
+        .error?.issues.map(({ message }) => message),
+    }).toStrictEqual({
+      own: shown,
+      mcp: shown,
+      madeFromUrl: [
+        "A connector made from a URL has no catalog entry of its own",
+      ],
+    });
+  });
+
+  it("finds a connector serving an MCP server under another connector's provider, a suite's among them", () => {
     const { manifest } = tracker("tracker");
     const suite = { ...stock.manifest, name: "tracker-suite" };
     expect({
@@ -1135,7 +1327,18 @@ describe("a connector's definition", () => {
         manifest,
         { ...suite, provider: "tracker" },
       ]),
-    }).toStrictEqual({ apart: [], shadowing: ["tracker"] });
+      // A suite's name is an app's, which the manifest alone takes: a
+      // release holds no connector serving an MCP server under it beside
+      // the suite's own.
+      suiteNamed: shadowingConnectors([
+        tracker("google").manifest,
+        { ...suite, provider: "google" },
+      ]),
+    }).toStrictEqual({
+      apart: [],
+      shadowing: ["tracker"],
+      suiteNamed: ["google"],
+    });
   });
 
   it("finds connectors serving one MCP server, its path with a trailing slash or not", () => {
@@ -1288,6 +1491,26 @@ describe("a call of a tool", () => {
       ],
       write: [true, { [outcomeUnknownMetaKey]: true }],
     });
+  });
+
+  it("refuses a read whose answer is more than a check reads as too large, so the caller asks for less", async () => {
+    // Three steps an item: past the check's million.
+    vendorAnswers(
+      Response.json({
+        data: Array.from({ length: 340_000 }, () => ({ sku: "a", onHand: 1 })),
+        next_cursor: null,
+      })
+    );
+    const read = await call("stock.list", {});
+    expect([read.isError, read.structuredContent]).toStrictEqual([
+      true,
+      {
+        error: {
+          code: "too_large",
+          message: "Stock's answer is too large to read: ask for less",
+        },
+      },
+    ]);
   });
 
   it("refuses a route its tool doesn't declare, before it is sent", async () => {
@@ -1464,6 +1687,141 @@ describe("a call of a tool", () => {
   });
 });
 
+/** A mail tool: one mailbox's messages, by count. */
+const countMail = tool({
+  description: "Counts the messages in a mailbox",
+  readOnly: true,
+  reach: "own",
+  mail: true,
+  resource: "mailbox",
+  routes: [`GET ${host}/v1/mailboxes/{mailbox}/messages`],
+  args: { mailbox: v.string().segment() },
+  returns: v.object({ count: v.number() }),
+  handler: async () => await Promise.resolve({ count: 0 }),
+});
+
+/** The tools of a connector that reaches a mailbox. */
+const mailTools = { "messages.count": countMail };
+
+/**
+ * A connector on `hosts` with `tools`, a mail tool unless it says, whose
+ * sign-in, its token going to `credential`, reads the account's addresses
+ * at `route`.
+ */
+const reading = (
+  route: `GET ${string}`,
+  hosts = [host],
+  credential = [host],
+  tools: Readonly<Record<string, ConnectorTool>> = mailTools
+) =>
+  defineConnector({
+    name: "stock",
+    title: "Stock",
+    hosts,
+    auth: auth.oauth2({
+      hosts: credential,
+      authorizeUrl: "https://auth.stock.test/authorize",
+      tokenUrl: "https://auth.stock.test/token",
+      scopes: { "stock:read": "Read stock" },
+      account: { url: `https://${host}/v1/account`, id: "/id" },
+      addresses: {
+        routes: [route],
+        handler: async (api) => {
+          const { primary, aliases } = await api.get("/v1/account/mail", {
+            returns: v.object({
+              primary: v.string(),
+              aliases: v.array(v.string()),
+            }),
+          });
+          return { receives: [primary], sends: [primary, ...aliases] };
+        },
+      },
+    }),
+    tools,
+  });
+
+/** What `connector` answers when asked for the account's addresses. */
+const addressesFrom = async (connector: Connector): Promise<unknown> => {
+  const response = await connector.fetch(
+    new Request("https://connector.internal/mcp", {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: accountAddressesMethod,
+        params: {},
+      }),
+    })
+  );
+  return await response.json();
+};
+
+describe("a sign-in's reader of the account's addresses", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    asked.length = 0;
+  });
+
+  it("reads the addresses with the reads it declares, which its manifest names", async () => {
+    const connector = reading("GET /v1/account/mail");
+    vendorAnswers(
+      Response.json({
+        primary: "ada@stock.test",
+        aliases: ["sales@stock.test"],
+      })
+    );
+    expect({
+      manifest: connector.manifest.addresses,
+      answer: await addressesFrom(connector),
+      asked: asked.map(({ method, url }) => `${method} ${url}`),
+    }).toStrictEqual({
+      manifest: {
+        routes: [{ method: "GET", host, path: "/v1/account/mail" }],
+      },
+      answer: {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          receives: ["ada@stock.test"],
+          sends: ["ada@stock.test", "sales@stock.test"],
+        },
+      },
+      asked: [`GET https://${host}/v1/account/mail`],
+    });
+  });
+
+  it("says a read that failed failed, and never what the vendor answered", async () => {
+    vendorAnswers(
+      Response.json({ error: { code: "ada@stock.test" } }, { status: 403 })
+    );
+    const answer = JSON.stringify(
+      await addressesFrom(reading("GET /v1/account/mail"))
+    );
+    expect({
+      failed: answer.includes("couldn't be read"),
+      told: answer.includes("ada@stock.test"),
+    }).toStrictEqual({ failed: true, told: false });
+  });
+
+  it("reads only on the hosts the credential goes to, only beside a mail tool, and nowhere for a connector without a reader", async () => {
+    const other = "files.stock.test";
+    expect(() =>
+      reading(`GET ${other}/v1/account/mail`, [host, other], [host])
+    ).toThrow("on hosts the credential goes to");
+    // Its addresses count as a mailbox's: only a connector reaching one.
+    expect(() =>
+      reading("GET /v1/account/mail", [host], [host], {
+        "stock.get": getStock,
+      })
+    ).toThrow(
+      "Only a connector with a mail tool reads the account's addresses"
+    );
+    await expect(addressesFrom(stock)).resolves.toMatchObject({
+      error: { message: "No reader of addresses" },
+    });
+  });
+});
+
 describe("its MCP server", () => {
   it("refuses what isn't a JSON-RPC request, or a call of one of its tools", async () => {
     const answer = async (body: unknown): Promise<unknown> => {
@@ -1529,7 +1887,23 @@ const FileAnswer = v.object({
   content: v.string(),
 });
 
+const Sheet = v.object({ sheetId: v.string(), title: v.string() });
+
 const notesTools = {
+  "sheets.get": tool({
+    description: "Gets one sheet",
+    readOnly: true,
+    reach: "own",
+    idField: "sheetId",
+    routes: ["GET /v1/sheets/{sheetId}"],
+    args: { sheetId: v.string() },
+    returns: Sheet,
+    handler: async ({ sheetId }, api) =>
+      await api.get("/v1/sheets/{sheetId}", {
+        path: { sheetId },
+        returns: Sheet,
+      }),
+  }),
   "notes.list": tool({
     description: "Lists notes",
     readOnly: true,
@@ -1772,6 +2146,145 @@ describe("what a tool declares of items, files and confirmation", () => {
     ).toThrow("describes only its own input properties");
   });
 
+  it("makes the manifest's card show what a call makes, where its args hold each value, and refuses a place its args hold no text at", () => {
+    const shows = {
+      kind: "email",
+      to: ["message", "toRecipients", "emailAddress", "address"],
+      // Lists of lists, read item by item.
+      cc: ["message", "ccGroups"],
+      // A text that may be null: a branch of the union is one.
+      subject: ["message", "subject"],
+      body: ["message", "body", "content"],
+    } as const;
+    const send = {
+      description: "Sends a message",
+      readOnly: false,
+      reach: "others",
+      routes: ["POST /v1/messages"],
+      args: {
+        message: v.object({
+          subject: v.string().nullable(),
+          ccGroups: v.array(v.array(v.string())).optional(),
+          // Texts fixed by the tool: a literal, one of several, or of a set.
+          label: v.literal("Follow up"),
+          tone: v.union(v.literal("plain"), v.literal("formal")),
+          priority: v.literal(1),
+          body: v.object({
+            content: v.string(),
+            contentType: v.enum(["text", "html"]),
+          }),
+          toRecipients: v.array(
+            v.object({ emailAddress: v.object({ address: v.string() }) })
+          ),
+        }),
+        saveToSent: v.boolean().optional(),
+      },
+      returns: v.object({ id: v.string() }),
+      handler: async () => await Promise.resolve({ id: "m1" }),
+    } as const;
+    const card = {
+      title: "Send an email",
+      fields: [{ label: "Message", arg: "message" }],
+    } as const;
+    const showing = (subject: readonly string[]) =>
+      withNotes(
+        pastTypes(send, {
+          describe: { ...card, shows: { ...shows, subject } },
+        })
+      );
+    expect(
+      withNotes(tool({ ...send, describe: { ...card, shows } }))().manifest
+        .actions["notes.one"]?.describe
+    ).toStrictEqual({
+      title: "Send an email",
+      fields: [{ label: "Message", input: "message" }],
+      shows,
+    });
+    for (const subject of [
+      ["message", "label"],
+      ["message", "tone"],
+      ["message", "body", "contentType"],
+    ]) {
+      expect(showing(subject)).not.toThrow();
+    }
+    for (const subject of [
+      ["message", "cc"],
+      ["message", "body"],
+      ["message", "toRecipients", "emailAddress"],
+      ["message", "priority"],
+      ["saveToSent"],
+      ["subject"],
+    ]) {
+      expect(showing(subject)).toThrow("shows only texts its own input holds");
+    }
+    // A record names no keys of its own: no text is known to be at one.
+    const { manifest } = withNotes(
+      tool({ ...send, describe: { ...card, shows } })
+    )();
+    const action = manifest.actions["notes.one"];
+    const withInput = (message: unknown) => ({
+      ...manifest,
+      actions: {
+        "notes.one": {
+          ...action,
+          contract: {
+            output: action?.contract.output,
+            input: {
+              type: "object",
+              properties: { message },
+              additionalProperties: false,
+            },
+          },
+        },
+      },
+    });
+    const text = { type: "string" };
+    const record = { type: "object", additionalProperties: text };
+    expect(
+      [
+        withInput({
+          type: "object",
+          properties: {
+            subject: text,
+            body: { type: "object", properties: { content: text } },
+            toRecipients: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  emailAddress: {
+                    type: "object",
+                    properties: { address: text },
+                  },
+                },
+              },
+            },
+            ccGroups: { type: "array", items: { type: "array", items: text } },
+          },
+        }),
+        withInput(record),
+      ].map((each) => connectorManifestSchema.safeParse(each).error?.message)
+    ).toStrictEqual([
+      undefined,
+      expect.stringContaining("shows only texts its own input holds"),
+    ]);
+  });
+
+  it("takes provenance only from a string field its answer has", () => {
+    expect(withNotes(pastTypes(aRead, { idField: "name" }))).not.toThrow();
+    expect(withNotes(pastTypes(aRead, { idField: "sheetId" }))).toThrow(
+      "its idField is a string field of its answer"
+    );
+    expect(
+      withNotes(
+        pastTypes(
+          { ...aRead, returns: v.object({ id: v.number() }) },
+          { idField: "id" }
+        )
+      )
+    ).toThrow("its idField is a string field of its answer");
+  });
+
   it("lets only a read answer an item or a file, and only a write take files", () => {
     expect(withNotes(pastTypes(aWrite, { answersItem: true }))).toThrow(
       "Only a read-only action answers an item"
@@ -1850,15 +2363,23 @@ describe("a call of a tool that answers items and files", () => {
         next: null,
       },
       { id: "n3", text: "c" },
+      { sheetId: "s1", title: "Invoices" },
       { sku: "a", onHand: 1 },
     ];
     vendorSees(() => Response.json(answers.shift()));
     const list = await callNotes("notes.list", {});
     const item = await callNotes("notes.get", { id: "n3" });
+    const sheet = await callNotes("sheets.get", { sheetId: "s1" });
     const stockRead = await call("stock.get", { sku: "a" });
-    expect([list._meta, item._meta, stockRead._meta]).toStrictEqual([
+    expect([
+      list._meta,
+      item._meta,
+      sheet._meta,
+      stockRead._meta,
+    ]).toStrictEqual([
       { [provenanceMetaKey]: ["n1", "n2"] },
       { [provenanceMetaKey]: ["n3"] },
+      { [provenanceMetaKey]: ["s1"] },
       { [provenanceMetaKey]: [] },
     ]);
   });

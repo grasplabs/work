@@ -147,8 +147,8 @@ const eventOf = <Workflow extends string>(
 describe("what a function may use", () => {
   test("is the App's: the manifest lists its permissions once, by alias, and no function narrows them", () => {
     const mail = permission.connection("mail", {
-      contract: "microsoft-365.mail@1",
-      actions: ["send"],
+      contract: "microsoft-365.users@1",
+      actions: ["sendMail"],
     });
     const files = permission.files({ operations: ["upload"] });
     const followUp = permission.workflow("followUp", {
@@ -246,8 +246,8 @@ describe("permissions", () => {
   test("are frozen all the way down, so nothing checked can change before registration", () => {
     const brain = permission.brain({ operations: ["recall"] });
     const connection = permission.connection("mail", {
-      contract: "microsoft-365.mail@1",
-      actions: ["send"],
+      contract: "microsoft-365.users@1",
+      actions: ["sendMail"],
     });
     const ai = permission.ai({ maxOutputTokens: 100 });
     expect({
@@ -263,7 +263,7 @@ describe("permissions", () => {
     });
     expect([brain.operations, connection.actions, ai.alias]).toStrictEqual([
       ["recall"],
-      ["send"],
+      ["sendMail"],
       "ai",
     ]);
   });
@@ -301,8 +301,8 @@ describe("permissions", () => {
 
   test("each kind sits under its own key, each alias once", () => {
     const mail = permission.connection("mail", {
-      contract: "microsoft-365.mail@1",
-      actions: ["send"],
+      contract: "microsoft-365.users@1",
+      actions: ["sendMail"],
     });
     const ai = permission.ai({ maxOutputTokens: 100 });
     const followUp = permission.workflow("mail", {
@@ -350,8 +350,8 @@ describe("permissions", () => {
 
   test("the fixed aliases are each one kind's", () => {
     const connection = permission.connection("ai", {
-      contract: "microsoft-365.mail@1",
-      actions: ["send"],
+      contract: "microsoft-365.users@1",
+      actions: ["sendMail"],
     });
     expect(
       refusal(() => notes({ permissions: { connections: [connection] } }))
@@ -579,8 +579,8 @@ const shapeOf = (client: object) => ({
 
 describe("the App's permissions in a function's context", () => {
   const mail = permission.connection("mail", {
-    contract: "microsoft-365.mail@1",
-    actions: ["send"],
+    contract: "microsoft-365.users@1",
+    actions: ["sendMail"],
   });
   const followUp = permission.workflow("followUp", {
     args: v.object({ title: v.string().trim() }),
@@ -979,8 +979,8 @@ describe("the App's permissions in a function's context", () => {
             workflows: [followUp],
             connections: [
               permission.connection("followUp", {
-                contract: "microsoft-365.mail@1",
-                actions: ["send"],
+                contract: "microsoft-365.users@1",
+                actions: ["sendMail"],
               }),
             ],
           },
@@ -1255,5 +1255,106 @@ describe("the runner", () => {
     await expect(
       runFunction(registered, "notes.recover", {}, channel)
     ).resolves.toBe("note.closed: Notes are closed.");
+  });
+});
+
+/** What a stand-in host answers anything it isn't asked about here. */
+const nothing = async (): Promise<null> => await Promise.resolve(null);
+
+/**
+ * A host that answers who calls with `answer`, and records each time it
+ * is asked, with what.
+ */
+const askedHost = (answer: () => Promise<unknown>) => {
+  const asked: unknown[][] = [];
+  return {
+    asked,
+    channel: {
+      read: nothing,
+      write: nothing,
+      call: nothing,
+      permission: nothing,
+      emit: nothing,
+      people: async (...args: unknown[]): Promise<unknown> => {
+        asked.push(args);
+        return await answer();
+      },
+    },
+  };
+};
+
+describe("who calls, as the runner asks the host", () => {
+  const someone = {
+    id: "user-1",
+    name: "Ada",
+    email: "ada@acme.test",
+    roles: ["user"],
+  };
+
+  const twice = server.query({
+    args: {},
+    returns: v.array(v.string()),
+    handler: async (ctx) => {
+      const [first, second] = await Promise.all([
+        ctx.auth.getUser(),
+        ctx.auth.getUser(),
+      ]);
+      const third = await ctx.auth.getUser();
+      return [first.name, second.name, third.name];
+    },
+  });
+
+  test("a function that never asks costs the host nothing, whatever its kind", async () => {
+    const registered = notes({}, { notes: { list, create, send } });
+    const { asked, channel } = askedHost(
+      async () => await Promise.resolve(someone)
+    );
+    await runFunction(registered, "notes.list", {}, channel);
+    await runFunction(registered, "notes.create", { title: "a" }, channel);
+    await runFunction(registered, "notes.send", {}, channel);
+    expect(asked).toStrictEqual([]);
+  });
+
+  test("a function that asks again and again asks the host once, each time answered the host's person", async () => {
+    const registered = notes({}, { notes: { twice } });
+    const { asked, channel } = askedHost(
+      async () => await Promise.resolve(someone)
+    );
+    await expect(
+      runFunction(registered, "notes.twice", {}, channel)
+    ).resolves.toStrictEqual(["Ada", "Ada", "Ada"]);
+    expect(asked).toStrictEqual([["user", {}]]);
+    // Kept for that call only: the next call asks again.
+    await runFunction(registered, "notes.twice", {}, channel);
+    expect(asked).toStrictEqual([
+      ["user", {}],
+      ["user", {}],
+    ]);
+  });
+
+  test("a host that can't tell who calls fails only the function that asks, with its reason, and only that call", async () => {
+    const registered = notes({}, { notes: { list, twice } });
+    const inactive = Object.assign(new Error("No longer a member."), {
+      code: "permission.person_inactive",
+    });
+    const answers = [
+      async () => await Promise.reject(inactive),
+      async () => await Promise.resolve(someone),
+    ];
+    const { asked, channel } = askedHost(
+      async () => await (answers.shift() ?? nothing)()
+    );
+    await expect(
+      runFunction(registered, "notes.list", {}, channel)
+    ).resolves.toBeNull();
+    await expect(
+      runFunction(registered, "notes.twice", {}, channel)
+    ).rejects.toBe(inactive);
+    expect(asked).toStrictEqual([["user", {}]]);
+    // The refusal is that call's alone: the next call asks again.
+    await expect(
+      runFunction(registered, "notes.twice", {}, channel)
+    ).resolves.toStrictEqual(["Ada", "Ada", "Ada"]);
+    expect(asked).toHaveLength(2);
   });
 });

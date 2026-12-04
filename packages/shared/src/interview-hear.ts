@@ -41,9 +41,10 @@ export type HearAnswer = z.output<typeof hearAnswerSchema>;
 export const hearErrors = defineErrorFamily({
   "hear.invalid": "That isn't a recording that can be written down.",
   "hear.limited":
-    "Grasp has listened a lot today on this link. Type your answer, and it listens again tomorrow.",
+    "Voice input is used up for today on this link. Type your answer; voice is back tomorrow.",
   "hear.busy":
     "Listening is busy right now. Type your answer, or try again in a moment.",
-  "hear.unavailable": "Listening isn't set up for this deployment yet.",
+  "hear.unavailable":
+    "Voice input isn't set up for your company yet. Type your answer.",
   "hear.failed": "That couldn't be written down. Say it once more, or type it.",
 });

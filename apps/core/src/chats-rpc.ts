@@ -3,6 +3,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import {
   chatMentionsSchema,
   chatListOptionsSchema,
+  chatSearchOptionsSchema,
   chatRatingReasonMax,
   chatStartSchema,
   chatTitleSchema,
@@ -12,7 +13,6 @@ import type {
   ChatBuild,
   ChatBuilt,
   ChatPlan,
-  ChatConnectionRequest,
   ChatFile,
   ChatFileInput,
   ChatHistoryPage,
@@ -20,20 +20,17 @@ import type {
   ChatQuestion,
   ChatRating,
   ChatSearchHit,
+  ChatSearchOptions,
   ChatStart,
   ChatsApi,
-  ChatHeldDecided,
+  ChatHeldAnswer,
   ChatHeldDecision,
-  ChatHeldStep,
   ChatStopped,
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
-  ChatWork,
-  HeldAppCall,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
-import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
@@ -50,22 +47,17 @@ import { z } from "zod";
 import { createFromBlueprint } from "./app-blueprints.ts";
 import { appDraftedAt } from "./app-drafted.ts";
 import { createApp, editableApp } from "./apps.ts";
-import { chatRequests, decideInChat } from "./chat-connections.ts";
+import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
 import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
-import {
-  confirmHeldAppCall,
-  declineHeldAppCall,
-  heldAppCallsOf,
-} from "./held-app-calls.ts";
+import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
 import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
-import { chatPackageRequests } from "./packages/requests.ts";
 import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
@@ -75,7 +67,6 @@ import { objectDrafted } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { requireNotStaff } from "./sharing.ts";
 import { watchEnds } from "./socket-watchers.ts";
 import { Subscription } from "./subscription.ts";
 import { followObject } from "./upstream.ts";
@@ -106,6 +97,7 @@ const ratedSchema = z.strictObject({
  */
 const askedSchema = lazy(() =>
   questionSchema.omit({ built: true }).extend({
+    model: questionSchema.shape.model.unwrap(),
     subject: subjectSchema.optional(),
     mentions: chatMentionsSchema.optional(),
     key: requestKeySchema.optional(),
@@ -113,11 +105,17 @@ const askedSchema = lazy(() =>
   })
 );
 
+/** The model a continue goes on with, as the page sends it (`ChatsApi.continueTurn`). */
+const continuedSchema = lazy(() =>
+  questionSchema.pick({ model: true, effort: true })
+);
+
 /** Build it as the page sends it (`ChatBuild`). */
 const buildSchema = lazy(() =>
-  questionSchema
-    .pick({ text: true, model: true, effort: true })
-    .extend({ plan: z.string().min(1).max(256) })
+  questionSchema.pick({ text: true, effort: true }).extend({
+    model: questionSchema.shape.model.unwrap(),
+    plan: z.string().min(1).max(256),
+  })
 );
 
 /** Chat `chatId` of `userId`'s: the reference its own object goes by. */
@@ -195,17 +193,28 @@ const chatIdOf = (chatId: unknown): ChatId => {
  * What the person's object sends a follower of their list (`ChatListUpdate`,
  * person-connections.ts): checked before anything reaches the page.
  */
-const listUpdateSchema = z.object({
-  chats: z.array(z.looseObject({ id: z.string(), lastAt: z.string() })),
-  removed: z.array(z.string()),
-  full: z.boolean(),
-  archived: z.number(),
-});
+const listedChatSchema = z.looseObject({ id: z.string(), lastAt: z.string() });
+const listUpdateSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("first"),
+    chats: z.array(listedChatSchema),
+    archived: z.number(),
+    searchComplete: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("changed"),
+    chats: z.array(listedChatSchema),
+    removed: z.array(z.string()),
+    archived: z.number(),
+    searchComplete: z.boolean(),
+  }),
+]);
 
 /**
- * The most a slow page's follow of the list holds for it, as JSON: a few
- * updates of a long list. Past it the follow catches up with the whole
- * list, so a page that keeps not answering holds at most this.
+ * The most a slow page's follow of the list holds for it, as JSON: many
+ * updates of a few chats each. Past it the follow catches up with the
+ * list's first page, so a page that keeps not answering holds at most
+ * this.
  */
 const maxQueuedList = 512 * 1024;
 
@@ -215,10 +224,9 @@ const maxQueuedList = 512 * 1024;
  */
 const chatUpdateSchema = z.looseObject({
   messages: z.array(z.looseObject({ id: z.int().positive() })),
+  replaced: z.array(z.looseObject({ id: z.int().positive() })).optional(),
   partial: z.looseObject({}).nullable(),
   running: z.boolean(),
-  held: z.int().nonnegative(),
-  worked: z.int().nonnegative(),
 });
 
 /**
@@ -370,7 +378,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     if (make !== undefined) {
       requireBuilder(person);
       if (make.project !== undefined) {
-        requireNotStaff(person);
         await requireProjectRole(this.#env, person, make.project, "builder");
       }
     }
@@ -431,29 +438,51 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      const { archived = false, project } = parsed.data;
       // Only while they are in the project: once out, its chats are no
       // longer listed by it, though each stays theirs in their own list.
-      if (project !== undefined) {
-        await requireProjectRole(this.#env, person, project, "user");
-      }
+      await this.#requireProjects(person, parsed.data);
       return await this.#chatsOf(person.userId).chats(
         person.userId,
-        archived,
-        project
+        parsed.data
       );
     });
   }
 
-  async search(query: string): Promise<ChatSearchHit[]> {
-    return await withPerson(this.#check, async ({ userId }) => {
-      if (typeof query !== "string") {
+  async search(
+    query: string,
+    options?: ChatSearchOptions
+  ): Promise<ChatSearchHit[]> {
+    return await withPerson(this.#check, async (person) => {
+      const parsed = chatSearchOptionsSchema.safeParse(options ?? {});
+      if (typeof query !== "string" || !parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
+      await this.#requireProjects(person, parsed.data);
       // Only the signed-in person's own object, and only their chats in it:
       // nobody searches another person's, an admin no more than anyone.
-      return await this.#chatsOf(userId).searchChats(userId, query);
+      return await this.#chatsOf(person.userId).searchChats(
+        person.userId,
+        query,
+        parsed.data
+      );
     });
+  }
+
+  /**
+   * Refuses (`project.not_found`) a read of the person's chats by a
+   * project they aren't in: filed in it (`project`), or not
+   * (`notInProject`).
+   */
+  async #requireProjects(
+    person: Parameters<typeof requireProjectRole>[1],
+    { project, notInProject }: { project?: string; notInProject?: string }
+  ): Promise<void> {
+    for (const named of [project, notInProject]) {
+      if (named !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- at most two, in turn
+        await requireProjectRole(this.#env, person, named, "user");
+      }
+    }
   }
 
   async summary(chatId: string): Promise<ChatSummary> {
@@ -966,17 +995,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     return { kind, id: found.id, name: found.name };
   }
 
-  async worked(chatId: string): Promise<ChatWork[]> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) =>
-        await chatSession(
-          this.#env,
-          await this.#ownChat(userId, chatId)
-        ).worked(userId)
-    );
-  }
-
   /** The person's own chat `chatId`, or refused as if there were none. */
   /** `userId`'s own chat `chatId`, by its ref: refused as none otherwise. */
   async #ownChat(userId: string, chatId: unknown): Promise<ChatRef> {
@@ -987,33 +1005,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         userId
       ),
     };
-  }
-
-  /**
-   * The npm packages the chat's agent asked for that wait for a decision,
-   * each on a card the person decides with `dependencies.decide`.
-   */
-  async packageRequests(chatId: string): Promise<DependencyRequest[]> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await chatPackageRequests(
-          this.#env,
-          await this.#ownChat(person.userId, chatId)
-        )
-    );
-  }
-
-  async connectionRequests(chatId: string): Promise<ChatConnectionRequest[]> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await chatRequests(
-          this.#env,
-          person,
-          await this.#ownChat(person.userId, chatId)
-        )
-    );
   }
 
   async grantConnection(chatId: string, id: string): Promise<void> {
@@ -1043,13 +1034,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   // Grasp's own chats' held App calls alone: a chat app's are shown and
   // decided on its card there (channels/held.ts), and its conversation is
   // no chat here (GRA-1919).
-  async heldCalls(chatId: string, after?: string): Promise<HeldAppCall[]> {
-    return await withPerson(this.#check, async (person) => {
-      await this.#started(chatId);
-      return await heldAppCallsOf(this.#env, person, chatId, "web", after);
-    });
-  }
-
   async confirmHeldCall(
     chatId: string,
     id: string,
@@ -1074,6 +1058,25 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
+  async continueTurn(
+    chatId: string,
+    model: Pick<ChatQuestion, "model" | "effort">
+  ): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      // Its model and effort only: whatever else the page passed goes no
+      // further.
+      const parsed = continuedSchema().safeParse(model);
+      if (!parsed.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      await this.#chatsOf(person.userId).continueTurn(
+        await this.#idOf(chatId),
+        person.userId,
+        parsed.data
+      );
+    });
+  }
+
   async sendNow(chatId: string): Promise<void> {
     await withPerson(this.#check, async ({ userId }) => {
       await chatSession(
@@ -1083,22 +1086,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
-  async heldStep(chatId: string): Promise<ChatHeldStep | null> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) =>
-        await chatSession(
-          this.#env,
-          refOf(userId, await this.#idOf(chatId))
-        ).heldStep(userId)
-    );
-  }
-
   async decide(
     chatId: string,
     step: string,
     decisions: ChatHeldDecision[]
-  ): Promise<ChatHeldDecided[]> {
+  ): Promise<ChatHeldAnswer> {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
@@ -1186,8 +1178,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Follows the person's list of chats for the page: the whole list, then
-   * what changes in it, over a socket to their object that hibernates
+   * Follows the person's list of chats for the page: its first page, then
+   * each change in it, over a socket to their object that hibernates
    * with it (person-connections.ts, upstream.ts). Each push is checked
    * against the connection's session before it reaches the page; one of
    * the connection's few watches.

@@ -43,7 +43,6 @@ import {
   storeErased,
   wellFormedString,
   modelWaitMaxSeconds,
-  modelRoles as brainModelRoles,
   packItemTokens,
   packMemoryTokens,
   refusalPrefix,
@@ -187,7 +186,7 @@ import {
 } from "./embedder.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { brainSpendByPurpose, spendMonth } from "./model-spend.ts";
-import { modelForRole, modelSettings, models } from "./models.ts";
+import { defaultModelOf, modelSettings, models } from "./models.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { refusedOr } from "./refused.ts";
@@ -408,6 +407,7 @@ const kindsWithoutColon = <const K extends string>(
 const producerKinds = kindsWithoutColon([
   "upload",
   "chat",
+  "channel",
   "run",
   "capture",
   "interview",
@@ -427,7 +427,7 @@ const producerKinds = kindsWithoutColon([
  * own. Recall still finds them, each naming its chat or its connection.
  */
 const listedKinds = producerKinds.filter(
-  (kind) => kind !== "chat" && kind !== "connected"
+  (kind) => kind !== "chat" && kind !== "channel" && kind !== "connected"
 );
 
 /** Who adds a source: one of `producerKinds`. */
@@ -1009,7 +1009,7 @@ const memberGroupsOf = async (
     connected,
   ] = await Promise.all([
     db.batch([
-      ...memberReads(db, id),
+      ...memberReads(env, db, id),
       audiencesRead(db),
       sharedPlacesRead(db),
       signInAccountsRead(db, id),
@@ -3513,7 +3513,7 @@ const skillReaderWithTeamsOf = async (
   reader: PersonReader;
   teamNames: ReadonlyMap<string, string>;
 }> => {
-  const member = await memberOf(env.DB, checked(idSchema, personId));
+  const member = await memberOf(env, checked(idSchema, personId));
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -4178,7 +4178,7 @@ const askModel =
     const signal = AbortSignal.timeout(timeoutMs);
     try {
       const { text, model } = await models(env).call({
-        model: modelForRole(await modelSettings(env), role),
+        model: defaultModelOf(await modelSettings(env)),
         // A check asks the quick model to think little: the cheaper call.
         ...(role === "quick" ? { effort: "low" as const } : {}),
         system,
@@ -4205,36 +4205,26 @@ const askModel =
   };
 
 /**
- * The context window of the models the Brain's work asks, in tokens: the
- * smaller of the careful and the quick one's, from the gateway's catalog;
- * null when either is an OpenAI-compatible endpoint's (the catalog gives
- * such a model a window it doesn't know), or no model is set up (the
- * calls then fail as the account's trouble). Null means a version is read
- * as one piece: a model whose window it overflows refuses the call, and
- * the item parks.
+ * The context window of the model the Brain's work asks, its quick and
+ * careful work alike (the organization's default), in tokens, from the
+ * gateway's catalog; null when it is an OpenAI-compatible endpoint's (the
+ * catalog gives such a model a window it doesn't know), or no model is
+ * set up (the calls then fail as the account's trouble). Null means a
+ * version is read as one piece: a model whose window it overflows
+ * refuses the call, and the item parks.
  */
 const contextTokensOf = async (env: Env): Promise<number | null> => {
-  let settings: Awaited<ReturnType<typeof modelSettings>>;
+  let ref: ReturnType<typeof parseModelRef>;
   try {
-    settings = await modelSettings(env);
+    ref = parseModelRef(defaultModelOf(await modelSettings(env)));
   } catch {
     return null;
   }
-  const windows = brainModelRoles.map((role) => {
-    try {
-      const ref = parseModelRef(modelForRole(settings, role));
-      if (ref === undefined || ref.provider === "openai-compatible") {
-        return null;
-      }
-      const window = ref.catalog.contextWindow;
-      return window > 0 ? window : null;
-    } catch {
-      return null;
-    }
-  });
-  return windows.every((window) => window !== null)
-    ? Math.min(...windows)
-    : null;
+  if (ref === undefined || ref.provider === "openai-compatible") {
+    return null;
+  }
+  const window = ref.catalog.contextWindow;
+  return window > 0 ? window : null;
 };
 
 /**
@@ -6033,7 +6023,7 @@ export const shareAudiencesAs = async (
   env: ReaderEnv,
   personId: string
 ): Promise<{ company: boolean; teams: { id: string; name: string }[] }> => {
-  const member = await memberOf(env.DB, checked(idSchema, personId));
+  const member = await memberOf(env, checked(idSchema, personId));
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
@@ -6916,7 +6906,9 @@ export const recordEvents = async (
   const teamsOf = new Map<string, string[]>();
   for (const personId of new Set(observed.map((step) => step.personId))) {
     // oxlint-disable-next-line no-await-in-loop -- one person at a time
-    const [membership, memberTeams] = await db.batch(memberReads(db, personId));
+    const [membership, memberTeams] = await db.batch(
+      memberReads(env, db, personId)
+    );
     const member = memberFrom(personId, membership, memberTeams);
     teamsOf.set(personId, member?.teams.map(({ id }) => id) ?? []);
   }

@@ -22,14 +22,12 @@ import {
   interviewApiPath,
   interviewPagePath,
 } from "@grasp-os/shared/interview-links";
-import { interviewStoryPath } from "@grasp-os/shared/interview-story";
-import { interviewTurnPath } from "@grasp-os/shared/interview-turn";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
-import { labPath } from "@grasp-os/shared/lab";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { LogFields } from "@grasp-os/shared/log";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
 import { onboardingSummaryPath } from "@grasp-os/shared/onboarding-summary";
+import { adminDeckPath } from "@grasp-os/shared/opportunity-deck";
 import { pageFramePath } from "@grasp-os/shared/pages";
 import {
   connectVersionPath,
@@ -38,6 +36,7 @@ import {
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
 import { adminCommandResponse } from "./admin-command.ts";
+import { adminDeckResponse } from "./admin-deck.ts";
 import { adminKickoffResponse } from "./admin-kickoff.ts";
 import { adminSnapshotResponse } from "./admin-snapshot.ts";
 import { adminSummaryResponse } from "./admin-summary.ts";
@@ -76,11 +75,8 @@ import { errorReportResponse } from "./error-reports.ts";
 import { errorResponse } from "./errors.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
 import { hearResponse } from "./onboarding/hear.ts";
-import { interviewTurnResponse } from "./onboarding/interview.ts";
-import { labResponse } from "./onboarding/lab.ts";
 import { interviewResponse } from "./onboarding/links.ts";
 import { speechResponse } from "./onboarding/speech.ts";
-import { interviewStoryResponse } from "./onboarding/story.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
@@ -91,6 +87,7 @@ import {
   pageFrameResponse,
   pageModuleResponse,
 } from "./page-frame.ts";
+import { usualHostsOf } from "./platform-hosts.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
@@ -235,14 +232,8 @@ const linkResponse = async (
   if (pathname === interviewApiPath) {
     return await interviewResponse(request, env, requestId);
   }
-  if (pathname === interviewTurnPath) {
-    return await interviewTurnResponse(request, env, requestId, ctx);
-  }
   if (pathname === interviewVoicePath) {
-    return await interviewVoiceResponse(request, env, requestId, ctx);
-  }
-  if (pathname === interviewStoryPath) {
-    return await interviewStoryResponse(request, env, requestId, ctx);
+    return await interviewVoiceResponse(request, env, requestId);
   }
   if (pathname === speechPath) {
     return await speechResponse(request, env, requestId);
@@ -274,7 +265,8 @@ const frameCodeResponse = async (
     );
   }
   return (
-    (await kitFileResponse(env, url)) ?? (await pageModuleResponse(env, url))
+    (await kitFileResponse(env, request)) ??
+    (await pageModuleResponse(env, url))
   );
 };
 
@@ -356,11 +348,15 @@ const appCallResponse = async (
     : await appFileResponse(request, env, fileRoute, requestId);
 };
 
+/** A route's handler that takes the request alone. */
+type PathHandler = (
+  request: Request,
+  env: Env,
+  requestId: string
+) => Promise<Response>;
+
 /** The routes at one path whose handler takes the request alone. */
-const pathHandlers: ReadonlyMap<
-  string,
-  (request: Request, env: Env, requestId: string) => Promise<Response>
-> = new Map([
+const pathHandlers: ReadonlyMap<string, PathHandler> = new Map([
   [auditExportPath, auditExportResponse],
   [errorReportPath, errorReportResponse],
   [onboardingSummaryPath, onboardingSummaryResponse],
@@ -374,9 +370,29 @@ const pathHandlers: ReadonlyMap<
   [brainRestorePath, brainRestoreResponse],
   [adminSnapshotPath, adminSnapshotResponse],
   [adminKickoffPath, adminKickoffResponse],
+  [adminDeckPath, adminDeckResponse],
   [adminCommandPath, adminCommandResponse],
   [mailIngressPath, mailIngressResponse],
 ]);
+
+/**
+ * The handler of the route at `pathname` that takes the request alone, if
+ * any: one of `pathHandlers`, or a local stack's own
+ * (onboarding/dev-reset.ts), in `vp run dev`'s build alone: a release
+ * bundles neither those routes nor their module.
+ */
+const pathHandlerOf = async (
+  pathname: string
+): Promise<PathHandler | undefined> => {
+  if (import.meta.env.DEV) {
+    const { devRoutes } = await import("./onboarding/dev-reset.ts");
+    const devRoute = devRoutes.get(pathname);
+    if (devRoute !== undefined) {
+      return devRoute;
+    }
+  }
+  return pathHandlers.get(pathname);
+};
 
 /**
  * The admin's signed requests, by path: each answers only a request the
@@ -466,12 +482,9 @@ const route = async (
   if (connection !== undefined) {
     return connection;
   }
-  const handler = pathHandlers.get(pathname);
+  const handler = await pathHandlerOf(pathname);
   if (handler !== undefined) {
     return await handler(request, env, requestId);
-  }
-  if (pathname === labPath) {
-    return await labResponse(request, env, requestId, ctx);
   }
   const linked = await linkResponse(pathname, request, env, requestId, ctx);
   if (linked !== undefined) {
@@ -617,7 +630,8 @@ export const handleRequest = async (
   setSecurityHeaders(
     tagged.headers,
     url,
-    signInConfig(env)?.origin ?? url.origin
+    signInConfig(env)?.origin ?? url.origin,
+    usualHostsOf(env)
   );
   return tagged;
 };

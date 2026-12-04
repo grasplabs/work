@@ -14,14 +14,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // Pointers at company apps (GRA-725): an admin may point the chat's agent
@@ -33,7 +26,7 @@ import { connectDb } from "./test-env.ts";
 // pointer doesn't take in; a read of another resource; a change that runs
 // without its press, or while its class is off; a pointer at a native or
 // unknown connection, or changed by someone who isn't the company's own
-// admin (Grasp staff included), or without a trace.
+// admin, or without a trace.
 
 const idp = mockIdp();
 
@@ -219,7 +212,7 @@ describe("a company app", setUpTime, () => {
     );
   });
 
-  it("is pointed at as a whole app when it is a connector made from a URL", async () => {
+  it("is never a connector made from a URL, whose tools' choices are its gate", async () => {
     const admin = await signedInApi(idp, "admin");
     const shared = await connectorConnection(null);
     const personal = await connectorConnection(admin.userId);
@@ -237,17 +230,14 @@ describe("a company app", setUpTime, () => {
       someonesOwn: await outcome(pointer(personal, [])),
     }).toStrictEqual({
       withinResources: "connection.invalid",
-      wholeApp: "ok",
+      wholeApp: "connection.invalid",
       someonesOwn: "connection.invalid",
     });
   });
 
-  it("is pointed at by the company's admins only, never by Grasp staff, and only a company app's connection", async () => {
+  it("is pointed at by the company's admins only, and only a company app's connection", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const mail = await mailApp(admin);
     const pointer = {
       connectionId: mail.id,
@@ -258,7 +248,6 @@ describe("a company app", setUpTime, () => {
     expect({
       member: await outcome(member.api.connections.pointApp(pointer)),
       memberReads: await outcome(member.api.connections.appPointers()),
-      staff: await outcome(staff.connections.pointApp(pointer)),
       unknown: await outcome(
         admin.api.connections.pointApp({
           ...pointer,
@@ -274,7 +263,6 @@ describe("a company app", setUpTime, () => {
     }).toStrictEqual({
       member: "role.forbidden",
       memberReads: "role.forbidden",
-      staff: "role.forbidden",
       unknown: "connection.invalid",
       unknownTeam: "connection.invalid",
     });

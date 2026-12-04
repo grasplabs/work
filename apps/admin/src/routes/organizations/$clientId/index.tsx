@@ -1,11 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { fetchClientSetup } from "../../../admin/deployer-reads.ts";
 import { freshMs } from "../../../admin/org-reads.ts";
 import { Overview } from "../../../admin/overview.tsx";
-import {
-  fetchClientAiStatus,
-  fetchClientSetup,
-} from "../../../clients/functions.ts";
+import { fetchClientAiStatus } from "../../../clients/org-functions.ts";
 
 const OverviewPage = () => {
   const { setup, aiStatus } = Route.useLoaderData();
@@ -26,21 +24,19 @@ const orNull = async <T,>(read: () => Promise<T>): Promise<T | null> => {
  * how it is doing, what else needs Grasp, what happened lately, and a
  * way into each section. Its recent history (the admin's own records)
  * and its AI status (asked of its core) aren't awaited: each fills in its
- * own place. Its core isn't asked on a preload: the page loads anew once
- * it is opened.
+ * own place. Never preloaded, as its organization's page isn't
+ * (src/routes/organizations/$clientId.tsx): it loads once opened.
  */
 export const Route = createFileRoute("/organizations/$clientId/")({
-  loader: ({ params, preload }) => {
+  loader: ({ params }) => {
     const data = { clientId: params.clientId };
     return {
       setup: orNull(async () => await fetchClientSetup({ data })),
-      aiStatus: preload
-        ? Promise.resolve(null)
-        : orNull(async () => await fetchClientAiStatus({ data })),
+      aiStatus: orNull(async () => await fetchClientAiStatus({ data })),
     };
   },
   // Moving between its sections reads it no more often than the page's own read.
   staleTime: freshMs,
-  preloadStaleTime: 0,
+  preload: false,
   component: OverviewPage,
 });

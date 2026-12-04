@@ -3,6 +3,7 @@
  * them (scripts/release/upload-release.ts): content-addressed blobs first,
  * then `releases/<id>/manifest.json`.
  */
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import {
   assetContentKey,
   assetKey,
@@ -21,6 +22,9 @@ import {
   parsePublishedReleaseId,
 } from "@grasp-os/shared/release-id";
 import { env } from "cloudflare:workers";
+
+import { adminDatabase } from "../src/db/act.ts";
+import { releases } from "../src/db/schema.ts";
 
 const encoder = new TextEncoder();
 
@@ -42,6 +46,12 @@ export interface ReleaseSpec {
   earlier?: { commit: string; subject: string }[];
   /** core's entry module. */
   core?: string;
+  /**
+   * core's other modules, by name, as its bundle splits it
+   * (apps/core/bundle.ts): its chunks (`.js`) and their source maps
+   * (`.js.map`).
+   */
+  coreModules?: Record<string, string>;
   /** connect's entry module. */
   connect?: string;
   /** core's D1 migrations, by file name, in order. */
@@ -55,16 +65,17 @@ export interface ReleaseSpec {
   /** core's Durable Object migration tags, in order: `v1` by default. */
   durableObjectMigrations?: string[];
   /**
-   * Whether core sends mail, binding `EMAIL` (`send_email`) as the real
-   * one does; without it, a deploy sets up no sending domain.
-   */
-  sendsMail?: boolean;
-  /**
    * The model files it names, by name, and their contents: given at all
    * (none, too, as a release built before a model shipped), core binds
    * `MODEL_FILES` to `grasp-os-models`, as the real one does.
    */
   modelFiles?: Record<string, string>;
+  /**
+   * The shape of the config its core parses to let people in
+   * (deployment-config.ts `coreConfigShape`): this code's by default;
+   * `unnamed` for a release from before shapes were named.
+   */
+  coreConfigShape?: number | "unnamed";
 }
 
 /** A built release: its manifest and every blob, by R2 key. */
@@ -146,9 +157,9 @@ export const buildRelease = async (
   id = nextReleaseId()
 ): Promise<TestRelease> => {
   const blobs = new Map<string, Uint8Array>();
-  const module = async (content: string) => ({
-    ...(await file("index.js", content, moduleKey, blobs)),
-    type: "esm" as const,
+  const module = async (content: string, name = "index.js") => ({
+    ...(await file(name, content, moduleKey, blobs)),
+    type: name.endsWith(".map") ? ("sourcemap" as const) : ("esm" as const),
   });
   const migrations = await Promise.all(
     Object.entries(
@@ -182,7 +193,9 @@ export const buildRelease = async (
     )
   );
   const commit = randomHex(40);
+  const shape = spec.coreConfigShape ?? coreConfigShape;
   const manifest = releaseManifestSchema.parse({
+    ...(shape === "unnamed" ? {} : { coreConfigShape: shape }),
     manifestVersion: MANIFEST_VERSION,
     releaseId: id,
     commit,
@@ -221,7 +234,14 @@ export const buildRelease = async (
         durableObjectMigrations: (spec.durableObjectMigrations ?? ["v1"]).map(
           (tag) => ({ tag, new_sqlite_classes: [`Class${tag}`] })
         ),
-        modules: [await module(spec.core ?? "export default { core: 1 };")],
+        modules: [
+          await module(spec.core ?? "export default { core: 1 };"),
+          ...(await Promise.all(
+            Object.entries(spec.coreModules ?? {}).map(
+              async ([name, content]) => await module(content, name)
+            )
+          )),
+        ],
         bindings: [
           {
             type: "durable_object_namespace",
@@ -251,9 +271,6 @@ export const buildRelease = async (
             bucket_name: "grasp-os-audit-archive",
             jurisdiction: "eu",
           },
-          ...(spec.sendsMail === true
-            ? [{ type: "send_email", name: "EMAIL" }]
-            : []),
           ...(spec.modelFiles === undefined
             ? []
             : [
@@ -302,6 +319,30 @@ export const putBlobs = async (
 /** Stores a release's manifest, as CI does last. */
 export const putManifest = async (release: TestRelease): Promise<void> => {
   await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+};
+
+/**
+ * Records `manifest` imported, as an import that checked it out does
+ * (src/releases/import.ts): the manifest in the bucket, where every read
+ * of it goes, and its record with its SHA-256, built and imported at
+ * `builtAt`.
+ */
+export const recordImported = async (
+  manifest: ReleaseManifest,
+  builtAt = new Date()
+): Promise<void> => {
+  const text = JSON.stringify(manifest);
+  await env.RELEASES.put(manifestKey(manifest.releaseId), text);
+  await adminDatabase(env.DB)
+    .insert(releases)
+    .values({
+      id: manifest.releaseId,
+      commitSha: manifest.commit,
+      notes: manifest.notes,
+      manifestSha256: await sha256OfBytes(encoder.encode(text)),
+      builtAt,
+      importedAt: builtAt,
+    });
 };
 
 /** Builds a release from `spec` and publishes it, blobs first. */

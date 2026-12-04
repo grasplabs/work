@@ -1,22 +1,26 @@
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
+import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { auditEvents } from "../src/db/schema.ts";
+import { CloudflareApiError } from "../src/cloudflare/api.ts";
+import { auditEvents, clients } from "../src/db/schema.ts";
+import { DeployError } from "../src/deploy/errors.ts";
 import { recordUnstarted } from "../src/hosting/operation.ts";
 import { provisioningProgress } from "../src/hosting/progress.ts";
-import { operationErrorWords } from "../src/hosting/words.ts";
 import { provisionPlacedClient } from "../src/hosting/workflow.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
 import { takeAttempt } from "../src/runners.ts";
+import { MissingStoreSecretError } from "../src/secrets-store.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
+import { asStepError, endedEarlier } from "../src/workflow-steps.ts";
 import {
   token,
   cloudflare,
   importRelease,
   setUp,
   operationOf,
-  isMigration,
   readMigrations,
   provisioned,
   once,
@@ -28,8 +32,10 @@ import { graspAccount } from "./grasp-account.ts";
 import { db, destination, placedClient, staff } from "./hosting.ts";
 import {
   deliverAlarm,
+  ended,
   holdBatchOf,
   holdFirstBatchOf,
+  hurry,
   journalOf,
   startsOf,
   timeOutAttempt,
@@ -76,6 +82,71 @@ describe("provisioning a placed client", () => {
     await expect(provisioned(account, clientId)).resolves.toMatchObject(
       once(clientId)
     );
+  });
+
+  it("tries its step again only past Cloudflare's five-minute block when a 429 refused it, as applying does, then provisions", async () => {
+    const manifest = await importRelease();
+    const account = graspAccount(cloudflare);
+    const destinationId = await destination({ accountId: account.id });
+    const { clientId } = await placedClient(destinationId);
+    // Connect's upload is refused: the deployer token is blocked.
+    cloudflare.failNext(
+      (call) => call.method === "PUT" && call.path.endsWith("-connect"),
+      { retryAfter: "300" }
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const runId = await provisionPlacedClient(
+        env,
+        staff,
+        clientId,
+        manifest.releaseId
+      );
+      const waits = await vi.waitFor(
+        async () => {
+          const { attempts } = await journalOf(
+            adminWorkflows.provisionPlacedClient,
+            runId
+          );
+          const refused = attempts.filter(
+            ({ error }) => error?.includes("cloudflare_429") === true
+          );
+          if (refused.length === 0) {
+            throw new Error(`Run ${runId} hasn't met the block yet`);
+          }
+          return refused.map(({ retry_at: retryAt, ended_at: endedAt }) =>
+            retryAt === null || endedAt === null ? null : retryAt - endedAt
+          );
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const status = await vi.waitFor(
+        async () => {
+          await hurry(adminWorkflows.provisionPlacedClient, runId);
+          const run = await ended(
+            adminWorkflows.provisionPlacedClient,
+            runId,
+            200
+          );
+          return run.status;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const operation = await operationOf(clientId);
+
+      expect({
+        waits,
+        status,
+        operation: operation?.status,
+      }).toStrictEqual({
+        // Past the block, from when the attempt failed: not 1 minute.
+        waits: [300_000],
+        status: "complete",
+        operation: "done",
+      });
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("records why an attempt stopped before its operation could run, a secret missing from Secrets Store by name, for Setup to say, and resumes once it's back", async () => {
@@ -269,51 +340,64 @@ describe("provisioning a placed client", () => {
     }
   });
 
-  it("sends no migration again from an attempt that timed out while it waited out a 429", async () => {
+  it("stops at once, running nothing again, when its attempt loses the step's end after the operation failed for good", async () => {
     const manifest = await importRelease();
     const account = graspAccount(cloudflare);
     const destinationId = await destination({ accountId: account.id });
     const { clientId } = await placedClient(destinationId);
-    using attempts = startsOf(adminWorkflows.provisionPlacedClient);
-    // The first attempt's first migration is refused with a 429, and the
-    // attempt is held as it gets it back: its step times out meanwhile,
-    // and the retry migrates the client.
-    cloudflare.failNext(isMigration, { retryAfter: "0" });
-    const refused = heldAfter(isMigration);
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    // A company that starts closed, on a core that starts open: its probe
+    // refuses it, which no retry fixes.
+    await db
+      .update(clients)
+      .set({ closedFrom: new Date() })
+      .where(eq(clients.id, clientId));
+    cloudflare.coreOf(clientId).coreProbe = { beforeStartingClosed: true };
+    let held: LostWrite | undefined;
+    // Held once the operation records it failed.
+    using attempts = startsOf(
+      adminWorkflows.provisionPlacedClient,
+      async (stub) => {
+        held = await holdBatchOf(stub, async (database) => {
+          const status = await database
+            .prepare("SELECT status FROM client_provisions WHERE client_id = ?")
+            .bind(clientId)
+            .first<string>("status");
+          return status === "failed";
+        });
+      }
+    );
     try {
       await provisionPlacedClient(env, staff, clientId, manifest.releaseId);
-      const [timingOut] = attempts.started;
-      if (timingOut === undefined) {
+      const [lostOne] = attempts.started;
+      if (lostOne === undefined || held === undefined) {
         throw new Error("No attempt was started");
       }
-      await refused.read();
-      const { retried } = await timeOutAttempt(
-        adminWorkflows.provisionPlacedClient,
-        timingOut
-      );
-      await retried;
-      await attemptEnded(timingOut, "complete");
-      // The attempt that timed out waits out the 429, and would send the
-      // migration again.
-      refused.release();
-      await vi.waitFor(() => {
-        const stopped = errors.mock.calls.some((logged) =>
-          JSON.stringify(logged).includes("runner_replaced")
-        );
-        if (!stopped) {
-          throw new Error("The attempt that timed out hasn't stopped yet");
-        }
-      });
+      await held.committed;
+      const before = cloudflare.calls.length;
+      // The activation is lost before the step's end is kept, as when a
+      // deploy resets the run's object: the step runs again.
+      await deliverAlarm(adminWorkflows.provisionPlacedClient, lostOne);
+      await attemptEnded(lostOne, "errored");
 
+      const journal = await journalOf(
+        adminWorkflows.provisionPlacedClient,
+        lostOne
+      );
       expect({
-        // The refused one, then the retry's two: one per database.
-        sent: cloudflare.calls.filter(isMigration).length,
-        provisioned: await provisioned(account, clientId),
-      }).toMatchObject({ sent: 3, provisioned: once(clientId) });
+        provision: journal.steps.map(({ name, state, attempt: tried }) => ({
+          name,
+          state,
+          tried,
+        })),
+        calls: cloudflare.calls.length - before,
+        operation: await operationOf(clientId),
+      }).toMatchObject({
+        provision: [{ name: "provision", state: "failed", tried: 2 }],
+        calls: 0,
+        operation: { status: "failed", error: "probe_starts_open" },
+      });
     } finally {
-      refused.release();
-      errors.mockRestore();
+      held?.lose();
     }
   });
 
@@ -372,8 +456,100 @@ describe("provisioning a placed client", () => {
   //   rollback or a release to an older one, refused before any upload;
   // - a rollback with nothing before to go back to;
   // - a release that stops part way, resumed: nothing made twice, and its
-  //   hostname not moved until it passes its probe;
-  // - a release whose code, live on the stable scripts, fails its probe:
-  //   rolled back on its own, audited, and staff told, also when the
-  //   rollback doesn't finish.
+  //   hostname not moved until it passes its probe.
+});
+
+/** `endedEarlier` of an operation `status` by run `runId` with `error`, for run-1's try. */
+const endedAs = (status: string, error: string | null, runId = "run-1") =>
+  endedEarlier({ status, error, runId }, "run-1");
+
+/** What `endedEarlier` stops run-1's try with, for an operation failed with `code`; null when it goes on. */
+const stoppedWith = (code: string): string | null => {
+  try {
+    endedAs("failed", code);
+    return null;
+  } catch (error) {
+    return error instanceof NonRetryableError ? error.message : "other";
+  }
+};
+
+describe("a try that finds its operation ended by an earlier try of its run", () => {
+  it("succeeds at once when it's done, stops again on a code that stops a run, and goes on otherwise, never on another run's", () => {
+    expect({
+      done: endedAs("done", null),
+      running: endedAs("running", null),
+      passing: endedAs("failed", "smoke_check_failed"),
+      unexpected: endedAs("failed", "unexpected"),
+      anotherRun: endedAs("failed", "probe_starts_open", "run-0"),
+      forGood: stoppedWith("probe_starts_open"),
+      inventory: stoppedWith("resource_conflict"),
+      none: endedEarlier(undefined, "run-1"),
+    }).toStrictEqual({
+      done: true,
+      running: false,
+      passing: false,
+      unexpected: false,
+      anotherRun: false,
+      forGood: "probe_starts_open",
+      inventory: "resource_conflict",
+      none: false,
+    });
+  });
+});
+
+/** Cloudflare answering a call with `status`, and `code` when given, with words never carried on. */
+const answered = (status: number, code?: number) =>
+  new CloudflareApiError(
+    "PUT",
+    "/workers/scripts/x",
+    status,
+    code === undefined ? [] : [{ code, message: "a body never carried" }]
+  );
+
+/** How a step fails with `error`: tried again, or stopped at once, and what it carries. */
+const stepFailure = (error: unknown): string => {
+  const failure = asStepError(error);
+  return `${failure instanceof NonRetryableError ? "stops" : "retries"} ${failure.message}`;
+};
+
+describe("how a step fails with an error", () => {
+  it("tries again what passes and stops at once on what a person or a release must fix, by the one rule", () => {
+    expect([
+      stepFailure(answered(0)),
+      stepFailure(answered(429)),
+      stepFailure(answered(503, 10_013)),
+      stepFailure(answered(403, 10_000)),
+      stepFailure(new DeployError("smoke_check_failed", "still starting")),
+      stepFailure(new DeployError("startup_cpu_exceeded", "over its limit")),
+      stepFailure(new DeployError("hostname_taken", "another client's")),
+      stepFailure(new MissingStoreSecretError("CLIENT_KEY")),
+      stepFailure(
+        new Error("Failed query", {
+          cause: new Error("D1 DB is overloaded. Too many resources consumed"),
+        })
+      ),
+      stepFailure(
+        new Error("Failed query", {
+          cause: new Error("D1_ERROR: D1 DB is overloaded. Requests queued"),
+        })
+      ),
+      stepFailure(new Error("a note quoting D1 DB is overloaded")),
+      stepFailure(new Error("our own words")),
+      stepFailure(new TypeError("a parse error quoting what it read")),
+    ]).toStrictEqual([
+      "retries cloudflare_0",
+      "retries cloudflare_429",
+      "retries cloudflare_503_10013",
+      "stops cloudflare_403_10000",
+      "retries smoke_check_failed: still starting",
+      "retries startup_cpu_exceeded: over its limit",
+      "stops hostname_taken: another client's",
+      "stops store_secret_missing: CLIENT_KEY is missing from Secrets Store",
+      "retries d1_overloaded",
+      "retries d1_overloaded",
+      "retries a note quoting D1 DB is overloaded",
+      "retries our own words",
+      "retries unexpected: TypeError",
+    ]);
+  });
 });

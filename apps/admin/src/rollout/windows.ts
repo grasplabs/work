@@ -19,11 +19,14 @@
  * `@grasp-os/shared/workflows`), so time zones are croner's.
  */
 import "@tanstack/react-start/server-only";
-import { isTimeZone, nextScheduledRun } from "@grasp-os/shared/workflows";
-import { z } from "zod";
-
-import { weekdays } from "./weekdays.ts";
-import type { Weekday } from "./weekdays.ts";
+import {
+  maintenanceWindowSchema,
+  minutesOf,
+  windowLengthMs,
+} from "@grasp-os/shared/deployer/rollout";
+import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
+import type { Weekday } from "@grasp-os/shared/deployer/weekdays";
+import { nextScheduledRun } from "@grasp-os/shared/workflows";
 
 /** Each day as cron numbers it: Sunday 0. */
 const cronDay: Readonly<Record<Weekday, number>> = {
@@ -35,49 +38,6 @@ const cronDay: Readonly<Record<Weekday, number>> = {
   sat: 6,
   sun: 0,
 };
-
-/** The shortest a window may be: an hour. */
-export const minWindowMs = 60 * 60 * 1000;
-
-/** `clock`, `HH:MM`, in minutes after midnight. */
-const minutesOf = (clock: string): number =>
-  Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
-
-const minuteMs = 60_000;
-const dayMinutes = 24 * 60;
-
-/** How long `window` stays open, in milliseconds: up to a day less a minute. */
-export const windowLengthMs = ({
-  from,
-  to,
-}: {
-  from: string;
-  to: string;
-}): number =>
-  ((((minutesOf(to) - minutesOf(from)) % dayMinutes) + dayMinutes) %
-    dayMinutes) *
-  minuteMs;
-
-/** A local time of day, `HH:MM`, 24-hour. */
-const clockSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
-
-/** An organization's maintenance window, as staff set it and the admin stores it. */
-export const maintenanceWindowSchema = z
-  .object({
-    /** The days it opens on, at `from`. */
-    days: z.array(z.enum(weekdays)).min(1),
-    from: clockSchema,
-    /** When it closes: the next day when at or before `from`. */
-    to: clockSchema,
-    /** The IANA time zone `from` and `to` are read in, such as `Europe/Amsterdam`. */
-    timeZone: z.string().refine(isTimeZone, "Not a time zone"),
-  })
-  .refine(({ from, to }) => from !== to, "A window can't close as it opens")
-  .refine(
-    (window) => windowLengthMs(window) >= minWindowMs,
-    "A window is open at least an hour"
-  );
-export type MaintenanceWindow = z.infer<typeof maintenanceWindowSchema>;
 
 /** When `window` next opens strictly after `after`; undefined if it never does. */
 export const nextWindowOpening = (

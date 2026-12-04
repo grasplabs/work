@@ -340,8 +340,11 @@ describe("pages", { timeout: 60_000 }, () => {
       // modules by the directory that holds them (its own, by its
       // artifact), the kit's files by theirs, and nothing else: no
       // inline script or handler the page writes, no data: or blob:
-      // module, no eval.
+      // module, no eval. WebAssembly compiles, which runs no JavaScript.
       scripts: scripts.toSorted(),
+      // Workers from blob: and data: addresses, importing from the same
+      // two directories.
+      workers: frame.policy.get("worker-src")?.toSorted(),
       kit: kitAddresses.every((address) =>
         /^\/_kit\/[0-9a-f]{64}\.js$/u.test(new URL(address).pathname)
       ),
@@ -358,6 +361,13 @@ describe("pages", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       scripts: [
         ...frame.inline,
+        `${origin}${pageKitPath}/`,
+        `${origin}/page-modules/${bundle.artifact}/`,
+        "'wasm-unsafe-eval'",
+      ].toSorted(),
+      workers: [
+        "blob:",
+        "data:",
         `${origin}${pageKitPath}/`,
         `${origin}/page-modules/${bundle.artifact}/`,
       ].toSorted(),
@@ -537,7 +547,7 @@ export const Route = createFileRoute("/")({ component: Plain });
     );
   });
 
-  it("serves a build's frame so no markup its page writes is parsed, and no name looked up ahead of time", async () => {
+  it("serves a build's frame so markup its page writes is parsed only through the frame's own policy, and no name looked up ahead of time", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
     const served = await frameDocument(await builder.api.pages.open(app));
@@ -551,7 +561,7 @@ export const Route = createFileRoute("/")({ component: Plain });
     }).toStrictEqual({
       status: 200,
       trustedTypes: ["'script'"],
-      policies: ["'none'"],
+      policies: ["default"],
       prefetch: "off",
     });
   });
@@ -1010,7 +1020,6 @@ export const Route = createFileRoute("/")({ component: Notes });
       suppressed: 0,
       dated: true,
       newest: {
-        source: "page",
         kind: "console",
         version: 1,
         path: "/",
@@ -1109,6 +1118,30 @@ export const Route = createFileRoute("/")({ component: Notes });
     });
   });
 
+  it("never shows a line of a live App's server code its log kept from October 2026", async () => {
+    const builder = await personApi("builder");
+    const app = await sampleApp(builder);
+    // As #283 to #1560 stored one beside a page's problem.
+    await inAppStorage(app, async (storage) => {
+      await storage.put({
+        "error-log-count": 2,
+        "error-log:000000000001": earlier("A page's problem"),
+        "error-log:000000000002": {
+          at: "2026-10-20T00:00:00.000Z",
+          source: "server",
+          version: 1,
+          level: "log",
+          message: "A server line",
+          method: "notes.list",
+        },
+      });
+    });
+    const { entries } = await builder.api.pages.errors(app);
+    expect(entries.map(({ message }) => message)).toStrictEqual([
+      "A page's problem",
+    ]);
+  });
+
   it("writes the count of dropped reports once a minute at most, however often the log is read, and reads all of them", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
@@ -1188,16 +1221,12 @@ export const Route = createFileRoute("/")({ component: Notes });
 
     const { entries } = await builder.api.pages.errors(app);
     expect(
-      entries.map((entry) =>
-        entry.source === "page"
-          ? {
-              kind: entry.kind,
-              message: entry.message,
-              stack: entry.stack,
-              count: entry.count,
-            }
-          : entry
-      )
+      entries.map((entry) => ({
+        kind: entry.kind,
+        message: entry.message,
+        stack: entry.stack,
+        count: entry.count,
+      }))
     ).toStrictEqual([
       { kind: "console", message: loop.message, stack: undefined, count: 1 },
       {
@@ -1212,6 +1241,57 @@ export const Route = createFileRoute("/")({ component: Notes });
         message: "Invoice 7 has no total",
         stack: undefined,
         count: 1,
+      },
+    ]);
+  });
+
+  it("keeps a platform refusal once by its code, its message and stack header in the platform's English, whatever language its viewers saw it in", async () => {
+    const builder = await personApi("builder");
+    const app = await sampleApp(builder);
+    const at = { version: 1, path: "/" };
+    for (const problem of [
+      {
+        kind: "rejection",
+        message: "Je hebt geen toegang tot deze gegevens.",
+        stack:
+          "GraspError: Je hebt geen toegang tot deze gegevens.\n    at Notes (app~src~routes~notes.js:3:9)",
+        code: "data.access_denied",
+      },
+      {
+        kind: "rejection",
+        message: "Sie haben keinen Zugriff auf diese Daten.",
+        stack:
+          "GraspError: Sie haben keinen Zugriff auf diese Daten.\n    at Notes (app~src~routes~notes.js:3:9)",
+        code: "data.access_denied",
+      },
+      // An App's own code is kept as it is, its words with it.
+      { kind: "rejection", message: "No total.", code: "invoice.no_total" },
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await builder.api.pages.report(app, at, problem);
+    }
+
+    const { entries } = await builder.api.pages.errors(app);
+    expect(
+      entries.map((entry) => ({
+        code: entry.code,
+        message: entry.message,
+        stack: entry.stack,
+        count: entry.count,
+      }))
+    ).toStrictEqual([
+      {
+        code: "invoice.no_total",
+        message: "No total.",
+        stack: undefined,
+        count: 1,
+      },
+      {
+        code: "data.access_denied",
+        message: "You don't have access to this data.",
+        stack:
+          "GraspError: You don't have access to this data.\n    at Notes (app~src~routes~notes.js:3:9)",
+        count: 2,
       },
     ]);
   });

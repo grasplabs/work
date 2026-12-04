@@ -3,7 +3,7 @@ import type { TeamsAdapterConfig } from "@chat-adapter/teams";
 import type { InternalAxiosRequestConfig } from "axios";
 import { z } from "zod";
 
-import { throughConnect } from "./through-connect.ts";
+import { connectSend, throughConnect } from "./through-connect.ts";
 
 // Teams' adapter as core builds it (teams.ts): the Chat SDK's, with every
 // request Microsoft's SDK under it sends handed to connect.
@@ -14,18 +14,16 @@ import { throughConnect } from "./through-connect.ts";
  * ({@link throughConnect}). Nothing the adapter sends leaves core any other
  * way.
  */
-const viaConnect = (env: Env) => ({
-  request: ({
-    config,
-  }: {
-    config: InternalAxiosRequestConfig;
-  }): InternalAxiosRequestConfig =>
-    throughConnect(
+const viaConnect = (env: Env) => {
+  const send = connectSend(env, "teams");
+  return {
+    request: ({
       config,
-      async (input, init) =>
-        await env.CONNECT.channelFetch("teams", new Request(input, init))
-    ),
-});
+    }: {
+      config: InternalAxiosRequestConfig;
+    }): InternalAxiosRequestConfig => throughConnect(config, send),
+  };
+};
 
 /** A member of a conversation, as far as the door reads one. */
 const memberSchema = z.object({

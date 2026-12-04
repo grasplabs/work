@@ -102,7 +102,7 @@ describe("a Code Mode run on the on-prem sandbox", () => {
     const outcome = await run("neverEnding");
     expect(outcome.status).toBe("completed");
     expect(outcome.text).toContain("went on: ");
-    expect(outcome.text).toContain("ran past its deadline");
+    expect(outcome.text).toContain("took too long and was stopped");
     expect(outcome.ms).toBeGreaterThan(4500);
     expect(outcome.ms).toBeLessThan(9000);
   }, 30_000);

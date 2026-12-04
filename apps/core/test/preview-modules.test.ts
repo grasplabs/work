@@ -10,7 +10,9 @@ import { withFiles } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
+  appModulesOf,
   frameDocument,
+  kitFilesStarted,
   kitOf,
   loadFrame,
   moduleKeyOf,
@@ -22,7 +24,12 @@ import {
 } from "./page-frames.ts";
 import type { LoadedFrame, ModuleParts } from "./page-frames.ts";
 import { deskDraft, deskFiles } from "./preview-drafts.ts";
-import { chatWithDraft, previewOf, refreshed } from "./previews.ts";
+import {
+  chatWithDraft,
+  previewOf,
+  pushedBuild,
+  refreshed,
+} from "./previews.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
 import {
   auditedDuring,
@@ -372,9 +379,9 @@ describe(
       });
     });
 
-    it("serves no module whose bytes were changed in R2, or moved there from another scope, and stages it again at the next update", async () => {
+    it("serves no module whose bytes were changed in R2, or moved there from another scope, and stages it again at the next open", async () => {
       const builder = await signedInApi(idp, "builder");
-      const { app, revision } = await deskDraft(builder);
+      const { app } = await deskDraft(builder);
       const opened = await builder.api.apps.preview.open(app);
       const frame = await framed(opened);
       // Another App's preview, in a scope of its own.
@@ -422,8 +429,8 @@ describe(
       );
       const movedResponse = await routed(moved);
       const movedServed = movedResponse.status;
-      // The next update stages what it loads again, from core's own build.
-      const updated = await builder.api.apps.preview.update(app, revision, {});
+      // The next open stages what it loads again, from core's own build.
+      const healing = await builder.api.apps.preview.open(app);
       const healed = await routed(pathOf(address));
       expect({
         atOpen,
@@ -433,7 +440,7 @@ describe(
         },
         removed,
         moved: movedServed,
-        sameModule: Object.keys(refreshed(updated).modules).includes(
+        sameModule: Object.keys(healing.refresh?.modules ?? {}).includes(
           modulePartsOf(address).hash
         ),
         healed: { status: healed.status, code: await healed.text() },
@@ -561,40 +568,35 @@ describe(
     it("asks for every module of the frame's build as its document is read, by the address and integrity it imports it with", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);
-      const opened = await builder.api.apps.preview.open(app);
-      const frame = await framed(opened);
-      const document = await frameDocument(opened);
-      const html = await document.text();
-      const preloads = Object.fromEntries(
-        Array.from(
-          html.matchAll(
-            /<link rel="modulepreload" href="(?<href>[^"]+)" integrity="(?<integrity>[^"]+)" \/>/gu
-          ),
-          ({ groups }) => [groups?.href ?? "", groups?.integrity ?? ""]
-        )
-      );
-      // Every module the frame loads, the kit's its import map names and
-      // the App's as the page's module imports them, by that address and
-      // the integrity it is imported with; nothing else.
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      // Every module the frame loads as it starts, the kit's files its
+      // runtime and page import and the App's as the page's module
+      // imports them, by that address and the integrity it is imported
+      // with; nothing else, none of the kit's files its import map names
+      // for a later write.
       expect({
-        addresses: Object.keys(preloads).toSorted(),
-        integrity: Object.entries(preloads).every(
+        addresses: Object.keys(frame.preloads).toSorted(),
+        integrity: Object.entries(frame.preloads).every(
           ([address, integrity]) => frame.integrity[address] === integrity
         ),
       }).toStrictEqual({
         // Each file once, however many of the kit's modules it holds.
-        addresses: [...new Set(Object.values(frame.addresses))].toSorted(),
+        addresses: [
+          ...kitFilesStarted(frame),
+          ...appModulesOf(frame).map((name) => frame.addresses[name] ?? ""),
+        ].toSorted(),
         integrity: true,
       });
     });
 
-    it("refuses a frame opened over an hour ago its next update's modules, which a frame opened again reads", async () => {
+    it("pushes a frame opened over an hour ago its next build with a fresh token for its modules, which reads them where its own expired one is refused", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app, revision, write } = await deskDraft(builder);
-      const frame = await before(
-        61 * minute,
-        async () => await framed(await builder.api.apps.preview.open(app))
-      );
+      // Opened, and its document read, at one moment an hour ago.
+      const { opened, frame } = await before(61 * minute, async () => {
+        const bundle = await builder.api.apps.preview.open(app);
+        return { opened: bundle, frame: await framed(bundle) };
+      });
       const next = await write(
         {
           "src/routes/index.tsx":
@@ -602,17 +604,28 @@ describe(
         },
         revision
       );
-      const updated = await builder.api.apps.preview.update(app, next, {});
-      const hash = refreshed(updated).entry;
-      // What the page does on the frame's `reset`: opens it again.
-      const reopened = await framed(await builder.api.apps.preview.open(app));
+      const pushed = await pushedBuild(builder, app, next);
+      const { entry } = refreshed(pushed);
+      const expired = modulePartsOf(frame.page.entry);
+      const fresh = "moduleToken" in pushed ? pushed.moduleToken : "";
       expect({
-        expired: await asked({ ...modulePartsOf(frame.page.entry), hash }),
-        reopened: await asked({
-          ...modulePartsOf(reopened.page.entry),
-          hash,
+        // The token the frame opened with, as its document named it.
+        opened: opened.moduleToken === expired.token,
+        expired: await asked({ ...expired, hash: entry }),
+        fresh: await asked({ ...expired, token: fresh, hash: entry }),
+        // Made for the preview's modules alone: no other scope reads with it.
+        elsewhere: await asked({
+          ...expired,
+          scope: "f".repeat(64),
+          token: fresh,
+          hash: entry,
         }),
-      }).toStrictEqual({ expired: 403, reopened: 200 });
+      }).toStrictEqual({
+        opened: true,
+        expired: 403,
+        fresh: 200,
+        elsewhere: 403,
+      });
     });
 
     it("stages again what it kept under a key since rotated, rather than refuse it as corrupt", async () => {
@@ -639,7 +652,7 @@ describe(
       expect(frame?.modules["app~desk"]).toBe(code.modules["app~desk"]);
     });
 
-    it("mints no token for Grasp staff, and records each ask for a page's frame or a preview's", async () => {
+    it("opens a page's frame or a preview's for Grasp staff as for an admin, each ask on record", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);
       const session = await signedIn(idp, "grasp-staff", staffPerson());
@@ -656,7 +669,7 @@ describe(
         { staffAccesses: true }
       );
       expect({ answers, surfaces: staffSurfaces(events) }).toStrictEqual({
-        answers: ["role.forbidden", "role.forbidden"],
+        answers: ["ok", "ok"],
         surfaces: ["pages.open", "appPreview.open"],
       });
     });

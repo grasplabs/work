@@ -13,7 +13,7 @@ A connector is written on `@grasp-os/sdk/connector`. This guide shows how.
 
 A connector runs in connect, each call of a tool in an isolate of its own, and holds nothing from one call to the next. Three rules hold for all its code:
 
-- It imports only `@grasp-os/sdk/connector` and its own files.
+- It imports only `@grasp-os/sdk/connector`, the SDK's readers of standard formats in `@grasp-os/sdk/connector/formats` (see [Standard formats](#standard-formats)), and its own files.
 - It never sees a token or a key. Connect adds the connection's credential to each request on its way out, after the connector's code is done with it, and only for the hosts the sign-in names. The answers it reads carry no cookies, and no exact copy of the credential in their headers.
 - Every request goes through connect's egress, and only to a route the called tool declares, on one of the connector's hosts. Anything else is refused before it leaves.
 
@@ -68,6 +68,8 @@ export default defineConnector({
 
 A tool's name is its family and its action: `items.list`. The tools of one family make one contract, named after the connector and the family: `boards.items@1`, with the action `list`. That contract is what an App's connection permission names, with the actions it uses (see [Server functions](/guides/server-functions)).
 
+A connector of the release says how the catalog shows it with `catalog`: its `group`, one of Grasp's kinds of app, its `categories`, and the `products` it reaches, by their own names, which a routine naming one of them is matched to. The catalog names it by its `title`.
+
 ## Tools
 
 `tool` declares one tool:
@@ -86,17 +88,21 @@ A tool's name is its family and its action: `items.list`. The tools of one famil
 `readOnly` and `reach` are checked against the rules that class every tool by its name, its arguments and its routes' paths, and a connector that claims less than they find isn't built:
 
 - A read-only tool sends only GET and HEAD requests, and its name says no change (`send_message` can't be read-only).
-- A tool whose arguments name people it may reach (`to`, `recipients`, `attendees`, `cc`, `email`, a callback) reaches `others`. So does a write named for delivering (send, notify, reply, publish), one with an argument that sends (`sendNow`, `notifyAttendees`), one that acts on a channel, a user, an assignee, a watcher or a URL, and one that writes in a chat or mail (`chat.createMessage`). A draft reaches nobody until someone sends it, so `mail.createDraft` taking `to` is fine. A write that only sorts mail or messages (`mail.label`) reaches whom the connector declares.
+- A tool whose arguments name people it may reach (`to`, `recipients`, `attendees`, `cc`, `email`, a callback) reaches `others`. So does a write named for delivering (send, notify, reply, publish), one with an argument that sends (`sendNow`, `notifyAttendees`), one that acts on a channel, a user, an assignee, a watcher or a URL (but a mail tool's own mailbox, its `resource`: see Mail), and one that writes in a chat or mail (`chat.createMessage`). A draft reaches nobody until someone sends it, so `mail.createDraft` taking `to` is fine. A write that only sorts mail or messages (`mail.label`) reaches whom the connector declares.
 - A tool named for what Grasp never does (deleting, sharing and permissions, forwarding and mail rules, settings, payments) is refused whatever it declares, and no route is a DELETE.
-- Each route's path is read by the same words, its parameters left out, so a mild name can't hide what a route does. A path that names what Grasp never does refuses the tool ("a route's path names what Grasp never does": `POST /messages/{id}/trash`). A write whose path delivers reaches `others` ("a route's path delivers to people, so it reaches others": `POST /me/sendMail`), but for a draft's own route: `mail.createReplyDraft` may write to `createReply`, never to `reply`. A read-only tool whose path changes or delivers is refused ("it is read-only, but a route's path says it changes or delivers something": `GET /api/chat.postMessage`).
+- Each route's path is read by the same words, its parameters left out, so a mild name can't hide what a route does. A path that names what Grasp never does refuses the tool ("a route's path names what Grasp never does": `POST /messages/{id}/trash`). A write whose path delivers reaches `others` ("a route's path delivers to people, so it reaches others": `POST /me/sendMail`), but for a draft's own route: `create_reply_draft` may write to `createReply`, never to `reply`. A read-only tool whose path changes or delivers is refused ("it is read-only, but a route's path says it changes or delivers something": `GET /api/chat.postMessage`).
 
 Type every value the vendor gives a shape. A free-form `v.json()` in a connector, such as a vendor's custom fields, carries a comment on the line before it saying why, and the lint refuses one without.
+
+Each call loads the connector anew, so `tools` may give a tool as a getter, `get "deals.list"() { return tool({ ... }); }`, which runs only when that tool is called, listed or described to connect. A tool that carries an event is read as the connector loads, and a tool given as a plain `tool({ ... })` value is made then too. A connector generated from a vendor's OpenAPI spec gives every tool as a getter.
 
 ## The API
 
 `api` sends a request to one of the tool's routes, as the route is declared: `api.get("/v1/boards/{board}/items", { path, query, body, returns })`, and `post`, `put`, `patch` and `head` the same way. It fills in each path parameter from `path` as one segment of the path, refusing before anything is sent a value connect's egress wouldn't send there, adds `query` (leaving out undefined and null values) and sends `body` as JSON. A route the tool doesn't declare is refused before anything is sent.
 
 `returns` is optional. With it, the answer is checked against it and typed by it, and one that doesn't fit fails the call. Fields it doesn't name are left out, so a field the vendor adds never breaks a call: name only what the connector reads. Without it, the answer is `unknown`: the JSON, or the text when the answer isn't JSON. Either way, the tool's own `returns` checks what the handler makes of it.
+
+A vendor whose error answers aren't `{ error: { code } }`, or that refuses a request as not valid with another status than 400 or 422, or answers a rate limit with another status than 429, says so in the connector's `errors`: `code(body)` reads the code a caller sees, `isThrottled(status, code)` says which other answer is a rate limit, and `invalid` lists the statuses that refuse a request as not valid.
 
 A call sends at most one write, as its last request: a write sent while another request is still out is refused, and once the write is sent, any other request is refused. That's how connect can tell a caller whether nothing was done.
 
@@ -172,7 +178,7 @@ Connect records which of the vendor's records each read returned, by their IDs, 
 
 So a list answers `page(item)`, `{ items, next }`, with each item's `id` in it, as the build already requires of a tool named `list`. Where the vendor keeps its list elsewhere, such as under `data`, the handler maps it into `items`, as `items.list` above does. A read of one record answers the record itself, with its `id` at the top; one that answers the vendor's envelope instead (`{ success, data: { id } }`) records nothing.
 
-A read that answers one item, such as a message or a page, says `answersItem: true`. Its answer's own `id` then names exactly that item, and one without it fails the call. Core may keep what such a tool reads of the person's own things as a source in the Brain.
+A read that answers one item, such as a message or a page, says `answersItem: true`. Its answer's own `id` then names exactly that item, and one without it fails the call. Core may keep what such a tool reads of the person's own things as a source in the Brain. Where the vendor names an answer's ID otherwise (a Google spreadsheet's `spreadsheetId`), the tool says which string field of its answer it is with `idField: "spreadsheetId"`.
 
 A write reports what it changed with `call.changed({ before, after })`, once, for the audit's record of old and new values. A change past 256 KiB of JSON, or a second one, leaves the call's outcome unknown, as does any answer that isn't what the tool declares once its write went out.
 
@@ -219,9 +225,57 @@ export const writeNotes = tool({
 });
 ```
 
+A write that makes something a person knows by its look says so in `describe.shows`: an email it sends, an event it puts in a calendar or a task it adds, and where its args hold each of its values, as the property names from the args down. A list on the way is read item by item, so a path can reach the address of each recipient; only addresses are read through lists, and a value the card shows one of (a subject, a time) is never in one. The card then shows the call as that thing, read from those values of the call's own args, whatever the vendor names them. What each value means, such as which is the subject or who is copied, is the declaration's to say, and the card trusts it: what the card guarantees is that every text of a property it shows is on the card. A path at which the args hold no text fails the build. Connect describes a held call only for a connector bundled in Grasp's release, by that release's own copy of its declaration, as it does `describe`.
+
+- `kind: "email"`: `to`, `subject` and `body`, and `cc` and `bcc` where it takes them. Each address is a text: a list of them, or one in each item of lists.
+- `kind: "event"`: `title`, `start` and `end`, and `startDay`, `endDay`, `startTimeZone`, `endTimeZone`, `attendees`, `location` and `notes` where it takes them. A time is a wall-clock time (`2026-12-04T14:30`, with seconds and their fraction or without) or a time with its offset (RFC 3339, with seconds). Its day is written out in the reader's language, its time of day too unless it names seconds, when it is shown as written; each time is followed by the offset it carries, and the time zone the input names is shown apart, as that. An all-day event's ends are days (`2026-12-04`), at `start` and `end` or, where the vendor keeps them apart from times, only days at `startDay` and `endDay`; its days are written out in the reader's language, the end day the input's own, which some vendors count as the first day after the event. Both ends are days or both times, in the same time zone with the same offset. `attendees` are addresses, as an email's `to`.
+- `kind: "task"`: `title`, and `due` and `notes` where it takes them. `due` is a day (`2026-12-07`), written out in the reader's language, or a time on it, whose time of day and offset are shown as written.
+
+A call whose args don't read as that, such as a day that isn't on the calendar, an email to nobody, a recipient or an attendee without an address, or an event whose ends are in different zones, shows as rows of its values instead.
+
+```ts mail-tools.ts
+import { tool, v } from "@grasp-os/sdk/connector";
+
+const recipients = v.array(
+  v.object({ emailAddress: v.object({ address: v.string() }) })
+);
+
+/** Sends a message from the person's own mailbox. */
+export const sendMail = tool({
+  description: "Sends a message",
+  readOnly: false,
+  reach: "others",
+  routes: ["POST /v1/me/sendMail"],
+  args: {
+    message: v.object({
+      subject: v.string(),
+      body: v.object({ content: v.string() }),
+      toRecipients: recipients,
+      ccRecipients: recipients.optional(),
+    }),
+  },
+  describe: {
+    title: "Send an email",
+    fields: [{ label: "Message", arg: "message" }],
+    shows: {
+      kind: "email",
+      to: ["message", "toRecipients", "emailAddress", "address"],
+      cc: ["message", "ccRecipients", "emailAddress", "address"],
+      subject: ["message", "subject"],
+      body: ["message", "body", "content"],
+    },
+  },
+  returns: v.object({ sent: v.boolean() }),
+  handler: async ({ message }, api) => {
+    await api.post("/v1/me/sendMail", { body: { message } });
+    return { sent: true };
+  },
+});
+```
+
 ## Files
 
-A read that answers a file says `answersFile: true`. It takes an `as` arg of `"text"` or `"base64"` and answers `name`, `contentType`, `encoding` and `content`, as `contentAs(bytes, as)` makes the last two. A workflow may then keep the answer as a file of its run instead of passing the bytes on.
+A read that answers a file says `answersFile: true`. It takes an `as` arg of `"text"` or `"base64"` and answers `name`, `contentType`, `encoding` and `content`, as `contentAs(bytes, as)` makes the last two. A workflow may then keep the answer as a file of its run instead of passing the bytes on. `contentAs` refuses content past the read limit (`too_large`); `checkReadable(size)` refuses it by the size the vendor reports, before any of it is fetched. `fromBase64` reads base64 or base64url, as some vendors send content inside JSON, and `toBase64` writes it.
 
 A write that attaches files says `takesFiles: true` and has exactly the SDK's `attachments` as its `attachments` arg: each file by name, type, size and SHA-256. A workflow names its run's files, and connect hands the call their bytes beside its args. They are checked against the digests before the handler runs, with none missing or extra, and `attachedFiles(args.attachments, call)` gives each file with its bytes. A handler refuses a call it can't carry out by throwing a `ToolError` before its write.
 
@@ -295,9 +349,18 @@ export const putFile = tool({
 });
 ```
 
+## Standard formats
+
+A connector that reads HTML, XML or a zip archive a vendor sends, such as a page's markup or a Word document, reads it with `@grasp-os/sdk/connector/formats`, never with code of its own. It is an entry apart from `@grasp-os/sdk/connector`, so only a connector that imports it carries its parsers; one that does carries all three, whichever readers it uses.
+
+- `readHtml(html)` builds the tree a browser builds, mending what a browser mends. Each node is an element (`tagName`, `attrs`, `childNodes`), a text (`value`), a comment or a document type, and an element whose `namespaceURI` isn't `htmlNamespace` is a drawing's (SVG) or a formula's (MathML). Markup nested deeper than a browser allows (512 elements), or that would build more elements and attributes than it has characters, is refused with a `ToolError` (`too_large`).
+- `readXml(xml, { open, close, text })` reads XML 1.0 with namespaces, strictly, as events in document order: each element as it opens and closes, with its `uri`, `local` name and `attributes`, and each text. XML that isn't well-formed or has a DTD is refused with a `ToolError` (`invalid`), and XML nesting past 128 elements with one (`too_large`).
+- `unzip(bytes, wanted)` unzips the entries `wanted` asks for, by each one's `name` and `size` unzipped, as the archive gives it. A deflated entry is unzipped into that size and no further, whatever it holds, and the entries asked for may come to 32 MiB together: past that, `unzip` refuses with a `ToolError` (`too_large`) before unzipping more. That bounds the memory, not the time: every entry asked for is inflated through all of its compressed bytes, which the isolate's CPU limit ends. Anything that isn't a zip archive is refused with a `ToolError` (`invalid`).
+- `zip(files)` writes an archive of files by path, and the same files always zip to the same bytes.
+
 ## Mail
 
-A tool that reads or changes email says `mail: true`, and a write that mails someone, sending or drafting, says `mail: { recipients: [...] }`, naming the args that hold the addresses it mails, as address strings or within objects. The platform holds mail tools to its mail rules: through one whose `resource` is `"mailbox"`, a chat's agent reaches only its person's own mailbox or one the company pointed it at for them; a card confirming a write tells the person when the turn read mail, which others wrote; and core records a workflow run's mail with its recipients.
+A tool that reads or changes email says `mail: true`, and a write that mails someone, sending or drafting, says `mail: { recipients: [...] }`, naming the args that hold the addresses it mails, as address strings or within objects. The platform holds mail tools to its mail rules, a mail tool's `resource` being the arg its mailbox is in, whatever the vendor calls it (`mailbox`, `userId`): through one, a chat's agent reaches only its person's own mailbox or one the company pointed it at for them, so its mailbox names nobody a write reaches, and a write of one with a mailbox that mails no one (`mail: true`) only sorts that mailbox's mail, unless a route's path delivers, whatever its name's words (`messages.modify`); a card confirming a write tells the person when the turn read mail, which others wrote; and core records a workflow run's mail with its recipients. What a mail tool declares is trusted this way only for a connector bundled in Grasp's release and reviewed with it.
 
 A mail tool puts `call.stamp`, when a workflow run sends the mail, on what it sends or drafts as the message's `stampHeader` header, so a copy that reaches a watched mailbox names the run that sent it.
 
@@ -306,7 +369,8 @@ A mail tool puts `call.stamp`, when a workflow run sends the mail, on what it se
 Connect runs the sign-in the connector declares, and keeps the token or key:
 
 - `auth.apiKey({ header, prefix, account })`: a key the person pastes, sent in `header` on every request, after `prefix` (such as `"Bearer "`) if there is one.
-- `auth.oauth2({ authorizeUrl, tokenUrl, revokeUrl, scopes, account })`: OAuth 2.0 with the authorization code, PKCE and refresh. `scopes` maps each scope it may ask for to what it allows, and its tools' `scopes` are among them. Without `revokeUrl`, disconnecting deletes the tokens only.
+- `auth.oauth2({ authorizeUrl, tokenUrl, revokeUrl, scopes, account })`: OAuth 2.0 with the authorization code, PKCE and refresh. `scopes` maps each scope it may ask for to what it allows, and its tools' `scopes` are among them. Without `revokeUrl`, disconnecting deletes the tokens only. `revokeByHand` is the page where an account's owner removes Grasp's access themselves, where the vendor has one place for it (its list of connected apps): admins are sent there when connect couldn't revoke a grant. Without it, they are told to look in the app's settings.
+- `auth.login({ fields, account, request, token, expiresIn })`: a sign-in with a call, for a system with no API key or OAuth, such as an ERP that takes a user name and a password and answers with a session. See [Session logins](#session-logins).
 
 ```ts oauth.ts
 import { auth } from "@grasp-os/sdk/connector";
@@ -347,6 +411,8 @@ export const boardsKey = auth.apiKey({
 });
 ```
 
+A rate limit from a host the credential goes to is the account's: connect pauses the connection for as long as the vendor asks, and every caller waits with it. The answer of a download a route is redirected to (its `redirects`) counts as that route's host's. A rate limit from any other host isn't the account's: the call fails as `unavailable`, with the wait that host asks for, and the connection isn't paused.
+
 Before the connector's code reads an answer, connect drops its `Set-Cookie` and `Set-Cookie2` headers and replaces each copy of the credential in its headers, as sent, bare or JSON-escaped, with `[credential]`. The body comes as the vendor sent it: a vendor that echoes the credential in a body, or encodes it some other way, hands it to the connector's code. A redirect is followed only to a host a route's `redirects` names, and never with the credential.
 
 ### Hosts set per connection
@@ -354,7 +420,7 @@ Before the connector's code reads an answer, connect drops its `Set-Cookie` and 
 A host that differs from one connection to the next is a template in `hosts`:
 
 - `{name}.<host>`: one DNS label in front of a fixed name, such as `{company}.boards.example`.
-- `{name}` alone: a whole host, such as a company's own server, with `auth.apiKey` only. Only an admin gives it: its connections are shared ones.
+- `{name}` alone: a whole host, such as a company's own server, with `auth.apiKey` or `auth.login` only. Only an admin gives it: its connections are shared ones.
 
 Routes name a template like any other host, and the connector's code never learns the host it stands for: connect fills it in as each request leaves. Code that calls `fetch` itself sends to the template's stand-in, `company.boards.example.invalid` for `{company}.boards.example` and `host.invalid` for `{host}`. With `auth.apiKey`, whoever connects gives each template's host along with the key. With `auth.oauth2`, the token response names the host. `hostsFrom` maps each template to a JSON Pointer into that response, pointing at a host or an HTTPS origin, and the account is read with a lookup, never from an ID token:
 
@@ -377,17 +443,50 @@ export const companySignIn = auth.oauth2({
 
 A filled host is read as a URL parser reads it, in lower case, and must fit its template: a DNS name with no address, port, userinfo or path, and for `{name}.<host>` one label in front of the fixed name. Connect checks this before anything is sent there, the account lookup included. A sign-in whose host doesn't fit connects nothing. The hosts are sealed with the credential, so a connection's host never changes: the same account at another host is another connection, and moving to another host means connecting again.
 
+### Session logins
+
+`auth.login` declares the call that signs in, and connect makes it: with the fields the person gave, and again whenever the session runs out. The connector's code never sees the fields, the login's answer or the session.
+
+```ts login.ts
+import { auth, v } from "@grasp-os/sdk/connector";
+
+// The connector's one host is erp.example.
+export const erpLogin = auth.login({
+  fields: { userName: v.string(), password: v.string() },
+  account: "userName",
+  request: {
+    url: "https://erp.example/api/auth/login",
+    json: { userName: "{userName}", password: "{password}" },
+  },
+  token: { from: "/token", header: "authorization", prefix: "Bearer " },
+  expiresIn: "/expires_in",
+});
+```
+
+- `fields`: what the person gives, each a plain `v.string()`. `account` names the one that names the account, which is shown; every other field is a secret. The account is that field's value, so the same user name is the same connection.
+- `request`: one POST to `url`, on a host the credential goes to, over HTTPS, with no query string. Its body is `json` or `form` (form-encoded). Each value is a field's placeholder, such as `"{password}"`, replaced by the whole of what the person gave, or a constant without braces. Every field is sent, and nothing is ever spliced into text, so a password holding quotes or braces is sent as it is.
+- `token`: where the answer holds the session. `{ from, header, prefix }` reads a token at a JSON Pointer into the answer and sends it in `header` after `prefix`, as an API key is. `{ cookie }` reads the cookie of that name the answer sets and sends it as that one cookie. Its `Domain`, `Path` and other attributes are ignored, and no other cookie is kept.
+- `expiresIn`: a JSON Pointer to how many seconds the session lasts, as a number or a string of digits. Without it, a session that is a JWT lasts until its `exp`. Otherwise, it lasts a day. Whatever it says, connect logs in again after two minutes at the earliest and a day at the latest.
+
+A login answered `400`, `401` or `403` marks the connection as needing sign-in. Its fields are deleted, so nothing logs in with them again until a person gives them anew. A login answered anything else without a session, or not at all, keeps the fields and pauses the connection, or longer if the vendor's `retry-after` says so, up to an hour. Where the vendor judged nothing (a `5xx`, a `408`, no answer), the pause is a minute. Where it answered the login any other way without a session (a `2xx` without one, a redirect, which is never followed, or another `4xx`, such as a `404`, a `422` or a `429`), as some vendors answer a wrong password or lock an account, the pause is as long as the session has been gone, from a minute to an hour: counted from when it ran out, or, after a `401` refused it, from the last login that worked, so a login of that kind long after the last good one pauses the connection for up to an hour at once. Such a password is tried again ever more rarely, down to once an hour, but still tried: to stop it, disconnect the connection, or give it the new password, which also ends the pause.
+
+When the vendor refuses a session with a `401`, connect logs in once more, however many calls were refused that session at once. A read (a `GET` or `HEAD`) is sent again with the new session; a write, refused the same way, logs in once more too, but is not sent again: it fails with the `401`, its caller decides, and the call's next request goes with the new session. A call refused the new session too gets the `401`, and doesn't log in again. Nor does any call refused a session within two minutes of its login: a vendor that refuses every session, or refuses for another reason, sees one login every two minutes at most.
+
+A login's connections are shared ones, made by an admin: the account it names has no address that would prove it a person's own. As with an API key, the admin gives each [host template](#hosts-set-per-connection)'s host with the fields, and may reach the connection through the company network: the login and every call then go to the address the admin gave.
+
 ### A suite's sign-in
 
-A vendor whose accounts belong to a company's own tenant (a directory, a workspace domain) can say what pins the sign-in to it, and more, in the same `auth.oauth2`. Pinning works only for a provider the deployment has a tenant for: today Grasp has one for `microsoft` (the Entra tenant ID) and `google` (the hosted domain), from the deployment's sign-in, and for no other provider. And while connect has its own config for `microsoft` and `google`, that config wins over a connector's declaration: until each suite's connector declares its sign-in and connect's config for it goes, no declared pinned sign-in runs.
+A vendor whose accounts belong to a company's own tenant (a directory, a workspace domain) can say what pins the sign-in to it, and more, in the same `auth.oauth2`. Pinning works only for a provider the deployment has a tenant for: today Grasp has one for `microsoft` (the Entra tenant ID) and `google` (the hosted domain), from the deployment's sign-in, and for no other provider. Microsoft 365's and Google Workspace's connectors declare their own, and their clients are their entries in `APP_OAUTH_CLIENTS`, as an app's are. A connector whose sign-in declares a `tenant` makes its provider a suite: Grasp tells which providers of a release are suites by these declarations.
 
 - `tenant`: the kind of the organization's tenant at the vendor, `"guid"` or `"domain"`. Connect fills `{tenant}` in the endpoints' paths (never their hosts), in `params`, and in the ID token's issuer and claims with the organization's own tenant, in lower case.
 - `params`: parameters the authorization request adds, such as `prompt`. A record may not set the redirect URI, the state, PKCE, the client, the scopes or the response mode.
-- `idToken`, instead of `account`: the account comes from the OpenID ID token the token endpoint answers with. It must come from one of the `issuer`s, exactly, for Grasp's client; each of `claims` must say what it says there (without case) or be `true`; each of `sameIssuer` must be absent or the issuer itself. `subject` names the claim of the account's stable ID, and `name` and `email` the claims its name and address come from, the first that is there. A pinned sign-in checks its tenant in the issuer or a claim, and asks for `openid`.
+- `idToken`, instead of `account`: the account comes from the OpenID ID token the token endpoint answers with. It must come from one of the `issuer`s, exactly, for Grasp's client; each of `claims` must say what it says there (without case) or be `true`; each of `sameIssuer` must be absent or the issuer itself. `subject` names the claim of the account's stable ID, and `name` and `email` the claims its name and address come from, the first that is there. A pinned sign-in checks its tenant in the issuer or a claim, and asks for `openid`. With `userinfo`, the vendor's OpenID userinfo endpoint (on one of the hosts the credential goes to), the address counts only while each renewal confirms it: the renewal's ID token, checked as when connecting, or else the endpoint's answer for the renewed token, naming the same subject and holding the same `claims`. Use it where people are named by address.
 - `rights`: what a consent asks for by the tool classes the company has on: `signIn` always, each class's while it is on, `implied` what a scope takes in besides itself (each scope lists everything it takes in, also through the scopes it takes in, never itself, so there are no cycles), and `sharedMailbox` while a shared mailbox is pointed at (`reach` with Reach others on too). Turning a class on asks the connections whose grant lacks its scopes to connect again. Every scope here is one of `scopes`, and each of `scopes` is asked for by the sign-in, a class or a shared mailbox. The vendor's token answer must list the scopes it granted: an answer that lists none, or isn't a list as RFC 6749 §3.3 writes one, counts as listing nothing: it is refused when connecting, and a renewal's keeps the grant it renews. Without `rights`, a consent asks for every scope.
 - `scopePrefix`: a URL ending in `/` the vendor's token answer may put before a scope, left out when scopes are compared.
+- `scopeAliases`: other names the vendor's token answer may give an OpenID scope (`openid`, `profile`, `email`, `offline_access`) among `scopes`, such as a URI of its own for `email`, which an answer may also leave out. None of them is one of `scopes`, compared without case or `scopePrefix`, and each names one scope only.
 - `renewalRequires`: scopes a renewed token must still hold, or its connection is asked to connect again. With `rights`, only scopes of `signIn`, which every consent asks for.
 - `grant: "account"`: revoking one token revokes the account's whole grant with Grasp's client, so connect never revokes an old token while the same account holds the grant again.
+- `addresses`: how the account's own mail addresses are read each time it connects, with the token just issued: `routes`, the GETs it sends, on the hosts the credential goes to, and a `handler` that answers `receives`, the addresses mail is delivered to it at, and `sends`, those it may send as. Answer only addresses the vendor vouches are the account's (verified ones, say): mail at them counts as the account's own. Only a connector with a mail tool may declare it. Each answer it reads is small (64 KiB at most), the whole read takes at most 10 seconds, and a read that fails leaves the addresses as they were. Only a connector shipped with Grasp has its addresses read.
 
 ```ts suite.ts
 import { auth } from "@grasp-os/sdk/connector";
@@ -433,7 +532,7 @@ export const suiteSignIn = auth.oauth2({
 
 ## A vendor's MCP server
 
-Where the vendor runs its own MCP server, the connector serves it: `mcp` takes the server's URL (https, without credentials, query or fragment) and how Grasp gets a client there. Every tool the server's `tools/list` names is offered under the server's name for it, classed by Grasp's rules, and connect signs in where the server says it does. Such a connector has no `hosts`, `auth` or `tools` of its own:
+Where the vendor runs its own MCP server, the connector serves it: `mcp` takes the server's URL (https, without credentials, query or fragment), how Grasp gets a client there, and optionally `network`. Every tool the server's `tools/list` names is offered under the server's name for it, classed by Grasp's rules, and connect signs in where the server says it does. Such a connector has no `hosts`, `auth` or `tools` of its own, and takes `catalog` as any connector of the release does:
 
 ```ts tracker.ts
 import { defineConnector } from "@grasp-os/sdk/connector";
@@ -441,6 +540,7 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export default defineConnector({
   name: "tracker",
   title: "Tracker",
+  catalog: { group: "Projects and tasks", categories: ["Issue tracking"] },
   mcp: { url: "https://mcp.tracker.example/mcp", registration: "dcr" },
 });
 ```
@@ -448,7 +548,12 @@ export default defineConnector({
 `registration` is one of:
 
 - `"dcr"`: the server registers Grasp itself, on the first connection in a deployment.
+- `"client"`: an admin enters the client the vendor issued, which Grasp keeps sealed, never in the connector's source. Only a connector made from a server's URL in Connectors takes it.
 - `{ header: "X-Api-Key" }`: each person types a key, which goes in that header.
+
+`network: "company"` says the server sits inside the company's own network: Grasp reaches it through the deployment's company network at the URL's origin alone, never over the internet, and its connections are shared ones only. Such a server may take plain `http`, and takes a key in a header (`registration: { header }`), as its sign-in can't be learned from outside. Only a connector made from a server's URL in Connectors takes it.
+
+An MCP server an admin adds by its URL in Connectors becomes this same one-line connector, without `catalog`: Grasp generates it from the URL and the name the admin typed, builds it, and keeps that as the connector's version. The catalog lists it by its name alone.
 
 ## Lists
 
@@ -488,7 +593,8 @@ A call that doesn't end as its case says, one that fails in a case without `erro
 Nothing secret or personal may be kept. The first guard is how you record: only tools that read, from an account Grasp owns that holds only made-up data, and a person reading the plain-text recording in review, like code. The rules below are the second guard. They find only what they know of, so they catch a slip but can't make an account with real people's data safe to record: an encoding they don't know of gets past them.
 
 - Requests keep no headers, and answers keep only `content-type`, `link` and `retry-after`.
-- The connection's key or token is never replaced: a recording that would carry it anywhere, as is, percent-encoded, escaped in JSON or in base64, isn't written, and the run names the case, or the account lookup, that carried it. A vendor whose answers echo it, its account lookup's too, can't be recorded.
+- The connection's own credentials are never replaced: its key or token, or, for a session login, every field but the account (the password) and every session (each one a request carried, and for a cookie, each one the vendor set). A recording that would carry one anywhere, as is, percent-encoded, escaped in JSON or in base64, isn't written, and the run names the case, or the account lookup, that carried it. A vendor whose answers echo one, its account lookup's too, can't be recorded. The account field, such as a user name, isn't a credential, and is kept where the vendor repeats it.
+- A recording during which connect signed in again, because the session ran out or the vendor refused it, isn't written: its case would hold the login itself. Record it again.
 - Every value under a field `secret` names is replaced by `[credential]` wherever it shows, in the same forms. A secret shorter than 8 characters, more likely a placeholder such as `hidden`, is replaced only where a whole JSON value is it.
 - Every string under a field `personal` names, and every email address anywhere, is replaced by a stand-in (`person-1`, or `person-1@example.com` for an address). The same value gets the same stand-in wherever it shows: as a whole value in JSON, and within any text (a URL, a header, a longer string), as a word, when it's at least 4 characters long. So the recording still links what the vendor linked. Personal fields are found in JSON: in an answer that isn't JSON, only email addresses are.
 - A recording that would still carry a secret or a personal value where no rule can replace it, such as within a cursor in base64, isn't written. Record that case with other arguments.
@@ -500,12 +606,150 @@ Record on an account of Grasp's own that holds only made-up data, never a client
 ```sh
 RECORD_MADE_UP_DATA=yes \
 RECORD_CONNECTOR=packages/connectors/boards/src/index.ts \
-RECORD_CREDENTIAL=<the API key, or an access token with the tools' scopes> \
+RECORD_CREDENTIAL=<the API key, an access token with the tools' scopes, or a login's fields as JSON> \
 vp test run --project @grasp-os/connect test/fixtures.live.test.ts -u
 ```
 
+For a connector that signs in with `auth.login`, `RECORD_CREDENTIAL` is the login's fields as a JSON object, such as `{"userName": "…", "password": "…"}`. Pass it from an env file or a secret manager rather than typing it on the command line, where your shell's history keeps it.
+
 The run makes each call through connect, as any call goes, and writes `fixtures.json` with what it recorded. Run it again when the vendor's answers change, and review the difference like code.
 
-## Events and syncs
+## Events
 
-A connector can also declare `events` (with `event`: what a workflow could start on, read by polling) and `syncs` (with `sync`: records kept in step with the vendor's, a page at a time from a checkpoint). They are declared and typed only, and their routes are checked against the connector's hosts. A route of theirs may not deliver to people (`GET /api/chat.postMessage`), since they run on their own and it would on every run. Connect doesn't serve them yet.
+An event is what a workflow can start on, such as a deal won or an item added. A connector declares its `events` by name with `event`, and serves them as MCP's Events extension has it: `events/list` lists them, and `events/poll` answers one poll of one. Connect polls a release's connector's events, each poll in its own isolate as a tool call runs, and workflows' connector triggers start on them: each such trigger names one event of its connection, with the part of it the event's tool takes, if it takes one.
+
+`event` declares one event:
+
+- `description`: what happened, for whoever picks an event.
+- `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built.
+- `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one board holds every poll of the event to it. A poll is sent that resource only: any other argument must be optional, and an event that requires one isn't built.
+- `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
+- `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).
+
+A poll holds nothing from one poll to the next: everything it needs is in its `cursor`, a string of at most 4 KiB that only the connector reads, which connect keeps and sends back. A `null` cursor asks for nothing that happened before: the poll answers no events, and a cursor past everything there already is, so that nothing from before is ever passed on. A vendor that lists "since a time" lists what happened at that very time again, so the cursor holds the time and what it passed on at that time: the next poll skips those, and passes on another of the same time, never skipping or repeating one. Keep a short digest of each of those rather than its ID, so the cursor stays within its 4 KiB however long the vendor's IDs are. Each occurrence has the record's `id`, when it happened (`timestamp`, an RFC 3339 time) and its `data`. Where a record changes and each change is an occurrence, the occurrence names the record's `version` too, such as its update time: an occurrence with the same `id` and `version` as one passed on already is the same one, and isn't passed on again, but a later version is a new one. `hasMore` asks connect to poll again from the new cursor at its next sync, without waiting out the usual minute; a poll answers at most 100 events. A truncated poll's cursor is kept, and its events passed on, as any other's, and the audit log records that some may have been skipped. A poll has 10 seconds, its requests and all, and a connector's polls share about that much of each sync: once they have taken 10 seconds in all, the connector's other sources are polled at the next sync, before any it polled in this one. What a poll answers is checked against what its event declares by the connector's own server, and connect checks its shape, its sizes and its events' name again. An occurrence that doesn't fit, such as one whose `data` its `payload` doesn't take or that is over 16 KiB as JSON, or whose `id` and `version`, percent-encoded, take over 512 characters, is left out alone: the poll's other events are passed on and its cursor kept, so one record the connector can't pass on never stops the event, and the audit log counts what was left out. Each person whose trigger listens there is told the first time a poll leaves records out while it listens, and not again for the polls after it. Once a poll passes on events with none left out, the next record left out tells them again, unless their last such notice is still unread. A poll should cut free text written by people outside the company (a mail's subject, a form's comment) down to what its `payload` allows, so a third party can't choose which of their records are left out. Anything else that isn't what the event declares, such as a missing cursor or more than 100 events, fails the poll, keeping nothing of it, and the next poll goes on from the same cursor.
+
+```ts events.ts
+import { event, v } from "@grasp-os/sdk/connector";
+import type { Api, Infer } from "@grasp-os/sdk/connector";
+
+/**
+ * A board never has this many items created in one instant, so a cursor
+ * holds at most this many digests of 17 characters: some 1.7 KB.
+ */
+const limit = 100;
+
+const Items = v.object({
+  data: v.array(
+    v.object({ id: v.string(), title: v.string(), created_at: v.string() })
+  ),
+});
+type Item = Infer<typeof Items>["data"][number];
+
+/**
+ * Where a poll goes on from: a time, and the digests of the items of that
+ * time it passed on (`digestOf`).
+ */
+interface Position {
+  since: string;
+  seen: string[];
+}
+
+/**
+ * An item's ID as the cursor keeps it: the first 8 bytes of its SHA-256,
+ * in hex, whatever the ID's length. Two of the at most 100 items of one
+ * instant share one with a chance below one in a thousand trillion.
+ */
+const digestOf = async (id: string): Promise<string> => {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(id)
+  );
+  return Array.from(new Uint8Array(bytes, 0, 8), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+};
+
+const cursorOf = ({ since, seen }: Position): string =>
+  [since, ...seen].map(encodeURIComponent).join(" ");
+
+const positionOf = (cursor: string): Position => {
+  const [since = "", ...seen] = cursor.split(" ").map(decodeURIComponent);
+  return { since, seen };
+};
+
+/** A board's items created at `since` or later, oldest first. */
+const createdSince = async (api: Api, board: string, since: string) => {
+  const { data } = await api.get("/v1/boards/{board}/items", {
+    path: { board },
+    query: { created_since: since, sort: "created_at", limit },
+    returns: Items,
+  });
+  return data;
+};
+
+/**
+ * The items a poll at `position` hasn't passed on yet, and where it goes
+ * on from after them. The vendor writes every time alike, so times
+ * compare as text.
+ */
+const past = async (position: Position, items: readonly Item[]) => {
+  const digests = await Promise.all(items.map(({ id }) => digestOf(id)));
+  let { since, seen } = position;
+  const fresh: Item[] = [];
+  for (const [index, item] of items.entries()) {
+    const digest = digests[index] ?? "";
+    if (item.created_at > since) {
+      since = item.created_at;
+      seen = [];
+    }
+    if (item.created_at === since && !seen.includes(digest)) {
+      seen = [...seen, digest];
+      fresh.push(item);
+    }
+  }
+  return { fresh, position: { since, seen } };
+};
+
+/** An item added to a board, read through `items.list`. */
+export const added = event({
+  description: "An item is added to a board",
+  action: "items.list",
+  args: { board: v.string().segment() },
+  payload: v.object({ id: v.string(), title: v.string() }),
+  poll: async ({ cursor, args }, api) => {
+    if (cursor === null) {
+      // From now: past the newest item and every other of its time.
+      const {
+        data: [newest],
+      } = await api.get("/v1/boards/{board}/items", {
+        path: { board: args.board },
+        query: { sort: "-created_at", limit: 1 },
+        returns: Items,
+      });
+      const start = newest?.created_at ?? "1970-01-01T00:00:00Z";
+      const items =
+        newest === undefined ? [] : await createdSince(api, args.board, start);
+      const { position } = await past({ since: start, seen: [] }, items);
+      return { events: [], cursor: cursorOf(position), hasMore: false };
+    }
+    const from = positionOf(cursor);
+    const items = await createdSince(api, args.board, from.since);
+    const { fresh, position } = await past(from, items);
+    return {
+      events: fresh.map((item) => ({
+        id: item.id,
+        timestamp: item.created_at,
+        data: { id: item.id, title: item.title },
+      })),
+      cursor: cursorOf(position),
+      hasMore: items.length === limit,
+    };
+  },
+});
+```
+
+It goes into the connector's `events` under its name, lowercase words such as `item.added`: `events: { "item.added": added }`.
+
+## Syncs
+
+A connector can also declare `syncs` (with `sync`: records kept in step with the vendor's, a page at a time from a checkpoint). They are declared and typed only, and their routes are checked against the connector's hosts. A route of theirs may not deliver to people (`GET /api/chat.postMessage`), since they run on their own and it would on every run. Connect doesn't serve them yet.

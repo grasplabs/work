@@ -11,7 +11,7 @@ import type { EndedSession } from "@grasp-os/shared/sign-in";
 import { newWebSocketRpcSession } from "capnweb";
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { expect, vi } from "vite-plus/test";
+import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { workspace } from "../src/durable-objects.ts";
@@ -25,7 +25,7 @@ import {
   acmeTenant,
   clientOrigin,
   signInConfig,
-  staffOid,
+  staffDomain,
 } from "./sign-in-config.ts";
 
 /** Where the router sends requests: core's own address. */
@@ -523,12 +523,18 @@ export const entraPerson = (
   };
 };
 
-/** The Grasp staff member the config lets in, signing in from Grasp's tenant. */
-export const staffPerson = (claims: Claims = {}): Claims =>
-  entraPerson(signInConfig.staff.tenantId, "grasp.test", {
-    oid: staffOid,
+/** Someone in Grasp's Google Workspace, let in while the organization lets staff in. */
+export const staffPerson = (claims: Claims = {}): Claims => {
+  const id = unique();
+  return {
+    sub: `google-sub-${id}`,
+    hd: staffDomain,
+    email: `staff-${id}@${staffDomain}`,
+    email_verified: true,
+    name: `Staff ${id}`,
     ...claims,
-  });
+  };
+};
 
 /** Someone in the client's Google Workspace. */
 export const googlePerson = (claims: Claims = {}): Claims => {
@@ -543,14 +549,20 @@ export const googlePerson = (claims: Claims = {}): Claims => {
   };
 };
 
-/** Someone signed in with `role`, as the configured admins or made so by one. */
+/**
+ * Someone signed in with `role`: an admin as the configured admins join,
+ * anyone else as a user, made a builder as an admin would.
+ */
 export const signedInWithRole = async (idp: Idp, role: Role) => {
   const person = entraPerson(acmeTenant);
-  const session = await signedIn(idp, "microsoft", person, {
-    coreEnv: withSignIn({ admins: [person.email] }),
-  });
+  const session = await signedIn(
+    idp,
+    "microsoft",
+    person,
+    role === "admin" ? { coreEnv: withSignIn({ admins: [person.email] }) } : {}
+  );
   const { userId } = await whoami(session);
-  if (role !== "admin") {
+  if (role === "builder") {
     await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
       .bind(role, userId)
       .run();
@@ -573,4 +585,20 @@ export const onlyAdmins = async (...userIds: string[]): Promise<void> => {
   )
     .bind(...userIds)
     .run();
+};
+
+/**
+ * Turns Grasp staff access off as `admin`, one of the company's admins,
+ * and back to unset as the test ends, as each file starts: through the
+ * database, as the admin's connection may be closed by then.
+ */
+export const keepStaffOut = async (admin: {
+  orgSettings: { updateStaffAccess: (settings: { on: boolean }) => unknown };
+}): Promise<void> => {
+  onTestFinished(async () => {
+    await env.DB.prepare(
+      "DELETE FROM org_settings WHERE kind = 'staff_access'"
+    ).run();
+  });
+  await admin.orgSettings.updateStaffAccess({ on: false });
 };

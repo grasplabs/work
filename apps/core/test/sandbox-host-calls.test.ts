@@ -152,11 +152,14 @@ describe("the sandbox host's reading of a call", () => {
     const source = encoder.encode("export default 1;");
     const json = encoder.encode('{"a":[1,2]}');
     const wasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+    // Bytes as they are, whatever they are: never decoded as text.
+    const data = new Uint8Array([0xef, 0xbb, 0xbf, 0xff, 0, 1]);
     const loaded = await readChunkedModules(
       {
         "m.js": { type: "js", size: source.byteLength },
         "k.json": { type: "json", size: json.byteLength },
         "w.wasm": { type: "wasm", size: wasm.byteLength },
+        "d.bin": { type: "data", size: data.byteLength },
       },
       readerOf([
         source.slice(0, 5),
@@ -164,9 +167,12 @@ describe("the sandbox host's reading of a call", () => {
         json,
         wasm.slice(0, 4),
         wasm.slice(4),
+        data.slice(0, 3),
+        data.slice(3),
       ])
     );
     const loadedWasm = loaded["w.wasm"];
+    const loadedData = loaded["d.bin"];
 
     expect({
       js: loaded["m.js"],
@@ -175,10 +181,15 @@ describe("the sandbox host's reading of a call", () => {
         typeof loadedWasm === "object" && "wasm" in loadedWasm
           ? [...new Uint8Array(loadedWasm.wasm)]
           : null,
+      data:
+        typeof loadedData === "object" && "data" in loadedData
+          ? [...new Uint8Array(loadedData.data)]
+          : null,
     }).toStrictEqual({
       js: "export default 1;",
       json: { json: { a: [1, 2] } },
       wasm: [...wasm],
+      data: [...data],
     });
   });
 

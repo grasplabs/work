@@ -2,12 +2,26 @@
  * A few chats with the organization's agent. A question sent through the
  * API is answered by a model, which the local stack has none of, so the
  * seed creates each chat through the API and writes its transcript into
- * the person's Workspace object, as core stores one: pi's messages, the
- * answers marked as no model's (as core marks its own,
- * `interruptedMessage` in apps/core/src/workspace.ts).
+ * the chat's own object, as core keeps one: pi's log, written through
+ * pi's own storage (its Node adapter over the object's file), with the
+ * chat's own kinds and cursor (apps/core/src/chat-entries.ts), the
+ * answers marked as no model's.
  */
-import type { DatabaseSync } from "node:sqlite";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createModels } from "@earendil-works/pi-ai/models";
+import {
+  AssistantEntry,
+  createRegistry,
+  Harness,
+} from "@earendil-works/pi-durable";
+import type { EntryId } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
+import {
+  piTablePrefix,
+  questionKind,
+  ShownDoc,
+} from "../../apps/core/src/chat-entries.ts";
 import type { PersonKey } from "./company.ts";
 
 export interface ChatSeed {
@@ -157,51 +171,62 @@ const answerMs = 40_000;
 const nextQuestionMs = 6 * 60_000;
 
 /**
- * Writes the chat's transcript into `db`, its person's Workspace object,
- * and moves the chat back to when it started.
+ * Writes the chat's transcript into pi's log in `file`, the chat's own
+ * object, from `start`, when it started: each question and its answer as
+ * the chat's turn keeps them, all shown (`ShownDoc`), and none in what the
+ * agent is told, as no model was asked for them. Written before anything
+ * opens the object's own pi, which then reads them as it opens.
  */
-export const writeTranscript = (
-  db: DatabaseSync,
-  chatId: string,
+export const writeTranscript = async (
+  file: string,
   chat: ChatSeed,
-  now: number
-): void => {
-  const start = now - chat.hoursAgo * 3_600_000;
-  const insert = db.prepare(
-    "INSERT INTO chat_messages (chat_id, message, created_at) VALUES (?, ?, ?)"
+  start: number
+): Promise<void> => {
+  const harness = await Harness.open(
+    await openNodeSqliteStorage(file, { prefix: piTablePrefix }),
+    { models: createModels(), registry: createRegistry() },
+    BACKGROUND_CONTEXT
   );
-  db.exec("BEGIN IMMEDIATE");
   try {
-    db.prepare("UPDATE chats SET created_at = ? WHERE id = ?").run(
-      start,
-      chatId
-    );
-    for (const [index, { question, answer }] of chat.turns.entries()) {
-      const asked = start + index * nextQuestionMs;
-      const answered = asked + answerMs;
-      insert.run(
-        chatId,
-        JSON.stringify({
-          role: "user",
-          content: [{ type: "text", text: question }],
-          timestamp: asked,
-        }),
-        asked
-      );
-      insert.run(
-        chatId,
-        JSON.stringify({
-          role: "assistant",
-          content: [{ type: "text", text: answer }],
-          ...noModel,
-          timestamp: answered,
-        }),
-        answered
-      );
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
+    const root = await harness.root(BACKGROUND_CONTEXT);
+    await root.commit(async (tx) => {
+      const entries: EntryId[] = [];
+      for (const [index, { question, answer }] of chat.turns.entries()) {
+        const asked = start + index * nextQuestionMs;
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const questionEntry = await tx.appendEntry(root.id, {
+          kind: questionKind,
+          model: [
+            {
+              role: "user",
+              content: [{ type: "text", text: question }],
+              timestamp: asked,
+            },
+          ],
+          data: { files: [] },
+        });
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        const answerEntry = await tx.appendEntry(root.id, {
+          kind: AssistantEntry.kind,
+          model: [
+            {
+              role: "assistant",
+              content: [{ type: "text", text: answer }],
+              ...noModel,
+              timestamp: asked + answerMs,
+            },
+          ],
+        });
+        entries.push(questionEntry.id, answerEntry.id);
+      }
+      const unasked = await tx.appendEntry(root.id, {
+        kind: "seed.unasked",
+        edits: entries.map((target) => ({ target, action: "omit" })),
+      });
+      const shown = await tx.doc(ShownDoc);
+      shown.after = unasked.id;
+    }, BACKGROUND_CONTEXT);
+  } finally {
+    await harness.close(BACKGROUND_CONTEXT);
   }
 };

@@ -1,4 +1,3 @@
-import { expectedMessageOf } from "@grasp-os/shared/errors";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
@@ -7,10 +6,13 @@ import type {
   WaitingKind,
   WaitingPart,
 } from "@grasp-os/shared/waiting";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 
 import { readRequestNames } from "../activity/pending.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { deadline, unlessAborted } from "../core.ts";
+import { codeText } from "../error-words.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
@@ -32,6 +34,20 @@ const ofKind = <Kind extends WaitingKind>(
     (item): item is Extract<WaitingItem, { kind: Kind }> => item.kind === kind
   );
 
+/**
+ * What the inbox says of a part it couldn't read: the page's words for
+ * core's code, or, for a failure nobody planned for (core sends no
+ * reference for a part), that some items may be missing.
+ */
+const unreadText = (code: string): string => {
+  const said = code === "internal.unexpected" ? "" : codeText(code, "");
+  return said === ""
+    ? i18n._(
+        msg`Part of your inbox couldn't be loaded, so some items may be missing. Reload the page to try again.`
+      )
+    : said;
+};
+
 /** One part of the feed: what it read of it, or why it couldn't. */
 const partOf = <T>(
   feed: Loaded<WaitingFeed>,
@@ -42,13 +58,9 @@ const partOf = <T>(
     return feed;
   }
   const failed = feed.data.unread.find((unread) => unread.part === part);
-  // Core's own words for why: not translated.
   return failed === undefined
     ? { state: "ready", data: read(feed.data) }
-    : {
-        state: "refused",
-        message: expectedMessageOf(failed.code) ?? failed.code,
-      };
+    : { state: "refused", message: unreadText(failed.code) };
 };
 
 /**
@@ -90,13 +102,15 @@ export const readWaiting = async (
       item.kind === "workflowChanged" ||
       item.kind === "packageNotice" ||
       item.kind === "stoppedEvents" ||
+      item.kind === "droppedEvents" ||
       item.kind === "appMessage"
         ? [item.notification]
         : []
     );
     const accounts = new Map(
       read.items.flatMap((item) =>
-        item.kind === "stoppedEvents" && item.account !== null
+        (item.kind === "stoppedEvents" || item.kind === "droppedEvents") &&
+        item.account !== null
           ? [[item.notification.connection, item.account] as const]
           : []
       )

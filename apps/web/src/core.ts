@@ -38,23 +38,33 @@ export const connectCore = (): RpcStub<CoreApi> => {
   return api;
 };
 
-/** How long a read from core may take before core counts as unreachable. */
+/** How long a read from core may take before the page gives up on it. */
 export const timeoutMs = 5000;
 
 /** What the page says when core can't be reached, in the page's language. */
 const unreachable = (): string =>
   t`Grasp can't be reached right now. Try again in a moment.`;
 
+/** What the page says when a call went out and no answer came in time. */
+const slow = (): string =>
+  t`Grasp is taking longer than usual. Try again in a moment.`;
+
 /**
- * Core didn't answer in time, or no connection to it came in time: out of
- * reach, not a refusal. Its message is what the person reads.
+ * Core didn't answer in time: no connection to it came in time, out of
+ * reach; or, `asked`, the call went out on a connection that looked open
+ * and no answer came (core-connection.ts `readWithin` tells them apart),
+ * which is said as core being slow: most likely, though a socket that died
+ * without saying so looks the same until the heartbeat lets it go. Not a
+ * refusal either way. Its message is what the person reads.
  */
 export class CoreTimeoutError extends Error {
   readonly ms: number;
+  readonly asked: boolean;
 
-  constructor(ms: number) {
-    super(unreachable());
+  constructor(ms: number, { asked = false }: { asked?: boolean } = {}) {
+    super(asked ? slow() : unreachable());
     this.ms = ms;
+    this.asked = asked;
     this.name = "CoreTimeoutError";
   }
 }

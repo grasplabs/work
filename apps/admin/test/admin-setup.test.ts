@@ -6,12 +6,10 @@ import { eq, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { needsOf } from "../src/admin/setup-status.tsx";
-import { followPaceOf } from "../src/admin/setup.tsx";
 import { getClientSetup } from "../src/clients/setup.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { clientDeploys, clients } from "../src/db/schema.ts";
 import { rotateClientSecrets } from "../src/deploy/rotation.ts";
-import { getClientHosting } from "../src/hosting/placement.ts";
 import { importReleases } from "../src/releases/import.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -29,7 +27,7 @@ const cloudflare = mockCloudflareApi(token);
 mockAccess();
 
 const db = adminDatabase(env.DB);
-const staff = { email: "ops@grasp.test", sub: "sub-ops" };
+const staff = { email: "ops@grasp.test" };
 
 /**
  * An active client running a new release, as a deploy made it live, whose
@@ -133,6 +131,14 @@ describe("an organization's Setup", () => {
       settings: textOf(sectionOf(settings.html, "secrets")).includes(
         "Generation1Last rotatedNeverLiveYes"
       ),
+      // Its mail as the gateway keeps it, and what staff do to it.
+      mail: [
+        "Sent today0 of 1,000",
+        "StatusSending",
+        "Daily limit",
+        "Set limit",
+        "Stop its mail",
+      ].map((text) => textOf(sectionOf(settings.html, "mail")).includes(text)),
     }).toStrictEqual({
       header: [true, true, true, true, true, true],
       activity: true,
@@ -152,6 +158,7 @@ describe("an organization's Setup", () => {
         allReleases: true,
       },
       settings: true,
+      mail: [true, true, true, true, true],
     });
   });
 
@@ -159,13 +166,13 @@ describe("an organization's Setup", () => {
     const acme = await liveClient(emptyAdminSnapshot("Acme"));
     const beta = await publishRelease({ notes: "fix(core): on beta" });
     await importReleases(env.RELEASES, db);
-    await onChannel(beta.id, "beta");
+    const rolloutId = await onChannel(beta.id, "beta");
     await rotateClientSecrets(db, staff, acme.clientId, new Date());
     await moveTo(env, staff, {
       clientId: acme.clientId,
       channel: "beta",
     });
-    // Its deploy of Beta's release failed, as the reconciler records it.
+    // Its deploy of Beta's release failed, as Beta's rollout records it.
     const now = new Date();
     await db.insert(clientDeploys).values({
       clientId: acme.clientId,
@@ -175,6 +182,7 @@ describe("an organization's Setup", () => {
       error: "cloudflare_400_10000",
       startedAt: now,
       endedAt: now,
+      rolloutId,
     });
     const status = { html: (await setupPage(acme.clientId)) ?? "" };
     const history = { html: (await setupPage(acme.clientId, "history")) ?? "" };
@@ -220,17 +228,10 @@ describe("an organization's Setup", () => {
     });
   });
 
-  it("reads itself again every few seconds while a deploy is due or out, and only now and then once it runs what it should or its deploy failed; a platform fault's retry is due, and no need", async () => {
+  it("lists a deploy that failed on the release it should run as needing someone, and not a platform fault, which is tried again by itself", async () => {
     const acme = await liveClient(emptyAdminSnapshot("Acme"));
     /** The clock its Setup is read at: noon, 30 November 2026, UTC. */
     const readAt = new Date(Date.UTC(2026, 10, 30, 12, 0));
-    const paceOf = async (): Promise<number | null> => {
-      const setup = await getClientSetup(env, acme.clientId, readAt);
-      if (setup === null) {
-        throw new Error("The client has no Setup");
-      }
-      return followPaceOf(setup, await getClientHosting(env, acme.clientId));
-    };
     /** What its Setup lists as needing someone, of its deploy alone. */
     const needKinds = async () => {
       const setup = await getClientSetup(env, acme.clientId, readAt);
@@ -241,55 +242,37 @@ describe("an organization's Setup", () => {
             .filter((kind) => kind === "deploy");
     };
 
-    const settled = await paceOf();
-    // A newer release reaches its channel: the reconciler deploys it at
-    // its next tick, with nobody on this page doing anything.
+    // A newer release reaches its channel, and the pass deploys it.
     const beta = await publishRelease({ notes: "fix(core): rolled out" });
     await importReleases(env.RELEASES, db);
-    await onChannel(beta.id, "beta");
+    const rolloutId = await onChannel(beta.id, "beta");
     await moveTo(env, staff, {
       clientId: acme.clientId,
       channel: "beta",
     });
-    const due = await paceOf();
     await db.insert(clientDeploys).values({
       clientId: acme.clientId,
       releaseId: beta.id,
       runId: `deploy-${crypto.randomUUID().slice(0, 8)}`,
       status: "deploying",
       startedAt: readAt,
+      rolloutId,
     });
-    const out = await paceOf();
     // Failed on the release it should run: it waits for staff to retry.
     await db
       .update(clientDeploys)
       .set({ status: "failed", error: "cloudflare_400_10000", endedAt: readAt })
       .where(eq(clientDeploys.clientId, acme.clientId));
-    const failed = await paceOf();
     const failedNeeds = await needKinds();
     // A platform fault instead: the pass tries it again by itself.
     await db
       .update(clientDeploys)
       .set({ error: "cloudflare_429_971" })
       .where(eq(clientDeploys.clientId, acme.clientId));
-    const retrying = await paceOf();
     const retryingNeeds = await needKinds();
 
-    expect({
-      watched: settled !== null,
-      closerWhileDue: due !== null && settled !== null && due < settled,
-      asCloseWhileOut: out === due,
-      failedAsSettled: failed === settled,
-      failedNeeds,
-      retryingAsDue: retrying === due,
-      retryingNeeds,
-    }).toStrictEqual({
-      watched: true,
-      closerWhileDue: true,
-      asCloseWhileOut: true,
-      failedAsSettled: true,
+    expect({ failedNeeds, retryingNeeds }).toStrictEqual({
       failedNeeds: ["deploy"],
-      retryingAsDue: true,
       retryingNeeds: [],
     });
   });

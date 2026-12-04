@@ -126,7 +126,7 @@ export const currentVersions = sqliteTable(
      * The version the source's memories were last judged against
      * (quotes.ts): its out memories (`memory_outs`) count only while this
      * is `version_row`. Set with the pointer by an add; a path that moves
-     * the pointer without judging (a restore, an older release) leaves it
+     * the pointer without judging (a restore) leaves it
      * behind, and the source's out memories then count for no one until it
      * is judged again. Added by a later migration than the table's: null
      * in a store made before it.
@@ -720,30 +720,6 @@ export const knownGroups = sqliteTable("known_groups", {
 });
 
 /**
- * What a person's erasure in the shared store hid, a row a version: by
- * number under the SHA-256 of its source's key. Neither written nor read
- * since that erasure went (GRA-1903). Kept, as expand then contract asks:
- * a release an admin rolls back to reads it as it adds a version, so it
- * is dropped in a later release (GRA-1907).
- */
-export const erasedVersions = sqliteTable(
-  "erased_versions",
-  {
-    erasure: text()
-      .notNull()
-      .references(() => erasures.key),
-    /** The SHA-256 of the source's key, in hex. */
-    subject: text().notNull(),
-    version: integer().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.erasure, table.subject, table.version] }),
-    // An add numbers a source's next version past every one erased.
-    index("erased_versions_subject_idx").on(table.subject, table.version),
-  ]
-);
-
-/**
  * A passage the host's model can't embed (embedding.ts), by its model and
  * its text's SHA-256: the embedder's own answer for that text. Passed
  * over for that model, so the rest of its source goes on; cleared by a
@@ -892,9 +868,8 @@ export const restores = sqliteTable("restores", {
  * `sweepWork`): the last erasure (`erasures.rowid`) its pass was started
  * for, and where its listing of `exports/` goes on (null once it is
  * through), saved after each key; and the last erasure every export was
- * checked against. One row at most. A store whose rows were lost, or
- * rolled back, replays its ledger into `erasures` past both, so both are
- * due again.
+ * checked against. One row at most. A store whose rows were lost replays
+ * its ledger into `erasures` past both, so both are due again.
  */
 export const exportSweep = sqliteTable(
   "export_sweep",
@@ -982,27 +957,19 @@ export const memories = sqliteTable(
     quote: text(),
     // The version it rests on, by its source's key and its number, and
     // its readers, by their set's key (`reader_sets.key`): never by a
-    // row id, which a release before memories may delete (an admin's
-    // rollback) and SQLite then give to another version or group. A
-    // memory whose version or set is gone is read by no one and deleted
-    // when the store starts if an erasure covered it (erasure.ts
-    // `replayMemoryErasures`); a set an older release dropped is made
-    // again from its key.
+    // row id, which SQLite may give to another version or group once
+    // its row is deleted. A memory whose version or set is gone is read
+    // by no one.
     source: text(),
     version: integer(),
-    /**
-     * The SHA-256 of `source`, as the erasure ledger names it: how a
-     * replay of the store's erasures at start finds what they covered
-     * (erasure.ts `replayMemoryErasures`).
-     */
+    /** The SHA-256 of `source`, as the erasure ledger names it. */
     subject: text(),
     writer: text(),
     /**
      * The SHA-256 of the writer's lineage (`lineage`), as the erasure
      * ledger names a writer: how a read finds the writer's erasures, and a
      * replay what they covered (erasure.ts). Null for a source's memory.
-     * Set by every add and restore: no release before it wrote a writer's
-     * memories to the shared store.
+     * Set by every add and restore.
      */
     writerSubject: text("writer_subject"),
     lineage: text().notNull(),
@@ -1051,7 +1018,6 @@ export const memories = sqliteTable(
       table.valueKey
     ),
     index("memories_version_idx").on(table.source, table.version),
-    index("memories_subject_idx").on(table.subject, table.version),
     index("memories_readers_idx").on(table.readers),
     // A writer's memories learned before its erasure: what the erasure
     // deletes, a batch at a time (erasure.ts `eraseWriterBatch`).
@@ -1199,7 +1165,6 @@ export const memoryExtractions = sqliteTable(
     primaryKey({ columns: [table.source, table.version, table.readers] }),
     index("memory_extractions_lineage_idx").on(table.lineage, table.version),
     index("memory_extractions_readers_idx").on(table.readers),
-    index("memory_extractions_subject_idx").on(table.subject, table.version),
   ]
 );
 
@@ -1231,22 +1196,6 @@ export const memoryEraseFailures = sqliteTable(
   (table) => [
     index("memory_erase_failures_order_idx").on(table.failures, table.memory),
   ]
-);
-
-/**
- * How far the start-up replay of erasures on memories has come (erasure.ts
- * `replayMemoryErasures`): the highest `erasures` rowid it applied. One
- * row. A table older releases do not know, so an erasure one records
- * after a rollback is above it, and replayed after the roll forward; a
- * restore brings the mark back with its copy.
- */
-export const memoryErasureReplay = sqliteTable(
-  "memory_erasure_replay",
-  {
-    id: integer().primaryKey(),
-    through: integer().notNull(),
-  },
-  () => [check("memory_erasure_replay_one", sql.raw("id = 1"))]
 );
 
 /**
@@ -1320,8 +1269,7 @@ export const memoryIns = sqliteTable(
  * `turn`, the source whose pass was served last, so the next turn goes to
  * the next unjudged source after it (null when none is left, and when its
  * pointer goes). `through` moves on by the catch-up's
- * scan, or by an add when no memory lies between it and the add's first:
- * a memory an older release added unjudged keeps it behind.
+ * scan, or by an add when no memory lies between it and the add's first.
  */
 export const memoryJudging = sqliteTable(
   "memory_judging",
@@ -1433,9 +1381,8 @@ export const events = sqliteTable(
     /**
      * The system the step was in: its connector, as the host's catalog
      * names it (GRA-1764), so a step that writes into another system than
-     * the one before it shows as data copied between them. Nullable, as a
-     * column a release adds: the release before keeps events without one
-     * (rolled back to), and routines-observed.ts leaves those out.
+     * the one before it shows as data copied between them. Every add
+     * names one: those kept before it did are deleted (migration 0034).
      */
     system: text(),
     /** Whether the step changed something in its system: null with `system`. */

@@ -25,7 +25,7 @@ import {
 //
 // A command is delivered, not called: today the admin posts it straight to
 // the company's core, signed with the key both derive from the client's
-// auth secret for this purpose alone, as it asks for the snapshot. An
+// admin call secret for this purpose alone, as it asks for the snapshot. An
 // on-prem core that only connects out will fetch its pending commands
 // instead and hand them to the same handler. So a command never answers
 // with data: what changed shows in the next snapshot, and it applies once
@@ -42,8 +42,8 @@ import {
 // - A command caught on its way and delivered later for the first time:
 //   it carries when it was issued, and core takes it only within a few
 //   minutes of that.
-// - Grasp steering where the company ended its access, or after the window
-//   it gave: core checks the company's staff window before it applies one.
+// - Grasp steering where the company keeps its staff out: core checks the
+//   company's Grasp staff access before it applies one.
 // - A malformed or oversized command: the envelope is bounded in bytes and
 //   every payload is checked against its type's schema before anything is
 //   applied.
@@ -79,6 +79,8 @@ const commandPayloads = {
   "onboarding.ask_in": z.strictObject({ team: rosterTeamSchema.shape.id }),
   /** Sends someone's failed mail again. */
   "onboarding.send_mail_again": z.strictObject({ person: personId }),
+  /** Sends now the mail a day's limit holds: staff changed its limit, or started its mail again. */
+  "onboarding.deliver_mail": none,
   /** Gives someone who lost their device a new start: what they said goes. */
   "onboarding.new_start": z.strictObject({ person: personId }),
   /** Grasp's go: opens the company's Grasp to everyone. */
@@ -127,6 +129,7 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
   commandOf("onboarding.remind"),
   commandOf("onboarding.ask_in"),
   commandOf("onboarding.send_mail_again"),
+  commandOf("onboarding.deliver_mail"),
   commandOf("onboarding.new_start"),
   commandOf("onboarding.gate.open"),
   commandOf("onboarding.gate.close"),
@@ -165,6 +168,7 @@ export const adminCommandEnvelopeSchema = z.discriminatedUnion("type", [
   envelopeOf("onboarding.remind"),
   envelopeOf("onboarding.ask_in"),
   envelopeOf("onboarding.send_mail_again"),
+  envelopeOf("onboarding.deliver_mail"),
   envelopeOf("onboarding.new_start"),
   envelopeOf("onboarding.gate.open"),
   envelopeOf("onboarding.gate.close"),

@@ -1,9 +1,15 @@
 /**
- * Platform's Readiness (src/admin/readiness.ts): a figure that says at a
+ * Platform's Readiness (src/deploy/readiness.ts): a figure that says at a
  * glance whether anything stops onboarding, the lines that aren't ready
  * while one isn't, and the one-line banner across the frame while a
  * required line isn't ready.
  */
+import type {
+  CheckLink,
+  CheckStatus,
+  Readiness,
+  ReadinessCheck,
+} from "@grasp-os/shared/deployer/platform";
 import { Alert, AlertAction, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -20,12 +26,6 @@ import { Stat } from "@grasp-os/ui/components/stat";
 import { Link } from "@tanstack/react-router";
 
 import { PagePart } from "./page-part.tsx";
-import type {
-  CheckLink,
-  CheckStatus,
-  Readiness,
-  ReadinessCheck,
-} from "./readiness.ts";
 
 /** Where Platform holds its checklist, for a link to it. */
 export const readinessId = "readiness";

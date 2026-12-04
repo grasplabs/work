@@ -1,3 +1,4 @@
+import { pageFramePath } from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
@@ -11,6 +12,27 @@ const routed = async (path: string) =>
   await exports.default.fetch(`https://core${path}`, {
     headers: { [routerSecretHeader]: env.ROUTER_SECRET },
   });
+
+/** The same, to a core with `coreEnv`. */
+const routedIn = async (coreEnv: Env, path: string) =>
+  await worker.fetch(
+    new Request(`https://core${path}`, {
+      headers: { [routerSecretHeader]: env.ROUTER_SECRET },
+    }),
+    coreEnv,
+    createExecutionContext()
+  );
+
+/**
+ * Where the interview page holds its voice conversation on every
+ * deployment: ElevenLabs's usual hosts, as Grasp's ElevenLabs workspace
+ * has no EU data residency.
+ */
+const usualVoice = [
+  "wss://livekit.rtc.elevenlabs.io",
+  "https://livekit.rtc.elevenlabs.io",
+  "wss://api.elevenlabs.io",
+];
 
 const whitespace = /\s+/u;
 
@@ -94,6 +116,71 @@ describe("security headers on the frontend", () => {
     }
   });
 
+  it("lets the interview page alone reach its voice conversation, at ElevenLabs's EU residency hosts alone", async () => {
+    const interview = await Promise.all(
+      ["/interview", "/Interview/", "/interview?lang=nl"].map(
+        async (path) => await routed(path)
+      )
+    );
+    const elsewhere = await Promise.all(
+      ["/interviews", "/interview/other", "/apps/interview"].map(
+        async (path) => await routed(path)
+      )
+    );
+    expect({
+      interview: interview.map((response) =>
+        policyOf(response).get("connect-src")
+      ),
+      elsewhere: elsewhere.map((response) =>
+        policyOf(response).get("connect-src")
+      ),
+    }).toStrictEqual({
+      interview: interview.map(() => ["'self'", ...usualVoice]),
+      elsewhere: elsewhere.map(() => ["'self'"]),
+    });
+  });
+
+  it("lets the interview page alone reach ElevenLabs's usual hosts, whatever the deployment's setting", async () => {
+    const interviewWith = async (setting: string) =>
+      policyOf(
+        await routedIn(
+          { ...env, PLATFORM_AI_USUAL_HOSTS: setting },
+          "/interview"
+        )
+      ).get("connect-src");
+    // Pages whose policy no setting changes, the page frame's among them.
+    const others = [...pages, "/interviews", pageFramePath];
+    const othersWith = async (setting: string) =>
+      await Promise.all(
+        others.map(async (path) => {
+          const response = await routedIn(
+            { ...env, PLATFORM_AI_USUAL_HOSTS: setting },
+            path
+          );
+          return response.headers.get("content-security-policy");
+        })
+      );
+    const unset = await othersWith("");
+    expect({
+      interview: await Promise.all([
+        interviewWith(""),
+        interviewWith("elevenlabs"),
+        interviewWith("openai"),
+      ]),
+      others: await Promise.all([
+        othersWith("elevenlabs"),
+        othersWith("openai"),
+      ]),
+    }).toStrictEqual({
+      interview: [
+        ["'self'", ...usualVoice],
+        ["'self'", ...usualVoice],
+        ["'self'", ...usualVoice],
+      ],
+      others: [unset, unset],
+    });
+  });
+
   it("allows no plugins and no <base> that re-points relative URLs", async () => {
     for (const response of await eachPage()) {
       const policy = policyOf(response);
@@ -161,9 +248,9 @@ describe("security headers on the page frame", () => {
     }
   });
 
-  it("is an opaque sandbox, framed only by the product page, that reaches nothing, parses no markup a script writes and runs no script but its build's", async () => {
-    // Without a build: no script at all. With one, only that build's
-    // (page-bridge.test.ts).
+  it("is an opaque sandbox, framed only by the product page, that reaches nothing, parses markup a script writes only through its own policy and runs no script but its build's", async () => {
+    // Without a build: no script at all, so no worker either. With one,
+    // only that build's (page-bridge.test.ts).
     const policy = policyOf(await routed("/page-frame"));
     expect(Object.fromEntries(policy)).toStrictEqual({
       sandbox: ["allow-scripts"],
@@ -179,7 +266,7 @@ describe("security headers on the page frame", () => {
       "base-uri": ["'none'"],
       "frame-ancestors": ["'self'"],
       "require-trusted-types-for": ["'script'"],
-      "trusted-types": ["'none'"],
+      "trusted-types": ["default"],
       webrtc: ["'block'"],
     });
   });

@@ -131,6 +131,7 @@ export const sayThere = async (
     | "alreadyAnswered"
     | "cardTooLong"
     | "changedSince"
+    | "expired"
     | "heldLater"
     | "removed"
     | "undoFailed",
@@ -266,14 +267,78 @@ const notConfirmable = async (
 };
 
 /**
+ * Why a confirmed write ran nothing, if `error` says it didn't: its day
+ * ended as it was pressed, connect declining it unrun (`expired`); or it
+ * changed or went since the card showed it (`changedSince`).
+ */
+const unrunAs = (error: unknown): "expired" | "changedSince" | undefined => {
+  const code = connectErrors.codeOf(error);
+  if (code === "connect.pending_expired") {
+    return "expired";
+  }
+  return code === "connect.pending_changed" ||
+    agentErrors.codeOf(error) === "agent.held_call_not_found"
+    ? "changedSince"
+    : undefined;
+};
+
+/**
+ * The line for a confirmed write that failed for a cause it can name, by
+ * its code; any other failure says only that one change didn't work
+ * (`stopped`).
+ */
+const stopReasons: Readonly<Record<string, PressLine>> = {
+  "connect.action_failed": "stoppedRefused",
+  "connect.server_unavailable": "stoppedUnavailable",
+  "connect.connection_inactive": "stoppedConnection",
+  "connect.connection_not_found": "stoppedConnection",
+  "connect.class_off": "stoppedNotAllowed",
+  "connect.class_unknown": "stoppedNotAllowed",
+  "connect.tool_blocked": "stoppedNotAllowed",
+  "connect.tool_off": "stoppedNotAllowed",
+  "connect.tool_not_read_only": "stoppedNotAllowed",
+  "connect.never": "stoppedNotAllowed",
+  "connect.app_reads_limited": "stoppedNotAllowed",
+  "connect.resource_not_pointed": "stoppedNotAllowed",
+  "connect.mailbox_not_pointed": "stoppedNotAllowed",
+  "connect.http_refused": "stoppedNotAllowed",
+  "permission.denied": "stoppedNotAllowed",
+  "permission.person_inactive": "stoppedNotAllowed",
+  "agent.held_call_failed": "stoppedApp",
+};
+
+/**
+ * `stopReasons`' line for `error`, or `stopped`. A service turned a change
+ * down only when it said something (`details.output`): connect's own
+ * unexpected failure after it took the call is `connect.action_failed`
+ * too, with nothing from any service (`markTaken`).
+ */
+const stopLineOf = (error: unknown): PressLine => {
+  if (!isExpectedError(error) || !Object.hasOwn(stopReasons, error.code)) {
+    return "stopped";
+  }
+  if (
+    error.code === "connect.action_failed" &&
+    typeof error.details?.output !== "string"
+  ) {
+    return "stopped";
+  }
+  return stopReasons[error.code] ?? "stopped";
+};
+
+/**
  * How confirmed write `write` that failed ended, as its card shows it. A
  * connection's write its pause refused before connect took it
  * (`connect.rate_limited`, not `wasTaken`) still waits, to confirm again
- * in the `minutes` the pause has left, as connect said them.
+ * in the `minutes` the pause has left, as connect said them. One that
+ * lapsed or changed meanwhile ran nothing, which the card says only when
+ * no write before it on the card ran (`ranBefore`); else it says the
+ * press stopped there.
  */
 const failedAs = (
   error: unknown,
-  write: StillHeld
+  write: StillHeld,
+  ranBefore: boolean
 ):
   | { state: "held"; minutes: number }
   | { state: Exclude<WriteState, "held">; outcome: PressLine } => {
@@ -293,13 +358,11 @@ const failedAs = (
   if (code === "connect.outcome_unknown") {
     return { state: "unknown", outcome: "unknownOutcome" };
   }
-  if (
-    code === "connect.pending_changed" ||
-    agentErrors.codeOf(error) === "agent.held_call_not_found"
-  ) {
-    return { state: "skipped", outcome: "changedSince" };
+  const unrun = unrunAs(error);
+  if (unrun !== undefined) {
+    return { state: "skipped", outcome: ranBefore ? "stopped" : unrun };
   }
-  return { state: "failed", outcome: "stopped" };
+  return { state: "failed", outcome: stopLineOf(error) };
 };
 
 /** Confirms, or with `confirm` false declines, one write of the card, as `identity`, `via` `platform`. */
@@ -321,6 +384,32 @@ const decide = async (
   await (confirm
     ? confirmPendingAction(env, identity, id, inputHash, platform)
     : declinePendingAction(env, identity, id, platform));
+};
+
+/**
+ * Whether a write on the card `press` names lapsed (`endsAt`): Confirm can
+ * run nothing on it any more, whatever still waits until connect's clock
+ * declines it; Cancel still declines what does.
+ */
+const lapsed = (press: Press): boolean =>
+  press.endsAt !== undefined && press.endsAt <= Date.now();
+
+/** Declines each of `held`, one at a time, each marked skipped on its card. */
+const declineEach = async (
+  env: Env,
+  identity: Identity,
+  platform: string,
+  held: readonly StillHeld[]
+): Promise<void> => {
+  for (const write of held) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
+      await decide(env, identity, platform, write, false);
+    } catch (error) {
+      log.warn("channel.decline_failed", errorFields(error));
+    }
+    write.view.state = "skipped";
+  }
 };
 
 /**
@@ -374,7 +463,9 @@ const offerAgain = async (
 /**
  * Runs a press on a card of held writes: Confirm runs exactly the card's
  * writes, in order, once, stopping at the first that fails; Cancel
- * declines them. Anything else, or a card pressed before, runs nothing.
+ * declines them. Anything else, a card pressed before, or a Confirm on
+ * one a write of which lapsed (`expired`, which ends the card), runs
+ * nothing.
  */
 export const pressCard = async (
   env: Env,
@@ -393,6 +484,7 @@ export const pressCard = async (
     await sayThere(event, "changedSince", locale);
     return;
   }
+  const expired = lapsed(press);
   const first = await state.setIfNotExists(
     pressedKey(platform, event),
     true,
@@ -413,8 +505,10 @@ export const pressCard = async (
     locale,
   });
   if (named === null) {
-    log.info("channel.press_refused", { platform, reason: "changed" });
-    await sayThere(event, "changedSince", locale);
+    // Gone: lapsed and declined by connect's clock, or decided or changed.
+    const why = expired ? "expired" : "changedSince";
+    log.info("channel.press_refused", { platform, reason: why });
+    await sayThere(event, why, locale);
     return;
   }
   // As their card lists them, whatever order the press names them in
@@ -422,6 +516,21 @@ export const pressCard = async (
   const held = named.toSorted(inOrderAsked);
   // As the card showed them, what the model wrote inert (held.ts).
   const writes: HeldWriteView[] = held.map(({ view }) => view);
+  const shown = (outcome?: PressOutcome) => ({
+    locale,
+    platform,
+    writes,
+    ...(outcome === undefined ? {} : { outcome }),
+  });
+  if (confirming && expired) {
+    // The card ends, as every press that runs nothing more does.
+    log.info("channel.press_refused", { platform, reason: "expired" });
+    for (const write of writes) {
+      write.state = "skipped";
+    }
+    await editCard(event, shown("expired"));
+    return;
+  }
   // Confirm only what a card to confirm could carry (`notConfirmable`): a
   // press sent with a card's writes that has Cancel alone runs nothing.
   const refused = confirming
@@ -432,22 +541,8 @@ export const pressCard = async (
     await sayThere(event, refused, locale);
     return;
   }
-  const shown = (outcome?: PressOutcome) => ({
-    locale,
-    platform,
-    writes,
-    ...(outcome === undefined ? {} : { outcome }),
-  });
   if (!confirming) {
-    for (const write of held) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
-        await decide(env, identity, platform, write, false);
-      } catch (error) {
-        log.warn("channel.decline_failed", errorFields(error));
-      }
-      write.view.state = "skipped";
-    }
+    await declineEach(env, identity, platform, held);
     await editCard(event, shown("cancelled"));
     return;
   }
@@ -464,7 +559,7 @@ export const pressCard = async (
       await decide(env, identity, platform, still, true);
       write.state = "done";
     } catch (error) {
-      const ended = failedAs(error, still);
+      const ended = failedAs(error, still, index > 0);
       write.state = ended.state;
       if (ended.state === "held") {
         // Nothing of it was taken: it and the rest still wait, offered

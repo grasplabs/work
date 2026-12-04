@@ -1,4 +1,5 @@
 import type { AppVersion, FileChanges, FileDiff } from "./apps.ts";
+import type { PreviewBuilt } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { SubscriptionApi } from "./pages.ts";
 import type { Subject } from "./subject.ts";
@@ -163,6 +164,26 @@ export interface LiveVersion {
 }
 
 /**
+ * What a page that follows a draft is told (`DraftsApi.watch`): the
+ * draft's revision, and, of an App's, what its preview built of that
+ * revision once it did (`preview`), so an open preview takes it without
+ * asking.
+ */
+export interface DraftTold {
+  revision: number;
+  preview?: PreviewBuilt;
+}
+
+/**
+ * How a page follows a draft (`DraftsApi.watch`): `builds` by a page that
+ * hosts an App's preview frame, which takes them; a page that shows none
+ * is told revisions alone.
+ */
+export interface DraftWatchOptions {
+  builds?: true;
+}
+
+/**
  * The drafts of Apps and workflows, for their builders (`drafts`): read
  * one, step back to a checkpoint, discard it, follow it and publish it.
  * Writing one is the subject's own (an App's files and definition, a
@@ -189,8 +210,9 @@ export interface DraftsApi {
    * into the draft over `revision`, the one the person read, as their own
    * checkpoint; refused with `draft.conflict` once anyone wrote since. An
    * App's TypeScript is fixed and formatted as the lint does safely, and
-   * its definition changes only through `apps.define`; a workflow's draft
-   * is its one file, `workflow.json`, written whole. For builders.
+   * its definition changes only through `apps.define`. An App's alone: a
+   * workflow's draft is written with `workflowResources.edit`
+   * (`draft.invalid` here). For builders.
    */
   write: (
     subject: Subject,
@@ -213,13 +235,16 @@ export interface DraftsApi {
    */
   discard: (subject: Subject, revision: number) => Promise<void>;
   /**
-   * Follows the draft: `onRevision` hears its revision after each write,
-   * whoever made it, until the hold is released or the person no longer
-   * builds the subject.
+   * Follows the draft: `onTold` hears its revision after each write,
+   * whoever made it, and, of an App's with `builds`, each build of its
+   * preview once built (`DraftTold`), until the hold is released or the
+   * person no longer builds the subject. It is told the latest at once as
+   * it follows.
    */
   watch: (
     subject: Subject,
-    onRevision: (revision: number) => void
+    onTold: (told: DraftTold) => void,
+    options?: DraftWatchOptions
   ) => Promise<SubscriptionApi>;
   /**
    * Checks the draft as publishing checks it: an App's builds, types,
@@ -279,9 +304,7 @@ export interface VersionsApi {
 export const draftErrors = defineErrorFamily({
   "draft.invalid": "That isn't a valid request for a draft.",
   "draft.conflict":
-    "Someone else changed the draft at the same time. Read it again and retry.",
-  "draft.empty": "The draft has no changes to publish.",
-  "draft.checkpoint_not_found": "The draft has no such checkpoint.",
-  "draft.unavailable":
-    "The draft can't be reached for a moment while Grasp updates. Try again.",
+    "Someone else changed this at the same time. Check the changes, then try again.",
+  "draft.empty": "There are no changes to publish.",
+  "draft.checkpoint_not_found": "This earlier version is no longer available.",
 });

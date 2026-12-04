@@ -11,15 +11,15 @@ import { toBase64, toHex } from "@grasp-os/shared/encoding";
 import { transcriptFileMaxBytes } from "@grasp-os/shared/kickoff";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { signInConfig } from "./sign-in-config.ts";
-import { auditedDuring, routed, signedInApi, withSignIn } from "./sign-in.ts";
+import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
+import { adminCallSecret } from "./test-env.ts";
 
 // The kickoff brought in from Grasp's admin (src/admin-kickoff.ts,
 // GRA-1099). The ways it can fail, tried first:
@@ -30,12 +30,12 @@ import { auditedDuring, routed, signedInApi, withSignIn } from "./sign-in.ts";
 // - A request caught on its way sent again later, or one malformed:
 //   refused.
 // - A file too large, not base64, or of a kind that isn't a transcript.
-// - Grasp acting while the company keeps it out: no staff window, or the
-//   company's admin ended staff access, before or while it is read.
+// - Grasp acting while the company keeps its staff out (its Grasp staff
+//   access off), before or while it is read.
 // - What was said leaving the company's Grasp in the answer.
 //
-// Then that it seeds Stephen's context as the staff page did, on record by
-// the staff member the admin names. The model provider behind connect is
+// Then that it seeds Stephen's context, on record by the staff member the
+// admin names. The model provider behind connect is
 // the outside system (test/model-provider.ts).
 
 const idp = mockIdp();
@@ -90,7 +90,7 @@ const answer: ProviderReply = {
 /** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
 const signatureOf = async (
   body: string,
-  secret = env.BETTER_AUTH_SECRET,
+  secret = adminCallSecret(),
   purpose = adminKickoffPurpose
 ): Promise<string> => {
   const key = await hkdfHmacKey(secret, purpose, ["sign"]);
@@ -177,12 +177,6 @@ const keptAt = async (): Promise<string | null> => {
 };
 
 describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
-  afterEach(async () => {
-    await env.DB.prepare(
-      "UPDATE onboarding_gate SET staff_ended_at = NULL"
-    ).run();
-  });
-
   it("can't be read while the company has connected no AI provider, and keeps nothing", async () => {
     // First in the file: no test before it connected a provider.
     const before = await keptAt();
@@ -214,7 +208,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
           send(fresh, {
             signature: await signatureOf(
               fresh,
-              env.BETTER_AUTH_SECRET,
+              adminCallSecret(),
               adminSnapshotPurpose
             ),
           }),
@@ -295,31 +289,18 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
     });
   });
 
-  it("is refused while the company keeps Grasp out: no staff window, one that has closed, or staff access ended", async () => {
-    const day = 24 * 60 * 60 * 1000;
-    const noWindow = withSignIn({ staff: undefined });
-    const closed = withSignIn({
-      staff: {
-        ...signInConfig.staff,
-        opened: new Date(Date.now() - 3 * day).toISOString(),
-        until: new Date(Date.now() - day).toISOString(),
-      },
-    });
+  it("is refused while the company keeps Grasp out", async () => {
     const before = await keptAt();
+    const { api: admin } = await signedInApi(idp, "admin");
     const { requests, result } = await answering([answer], async () => {
-      const outside = await Promise.all([
-        asAdmin(pasted(dutch), noWindow),
-        asAdmin(pasted(dutch), closed),
-      ]);
-      const { api: admin } = await signedInApi(idp, "admin");
-      await admin.onboardingGate.endStaffAccess();
-      const ended = await Promise.all([
+      await keepStaffOut(admin);
+      const out = await Promise.all([
         asAdmin(pasted(dutch)),
         asAdmin({ kind: "read" }),
         asAdmin({ kind: "answer", field: "languages", text: "Nederlands" }),
       ]);
       return await Promise.all(
-        [...outside, ...ended].map(async (response) => ({
+        out.map(async (response) => ({
           status: response.status,
           code: await codeOf(response),
         }))
@@ -330,36 +311,23 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
       read: requests.length,
       kept: (await keptAt()) === before,
     }).toStrictEqual({
-      result: Array.from({ length: 5 }, () => ({
+      result: Array.from({ length: 3 }, () => ({
         status: 403,
-        code: "onboarding.staff_only",
+        code: "org_settings.staff_access_off",
       })),
       read: 0,
       kept: true,
     });
   });
 
-  it("lets the admin in through an open window that names no staff sign-in", async () => {
-    const adminOnly = withSignIn({
-      staff: {
-        role: "admin",
-        scope: "onboarding",
-        opened: signInConfig.staff.opened,
-        until: signInConfig.staff.until,
-      },
-    });
-    const response = await asAdmin({ kind: "read" }, adminOnly);
-    expect(response.status).toBe(200);
-  });
-
-  it("keeps nothing when the company ends Grasp's access while it is read", async () => {
+  it("keeps nothing when the company keeps Grasp out while it is read", async () => {
     const before = await keptAt();
     const { api: admin } = await signedInApi(idp, "admin");
     const { requests, result } = await answering(
       [answer],
       async () => await asAdmin(pasted(dutch)),
       async () => {
-        await admin.onboardingGate.endStaffAccess();
+        await keepStaffOut(admin);
       }
     );
     expect({
@@ -369,13 +337,13 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
       kept: (await keptAt()) === before,
     }).toStrictEqual({
       status: 403,
-      code: "onboarding.staff_only",
+      code: "org_settings.staff_access_off",
       read: 1,
       kept: true,
     });
   });
 
-  it("seeds Stephen's context as the staff page did, on record by the staff member, and tells the admin what it brought but never what was said", async () => {
+  it("seeds Stephen's context, on record by the staff member, and tells the admin what it brought but never what was said", async () => {
     const { result } = await answering([answer], async () => {
       const seen: { status: number; body: unknown } = {
         status: 0,

@@ -1,10 +1,10 @@
-import type { OAuthProvider } from "./connect.ts";
 import type { DocumentSourceId } from "./onboarding-choices.ts";
 import type { InterviewLocale } from "./onboarding.ts";
 
 // What the kickoff (core's onboarding/kickoff.ts) told about the company
 // that the admin's onboarding speaks of: which suites and places it works
-// in, so those are offered first or alone, and a few words about the
+// in, so those are offered first or alone, the HR platform it named, and a
+// few words about the
 // company in each language the onboarding speaks, so Stephen talks about
 // its work rather than anyone's. Nothing here but what the kickoff said;
 // where it said nothing, the onboarding speaks as it does for anyone.
@@ -36,10 +36,12 @@ export const contextDocumentsMax = 4;
 
 /** What the onboarding knows of the company from its kickoff. */
 export interface OnboardingContext {
-  /** The suites the kickoff says the company works in; empty when it named none. */
-  suites: OAuthProvider[];
+  /** The suites the kickoff says the company works in, by their providers; empty when it named none. */
+  suites: string[];
   /** The places for documents the kickoff named; empty when it named none. */
   sources: DocumentSourceId[];
+  /** The HR platform the kickoff named, by its product name ("Personio"); null when it named none. */
+  hr: string | null;
   /** Stephen's words about the company, by language; a language missing has none. */
   words: Partial<Record<InterviewLocale, ContextWords>>;
 }
@@ -48,5 +50,6 @@ export interface OnboardingContext {
 export const noContext: OnboardingContext = {
   suites: [],
   sources: [],
+  hr: null,
   words: {},
 };

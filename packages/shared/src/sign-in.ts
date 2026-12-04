@@ -8,8 +8,9 @@ const signInRefusals = [
   "guest_not_allowed",
   "email_unverified",
   "domain_not_allowed",
-  "staff_not_listed",
-  "staff_window_closed",
+  // The organization doesn't let Grasp's staff sign in (core's
+  // staff-access.ts).
+  "staff_access_off",
   "method_not_allowed",
   // The deployment is onboarding: only its admins and Grasp's staff come in
   // until Grasp's go (core's onboarding/gate.ts).
@@ -25,10 +26,27 @@ const betterAuthSignInErrors = [
   "unable to create session",
 ] as const;
 
+/**
+ * The codes the identity provider itself answers a sign-in with (OAuth's
+ * and OpenID Connect's), which Better Auth's SSO passes on as they came,
+ * and its own for a provider it can't use (`invalid_state`,
+ * `invalid_provider`, `discovery_failed`).
+ */
+const identityProviderSignInErrors = [
+  "access_denied",
+  "consent_required",
+  "login_required",
+  "temporarily_unavailable",
+  "invalid_state",
+  "invalid_provider",
+  "discovery_failed",
+] as const;
+
 /** Every code a failed sign-in comes back with. */
 export type SignInErrorCode =
   | SignInRefusal
-  | (typeof betterAuthSignInErrors)[number];
+  | (typeof betterAuthSignInErrors)[number]
+  | (typeof identityProviderSignInErrors)[number];
 
 /**
  * The browser and system a session signed in from, as its user agent

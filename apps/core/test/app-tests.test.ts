@@ -18,13 +18,16 @@ import {
   openFixtureStore,
   openStore,
 } from "../src/data-stores.ts";
+import { watchEnds } from "../src/socket-watchers.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { commitDefined } from "./apps.ts";
+import { functionRuns } from "./function-runs.ts";
 import { makeLive } from "./live-version.ts";
 import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
+import { watchStore } from "./store-watch-sockets.ts";
 
 // An App's tests (`appTest`, spec 28.2), as core runs them whenever a
 // version is made current: each suite in its own isolate, every call
@@ -286,10 +289,16 @@ describe("an App's tests", { timeout: 180_000 }, () => {
         "tests/notes.test.ts": passingSuite,
       })
     );
-    await makeLive(env, built.owner, built.app, 1);
+    // Its tests run as it is made live, each run of the App's functions a
+    // test's, as its line names it.
+    const ran = await functionRuns(async () => {
+      await makeLive(env, built.owner, built.app, 1);
+    });
     await expect(findApp(env, built.app)).resolves.toMatchObject({
       currentVersion: 1,
     });
+    expect(ran.length).toBeGreaterThan(0);
+    expect(ran.every(({ origin }) => origin === "test")).toBeTruthy();
 
     // The App's own store holds nothing the tests wrote.
     const answer = await callAppFunction(
@@ -299,7 +308,8 @@ describe("an App's tests", { timeout: 180_000 }, () => {
       JSON.stringify({
         reference: { name: "notes.titles", kind: "query" },
         args: {},
-      })
+      }),
+      "workflow"
     );
     expect(answer.result).toStrictEqual({ ok: true, value: [] });
     // And no fixture store is left.
@@ -500,7 +510,8 @@ export default appTest(schema, {
       JSON.stringify({
         reference: { name: "notes.titles", kind: "query" },
         args: {},
-      })
+      }),
+      "workflow"
     );
     expect(answer.result).toStrictEqual({ ok: true, value: [] });
     await expect(fixturesLeft()).resolves.toBe(0);
@@ -813,31 +824,22 @@ describe("fixture stores", () => {
     await expect(opened.generations(["notes"])).resolves.toBeDefined();
   });
 
-  it("let go of their live queries' watchers once discarded", async () => {
+  it("end their live queries' sockets once discarded, and take no new one", async () => {
     const app = await sealed();
     const id = await fixtureStore(app);
     const object = env.DATA_STORES.getByName(id);
-    const { notes } = await object.generations(id, ["notes"]);
-    let released = 0;
-    // A watcher as core passes one: released once the store lets go of it.
-    const watcher = Object.assign(
-      (_tables: string[]): void => {
-        // Told of no write: nothing writes to the store here.
-      },
-      {
-        [Symbol.dispose]: (): void => {
-          released += 1;
-        },
-      }
-    );
-    await object.watch(id, "fixture-Ada", { notes: notes ?? 0 }, watcher);
-    expect(released).toBe(0);
+    const read = await object.generations(id, ["notes"]);
+    const watch = await watchStore(object, id, "fixture-Ada", read);
+    expect(watch.status).toBe(101);
 
     await discardFixtureStore(env, id);
 
     await vi.waitFor(() => {
-      expect(released).toBe(1);
+      expect(watch.closed).toStrictEqual([watchEnds.gone]);
     });
+    await expect(
+      watchStore(object, id, "fixture-Ada", read)
+    ).resolves.toMatchObject({ status: 404 });
   });
 
   it("take an unrestricted read or commit only on a fixture store core recorded, never a listed or unrecorded one", async () => {

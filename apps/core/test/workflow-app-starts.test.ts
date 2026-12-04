@@ -46,7 +46,7 @@ import { appFor } from "../src/apps.ts";
 import { personOf } from "../src/connections.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
-import { appHost, workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead } from "../src/history-access.ts";
@@ -74,6 +74,7 @@ import {
   resourceRunFor,
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
@@ -320,9 +321,6 @@ const person = async (role: Role): Promise<Identity> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
-    env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
     env.DB.prepare(
@@ -452,10 +450,10 @@ const fixture = async (
   const app = appIdSchema.parse(crypto.randomUUID());
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO apps (id, name, description, owner_id, status, created_at) VALUES (?, 'Requests', '', ?, 'published', ?)"
+      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Requests', '', ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 0, ?, 'Version', ?, 1)"
+      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
@@ -541,9 +539,10 @@ const call = async (
     runEnv?: Env;
   } = {}
 ): Promise<FunctionResult> => {
-  const invocation = await invocationFor(options.runEnv ?? env, fx.release, {
+  const invocation = invocationFor(options.runEnv ?? env, fx.release, {
     by,
     origin: "page",
+    admitted: await admittedCallOf(options.runEnv ?? env, by, fx.release),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
     ...(options.agent === undefined ? {} : { agent: options.agent }),
@@ -964,7 +963,10 @@ describe("an action starting a workflow", () => {
   it("starts nothing without the App's own grant, its binding, or the caller's use of the App, and says only that it can't", async () => {
     const fx = await fixture();
     const eve = await person("user");
-    const outsider = await call(fx, eve, "requests.kickOff", { who: "Eve" });
+    // Eve may not use the App at all: her call is never admitted.
+    await expect(admittedCallOf(env, eve, fx.release)).rejects.toMatchObject({
+      code: "app.not_found",
+    });
     await revokePermission(env, fx.admin, fx.permissionId);
     const ungranted = await call(fx, fx.bob, "requests.kickOff", {
       who: "Bob",
@@ -990,13 +992,10 @@ describe("an action starting a workflow", () => {
       .run();
     const unbound = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
     expect({
-      outsider: answerOf(outsider),
       ungranted: answerOf(ungranted),
       unbound: answerOf(unbound),
       receipts: await receiptsOf(fx.app),
     }).toStrictEqual({
-      // Eve may not use the App at all.
-      outsider: "app.not_found",
       ungranted: "permission.unavailable",
       unbound: "permission.unavailable",
       receipts: [],
@@ -1500,41 +1499,6 @@ describe("what a start rechecks, and records", () => {
     }).toStrictEqual({ answer: "delivered", bound: ["within"] });
   });
 
-  it("starts an App's runs as any other, now and from its outbox, though a core a release behind put it in restricted mode", async () => {
-    const fx = await fixture();
-    const before = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
-    const staged = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
-    // As a core a release behind still marks it, for 15 minutes after a
-    // deploy, or did before restricted mode was retired.
-    await appHost(env, fx.app).restrict();
-    await delivered(fx.store);
-    const after = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
-    const { results } = await env.DB.prepare(
-      "SELECT receipt.idempotency_key AS key, receipt.restricted AS receipt, run.restricted AS run FROM workflow_start_receipts AS receipt JOIN workflow_resource_runs AS run ON run.id = receipt.id WHERE receipt.invoker_type = 'app' AND receipt.invoker_id = ? ORDER BY receipt.created_at, receipt.id"
-    )
-      .bind(fx.app)
-      .all<{ key: string; receipt: number; run: number }>();
-    expect({
-      calls: [before.ok, staged.ok, after.ok],
-      pinned: results.map(({ key, receipt, run }) => ({
-        kind: key.includes("after-commit") ? "commit" : "action",
-        receipt,
-        run,
-      })),
-      outbox: await settledOf(fx.store),
-    }).toStrictEqual({
-      calls: [true, true, true],
-      // Written false on every row, so a core a release behind reading
-      // them holds nothing of these runs.
-      pinned: [
-        { kind: "action", receipt: 0, run: 0 },
-        { kind: "commit", receipt: 0, run: 0 },
-        { kind: "action", receipt: 0, run: 0 },
-      ],
-      outbox: [{ settled: true, undeliverable: null }],
-    });
-  });
-
   it("starts nothing from a revoked release's commits, nor for an agent that lost its permission, and names the agent", async () => {
     const fx = await fixture();
     const { agent, permissionId } = await agentOf(fx);
@@ -1942,7 +1906,7 @@ describe("what a start rechecks, and records", () => {
   it("recovers an action's start under its key after an App upgrade that changed nothing of the start", async () => {
     const fx = await fixture();
     await env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 2, 'tree', 0, ?, 'Version', ?, 1)"
+      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 2, 'tree', 0, ?, ?)"
     )
       .bind(fx.app, fx.ada.userId, Date.now())
       .run();

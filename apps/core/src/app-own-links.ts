@@ -11,7 +11,6 @@ import { openToUsersSql } from "./app-access.ts";
 import { editableApp, toApp, usableApp } from "./apps.ts";
 import { auditedBatch, outboxedEventWhere } from "./audit-outbox.ts";
 import { apps } from "./db/core/schema.ts";
-import { requireNotStaff } from "./sharing.ts";
 
 // An App's own link (GRA-533, as the prototype's publish dialog gives one,
 // `components/apps/publish-dialog.tsx`): the last part of an address under
@@ -32,9 +31,8 @@ import { requireNotStaff } from "./sharing.ts";
 // - Two Apps with one link, or one taken over: the database holds each
 //   link once (`apps_link`), so the second write fails as a whole, its
 //   audit event with it (`app.link_taken`).
-// - A link changed by someone who doesn't build the App, or by Grasp
-//   staff: only its builders set it (`editableApp`), staff never, as with
-//   archiving it (app-status.ts). An archived App's link can't change.
+// - A link changed by someone who doesn't build the App: only its
+//   builders set it (`editableApp`). An archived App's link can't change.
 // - A change no one can trace: setting and taking off a link are audited
 //   with the change itself, in one batch.
 // - An archived App still reached by its link: the App is read with the
@@ -53,7 +51,6 @@ export const setAppLink = async (
   input: unknown,
   link: unknown
 ): Promise<App> => {
-  requireNotStaff(by);
   const wanted = link === null ? null : appLinkSchema.safeParse(link).data;
   if (wanted === undefined) {
     throw appErrors.create("app.invalid_link");

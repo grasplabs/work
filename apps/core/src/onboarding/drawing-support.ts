@@ -74,6 +74,12 @@ export interface Support {
   numbers: {
     /** How many the whole team does, quiet and busy apart. */
     volume: { quiet: string[]; busy: string[] };
+    /**
+     * How many they themselves do, quiet and busy apart: never shown with anyone's name, only as
+     * the middle of those who gave one, from one up, times how many do the work (brain-intake.ts
+     * `volumesOf`, `ownCountsLeast`).
+     */
+    own: { quiet: string[]; busy: string[] };
     /** The quickest, the normal and the longest apart. */
     takes: { quickest: string[]; normal: string[]; longest: string[] };
     wrong: string[];
@@ -120,8 +126,21 @@ const numbersSaid = (drawn: DrawnWork) => {
         ? null
         : `The whole team does about ${gave[value]} in a ${value === "quiet" ? "quiet or normal" : "busy"} ${drawn.per}.`
     );
+  // A count someone gave as their own: asked apart, for the middle of several (`own`). One they
+  // didn't say whose is taken as their own (so it sizes the work at that times how many do it),
+  // and one without its period as the drawing's, as opportunities size them (brain-intake.ts
+  // `checkedOwnCounts`).
+  const ownCount = (value: "quiet" | "busy") =>
+    given((gave, each) =>
+      gave[value] === null ||
+      (gave.per ?? drawn.per) !== drawn.per ||
+      each.volumeOf === "team"
+        ? null
+        : `They themselves do about ${gave[value]} in a ${value === "quiet" ? "quiet or normal" : "busy"} ${drawn.per}.`
+    );
   return {
     volume: { quiet: count("quiet"), busy: count("busy") },
+    own: { quiet: ownCount("quiet"), busy: ownCount("busy") },
     takes: {
       quickest: given(({ takes: [quickest] }) =>
         quickest === null
@@ -295,6 +314,10 @@ export const checkedSupport = async (
       quiet: numbers(said.volume.quiet),
       busy: numbers(said.volume.busy),
     },
+    own: {
+      quiet: numbers(said.own.quiet),
+      busy: numbers(said.own.busy),
+    },
     takes: {
       quickest: numbers(said.takes.quickest),
       normal: numbers(said.takes.normal),
@@ -316,7 +339,8 @@ export const checkedSupport = async (
     checks,
     named,
     [...questions.values()].map(({ item }) => item),
-    lineList
+    lineList,
+    true
   );
   /** Who `label` rests on, as the answer cites them: in the drawing's order, at most `checkedEnough`. */
   const backersOf = (label: string | null): string[] => {
@@ -375,12 +399,19 @@ export const checkedSupport = async (
     other: shown(other),
     answers,
     numbers: {
-      // Only a count given as the whole team's: one someone gave as their
-      // own ("I do 30 a week"), or without saying whose, is what one person
-      // does, never how the team works, and is never asked (GRA-1987).
+      // A count given as the whole team's. One someone gave as their own
+      // ("I do 30 a week") is what one person does, never shown as theirs
+      // (GRA-1987): asked apart (`own`).
       volume: {
         quiet: givers(asked.volume.quiet),
         busy: givers(asked.volume.busy),
+      },
+      // Someone's own count, checked as any number is: only ever used as the middle of those who
+      // gave one, from one up, times how many do the work, never with their name (Grasp's owner,
+      // 2026-11-29; brain-intake.ts `ownCountsLeast`).
+      own: {
+        quiet: givers(asked.own.quiet),
+        busy: givers(asked.own.busy),
       },
       takes: {
         quickest: givers(asked.takes.quickest),

@@ -1,4 +1,9 @@
-import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
+import { chatListPage } from "@grasp-os/shared/chat";
+import type {
+  ChatListOptions,
+  ChatListUpdate,
+  ChatSummary,
+} from "@grasp-os/shared/chat";
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
@@ -49,7 +54,7 @@ const chat: ChatSummary = {
 /** The sidebar with the recent chats, and the phone's sheet: whether it is open, and a way to open it. */
 const Frame = () => {
   const { openMobile, setOpenMobile } = useSidebar();
-  const chats = useRecentChats({ enabled: true });
+  const chats = useRecentChats();
   return (
     <>
       <output>{openMobile ? "sheet open" : "sheet closed"}</output>
@@ -72,8 +77,8 @@ const Frame = () => {
 };
 
 /**
- * Core's list of the person's chats as a test pushes it (`watchList`): the
- * whole of `chats` as the sidebar subscribes, then whatever `push` sends.
+ * Core's list of the person's chats as a test pushes it (`watchList`): its
+ * first page, `chats`, as the sidebar subscribes, then whatever `push` sends.
  * Nothing else of the list is there to read: the sidebar only follows it.
  */
 const listOf = (chats: ChatSummary[]) => {
@@ -81,7 +86,7 @@ const listOf = (chats: ChatSummary[]) => {
   return {
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       page = onUpdate;
-      onUpdate({ chats, removed: [], full: true, archived: 0 });
+      onUpdate({ kind: "first", chats, archived: 0, searchComplete: true });
       return await Promise.resolve({
         release: async () => {
           await Promise.resolve();
@@ -93,19 +98,37 @@ const listOf = (chats: ChatSummary[]) => {
     },
     /** Core pushes that these chats changed, as core answers a call. */
     pushNow: (...changed: ChatSummary[]) => {
-      page?.({ chats: changed, removed: [], full: false, archived: 0 });
+      page?.({
+        kind: "changed",
+        chats: changed,
+        removed: [],
+        archived: 0,
+        searchComplete: true,
+      });
     },
     /** Core pushes that these chats changed. */
     push: async (...changed: ChatSummary[]) => {
       await act(async () => {
-        page?.({ chats: changed, removed: [], full: false, archived: 0 });
+        page?.({
+          kind: "changed",
+          chats: changed,
+          removed: [],
+          archived: 0,
+          searchComplete: true,
+        });
         await Promise.resolve();
       });
     },
     /** Core pushes that these chats left the list. */
     drop: async (...removed: string[]) => {
       await act(async () => {
-        page?.({ chats: [], removed, full: false, archived: 1 });
+        page?.({
+          kind: "changed",
+          chats: [],
+          removed,
+          archived: 1,
+          searchComplete: true,
+        });
         await Promise.resolve();
       });
     },
@@ -258,7 +281,7 @@ const dots = () =>
 
 /** The sidebar with the recent chats alone, and the toasts. */
 const RenameFrame = () => {
-  const chats = useRecentChats({ enabled: true });
+  const chats = useRecentChats();
   return (
     <>
       <AppShellSidebar>
@@ -278,6 +301,7 @@ const shownWith = async ({
   rename = async () => {
     await Promise.resolve();
   },
+  older = [],
 }: {
   chats: ChatSummary[];
   rename?: (
@@ -285,6 +309,8 @@ const shownWith = async ({
     title: string,
     list: ReturnType<typeof listOf>
   ) => Promise<void>;
+  /** The page after the first (`chats`), as core reads it. */
+  older?: ChatSummary[];
 }) => {
   const list = listOf(chats);
   const renamed = vi.fn<(chatId: string, title: string) => Promise<void>>(
@@ -292,8 +318,16 @@ const shownWith = async ({
       await rename(chatId, title, list);
     }
   );
+  const asked: string[] = [];
   const session = {
-    chats: { watchList: list.watchList, rename: renamed },
+    chats: {
+      watchList: list.watchList,
+      rename: renamed,
+      list: async (options: ChatListOptions = {}) => {
+        asked.push(options.before?.id ?? "start");
+        return await Promise.resolve(older);
+      },
+    },
   };
   const core = {
     withSession: async <T,>(
@@ -322,7 +356,7 @@ const shownWith = async ({
     );
     await router.load();
   });
-  return { router, renamed, push: list.push, drop: list.drop };
+  return { router, renamed, push: list.push, drop: list.drop, asked };
 };
 
 /** The chats' links, in the order the sidebar lists them. */
@@ -635,7 +669,6 @@ describe("renaming a recent chat from its row", () => {
       names: async () => await Promise.resolve({}),
       summary: async () =>
         await Promise.resolve(chatNamed("chat-1", "Month-end")),
-      heldCalls: async () => await Promise.resolve([]),
       worked: async () => await Promise.resolve([]),
       watch: async () => await Promise.withResolvers<never>().promise,
       markRead: async () => await Promise.withResolvers<never>().promise,
@@ -726,5 +759,30 @@ describe("renaming a recent chat from its row", () => {
       asked: ["/chats/chat-1", "/chats/chat-2"],
       dropped: ["/chats/chat-1"],
     });
+  });
+
+  it("lists eight still once most of the first page was archived or deleted: the next page read, once", async () => {
+    const first = Array.from({ length: chatListPage }, (_, at) => ({
+      ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
+    }));
+    const older = Array.from({ length: 10 }, (_, at) => ({
+      ...chatNamed(`older-${at}`, `Older ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 16, 9) - at * 60_000).toISOString(),
+    }));
+    const { drop, asked } = await shownWith({ chats: first, older });
+    await vi.waitFor(() => {
+      expect(order()).toHaveLength(8);
+    });
+
+    await drop(...first.slice(0, chatListPage - 3).map(({ id }) => id));
+
+    await vi.waitFor(() => {
+      expect(order()).toStrictEqual([
+        ...first.slice(chatListPage - 3).map(({ id }) => `/chats/${id}`),
+        ...older.slice(0, 5).map(({ id }) => `/chats/${id}`),
+      ]);
+    });
+    expect(asked).toStrictEqual([first.at(-1)?.id]);
   });
 });

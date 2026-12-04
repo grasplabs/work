@@ -27,22 +27,13 @@ import type {
   PageBundle,
   PageFrameApi,
   PagesApi,
-  SidebarApp,
-  SurfaceSummary,
 } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { z } from "zod";
 
-import { sealedSurfaces } from "./app-releases.ts";
-import {
-  appFor,
-  findVersion,
-  getApp,
-  listApps,
-  usableApp,
-  versionFiles,
-} from "./apps.ts";
+import { sealedPages } from "./app-releases.ts";
+import { appFor, findVersion, getApp, listApps, usableApp } from "./apps.ts";
 import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
 import { isStub } from "./page-callbacks.ts";
@@ -57,8 +48,7 @@ import {
   standingOf,
 } from "./page-delivery.ts";
 import type { LeasedBuild, PageLease } from "./page-delivery.ts";
-import { frameAccess, stageFrame } from "./page-frame.ts";
-import { versionPageCodes } from "./page-references.ts";
+import { frameAccess, stageSealedFrame } from "./page-frame.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -74,9 +64,7 @@ import {
 // @grasp-os/runtime/page): an App's page to load, its server to
 // call and its current version. Next to them, never on the frame bridge
 // and for the App's builders only, its error log (`errors`): its pages'
-// problems and what its server code wrote with `console`
-// (server-logs.ts). Pages run code nobody
-// reviewed line by line, which the page passes on as it is, so everything
+// problems. Pages run code nobody reviewed line by line, which the page passes on as it is, so everything
 // here takes the frame's input as untrusted and checks the person's
 // session and role on every call.
 //
@@ -172,10 +160,12 @@ export const withinAnswer = <Answer>(answer: Answer): Answer => {
  * lease on that build for the person: only a build that gets the App's
  * data now (its release not revoked), once this request of theirs is
  * counted (`admitted`). One that doesn't is refused before its code is
- * where a frame can load it; one that does is put there (`stageFrame`).
- * Which route the frame shows is its router's, from the page's address:
- * the routes are the App's code, which reads what it is given as anyone's
- * link (spec 10.7.7), so core never reads the address.
+ * where a frame can load it; one that does is put there, from what its
+ * release sealed, which its manifest names and is read only when its
+ * frame isn't staged already (`stageSealedFrame`). Which route the frame shows is its router's, from
+ * the page's address: the routes are the App's code, which reads what it
+ * is given as anyone's link (spec 10.7.7), so core never reads the
+ * address.
  */
 const openPage = async (
   env: Env,
@@ -190,17 +180,18 @@ const openPage = async (
   if (version === null) {
     throw appErrors.create("app.not_running");
   }
-  const raw = await versionFiles(env, id, version);
-  const built = await versionPageCodes(env, id, version, raw, {
-    unsealed: "refuse",
-  });
-  const { artifact } = built;
+  // A version with no pages seals none.
+  const sealed = await sealedPages(env, id, version);
+  if (sealed === undefined) {
+    throw pageErrors.create("page.not_found");
+  }
+  const { artifact } = sealed;
   const build = { artifact, version };
   await requireDelivery(env, by, id, build, {
     operation: "open",
     stage: "admission",
   });
-  await stageFrame(env, artifact, built.code);
+  await stageSealedFrame(env, artifact, sealed);
   return {
     app: id,
     name: appName,
@@ -209,93 +200,6 @@ const openPage = async (
     frameToken: await frameAccess(env, artifact),
     lease: await leaseFor(env, by.userId, id, { kind: "release", build }),
   };
-};
-
-/**
- * The surfaces of `app`'s current version (spec 34.1), for someone with a
- * role in it: none while it has no version. Listing them opens nothing:
- * each is opened, and checked, as the App's pages are.
- */
-const appSurfaces = async (
-  env: Env,
-  by: Identity,
-  app: unknown
-): Promise<SurfaceSummary[]> => {
-  // Counted as one of the person's requests of the App, as opening is.
-  const { id, currentVersion: version } = await admittedApp(env, by, app);
-  return version === null ? [] : await sealedSurfaces(env, id, version);
-};
-
-/** The most Apps the sidebar reads the surfaces of, and how many at once. */
-const sidebarLimits = { apps: 50, together: 5 };
-
-/**
- * How often a person may read the sidebar: one read reads up to
- * `sidebarLimits.apps` Apps, so each person's reads are counted, in this
- * isolate, apart from their requests of any one App.
- */
-const sidebarReads = new TokenBuckets({ burst: 10, perMinute: 30 });
-
-/**
- * One App's sidebar entries; none when its surfaces can't be read now,
- * so one App failing leaves the others' entries as they are.
- */
-const sidebarEntries = async (
-  env: Env,
-  app: App & { currentVersion: number }
-): Promise<SidebarApp> => {
-  let surfaces: SurfaceSummary[] = [];
-  try {
-    // Only what its release sealed: listing never builds or runs App code.
-    const declared = await sealedSurfaces(env, app.id, app.currentVersion);
-    const listed = declared.filter(({ kind }) => kind === "sidebar");
-    // A revoked release's pages get nothing: none of them is offered.
-    // Opening one still checks it, whatever this says.
-    const { releaseRevoked } = await standingOf(env, app.id);
-    surfaces = releaseRevoked ? [] : listed;
-  } catch (error) {
-    if (!isExpectedError(error)) {
-      log.warn("page.sidebar_app_failed", {
-        appId: app.id,
-        ...errorFields(error),
-      });
-    }
-  }
-  return { app: app.id, name: app.name, entries: surfaces };
-};
-
-/**
- * The sidebar entries of the Apps the person has a role in (spec 34.1):
- * each App with sidebar surfaces, with those, in the order the Apps list.
- * At most `sidebarLimits.apps` Apps, read a few at a time; each read is
- * of what their releases sealed, so the listing never builds or runs App
- * code.
- */
-const sidebarSurfaces = async (
-  env: Env,
-  by: Identity
-): Promise<SidebarApp[]> => {
-  if (!sidebarReads.take(by.userId)) {
-    throw rateLimited();
-  }
-  const apps = await listApps(env, by);
-  const found = apps
-    .flatMap((app) =>
-      app.currentVersion === null
-        ? []
-        : [{ ...app, currentVersion: app.currentVersion }]
-    )
-    .slice(0, sidebarLimits.apps);
-  const listed: SidebarApp[] = [];
-  for (let at = 0; at < found.length; at += sidebarLimits.together) {
-    const batch = found.slice(at, at + sidebarLimits.together);
-    // oxlint-disable-next-line no-await-in-loop -- a few Apps at a time, on purpose
-    const read = await Promise.all(
-      batch.map(async (app) => await sidebarEntries(env, app))
-    );
-    listed.push(...read);
-  }
-  return listed.filter(({ entries }) => entries.length > 0);
 };
 
 /**
@@ -444,14 +348,20 @@ const hasRoleNow = async (
 };
 
 /**
+ * How often a person may list the Apps they may open: one listing checks
+ * every App they have a role in, so each person's listings are counted,
+ * in this isolate, apart from their requests of any one App.
+ */
+const openableReads = new TokenBuckets({ burst: 10, perMinute: 30 });
+
+/**
  * The live Apps `by` may open now (`PagesApi.opensApps`): each App they
  * have a role in that is live, checked as opening it is (`usableApp`),
  * so one they would be refused (one they can't read, or for a guest one
- * that holds a source) isn't listed. Counted as the
- * sidebar's reads are.
+ * that holds a source) isn't listed. Counted apart (`openableReads`).
  */
 const openableApps = async (env: Env, by: Identity): Promise<OpenableApp[]> => {
-  if (!sidebarReads.take(by.userId)) {
+  if (!openableReads.take(by.userId)) {
     throw rateLimited();
   }
   const found = await listApps(env, by);
@@ -491,7 +401,6 @@ const reportProblem = async (
   await findVersion(env, id, where.version);
   await appHost(env, id).logError({
     at: new Date().toISOString(),
-    source: "page",
     ...where,
     ...reported,
   });
@@ -827,20 +736,6 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     return await withPerson(
       this.#open("pages.open"),
       async (by) => await openPage(this.#env, by, app)
-    );
-  }
-
-  async surfaces(app: string): Promise<SurfaceSummary[]> {
-    return await withPerson(
-      this.#check,
-      async (by) => await appSurfaces(this.#env, by, app)
-    );
-  }
-
-  async sidebar(): Promise<SidebarApp[]> {
-    return await withPerson(
-      this.#check,
-      async (by) => await sidebarSurfaces(this.#env, by)
     );
   }
 

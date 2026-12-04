@@ -12,6 +12,7 @@ import {
   until,
 } from "../../test/app.tsx";
 import { emptyAdminSnapshot } from "../../test/snapshots.ts";
+import { notThroughWords } from "../use-action.ts";
 import type { AnsweredAdmin } from "./org-reads.ts";
 import { freshMs } from "./org-reads.ts";
 
@@ -335,8 +336,7 @@ describe("a change on an organization's page", () => {
     expect({
       shows: agreedOn(container).includes("Not recorded yet"),
       // Said in the dialog it was given from.
-      failed:
-        agreementsForm()?.textContent?.includes("That didn't work.") ?? false,
+      failed: agreementsForm()?.textContent?.includes(notThroughWords) ?? false,
       askedAgain: asked() - askedBefore,
     }).toStrictEqual({ shows: true, failed: true, askedAgain: 1 });
   });
@@ -901,7 +901,6 @@ describe("an organization deleted while its page is open", () => {
           : {
               client: acme,
               state: "unreachable",
-              lastAnsweredAt: null,
               error: "timeout",
             },
       ...sectionReads,

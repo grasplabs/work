@@ -20,7 +20,6 @@ import {
   heldCallRequestSchema,
   heldInSchema,
   heldRequestSchema,
-  pendingKeySchema,
   refuseConfirmationSchema,
 } from "@grasp-os/shared/connect";
 import type {
@@ -42,9 +41,9 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import {
   codeSubjectId,
   codeSubjectOf,
-  workContextSchema,
+  heldContextSchema,
 } from "@grasp-os/shared/permissions";
-import type { WorkContext } from "@grasp-os/shared/permissions";
+import type { HeldContext } from "@grasp-os/shared/permissions";
 import {
   and,
   asc,
@@ -57,7 +56,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { Column, SQL, Table } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -70,6 +69,7 @@ import {
   connections,
   erasedPeople,
   connectors,
+  connectorVersions,
   idempotentCalls,
   pendingActions,
 } from "./db/schema.ts";
@@ -79,15 +79,14 @@ import { heldDeletions } from "./held-deletions.ts";
 
 // Side effects that wait for their person (threat model R7). A side
 // effect a person is there for (`interactive`: from chat, or from a person
-// using an App), and every side effect of a turn nobody was there for, is
-// stored here, exactly, bound to the person it acts for and to the
-// connection's account, and connect returns a reference to it instead of
-// carrying it out. The person sees it, with its exact input, through core,
+// using an App) is stored here, exactly, bound to the person it acts for
+// and to the connection's account, and connect returns a reference to it
+// instead of carrying it out. The person sees it, with its exact input, through core,
 // from their own session; confirming runs that stored input through the
 // normal call path, with its idempotency key, and declining drops it.
-// Nothing of it is left but the audit events and, for a workflow run's
-// or a chat's under a key connect made, its key, spent as declined (see
-// `deletion`): never its input. As in the reference design,
+// Nothing of it is left but the audit events and, for a chat's under a
+// key connect made, its key, spent as declined (see `deletion`): never its
+// input. As in the reference design,
 // a held action waits until it is decided: it doesn't expire. Except one
 // held in a chat on a chat platform (a Teams card scrolls away, and its
 // days and values may have moved on): it ends when core said it does
@@ -96,12 +95,8 @@ import { heldDeletions } from "./held-deletions.ts";
 //
 // A read that would visit web addresses its person didn't type (call.ts
 // `visitsOf`) is a side effect too, held with those addresses, which its
-// card names (`visits`).
-// A workflow run's held side effect answers its call with `connect.held`;
-// core then waits before running the step again, under the same key,
-// until the person decided (workflows/host.ts): confirmed, the repeat gets
-// the stored answer; declined or dropped, its key is spent as declined,
-// and the repeat fails with `connect.declined`.
+// card names (`visits`). A workflow run's side effect is never held: its
+// code was reviewed, or it passes a decision.
 //
 // A held action is taken once: confirming and declining each delete its
 // row, in one batch with their audit event, only while it is there, so of
@@ -147,6 +142,10 @@ export const callOf = (row: Row): Omit<ConnectCall, "capability"> => {
   });
 };
 
+/** `column` of `table`, named with its table wherever it is read. */
+const of = (table: Table, column: Column): SQL =>
+  sql`${table}.${sql.identifier(column.name)}`;
+
 /** A held action with its connection, as a list reads them together. */
 /** A connection's columns a list shows it by (`ShownConnection`). */
 export const shownConnection = {
@@ -154,10 +153,13 @@ export const shownConnection = {
   accountName: connections.accountName,
   serverKind: connections.serverKind,
   server: connections.server,
-  // A connector's name, for a connection to a connector.
+  // A URL-made connector's title, as its version's manifest says it, for
+  // a connection to it; a built-in's is the release's (`reachedName`).
+  // Every column names its table: `connectors` has a `server` and an `id`
+  // too, which the subquery would otherwise read.
   connectorName: sql<
     string | null
-  >`(select ${connectors.name} from ${connectors} where ${connectors.id} = ${connections.server})`,
+  >`(select json_extract(${of(connectorVersions, connectorVersions.manifest)}, '$.title') from ${connectors} join ${connectorVersions} on ${of(connectorVersions, connectorVersions.id)} = ${of(connectors, connectors.version)} where ${of(connectors, connectors.id)} = ${of(connections, connections.server)})`,
 };
 
 const withConnection = { row: pendingActions, connection: shownConnection };
@@ -326,7 +328,7 @@ export const decidedCallOf = (row: Row): DecidedCall => {
   } catch {
     context = undefined;
   }
-  const parsed = workContextSchema.safeParse(context);
+  const parsed = heldContextSchema.safeParse(context);
   return {
     subjectType: row.subjectType,
     subjectId: row.subjectId,
@@ -349,7 +351,11 @@ export const decidedCallOf = (row: Row): DecidedCall => {
  * connection to a connector, else its provider's (`providerName`).
  */
 export const reachedName = (connection: NonNullable<ShownConnection>): string =>
-  connection.connectorName ?? providerName(connection);
+  (connection.serverKind === "connector"
+    ? nativeConnector(connection.server)?.manifest.title
+    : undefined) ??
+  connection.connectorName ??
+  providerName(connection);
 
 /** The connection's name for people: what it reaches, and its account. */
 export const nameOf = (connection: ShownConnection): string | null => {
@@ -378,7 +384,7 @@ const summaryOf = ({
     subject: subjectOf(row),
     appVersion: row.appVersion,
     mode: row.mode,
-    context: workContextSchema.parse(JSON.parse(row.context)),
+    context: heldContextSchema.parse(JSON.parse(row.context)),
     permissionId: row.permissionId,
     ...(visits.length === 0 ? {} : { visits }),
     connectionId: row.connectionId,
@@ -394,7 +400,6 @@ const summaryOf = ({
     inputHash: row.inputHash,
     requestedAt: row.createdAt.toISOString(),
     ...(row.endsAt === null ? {} : { endsAt: row.endsAt.toISOString() }),
-    ...(row.unattended ? { unattended: true as const } : {}),
     binding: bindingOf(row),
   };
 };
@@ -413,11 +418,10 @@ const detailOf = (row: Row): Record<string, AuditDetailValue> => ({
 
 /**
  * Deleting one held action with `entry`, its event, only while it is still
- * there. With `spentAs` (why it won't run), a workflow run's held action
- * spends its key in the same batch, so its step's retry fails
- * (`connect.declined`) rather than asking again. So does a chat's under a
- * key connect made (`madeKey`), so its chat can be told it was declined
- * (`heldCall`, `heldOutcome`): the key, never the input. And so does an
+ * there. With `spentAs` (why it won't run), a chat's held action under a
+ * key connect made (`madeKey`) spends its key in the same batch, so its
+ * chat can be told it was declined (`heldCall`, `heldOutcome`): the key,
+ * never the input. And so does an
  * App action's call through a resource binding, whose key core derived
  * from the action's call, but only when its person declined it: the same
  * call made again fails as declined. A dropped one leaves its key free.
@@ -527,7 +531,7 @@ const value = <T>(literal: T, column: string) => sql<T>`${literal}`.as(column);
  * ended by the held action's ID alone (`heldCall`), and no other chat
  * can.
  */
-const madeKey = (context: WorkContext, id: string): string =>
+const madeKey = (context: HeldContext, id: string): string =>
   context.type === "chat" ? `${context.chatId}:${id}` : id;
 
 /**
@@ -537,12 +541,12 @@ const madeKey = (context: WorkContext, id: string): string =>
  * input, it is refused.
  *
  * A call a person is there for may come without a key (`idempotencyKey`
- * null; call.ts refuses a workflow run's): it is held and taken exactly
- * once whatever its key, so connect makes one (`madeKey`). While it waits,
- * the same call made again (the same App or agent, person, context,
- * connection, action, resource and input) finds that held action rather
- * than holding a second: a model that asks twice doesn't get the person
- * two cards, and one slip of theirs two sends. Once it is decided, the
+ * null; call.ts refuses one no person is there for): it is held and taken
+ * exactly once whatever its key, so connect makes one (`madeKey`). While
+ * it waits, the same call made again (the same App or agent, person,
+ * context, connection, action, resource and input) finds that held action
+ * rather than holding a second: a model that asks twice doesn't get the
+ * person two cards, and one slip of theirs two sends. Once it is decided, the
  * same call is a new action.
  */
 export const hold = async (
@@ -573,7 +577,10 @@ export const hold = async (
   const subjectType = subject.type;
   const subjectId = codeSubjectId(subject);
   const id = crypto.randomUUID();
-  const context = JSON.stringify(origin.context);
+  // Never a run's (`heldContextSchema`): what is held is a chat's or an
+  // App's.
+  const heldIn = heldContextSchema.parse(origin.context);
+  const context = JSON.stringify(heldIn);
   const heldAt = Date.now();
   const sameCaller = and(
     eq(pendingActions.subjectType, subjectType),
@@ -591,10 +598,6 @@ export const hold = async (
           sameCaller,
           eq(pendingActions.inputHash, inputHash),
           eq(pendingActions.context, context),
-          // One a person asked for and one a turn nobody was there for
-          // asked for are never the same action: the second ends with the
-          // day and says so, whatever the first does.
-          eq(pendingActions.unattended, claims.unattended),
           or(
             isNull(pendingActions.endsAt),
             gt(pendingActions.endsAt, new Date(heldAt))
@@ -619,17 +622,13 @@ export const hold = async (
           resource: value(claims.resource, "resource"),
           action: value(claims.action, "action"),
           idempotencyKey: value(
-            idempotencyKey ?? madeKey(origin.context, id),
+            idempotencyKey ?? madeKey(heldIn, id),
             "idempotency_key"
           ),
           input: value(JSON.stringify(input), "input"),
           inputHash: value(inputHash, "input_hash"),
           permissionId: value(permissionId, "permission_id"),
           context: value(context, "context"),
-          // False on every row: RELEASE WINDOW (contract after #2926: drop column
-          // pending_actions.restricted). An insert from a select names
-          // every column.
-          restricted: value(0, "restricted"),
           createdAt: value(heldAt, "created_at"),
           binding: value(
             origin.binding === undefined
@@ -639,7 +638,6 @@ export const hold = async (
           ),
           stamp: value(stamp, "stamp"),
           endsAt: value(claims.heldUntil ?? null, "ends_at"),
-          unattended: value(claims.unattended ? 1 : 0, "unattended"),
           chatApp: value(claims.chatApp ? 1 : 0, "chat_app"),
           visits: value(
             visits.length === 0 ? null : JSON.stringify(visits),
@@ -755,8 +753,7 @@ export const auditRefusedDecision = async (
 };
 
 /**
- * The held action `id`, waiting for `person`: only their own, never for
- * Grasp staff, who decide nothing for a client's people. Refused (and
+ * The held action `id`, waiting for `person`: only their own. Refused (and
  * recorded) as not found otherwise, so nobody learns of another's.
  */
 export const heldFor = async (
@@ -771,8 +768,7 @@ export const heldFor = async (
     .from(pendingActions)
     .where(eq(pendingActions.id, id))
     .get();
-  const theirs =
-    row !== undefined && !person.staff && row.onBehalfOf === person.userId;
+  const theirs = row !== undefined && row.onBehalfOf === person.userId;
   if (!theirs) {
     // The log names what was tried on; the caller learns nothing of it.
     await auditRefusedDecision(
@@ -903,10 +899,6 @@ export const listPendingActions = async (
   if (!parsed.success || !where.success) {
     throw connectErrors.create("connect.invalid");
   }
-  // Staff act for nobody here: nothing waits for them.
-  if (parsed.data.staff) {
-    return [];
-  }
   const rows = await drizzle(env.DB)
     .select(withConnection)
     .from(pendingActions)
@@ -928,8 +920,7 @@ export const listPendingActions = async (
 };
 
 /**
- * The held action `id` waiting for `person`, or `null`: never another's,
- * and never one for Grasp staff.
+ * The held action `id` waiting for `person`, or `null`: never another's.
  */
 export const pendingActionFor = async (
   env: Env,
@@ -940,9 +931,6 @@ export const pendingActionFor = async (
     throw connectErrors.create("connect.invalid");
   }
   const { person, id } = parsed.data;
-  if (person.staff) {
-    return null;
-  }
   const held = await drizzle(env.DB)
     .select(withConnection)
     .from(pendingActions)
@@ -1063,7 +1051,7 @@ const declineChunk = 100;
  * person declines one (`take`, each with its event): a chunk at a time,
  * until none is left, so however many there are, none is missed and no
  * read is unbounded. One decided meanwhile is gone already, which is what
- * this wants. How many it declined; none for Grasp staff.
+ * this wants. How many it declined.
  */
 export const declineChatActions = async (
   env: Env,
@@ -1074,9 +1062,6 @@ export const declineChatActions = async (
     throw connectErrors.create("connect.invalid");
   }
   const { person, workspaceId, chatId } = parsed.data;
-  if (person.staff) {
-    return 0;
-  }
   let declined = 0;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- a chunk at a time
@@ -1110,39 +1095,10 @@ export const declineChatActions = async (
 };
 
 /**
- * Drops the held action `id` of a workflow run that has ended, which core
- * found when `person` came to confirm it: it can no longer run for the
- * run, so nothing keeps its input. Recorded as `connection.action.dropped`
- * with reason `run.ended`.
- */
-export const dropForEndedRun = async (
-  env: Env,
-  request: unknown
-): Promise<void> => {
-  const parsed = heldRequestSchema.safeParse(request);
-  if (!parsed.success) {
-    throw connectErrors.create("connect.invalid");
-  }
-  const { person, id } = parsed.data;
-  await dropPendingActions(
-    env,
-    sql`${pendingActions.id} = ${id} AND ${pendingActions.onBehalfOf} = ${person.userId} AND ${pendingActions.mode} = 'workflow'`,
-    "run.ended",
-    person
-  );
-};
-
-/**
- * Drops every held action of the workflow runs core names, whose
- * retention is over (core's src/workflows/retention.ts): a run that ended
- * while a side effect of it was held leaves the action, with its exact
- * input, until its person comes to confirm it (`dropForEndedRun`), which
- * they may never do. A held action's idempotency key starts with its
- * run's ID (`stepIdempotencyKey`). A run's actions are its workflow's,
- * and those of every App its calls reached, however many hops on (a call
- * into another App's carries the run's key on): dropped by the run,
- * whatever their subject, so none is missed. Each is recorded as
- * `connection.action.dropped` with reason `run.ended`, by core itself.
+ * Drops what connect keeps of the calls of the workflow runs core names,
+ * whose retention is over (core's src/workflows/retention.ts): the inputs
+ * of their calls of unknown outcome. A call's idempotency key starts with
+ * its run's ID (`stepIdempotencyKey`), whatever App it reached.
  */
 export const dropForEndedRuns = async (
   env: Env,
@@ -1160,15 +1116,6 @@ export const dropForEndedRuns = async (
   // an ID (nor `;`, the next character), so `abc` never takes `abcd`.
   const keyed = JSON.stringify(
     parsed.data.runs.map(({ runId }) => encodeURIComponent(runId))
-  );
-  await dropPendingActions(
-    env,
-    sql`${pendingActions.mode} = 'workflow' AND ${pendingActions.id} IN (SELECT held.id FROM json_each(${keyed}) AS run
-      JOIN ${pendingActions} AS held
-        ON held.idempotency_key >= run.value || ':'
-          AND held.idempotency_key < run.value || ';')`,
-    "run.ended",
-    null
   );
   // Its calls of unknown outcome stay obligations of their person (the
   // effect may have happened), but nothing keeps their inputs past the
@@ -1277,33 +1224,4 @@ export const refuseConfirmation = async (
     .where(eq(pendingActions.id, id))
     .get();
   await auditRefusedDecision(env, person, "confirm", id, reason, row);
-};
-
-/**
- * Whether any side effect with the idempotency key `idempotencyKey`,
- * acting for `onBehalfOf`, still waits for that person. Core asks for a
- * workflow run that waits before running a step whose side effect was held
- * again: the step's key (the run's ID and the step's name) is the run's
- * own, whichever of its App's code made the call.
- */
-export const anyPending = async (
-  env: Env,
-  request: unknown
-): Promise<boolean> => {
-  const parsed = pendingKeySchema.safeParse(request);
-  if (!parsed.success) {
-    throw connectErrors.create("connect.invalid");
-  }
-  const waiting = await drizzle(env.DB)
-    .select({ id: pendingActions.id })
-    .from(pendingActions)
-    .where(
-      and(
-        eq(pendingActions.onBehalfOf, parsed.data.onBehalfOf),
-        eq(pendingActions.idempotencyKey, parsed.data.idempotencyKey),
-        eq(pendingActions.mode, "workflow")
-      )
-    )
-    .limit(1);
-  return waiting.length > 0;
 };

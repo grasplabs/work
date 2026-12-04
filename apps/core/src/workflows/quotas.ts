@@ -42,9 +42,8 @@ import { busyRetryAfterSeconds, slotFree } from "./admission.ts";
 //   step runs at most 14 times, 4 failures and 9 cut-offs before the
 //   attempt that ends it, and every attempt that runs is held to the
 //   lineage's active time and host calls. The ceiling is per round of a
-//   step: one whose side effect was held runs again, once decided, in a
-//   step of core's own with attempts afresh, every round held to the
-//   lineage's active time.
+//   step: one that waits runs again in a step of core's own with attempts
+//   afresh, every round held to the lineage's active time.
 // - A restart or a new activation starting afresh: nothing is counted in
 //   memory. An activation that runs an attempt again is admitted again:
 //   the attempt runs, and uses time, again.
@@ -485,13 +484,6 @@ export interface QuotaAttempt {
   waitedMs?: number;
   /** When the engine gives up on it (ms since the epoch). */
   deadline: number;
-  /**
-   * Whether it collects the decided outcome of a connector call held for
-   * its person (host.ts, `StepAttempt.collecting`): the attempt that
-   * was held took that call's host calls, so this one takes none, and is
-   * admitted though the lineage has none left.
-   */
-  collecting?: true;
 }
 
 /**
@@ -873,22 +865,13 @@ export interface AttemptOwner {
   resource: string;
 }
 
-/**
- * That the lineage has host calls left for `attempt`, as SQL of its row:
- * always, for one that collects a held call's outcome (`collecting`),
- * which takes none.
- */
-const hostCallsLeftSql = (attempt: QuotaAttempt, limits: QuotaLimits): SQL =>
-  attempt.collecting === true
-    ? sql`1`
-    : sql`${runLineages.hostCalls} < ${limits.lineageHostCalls}`;
+/** That the lineage has host calls left, as SQL of its row. */
+const hostCallsLeftSql = (limits: QuotaLimits): SQL =>
+  sql`${runLineages.hostCalls} < ${limits.lineageHostCalls}`;
 
-/** Whether the lineage, having made `made`, has none left for `attempt`. */
-const outOfHostCalls = (
-  attempt: QuotaAttempt,
-  made: number,
-  limits: QuotaLimits
-): boolean => attempt.collecting !== true && made >= limits.lineageHostCalls;
+/** Whether the lineage, having made `made`, has none left. */
+const outOfHostCalls = (made: number, limits: QuotaLimits): boolean =>
+  made >= limits.lineageHostCalls;
 
 /** `admitAttempt` under `limits`, its place in the queue kept on a refusal. */
 const admitAttemptUnder = async (
@@ -955,7 +938,7 @@ const admitAttemptUnder = async (
   // of this generation hold no more (`sharesReleased`), or a newer
   // activation's attempt was admitted. However late its call lands.
   const fencedOut = sql`(${fencedRun(run, attempt.generation)} OR EXISTS (SELECT 1 FROM ${held} WHERE ${held.runId} = ${run} AND ${held.generation} > ${attempt.generation}))`;
-  const hostCallsLeft = hostCallsLeftSql(attempt, limits);
+  const hostCallsLeft = hostCallsLeftSql(limits);
   await db.batch([
     lineageCreated(db, root),
     db
@@ -1057,9 +1040,8 @@ const admitAttemptUnder = async (
     throw limitReached("age", limits);
   }
   // A lineage with no host calls left admits no attempt: its calls would
-  // all be refused, and a step catching them would only spin. But for one
-  // collecting a held call's outcome, which takes none.
-  if (outOfHostCalls(attempt, found.hostCalls, limits)) {
+  // all be refused, and a step catching them would only spin.
+  if (outOfHostCalls(found.hostCalls, limits)) {
     throw limitReached("hostCalls", limits);
   }
   if (found.used >= limits.workflowActiveMs) {

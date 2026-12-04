@@ -76,8 +76,8 @@ export const HeldDecision = defineSignal({
  * A decision: run it with the input the person saw (`approve`), don't
  * (`decline`, with what they wrote instead when their message declined
  * it), or read how connect ended it (`settled`): decided outside the chat,
- * on a Teams card, in the Inbox, or by a page of the release before; or
- * ended there with its day (`expired`), which connect keeps as declined.
+ * on a Teams card or in the Inbox; or ended there with its day
+ * (`expired`), which connect keeps as declined.
  */
 export interface HeldDecisionValue {
   decision: "approve" | "decline" | "settled" | "expired";

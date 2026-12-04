@@ -975,6 +975,7 @@ class FixtureSession extends TestTarget {
   ): Invocation {
     return {
       principal: identity.principal,
+      origin: "test",
       // The test's person calling, and nobody else to read.
       people: fixturePeople(
         identity.principal,
@@ -2152,7 +2153,10 @@ export const appTestFailures = async (
     sandboxHost = sessionHost(env);
   } catch (error) {
     if (error instanceof SandboxUnavailableError) {
-      throw versionErrors.create("version.tests_unavailable");
+      throw versionErrors.create("version.tests_unavailable", {
+        remedy:
+          "App tests run only where a sandbox bounds them: bind SANDBOX_HOST to the sandbox supervisor on this deployment.",
+      });
     }
     throw error;
   }

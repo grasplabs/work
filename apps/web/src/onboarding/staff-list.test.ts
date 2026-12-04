@@ -9,6 +9,7 @@ import type { Roster } from "@grasp-os/shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  addedTo,
   csvRows,
   directoryListOf,
   exampleList,
@@ -42,8 +43,8 @@ const inDirectory = (
 /** A staff list with Bo in `team`. */
 const rowsOf = (team: string) => [
   ["Name", "Email", "Team"],
-  ["Ada Bos", "ada@x.com", "Sales"],
-  ["Bo Kok", "bo@x.com", team],
+  ["Ada Bos", "ada@x.test", "Sales"],
+  ["Bo Kok", "bo@x.test", team],
 ];
 
 /** The team Bo is in. */
@@ -132,13 +133,32 @@ describe("the teams and people in a staff list", () => {
     const list = staffListOf(
       [
         ["Name", "Email", "Team", "Job title", "Team lead"],
-        ["Lisa Jansen", "lisa@x.com", "Service", "Manager of nothing", ""],
-        ["Daan Bakker", "daan@x.com", "Service", "Agent", "yes"],
+        ["Lisa Jansen", "lisa@x.test", "Service", "Manager of nothing", ""],
+        ["Daan Bakker", "daan@x.test", "Service", "Agent", "yes"],
       ],
       "Other"
     );
     expect(leadName(list)).toBe("Daan Bakker");
     expect(list.leadsFrom).toBe("column");
+  });
+
+  it("takes every lead the list marks in a team, the first first", () => {
+    const list = staffListOf(
+      [
+        ["Name", "Email", "Team", "Team lead"],
+        ["Lisa Jansen", "lisa@x.test", "Service", "yes"],
+        ["Sem de Vries", "sem@x.test", "Service", ""],
+        ["Daan Bakker", "daan@x.test", "Service", "yes"],
+      ],
+      "Other"
+    );
+    const [team] = list.roster.teams;
+    const nameOf = (id: string | null | undefined) =>
+      list.roster.people.find((person) => person.id === id)?.name;
+    expect({
+      lead: nameOf(team?.lead),
+      others: team?.coLeads?.map(nameOf),
+    }).toStrictEqual({ lead: "Lisa Jansen", others: ["Daan Bakker"] });
   });
 
   it("takes the one most of a team reports to, by name or email", () => {
@@ -180,8 +200,8 @@ describe("the teams and people in a staff list", () => {
     const list = staffListOf(
       [
         ["Name", "Email", "Team"],
-        ["Lisa Jansen", "lisa@x.com", "Service"],
-        ["Lisa Jansen", "LISA@x.com", "Service"],
+        ["Lisa Jansen", "lisa@x.test", "Service"],
+        ["Lisa Jansen", "LISA@x.test", "Service"],
         ["Tim de Groot", "not an email", "Service"],
       ],
       "Other"
@@ -247,12 +267,12 @@ describe("the teams and people in a staff list", () => {
   it("is refused with more people or teams than an onboarding takes", () => {
     const people = Array.from({ length: onboardingPeopleMax + 1 }, (_, at) => [
       `Person ${at}`,
-      `p${at}@x.com`,
+      `p${at}@x.test`,
       "Service",
     ]);
     const teams = Array.from({ length: onboardingTeamsMax + 1 }, (_, at) => [
       `Person ${at}`,
-      `p${at}@x.com`,
+      `p${at}@x.test`,
       `Team ${at}`,
     ]);
     for (const rows of [people, teams]) {
@@ -297,10 +317,10 @@ const membersId = (team: string): string => `members-${team}`;
 describe("a staff list shared again", () => {
   const rows = [
     ["Name", "Email", "Team", "Team lead"],
-    ["Lea Bakker", "lea@x.com", "Sales", "yes"],
-    ["Sam Visser", "sam@x.com", "Sales", ""],
-    ["Ona Smit", "ona@x.com", "Ops", ""],
-    ["Kim Bos", "kim@x.com", "Board", ""],
+    ["Lea Bakker", "lea@x.test", "Sales", "yes"],
+    ["Sam Visser", "sam@x.test", "Sales", ""],
+    ["Ona Smit", "ona@x.test", "Ops", ""],
+    ["Kim Bos", "kim@x.test", "Board", ""],
   ];
   const first = staffListOf(rows, "Other").roster;
   const idOf = (name: string): string =>
@@ -325,7 +345,7 @@ describe("a staff list shared again", () => {
 
   it("keeps who takes part, who is away, the leads picked and what a team does", () => {
     const again = withSaved(
-      staffListOf([...rows, ["Noor Jansen", "noor@x.com", "Ops", ""]], "Other")
+      staffListOf([...rows, ["Noor Jansen", "noor@x.test", "Ops", ""]], "Other")
         .roster,
       saved
     );
@@ -356,7 +376,7 @@ describe("a staff list shared again", () => {
 
   it("takes the list's own lead where the one picked moved to another team", () => {
     const moved = rows.map((row) =>
-      row[0] === "Sam Visser" ? ["Sam Visser", "sam@x.com", "Ops", ""] : row
+      row[0] === "Sam Visser" ? ["Sam Visser", "sam@x.test", "Ops", ""] : row
     );
     const again = withSaved(staffListOf(moved, "Other").roster, saved);
     expect(
@@ -371,7 +391,7 @@ describe("a staff list shared again", () => {
     const read = staffListOf(
       [
         ["Name", "Email", "Team", "Job"],
-        ["Ada Bos", "ada@x.com", decomposed, ""],
+        ["Ada Bos", "ada@x.test", decomposed, ""],
       ],
       "Other"
     ).roster;
@@ -394,8 +414,8 @@ describe("a staff list shared again", () => {
     const read = staffListOf(
       [
         ["Name", "Email", "Team", "Job"],
-        ["Ada Bos", "ada@x.com", "Revenue", ""],
-        ["Bo Kok", "bo@x.com", "Sales", ""],
+        ["Ada Bos", "ada@x.test", "Revenue", ""],
+        ["Bo Kok", "bo@x.test", "Sales", ""],
       ],
       "Other"
     ).roster;
@@ -650,5 +670,169 @@ describe("the leads from the HR platform", () => {
       away: ["Lisa Jansen"],
       taken: true,
     });
+  });
+});
+
+/** `count` people of Sales, numbered from `from`, as CSV rows. */
+const many = (from: number, count: number): string =>
+  Array.from(
+    { length: count },
+    (_, index) =>
+      `Person ${String(from + index)},p${String(from + index)}@acme.test,Sales`
+  ).join("\n");
+
+describe("a list added to the roster", () => {
+  it("joins the one before instead of replacing it: someone in both once, as the new list has them, and whoever only the roster had kept in their team", () => {
+    const saved = rosterSchema.parse(
+      staffListOf(
+        csvRows(
+          "name,email,team\nDaan Bakker,daan@acme.test,Sales\nLisa Jansen,lisa@acme.test,Support"
+        ),
+        "Other"
+      ).roster
+    );
+    const added = addedTo(
+      staffListOf(
+        csvRows(
+          "name,email,team,title\nDaan Bakker,DAAN@acme.test,Sales,Team lead\nNoor de Vries,noor@acme.example,Finance,"
+        ),
+        "Other"
+      ).roster,
+      saved
+    );
+    expect({
+      core: rosterSchema.safeParse(added).success,
+      people: added.people
+        .map(({ name, email, title }) => `${name} <${email}> ${title}`)
+        .toSorted(),
+      teams: added.teams.map(({ name }) => name).toSorted(),
+      first: addedTo(saved, null),
+    }).toStrictEqual({
+      core: true,
+      people: [
+        "Daan Bakker <daan@acme.test> Team lead",
+        "Lisa Jansen <lisa@acme.test> ",
+        "Noor de Vries <noor@acme.example> ",
+      ],
+      teams: ["Finance", "Sales", "Support"],
+      first: saved,
+    });
+  });
+
+  it("knows someone already on the roster by their address, whatever id they had, and puts them in the team the new list gives", () => {
+    const saved = rosterSchema.parse({
+      teams: [
+        {
+          id: "dev-service",
+          name: "Customer service",
+          lead: "dev-noor",
+          does: "",
+          off: false,
+        },
+        { id: "t-sales", name: "Sales", lead: null, does: "", off: false },
+      ],
+      people: [
+        {
+          id: "dev-noor",
+          name: "Noor de Vries",
+          email: "noor@acme.test",
+          team: "dev-service",
+          title: "",
+          away: false,
+        },
+        {
+          id: "p-sem",
+          name: "Sem Bakker",
+          email: "sem@acme.test",
+          team: "t-sales",
+          title: "",
+          away: false,
+        },
+      ],
+    });
+    const added = addedTo(
+      staffListOf(
+        csvRows(
+          "name,email,team,title\nNoor de Vries,Noor@Acme.test,Finance,Team lead\nLotte Jansen,lotte@acme.test,Finance,"
+        ),
+        "Other"
+      ).roster,
+      saved
+    );
+    expect({
+      core: rosterSchema.safeParse(added).success,
+      people: added.people
+        .map(({ id, email, team }) => {
+          const named = added.teams.find((one) => one.id === team)?.name;
+          return `${email} ${named} ${id.startsWith("p-") ? "p-…" : id}`;
+        })
+        .toSorted(),
+      teams: added.teams.map(({ name }) => name).toSorted(),
+    }).toStrictEqual({
+      core: true,
+      people: [
+        "lotte@acme.test Finance p-…",
+        "noor@acme.test Finance dev-noor",
+        "sem@acme.test Sales p-…",
+      ],
+      teams: ["Finance", "Sales"],
+    });
+  });
+
+  it("keeps the leads already picked for a team when a list adds someone to it without them", () => {
+    const saved = rosterSchema.parse(
+      staffListOf(
+        csvRows(
+          "name,email,team\nDaan Bakker,daan@acme.test,Sales\nLisa Jansen,lisa@acme.test,Sales\nSem Visser,sem@acme.test,Sales"
+        ),
+        "Other"
+      ).roster
+    );
+    const idOf = (name: string) =>
+      saved.people.find((person) => person.name === name)?.id ?? "";
+    const picked = {
+      ...saved,
+      teams: saved.teams.map((team) => ({
+        ...team,
+        lead: idOf("Daan Bakker"),
+        coLeads: [idOf("Lisa Jansen")],
+      })),
+    };
+    const added = addedTo(
+      staffListOf(
+        csvRows("name,email,team\nNoor de Vries,noor@acme.test,Sales"),
+        "Other"
+      ).roster,
+      picked
+    );
+    const nameOf = (id: string | null | undefined) =>
+      added.people.find((person) => person.id === id)?.name;
+    expect(
+      added.teams.map(({ name, lead, coLeads }) => ({
+        name,
+        lead: nameOf(lead),
+        coLeads: (coLeads ?? []).map(nameOf),
+      }))
+    ).toStrictEqual([
+      { name: "Sales", lead: "Daan Bakker", coLeads: ["Lisa Jansen"] },
+    ]);
+  });
+
+  it("is refused when the two together hold more people than an onboarding takes", () => {
+    const saved = rosterSchema.parse(
+      staffListOf(
+        csvRows(`name,email,team\n${many(0, onboardingPeopleMax)}`),
+        "Other"
+      ).roster
+    );
+    expect(() =>
+      addedTo(
+        staffListOf(
+          csvRows(`name,email,team\n${many(onboardingPeopleMax, 1)}`),
+          "Other"
+        ).roster,
+        saved
+      )
+    ).toThrow(StaffListError);
   });
 });

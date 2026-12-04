@@ -78,6 +78,7 @@ import { GateControls } from "./commands.tsx";
 import type { GateState } from "./commands.tsx";
 import { elsewhereOf, stageShown, stagesIn } from "./flow-stages.ts";
 import { Kickoff } from "./kickoff.tsx";
+import { OpportunityDeck } from "./opportunity-deck.tsx";
 import { sectionTo } from "./sections.ts";
 import { formatDate, stageWords } from "./words.ts";
 
@@ -405,7 +406,6 @@ const adminStepWords: Readonly<Record<string, string>> = {
   company: "Who’s who",
   sources: "Where the work is written down",
   documents: "Its documents",
-  pulse: "The tools people use",
   leads: "The team leads",
   team: "Telling the team",
   listening: "Waiting while Stephen talks to the team",
@@ -523,7 +523,6 @@ const knowledgeWords: Record<
   directory: "Who works where, from the sign-in",
   sources: "Where the documents live, connected",
   documents: "Documents dropped in",
-  pulse: "Pulse",
   leadsKnown: "Team leads, from the HR platform",
   leadsHeard: "Team leads interviewed",
   everyoneHeard: "Everyone else interviewed",
@@ -713,6 +712,10 @@ export const OrgSteps = ({
       {stage === "connected" ? <Company view={view} /> : null}
       {stage === "open" ? (
         <Opens clientId={clientId} gate={gate} paused={paused} view={view} />
+      ) : null}
+      {stage === "open" ? (
+        // Keyed by the company: another's state never carries over.
+        <OpportunityDeck clientId={clientId} key={clientId} />
       ) : null}
     </div>
   );

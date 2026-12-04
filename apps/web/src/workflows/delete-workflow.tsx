@@ -31,8 +31,7 @@ import { SectionCard } from "./section-card.tsx";
 // and its name stays taken. One of the organization's admins may also
 // release the name as it goes, so a new workflow may take it
 // (`workflowResources.releaseName`), which core refuses while anything
-// still names one of its versions. Grasp staff do neither: core refuses
-// them, and says so.
+// still names one of its versions.
 
 /** Delete, for workflow `resource`'s builders; release its name too, for `admin`s. */
 export const DeleteWorkflow = ({
@@ -109,7 +108,7 @@ export const DeleteWorkflow = ({
                   }}
                 />
                 <FieldLabel>
-                  {t`Also release its name, so a new workflow can take it.`}
+                  {t`Also free up its name, so a new workflow can use it.`}
                 </FieldLabel>
               </Field>
             ) : null}
@@ -132,7 +131,7 @@ export const DeleteWorkflow = ({
     >
       {reason === undefined ? null : (
         <ErrorText>
-          {t`The workflow is deleted, but its name wasn't released: ${reason}`}
+          {t`The workflow is deleted, but its name couldn't be freed up: ${reason}`}
         </ErrorText>
       )}
     </SectionCard>

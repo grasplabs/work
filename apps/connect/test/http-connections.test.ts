@@ -228,7 +228,6 @@ describe("HTTP connections", () => {
   it("are approved by an admin only, on a public https origin, and audited without the credential", async () => {
     const refused = [
       await outcome(create(billing(), someone("user"))),
-      await outcome(create(billing(), { ...admin(), staff: true })),
       await outcome(create(billing({ origin: "http://api.billing.example" }))),
       await outcome(create(billing({ origin: "https://10.0.0.7" }))),
       await outcome(create(billing({ origin: "https://billing.internal" }))),
@@ -294,7 +293,6 @@ describe("HTTP connections", () => {
 
     expect(refused).toStrictEqual([
       "role.forbidden",
-      "connection.staff_not_allowed",
       "connection.invalid",
       "connection.invalid",
       "connection.invalid",
@@ -332,7 +330,7 @@ describe("HTTP connections", () => {
       secretShown: JSON.stringify([recorded, listed]).includes(secret),
       sent,
     }).toStrictEqual({
-      outcomes: ["refused", "refused", "refused", "refused", "refused", "ok"],
+      outcomes: ["refused", "refused", "refused", "refused", "ok"],
       secretShown: false,
       sent: [],
     });
@@ -808,18 +806,6 @@ describe("HTTP connections", () => {
   it("stop taking calls and drop the credential once disconnected", async () => {
     const person = admin();
     const connectionId = await create(billing(), person);
-    // Staff can't approve one, so they can't take one away either.
-    const byStaff = await outcome(
-      exports.default.disconnect({
-        person: { ...admin(), staff: true },
-        connectionId,
-      })
-    );
-    const stillActive = await env.DB.prepare(
-      "SELECT status FROM connections WHERE id = ?"
-    )
-      .bind(connectionId)
-      .first<{ status: string }>();
     await exports.default.disconnect({ person, connectionId });
     const after = await outcome(
       callAs(app, {
@@ -834,10 +820,6 @@ describe("HTTP connections", () => {
       .bind(connectionId)
       .first<{ sealed: string | null }>();
 
-    expect({ byStaff, stillActive }).toStrictEqual({
-      byStaff: "connection.staff_not_allowed",
-      stillActive: { status: "active" },
-    });
     expect(after).toBe("connect.connection_inactive");
     expect(row).toStrictEqual({ sealed: null });
     expect(sent).toStrictEqual([]);

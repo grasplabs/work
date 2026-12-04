@@ -405,16 +405,10 @@ describe("a shared connection's picked places", () => {
   it("lets only the company's admins pick, recording each change once and every refusal", async () => {
     const { admin, connectionId } = await sharedConnection();
     const member = someone();
-    const staff = { ...someone("admin"), staff: true };
 
-    const refused = {
-      member: await outcomeOf(
-        async () => await pick(member, connectionId, ["sales"])
-      ),
-      staff: await outcomeOf(
-        async () => await pick(staff, connectionId, ["sales"])
-      ),
-    };
+    const refused = await outcomeOf(
+      async () => await pick(member, connectionId, ["sales"])
+    );
     await pick(admin, connectionId, ["sales", "legal"]);
     // The same places again change nothing and record nothing.
     await pick(admin, connectionId, ["legal", "sales"]);
@@ -428,10 +422,7 @@ describe("a shared connection's picked places", () => {
       listed: await places({ connectionId, feed: "sites", cursor: null }),
       recorded: await picksRecorded(connectionId),
     }).toStrictEqual({
-      refused: {
-        member: "role.forbidden",
-        staff: "connection.staff_not_allowed",
-      },
+      refused: "role.forbidden",
       listed: { places: ["board"], cursor: null },
       recorded: [
         {
@@ -440,14 +431,6 @@ describe("a shared connection's picked places", () => {
             feed: "sites",
             outcome: "refused",
             reason: "role.forbidden",
-          },
-        },
-        {
-          actor: staff.userId,
-          detail: {
-            feed: "sites",
-            outcome: "refused",
-            reason: "connection.staff_not_allowed",
           },
         },
         {

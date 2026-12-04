@@ -9,6 +9,7 @@ import type {
   WorkflowMutationName,
 } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   expectedMessageOf,
@@ -43,8 +44,9 @@ import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { appStartFiles } from "./app-start-files.ts";
 import { bindingNamesSql, startAppBinding } from "./app-workflow-bindings.ts";
-import { usableApp } from "./apps.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { admittedRelease, requireAdmitted } from "./call-admission.ts";
+import type { AdmittedCall } from "./call-admission.ts";
 import {
   workflowDecisions,
   workflowResourceRunControlKeys,
@@ -57,7 +59,6 @@ import {
   answerableByNow,
   resourceDecisionPending,
 } from "./decisions/decisions.ts";
-import { requireNotRevoked } from "./release-runner.ts";
 import { coreStartKey } from "./workflow-start-intents.ts";
 import { appSendHoldsSql, appStartHoldsSql } from "./workflow-starts.ts";
 import { aiWaitsOf } from "./workflows/ai-waits.ts";
@@ -212,7 +213,7 @@ export const isWorkflowMutationPath = (contractId: string): boolean =>
 
 /** Who asks, and through which App's current release. */
 interface Asking {
-  readonly by: { readonly userId: string; readonly staff?: boolean };
+  readonly by: Pick<Identity, "userId" | "staff">;
   readonly app: AppId;
   readonly version: number;
   readonly release: Release;
@@ -228,27 +229,21 @@ export interface Resolved {
 }
 
 /**
- * The App `app` as `by` may use it now, and its current release: none
- * for someone without a role in it, an archived App, a version not sealed
- * or revoked.
+ * The App `admitted` let `by` into, and its current release: none for a
+ * version not sealed or revoked.
  */
 const askingOf = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
-  app: unknown
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
+  admitted: AdmittedCall
 ): Promise<Asking> => {
-  const found = await usableApp(env, by, app);
-  if (found.currentVersion === null) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  const id = appIdSchema.parse(found.id);
-  await requireNotRevoked(env, id, found.currentVersion);
+  const release = await admittedRelease(env, admitted);
+  requireAdmitted(admitted, by, release);
   return {
     by,
-    app: id,
-    version: found.currentVersion,
-    release: await loadRelease(env, id, found.currentVersion),
+    app: admitted.app.id,
+    version: release.manifest.resourceVersion,
+    release,
   };
 };
 
@@ -323,6 +318,7 @@ export const boundWorkflowOf = (resolved: Resolved): string => {
  * `alias` now, as SQL: an App's start's own rule, and the binding in force.
  */
 const mayStartSql = (
+  env: Pick<Env, "SIGN_IN">,
   asking: Asking,
   alias: string,
   workflowId: string
@@ -332,6 +328,7 @@ const mayStartSql = (
     return sql`0`;
   }
   return sql`(${appStartHoldsSql(
+    env,
     asking.app,
     asking.version,
     asking.by.userId,
@@ -344,12 +341,18 @@ const mayStartSql = (
  * the App's binding of `alias` now, as SQL: the App's `send` grant, by
  * `mayStartSql`'s rule otherwise.
  */
-const maySendSql = (asking: Asking, alias: string, workflowId: string): SQL => {
+const maySendSql = (
+  env: Pick<Env, "SIGN_IN">,
+  asking: Asking,
+  alias: string,
+  workflowId: string
+): SQL => {
   const workflow = workflowResourceIdSchema.safeParse(workflowId);
   if (!workflow.success) {
     return sql`0`;
   }
   return sql`(${appSendHoldsSql(
+    env,
     asking.app,
     asking.version,
     asking.by.userId,
@@ -381,14 +384,11 @@ interface SeenRun {
 
 /**
  * That a decision of the run in the statement asks `asking`'s person now,
- * as SQL: one still pending they may answer (`answerableByNow`), never for
- * staff, as answering it requires (page-decisions.ts, `appDecision`). What
- * lets a reviewer watch the run they decide on.
+ * as SQL: one still pending they may answer (`answerableByNow`), as
+ * answering it requires (page-decisions.ts, `appDecision`). What lets a
+ * reviewer watch the run they decide on.
  */
 const askedNowSql = (env: Env, asking: Asking): SQL => {
-  if (asking.by.staff === true) {
-    return sql`0`;
-  }
   const db = drizzle(env.DB);
   return exists(
     db
@@ -772,16 +772,13 @@ const snapshotWaits = async (
     !isEnded(row.status) &&
     (await holds(
       env,
-      maySendSql(asking, resolved.alias, boundWorkflowOf(resolved))
+      maySendSql(env, asking, resolved.alias, boundWorkflowOf(resolved))
     ));
   const waits = await withRespond(
     env,
     row.id,
     await waitsOf(env, row, resolved, canSend),
-    {
-      userId: asking.by.userId,
-      ...(asking.by.staff === true ? { staff: true } : {}),
-    }
+    { userId: asking.by.userId }
   );
   // A reviewer watching a run they decide on (`seenRun`'s `watching`)
   // sees only the decisions asking them: nothing else it waits on.
@@ -898,7 +895,7 @@ const runSnapshot = async (
   }
   const mayStart = await holds(
     env,
-    mayStartSql(asking, resolved.alias, workflowId)
+    mayStartSql(env, asking, resolved.alias, workflowId)
   );
   const returned =
     row.status === "completed" ||
@@ -1393,7 +1390,7 @@ const controlled = async (
     command.runId
   );
   const { kind } = command;
-  const may = mayStartSql(asking, resolved.alias, workflowId);
+  const may = mayStartSql(env, asking, resolved.alias, workflowId);
   let receipt: ResourceControlRow | undefined;
   // A cancel that lost its write to a control admitted at once is decided
   // again, once, against the run as it is then: a cancel always wins.
@@ -1520,7 +1517,7 @@ const sent = async (
   try {
     admitted = (await holds(
       env,
-      maySendSql(asking, resolved.alias, workflowId)
+      maySendSql(env, asking, resolved.alias, workflowId)
     ))
       ? await admitRunEvent(env, delivery, true)
       : await refuse(workflowResourceErrors.create("workflow.event_denied"));
@@ -1532,7 +1529,7 @@ const sent = async (
     if (code !== undefined) {
       await auditedBatch(env, db, [
         outboxed(db, {
-          actor: { type: "person", userId: asking.by.userId },
+          actor: actorOf(asking.by),
           action: "workflow.event.refused",
           target: { type: "workflow_run", id: row.id },
           detail: { ...detail, code },
@@ -1546,7 +1543,7 @@ const sent = async (
   await auditedBatch(env, db, [
     outboxed(db, {
       // The person, whose click on the App's page sent it.
-      actor: { type: "person", userId: asking.by.userId },
+      actor: actorOf(asking.by),
       action: "workflow.event.sent",
       target: { type: "workflow_run", id: row.id },
       detail: {
@@ -1600,7 +1597,8 @@ const argsOf = <Args>(schema: z.ZodType<Args>, args: Json): Args => {
 
 /**
  * Answers a page's call `call` of one of a workflow reference's mutations
- * (`workflows.<alias>.mutations.<name>`) for `by` through App `app`, as
+ * (`workflows.<alias>.mutations.<name>`) for `by` through the App
+ * `admitted` let them into (call-admission.ts), as
  * the App's own mutations are answered: resolved by name in the App's
  * current release (`function.not_found`, `function.kind_mismatch`), its
  * arguments checked by the mutation's own descriptor, and kept under the
@@ -1610,13 +1608,12 @@ const argsOf = <Args>(schema: z.ZodType<Args>, args: Json): Args => {
  */
 export const answerWorkflowMutation = async (
   env: Env,
-  by: Pick<Identity, "userId" | "role" | "teams"> &
-    Partial<Pick<Identity, "staff">>,
-  app: unknown,
+  by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
+  admitted: AdmittedCall,
   call: MutationCall
 ): Promise<{ value: Json; manifestHash: string }> => {
   const path = mutationPath.exec(call.reference.name)?.groups;
-  const asking = await askingOf(env, by, app);
+  const asking = await askingOf(env, by, admitted);
   const resolved = await resolvedIn(asking.release, path?.alias ?? "");
   const { mutations } = workflowFunctions(resolved.declared);
   const name = path?.name ?? "";
@@ -1712,16 +1709,13 @@ export const startCallIn = async (
 export interface WorkflowCaller {
   readonly app: string;
   readonly userId: string;
-  /** Grasp staff: asked no client's decision. */
-  readonly staff?: boolean;
+  /** Grasp staff: what they send is on record as theirs. */
+  readonly staff: boolean;
 }
 
 /** `caller` asking through `release`, the App's current one. */
 const askingFor = (caller: WorkflowCaller, release: Release): Asking => ({
-  by: {
-    userId: caller.userId,
-    ...(caller.staff === true ? { staff: true } : {}),
-  },
+  by: { userId: caller.userId, staff: caller.staff },
   app: appIdSchema.parse(caller.app),
   version: release.manifest.resourceVersion,
   release,
@@ -1772,7 +1766,7 @@ export const mayStartNow = async (
     workflowId !== undefined &&
     (await holds(
       env,
-      mayStartSql(askingFor(caller, release), alias, workflowId)
+      mayStartSql(env, askingFor(caller, release), alias, workflowId)
     ))
   );
 };

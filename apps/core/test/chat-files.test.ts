@@ -723,7 +723,7 @@ describe("files attached to a question", slow, () => {
       readElsewhere: [
         readElsewhere?.isError,
         readElsewhere?.text.includes("agent.file_not_found") === true ||
-          readElsewhere?.text.includes("no such file") === true,
+          readElsewhere?.text.includes("no longer attached") === true,
         readElsewhere?.text.includes("Ship it") === true,
       ],
       before,
@@ -791,6 +791,7 @@ describe("pictures attached to a question", slow, () => {
       // Ben knows its ID, and the chat's: nothing there for him.
       ben: await served(path, ben.session),
       benGuesses: await served(chatFilePath(benChat.id, shot.id), ben.session),
+      // Grasp staff are admins, and an admin reads no one else's chat.
       staff: await served(path, staff),
       nobody: await served(path),
       // Another file of the chat, or none, is not found either.
@@ -826,7 +827,7 @@ describe("pictures attached to a question", slow, () => {
       gifType: "image/gif",
       ben: guardedAnswer(404),
       benGuesses: guardedAnswer(404),
-      staff: guardedAnswer(401),
+      staff: guardedAnswer(404),
       nobody: guardedAnswer(401),
       notAPicture: guardedAnswer(404),
       audited: [

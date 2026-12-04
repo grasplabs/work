@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 
+import type { DraftHeard } from "../drafts/use-draft.ts";
 import { FrameLoading } from "../pages/frame-cover.tsx";
 import { PreviewFrame } from "../pages/page-frame.tsx";
 import type { FrameFix, FrameStatus, PageEnded } from "../pages/page-frame.tsx";
@@ -44,13 +45,12 @@ export const DraftPreview = ({
   app,
   at,
   width,
-  revision,
+  told,
   name,
   shown,
   onEnded,
   onRunning,
   onReload,
-  onTestDataStale,
   onFix,
   onStatus,
 }: {
@@ -59,8 +59,8 @@ export const DraftPreview = ({
   at?: string | undefined;
   /** How wide it is drawn. */
   width?: PreviewWidth;
-  /** The draft's newest revision. */
-  revision: number;
+  /** What the page heard of the draft: its newest revision and build (`useDraft`). */
+  told: DraftHeard | undefined;
   name: string;
   shown: ReadOnlyShown | undefined;
   /** Told once the frame failed (`PreviewFrame`). */
@@ -69,8 +69,6 @@ export const DraftPreview = ({
   onRunning?: () => void;
   /** Told each time its frame starts again (`PreviewFrame`). */
   onReload?: () => void;
-  /** Told its test data doesn't fit the draft's data model (`PreviewFrame`). */
-  onTestDataStale?: () => void;
   /** Fix with Grasp, where the draft broke the preview (`PreviewFrame`). */
   onFix?: FrameFix;
   /** Told what the frame is doing besides showing the App (`PreviewFrame`). */
@@ -89,11 +87,10 @@ export const DraftPreview = ({
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}
-        revision={revision}
+        told={told}
         {...(onEnded === undefined ? {} : { onEnded })}
         {...(onRunning === undefined ? {} : { onRunning })}
         {...(onReload === undefined ? {} : { onReload })}
-        {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
         {...(onFix === undefined ? {} : { onFix })}
         {...(onStatus === undefined ? {} : { onStatus })}
       />

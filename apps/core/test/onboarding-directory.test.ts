@@ -9,14 +9,7 @@ import {
   directoryUser as user,
 } from "./directory.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // Who works where from the organization's directory (GRA-369), in core:
 // the admin connects their Microsoft sign-in from the onboarding's
@@ -29,12 +22,6 @@ import {
 // tried in connect's test/directory.test.ts, with Graph and Google faked.
 
 const idp = mockIdp();
-
-const asStaff = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session);
-  return await core.authenticate();
-};
 
 describe("the onboarding's directory", () => {
   it("is connected by the client's admin from the company step, which the browser comes back to, and read by them alone, on the record", async () => {
@@ -67,7 +54,6 @@ describe("the onboarding's directory", () => {
     ]);
     const { admin, authorization, back } = await connectedDirectory(idp);
     const member = await signedInApi(idp, "user");
-    const staff = await asStaff();
     let read: DirectoryPeople | undefined;
     const events = await auditedDuring(async () => {
       read = await admin.api.onboarding.readDirectory();
@@ -89,10 +75,6 @@ describe("the onboarding's directory", () => {
       memberRead: await outcome(member.api.onboarding.readDirectory()),
       memberConnect: await outcome(
         member.api.onboarding.connectDirectory("microsoft", companyStep)
-      ),
-      staffRead: await outcome(staff.onboarding.readDirectory()),
-      staffConnect: await outcome(
-        staff.onboarding.connectDirectory("microsoft", companyStep)
       ),
       elsewhere: await outcome(
         admin.api.onboarding.connectDirectory("microsoft", "//evil.test/setup")
@@ -135,8 +117,6 @@ describe("the onboarding's directory", () => {
       memberDirectory: "role.forbidden",
       memberRead: "role.forbidden",
       memberConnect: "role.forbidden",
-      staffRead: "role.forbidden",
-      staffConnect: "role.forbidden",
       elsewhere: "connection.invalid",
       otherSuite: "directory.invalid",
     });
@@ -154,6 +134,88 @@ describe("the onboarding's directory", () => {
     expect({ whole: whole.people.length, tooMany }).toStrictEqual({
       whole: onboardingPeopleMax,
       tooMany: "directory.too_large",
+    });
+  });
+
+  it("lists each account connected for the roster, reads one by its connection, and pins another account's sign-in to that account alone", async () => {
+    const [lead] = [crypto.randomUUID()];
+    await directoryHolds([
+      user({ id: lead, displayName: "Daan Bakker", mail: "daan@acme.test" }),
+    ]);
+    const { admin, back } = await connectedDirectory(idp);
+    const member = await signedInApi(idp, "user");
+    const accounts = await admin.api.onboarding.directoryAccounts();
+    const [own] = accounts;
+    const read =
+      own === undefined
+        ? undefined
+        : await admin.api.onboarding.readDirectoryAccount(own.id);
+    const anyOrganization = await admin.api.onboarding.connectOtherDirectory(
+      "microsoft",
+      null,
+      companyStep
+    );
+    const otherTenant = crypto.randomUUID();
+    const other = await admin.api.onboarding.connectOtherDirectory(
+      "microsoft",
+      otherTenant,
+      companyStep
+    );
+    expect({
+      accounts: accounts.map(({ id, suite, own: isOwn, status }) => ({
+        back: id === back.searchParams.get("connection"),
+        suite,
+        own: isOwn,
+        status,
+      })),
+      read: read?.people.map(({ name }) => name),
+      // Only that account's sign-in page: its tenant in the path.
+      pinned: new URL(other.url).pathname.startsWith(`/${otherTenant}/`),
+      // None named: Entra's sign-in for work accounts of any organization.
+      anyOrganization: new URL(anyOrganization.url).pathname.startsWith(
+        "/organizations/"
+      ),
+      notADomain: await outcome(
+        admin.api.onboarding.connectOtherDirectory(
+          "microsoft",
+          "not a domain",
+          companyStep
+        )
+      ),
+      elsewhere: await outcome(
+        admin.api.onboarding.connectOtherDirectory(
+          "microsoft",
+          otherTenant,
+          "//evil.test/setup"
+        )
+      ),
+      unknownConnection: await outcome(
+        admin.api.onboarding.readDirectoryAccount(crypto.randomUUID())
+      ),
+      memberAccounts: await outcome(member.api.onboarding.directoryAccounts()),
+      memberRead: await outcome(
+        member.api.onboarding.readDirectoryAccount(own?.id ?? "")
+      ),
+      memberConnect: await outcome(
+        member.api.onboarding.connectOtherDirectory(
+          "microsoft",
+          otherTenant,
+          companyStep
+        )
+      ),
+    }).toStrictEqual({
+      accounts: [
+        { back: true, suite: "microsoft", own: true, status: "active" },
+      ],
+      read: ["Daan Bakker"],
+      pinned: true,
+      anyOrganization: true,
+      notADomain: "directory.invalid",
+      elsewhere: "connection.invalid",
+      unknownConnection: "directory.not_connected",
+      memberAccounts: "role.forbidden",
+      memberRead: "role.forbidden",
+      memberConnect: "role.forbidden",
     });
   });
 });

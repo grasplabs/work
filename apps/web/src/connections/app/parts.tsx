@@ -270,12 +270,12 @@ export const groupChoice = (group: ToolGroup): GroupChoice =>
     presetOf(group.tools)
   ];
 
-/** The tools of a group set to one choice: Never, reads only, or reads and asked changes. */
+/** The tools of a group that can be chosen set to one choice: Never, reads only, or reads and asked changes. */
 export const underChoice = (group: ToolGroup, choice: AppToolChoice) => {
   const preset = ({ never: "off", read: "read", write: "all" } as const)[
     choice
   ];
-  return group.tools.map((tool) => ({
+  return group.open.map((tool) => ({
     id: tool.id,
     choice: choiceUnder(preset, tool),
   }));
@@ -350,14 +350,26 @@ export const ToolSelect = ({
     read: words.toolReadNote,
     write: words.toolWriteNote,
   };
+  const choices = choicesFor(tool);
+  // A choice it can't take now (a Read kept of a tool that now changes
+  // something): where it stands, shown, never picked, as Mixed is.
+  const stale = choices.includes(tool.choice) ? [] : [tool.choice];
   return (
     <Select
       value={tool.choice}
-      items={choicesFor(tool).map((choice) => ({
-        value: choice,
-        label: wordOf(choice, words),
-        description: note[choice],
-      }))}
+      items={[
+        ...choices.map((choice) => ({
+          value: choice,
+          label: wordOf(choice, words),
+          description: note[choice],
+        })),
+        ...stale.map((choice) => ({
+          value: choice,
+          label: wordOf(choice, words),
+          description: words.staleNote,
+          disabled: true,
+        })),
+      ]}
       onValueChange={(next) => {
         if (isChoice(next)) {
           onChange(next);
@@ -578,7 +590,7 @@ export const OfferSwitch = ({
 /** What the host does for the app's actions; each left out is not offered. */
 export interface AppActions {
   /**
-   * The Connect that opens the connect dialog (`<ConnectApp app={app} … />`, the connect-app block):
+   * A Connect of the host's own that opens its connect dialog:
    * in place of a plain Connect button, for an app not connected or to connect again, so the dialog
    * grows from it.
    */

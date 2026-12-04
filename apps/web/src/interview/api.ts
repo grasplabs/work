@@ -19,24 +19,19 @@ import type {
   ApprovedFact,
   InterviewRequest,
 } from "@grasp-os/shared/interview-links";
-import { interviewStoryPath, storyOf } from "@grasp-os/shared/interview-story";
+import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import type {
-  InterviewStoryRequest,
-  StoryLine,
-  StorySentence,
-} from "@grasp-os/shared/interview-story";
-import { interviewTurnPath, turnEvents } from "@grasp-os/shared/interview-turn";
-import type {
-  InterviewTurnRequest,
-  StephenTurn,
-  TurnEvent,
-} from "@grasp-os/shared/interview-turn";
+  InterviewVoiceRequest,
+  VoiceSessionJoin,
+} from "@grasp-os/shared/interview-voice";
 import { interviewKindSchema } from "@grasp-os/shared/onboarding";
 import { t } from "@lingui/core/macro";
 import { z } from "zod";
 
+import { codeText } from "../error-words.ts";
+
 // The interview's page talks to core over its link's endpoints only
-// (`/api/interview`, `/turn`, `/story`), with the link's secret in each
+// (`/api/interview`, `/voice`, `/story`), with the link's secret in each
 // body and the session of the company's sign-in in its cookie, which core
 // reads on these endpoints alone (GRA-1790): the interview opens only for
 // the account it belongs to. Nothing it is answered is taken on trust:
@@ -59,9 +54,13 @@ const sessionSchema = z.object({
   team: z.string(),
   lead: z.string().nullable(),
   kind: interviewKindSchema,
+  company: z.string().optional(),
   closes: z.string(),
   closed: z.boolean(),
+  reminds: z.boolean(),
+  readOnly: z.boolean(),
   progress: interviewProgressSchema.nullable(),
+  feedback: z.string().nullable(),
   version: z.int().min(0),
   withdrawn: z.boolean(),
   removing: z.boolean(),
@@ -115,7 +114,16 @@ const unreachable = (): Refused => ({
   refused: true,
   status: 0,
   code: null,
-  message: t`Grasp can't be reached right now. Try again in a moment.`,
+  message: t({
+    message: "Grasp can't be reached right now. Try again in a moment.",
+    context: "the interview",
+  }),
+});
+
+/** Why a live conversation's request went wrong, as core says it, with a code where the page acts on it (core's onboarding/voice.ts). */
+const voiceFailureSchema = z.object({
+  error: z.string().min(1),
+  code: z.string().min(1).optional(),
 });
 
 /** A refusal as core sent it, with its reference. */
@@ -127,14 +135,21 @@ const refusalOf = async (response: Response): Promise<Refused> => {
     // No body to read: the status says enough.
   }
   const parsed = errorPayloadSchema.safeParse(payload);
+  const voice = voiceFailureSchema.safeParse(payload);
+  let said = t`Grasp couldn't do this just now. Try again in a moment.`;
+  if (parsed.success) {
+    said = codeText(parsed.data.code, parsed.data.message);
+  } else if (voice.success) {
+    said = codeText(voice.data.code ?? null, voice.data.error);
+  }
   return {
     refused: true,
     status: response.status,
-    code: parsed.success ? parsed.data.code : null,
+    code: parsed.success
+      ? parsed.data.code
+      : ((voice.success ? voice.data.code : undefined) ?? null),
     message: withReference(
-      parsed.success
-        ? parsed.data.message
-        : t`That didn't work. Try again in a moment.`,
+      said,
       requestIdOf(payload) ?? response.headers.get(requestIdHeader) ?? undefined
     ),
   };
@@ -182,7 +197,7 @@ const posted = async <T>(
     refused: true,
     status: 502,
     code: null,
-    message: t`That didn't work. Try again in a moment.`,
+    message: t`Grasp couldn't do this just now. Try again in a moment.`,
   };
 };
 
@@ -238,6 +253,34 @@ export const approveFacts = async (
     approvalSchema
   );
 
+/** When core sends the reminder they asked for (ISO 8601). */
+const laterSchema = z.object({ at: z.iso.datetime() });
+
+/** Not now: core reminds them at `at`, and answers the moment it keeps. */
+export const remindLater = async (
+  secret: string,
+  at: string
+): Promise<z.output<typeof laterSchema> | Refused> =>
+  await posted(
+    interviewApiPath,
+    { action: "later", secret, at } satisfies InterviewRequest,
+    laterSchema
+  );
+
+/** What core keeps of what they wrote with their rating. */
+const feedbackSchema = z.object({ feedback: z.string().nullable() });
+
+/** What they write with their rating, kept beside their interview; empty takes it away. */
+export const giveFeedback = async (
+  secret: string,
+  feedback: string
+): Promise<z.output<typeof feedbackSchema> | Refused> =>
+  await posted(
+    interviewApiPath,
+    { action: "feedback", secret, feedback } satisfies InterviewRequest,
+    feedbackSchema
+  );
+
 /** They withdraw: nothing of their interview is used from now on. */
 export const withdrawInterview = async (
   secret: string
@@ -248,94 +291,10 @@ export const withdrawInterview = async (
     withdrawnSchema
   );
 
-/** A turn that could not be had: its status, 0 when nothing came back. */
-export interface TurnFailed {
-  failed: true;
-  status: number;
-}
-
-export const turnFailed = (value: unknown): value is TurnFailed =>
-  typeof value === "object" && value !== null && "failed" in value;
-
-/** What comes in of a turn before the whole of it: his line's start, his line, where the interview goes. */
-export type EarlyEvent = Exclude<
-  TurnEvent,
-  { turn: StephenTurn } | { error: string; status: number }
->;
-
-/**
- * One turn, as core answers it, a line of JSON at a time: `onEvent` gets
- * each event as it comes in, and `alive` is called whenever anything does.
- * What comes back is the whole turn, or that it failed.
- */
-export const askTurn = async (
-  request: InterviewTurnRequest,
-  signal: AbortSignal,
-  onEvent: (event: EarlyEvent) => void,
-  alive: () => void
-): Promise<StephenTurn | TurnFailed> => {
-  const response = await fetch(interviewTurnPath, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(request),
-    signal,
-  });
-  if (!response.ok || response.body === null) {
-    return { failed: true, status: response.status };
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let turn: StephenTurn | TurnFailed = { failed: true, status: 0 };
-  let arrived = "";
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- a stream is read a piece at a time
-    const { done, value } = await reader.read();
-    alive();
-    // The last line counts too, whether or not it ends in a new line.
-    const text = `${arrived}${decoder.decode(value, { stream: !done })}${done ? "\n" : ""}`;
-    const { events, rest } = turnEvents(text);
-    arrived = rest;
-    for (const event of events) {
-      if ("turn" in event) {
-        ({ turn } = event);
-      } else if ("error" in event) {
-        turn = { failed: true, status: event.status };
-      } else {
-        onEvent(event);
-      }
-    }
-    if (done) {
-      return turn;
-    }
-  }
-};
-
-/** How long a story of a part is waited for at all. */
-const storyTimeoutMs = 8000;
-
-/**
- * A part of the read-back as Stephen tells it: its lines as a short story,
- * held to the same rules here as in core; none when it can't be had, and
- * then he reads the lines as they stand.
- */
-export const askStory = async (
-  request: Omit<InterviewStoryRequest, "lines"> & { lines: StoryLine[] }
-): Promise<StorySentence[] | null> => {
-  try {
-    const response = await fetch(interviewStoryPath, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(storyTimeoutMs),
-    });
-    return response.ok ? storyOf(await response.json(), request.lines) : null;
-  } catch {
-    return null;
-  }
-};
-
 /** Where this tab keeps a link's secret while it is away signing in. */
 const signingInSecret = "grasp.interview.signing-in";
+/** The address's query while it is away signing in (`?jump=`, `?readback=`), kept beside the secret. */
+const signingInSearch = "grasp.interview.signing-in-search";
 
 /**
  * The secret in the page's link: what follows its `#`; or, back from
@@ -345,16 +304,27 @@ const signingInSecret = "grasp.interview.signing-in";
 export const linkSecret = (): string => {
   const inLink = window.location.hash.slice(1);
   let kept: string | null = null;
+  let keptSearch = "";
   try {
     kept = sessionStorage.getItem(signingInSecret);
+    keptSearch = sessionStorage.getItem(signingInSearch) ?? "";
     sessionStorage.removeItem(signingInSecret);
+    sessionStorage.removeItem(signingInSearch);
   } catch {
     // Storage refused: the link's own address is all there is.
   }
   if (inLink !== "" || kept === null) {
     return inLink;
   }
-  window.history.replaceState(null, "", `${window.location.pathname}#${kept}`);
+  // What the address asked for besides the secret comes back with it, unless
+  // the way back brought its own (a sign-in's `?error=`).
+  const search =
+    window.location.search === "" ? keptSearch : window.location.search;
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${search}#${kept}`
+  );
   return kept;
 };
 
@@ -366,26 +336,11 @@ export const linkSecret = (): string => {
 export const keepWhileSigningIn = (secret: string): void => {
   try {
     sessionStorage.setItem(signingInSecret, secret);
+    sessionStorage.setItem(signingInSearch, window.location.search);
   } catch {
     // Storage refused: they open their link again from their email.
   }
 };
-
-/** Where this browser keeps what belongs to a link: under a hash of its secret, never the secret itself. */
-const linkName = async (secret: string): Promise<string> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(secret)
-  );
-  const hex = Array.from(new Uint8Array(digest).slice(0, 12), (byte) =>
-    byte.toString(16).padStart(2, "0")
-  ).join("");
-  return `grasp.interview.${hex}`;
-};
-
-/** Where what they typed and did not send is kept, per link. */
-export const draftName = async (secret: string): Promise<string> =>
-  `${await linkName(secret)}.draft`;
 
 /** How long a recording may take to be written down. */
 const hearTimeoutMs = 20_000;
@@ -426,4 +381,37 @@ export const hearRecording = async ({
   } catch {
     return { reason: "failed" };
   }
+};
+
+const voiceJoiningShape = {
+  location: z.enum(["eu-residency", "us"]),
+  context: z.string(),
+  pass: z.string().min(1),
+};
+const voiceJoinSchema = z.union([
+  z.object({ ...voiceJoiningShape, conversationToken: z.string().min(1) }),
+  // A typed conversation, over a WebSocket: only a secure address of ElevenLabs's own.
+  z.object({
+    ...voiceJoiningShape,
+    signedUrl: z
+      .url({ protocol: /^wss$/u, hostname: /(?:^|\.)elevenlabs\.io$/u })
+      .max(4096),
+  }),
+]) satisfies z.ZodType<VoiceSessionJoin>;
+
+/**
+ * Opens the interview's live conversation, through core
+ * (`/api/interview/voice`): what the page starts it with (a conversation
+ * token for Grasp's ElevenLabs agent), never Grasp's key.
+ */
+export const openVoice = async (
+  request: Extract<InterviewVoiceRequest, { action: "open" }>
+): Promise<VoiceSessionJoin | Refused> =>
+  await posted(interviewVoicePath, request, voiceJoinSchema);
+
+/** Tells core the page left the conversation: also as the page is left, so it outlives the page. */
+export const closeVoice = async (
+  request: Extract<InterviewVoiceRequest, { action: "close" }>
+): Promise<void> => {
+  await posted(interviewVoicePath, request, z.unknown(), { keepalive: true });
 };

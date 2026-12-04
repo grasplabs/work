@@ -56,6 +56,9 @@ const generated = [
   "apps/core/src/native-tool-classes.gen.ts",
   // The names core's RPC targets give their parameters, from their source.
   "apps/core/src/rpc-param-names.gen.ts",
+  // What App pages can import from the kit, as the compiler's build
+  // writes it (packages/compiler/build.ts).
+  "packages/app-kit/kit.api.md",
   // The Snowball project's own stemmers, as its release ships them
   // (scripts/brain-snowball.ts).
   "packages/brain-next/src/snowball/**",
@@ -70,6 +73,9 @@ const generated = [
   "**/tools.gen.ts",
   "**/openapi.yaml",
   "**/openapi.json",
+  // A connector's vendor operation names, as derived from the vendor's
+  // spec (scripts/connector-operations.ts).
+  "**/operations.json",
   // A connector's recorded vendor answers, as a recording run writes them
   // (apps/connect/test/fixture-recorder.ts).
   "**/fixtures.json",
@@ -316,15 +322,17 @@ export default defineConfig({
         },
       },
       {
-        // A connector is written with @grasp-os/sdk/connector and its own
-        // files, nothing else (GRA-1374): no Zod, no Node, no other package
-        // of ours or npm's. Its own files: `./…` in its folder, or
+        // A connector is written with @grasp-os/sdk/connector, the SDK's
+        // readers of standard formats (@grasp-os/sdk/connector/formats) and
+        // its own files, nothing else (GRA-1374): no Zod, no Node, no other
+        // package of ours or npm's. Its own files: `./…` in its folder, or
         // `../src/…` from another folder of the package (test/), and no
         // `..` past that, so no path leaves the package. Connect's build
-        // refuses the rest too (apps/connect/build.ts). Google Workspace and Microsoft 365 keep
-        // the old kit, Zod and the runtime until they move to the SDK
-        // (GRA-2323, GRA-2324), as do connect's sample connectors written
-        // with the old kit. Its values are typed with v, or say why they
+        // refuses the rest too (apps/connect/build.ts). Connect's sample
+        // connectors written with the old kit keep it, Zod and the runtime
+        // (GRA-2329), as do Google Workspace's and Microsoft 365's native
+        // syncs and the entries that serve them, until they are declared
+        // syncs (GRA-2311). Its values are typed with v, or say why they
         // are free-form (grasp/no-unexplained-json, GRA-2330); what the
         // OpenAPI generator writes is ignored above (`generated`).
         files: [
@@ -333,8 +341,10 @@ export default defineConfig({
           "apps/connect/test/fixtures/*/**",
         ],
         excludeFiles: [
-          "packages/connectors/google-workspace/**",
-          "packages/connectors/microsoft-365/**",
+          "packages/connectors/google-workspace/src/index.ts",
+          "packages/connectors/google-workspace/src/*-sync.ts",
+          "packages/connectors/microsoft-365/src/index.ts",
+          "packages/connectors/microsoft-365/src/*-sync.ts",
           "apps/connect/test/fixtures/sample-connector.ts",
           "apps/connect/test/fixtures/sample-sync-connector.ts",
           "apps/connect/test/fixtures/sample-oauth-connector.ts",
@@ -350,13 +360,14 @@ export default defineConfig({
                   group: [
                     "*",
                     "!@grasp-os/sdk/connector",
+                    "!@grasp-os/sdk/connector/formats",
                     "!./**",
                     "!../src/**",
                     "./**/../**",
                     "../src/**/../**",
                   ],
                   message:
-                    "A connector imports @grasp-os/sdk/connector and its own files, nothing else.",
+                    "A connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.",
                 },
               ],
             },
@@ -365,10 +376,11 @@ export default defineConfig({
         },
       },
       {
-        // Connect reaches the runtime through its connector entry alone,
-        // which carries no React, TanStack or App code
-        // (scripts/check-runtime-boundary.ts), and nothing of the SDK,
-        // which is App code's. Its sample connectors are connectors.
+        // Connect reaches the runtime through its connector entry and that
+        // entry's reader of mail addresses alone, which carry no React,
+        // TanStack or App code (scripts/check-runtime-boundary.ts), and
+        // nothing of the SDK, which is App code's. Its sample connectors
+        // are connectors.
         files: ["apps/connect/**"],
         excludeFiles: [
           "apps/connect/test/fixtures/*-connector.ts",
@@ -385,11 +397,12 @@ export default defineConfig({
                     "@grasp-os/runtime",
                     "@grasp-os/runtime/**",
                     "!@grasp-os/runtime/connector",
+                    "!@grasp-os/runtime/connector/mail-addresses",
                     "@grasp-os/sdk",
                     "@grasp-os/sdk/**",
                   ],
                   message:
-                    "Connect imports @grasp-os/runtime/connector of the runtime, and nothing of the SDK.",
+                    "Connect imports @grasp-os/runtime/connector and @grasp-os/runtime/connector/mail-addresses of the runtime, and nothing of the SDK.",
                 },
               ],
             },
@@ -403,6 +416,37 @@ export default defineConfig({
         // workerd, Cap'n Web's RpcTarget is workerd's own.
         files: ["apps/core/src/**", "apps/web/src/**"],
         rules: { "grasp/no-unbounded-rpc-target": "error" },
+      },
+      {
+        // A Durable Object of core's uses its own env, which refuses a stub
+        // of the object itself (apps/core/src/durable-objects.ts
+        // `objectEnv`): never its constructor's raw one, nor a copy.
+        files: ["apps/core/src/**"],
+        rules: { "grasp/object-own-env": "error" },
+      },
+      {
+        // Module scope is shared by every request and Durable Object of an
+        // isolate: it holds plain data only, never what one request or
+        // object made and another could await or use.
+        files: [
+          "apps/core/src/**",
+          "apps/connect/src/**",
+          "apps/gateway/src/**",
+          "apps/router/src/**",
+          "packages/brain-next/src/**",
+          "packages/chat/src/**",
+          "packages/embed/src/**",
+          "packages/shared/src/**",
+          "packages/workerflow/src/**",
+        ],
+        rules: { "grasp/no-shared-io": "error" },
+      },
+      {
+        // The admin's side reaches the deploy pipeline only through its
+        // interface (apps/admin/src/deployer.ts) and the contract
+        // (@grasp-os/shared/deployer), so the pipeline can move out whole.
+        files: ["apps/admin/src/**"],
+        rules: { "grasp/admin-deployer-boundary": "error" },
       },
       {
         // Core's imports: RpcTarget only through the bounded base, and the
@@ -656,6 +700,7 @@ export default defineConfig({
       "apps/core/vite.stephen.config.ts",
       "packages/*",
       "packages/app-kit/vite.browser.config.ts",
+      "packages/runtime/vite.browser.config.ts",
       "packages/workerflow/vite.process.config.ts",
       "packages/workerflow/vite.conformance.config.ts",
       "packages/connectors/*",
@@ -670,7 +715,9 @@ export default defineConfig({
             "apps/core/build-seal-code.test.ts",
             "apps/connect/build.test.ts",
             "apps/core/host-json.bundle.test.ts",
+            "apps/core/dev-shortcuts.bundle.test.ts",
             "apps/admin/vite.config.test.ts",
+            "apps/admin/server-only-check.test.ts",
           ],
           environment: "node",
         },

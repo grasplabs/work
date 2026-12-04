@@ -46,6 +46,8 @@ const readySaid = "Your export is ready. Download each of its files:";
 const writingSaid = "Grasp is writing your export.";
 
 const unreachable = "Grasp can't be reached right now. Try again in a moment.";
+/** What a read that went out and wasn't answered in time says. */
+const slowRead = "Grasp is taking longer than usual. Try again in a moment.";
 
 /** What the faked route holds and answers. */
 interface Route {
@@ -387,7 +389,9 @@ describe("the person's own export", () => {
       "the refusal"
     );
     expect({ alerts: alerts(), calls: faked.calls }).toStrictEqual({
-      alerts: ["Something went wrong. Reference: req-1"],
+      alerts: [
+        "Something went wrong. Try again, and contact Grasp support if it keeps happening. Reference: req-1",
+      ],
       calls: ["read", "start", "read"],
     });
   });
@@ -563,7 +567,7 @@ describe("the person's own export", () => {
       failed,
       askedThen,
       asked: faked.calls.length,
-    }).toStrictEqual({ failed: [unreachable], askedThen: 2, asked: 3 });
+    }).toStrictEqual({ failed: [slowRead], askedThen: 2, asked: 3 });
   });
 
   it("reads nothing while the page is hidden, and once when it is seen again", async () => {

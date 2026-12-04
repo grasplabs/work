@@ -29,12 +29,17 @@ import { requestGranted } from "./apps.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import {
+  askedAnd,
   consentCode,
   stephenGoogleUrl,
   stephenGraphUrl,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  mailConnection,
+  mailWithSearch,
+  suiteToolsChosen,
+} from "./mail-connection.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { openRpc, outcome, routed, signedInApi } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -105,7 +110,12 @@ const ownConnection = async (
   const tenant =
     provider === "google" ? signInConfig.google.hostedDomain : acmeTenant;
   const query = new URLSearchParams({
-    code: consentCode(authorization, tenant, subject, rights),
+    code: consentCode(
+      authorization,
+      tenant,
+      subject,
+      askedAnd(authorization, rights)
+    ),
     state: authorization.searchParams.get("state") ?? "",
   });
   await routed(`/api/connections/callback?${query.toString()}`, {
@@ -118,6 +128,9 @@ const ownConnection = async (
   if (connection === undefined) {
     throw new Error(`Expected ${subject}'s connection`);
   }
+  // Each tool allowed in chats as what it is, as its owner would on its
+  // page (GRA-2383).
+  await suiteToolsChosen(connection.id, provider);
   return { connectionId: connection.id, mailbox: `${subject}@acme.test` };
 };
 
@@ -216,6 +229,19 @@ const gmailMessage = (
   };
 };
 
+/** Gmail's answer to gmail.users.messages.get, as connect hands it on. */
+const gmailRead = (id: string, subject: string): string =>
+  JSON.stringify({
+    id,
+    threadId: id,
+    payload: {
+      mimeType: "text/plain",
+      headers: [{ name: "Subject", value: subject }],
+    },
+    body: { contentType: "text", content: subject },
+    attachments: [],
+  });
+
 /** A toolkit's answer naming the messages it read. */
 const messagesRead = (messages: { id: string; subject: string }[]) => ({
   content: [{ type: "text", text: JSON.stringify({ messages }) }],
@@ -302,15 +328,26 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     });
     const chat = await chatOf(
       person.userId,
-      step(calling("MAIL", "mail.get", { mailbox, message: quote })),
+      step(
+        calling("MAIL", "gmail.users.messages.get", {
+          userId: mailbox,
+          id: quote,
+        })
+      ),
       says("Read it."),
       // A search with exactly one hit: still a list, never kept.
       step(
-        calling("MAIL", "mail.list", { mailbox, search: `order-${marker}` })
+        calling("MAIL", "gmail.users.messages.list", {
+          userId: mailbox,
+          q: `order-${marker}`,
+        })
       ),
       says("Listed it.")
     );
-    await grant(chat, connectionId, "MAIL", ["mail.get", "mail.list"]);
+    await grant(chat, connectionId, "MAIL", [
+      "gmail.users.messages.get",
+      "gmail.users.messages.list",
+    ]);
 
     await chat.ask("Read the quote.");
     await chat.ask("List the order.");
@@ -350,7 +387,10 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     const [marker, inBody] = [markerOf(), markerOf()];
     const { connectionId, mailbox } = await ownGmail(person);
     const id = `quote-${marker}`;
-    const read = calling("MAIL", "mail.get", { mailbox, message: id });
+    const read = calling("MAIL", "gmail.users.messages.get", {
+      userId: mailbox,
+      id,
+    });
     const chat = await chatOf(
       person.userId,
       step(read),
@@ -358,7 +398,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
       step(read),
       says("Read it again.")
     );
-    await grant(chat, connectionId, "MAIL", ["mail.get"]);
+    await grant(chat, connectionId, "MAIL", ["gmail.users.messages.get"]);
 
     await worldHolds(stephenGoogleUrl, {
       mailbox,
@@ -390,7 +430,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     const { connectionId, mailbox } = await ownGmail(person);
     const id = `quote-${marker}`;
     const read = {
-      output: JSON.stringify({ message: { id, subject: `Quote ${marker}` } }),
+      output: gmailRead(id, `Quote ${marker}`),
       provenance: [id],
       keep: true as const,
     };
@@ -405,12 +445,17 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
           runId: crypto.randomUUID(),
         },
         connectionId,
-        "mail.get",
-        { mailbox, message: id },
+        "gmail.users.messages.get",
+        { userId: mailbox, id },
         { result: read, readAt }
       );
     };
-    const key = await captureIdOf(connectionId, person.userId, "mail.get", id);
+    const key = await captureIdOf(
+      connectionId,
+      person.userId,
+      "gmail.users.messages.get",
+      id
+    );
     /** The source as the person's Sources page lists it. */
     const listed = async () => {
       const { sources } = await person.api.brainSources.list();
@@ -451,10 +496,10 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     });
     const chat = await chatOf(
       person.userId,
-      step(calling("MAIL", "mail.list", { mailbox })),
+      step(calling("MAIL", "users.messages.list", { mailbox })),
       says("Found them.")
     );
-    await grant(chat, connectionId, "MAIL", ["mail.list"]);
+    await grant(chat, connectionId, "MAIL", ["users.messages.list"]);
 
     await chat.ask("Find them.");
     const events = await captures(connectionId);
@@ -557,10 +602,12 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     });
     const chat = await chatOf(
       person.userId,
-      step(calling("MAIL", "mail.get", { mailbox, message: id })),
+      step(
+        calling("MAIL", "gmail.users.messages.get", { userId: mailbox, id })
+      ),
       says("Read it.")
     );
-    await grant(chat, connectionId, "MAIL", ["mail.get"]);
+    await grant(chat, connectionId, "MAIL", ["gmail.users.messages.get"]);
 
     await chat.ask("Read it.");
     await captures(connectionId);
@@ -591,8 +638,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const marker = markerOf();
     const { connectionId: gmail, mailbox } = await ownGmail(person);
-    const { connectionId: outlook, mailbox: outlookBox } =
-      await ownMicrosoft(person);
+    const { connectionId: outlook } = await ownMicrosoft(person);
     const large = `large-${marker}`;
     const erased = `erased-${marker}`;
     const withFile = `file-${marker}`;
@@ -609,9 +655,10 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         }),
       ],
     });
-    // One To Do list: a list still, never kept.
+    // One To Do list: a list still, never kept. Graph's `/me` is the
+    // account the token is for, by its subject.
     await worldHolds(stephenGraphUrl, {
-      mailbox: outlookBox,
+      mailbox: String(person.person.oid),
       events: [],
       messages: [],
       todoLists: [
@@ -622,26 +669,43 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     await eraseSource(env, {
       source: {
         producer: "capture",
-        id: await captureIdOf(gmail, person.userId, "mail.get", erased),
+        id: await captureIdOf(
+          gmail,
+          person.userId,
+          "gmail.users.messages.get",
+          erased
+        ),
       },
       readers: { kind: "owner", personId: person.userId },
       reason: "deleted",
     });
-    const attachment = { mailbox, message: withFile, attachment: "1" };
+    const attachment = { userId: mailbox, messageId: withFile, partId: "1" };
     const calls = [
-      calling("MAIL", "mail.get", { mailbox, message: large }),
-      calling("MAIL", "mail.get", { mailbox, message: erased }),
+      calling("MAIL", "gmail.users.messages.get", {
+        userId: mailbox,
+        id: large,
+      }),
+      calling("MAIL", "gmail.users.messages.get", {
+        userId: mailbox,
+        id: erased,
+      }),
       // As base64, the default: a file's bytes.
-      calling("MAIL", "mail.readAttachment", attachment),
-      calling("MAIL", "mail.readAttachment", { ...attachment, as: "text" }),
-      calling("OUTLOOK", "todo.lists", { mailbox: outlookBox }),
+      calling("MAIL", "gmail.users.messages.attachments.get", attachment),
+      calling("MAIL", "gmail.users.messages.attachments.get", {
+        ...attachment,
+        as: "text",
+      }),
+      calling("OUTLOOK", "me.todo.lists.list", {}),
     ];
     const chat = await chatOf(
       person.userId,
       ...calls.flatMap((call) => [step(call), says("Done.")])
     );
-    await grant(chat, gmail, "MAIL", ["mail.get", "mail.readAttachment"]);
-    await grant(chat, outlook, "OUTLOOK", ["todo.lists"]);
+    await grant(chat, gmail, "MAIL", [
+      "gmail.users.messages.get",
+      "gmail.users.messages.attachments.get",
+    ]);
+    await grant(chat, outlook, "OUTLOOK", ["me.todo.lists.list"]);
 
     for (const [index] of calls.entries()) {
       // oxlint-disable-next-line no-await-in-loop -- one turn at a time
@@ -731,7 +795,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     // Two reads of one message, as connect answered them, a second apart.
     const readOf = (subject: string, at: number) => ({
       result: {
-        output: JSON.stringify({ message: { id, subject } }),
+        output: gmailRead(id, subject),
         provenance: [id],
         keep: true as const,
       },
@@ -743,8 +807,8 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         env,
         scope,
         connectionId,
-        "mail.get",
-        { mailbox, message: id },
+        "gmail.users.messages.get",
+        { userId: mailbox, id },
         read
       );
     };
@@ -824,9 +888,10 @@ const scopeOf = (personId: string) => ({
 });
 
 /**
- * Captures the message `id` (`subject`) read with `mail.get` through
- * `connectionId` for `personId`, as connect answered it, through `withEnv`:
- * the key of the source it is kept as, if it is.
+ * Captures the message `id` (`subject`) read with
+ * `gmail.users.messages.get` through `connectionId` for `personId`, as
+ * connect answered it, through `withEnv`: the key of the source it is kept
+ * as, if it is.
  */
 const capturedRead = async (
   personId: string,
@@ -840,18 +905,18 @@ const capturedRead = async (
     withEnv,
     scopeOf(personId),
     connectionId,
-    "mail.get",
-    { mailbox, message: id },
+    "gmail.users.messages.get",
+    { userId: mailbox, id },
     {
       result: {
-        output: JSON.stringify({ message: { id, subject } }),
+        output: gmailRead(id, subject),
         provenance: [id],
         keep: true,
       },
       readAt: new Date(),
     }
   );
-  return `capture:${await captureIdOf(connectionId, personId, "mail.get", id)}`;
+  return `capture:${await captureIdOf(connectionId, personId, "gmail.users.messages.get", id)}`;
 };
 
 /** The keys of the sources `personId`'s own chat recalls for `question`. */

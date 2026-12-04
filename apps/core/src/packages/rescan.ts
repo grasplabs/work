@@ -141,7 +141,7 @@ const revokeGraph = async (
               storedEvent(revoked.id)
             )
         ),
-        ...packageNoticed(db, {
+        ...packageNoticed(env, db, {
           type: "package_revoked",
           app: subject.id,
           package: malware.package,
@@ -242,7 +242,7 @@ const rescanApproval = async (
       ),
     ...events.map((event) => outboxedEventWhere(db, event, scannedNow)),
     ...found.flatMap(({ advisory, package: ref }, index) =>
-      packageNoticed(db, {
+      packageNoticed(env, db, {
         type: "package_advisory",
         app: subject.id,
         package: ref,

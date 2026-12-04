@@ -281,11 +281,11 @@ describe(ChatThread, () => {
   it.each([
     [
       true,
-      "Here is the first part. The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”.",
+      "Here is the first part. The answer reached its length limit before it finished. To leave more room for the answer, choose a lower level under “How hard it thinks”.",
     ],
     [
       false,
-      "Here is the first part. The model used up its output limit before it finished. Ask it to continue.",
+      "Here is the first part. The answer reached its length limit before it finished.",
     ],
   ])(
     "keeps the words of an answer cut off at the model's limit after it thought, and says what to do, a lower level only where the box shows one (%s)",
@@ -1684,6 +1684,16 @@ describe("a thread's New line", () => {
       focusable: null,
       focused: true,
     });
+  });
+
+  it("stands over the person's own question when everything the chat opened with was new", async () => {
+    await thread(cameBack, null, [], undefined, undefined, 1);
+    const line = newLine();
+
+    expect({
+      over: before(line, said("What do we owe?")),
+      first: before(line, said("About 4,000.")),
+    }).toStrictEqual({ over: true, first: true });
   });
 
   it("is not drawn when nothing was unread", async () => {

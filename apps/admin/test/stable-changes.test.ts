@@ -3,8 +3,8 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { switchAlertChannelFn } from "../src/admin/deployer-acts.ts";
 import { deliverAlerts } from "../src/alerts/alert.ts";
-import { switchAlertChannelFn } from "../src/alerts/functions.ts";
 import {
   alertChannels,
   alerts,
@@ -219,6 +219,7 @@ describe("changes to Stable, by one staff member", () => {
 
     const preview = await previewChange(
       db,
+      env.RELEASES,
       { action: "channel.promote", channel: "stable", releaseId: next },
       now
     );
@@ -250,24 +251,24 @@ describe("changes to Stable, by one staff member", () => {
     await pin(env, staff, { clientId: pinnedOnBeta, releaseId: older });
 
     const [toEdgeOnly, onto] = await Promise.all([
-      previewChange(db, {
+      previewChange(db, env.RELEASES, {
         action: "client.pin",
         clientId: onStable,
         releaseId: edgeOnly,
       }),
-      previewChange(db, {
+      previewChange(db, env.RELEASES, {
         action: "client.channel",
         clientId: pinnedOnBeta,
         channel: "stable",
       }),
     ]);
-    const back = await previewChange(db, {
+    const back = await previewChange(db, env.RELEASES, {
       action: "channel.promote",
       channel: "stable",
       releaseId: older,
     });
     // Older by its id, though the two lists don't link.
-    const unlinked = await previewChange(db, {
+    const unlinked = await previewChange(db, env.RELEASES, {
       action: "channel.promote",
       channel: "stable",
       releaseId: apart,
@@ -301,7 +302,7 @@ describe("changes to Stable, by one staff member", () => {
     await moveStable(first);
     const second = await onBeta("feat(chat): second");
     const third = await onBeta("feat(chat): third");
-    const other = { email: "other@grasp.test", sub: "sub-other" };
+    const other = { email: "other@grasp.test" };
 
     const refusals = await Promise.all([
       refusalOf(
@@ -639,7 +640,7 @@ describe("changes to Stable, by one staff member", () => {
         });
     };
     await runs(first);
-    const preview = await previewChange(db, {
+    const preview = await previewChange(db, env.RELEASES, {
       action: "client.pin",
       clientId: deployed,
       releaseId: first,

@@ -19,7 +19,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { AccountActions, ConnectionsAccess } from "./connection-list.tsx";
+import { useConnectionAudiences } from "./connection-audience.tsx";
+import {
+  AccountActions,
+  choosesAudience,
+  ConnectionsAccess,
+} from "./connection-list.tsx";
 import type { CatalogConnection, Integration } from "./integrations.ts";
 
 // What an app's page says of each connection besides its account row:
@@ -28,6 +33,27 @@ import type { CatalogConnection, Integration } from "./integrations.ts";
 // (`keepsReads`), and says nothing of the Brain for one that never can.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+/** The access cards, with the audiences read once as the app's page reads them. */
+const Access = ({
+  identity,
+  integration,
+}: {
+  identity: Identity;
+  integration: Integration;
+}) => {
+  const audiences = useConnectionAudiences(
+    integration.connections.some((each) => choosesAudience(each, identity))
+  );
+  return (
+    <ConnectionsAccess
+      audiences={audiences}
+      held={undefined}
+      identity={identity}
+      integration={integration}
+    />
+  );
+};
 
 const person: Identity = {
   userId: "u1",
@@ -72,8 +98,11 @@ const integrationOf = (connections: CatalogConnection[]): Integration => ({
 
 let root: Root | undefined;
 
-/** The page showing the one connection `shown`. */
-const showing = async (shown: CatalogConnection): Promise<void> => {
+/** The page showing the one connection `shown`, of `integration`. */
+const showing = async (
+  shown: CatalogConnection,
+  integration: Integration = integrationOf([shown])
+): Promise<void> => {
   const core = {
     withSession: async <T,>(action: (session: unknown) => Promise<T>) =>
       await action({}),
@@ -84,13 +113,9 @@ const showing = async (shown: CatalogConnection): Promise<void> => {
         <AccountActions
           connection={shown}
           identity={person}
-          integration={integrationOf([shown])}
+          integration={integration}
         />
-        <ConnectionsAccess
-          held={undefined}
-          identity={person}
-          integration={integrationOf([shown])}
-        />
+        <Access identity={person} integration={integration} />
       </>
     ),
   });
@@ -149,6 +174,54 @@ describe("disconnecting a connection", () => {
       never: never.includes(erased),
       opened: never.includes("Disconnect Notes?"),
     }).toStrictEqual({ mayHold: true, never: false, opened: true });
+  });
+});
+
+describe("a connection whose access ran out", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  /** What the page says of the person's own expired native connection to `provider`, its entry not listed to them. */
+  const saidOf = async (provider: string, suite: boolean): Promise<string> => {
+    const expired = connection({
+      source: "native",
+      provider,
+      name: provider,
+      status: "needs_reauth",
+      ...(suite && { suite: true }),
+    });
+    // As the page makes an integration of a connection the catalog doesn't
+    // list to this person: an entry an admin hid is listed to admins alone.
+    await showing(expired, {
+      ...integrationOf([expired]),
+      key: `native:${provider}`,
+      source: "native",
+      id: provider,
+      offered: false,
+      listed: false,
+    });
+    const said = document.querySelector('[role="alert"]')?.textContent ?? "";
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    return said;
+  };
+
+  it("asks for an admin to offer a suite's again where the organization hid it, and says no other native one can be reconnected here", async () => {
+    expect({
+      hiddenSuite: await saidOf("google", true),
+      adminConnection: await saidOf("google-directory", false),
+    }).toStrictEqual({
+      hiddenSuite:
+        "Its access ran out. An admin must offer this connector again before it can be reconnected.",
+      adminConnection: "Its access ran out, and it can't be reconnected here.",
+    });
   });
 });
 
@@ -338,8 +411,7 @@ const asAdmin = async (
   };
   const rootRoute = createRootRoute({
     component: () => (
-      <ConnectionsAccess
-        held={undefined}
+      <Access
         identity={admin}
         integration={integrationOf([shown, ...others])}
       />

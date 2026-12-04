@@ -6,165 +6,14 @@
  */
 import "@tanstack/react-start/server-only";
 import { loopbackHosts } from "@grasp-os/shared/router";
-import { createLocalJWKSet, errors, jwtVerify } from "jose";
-import type { JSONWebKeySet } from "jose";
-import { z } from "zod";
 
-/** The staff member a request comes from, as Access vouches for them. */
-export interface Staff {
-  email: string;
-  /** Access's stable id for the person; empty for the dev bypass. */
-  sub: string;
-}
-
-/** What the gate reads from the admin's env. */
-export interface AccessEnv {
-  /** The Access application's AUD tag. */
-  CF_ACCESS_AUD?: string;
-  /** The team's URL, i.e. `https://<team>.cloudflareaccess.com`. */
-  CF_ACCESS_ISS?: string;
-  /**
-   * Local dev only: the staff member every request to this machine comes
-   * from, without Access. Never set in a deployment; if it is, the admin
-   * refuses everything.
-   */
-  DEV_ACCESS_EMAIL?: string;
-}
+import { devStaff, staffOfToken } from "./access-token.ts";
+import type { AccessEnv, Staff } from "./access-token.ts";
 
 const assertionHeader = "cf-access-jwt-assertion";
 
 /** Methods that change nothing, so a cross-site request can't abuse them. */
 const safeMethods: ReadonlySet<string> = new Set(["GET", "HEAD"]);
-
-/** How long a team's keys are kept before they are fetched again. */
-const keysMaxAgeMs = 10 * 60 * 1000;
-
-/** How long a key set's fetch may take. */
-const keysTimeoutMs = 5000;
-
-/**
- * How long after a refetch for a key id the kept keys didn't have the next
- * such refetch waits: a forged JWT naming a made-up key id, sent past
- * Access, is refused at once rather than fetching the keys each time.
- */
-const missCooldownMs = 30 * 1000;
-
-/**
- * Each team's keys as last fetched, per isolate: plain data only. Never a
- * fetch in flight, a response or a remote key set holding one: those
- * belong to the request that made them, and another request awaiting them
- * fails ("Cannot perform I/O on behalf of a different request") or hangs.
- * Each request that finds no fresh keys fetches them itself.
- * `lastMissFetchAt` is when a JWT's unknown key id last made a request
- * try to fetch them again (`missCooldownMs`), recorded before that fetch
- * starts, whether it then succeeds or not; null before any.
- */
-const keyCache = new Map<
-  string,
-  { keys: JSONWebKeySet; fetchedAt: number; lastMissFetchAt: number | null }
->();
-
-const keySetSchema = z.object({
-  keys: z.array(z.object({ kty: z.string() }).loose()),
-});
-
-/**
- * The team's keys, fetched now, in the asking request, and kept, with the
- * last miss refetch as it was recorded (`lastMissFetchAt`).
- */
-const fetchKeys = async (issuer: string): Promise<JSONWebKeySet> => {
-  const response = await fetch(`${issuer}/cdn-cgi/access/certs`, {
-    signal: AbortSignal.timeout(keysTimeoutMs),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`Access keys answered ${String(response.status)}`);
-  }
-  const keys: JSONWebKeySet = keySetSchema.parse(await response.json());
-  keyCache.set(issuer, {
-    keys,
-    fetchedAt: Date.now(),
-    lastMissFetchAt: keyCache.get(issuer)?.lastMissFetchAt ?? null,
-  });
-  return keys;
-};
-
-/**
- * Verifies `token` with the team's keys: those kept while fresh, else
- * fetched; kept keys that have no key for it are fetched again once, as
- * Access rotates its keys, at most once every `missCooldownMs`: within
- * it, a JWT naming an unknown key id is refused without a fetch.
- */
-const verifyAccessToken = async (
-  token: string,
-  issuer: string,
-  audience: string
-) => {
-  const options = {
-    issuer,
-    audience,
-    // Access signs with RS256; nothing else is accepted.
-    algorithms: ["RS256"],
-  };
-  const kept = keyCache.get(issuer);
-  if (kept === undefined || Date.now() - kept.fetchedAt >= keysMaxAgeMs) {
-    return await jwtVerify(
-      token,
-      createLocalJWKSet(await fetchKeys(issuer)),
-      options
-    );
-  }
-  try {
-    return await jwtVerify(token, createLocalJWKSet(kept.keys), options);
-  } catch (error) {
-    if (!(error instanceof errors.JWKSNoMatchingKey)) {
-      throw error;
-    }
-    // Read, checked and recorded with nothing awaited in between, before
-    // the fetch: concurrent misses after this one refuse at once, and a
-    // fetch that fails still starts the cooldown.
-    const now = Date.now();
-    const current = keyCache.get(issuer) ?? kept;
-    if (
-      current.lastMissFetchAt !== null &&
-      now - current.lastMissFetchAt < missCooldownMs
-    ) {
-      throw error;
-    }
-    keyCache.set(issuer, { ...current, lastMissFetchAt: now });
-    return await jwtVerify(
-      token,
-      createLocalJWKSet(await fetchKeys(issuer)),
-      options
-    );
-  }
-};
-
-/**
- * The staff member a verified Access JWT names, or null when the request has
- * no JWT, the JWT doesn't verify (signature, `aud`, `iss`, expiry), or it
- * names no person (a service token has no email).
- */
-const verifiedStaff = async (
-  request: Request,
-  env: AccessEnv
-): Promise<Staff | null> => {
-  const token = request.headers.get(assertionHeader) ?? "";
-  const audience = env.CF_ACCESS_AUD ?? "";
-  const issuer = env.CF_ACCESS_ISS ?? "";
-  if (token === "" || audience === "" || issuer === "") {
-    return null;
-  }
-  try {
-    const { payload } = await verifyAccessToken(token, issuer, audience);
-    if (typeof payload.email !== "string" || payload.email === "") {
-      return null;
-    }
-    return { email: payload.email, sub: payload.sub ?? "" };
-  } catch {
-    return null;
-  }
-};
 
 /**
  * Where TanStack Start serves server functions (its default base). Start
@@ -220,11 +69,18 @@ const forbidden = (): Response =>
 
 /**
  * Wraps the admin's handler so it runs only for a verified staff member,
- * whom it's handed. Fails closed: without the Access settings every request
- * is refused.
+ * whom it's handed with their Access JWT, to forward where it's verified
+ * again (the deployer's reads). Fails closed: without the Access settings
+ * every request is refused.
  */
 export const withAccess =
-  (handler: (request: Request, staff: Staff) => Promise<Response>) =>
+  (
+    handler: (
+      request: Request,
+      staff: Staff,
+      token: string
+    ) => Promise<Response>
+  ) =>
   async (
     request: Request,
     env: AccessEnv,
@@ -234,19 +90,19 @@ export const withAccess =
     if (isForgeable(request)) {
       return forbidden();
     }
-    const devEmail = env.DEV_ACCESS_EMAIL ?? "";
-    if (devEmail !== "") {
-      // The bypass holds only for requests addressed to this machine. A
-      // deployment that has the variable is misconfigured: refuse everything
-      // rather than guess which check was meant.
-      if (!loopbackHosts.has(new URL(request.url).hostname)) {
-        return forbidden();
-      }
-      return first() ?? (await handler(request, { email: devEmail, sub: "" }));
+    // The development identity holds only for requests addressed to this
+    // machine. Anywhere else the variable is misconfigured: refuse
+    // everything rather than guess which check was meant.
+    if (
+      devStaff(env) !== null &&
+      !loopbackHosts.has(new URL(request.url).hostname)
+    ) {
+      return forbidden();
     }
-    const staff = await verifiedStaff(request, env);
+    const token = request.headers.get(assertionHeader) ?? "";
+    const staff = await staffOfToken(token, env);
     if (staff === null) {
       return forbidden();
     }
-    return first() ?? (await handler(request, staff));
+    return first() ?? (await handler(request, staff, token));
   };

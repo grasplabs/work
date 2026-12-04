@@ -5,6 +5,8 @@ import {
 } from "@grasp-os/shared/names";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
 import { releaseManifestSchema } from "@grasp-os/shared/release";
+import { routerHostKey, routerHostSchema } from "@grasp-os/shared/router";
+import type { RouterHost } from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { expect, vi } from "vite-plus/test";
@@ -20,9 +22,7 @@ import {
   clientProvisions,
   clientRuns,
   clients,
-  releases,
 } from "../src/db/schema.ts";
-import { mappedRoute } from "../src/deploy/router.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
 import { clientInventory } from "../src/hosting/inventory.ts";
 import {
@@ -37,8 +37,8 @@ import { notFound } from "./cloudflare-api-kit.ts";
 import type { AccountState, ApiCall, CoreState } from "./cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { clientScripts, graspAccount } from "./grasp-account.ts";
-import { db, destination, placedClient, staff } from "./hosting.ts";
-import { buildRelease, putBlobs } from "./releases.ts";
+import { db, destination, placedClient, smoke, staff } from "./hosting.ts";
+import { buildRelease, putBlobs, recordImported } from "./releases.ts";
 import type { ReleaseSpec } from "./releases.ts";
 import { ended } from "./runs.ts";
 
@@ -59,6 +59,7 @@ export const api = cloudflareApi({ token, retryDelayMs: 0 });
 export const secrets: DeploySecrets = {
   routerKey: "test-router-key",
   clientKey: "test-client-key",
+  adminKey: "test-admin-key",
   shared: {
     connect: {
       COMPOSIO_API_KEY: "composio",
@@ -76,7 +77,7 @@ export const context = {
   router: {
     hosts: env.ROUTER_HOSTS,
     domain,
-    smoke: { retryDelayMs: 0 },
+    smoke,
     // The stage these tests' admin serves (deploy/context.ts sets it).
     namespace: clientsNamespace("production"),
     dispatcher: cloudflare.dispatcher(
@@ -155,14 +156,7 @@ export const importRelease = async (
   };
   await putBlobs(built);
   const now = new Date();
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: now,
-    importedAt: now,
-  });
+  await recordImported(manifest, now);
   return manifest;
 };
 
@@ -200,14 +194,7 @@ export const importRealRelease = async (
   const manifest: ReleaseManifest = { ...built.manifest, workers };
   await putBlobs(built);
   const now = new Date();
-  await db.insert(releases).values({
-    id: manifest.releaseId,
-    commitSha: manifest.commit,
-    manifest: JSON.stringify(manifest),
-    manifestSha256: "0".repeat(64),
-    builtAt: now,
-    importedAt: now,
-  });
+  await recordImported(manifest, now);
   return manifest;
 };
 
@@ -232,6 +219,7 @@ export const placedOperation = async (
   const held: HeldClient = { clientId, runId };
   const operationId = await startClientProvision(
     db,
+    env.RELEASES,
     staff,
     held,
     manifest.releaseId
@@ -514,13 +502,27 @@ export const actionsOf = async (clientId: string): Promise<string[]> => {
     );
 };
 
+/** The entry the router's map has for `hostname`; null when it has none. */
+export const mappedRoute = async (
+  hosts: KVNamespace,
+  hostname: string
+): Promise<RouterHost | null> => {
+  const stored: unknown = await hosts.get(routerHostKey(hostname), "json");
+  return stored === null ? null : routerHostSchema.parse(stored);
+};
+
 /** Whether the router's map routes the client's hostname anywhere. */
 export const routed = async (clientId: string): Promise<boolean> =>
   (await mappedRoute(env.ROUTER_HOSTS, `${clientId}.${domain}`)) !== null;
 
 /** The secrets each Worker runs with: derived for the client, and connect's shared one. */
 export const wanted = {
-  core: ["ROUTER_SECRET", "BETTER_AUTH_SECRET", "CAPABILITY_SIGNING_KEY"],
+  core: [
+    "ROUTER_SECRET",
+    "BETTER_AUTH_SECRET",
+    "CAPABILITY_SIGNING_KEY",
+    "ADMIN_CALL_SECRET",
+  ],
   connect: [
     "CAPABILITY_SIGNING_KEY",
     "TOKEN_ENCRYPTION_KEY",
@@ -638,8 +640,8 @@ export const stops: Stop[] = [
     stopped: "core",
     code: "smoke_check_failed",
     plan: (_account, clientId) => {
-      // As many failed health checks as the smoke check tries.
-      cloudflare.coreOf(clientId).unhealthy = 5;
+      // More failed health checks than the smoke check tries.
+      cloudflare.coreOf(clientId).unhealthy = 1000;
     },
   },
 ];
@@ -1016,7 +1018,9 @@ export const crashedAt = async (point: CrashPoint) => {
     dead = await attempt(clientId);
   }
   if (started && dead !== undefined) {
-    await startClientRelease(db, staff, dead, { releaseId: b.releaseId });
+    await startClientRelease(db, env.RELEASES, staff, dead, {
+      releaseId: b.releaseId,
+    });
     const restore = plan?.(scripts);
     await failing(dead);
     restore?.();

@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { act as reactAct } from "react";
@@ -24,9 +25,9 @@ import { aroundEach, vi } from "vite-plus/test";
 import type { AnsweredAdmin } from "../src/admin/org-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
-import type { GridRow } from "../src/clients/grid.ts";
 import type { ClientSummary } from "../src/clients/summary.ts";
 import { getRouter } from "../src/router.tsx";
+import { FakeLiveSocket } from "./live-socket.ts";
 import { emptyAdminSnapshot, emptyAdminSummary } from "./snapshots.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -363,6 +364,8 @@ export const openAdmin = async (
   };
   const router = getRouter();
   const page: Opened = { router, inFlight: 0 };
+  FakeLiveSocket.opened = [];
+  vi.stubGlobal("WebSocket", FakeLiveSocket);
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -465,7 +468,6 @@ export const loadPages = async (under: string): Promise<void> => {
 /** What an organization's sections read beside its snapshot, while nothing more is set. */
 export const sectionReads: Answers = {
   fetchClientSetup: null,
-  fetchPinChoices: { releases: [] },
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,

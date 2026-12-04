@@ -93,6 +93,13 @@ catalog:
   # Runs a connector's bundle on workerd at connect's build, to replay its
   # recorded vendor answers (apps/connect/build.ts): the one Wrangler runs.
   miniflare: 5.20261113.0-beta
+  # Bundle core's release as Wrangler bundles a Worker, split into modules
+  # (apps/core/bundle.ts): the esbuild, unenv and Cloudflare unenv preset
+  # Wrangler runs: Renovate moves them with it (its "cloudflare toolchain"
+  # group), and scripts/release/core-toolchain.test.ts fails when they differ.
+  esbuild: 0.28.2
+  unenv: 2.0.0-rc.24
+  "@cloudflare/unenv-preset": 2.16.2
 
   # Workers runtime and data
   "@cloudflare/vite-plugin": 1.66.0
@@ -101,9 +108,15 @@ catalog:
   "@cloudflare/vitest-plugin": 1.8.2
   "@cloudflare/workers-types": 5.20261113.1
   capnweb: 0.12.0
+  # An App's card picture, drawn by its frame from its own page (the
+  # runtime's page-picture.ts): loaded only when a picture is taken.
+  html-to-image: 1.11.13
   # A mutation's seeded randomness, in its isolate (the SDK's runner):
   # ChaCha20's keystream from the seed its receipt keeps.
   "@noble/ciphers": 2.4.0
+  # The digest a kept Loader isolate's name ends in (shared's
+  # quiet-loader.ts): synchronous, as a Loader's `get` takes its name.
+  "@noble/hashes": 2.4.0
   # The type of each static file the admin uploads for a release: the
   # library Wrangler types its uploads with, so a client's assets are
   # served as `wrangler deploy` would serve them.
@@ -133,13 +146,11 @@ catalog:
   # Node's conditions, in the package builder's isolate.
   modern-tar: 0.8.6
   resolve.exports: 2.0.4
-  # The named exports of an approved package's CommonJS entry, read as
-  # Node reads them for an ES module's import (Node's own lexer), in the
-  # package builder's isolate.
-  cjs-module-lexer: 2.3.0
   # The import specifiers of an App's compiled modules, which the compiler
-  # points at flat names and at each page module's content-hashed address:
-  # Vite's lexer.
+  # points at flat names and at each page module's content-hashed address,
+  # and the exports of an approved package's modules, which the package
+  # builder follows from an entry to where each name is defined: Vite's
+  # lexer.
   es-module-lexer: 3.0.4
   # Where in an App's server code its module threw, read back through the
   # module's source map (core's app-inspection.ts).
@@ -171,6 +182,8 @@ catalog:
   # Better Auth's core, for its IP normalisation in the router; same release
   # as better-auth.
   "@better-auth/core": 1.7.14
+  # Patched to keep the IdP's keys between sign-ins (patchedDependencies
+  # below): a new release takes the patch along until it does so itself.
   "@better-auth/sso": 1.7.14
   "@earendil-works/pi-ai": 1.6.1
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
@@ -184,12 +197,15 @@ catalog:
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2
   better-auth: 1.7.14
-  # The admin's Cloudflare Access check.
+  # The admin's Cloudflare Access check, and the sign-in broker's ID
+  # tokens and sealed codes (apps/router).
   jose: 6.2.12
-  # The voice lab (apps/admin): Mistral's voice agent session in the browser,
-  # and the audio transport its SDK loads for it.
-  "@mistralai/mistralai": 3.5.0
-  livekit-client: 2.25.0
+  # The sign-in broker's client side towards Google and Entra
+  # (apps/router): the code exchange, PKCE, nonce and ID token checks.
+  oauth4webapi: 3.8.9
+  # The interview (apps/web): Stephen as Grasp's ElevenLabs agent, joined
+  # with a conversation token core asks for on Grasp's key.
+  "@elevenlabs/client": 1.37.1
   # Vercel's Chat SDK (MIT): one bot on Teams and Slack, its
   # state in Durable Objects (packages/chat). Its adapters
   # move together; keep them on chat's version.
@@ -357,4 +373,8 @@ peerDependencyRules:
     "@typescript-eslint/typescript-estree>typescript": "7"
 
 patchedDependencies:
+  # Keeps the IdP's keys between sign-ins (the patch says why). Filed
+  # upstream: https://github.com/better-auth/better-auth/issues/13071
+  "@better-auth/sso@1.7.14": patches/@better-auth__sso@1.7.14.patch
+  esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch
   miniflare@5.20261113.0-beta: patches/miniflare@5.20261113.0-beta.patch

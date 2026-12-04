@@ -16,6 +16,7 @@ import { z } from "zod";
 import worker from "../src/index.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
+import { trustedAuthservId } from "../src/workflows/authentication-results.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import type { signedInApi } from "./sign-in.ts";
@@ -82,6 +83,36 @@ export const invoiceMail = ({
     "--b--",
     "",
   ].join("\r\n");
+
+/**
+ * An ARC set at `instance` (its seal, message signature and results), its
+ * seal saying `cv`.
+ */
+export const arcSet = (
+  instance: number,
+  results: string,
+  cv = "none"
+): string[] => [
+  `ARC-Seal: i=${String(instance)}; a=rsa-sha256; s=cf2024-1; d=cloudflare-email.net; cv=${cv}; b=Lx35lY6/t4g==`,
+  `ARC-Message-Signature: i=${String(instance)}; a=rsa-sha256; c=relaxed/relaxed; d=cloudflare-email.net; s=cf2024-1; h=from:to:subject; bh=x/y=; b=z+w==`,
+  `ARC-Authentication-Results: i=${String(instance)}; ${results}`,
+];
+
+/**
+ * Email Routing's ARC set on a message with envelope sender
+ * `envelopeFrom`, as it seals each message it takes: SPF's `spf` of that
+ * address, and a DKIM pass of `signedBy`, which Email Routing takes mail
+ * on alone.
+ */
+export const routedBy = (
+  envelopeFrom: string,
+  spf: string,
+  signedBy = envelopeFrom.slice(envelopeFrom.lastIndexOf("@") + 1)
+): string[] =>
+  arcSet(
+    1,
+    `${trustedAuthservId}; dkim=pass header.d=${signedBy} header.s=s1 header.b=IRda/jbb; spf=${spf} smtp.mailfrom=${envelopeFrom}; arc=none smtp.remote-ip=2a00:1440::32e`
+  );
 
 /** What became of a delivery: the reason it was rejected with, if it was. */
 export interface Delivery {
@@ -165,9 +196,6 @@ export const own = new URL(clientOrigin).hostname;
 export const admin = async (): Promise<Identity> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, 'Admin', ?, 1, ?, ?)"
     ).bind(userId, `${userId}@acme.test`, Date.now(), Date.now()),

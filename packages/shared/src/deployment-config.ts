@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { relayedClientOf } from "./oauth-relay.ts";
-import { roleSchema } from "./roles.ts";
 import { loopbackHosts } from "./router.ts";
 
 // The deployment config vars the admin sets on core, as core parses them
@@ -29,10 +28,39 @@ const isOrigin = (value: string): boolean => {
   return secure && url.origin === value;
 };
 
+/** A Google Workspace, pinned by its primary domain (`hd`), and the OAuth app it signs in through. */
+const googleWorkspaceSchema = z.object({
+  hostedDomain: domainSchema,
+  clientId: z.string().min(1),
+});
+
 /**
- * How people sign in to a deployment: the `SIGN_IN` var. A compromised
- * admin session can't add a tenant, widen the domains or open staff
- * access. Without it nobody can sign in.
+ * The shape of the config a core must parse to let anyone in: `SIGN_IN`
+ * ({@link signInConfigSchema}), which a core that can't parse lets nobody
+ * sign in with, and `MAIL_FROM` ({@link mailFromSchema}), which a guest's
+ * sign-in code is mailed from. One number, bumped whenever that shape changes so that a
+ * core built before can no longer parse what the admin now writes (a field
+ * it requires gone or renamed, one it refuses added, a value it refuses
+ * allowed, a `.refine` that narrows what it accepts), and whenever another
+ * config the core must parse to let people in comes or changes so.
+ *
+ * Every release names the shape its core reads (its manifest's
+ * `coreConfigShape`), and the admin sends a config only to a release that
+ * reads exactly the shape it writes (apps/admin/src/hosting/operation.ts):
+ * an older release waits for a deploy of one at the admin's shape, a newer
+ * one for the admin to be updated to its shape. So an admin that bumps it
+ * goes out when no operation is in flight and a release at the new shape
+ * is on the channel. packages/shared/test/core-config-shape.test.ts fails
+ * when the schema's structure changes and this number doesn't (see there
+ * for what it can't see).
+ */
+export const coreConfigShape = 2;
+
+/**
+ * How people sign in to a deployment: the `SIGN_IN` var. Its shape is
+ * {@link coreConfigShape}: an incompatible change bumps it. A compromised
+ * admin session can't add a tenant or widen the domains. Without it
+ * nobody can sign in.
  *
  * It names at least one IdP for the client's people: its Entra tenant, its
  * Google Workspace, or both. One that names neither isn't a sign-in config
@@ -71,54 +99,14 @@ export const signInConfigSchema = z
       .object({ tenantId: z.guid(), clientId: z.string().min(1) })
       .optional(),
     /** The client's Google Workspace, pinned by its primary domain (`hd`). */
-    google: z
-      .object({ hostedDomain: domainSchema, clientId: z.string().min(1) })
-      .optional(),
+    google: googleWorkspaceSchema.optional(),
     /**
-     * Grasp staff access, off unless the admin opens a window. While it is
-     * open, Grasp's admin may act here; and when it names Grasp's tenant,
-     * only the listed people (Entra object ids in that tenant) sign in, get
-     * `role` without joining the organization, and lose access when `until`
-     * passes. A window longer than {@link staffWindowMaxMs} is closed
-     * (`staffWindowOpen`).
+     * How Grasp's staff sign in here, with Google: through Grasp's OAuth
+     * app, the people of its Workspace (pinned by its primary domain,
+     * `hd`). Whether they may is the organization's own setting, not this
+     * config (core's staff-access.ts). Absent, nobody signs in as staff.
      */
-    staff: z
-      .object({
-        /*
-         * Who may sign in as Grasp's staff, through Grasp's own Entra
-         * tenant: all four, or none. Without them the window still lets
-         * Grasp's admin act here (its kickoff and commands, signed with
-         * this company's key), but nobody signs in as staff.
-         */
-        tenantId: z.guid().optional(),
-        clientId: z.string().min(1).optional(),
-        domains: z.array(domainSchema).min(1).optional(),
-        oids: z.array(z.guid()).min(1).optional(),
-        role: roleSchema,
-        /**
-         * What they reach: everything their role allows (`full`), or the
-         * onboarding alone (`onboarding`: only its own `/rpc` namespaces,
-         * until 7 days after Grasp's go).
-         */
-        scope: z.enum(["full", "onboarding"]).default("full"),
-        /** When the admin opened the window. */
-        opened: z.iso.datetime({ offset: true }),
-        until: z.iso.datetime({ offset: true }),
-      })
-      .refine(
-        ({ tenantId, clientId, domains, oids }) =>
-          [tenantId, clientId, domains, oids].every(
-            (each) => each === undefined
-          ) ||
-          [tenantId, clientId, domains, oids].every(
-            (each) => each !== undefined
-          ),
-        {
-          message:
-            "Staff sign-in names Grasp's tenant, app, domains and staff, or none of them",
-        }
-      )
-      .optional(),
+    staff: googleWorkspaceSchema.optional(),
   })
   .refine(({ entra, google }) => entra !== undefined || google !== undefined, {
     message: "An Entra tenant or a Google Workspace",
@@ -161,36 +149,14 @@ export const unreachableAdmins = ({
     return domain === undefined || !domains.includes(domain);
   });
 
-/** The longest a staff window may be. */
-export const staffWindowMaxMs = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Whether the staff window is open at `now`: between `opened` and `until`,
- * and seven days long at most. A longer window counts as closed for its
- * whole length, never only once its end draws near: the admin opens short
- * windows, and a longer one is a mistake rather than a reason to let staff
- * in.
- */
-export const staffWindowOpen = (
-  config: SignInConfig | undefined,
-  now: number
-): boolean => {
-  if (config?.staff === undefined) {
-    return false;
-  }
-  const opened = Date.parse(config.staff.opened);
-  const until = Date.parse(config.staff.until);
-  return opened <= now && now < until && until - opened <= staffWindowMaxMs;
-};
-
 // Model roles (core's src/models.ts)
 
 /**
  * What core's own features ask the gateway for, rather than a model:
  * `quick` for a line someone is waiting to hear, `careful` for reading and
- * writing that must be right. Each resolves against the organization's
- * chosen models, its default first, then its fallbacks (core's
- * `modelForRole`).
+ * writing that must be right. Both go to the organization's default
+ * model (core's `defaultModelOf`): it chooses its models, not one for
+ * each kind of work.
  */
 export const modelRoles = ["quick", "careful"] as const;
 export type ModelRole = (typeof modelRoles)[number];
@@ -199,10 +165,11 @@ export type ModelRole = (typeof modelRoles)[number];
 
 /**
  * `MAIL_FROM`: who the mail core sends is from, `"<name>" <<address>>`:
- * an address on the deployment's sending domain, set up for Email Sending
- * outside core (the admin's src/hosting/operation.ts, which also locks
- * the `EMAIL` binding to that address), and the name shown with it. The name is one line with no
- * quotes or angle brackets, so it can't change the header it goes in.
+ * an address on a sending domain, hosted the stage's one sender
+ * (./names.ts, `platformMailSender`), which the gateway sends from and
+ * refuses any other, and the name shown with it. The name is one line
+ * with no quotes or angle brackets, so it can't change the header it goes
+ * in.
  * Unset, core sends no mail: each one fails, and says why.
  */
 export const mailFromSchema = z.strictObject({

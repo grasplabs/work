@@ -47,7 +47,10 @@
     "enabled": true,
     "redact_query_string": true,
     "logs": { "invocation_logs": false },
-    "traces": { "enabled": true },
+    // Its stage's share of requests traced (@grasp-os/shared/trace-sampling):
+    // production's here, staging's in `env.staging`, whose observability
+    // replaces this whole, as Wrangler merges it.
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 },
   },
   "d1_databases": [
     {
@@ -90,21 +93,25 @@
   // (cf-worker.ts passes it as upload metadata); staging repeats it, as
   // wrangler inherits no `durable_objects`.
   "durable_objects": {
-    "bindings": [{ "name": "ADMIN_RUNS", "class_name": "AdminRuns" }],
+    "bindings": [
+      { "name": "ADMIN_RUNS", "class_name": "AdminRuns" },
+      // Staff's open pages, told what changed (src/live.ts).
+      { "name": "ADMIN_LIVE", "class_name": "AdminLive" },
+    ],
     "code_update_strategy": { "mode": "deferred", "max_delay": 900 },
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ChatState"] },
     { "tag": "v2", "new_sqlite_classes": ["AdminRuns"] },
     { "tag": "v3", "deleted_classes": ["ChatState"] },
+    { "tag": "v4", "new_sqlite_classes": ["AdminLive"] },
   ],
   // Every minute, imports newly published releases (src/releases/import.ts),
   // should the queue below not bring one, and every fifth minute runs the
   // rest of the admin's tick after it (src/server.ts): the reconciler and
-  // provisioning; every hour, watches Stephen at every
-  // client (src/clients/watch.ts, `watchCron`).
+  // provisioning.
   "triggers": {
-    "crons": ["* * * * *", "45 * * * *"],
+    "crons": ["* * * * *"],
   },
   // R2 says on this queue when a manifest is written under releases/ in
   // the releases bucket, and the admin imports at once (src/server.ts),
@@ -147,17 +154,30 @@
     { "binding": "ROUTER_HOSTS", "id": "router-hosts-namespace" },
   ],
   // The clients' Workers for Platforms namespace, as the router binds it
-  // (@grasp-os/shared/names, `clientsNamespace`): how the admin
-  // reaches a client's core there, to check it before its hostname goes in
-  // the map and to ask it what staff read (src/clients/core-address.ts).
+  // (@grasp-os/shared/names, `clientsNamespace`): how the deploys reach a
+  // client's core there, to check it before its hostname goes in the map
+  // (src/clients/core-address.ts).
   "dispatch_namespaces": [
     { "binding": "DISPATCHER", "namespace": "grasp-clients" },
   ],
+  // The router (@grasp-os/shared/names, `platformWorkerName`): how the
+  // admin calls an organization's core, as everyone's request reaches it,
+  // the router finding it by hostname and adding its secret
+  // (src/clients/client-core.ts).
+  "services": [
+    { "binding": "ROUTER", "service": "grasp-router" },
+    // Each organization's mail quota in the gateway (its src/mail-quota.ts):
+    // its daily limit and whether its mail is stopped, which staff read and
+    // set (src/clients/settings.ts). Only the admin binds `MailControl`.
+    {
+      "binding": "MAIL_CONTROL",
+      "service": "grasp-connect-gateway",
+      "entrypoint": "MailControl",
+    },
+  ],
   // What provisioning and releases need from the account's Secrets Store
   // (src/deploy/context.ts): the deployer's token, with deploy permissions
-  // only, on every hosting destination's account (Zone and Email Sending
-  // edit among them: provisioning makes the client's sending domain,
-  // src/cloudflare/email-sending.ts); the keys each client's own secrets
+  // only, on every hosting destination's account; the keys each client's own secrets
   // are derived from; and the secrets every client shares. Deploy platform
   // copies every one of them in from the stage's 1Password Environment
   // (scripts/store-secrets.ts). The store id is the account's own: `deploy` fills it in
@@ -178,6 +198,11 @@
       "binding": "CLIENT_KEY",
       "store_id": "account-secrets-store",
       "secret_name": "CLIENT_KEY",
+    },
+    {
+      "binding": "ADMIN_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "ADMIN_KEY",
     },
     {
       "binding": "ENTRA_CLIENT_SECRET",
@@ -237,6 +262,30 @@
       "store_id": "account-secrets-store",
       "secret_name": "KUGELAUDIO_API_KEY",
     },
+    // The directory's own OAuth apps at Google and Microsoft, for the
+    // onboarding's staff import (connect's src/providers.ts). Optional, as
+    // the AI keys above: until they're in the store, no organization can
+    // connect its directory.
+    {
+      "binding": "GOOGLE_DIRECTORY_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DIRECTORY_CLIENT_ID",
+    },
+    {
+      "binding": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+    },
+    {
+      "binding": "MICROSOFT_DIRECTORY_CLIENT_ID",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DIRECTORY_CLIENT_ID",
+    },
+    {
+      "binding": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+      "store_id": "account-secrets-store",
+      "secret_name": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+    },
     // For clients still on a release from before speech moved to
     // KugelAudio (src/deploy/context.ts).
     {
@@ -288,6 +337,12 @@
   "env": {
     "staging": {
       "name": "grasp-admin-staging",
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": { "invocation_logs": false },
+        "traces": { "enabled": true, "head_sampling_rate": 1 },
+      },
       "routes": [
         {
           "pattern": "admin.staging.ongrasp.app/*",
@@ -350,6 +405,10 @@
             "name": "ADMIN_RUNS",
             "class_name": "AdminRuns",
           },
+          {
+            "name": "ADMIN_LIVE",
+            "class_name": "AdminLive",
+          },
         ],
         "code_update_strategy": { "mode": "deferred", "max_delay": 900 },
       },
@@ -363,6 +422,14 @@
         {
           "binding": "DISPATCHER",
           "namespace": "grasp-clients-staging",
+        },
+      ],
+      "services": [
+        { "binding": "ROUTER", "service": "grasp-router-staging" },
+        {
+          "binding": "MAIL_CONTROL",
+          "service": "grasp-connect-gateway-staging",
+          "entrypoint": "MailControl",
         },
       ],
       "secrets_store_secrets": [
@@ -380,6 +447,11 @@
           "binding": "CLIENT_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "CLIENT_KEY_STAGING",
+        },
+        {
+          "binding": "ADMIN_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "ADMIN_KEY_STAGING",
         },
         {
           "binding": "ENTRA_CLIENT_SECRET",
@@ -430,6 +502,26 @@
           "binding": "KUGELAUDIO_API_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "KUGELAUDIO_API_KEY_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DIRECTORY_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DIRECTORY_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "GOOGLE_DIRECTORY_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "GOOGLE_DIRECTORY_CLIENT_SECRET_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DIRECTORY_CLIENT_ID",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DIRECTORY_CLIENT_ID_STAGING",
+        },
+        {
+          "binding": "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+          "store_id": "account-secrets-store",
+          "secret_name": "MICROSOFT_DIRECTORY_CLIENT_SECRET_STAGING",
         },
         {
           "binding": "ELEVENLABS_API_KEY",

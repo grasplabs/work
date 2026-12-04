@@ -13,7 +13,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -154,8 +154,14 @@ const thread = async (
   } = {}
 ) => {
   const { core, built } = fakeCore(connected);
-  const page = createRootRoute({
-    component: () => (
+  // The messages the page holds, which a test may change (`show`).
+  const view: { show?: (next: readonly ChatMessage[]) => void } = {};
+  const Page = () => {
+    const [shown, setShown] = useState(messages);
+    useEffect(() => {
+      view.show = setShown;
+    }, []);
+    return (
       <ChatThread
         sourceNames={new Map()}
         build={{
@@ -167,7 +173,7 @@ const thread = async (
         }}
         chatId="chat-1"
         loaded
-        messages={messages}
+        messages={shown}
         onRetry={() => {
           // Not asked again here.
         }}
@@ -176,8 +182,9 @@ const thread = async (
         running={running}
         tools={tools}
       />
-    ),
-  });
+    );
+  };
+  const page = createRootRoute({ component: Page });
   const router = createRouter({
     routeTree: page,
     history: createMemoryHistory(),
@@ -197,7 +204,14 @@ const thread = async (
   await act(async () => {
     await Promise.resolve();
   });
-  return { built, router };
+  /** The page holds `next` now, as a follow or an older page changes it. */
+  const show = async (next: readonly ChatMessage[]): Promise<void> => {
+    await act(async () => {
+      view.show?.(next);
+      await Promise.resolve();
+    });
+  };
+  return { built, router, show };
 };
 
 const button = (name: string): HTMLButtonElement | undefined =>
@@ -214,6 +228,21 @@ const settle = async (): Promise<void> => {
     await promise;
   });
 };
+
+/** The agent's one question, asked by call `callId`. */
+const asks = (callId: string) => ({
+  callId,
+  questions: [
+    {
+      kind: "choice" as const,
+      question: "Who adds questions?",
+      options: [{ label: "Everyone" }, { label: "Only me" }],
+    },
+  ],
+});
+/** Whether the thread says the agent asked the person anything. */
+const askedLine = () =>
+  document.body.textContent?.includes("Asked you") ?? false;
 
 describe("making something in a chat's thread", () => {
   afterEach(() => {
@@ -356,5 +385,34 @@ describe("making something in a chat's thread", () => {
       },
       { question: "When should reminders go out?", answer: "Every Friday" },
     ]);
+  });
+
+  it("shows questions the tool refused as nothing asked, whenever their refusal comes; those it took, as asked", async () => {
+    const question = said(1, 0, "A page where my team tracks open questions.");
+    const refused = reply(2, 1, { asked: asks("call-refused") });
+    const refusal = result(3, 1, "call-refused", true);
+    const goesOn = reply(4, 2, { text: "Going on with what you told me." });
+    const { show } = await thread([question, refused]);
+    // The reply first, as it came: its refusal not yet.
+    const before = askedLine();
+    await show([question, refused, refusal, goesOn]);
+    const refusedAfter = askedLine();
+    // A page that opens at the refusal, the reply on the older page loaded after.
+    await show([refusal, goesOn]);
+    await show([question, refused, refusal, goesOn]);
+    const olderPage = askedLine();
+    await show([
+      question,
+      reply(2, 1, { asked: asks("call-took") }),
+      result(3, 1, "call-took", false),
+    ]);
+    const took = askedLine();
+
+    expect({ before, refusedAfter, olderPage, took }).toStrictEqual({
+      before: true,
+      refusedAfter: false,
+      olderPage: false,
+      took: true,
+    });
   });
 });

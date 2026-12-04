@@ -397,7 +397,7 @@ describe("starting a workflow by hand", () => {
     expect({
       start: button("Run"),
       said: said().includes(
-        "Can't offer Run: This workflow doesn't exist or was deleted."
+        "Run isn't available: This workflow doesn't exist or was deleted."
       ),
     }).toStrictEqual({ start: undefined, said: true });
   });
@@ -422,7 +422,7 @@ describe("starting a workflow by hand", () => {
     await type("times", "2");
     await press("Start the run");
     const refused = said().includes(
-      "Ask an admin to approve it on the workflow's Files and apps tab."
+      "Ask an admin to approve it under the workflow's Settings › Files and apps."
     );
     await press("Open Files and apps");
 

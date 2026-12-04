@@ -4,8 +4,9 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { ownId, withoutNames } from "./brain-intake.ts";
+import { wordsPattern } from "./names.ts";
 import {
   backingOf,
   checksFor,
@@ -47,7 +48,8 @@ import type { CheckItem, Checks, Judgment } from "./team-claims.ts";
 // the model's window. A label an answer gives that the item wasn't shown
 // counts for nothing, and an item the answer leaves out is withheld.
 //
-// The names on the staff list (each name word, `withoutNames`) and the
+// The names on the staff list (each whole name and each part of one that
+// gives someone away alone, by the map's own rule, `withoutNames`) and the
 // names of its teams (each whole name, `withoutTeams`) are taken out of
 // every line before any model sees it. An opinion whose words still hold
 // one is dropped, never rewritten; so is one that is word for word a line
@@ -104,20 +106,8 @@ export interface CompanyOpinion {
   people: string[];
 }
 
-const escaped = (text: string): string =>
-  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
-
 /** Shortest a team's name is matched in any case: a shorter one ("IT", "HR") is a word too ("it"). */
 const anyCaseFrom = 4;
-
-/** Whole `words` in a text, as a pattern: `flags` say whether in any case. */
-const wholeOf = (words: readonly string[], flags: string): RegExp | null =>
-  words.length === 0
-    ? null
-    : new RegExp(
-        `(?<![\\p{L}\\p{N}])(?:${words.map(escaped).join("|")})(?![\\p{L}\\p{N}])`,
-        flags
-      );
 
 /**
  * Takes the names of the staff list's teams out of a text: each whole
@@ -133,18 +123,20 @@ const withoutTeams = (
       teamNames.map((name) => name.trim()).filter((name) => name.length >= 2)
     ),
   ].toSorted((a, b) => b.length - a.length);
-  const anyCase = wholeOf(
-    whole.filter((name) => name.length >= anyCaseFrom),
-    "giu"
-  );
-  const asWritten = wholeOf(
-    whole.filter((name) => name.length < anyCaseFrom),
-    "gu"
-  );
+  const patterns = [
+    wordsPattern(
+      whole.filter((name) => name.length >= anyCaseFrom),
+      true
+    ),
+    wordsPattern(
+      whole.filter((name) => name.length < anyCaseFrom),
+      false
+    ),
+  ];
   return (text) => {
     let said = text;
-    for (const named of [anyCase, asWritten]) {
-      said = named === null ? said : said.replaceAll(named, "a team");
+    for (const named of patterns) {
+      said = said.replaceAll(named, "a team");
     }
     return said;
   };
@@ -313,7 +305,7 @@ export const teamCandidates = async (
         .filter((line) => line.person === person)
         .map(({ label, text }) => ({ id: label, text })),
     }));
-  const model = modelForRole(await modelSettings(checks.env), "careful");
+  const model = defaultModelOf(await modelSettings(checks.env));
   const clean = cleanerOf(brief.names, brief.teamNames);
   const written = new Map<string, { text: string; lines: string[] }>();
   // As few calls as fit the model's window, a team's lines split between
@@ -637,7 +629,7 @@ export const companyOpinions = async (
       ...brief.candidates.map(({ text }) => text),
     ].map(sameWords)
   );
-  const model = modelForRole(await modelSettings(checks.env), "careful");
+  const model = defaultModelOf(await modelSettings(checks.env));
   const opinionsOf = await mergedOpinions(
     checks,
     model,

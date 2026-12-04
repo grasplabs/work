@@ -6,6 +6,8 @@
 // member at its foot. Readiness stands across the card's top until set
 // aside for the session, as the product's AI-key banner does.
 
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
+import type { Readiness } from "@grasp-os/shared/deployer/platform";
 import { AppShell } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import {
   AppShellNav,
@@ -48,18 +50,17 @@ import {
   TooltipTrigger,
 } from "@grasp-os/ui/components/tooltip";
 import {
-  AudioWaveformIcon,
   BellIcon,
   CircleAlertIcon,
   ClockIcon,
   BuildingIcon,
   ContrastIcon,
-  FlaskConicalIcon,
   HouseIcon,
   Icon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
+  RefreshCwIcon,
   ServerIcon,
   SparklesIcon,
   SunIcon,
@@ -81,20 +82,19 @@ import {
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
-import type { GridRow } from "../clients/grid.ts";
 import type { ClientSummary } from "../clients/summary.ts";
-import { PageLoading } from "./failure.tsx";
+import { PageLoading, useLoadAgain } from "./failure.tsx";
 import { GraspMark } from "./grasp-mark.ts";
 import { needCount, needsOf, summaryNeedsOf } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import type { OrgRead } from "./org-reads.ts";
+import { platformCounts } from "./platform.ts";
 import type { PlatformCounts } from "./platform.ts";
 import { ReadinessBanner } from "./readiness-parts.tsx";
-import type { Readiness } from "./readiness.ts";
 import { sectionGroups, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
-import { useSettled } from "./settled.tsx";
-import type { Deferred } from "./settled.tsx";
+import { partValue, useSettled } from "./settled.tsx";
+import type { Deferred, Part } from "./settled.tsx";
 import { organizationOf } from "./views.ts";
 
 /**
@@ -208,26 +208,101 @@ const rowEnd = (
   };
 };
 
+/**
+ * Try again at the end of the organizations' row while they couldn't be
+ * read: reads the frame again (the page beside it reads its own).
+ */
+const OrganizationsAgain = () => {
+  const load = useLoadAgain(false);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <SidebarMenuAction
+          aria-label="Try again"
+          onClick={() => {
+            void load();
+          }}
+        >
+          <Icon icon={RefreshCwIcon} />
+        </SidebarMenuAction>
+      </TooltipTrigger>
+      <TooltipContent side="end">Try again</TooltipContent>
+    </Tooltip>
+  );
+};
+
+/** Every organization the frame has, in the sidebar: none while they couldn't be read (`clients` undefined), which it says. */
+const organizationsGroup = (
+  clients: readonly GridRow[] | undefined,
+  organizations: Map<string, ClientSummary> | null,
+  isAt: (to: string, fuzzy?: boolean) => boolean
+): AppShellNavGroup => {
+  const group = {
+    id: "organizations",
+    label: "Organizations",
+    landmark: "Organizations",
+    collapsible: true,
+  };
+  if (clients === undefined) {
+    // One row as the others are, quiet and leading nowhere, and Try again
+    // at its end, where a row's own control stands.
+    return {
+      ...group,
+      rows: [
+        {
+          id: "unread",
+          label: "Couldn’t load",
+          icon: CircleAlertIcon,
+          quiet: true,
+          render: <span />,
+          endAction: <OrganizationsAgain />,
+        },
+      ],
+    };
+  }
+  const live = clients.filter(({ status }) => status !== "offboarded");
+  return {
+    ...group,
+    count: live.length,
+    rows: live.map((client) => {
+      const entry = organizations?.get(client.id);
+      const needs = entry === undefined ? 0 : needCount(summaryNeedsOf(entry));
+      return {
+        id: client.id,
+        label: client.name,
+        icon: BuildingIcon,
+        render: (
+          <Link
+            params={{ clientId: client.id }}
+            to="/organizations/$clientId"
+          />
+        ),
+        current: isAt(`/organizations/${client.id}`),
+        ...rowEnd(client, entry, needs),
+      };
+    }),
+  };
+};
+
 const homeGroups = ({
   clients,
   organizations,
   platform,
   isAt,
 }: {
-  clients: readonly GridRow[];
+  clients: readonly GridRow[] | undefined;
   organizations: Map<string, ClientSummary> | null;
   platform: PlatformCounts;
   isAt: (to: string, fuzzy?: boolean) => boolean;
 }): AppShellNavGroup[] => {
   // Each company's apps asked for, added up: one asked for at two counts
-  // twice. A company that doesn't share it (it ended Grasp's staff
-  // access) isn't counted; one on a core from before the summary is
+  // twice. A company that doesn't share it (it turned Grasp staff access
+  // off) isn't counted; one on a core from before the summary is
   // counted from its snapshot.
   const asked = [...(organizations?.values() ?? [])].reduce(
     (sum, entry) => sum + askedOf(entry),
     0
   );
-  const live = clients.filter(({ status }) => status !== "offboarded");
   return [
     {
       id: "places",
@@ -267,31 +342,7 @@ const homeGroups = ({
         },
       ],
     },
-    {
-      id: "organizations",
-      label: "Organizations",
-      landmark: "Organizations",
-      collapsible: true,
-      count: live.length,
-      rows: live.map((client) => {
-        const entry = organizations?.get(client.id);
-        const needs =
-          entry === undefined ? 0 : needCount(summaryNeedsOf(entry));
-        return {
-          id: client.id,
-          label: client.name,
-          icon: BuildingIcon,
-          render: (
-            <Link
-              params={{ clientId: client.id }}
-              to="/organizations/$clientId"
-            />
-          ),
-          current: isAt(`/organizations/${client.id}`),
-          ...rowEnd(client, entry, needs),
-        };
-      }),
-    },
+    organizationsGroup(clients, organizations, isAt),
     {
       id: "labs",
       label: "Labs",
@@ -303,20 +354,6 @@ const homeGroups = ({
           icon: SparklesIcon,
           render: <Link to="/ask" />,
           current: isAt("/ask"),
-        },
-        {
-          id: "lab",
-          label: "Stephen Lab",
-          icon: FlaskConicalIcon,
-          render: <Link to="/lab" />,
-          current: isAt("/lab"),
-        },
-        {
-          id: "voice",
-          label: "Voice Lab",
-          icon: AudioWaveformIcon,
-          render: <Link to="/voice-lab" />,
-          current: isAt("/voice-lab"),
         },
       ],
     },
@@ -432,11 +469,12 @@ const onTheme = (listener: () => void) => {
   };
 };
 
-const StaffMenu = ({ staff }: { staff: Staff }) => {
+/** Staff at the sidebar's foot: their name, or, when it couldn't be read, who they are. */
+const StaffMenu = ({ staff }: { staff: Staff | undefined }) => {
   const theme = useSyncExternalStore(onTheme, readTheme, () => "system");
   return (
     <AppShellProfile
-      detail="Grasp staff"
+      detail={staff === undefined ? undefined : "Grasp staff"}
       entries={[
         {
           theme: {
@@ -461,7 +499,7 @@ const StaffMenu = ({ staff }: { staff: Staff }) => {
           },
         },
       ]}
-      name={staff.name}
+      name={staff?.name ?? "Grasp staff"}
     />
   );
 };
@@ -474,14 +512,15 @@ const Search = ({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  clients: readonly GridRow[];
+  /** Undefined when they couldn't be read, which a search that finds nothing says. */
+  clients: readonly GridRow[] | undefined;
 }) => {
   const navigate = useNavigate();
   const items: CommandItems = [
     {
       type: "group",
       label: "Organizations",
-      items: clients
+      items: (clients ?? [])
         .filter(({ status }) => status !== "offboarded")
         .map((client) => ({
           value: `org:${client.id}`,
@@ -522,7 +561,11 @@ const Search = ({
           }}
         >
           <CommandInput placeholder="Find an organization or a place" />
-          <CommandEmpty>Nothing by that name.</CommandEmpty>
+          <CommandEmpty>
+            {clients === undefined
+              ? "Couldn’t load the organizations."
+              : "Nothing by that name."}
+          </CommandEmpty>
           <CommandList />
         </Command>
       </DialogContent>
@@ -588,10 +631,12 @@ interface SidebarState {
 }
 
 interface SidebarProps {
-  clients: readonly GridRow[];
+  /** Undefined when they couldn't be read. */
+  clients: readonly GridRow[] | undefined;
   summaries: readonly ClientSummary[] | null;
   platform: PlatformCounts;
-  staff: Staff;
+  /** Undefined when they couldn't be read. */
+  staff: Staff | undefined;
   state: SidebarState;
 }
 
@@ -727,12 +772,8 @@ const AdminSidebar = (props: SidebarProps) => {
 const SettledSidebar = ({
   summaries,
   ...rest
-}: {
-  clients: readonly GridRow[];
+}: Omit<SidebarProps, "summaries"> & {
   summaries: Deferred<ClientSummary[] | null>;
-  platform: PlatformCounts;
-  staff: Staff;
-  state: SidebarState;
 }) => <AdminSidebar {...rest} summaries={useSettled(summaries)} />;
 
 // Readiness set aside for this session: a standing item staff know of
@@ -773,23 +814,30 @@ const ReadinessAcross = ({
   );
 };
 
-/** The admin's frame around its pages. */
+/**
+ * The admin's frame around its pages, whatever of its own reads failed:
+ * organizations that couldn't be read say so in the sidebar, and staff
+ * that couldn't be read leave the profile its default name.
+ */
 export const AdminFrame = ({
   clients,
   summaries,
-  platform,
   staff,
   readiness,
 }: {
-  clients: readonly GridRow[];
+  clients: Part<GridRow[]>;
   summaries: Deferred<ClientSummary[] | null>;
-  platform: PlatformCounts;
-  staff: Staff;
+  staff: Part<Staff>;
   readiness: Deferred<Readiness | null>;
 }) => {
   const [view, setView] = useState<View>("home");
   const [searching, setSearching] = useState(false);
-  const state = { view, setView };
+  const sidebar = {
+    clients: partValue(clients),
+    platform: platformCounts(partValue(clients) ?? []),
+    staff: partValue(staff),
+    state: { view, setView },
+  };
   return (
     <AppShell
       banner={
@@ -811,30 +859,18 @@ export const AdminFrame = ({
       onSearchOpenChange={setSearching}
       searchOpen={searching}
       sidebar={
-        <Suspense
-          fallback={
-            <AdminSidebar
-              clients={clients}
-              platform={platform}
-              staff={staff}
-              state={state}
-              summaries={null}
-            />
-          }
-        >
-          <SettledSidebar
-            clients={clients}
-            platform={platform}
-            staff={staff}
-            state={state}
-            summaries={summaries}
-          />
+        <Suspense fallback={<AdminSidebar {...sidebar} summaries={null} />}>
+          <SettledSidebar {...sidebar} summaries={summaries} />
         </Suspense>
       }
       storageKey={sidebarKey}
     >
       <Outlet />
-      <Search clients={clients} onOpenChange={setSearching} open={searching} />
+      <Search
+        clients={sidebar.clients}
+        onOpenChange={setSearching}
+        open={searching}
+      />
     </AppShell>
   );
 };

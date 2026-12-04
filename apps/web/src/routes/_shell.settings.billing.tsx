@@ -22,11 +22,10 @@ import {
 // head (settings/billing-card.tsx), their form in a dialog from its one
 // button; the plan, with the way to what AI costs (on AI and spend, not
 // repeated here); and which billing emails go out. Core keeps the
-// billing details (`orgSettings.billing()`), which the organization's own
-// admins change here, each field saved as it is left; Grasp staff read
-// them. No payment
-// provider is linked yet, so there is no plan, card or invoice, and no
-// way into Stripe: what would only lead there is left out until it is.
+// billing details (`orgSettings.billing()`), which the organization's
+// admins change here, each field saved as it is left. No payment provider
+// is linked yet, so there is no plan, card or invoice, and no way into
+// Stripe: what would only lead there is left out until it is.
 // Which emails Stripe sends is kept with the details.
 
 /** The plan: none until Grasp links Stripe and sets one up. */
@@ -54,7 +53,6 @@ const Plan = () => {
 const BillingPage = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
-  const { identity } = Route.useRouteContext();
   const billing = page.state === "ready" ? page.data.billing : noBilling;
   const { failure, save } = useQueuedSave(
     billing,
@@ -67,11 +65,9 @@ const BillingPage = () => {
       </SettingsGroup>
     );
   }
-  // Only the organization's own admins change them; Grasp staff read them.
-  const readOnly = identity.staff;
   return (
     <>
-      <BillingCard billing={billing} canChange={!readOnly} save={save} />
+      <BillingCard billing={billing} save={save} />
       <Plan />
       <SettingsGroup flush title={t`Billing emails`}>
         <FieldGroup controls="fit">
@@ -88,7 +84,6 @@ const BillingPage = () => {
               onCheckedChange={(emailInvoices) => {
                 void save({ emailInvoices });
               }}
-              readOnly={readOnly}
             />
           </SettingRow>
           <SettingRow
@@ -101,7 +96,6 @@ const BillingPage = () => {
               onCheckedChange={(emailReceipts) => {
                 void save({ emailReceipts });
               }}
-              readOnly={readOnly}
             />
           </SettingRow>
         </FieldGroup>

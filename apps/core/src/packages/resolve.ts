@@ -2,207 +2,35 @@ import { actorOf } from "@grasp-os/shared/audit";
 import {
   dependencyErrors,
   dependencyMaxFindings,
-  dependencyMaxPackages,
   findingGravity,
-  npmRegistryOrigin,
-  packageKey,
   subjectOfRef,
 } from "@grasp-os/shared/dependencies";
 import type {
   DependencyFinding,
-  DependencyRequest,
+  ResolvedDependencyRequest,
 } from "@grasp-os/shared/dependencies";
 import {
   dependencyIntentSchema,
   entryPackage,
-  packageErrors,
-  packageMaturityMs,
 } from "@grasp-os/shared/packages";
-import type {
-  GraspLock,
-  LockedPackage,
-  NpmVersion,
-} from "@grasp-os/shared/packages";
-import rcompare from "semver/functions/rcompare";
-import satisfies from "semver/functions/satisfies";
-import validRange from "semver/ranges/valid";
 
 import type { Acting } from "../auth/identity.ts";
 import { latestApprovedLock, refuseMalware } from "./approvals.ts";
+import { checkPackages } from "./build.ts";
+import { resolveGraph } from "./graph.ts";
 import { lookalikeFindings } from "./lookalikes.ts";
-import { scanPackages, whenFree } from "./malware.ts";
+import { scanPackages } from "./malware.ts";
 import { propose } from "./requests.ts";
 import { builtSubject } from "./subjects.ts";
 
-// Resolving what a source asks for into one exact graph, and proposing it
-// for its builder's approval (requests.ts). Every version comes from the
-// npm registry's metadata through connect, resolved with npm's own range
-// rules (semver); nothing is fetched or unpacked until an approved graph
-// is built (build.ts). What could go wrong, and what stops it:
-//
-// - Sources other than the registry: a range semver can't read (a
-//   repository, file, URL, alias or tag) is refused, in the source and in
-//   every package's own dependencies (`package.unsupported_source`).
-// - A brand-new release, perhaps a compromised one: a version is resolved
-//   to only once it has been published for three days, and only with a
-//   SHA-512 integrity, which every later fetch is checked against.
-// - Someone else's package in the platform's name: the SDK and UI kit are
-//   never npm packages, so one in the `@grasp-os/` scope is refused.
-// - Known malware: refused before anything is proposed, audited. Every
-//   other finding (a lookalike name, an advisory) is shown to the builder.
-
-/** Most metadata reads at once: a package's metadata can be tens of MiB in connect's isolate. */
-const metadataConcurrency = 2;
-
-/** The platform's own scope, never an npm package's. */
-const platformScope = "@grasp-os/";
-
-/** One edge to resolve: a package by range, for a package of the graph or the source. */
-interface Edge {
-  name: string;
-  range: string;
-  from: LockedPackage | undefined;
-}
-
-/** The range an edge asks for, or refused if it isn't one. */
-const registryRange = (edge: Edge): Edge => {
-  if (validRange(edge.range) === null || edge.name.startsWith(platformScope)) {
-    throw packageErrors.create("package.unsupported_source", {
-      package: edge.from ? packageKey(edge.from) : "the source",
-      dependency: edge.name,
-      spec: edge.range.slice(0, 128),
-    });
-  }
-  return edge;
-};
-
-/** The edges `version` brings: its dependencies and required peers, as npm 7 installs them. */
-const edgesOf = (version: NpmVersion, from: LockedPackage): Edge[] =>
-  [
-    ...Object.entries(version.dependencies).filter(
-      ([name]) => !Object.hasOwn(version.optionalDependencies, name)
-    ),
-    ...Object.entries(version.peerDependencies).filter(
-      ([name]) => !version.optionalPeers.includes(name)
-    ),
-  ].map(([name, range]) => registryRange({ name, range, from }));
-
-/**
- * The exact graph `requested` resolves to: level by level, each edge to a
- * version already in the graph that meets it, else to the highest mature
- * version with an integrity.
- */
-const resolveGraph = async (
-  env: Env,
-  requested: Record<string, string>,
-  entries: string[]
-): Promise<GraspLock> => {
-  const mature = Date.now() - packageMaturityMs;
-  const metadata = new Map<string, Promise<NpmVersion[]>>();
-  const readVersions = async (name: string): Promise<NpmVersion[]> => {
-    const { versions } = await whenFree(
-      async () => await env.CONNECT.npmMetadata(name)
-    );
-    return versions;
-  };
-  const versionsOf = async (name: string): Promise<NpmVersion[]> => {
-    const read = metadata.get(name) ?? readVersions(name);
-    metadata.set(name, read);
-    return await read;
-  };
-  const direct: Record<string, string> = {};
-  const packages: Record<string, LockedPackage> = {};
-  /** The highest mature version of `name` with an integrity that meets `range`. */
-  const newest = (
-    versions: readonly NpmVersion[],
-    name: string,
-    range: string
-  ): LockedPackage & { edges: NpmVersion } => {
-    const [chosen] = versions
-      .filter(
-        (candidate) =>
-          candidate.integrity !== null &&
-          candidate.publishedAt !== null &&
-          Date.parse(candidate.publishedAt) <= mature &&
-          satisfies(candidate.version, range)
-      )
-      .toSorted((a, b) => rcompare(a.version, b.version));
-    if (
-      chosen === undefined ||
-      chosen.integrity === null ||
-      chosen.publishedAt === null
-    ) {
-      throw packageErrors.create("package.unresolvable", {
-        package: name,
-        range: range.slice(0, 128),
-      });
-    }
-    return {
-      name,
-      version: chosen.version,
-      integrity: chosen.integrity,
-      license: chosen.license,
-      publishedAt: chosen.publishedAt,
-      dependencies: {},
-      edges: chosen,
-    };
-  };
-  let level = Object.entries(requested).map(([name, range]) =>
-    registryRange({ name, range, from: undefined })
-  );
-  while (level.length > 0) {
-    const names = [...new Set(level.map(({ name }) => name))];
-    // Read ahead, a few at a time.
-    for (let at = 0; at < names.length; at += metadataConcurrency) {
-      // oxlint-disable-next-line no-await-in-loop -- bounded reads
-      await Promise.all(
-        names.slice(at, at + metadataConcurrency).map(versionsOf)
-      );
-    }
-    const next: Edge[] = [];
-    for (const { name, range, from } of level) {
-      const [inGraph] = Object.values(packages)
-        .filter(
-          (entry) => entry.name === name && satisfies(entry.version, range)
-        )
-        .toSorted((a, b) => rcompare(a.version, b.version));
-      let resolved = inGraph;
-      if (resolved === undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- read ahead above
-        const { edges, ...entry } = newest(await versionsOf(name), name, range);
-        packages[packageKey(entry)] = entry;
-        if (Object.keys(packages).length > dependencyMaxPackages) {
-          throw packageErrors.create("package.quota", {
-            limit: dependencyMaxPackages,
-          });
-        }
-        next.push(...edgesOf(edges, entry));
-        resolved = entry;
-      }
-      const { version } = resolved;
-      if (from === undefined) {
-        direct[name] = version;
-      } else {
-        from.dependencies[name] = version;
-      }
-    }
-    level = next;
-  }
-  return {
-    lockfileVersion: 2,
-    registry: npmRegistryOrigin,
-    requested,
-    direct,
-    entries,
-    packages,
-  };
-};
+// Resolving what a source asks for into one exact graph (`graph.ts`), scanning
+// it for malware/advisories/lookalikes, verifying the bundle (`build.ts`), and
+// proposing it for its builder's approval (`requests.ts`).
 
 /**
  * Resolves what an App's source asks for (`input`) into
  * an exact lock, scans it, and proposes it for a builder's approval, for
- * one of its builders or the chat's agent acting for one; never Grasp
- * staff.
+ * one of its builders or the chat's agent acting for one.
  */
 export const resolveDependencies = async (
   env: Env,
@@ -210,7 +38,7 @@ export const resolveDependencies = async (
   input: unknown,
   /** Admits the proposal right before it is stored: throws to refuse it. */
   admit?: () => Promise<void>
-): Promise<DependencyRequest> => {
+): Promise<ResolvedDependencyRequest> => {
   const intent = dependencyErrors.parse(
     "dependency.invalid",
     dependencyIntentSchema,
@@ -247,7 +75,9 @@ export const resolveDependencies = async (
     ...(approved?.entries ?? []).filter((entry) => kept(entryPackage(entry))),
     ...(intent.entries ?? Object.keys(asked)),
   ].toSorted();
-  const lock = await resolveGraph(env, requested, [...new Set(entries)]);
+  const { lock, peerNotes } = await resolveGraph(env.CONNECT, requested, [
+    ...new Set(entries),
+  ]);
   const refs = Object.values(lock.packages);
   // A scan that can't be read fails the resolve: never proposed as one
   // without findings.
@@ -278,8 +108,13 @@ export const resolveDependencies = async (
   ]
     .toSorted((a, b) => findingGravity[b.severity] - findingGravity[a.severity])
     .slice(0, dependencyMaxFindings);
+  // A graph that can't be built never reaches a builder: the agent is told
+  // which package to change. Nothing is checked when nothing is added.
+  if (intent.dependencies.length > 0) {
+    await checkPackages(env, subject, lock, Object.keys(asked));
+  }
   await admit?.();
-  return await propose(
+  const proposed = await propose(
     env,
     by,
     subject,
@@ -288,4 +123,5 @@ export const resolveDependencies = async (
     findings,
     removed
   );
+  return peerNotes.length > 0 ? { ...proposed, peerNotes } : proposed;
 };

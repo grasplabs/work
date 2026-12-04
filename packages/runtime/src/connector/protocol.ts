@@ -32,7 +32,7 @@ export const provenanceMetaKey = "grasp-os/provenance";
  * failed, and its answer is kept for the key.
  *
  * Connect takes this only from native connectors, whose code is ours and
- * reviewed. A Composio or other remote server setting it is ignored: its
+ * reviewed. A remote server setting it is ignored: its
  * tools are code we don't review, and a tool that acted and then claimed
  * it hadn't would get its side effect run twice. Nor does connect take a
  * remote server's HTTP 429 as "nothing done": a server of its own making
@@ -173,6 +173,28 @@ export const mcpProtocolVersion = "2025-06-18";
 export const maxRetryAfterSeconds = 3600;
 
 /**
+ * Providers' error codes and reasons are identifiers, such as `notFound`
+ * or `accessNotConfigured`: never their words, which can repeat what was
+ * sent.
+ */
+export const providerReason = /^[A-Za-z][\w.]{0,63}$/u;
+
+/**
+ * The provider's reason `holder` carries as its `reason` (a ToolError, an
+ * error's details, a refusal's data), if it is one: what may leave a
+ * connector's isolate of it, for connect's and core's logs.
+ */
+export const providerReasonIn = (holder: unknown): string | undefined => {
+  const reason: unknown =
+    typeof holder === "object" && holder !== null
+      ? Reflect.get(holder, "reason")
+      : undefined;
+  return typeof reason === "string" && providerReason.test(reason)
+    ? reason
+    : undefined;
+};
+
+/**
  * How a caller wants a file's content, in a tool that answers a file
  * (`answersFile`): as text, or base64 for extraction.
  */
@@ -189,11 +211,11 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 
 /**
  * A path segment an action leaves open, such as `{mailbox}`, maybe inside
- * literal text: a suffix after a colon, as Google's custom methods have it
- * (`{id}:batchUpdate`), an OData function call around it, as Graph's
- * search has it (`search(q='{query}')`), or a prefix that ends in a colon,
- * as every Teams chat's ID starts (`19:{chat}`). One parameter per segment;
- * the colon is the template's own, never the value's.
+ * literal text: a suffix after a colon, as a custom method has it
+ * (`{id}:batchUpdate`), a function call around it, as OData writes one
+ * (`search(q='{query}')`), or a prefix that ends in a colon, as some IDs
+ * start (`19:{chat}`). One parameter per segment; the colon is the
+ * template's own, never the value's.
  */
 export const parameterSegment =
   /^(?<prefix>[\w.~$@()'=-]*:?)\{(?<name>[A-Za-z_]\w*)\}(?<suffix>[\w.~$:@()'=-]*)$/u;
@@ -203,6 +225,126 @@ export const syncMethod = "grasp-os/sync";
 
 /** The JSON-RPC method connect asks a sync's places by. */
 export const syncPlacesMethod = "grasp-os/sync-places";
+
+/**
+ * The JSON-RPC method connect asks a connector by for the addresses of
+ * the account its sign-in just signed in (define.ts `AddressesDeclaration`).
+ */
+export const accountAddressesMethod = "grasp-os/account-addresses";
+
+/**
+ * The JSON-RPC method connect asks a connector's server for its manifest
+ * by, unchecked: connect checks it (`connectorManifestSchema`) and decides
+ * by nothing else of what the code says of itself.
+ */
+export const manifestMethod = "grasp-os/manifest";
+
+/**
+ * MCP's Events extension (SEP-3415), as a connector serves it: the
+ * extension's name in a server's capabilities, and its methods. A
+ * connector lists the events it declares (`events/list`) and answers one
+ * poll of one of them (`events/poll`); it never pushes and takes no
+ * webhook.
+ */
+export const eventsExtension = "io.modelcontextprotocol/events";
+export const eventsListMethod = "events/list";
+export const eventsPollMethod = "events/poll";
+
+/**
+ * The JSON-RPC error codes SEP-3415 gives a poll, besides `-32602`
+ * (InvalidParams): an event the server doesn't declare (`notFound`); the
+ * vendor refused the connection's access (`forbidden`); the vendor's rate
+ * limit (`resourceExhausted`, its `data.retryAfterSeconds` when the
+ * vendor says); an option the server doesn't take (`unsupported`).
+ */
+export const eventErrorCodes = {
+  notFound: -32_023,
+  forbidden: -32_024,
+  resourceExhausted: -32_025,
+  unsupported: -32_026,
+} as const;
+
+/**
+ * Event `_meta` key (`events/list`): the connector's read-only tool whose
+ * permission carries the event. Its own server says it; connect decides
+ * by the manifest's copy alone.
+ */
+export const eventActionMetaKey = "grasp-os/action";
+
+/**
+ * Poll result `_meta` key (`events/poll`): how many occurrences the
+ * connector's server left out of its answer because each, alone, isn't
+ * what its event declares (its payload, its size, its ID). Its server
+ * counts them, never the connector's poll, and always says it, `0` too.
+ * Connect records the count in the audit log; the rest of the answer, its
+ * cursor too, is taken as any other's, so one record that doesn't fit
+ * never stops its source.
+ */
+export const droppedEventsMetaKey = "grasp-os/dropped";
+
+/**
+ * Most bytes (UTF-8) of an event's cursor: room for a serialised
+ * checkpoint, the same bound a sync's will have (GRA-2311). Opaque to
+ * everyone but its connector, which reads it back on the next poll.
+ */
+export const maxEventCursorBytes = 4 * 1024;
+
+/**
+ * Most bytes of one event's `data`, as JSON: an event says what happened
+ * and names the record, and a run reads the rest with its tools (SEP-3415
+ * on payload minimality). Well inside the 64 Ki characters core takes of
+ * an event's payload.
+ */
+export const maxEventDataBytes = 16 * 1024;
+
+/**
+ * Most events one poll answers: as many as core takes at once. A
+ * connector with more says `hasMore` and answers the rest on the next.
+ */
+export const maxPollEvents = 100;
+
+/** Longest event ID a poll answers, its record's version included. */
+export const maxEventIdLength = 512;
+
+const rfc3339DateTime =
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u;
+
+/**
+ * Whether `text` is when an event happened as SEP-3415 has it: an RFC
+ * 3339 date and time, with its offset or `Z`, on a day the calendar has
+ * (no February 30th) and at a time of day there is (no hour 24). A leap
+ * second is refused too: no vendor's record changes in one.
+ */
+export const isEventTimestamp = (text: string): boolean => {
+  const parts = rfc3339DateTime.exec(text)?.groups;
+  if (parts === undefined) {
+    return false;
+  }
+  const [year, month, day, hour, minute, second] = [
+    parts.year,
+    parts.month,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  ].map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year ?? 0, (month ?? 0) - 1, day);
+  date.setUTCHours(hour ?? 0, minute, second);
+  // A part out of its range rolls the date over, so it reads back other.
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === (month ?? 0) - 1 &&
+    date.getUTCDate() === day &&
+    date.getUTCHours() === hour &&
+    date.getUTCMinutes() === minute &&
+    date.getUTCSeconds() === second
+  );
+};
+
+/** How many bytes `text` takes as UTF-8. */
+export const utf8Bytes = (text: string): number =>
+  new TextEncoder().encode(text).byteLength;
 
 const decodedSegment = (segment: string): string | undefined => {
   try {
@@ -220,8 +362,8 @@ const unpairedQuote = /(?<!')(?:'')*'(?!')/u;
  * its own in a segment, the value is the segment, held to `isPathSegment`,
  * the rule `v.string().segment()` checks too; inside literal text it is
  * no dot segment or batch endpoint, so only its characters are. Inside
- * quotes (OData's `'...'`), a quote may only come doubled, as OData
- * escapes it, so the value can't end the literal early.
+ * a quoted literal as OData has it (`'...'`), a quote may only come
+ * doubled, as OData escapes it, so the value can't end the literal early.
  */
 const isValueAllowed = (
   decoded: string,

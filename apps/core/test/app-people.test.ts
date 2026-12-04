@@ -32,7 +32,14 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
-import { auditedDuring, signedInApi, unique } from "./sign-in.ts";
+import {
+  auditedDuring,
+  openRpc,
+  signedIn,
+  signedInApi,
+  staffPerson,
+  unique,
+} from "./sign-in.ts";
 
 // Who calls an App, and the organization's people (app-people.ts), from
 // its threat model: who calls comes from core, for a builder, a user, a
@@ -223,7 +230,8 @@ const call = async (
     env,
     by,
     app,
-    requestOf(release, path, input)
+    requestOf(release, path, input),
+    "workflow"
   );
   return result;
 };
@@ -254,7 +262,8 @@ const read = async (
     env,
     by,
     app,
-    readRequestOf(reference, input, forged)
+    readRequestOf(reference, input, forged),
+    "workflow"
   );
   return result;
 };
@@ -345,6 +354,21 @@ describe("who calls an App, and its people", { timeout: 120_000 }, () => {
       },
       mutation: ana.userId,
       action: ana.userId,
+    });
+  });
+
+  it("tell an App Grasp's staff member who calls, as the admin they are here", async () => {
+    const app = await directoryApp();
+    const session = await signedIn(idp, "grasp-staff", staffPerson());
+    const { core } = await openRpc(session);
+    const who = await core.authenticate().whoami();
+
+    // As every admin, a builder of every App.
+    expect(answerOf(await call(app, who, "dir.me"))).toStrictEqual({
+      id: who.userId,
+      name: who.name,
+      email: who.email,
+      roles: ["builder", "user"],
     });
   });
 

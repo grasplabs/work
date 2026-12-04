@@ -1,3 +1,4 @@
+import { mcpServerKey } from "@grasp-os/runtime/connector";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { env, exports } from "cloudflare:workers";
@@ -6,14 +7,17 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { prepareBuiltIn } from "../src/connector-providers.ts";
+import { builtIns, prepareBuiltIn } from "../src/connector-providers.ts";
 import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
+import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
 import {
   auditEvents,
   callAs,
+  choose,
+  classesNow,
   clientOrigin,
   outcome,
   runMaintenance,
@@ -23,6 +27,7 @@ import type { Call } from "./connect.ts";
 import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
 import {
   admin,
+  generatedConnector,
   chatAgent,
   confirmHeld,
   connectLinear,
@@ -51,15 +56,34 @@ const audit = auditEvents();
 /** Makes the built-in Linear's row look made for another URL, as before a release moved it. */
 const madeForAnotherUrl = async (): Promise<void> => {
   await env.DB.prepare(
-    "UPDATE connectors SET url = ?, client_id = ? WHERE id = ?"
+    "UPDATE connectors SET url = ?1, server = ?1, client_id = ?2 WHERE id = ?3"
   )
     .bind("https://mcp.linear-old.example/mcp", "old-client", "linear")
     .run();
 };
 
 /**
+ * Connect's environment with the release moving the built-in Linear (its
+ * row made for another URL first) just before the first batch lands: a
+ * write whose tools were read at the server it moves from.
+ */
+const movingBeforeTheWrite = (): Env => {
+  let moved = false;
+  return {
+    ...env,
+    DB: racingDb(async () => {
+      if (!moved) {
+        moved = true;
+        await startLinear("linear", someone());
+      }
+    }),
+  };
+};
+
+/**
  * Parks the built-in Linear's connections the file's earlier tests made:
- * disconnected, with no tokens or owed revokes, so a test counts its own.
+ * disconnected, with no tokens, owed revokes or tool choices, so a test
+ * counts its own.
  */
 const parkEarlierLinears = async (): Promise<void> => {
   const ofLinear =
@@ -70,6 +94,9 @@ const parkEarlierLinears = async (): Promise<void> => {
     ),
     env.DB.prepare(
       `DELETE FROM connection_tokens WHERE connection_id IN (${ofLinear})`
+    ),
+    env.DB.prepare(
+      `DELETE FROM connection_tool_choices WHERE connection_id IN (${ofLinear})`
     ),
     env.DB.prepare(
       `UPDATE connections SET status = 'disconnected' WHERE id IN (${ofLinear})`
@@ -137,20 +164,39 @@ const rowsOf = async (id: string) => {
 };
 
 describe("a built-in connector serving its vendor's MCP server", () => {
-  it("is in the catalog by its name, offered to connect with a sign-in at its server", async () => {
+  it("is in the catalog by its name, in the group its manifest says, offered to connect with a sign-in at its server", async () => {
     const { entries } = await exports.default.catalog();
     expect(
-      entries.filter(({ id }) => id === "linear" || id === "notion")
+      entries.filter(
+        ({ source, id }) => source === "connector" && id !== "sample-tracker"
+      )
     ).toStrictEqual(
-      ["Linear", "Notion"].map((name) => ({
+      [
+        {
+          id: "linear",
+          name: "Linear",
+          group: "Projects and tasks",
+          categories: ["Issue tracking"],
+        },
+        {
+          id: "notion",
+          name: "Notion",
+          group: "Files and documents",
+          categories: ["Documents", "Wiki"],
+        },
+        {
+          id: "sentry",
+          name: "Sentry",
+          group: "Developer tools",
+          categories: ["Error monitoring"],
+        },
+      ].map((shown) => ({
         source: "connector",
-        id: name.toLowerCase(),
-        name,
-        categories: [],
+        ...shown,
+        products: [],
         toolCount: null,
         logo: null,
         description: null,
-        group: "Other",
         auth: "managed",
       }))
     );
@@ -228,6 +274,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       [anna, ben].map(async (person, index) => {
         const { code, state, iss } = linearItself.consent(urls[index] ?? "");
         const { connectionId } = await exports.default.finishConnection({
+          ...classesNow,
           person,
           state,
           code,
@@ -253,13 +300,13 @@ describe("a built-in connector serving its vendor's MCP server", () => {
   it("is refused when an admin adds its server by hand, before anything is asked of the server", async () => {
     expect({
       added: await outcome(
-        exports.default.addConnector({
-          person: admin(),
-          name: "Linear",
-          url: linearItself.url,
-          origin: clientOrigin,
-          auth: { kind: "oauth" },
-        })
+        exports.default.addConnector(
+          generatedConnector(admin(), {
+            name: "Linear",
+            url: linearItself.url,
+            auth: { kind: "oauth" },
+          })
+        )
       ),
       asked: linearItself.metadataRequests.length,
       rows: await rowsOf("linear"),
@@ -267,6 +314,37 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       added: "connection.connector_built_in",
       asked: 0,
       rows: [],
+    });
+  });
+
+  it("is refused at every built-in's server, its URL with or without a closing slash, and nothing is sent", async () => {
+    const urls = builtIns().flatMap(({ mcp }) => [
+      mcp.url,
+      mcp.url.endsWith("/") ? mcp.url.slice(0, -1) : `${mcp.url}/`,
+    ]);
+    const added = await Promise.all(
+      urls.map(
+        async (url) =>
+          await outcome(
+            exports.default.addConnector(
+              generatedConnector(admin(), {
+                name: "Again",
+                url,
+                auth: { kind: "oauth" },
+              })
+            )
+          )
+      )
+    );
+    const { results } = await env.DB.prepare("SELECT id FROM connectors").all();
+    const { results: versions } = await env.DB.prepare(
+      "SELECT id FROM connector_versions"
+    ).all();
+    expect({ added, sent, rows: results, versions }).toStrictEqual({
+      added: urls.map(() => "connection.connector_built_in"),
+      sent: [],
+      rows: [],
+      versions: [],
     });
   });
 
@@ -289,7 +367,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     // token is due for refreshing, and a revoke of it is owed.
     await env.DB.batch([
       env.DB.prepare(
-        "UPDATE connectors SET url = ?, client_id = ? WHERE id = ?"
+        "UPDATE connectors SET url = ?1, server = ?1, client_id = ?2 WHERE id = ?3"
       ).bind("https://mcp.linear-old.example/mcp", "old-client", "linear"),
       env.DB.prepare(
         "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
@@ -375,6 +453,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
             tokensDropped: 1,
             revokesGivenUp: 1,
             heldDropped: 0,
+            choicesCleared: 0,
           },
         },
       ],
@@ -464,32 +543,6 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     });
   });
 
-  it("takes a new title as a new name, its sign-in and connections as they are", async () => {
-    const annas = await connectLinear(
-      "linear",
-      someone(),
-      "personal",
-      linearItself
-    );
-    await env.DB.prepare("UPDATE connectors SET name = ? WHERE id = ?")
-      .bind("Linear, as it was called", "linear")
-      .run();
-    const registered = linearItself.registrations.length;
-    await startLinear("linear", someone());
-    const named = await env.DB.prepare(
-      "SELECT name FROM connectors WHERE id = 'linear'"
-    ).first<string>("name");
-    expect({
-      named,
-      registrations: linearItself.registrations.length - registered,
-      annas: await stateOf(annas),
-    }).toStrictEqual({
-      named: "Linear",
-      registrations: 0,
-      annas: { status: "active", tokens: 1 },
-    });
-  });
-
   it("finishes no sign-in started before its server moved, and sends its code nowhere", async () => {
     await connectLinear("linear", someone(), "personal", linearItself);
     const ben = someone();
@@ -500,7 +553,13 @@ describe("a built-in connector serving its vendor's MCP server", () => {
 
     const { code, state, iss } = linearItself.consent(url);
     const finished = await outcome(
-      exports.default.finishConnection({ person: ben, state, code, iss })
+      exports.default.finishConnection({
+        ...classesNow,
+        person: ben,
+        state,
+        code,
+        iss,
+      })
     );
     expect({
       finished,
@@ -528,7 +587,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     const finished = await outcome(
       finishConnection(
         { ...env, DB: movingDb },
-        { person: ben, state, code, iss }
+        { person: ben, ...classesNow, state, code, iss }
       )
     );
     expect({
@@ -723,7 +782,10 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       env,
       await connectionOf(),
       "list_issues",
-      "read-own"
+      "read-own",
+      async () => {
+        await Promise.resolve();
+      }
     );
     await startLinear("linear", someone());
     await connectLinear("linear", anna, "personal", linearItself);
@@ -769,7 +831,10 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         env,
         loaded,
         "list_issues",
-        "read-own"
+        "read-own",
+        async () => {
+          await Promise.resolve();
+        }
       );
       await connectLinear("linear", anna, "personal", linearItself);
       const server = await open();
@@ -782,6 +847,72 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         .slice(before)
         .filter(({ headers }) => headers["mcp-method"] === "tools/call"),
     }).toStrictEqual({ called: "connect.action_not_found", calls: [] });
+  });
+
+  it("keeps no tool's choice made for the server its connector moved from", async () => {
+    await parkEarlierLinears();
+    const anna = someone();
+    const annas = await connectLinear("linear", anna, "personal", linearItself);
+    await choose(annas, "list_issues", "read");
+    const before = await exports.default.toolChoices([annas]);
+    await madeForAnotherUrl();
+
+    await startLinear("linear", someone());
+    const after = await exports.default.toolChoices([annas]);
+    const events = await audit.events();
+
+    expect({
+      before: before[annas],
+      after: after[annas],
+      // The move's event counts the choices it cleared.
+      cleared: events
+        .filter(({ action }) => action === "connector.moved")
+        .map(({ detail }) => detail.choicesCleared),
+    }).toStrictEqual({
+      before: { list_issues: "read" },
+      after: {},
+      cleared: [1],
+    });
+  });
+
+  it("keeps no tool's choice written with tools read before its connector moved", async () => {
+    await parkEarlierLinears();
+    const anna = someone();
+    const annas = await connectLinear("linear", anna, "personal", linearItself);
+    await madeForAnotherUrl();
+
+    const chosen = await outcome(
+      setToolChoices(movingBeforeTheWrite(), {
+        person: anna,
+        connectionId: annas,
+        choices: [{ tool: "list_issues", choice: "read" }],
+      })
+    );
+    const after = await exports.default.toolChoices([annas]);
+
+    expect({ chosen, after: after[annas] }).toStrictEqual({
+      chosen: "connection.tools_changed",
+      after: {},
+    });
+  });
+
+  it("allows no read with tools read before its connector moved", async () => {
+    await parkEarlierLinears();
+    const anna = someone();
+    const annas = await connectLinear("linear", anna, "personal", linearItself);
+    await madeForAnotherUrl();
+
+    const allowed = await allowReadTools(movingBeforeTheWrite(), {
+      person: anna,
+      connectionId: annas,
+      except: [],
+    });
+    const after = await exports.default.toolChoices([annas]);
+
+    expect({ allowed, after: after[annas] }).toStrictEqual({
+      allowed: { allowed: 0 },
+      after: {},
+    });
   });
 
   it("sends no owed revoke to the server its connector moved to as it was tried", async () => {
@@ -890,12 +1021,12 @@ describe("a built-in connector serving its vendor's MCP server", () => {
 
   it("can't be connected while a connector made from a URL holds its server, and says so", async () => {
     await env.DB.prepare(
-      "INSERT INTO connectors (id, name, url, auth, header, created_by, created_at) VALUES (?, ?, ?, 'header', 'x-api-key', ?, ?)"
+      "INSERT INTO connectors (id, url, server, auth, header, created_by, created_at) VALUES (?1, ?2, ?3, 'header', 'x-api-key', ?4, ?5)"
     )
       .bind(
         `mcp_${"0".repeat(32)}`,
-        "Linear by hand",
         linearItself.url,
+        mcpServerKey(linearItself.url),
         "user-admin",
         Date.now()
       )

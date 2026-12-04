@@ -1,10 +1,13 @@
 import { chatHistoryPage } from "@grasp-os/shared/chat";
 import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import type { ChatSession } from "../src/chat-session.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import { model, says, storedInChat } from "./agent-chat.ts";
 import type { StoredMessage } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
@@ -98,13 +101,76 @@ const kept = async (
       timestamp: Date.now(),
     });
   }
-  await storedInChat(
+  return await storedInChat(
     objectOf(someone),
     chatId,
     someone.userId,
     messages.map((message) => ({ message }))
   );
 };
+
+/** Puts the chat's object to sleep, as the runtime does once nothing calls it. */
+const asleep = async (object: ReturnType<typeof chatSession>) => {
+  try {
+    await evictDurableObject(object);
+  } catch (error) {
+    // Asleep already.
+    if (!String(error).includes("not currently running")) {
+      throw error;
+    }
+  }
+};
+
+/**
+ * The rows of pi's log (its `pi_` tables) the chat's object's storage
+ * hands back while `read` runs in it.
+ */
+const piRowsOf = async (
+  object: ReturnType<typeof chatSession>,
+  read: (instance: ChatSession) => Promise<unknown>
+): Promise<number> =>
+  await runInDurableObject(object, async (instance, state) => {
+    const { sql } = state.storage;
+    const exec = sql.exec.bind(sql);
+    let rows = 0;
+    const counted = <T extends Record<string, SqlStorageValue>>(
+      query: string,
+      ...bindings: unknown[]
+    ): SqlStorageCursor<T> => {
+      const cursor = exec<T>(query, ...bindings);
+      if (!query.includes("pi_")) {
+        return cursor;
+      }
+      return new Proxy(cursor, {
+        get: (target, key) => {
+          if (key === "next") {
+            return () => {
+              const next = target.next();
+              rows += next.done === true ? 0 : 1;
+              return next;
+            };
+          }
+          if (key === "toArray") {
+            return () => {
+              const all = target.toArray();
+              rows += all.length;
+              return all;
+            };
+          }
+          // pi reads its rows by `next` and `toArray` alone.
+          const value: unknown = Reflect.get(target, key, target);
+          return value;
+        },
+      });
+    };
+    Object.defineProperty(sql, "exec", { configurable: true, value: counted });
+    try {
+      await read(instance);
+    } finally {
+      Object.defineProperty(sql, "exec", { configurable: true, value: exec });
+    }
+    return rows;
+  });
 
 /** Follows `chatId` from `after`, keeping each update. */
 const follow = async (
@@ -113,7 +179,7 @@ const follow = async (
   after: number | null = null
 ) => {
   const updates: ChatUpdate[] = [];
-  await chats.watch(chatId, after, (update) => {
+  const subscription = await chats.watch(chatId, after, (update) => {
     updates.push(update);
   });
   await vi.waitFor(() => {
@@ -122,6 +188,10 @@ const follow = async (
   return {
     updates,
     messages: (): ChatMessage[] => updates.flatMap(({ messages }) => messages),
+    /** Ends the follow, as a page closed. */
+    stop: (): void => {
+      subscription[Symbol.dispose]();
+    },
   };
 };
 
@@ -282,21 +352,24 @@ describe("a long chat read newest page first", () => {
     const chat = await startedChat(ann, "Away");
     await kept(ann, chat.id, 10);
     const opened = await follow(ann.api.chats, chat.id);
-    // Read up to the tenth answer; then sixty turns came while away.
+    // Read up to the tenth answer, the page closed; then sixty turns came
+    // while away.
     await ann.api.chats.markRead(chat.id);
+    const seen = opened.messages();
+    opened.stop();
     await kept(ann, chat.id, 60, { from: 11 });
     const back = await follow(ann.api.chats, chat.id);
 
     expect({
-      first: said(opened.messages()).length,
+      first: said(seen).length,
       seenUpTo: back.updates[0]?.seenUpTo,
-      lastSeen: opened.messages().at(-1)?.id,
+      lastSeen: seen.at(-1)?.id,
       older: back.updates[0]?.older,
       said: said(back.messages()),
     }).toStrictEqual({
       first: 20,
-      seenUpTo: opened.messages().at(-1)?.id,
-      lastSeen: opened.messages().at(-1)?.id,
+      seenUpTo: seen.at(-1)?.id,
+      lastSeen: seen.at(-1)?.id,
       older: true,
       said: turnsSaid(11, 70),
     });
@@ -353,11 +426,10 @@ describe("a long chat read newest page first", () => {
     });
   });
 
-  it("opens a backlog larger than a follow holds for its page in several frames, each message once and in order", async () => {
+  it("opens a backlog larger than one update carries at its newest page, all of it new, the rest read back a page at a time, each message once and in order", async () => {
     const someone = await person();
     const chat = await startedChat(someone, "Long");
-    // Six answers of about 1.5 MB: more than a follow holds for its page
-    // (chats-rpc.ts `maxQueuedChat`) in one frame.
+    // Six answers of about 1.5 MB: more than one update carries.
     await storedInChat(
       objectOf(someone),
       chat.id,
@@ -366,23 +438,31 @@ describe("a long chat read newest page first", () => {
     );
 
     const followed = await follow(someone.api.chats, chat.id);
-    await vi.waitFor(
+    const [first] = await vi.waitFor(
       () => {
-        expect(answersIn(followed.messages())).toHaveLength(6);
+        expect(followed.updates.length).toBeGreaterThan(0);
+        return followed.updates;
       },
       { timeout: 30_000, interval: 100 }
     );
-    const ids = followed.messages().map(({ id }) => id);
+    const opened = answersIn(followed.messages());
+    const read = await readBack(
+      someone.api.chats,
+      chat.id,
+      followed.messages()
+    );
+    const all = [...read.toReversed().flat(), ...followed.messages()];
+    const ids = all.map(({ id }) => id);
 
     expect({
-      frames:
-        followed.updates.filter(({ messages }) => messages.length > 0).length >
-        1,
-      answers: answersIn(followed.messages()),
+      window: { older: first?.older, unreadBefore: first?.unreadBefore },
+      newest: opened.length > 0 && opened.length < 6,
+      answers: answersIn(all),
       once: new Set(ids).size === ids.length,
       inOrder: ids.every((id, at) => at === 0 || id > (ids[at - 1] ?? 0)),
     }).toStrictEqual({
-      frames: true,
+      window: { older: true, unreadBefore: true },
+      newest: true,
       answers: [1, 2, 3, 4, 5, 6].map((n) => `Answer ${n}`),
       once: true,
       inOrder: true,
@@ -446,43 +526,50 @@ describe("a long chat read newest page first", () => {
     });
   });
 
-  it("says what each answered Build it made as it opens, however far back that Build it lies", async () => {
-    const ann = await person();
-    const chat = await startedChat(ann, "Built");
-    await storedInChat(objectOf(ann), chat.id, ann.userId, [
-      {
-        message: {
-          role: "user",
-          content: [{ type: "text", text: "Build it" }],
-          timestamp: Date.now(),
+  it("opens a chat that slept reading no more rows of pi's log for a long chat than for a shorter one", async () => {
+    /** The rows of pi's log a chat of `turns` turns reads to open, its object asleep. */
+    const toOpen = async (turns: number) => {
+      const ann = await person();
+      const chat = await startedChat(ann, "Long");
+      const ids = await kept(ann, chat.id, turns);
+      const object = chatSession(env, {
+        workspaceId: personalWorkspaceId(ann.userId),
+        chatId: chatIdSchema.parse(chat.id),
+      });
+      // As its turns would have left it: its list and search told of
+      // every message, which a page following it tells.
+      const told = await follow(ann.api.chats, chat.id);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(object, (_instance, state) =>
+              state.storage.kv.get("listedThrough")
+            )
+          ).resolves.toBe(ids.at(-1));
         },
-        built: {
-          plan: "plan-1",
-          workflow: { id: "late-reminder", name: "Reminder" },
-        },
-      },
-      {
-        message: {
-          role: "assistant",
-          content: [{ type: "text", text: "It didn't pass its test." }],
-          ...noModel,
-          timestamp: Date.now(),
-        },
-      },
-    ]);
-    // Then more than a page of other turns.
-    await kept(ann, chat.id, 30);
-    await ann.api.chats.markRead(chat.id);
-    const opened = await follow(ann.api.chats, chat.id);
+        { timeout: 20_000 }
+      );
+      told.stop();
+      await asleep(object);
+      return await piRowsOf(object, async (instance) => {
+        const opened = await instance.fetch(
+          new Request(`https://chat/watch?person=${ann.userId}&after=&seen=`, {
+            headers: { Upgrade: "websocket" },
+          })
+        );
+        opened.webSocket?.accept();
+        opened.webSocket?.close(1000, "Done");
+      });
+    };
 
-    expect({
-      older: opened.updates[0]?.older,
-      onPage: opened.messages().some(({ text }) => text === "Build it"),
-      answeredBuilds: opened.updates[0]?.answeredBuilds,
-    }).toStrictEqual({
-      older: true,
-      onPage: false,
-      answeredBuilds: [{ kind: "workflow", id: "late-reminder" }],
+    const [short, page, long] = [
+      await toOpen(10),
+      await toOpen(80),
+      await toOpen(400),
+    ];
+    expect({ short: short <= page, long }).toStrictEqual({
+      short: true,
+      long: page,
     });
   });
 });

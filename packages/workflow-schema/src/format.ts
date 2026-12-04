@@ -771,9 +771,12 @@ export const aliasPattern = "^[A-Za-z][A-Za-z0-9_]{0,63}$";
  * A connection's action, as `ctx.connections.<alias>.<action>` calls it:
  * dotted segments (`mail.send`), each a member of the one before, each a
  * letter, then letters, digits, `_` or `-` (`send-mail` is `sendMail`).
+ * As many segments as a tool's name has: the mirror rule names one by its
+ * whole path (`drives.items.workbook.tables.rows.itemAt.range.update`), so
+ * only the action's length bounds them.
  */
 export const actionPattern =
-  "^[A-Za-z][A-Za-z0-9_-]{0,63}(?:\\.[A-Za-z][A-Za-z0-9_-]{0,63}){0,3}$";
+  "^[A-Za-z][A-Za-z0-9_-]{0,63}(?:\\.[A-Za-z][A-Za-z0-9_-]{0,63})*$";
 
 /**
  * An App function's path, as its App's definition names it and an App
@@ -903,8 +906,12 @@ export const guardNamesOf = (
     ];
   });
 
-/** A connector contract's group: `mail` of `google-workspace.mail@1`. */
-const contractGroup = /\.(?<group>[^.@]+)@[^@]*$/u;
+/**
+ * A connector contract's group, all of it between the connector's name,
+ * which has no dot, and the major: `gmail.users.messages` of
+ * `google-workspace.gmail.users.messages@1`.
+ */
+const contractGroup = /^[^.@]+\.(?<group>[^@]+)@[^@]*$/u;
 
 /** A dotted action as a path of members (`memberName` of each part). */
 const memberPath = (action: string): string =>
@@ -917,7 +924,8 @@ const memberPath = (action: string): string =>
  * Each connection's actions, by alias, each by the member path a call
  * reads it by (`memberName` of each dotted part): the action as its
  * contract names it, without the group every operation of the contract
- * starts with (`mail.send` of `google-workspace.mail@1` is `send`), as an
+ * starts with (`gmail.users.messages.send` of
+ * `google-workspace.gmail.users.messages@1` is `send`), as an
  * App's connection lists it, so `ctx.connections.mail.send` reads as an
  * App's call does. Where two of a connection's actions would read alike
  * so (`mail.readX` and `read-x`), each keeps its whole name, a path of

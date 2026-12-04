@@ -7,7 +7,6 @@ import {
 import {
   connectErrors,
   connectionPersonSchema,
-  pendingKeySchema,
   refuseResolutionSchema,
   resolveOutcomeSchema,
   unknownOutcomeCursorSchema,
@@ -30,14 +29,14 @@ import {
   codeSubjectOf,
   codeSubjectSchema,
 } from "@grasp-os/shared/permissions";
-import { isMemberAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { recordEventIf, recordEvents } from "./audit.ts";
-import { connectionFor, recoverableNow } from "./call.ts";
+import { connectionFor } from "./call.ts";
 import { connections, idempotentCalls } from "./db/schema.ts";
 import { requireDecision } from "./decisions.ts";
 import {
@@ -185,8 +184,8 @@ const anyUnder = async (env: Env, key: UnknownOutcomeKey): Promise<boolean> => {
 /**
  * The calls of unknown outcome that acted for `person`, newest first, at
  * most {@link listLimit} a page, the next page `before` the last one's
- * cursor: none for Grasp staff, who act for nobody here. One connect may
- * still recover on its own is listed too: the person may know better.
+ * cursor. One connect may still recover on its own is listed too: the
+ * person may know better.
  */
 export const listUnknownOutcomes = async (
   env: Env,
@@ -198,9 +197,6 @@ export const listUnknownOutcomes = async (
     throw connectErrors.create("connect.invalid");
   }
   const page = after(before);
-  if (parsed.data.staff) {
-    return [];
-  }
   const rows = await drizzle(env.DB)
     .select({ row: idempotentCalls, connection: shownConnection })
     .from(idempotentCalls)
@@ -289,7 +285,7 @@ const listingOf = async ({
  * Every person's calls of unknown outcome, newest first, paged as
  * `listUnknownOutcomes` is, as an admin sees them (`listingOf`): only for
  * one of the organization's own admins, as core read them now; refused to
- * anyone else, Grasp staff included, who act for nobody here.
+ * anyone else.
  */
 export const listAllUnknownOutcomes = async (
   env: Env,
@@ -300,7 +296,7 @@ export const listAllUnknownOutcomes = async (
   if (!parsed.success) {
     throw connectErrors.create("connect.invalid");
   }
-  if (!isMemberAdmin(parsed.data)) {
+  if (!isAdmin(parsed.data.role)) {
     throw roleErrors.create("role.forbidden");
   }
   const rows = await drizzle(env.DB)
@@ -322,9 +318,6 @@ const unknownRowOf = async (
   person: ConnectionPerson,
   key: UnknownOutcomeKey
 ): Promise<Row | undefined> => {
-  if (person.staff) {
-    return undefined;
-  }
   const row = await drizzle(env.DB)
     .select()
     .from(idempotentCalls)
@@ -533,46 +526,4 @@ export const resolveOutcome = async (
     );
     throw connectErrors.create("connect.outcome_not_found");
   }
-};
-
-/**
- * Whether a call under idempotency key `idempotencyKey`, acting for
- * `onBehalfOf`, is of unknown outcome, unresolved, and wouldn't be
- * recovered by the same call made again now (`recoverableNow`): a run's
- * step that got its unknown outcome waits while one is. Only a native
- * connector's: a Composio tool's error, whose text nobody is shown yet,
- * fails the step (GRA-560), though it stays listed for its person.
- */
-export const unresolvedUnder = async (
-  env: Env,
-  request: unknown
-): Promise<boolean> => {
-  const parsed = pendingKeySchema.safeParse(request);
-  if (!parsed.success) {
-    throw connectErrors.create("connect.invalid");
-  }
-  const rows = await drizzle(env.DB)
-    .select({ row: idempotentCalls })
-    .from(idempotentCalls)
-    .innerJoin(connections, eq(connections.id, idempotentCalls.connectionId))
-    .where(
-      and(
-        eq(idempotentCalls.onBehalfOf, parsed.data.onBehalfOf),
-        eq(idempotentCalls.idempotencyKey, parsed.data.idempotencyKey),
-        eq(connections.serverKind, "native"),
-        unknownNow(Date.now())
-      )
-    );
-  if (parsed.data.orRecoverable === true) {
-    return rows.length > 0;
-  }
-  // Every one under the step's key: a step makes few calls, each its own
-  // row, and the first that waits for its person settles it.
-  for (const { row } of rows) {
-    // oxlint-disable-next-line no-await-in-loop -- stops at the first
-    if (!(await recoverableNow(env, row))) {
-      return true;
-    }
-  }
-  return false;
 };

@@ -25,7 +25,7 @@ import { brainRecords } from "./db/core/schema.ts";
 // Threat model, and how each is closed:
 //
 // - Someone who shouldn't take things out: admins alone, on the live
-//   session. Grasp's staff are admins, as they are for adding records.
+//   session.
 // - Words left behind: a removed record's body is replaced, not marked.
 //   A statement keeps only its type and id; a source its type, id, kind
 //   and day, so what still names it can say it was removed. Retired

@@ -12,12 +12,11 @@ interface __BaseEnv_Env {
   TOKEN_ENCRYPTION_KEY?: string;
   /** Only while rotating: the key that sealed tokens before. */
   TOKEN_ENCRYPTION_KEY_PREVIOUS?: string;
-  /** Grasp's multi-tenant Entra app for connections (src/providers.ts). */
-  MICROSOFT_CLIENT_ID?: string;
-  MICROSOFT_CLIENT_SECRET?: string;
   /**
    * Grasp's multi-tenant Entra app for the directory's read-only admin
-   * connection (src/providers.ts), apart for the same reason.
+   * connection (src/providers.ts), apart from Microsoft 365's
+   * (`APP_OAUTH_CLIENTS`): Entra puts every scope a person ever granted an
+   * app into each token for it.
    */
   MICROSOFT_DIRECTORY_CLIENT_ID?: string;
   MICROSOFT_DIRECTORY_CLIENT_SECRET?: string;
@@ -27,13 +26,11 @@ interface __BaseEnv_Env {
    */
   MICROSOFT_DOCUMENTS_CLIENT_ID?: string;
   MICROSOFT_DOCUMENTS_CLIENT_SECRET?: string;
-  /** Grasp's Google OAuth client for connections (src/providers.ts). */
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
   /**
    * Grasp's Google OAuth client for the directory's read-only admin
-   * connection (src/providers.ts), apart from the one above so that
-   * disconnecting either leaves the other's grant alone.
+   * connection (src/providers.ts), apart from Google Workspace's
+   * (`APP_OAUTH_CLIENTS`) so that disconnecting either leaves the other's
+   * grant alone.
    */
   GOOGLE_DIRECTORY_CLIENT_ID?: string;
   GOOGLE_DIRECTORY_CLIENT_SECRET?: string;
@@ -82,6 +79,8 @@ interface __BaseEnv_Env {
   ANTHROPIC_API_KEY?: string;
   MISTRAL_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
+  /** Grasp's own ElevenLabs key, for the admin onboarding's speech alone. */
+  ELEVENLABS_API_KEY?: string;
   /**
    * For testing only, on a staging deployment: the providers whose
    * platform requests may go to their usual host, not their EU data

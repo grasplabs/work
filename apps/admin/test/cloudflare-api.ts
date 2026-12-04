@@ -38,6 +38,7 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { gatewayScriptOf } from "@grasp-os/shared/connect-gateway";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
+import { requestIdHeader } from "@grasp-os/shared/http";
 import {
   clientsNamespace,
   platformWorkerName,
@@ -73,7 +74,11 @@ import {
   provisionProbeRequestSchema,
 } from "@grasp-os/shared/provision-probe";
 import type { ProvisionProbe } from "@grasp-os/shared/provision-probe";
-import { routerHostKey, routerHostSchema } from "@grasp-os/shared/router";
+import {
+  routerHostKey,
+  routerHostSchema,
+  routerSecretHeader,
+} from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -89,6 +94,7 @@ import type {
   AccountState,
   ApiCall,
   CoreState,
+  CoreVia,
   Json,
   Route,
   ScriptState,
@@ -218,8 +224,8 @@ const connectAnswering = (
  * parses: the version answering, the `CLIENT_ID` its live version runs
  * with, the release its `PLATFORM_CHANGE` names, each of its databases'
  * last migration as the account's database has it, each of its private
- * bindings answering, and both clocks armed, unless the account says
- * otherwise (`coreProbe`). Anything else, and any request to a core from
+ * bindings answering, both clocks armed, and how many members may use it
+ * where it's given one, unless the account says otherwise (`coreProbe`). Anything else, and any request to a core from
  * before the probe, gets its frontend's page.
  */
 const answerProbe = async (
@@ -312,6 +318,8 @@ const answerProbe = async (
             ({ name }) => name === "ONBOARDING_CLOSED_FROM"
           ),
         }),
+    // Left out of the JSON where it's given none.
+    people: probe.people,
     clocks: { core: clock("core"), connect: clock("connect") },
   } satisfies ProvisionProbe);
 };
@@ -369,9 +377,9 @@ const noOnboarding: OnboardingSummary = {
 /**
  * What a client's core answers the admin's onboarding summary request
  * with, as core does (core's src/onboarding/summary.ts): the account's
- * summary once the signature checks out, with the key its live version's
- * auth secret gives, and the request parses; 403 otherwise; 404 from a
- * core from before the summary.
+ * summary once the signature checks out, with the key its live
+ * version's admin call secret gives, and the request parses; 403
+ * otherwise; 404 from a core from before the summary.
  */
 const answerSummary = async (
   { core }: CoreHost,
@@ -383,7 +391,7 @@ const answerSummary = async (
   }
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     onboardingSummaryPurpose,
     ["sign"]
   );
@@ -405,7 +413,7 @@ const answerSummary = async (
 /**
  * What a client's core answers the admin's summary request with, as core
  * does (core's src/admin-summary.ts): the account's summary once the
- * signature checks out, with the key its live version's auth secret
+ * signature checks out, with the key its live version's admin call secret
  * gives, and the request parses; 403 otherwise; 404 from a core from
  * before the summary. It names nobody, so no reader is kept.
  */
@@ -419,7 +427,7 @@ const answerAdminSummary = async (
   }
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     adminSummaryPurpose,
     ["sign"]
   );
@@ -443,7 +451,7 @@ const answerAdminSummary = async (
 /**
  * What a client's core answers the admin's AI status request with, as
  * core does (core's src/ai-status-report.ts): the account's report once
- * the signature checks out, with the key its live version's auth secret
+ * the signature checks out, with the key its live version's admin call secret
  * gives, and the request parses; 403 otherwise.
  */
 const answerAiStatus = async (
@@ -463,7 +471,7 @@ const answerAiStatus = async (
   }
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     aiStatusReportPurpose,
     ["sign"]
   );
@@ -484,7 +492,7 @@ const answerAiStatus = async (
 
 /**
  * `request`'s body as `schema` reads it, when it is signed for the Brain
- * with the key its live version's auth secret gives; null otherwise.
+ * with the key its live version's admin call secret gives; null otherwise.
  */
 const signedForBrain = async <T>(
   live: VersionState,
@@ -493,7 +501,7 @@ const signedForBrain = async <T>(
 ): Promise<T | null> => {
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     purpose,
     ["sign"]
   );
@@ -590,7 +598,7 @@ const answerAdmin = async (
   await core.adminHeld?.();
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     adminSnapshotPurpose,
     ["verify"]
   );
@@ -607,8 +615,19 @@ const answerAdmin = async (
     return new Response("Unauthorized", { status: 401 });
   }
   const asked = adminSnapshotRequestSchema.safeParse(JSON.parse(body));
-  if (!asked.success || core.admin === "ended") {
+  if (!asked.success) {
     return new Response("Forbidden", { status: 403 });
+  }
+  if (core.admin === "staff_off") {
+    // As core answers while the company keeps Grasp's staff out.
+    return Response.json(
+      {
+        code: "org_settings.staff_access_off",
+        message:
+          "This organization doesn't let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
+      },
+      { status: 403, headers: { [requestIdHeader]: "request-staff-off" } }
+    );
   }
   core.adminReaders.push(asked.data.staff.email);
   if (core.admin === "garbled") {
@@ -631,10 +650,10 @@ const answerAdmin = async (
 /**
  * What a client's core answers the admin's kickoff request with, as core
  * does (core's src/admin-kickoff.ts): the account's kickoff once the
- * signature checks out, with the key its live version's auth secret gives
- * for the kickoff's purpose, and the request parses, keeping it; 401 for
- * a request signed otherwise, 403 for one that doesn't parse or a company
- * that keeps Grasp's staff out.
+ * signature checks out, with the key its live version's admin call
+ * secret gives for the kickoff's purpose, and the request parses, keeping
+ * it; 401 for a request signed otherwise, 403 for one that doesn't parse
+ * or a company that keeps Grasp's staff out.
  */
 const answerKickoff = async (
   { core }: CoreHost,
@@ -643,7 +662,7 @@ const answerKickoff = async (
 ): Promise<Response> => {
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     adminKickoffPurpose,
     ["verify"]
   );
@@ -665,7 +684,10 @@ const answerKickoff = async (
   }
   core.kickoffAsks.push(asked.data);
   if (core.kickoff === "shut_out") {
-    return Response.json({ code: "onboarding.staff_only" }, { status: 403 });
+    return Response.json(
+      { code: "org_settings.staff_access_off" },
+      { status: 403 }
+    );
   }
   return Response.json(core.kickoff ?? emptyKickoff());
 };
@@ -673,9 +695,9 @@ const answerKickoff = async (
 /**
  * What a client's core answers a command from the admin with, as core does
  * (core's src/admin-command.ts): applied once the signature checks out,
- * with the key its live version's auth secret gives for commands, and the
- * envelope parses, keeping it; 401 for one signed otherwise, 403 for one
- * that doesn't parse; its core's refusal when it has one.
+ * with the key its live version's admin call secret gives for commands,
+ * and the envelope parses, keeping it; 401 for one signed otherwise, 403
+ * for one that doesn't parse; its core's refusal when it has one.
  */
 const answerCommand = async (
   { core }: CoreHost,
@@ -684,7 +706,7 @@ const answerCommand = async (
 ): Promise<Response> => {
   const body = await request.text();
   const key = await hkdfHmacKey(
-    live.secrets.get("BETTER_AUTH_SECRET") ?? "",
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
     adminCommandPurpose,
     ["verify"]
   );
@@ -719,7 +741,13 @@ const signedPosts: ReadonlyMap<
 > = new Map([
   [onboardingSummaryPath, answerSummary],
   [adminSummaryPath, answerAdminSummary],
-  [provisionProbePath, answerProbe],
+  [
+    provisionProbePath,
+    async (host, live, request) => {
+      await host.core.probeHeld?.();
+      return await answerProbe(host, live, request);
+    },
+  ],
   [connectVersionPath, answerConnectVersion],
   [adminKickoffPath, answerKickoff],
   [adminCommandPath, answerCommand],
@@ -979,6 +1007,11 @@ export type Failure =
   /** A refusal: the admin retries none. */
   | 400
   /**
+   * A script upload refused as the Worker's startup went over Cloudflare's
+   * CPU time limit, as a measure that varies from upload to upload can.
+   */
+  | "startup-cpu"
+  /**
    * A 400 with no answer Cloudflare wrote, as a proxy in front of it may
    * send: no error code to read.
    */
@@ -1024,6 +1057,9 @@ const failed = (failure: Exclude<Failure, "lost">): Response => {
   if (failure === 400) {
     return refusal(400, 10_000, "Bad request");
   }
+  if (failure === "startup-cpu") {
+    return refusal(400, 10_021, "Script startup exceeded CPU time limit.");
+  }
   if (failure === "400-uncoded") {
     return new Response("<html>Bad request</html>", {
       status: 400,
@@ -1052,10 +1088,13 @@ const failed = (failure: Exclude<Failure, "lost">): Response => {
 
 const accountRoute = /^\/accounts\/(?<id>[^/]+)(?<rest>\/.*)?$/u;
 
-/** A call's body: JSON parsed, form data as such, anything else as text. */
+/** A call's body: JSON (a merge patch too) parsed, form data as such, anything else as text. */
 const readBody = async (request: Request): Promise<unknown> => {
   const type = request.headers.get("content-type") ?? "";
-  if (type.startsWith("application/json")) {
+  if (
+    type.startsWith("application/json") ||
+    type.startsWith("application/merge-patch+json")
+  ) {
     return await request.json();
   }
   if (type.startsWith("multipart/form-data")) {
@@ -1203,6 +1242,8 @@ export const fakeCloudflareApi = (token: string) => {
   /** The requests a redirect sent elsewhere, with the router secret they carried. */
   const redirected: { url: string; routerSecret: string | null }[] = [];
   const dispatched: { namespace: string; script: string; url: string }[] = [];
+  /** Each request the router got through the admin's binding: its URL, and the router secret it carried itself, if any. */
+  const routerCalls: { url: string; routerSecret: string | null }[] = [];
 
   /** Whose token a call carries: the deployer's. */
   const callers = new Map([[`Bearer ${token}`, deployerEmail]]);
@@ -1416,7 +1457,8 @@ export const fakeCloudflareApi = (token: string) => {
   const workerAnswer = async (
     request: Request,
     url: URL,
-    worker: { account: AccountState; live: VersionState }
+    worker: { account: AccountState; live: VersionState },
+    via: CoreVia
   ): Promise<Response> => {
     const clientId = clientOf(worker.live);
     coreRequests.push({ clientId, url: request.url });
@@ -1426,13 +1468,17 @@ export const fakeCloudflareApi = (token: string) => {
       const { held } = coreOf(clientId);
       if (held !== undefined) {
         try {
-          await Promise.race([held(), whenAborted(request.signal)]);
+          await Promise.race([held(url, via), whenAborted(request.signal)]);
         } catch (error) {
           coreLoad.aborted += 1;
           throw error;
         }
       }
-      return await coreAnswer(request, url, worker);
+      // Tagged with a request ID, as core tags every answer it makes.
+      const answered = await coreAnswer(request, url, worker);
+      const tagged = new Response(answered.body, answered);
+      tagged.headers.set(requestIdHeader, crypto.randomUUID());
+      return tagged;
     } finally {
       const left = (coreLoad.now.get(clientId) ?? 1) - 1;
       if (left === 0) {
@@ -1472,7 +1518,12 @@ export const fakeCloudflareApi = (token: string) => {
             script: scriptName,
             url: request.url,
           });
-          return await workerAnswer(request, new URL(request.url), worker);
+          return await workerAnswer(
+            request,
+            new URL(request.url),
+            worker,
+            "namespace"
+          );
         },
       };
     },
@@ -1509,6 +1560,43 @@ export const fakeCloudflareApi = (token: string) => {
       })
     );
     return routed[0];
+  };
+
+  /**
+   * The router, as the admin's service binding reaches it: a client's
+   * hostname answers as the router routes it (`routedCore`), with the
+   * router secret its core runs with in place of any the request carried.
+   * Its own answers, untagged, as the router's are: 404 for a hostname
+   * the map doesn't route, 502 for an entry whose core it can't reach.
+   */
+  const router = async (
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Promise<Response> => {
+    const request = new Request(input, init);
+    routerCalls.push({
+      url: request.url,
+      routerSecret: request.headers.get(routerSecretHeader),
+    });
+    const url = new URL(request.url);
+    if ((await env.ROUTER_HOSTS.get(routerHostKey(url.hostname))) === null) {
+      return new Response("Not found", { status: 404 });
+    }
+    const core = await routedCore(url);
+    if (core === undefined) {
+      return new Response("Bad gateway", { status: 502 });
+    }
+    const headers = new Headers(request.headers);
+    headers.set(
+      routerSecretHeader,
+      core.live.secrets.get("ROUTER_SECRET") ?? ""
+    );
+    return await workerAnswer(
+      new Request(request, { headers }),
+      url,
+      core,
+      "router"
+    );
   };
 
   /** What the API, or a client's hostname through the router, answers `fetch(input, init)` with. */
@@ -1557,7 +1645,7 @@ export const fakeCloudflareApi = (token: string) => {
       if (core === undefined) {
         throw new Error(`Unexpected outbound request to ${request.url}`);
       }
-      return await workerAnswer(request, url, core);
+      return await workerAnswer(request, url, core, "public");
     }
     load.now += 1;
     load.peak = Math.max(load.peak, load.now);
@@ -1644,6 +1732,7 @@ export const fakeCloudflareApi = (token: string) => {
     adminReads.peak = 0;
     redirected.length = 0;
     dispatched.length = 0;
+    routerCalls.length = 0;
   };
 
   return {
@@ -1651,6 +1740,11 @@ export const fakeCloudflareApi = (token: string) => {
     fetch: answerFetch,
     /** The dispatch namespace `name`, as the router and the admin bind it. */
     dispatcher,
+    /** The router, as the admin's service binding reaches it. */
+    router,
+    /** Every request the router got through the admin's binding, in this test. */
+    routerCalls: (): readonly { url: string; routerSecret: string | null }[] =>
+      routerCalls,
     /** Every request a namespace's script got through `dispatcher`, in this test. */
     dispatched: (): readonly {
       namespace: string;

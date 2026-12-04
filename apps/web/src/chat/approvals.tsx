@@ -1,30 +1,26 @@
 import type {
-  ChatHeldDecided,
+  ChatHeldAnswer,
   ChatHeldDecision,
   ChatHeldStep,
+  ChatWaits,
+  ChatWaitsPart,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
-import { heldAppCallsPage, shownVisibly } from "@grasp-os/shared/chat";
+import { shownVisibly, waitingOf } from "@grasp-os/shared/chat";
 import { visitedHosts } from "@grasp-os/shared/connect";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { expectedMessageOf, failureText } from "@grasp-os/shared/errors";
+import { expectedMessageOf } from "@grasp-os/shared/errors";
+import type { HeldStart } from "@grasp-os/shared/held-starts";
 import {
   Alert,
-  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
-import { Button } from "@grasp-os/ui/components/button";
+import { Text } from "@grasp-os/ui/components/text";
 import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import {
-  useEffect,
-  useEffectEvent,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { Plural, useLingui } from "@lingui/react/macro";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
@@ -32,6 +28,7 @@ import { toolWords } from "../connections/tool-choices.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
+import { codeText, failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { ApprovalCard } from "./approval-card.tsx";
@@ -41,16 +38,14 @@ import { draftOf } from "./held-drafts.ts";
 import { summaryOf } from "./held-summary.ts";
 import type { SourceName } from "./sources.tsx";
 
-// What of the chat waits for its person's OK, on one card each: the calls
-// the turn's code step holds (`chats.heldStep`), each with what connect
-// holds of it (`pendingActions`: its tool, its exact input), decided by
-// one `chats.decide` for a press or for Approve all; and the writes to
-// Apps the chat holds (`chats.heldCalls`), decided one by one. Read again,
-// what connect holds of each call too, whenever core says what waits
-// changed (`ChatUpdate.held`, which every decision, the step's waiting and
-// its end bump), and a moment later, while the tab is seen, as long as a
-// call's input couldn't be checked (`withheld: "unchecked"`) or a read
-// was refused.
+// What of the chat waits for its person's OK, on one card each, as core
+// sends it with the chat (`ChatWaits`): the calls the turn's code step
+// holds (`step`), each with what connect holds of it (`action`: its
+// tool, its exact input), decided by one `chats.decide` for a press or
+// for Approve all; and the writes to Apps the chat holds (`appWrite`),
+// decided one by one. Core reads them again whenever what waits changes
+// (every decision, the step's waiting and its end), and by itself a
+// while later when a part couldn't be read.
 //
 // What a call holds (its input, its addresses, its App's name, its
 // request) shows only while the last read returned it: a call a read no
@@ -61,103 +56,27 @@ import type { SourceName } from "./sources.tsx";
 // (its tool's name, how it stands); any other App write goes.
 //
 // A press flips its call at once, before core answers, over every read
-// begun before core answered it; a read begun after says how it stands,
-// back to waiting with core's reason when core refused it as it ran. Each
-// change of the card's shape holds every answer in the chat a moment (the
-// chat's pause, answer-pause.tsx), so the second press of a double click
-// never answers what moved under the pointer. Once nothing waits and the
-// turn no longer runs, the card goes: what came of it the agent says.
+// that began before the decision (`ChatHeldAnswer.at`); a read after says
+// how it stands, back to waiting with core's reason when core refused it
+// as it ran. Each change of the card's shape holds every answer in the
+// chat a moment (the chat's pause, answer-pause.tsx), so the second press
+// of a double click never answers what moved under the pointer. Once
+// nothing waits and the turn no longer runs, the card goes: what came of
+// it the agent says.
 
 /** How the person decided a call here, before core says how it stands. */
 type Choice = "approve" | "decline" | "elsewhere";
 
-/** A press of the person's, and the last read begun before core answered it. */
+/** A press of the person's, and from which change of what waits a read shows core's answer to it. */
 interface Press {
   choice: Choice;
-  /** None while core hasn't answered it: every read so far is older. */
+  /**
+   * None while core hasn't answered it: no read shows it yet. Then the
+   * change whose reads show it (`ChatHeldAnswer.at`); 0 for an App
+   * write's, as a decided write never waits again.
+   */
   answered?: number;
 }
-
-/** What a read gave of one part of what waits, or why it couldn't. */
-type Got<T> = { found: T } | { refused: string };
-
-/** What the page read of what waits in the chat. */
-interface Read {
-  step: Got<ChatHeldStep | null>;
-  /** What connect holds of the step's waiting calls; none when it couldn't be read. */
-  actions: PendingAction[] | undefined;
-  calls: Got<HeldAppCall[]>;
-}
-
-/** Every App write held in chat `chatId`, oldest first, page after page. */
-const heldCallsOf = async (
-  session: Session,
-  chatId: string
-): Promise<HeldAppCall[]> => {
-  const calls: HeldAppCall[] = [];
-  let page = await session.chats.heldCalls(chatId);
-  calls.push(...page);
-  while (page.length === heldAppCallsPage) {
-    // oxlint-disable-next-line no-await-in-loop -- each page after the last
-    page = await session.chats.heldCalls(chatId, page.at(-1)?.id);
-    calls.push(...page);
-  }
-  return calls;
-};
-
-/** How long a read that couldn't show everything waits to be made again. */
-const againMs = 5000;
-
-/**
- * `read` on the session, or why it couldn't be: core's reason, or that
- * Grasp can't be reached. A read, so made once more on the next connection
- * when the one it went on drops (`Repeat`); only then, its failure
- * classified, does it become a refusal, so a drop is never shown as one.
- */
-const gotFrom = async <T,>(
-  core: CoreConnection,
-  read: (session: Session) => Promise<T>
-): Promise<Got<T>> => {
-  try {
-    return {
-      found: await core.withSession(read, undefined, { repeatable: true }),
-    };
-  } catch (error) {
-    return { refused: failureText(error) };
-  }
-};
-
-/**
- * What waits in chat `chatId`: its step, what connect holds of its calls
- * now (none when that can't be read), and its App writes, each read and
- * refused on its own. Outside the component, as the React Compiler can't
- * compile `try`.
- */
-const readWaiting = async (
-  core: CoreConnection,
-  chatId: string
-): Promise<Read> => {
-  const [step, calls] = await Promise.all([
-    gotFrom(core, async (session) => await session.chats.heldStep(chatId)),
-    gotFrom(core, async (session) => await heldCallsOf(session, chatId)),
-  ]);
-  if (!("found" in step)) {
-    return { step, actions: undefined, calls };
-  }
-  const ids = new Set(step.found?.calls.map(({ id }) => id));
-  if (ids.size === 0) {
-    return { step, actions: [], calls };
-  }
-  const listed = await gotFrom(
-    core,
-    async (session) => await session.pendingActions.list()
-  );
-  const actions =
-    "found" in listed
-      ? listed.found.filter(({ id }) => ids.has(id))
-      : undefined;
-  return { step, actions, calls };
-};
 
 /**
  * Runs `work` on the session: how each decision was taken, or why none
@@ -174,8 +93,9 @@ const decided = async <T,>(
   }
 };
 
-/** Why a confirmation core refused as it ran waits again, in core's words. */
-const reasonText = (code: string): string => expectedMessageOf(code) ?? code;
+/** Why a confirmation core refused as it ran waits again, in the page's words for its code. */
+const reasonText = (code: string): string =>
+  codeText(code, expectedMessageOf(code) ?? code);
 
 /**
  * What the page keeps of a step's call once connect gave it, to say how
@@ -240,6 +160,7 @@ const useWords = () => {
       kind === "mutation"
         ? t`Make a change in this App`
         : t`Run an action in this App`,
+    start: (name: string) => t`Start ${name}?`,
   };
 };
 
@@ -257,10 +178,8 @@ const connectCall = (
   words: Words
 ): CardCall => {
   const where = whereOf(keptOf(action), sourceNames, words.unnamed);
-  const shown = action.withheld === undefined;
-  // Withheld, its addresses are its input too: nothing of them shows.
-  const visits = shown ? action.visits : undefined;
-  const draft = shown ? draftOf(action) : undefined;
+  const { visits } = action;
+  const draft = draftOf(action);
   const what =
     visits === undefined
       ? shownVisibly(
@@ -279,12 +198,8 @@ const connectCall = (
     ...(action.warning === undefined ? {} : { warning: action.warning }),
     ...(action.endsAt === undefined ? {} : { endsAt: action.endsAt }),
     ...(draft === undefined ? {} : { draft }),
-    ...(shown
-      ? {
-          summary: summaryOf(action.input, action.description, elsewhere),
-          exact: action.input,
-        }
-      : { withheld: action.withheld }),
+    summary: summaryOf(action.input, action.description, elsewhere),
+    exact: action.input,
     technical: shownVisibly(action.action),
     state,
     ...(failure === undefined ? {} : { failure }),
@@ -342,14 +257,16 @@ const argsOf = (request: string): string => {
 };
 
 /**
- * A write to an App the chat holds, as the page last saw it: what isn't
- * its content, and the call itself while the last read listed it.
+ * What the chat holds for its person to decide one by one, a write to an
+ * App or a start of a workflow, as the page last saw it: what shows of it
+ * without its content (`kept`: the write's kind, the workflow's name), and
+ * the item itself while the last read listed it.
  */
-interface AppSeen {
+interface Listed<T> {
   id: string;
-  kind: string;
+  kept: string;
   expiresAt: string;
-  call?: HeldAppCall;
+  item?: T;
 }
 
 /**
@@ -358,12 +275,12 @@ interface AppSeen {
  * request only while core lists it: else one line in the page's words.
  */
 const appCall = (
-  seen: AppSeen,
+  seen: Listed<HeldAppCall>,
   state: CallState,
   failure: string | undefined,
   words: Words
 ): CardCall => {
-  const { call } = seen;
+  const { item: call } = seen;
   const shown =
     call === undefined
       ? {
@@ -383,7 +300,7 @@ const appCall = (
         };
   return {
     id: seen.id,
-    what: words.app(seen.kind),
+    what: words.app(seen.kept),
     // Held because the chat read what only its person may read (GRA-1843).
     warning: "privateRead",
     ...shown,
@@ -391,6 +308,32 @@ const appCall = (
     ...(failure === undefined ? {} : { failure }),
   };
 };
+
+/**
+ * A start of a workflow, as the card shows it, standing as `state`;
+ * `failure`: why a decision of it didn't go through. What it starts with
+ * only while core lists it.
+ */
+const startCall = (
+  { id, kept, item }: Listed<HeldStart>,
+  state: CallState,
+  failure: string | undefined,
+  words: Words
+): CardCall => ({
+  id,
+  what: words.start(shownVisibly(kept)),
+  where: { name: shownVisibly(kept), provider: "", logo: null },
+  technical: "",
+  ...(item === undefined
+    ? {}
+    : {
+        endsAt: item.expiresAt,
+        summary: summaryOf(JSON.stringify(item.args)),
+        exact: JSON.stringify(item.args),
+      }),
+  state,
+  ...(failure === undefined ? {} : { failure }),
+});
 
 /** Whether `at` (ISO 8601) is past. */
 const isPast = (at: string | undefined): boolean =>
@@ -484,8 +427,8 @@ const nextGroup = (
 
 /**
  * How a call of the step stands: as core says while it holds it
- * (`holds`), the person's press here over it until a read begun after
- * core answered it; once the step went on, by what was pressed or core
+ * (`holds`), the person's press here over it until a read shows core's
+ * answer to it; once the step went on, by what was pressed or core
  * last said. `all`: every call of the step is decided, or pressed here.
  */
 const stepState = (
@@ -516,12 +459,12 @@ const stepState = (
 };
 
 /**
- * How a write to an App stands: by what was pressed here, else waiting
- * while core lists it; past its end expired, else decided, or, while core
- * can't be read (`unread`), not done as far as the page knows.
+ * How a write to an App or a start stands: by what was pressed here, else
+ * waiting while core lists it; past its end expired, else decided, or,
+ * while core can't be read (`unread`), not done as far as the page knows.
  */
-const appState = (
-  seen: AppSeen,
+const seenState = (
+  seen: Listed<unknown>,
   choice: Choice | undefined,
   running: boolean,
   unread: boolean
@@ -532,7 +475,7 @@ const appState = (
   if (choice === "decline") {
     return { is: "declined" };
   }
-  if (seen.call !== undefined) {
+  if (seen.item !== undefined) {
     return { is: "waiting" };
   }
   if (isPast(seen.expiresAt)) {
@@ -541,24 +484,13 @@ const appState = (
   return unread ? { is: "ended" } : { is: "decided" };
 };
 
-/** Why the writes to Apps can't be shown now, with a way to read them again. */
-const CallsRefused = ({
-  reason,
-  onRetry,
-}: {
-  reason: string;
-  onRetry: () => void;
-}) => {
+/** Why the writes to Apps can't be shown now: core reads them again by itself. */
+const CallsRefused = ({ reason }: { reason: string }) => {
   const { t } = useLingui();
   return (
     <Alert variant="warning">
-      <AlertTitle>{t`The writes to Apps waiting here can't be shown right now.`}</AlertTitle>
+      <AlertTitle>{t`The App changes waiting for you can't be shown right now.`}</AlertTitle>
       <AlertDescription>{reason}</AlertDescription>
-      <AlertAction>
-        <Button onClick={onRetry} size="sm" variant="outline">
-          <Trans>Try again</Trans>
-        </Button>
-      </AlertAction>
     </Alert>
   );
 };
@@ -575,23 +507,62 @@ interface Failure {
   told: "answer" | "read";
 }
 
+/** The step as a read showed it, and the change of what waits it began after (`ChatWaits.at`). */
+interface Seen {
+  step: ChatHeldStep;
+  at: number;
+}
+
 /** What the person pressed here, and why a press of theirs didn't go through. */
 interface Presses {
   choices: ReadonlyMap<string, Press>;
   failures: ReadonlyMap<string, Failure>;
   /** How many of the chat's turns began while the card was drawn. */
   turn: number;
+  /** The step as the last read showed it. */
+  seen?: Seen;
 }
+
+/** Presses as one change takes them, to change in place. */
+type Changing = Presses & {
+  choices: Map<string, Press>;
+  failures: Map<string, Failure>;
+};
+
+/**
+ * What read `seen` says of the step's calls `ids`, over each press it
+ * shows core's answer to: a call core says waits waits again, with core's
+ * reason when it gives one and an answer gave none.
+ */
+const readInto = (
+  { choices, failures, turn }: Changing,
+  seen: Seen,
+  ids: ReadonlySet<string>
+): void => {
+  for (const { id, state, reason } of seen.step.calls) {
+    const press = choices.get(id);
+    const older =
+      press !== undefined &&
+      (press.answered === undefined || seen.at < press.answered);
+    if (ids.has(id) && !older && state === "waiting") {
+      choices.delete(id);
+      if (reason !== null && failures.get(id)?.told !== "answer") {
+        failures.set(id, { reason: reasonText(reason), turn, told: "read" });
+      }
+    }
+  }
+};
 
 /**
  * The person's presses: each shown at once (`choose`), its old reason
- * gone; held over every read begun before core answered it (`answered`);
+ * gone; held over every read before core's answer to it (`answered`);
  * back with core's reason when it was refused (`rollBack`); a call decided
- * elsewhere as that (`elsewhere`); and, by a read begun after core
- * answered (`read`), a call core says waits as waiting again, with core's
- * reason when it gives one and its answer gave none. A reason lasts a turn's worth of time: the
- * turn it is told in ends (`settle`) with it still shown, and the next one
- * without it, unless the person dismisses it first (`dismiss`).
+ * elsewhere as that (`elsewhere`); and, by a read that shows core's answer
+ * (`read`, the last one again once an answer comes), a call core says
+ * waits as waiting again (`readInto`). A reason lasts a turn's worth of
+ * time: the turn it is told in ends (`settle`) with it still shown, and
+ * the next one without it, unless the person dismisses it first
+ * (`dismiss`).
  */
 const usePresses = () => {
   const [presses, setPresses] = useState<Presses>({
@@ -599,78 +570,73 @@ const usePresses = () => {
     failures: new Map(),
     turn: 0,
   });
-  const change = (
-    work: (
-      choices: Map<string, Press>,
-      failures: Map<string, Failure>,
-      turn: number
-    ) => void
-  ) => {
+  const change = (work: (now: Changing) => void) => {
     setPresses((was) => {
-      const choices = new Map(was.choices);
-      const failures = new Map(was.failures);
-      work(choices, failures, was.turn);
-      return { ...was, choices, failures };
+      const now = {
+        ...was,
+        choices: new Map(was.choices),
+        failures: new Map(was.failures),
+      };
+      work(now);
+      return now;
+    });
+  };
+  /** Core answered the presses of `ids`, shown from change `at` on. */
+  const answer = (ids: readonly string[], at: number, choice?: Choice) => {
+    change((now) => {
+      for (const id of ids) {
+        const press = now.choices.get(id);
+        if (choice !== undefined || press !== undefined) {
+          now.choices.set(id, {
+            choice: choice ?? press?.choice ?? "elsewhere",
+            answered: at,
+          });
+        }
+      }
+      if (now.seen !== undefined) {
+        readInto(now, now.seen, new Set(ids));
+      }
     });
   };
   return {
     ...presses,
     choose: (decisions: readonly CallDecision[]) => {
-      change((choices, failures) => {
+      change(({ choices, failures }) => {
         for (const { id, approve } of decisions) {
           choices.set(id, { choice: approve ? "approve" : "decline" });
           failures.delete(id);
         }
       });
     },
-    answered: (ids: readonly string[], read: number) => {
-      change((choices) => {
-        for (const id of ids) {
-          const press = choices.get(id);
-          if (press !== undefined) {
-            choices.set(id, { ...press, answered: read });
-          }
-        }
-      });
+    answered: (ids: readonly string[], at: number) => {
+      answer(ids, at);
     },
     rollBack: (failed: readonly { id: string; reason: string }[]) => {
-      change((choices, failures, turn) => {
+      change(({ choices, failures, turn }) => {
         for (const { id, reason } of failed) {
           choices.delete(id);
           failures.set(id, { reason, turn, told: "answer" });
         }
       });
     },
-    elsewhere: (ids: readonly string[], read: number) => {
-      change((choices) => {
-        for (const id of ids) {
-          choices.set(id, { choice: "elsewhere", answered: read });
-        }
-      });
+    elsewhere: (ids: readonly string[], at: number) => {
+      answer(ids, at, "elsewhere");
     },
-    /** What read `read` says of `step`'s calls, over each press it is newer than. */
-    read: (step: ChatHeldStep, read: number) => {
-      change((choices, failures, turn) => {
-        for (const { id, state, reason } of step.calls) {
-          const press = choices.get(id);
-          const older =
-            press !== undefined &&
-            (press.answered === undefined || read <= press.answered);
-          if (!older && state === "waiting") {
-            choices.delete(id);
-            if (reason !== null && failures.get(id)?.told !== "answer") {
-              failures.set(id, {
-                reason: reasonText(reason),
-                turn,
-                told: "read",
-              });
-            }
-          }
-        }
+    /** What core sent, `waits`, says of its step's calls, when it could read them. */
+    read: (waits: ChatWaits) => {
+      const read = waitingOf(waits, "step");
+      const [step] = "found" in read ? read.found : [];
+      if (step === undefined) {
+        return;
+      }
+      const seen = { step, at: waits.at };
+      change((now) => {
+        now.seen = seen;
+        readInto(now, seen, new Set(step.calls.map(({ id }) => id)));
       });
     },
     dismiss: (id: string) => {
-      change((_, failures) => {
+      change(({ failures }) => {
         failures.delete(id);
       });
     },
@@ -697,13 +663,13 @@ const usePresses = () => {
      */
     settle: () => {
       setPresses((was) => ({
+        ...was,
         choices: new Map(
           [...was.choices].filter(([, { answered }]) => answered === undefined)
         ),
         failures: new Map(
           [...was.failures].filter(([, { turn }]) => turn === was.turn)
         ),
-        turn: was.turn,
       }));
     },
   };
@@ -773,39 +739,38 @@ const stepCardOf = (
 };
 
 /**
- * The App writes as their card shows them. One core no longer lists shows
- * only as the person's own decision of it, while that is carried out
- * (`carrying`), past its end, or with why a decision of it didn't go
- * through: anything else of it may be gone. `unread`: their read was
- * refused.
+ * What is decided one by one, as its card shows it (`call`). One core no
+ * longer lists shows only as the person's own decision of it, while that
+ * is carried out (`carrying`), past its end, or with why a decision of it
+ * didn't go through: anything else of it may be gone. `unread`: its read
+ * was refused.
  */
-const appCardOf = (
-  apps: readonly AppSeen[],
+const seenCardOf = <T,>(
+  seen: readonly Listed<T>[],
   { choices, failures }: Pressed,
   carrying: ReadonlySet<string>,
   unread: boolean,
-  words: Words
+  call: (seen: Listed<T>, state: CallState, failure?: string) => CardCall
 ): CardCall[] =>
-  apps
+  seen
     .filter(
-      ({ id, call, expiresAt }) =>
-        call !== undefined ||
+      ({ id, item, expiresAt }) =>
+        item !== undefined ||
         choices.has(id) ||
         failures.has(id) ||
         carrying.has(id) ||
         isPast(expiresAt)
     )
-    .map((seen) =>
-      appCall(
-        seen,
-        appState(
-          seen,
-          choices.get(seen.id)?.choice,
-          carrying.has(seen.id),
+    .map((each) =>
+      call(
+        each,
+        seenState(
+          each,
+          choices.get(each.id)?.choice,
+          carrying.has(each.id),
           unread
         ),
-        failures.get(seen.id)?.reason,
-        words
+        failures.get(each.id)?.reason
       )
     );
 
@@ -824,176 +789,270 @@ const shapeOf = (calls: readonly CardCall[]): string =>
     )
     .join(" ");
 
-/** The card's data for one chat (`ChatApprovals`). */
-const Approvals = ({
+/**
+ * The step's group after core sent `waits` (`nextGroup`): without any
+ * call's content while the step or connect couldn't be read, ended once
+ * no step waits.
+ */
+const groupAfter = (
+  was: Group | undefined,
+  waits: ChatWaits,
+  failed: ReadonlySet<string>
+): Group | undefined => {
+  const step = waitingOf(waits, "step");
+  if ("refused" in step) {
+    return was && withoutContent(was, { unread: true });
+  }
+  const [found] = step.found;
+  if (found === undefined) {
+    return was && withoutContent(was, { ended: true, unread: false });
+  }
+  const actions = waitingOf(waits, "action");
+  return nextGroup(
+    was,
+    found,
+    "found" in actions ? actions.found : undefined,
+    failed
+  );
+};
+
+/**
+ * What the card saw, `before`, after core sent `found` of it: each with
+ * its item while core lists it, those new after them (`kept`: what shows
+ * of one without its content).
+ */
+const seenAfter = <T extends { id: string; expiresAt: string }>(
+  before: readonly Listed<T>[],
+  found: ChatWaitsPart<T[]>,
+  keptFor: (item: T) => string
+): Listed<T>[] => {
+  const listed = new Map(
+    ("found" in found ? found.found : []).map((item) => [item.id, item])
+  );
+  const known = new Set(before.map(({ id }) => id));
+  return [
+    // What shows of one listed again is read from it again: a workflow
+    // renamed since shows by its new name.
+    ...before.map((was): Listed<T> => {
+      const item = listed.get(was.id);
+      return item === undefined
+        ? { id: was.id, kept: was.kept, expiresAt: was.expiresAt }
+        : {
+            id: item.id,
+            kept: keptFor(item),
+            expiresAt: item.expiresAt,
+            item,
+          };
+    }),
+    ...[...listed.values()]
+      .filter(({ id }) => !known.has(id))
+      .map((item) => ({
+        id: item.id,
+        kept: keptFor(item),
+        expiresAt: item.expiresAt,
+        item,
+      })),
+  ];
+};
+
+/** Why core couldn't read `kind` of what waits last time, in the page's words. */
+const refusedOf = (
+  waits: ChatWaits | undefined,
+  kind: "step" | "appWrite" | "start"
+): string | undefined => {
+  const stop = waits?.refused.find((each) => each.kind === kind)?.stop;
+  return stop === undefined ? undefined : failureText(stop);
+};
+
+/** What the cards show: the step's calls, and the App writes and starts they saw. */
+interface Card {
+  group: Group | undefined;
+  apps: Listed<HeldAppCall>[];
+  starts: Listed<HeldStart>[];
+}
+
+/** `card` after core sent `waits` (`groupAfter`, `seenAfter`). */
+const cardAfter = (
+  { group, apps, starts }: Card,
+  waits: ChatWaits,
+  failed: ReadonlySet<string>
+): Card => ({
+  group: groupAfter(group, waits, failed),
+  apps: seenAfter(apps, waitingOf(waits, "appWrite"), ({ kind }) => kind),
+  starts: seenAfter(
+    starts,
+    waitingOf(waits, "start"),
+    ({ workflowName }) => workflowName
+  ),
+});
+
+/** `card` once its turn ended with nothing waiting: only the calls whose reason lasts. */
+const lastingOf = (
+  { group, apps, starts }: Card,
+  lasting: ReadonlySet<string>
+): Card => ({
+  group: group && {
+    ...group,
+    calls: group.calls.filter(({ id }) => lasting.has(id)),
+  },
+  apps: apps.filter(({ id }) => lasting.has(id)),
+  starts: starts.filter(({ id }) => lasting.has(id)),
+});
+
+/**
+ * Whether nothing of `card` waits: no step, no App write or start core
+ * lists, and none whose decision core is still carrying out.
+ */
+const nothingWaits = (
+  { group, apps, starts }: Card,
+  carrying: ReadonlySet<string>
+): boolean =>
+  (group === undefined || group.ended) &&
+  ![...apps, ...starts].some(({ item }) => item !== undefined) &&
+  carrying.size === 0;
+
+/**
+ * How many more of `kind` wait than core sent (`ChatWaits.more`), as one
+ * plain line under those shown; nothing for none.
+ */
+const More = ({
+  waits,
+  kind,
+}: {
+  waits: ChatWaits | undefined;
+  kind: "appWrite" | "start";
+}) => {
+  const more = waits?.more[kind] ?? 0;
+  return more > 0 ? (
+    <Text as="p" color="muted" size="xs">
+      <Plural one="and # more" other="and # more" value={more} />
+    </Text>
+  ) : null;
+};
+
+/** One card of what waits (`useApprovals`): its calls, how they are decided, and of what kind. */
+interface CardOf {
+  calls: CardCall[];
+  decide: (decisions: CallDecision[]) => Promise<void>;
+  /** The kind decided one by one, of which core may send only some (`More`). */
+  kind?: "appWrite" | "start";
+  /** Why core couldn't read it, in the page's words. */
+  refused: string | undefined;
+}
+
+/**
+ * A card of held calls, while it shows any, what more of its kind waits,
+ * and why core couldn't read it: an App write's as an alert of its own,
+ * as nothing of them shows.
+ */
+const HeldCard = ({
+  shown: { calls, decide, kind, refused },
+  waits,
+  onDismiss,
+  pausedBy,
+}: {
+  shown: CardOf;
+  waits: ChatWaits | undefined;
+  onDismiss: (id: string) => void;
+  pausedBy: string | undefined;
+}) => (
+  <>
+    {calls.length === 0 ? null : (
+      <ApprovalCard
+        calls={calls}
+        onDecide={(decisions) => {
+          void decide(decisions);
+        }}
+        onDismiss={onDismiss}
+        pausedBy={pausedBy}
+      />
+    )}
+    {calls.length === 0 || kind === undefined ? null : (
+      <More kind={kind} waits={waits} />
+    )}
+    {refused !== undefined && kind === "appWrite" ? (
+      <CallsRefused reason={refused} />
+    ) : (
+      <FailureLine>{refused}</FailureLine>
+    )}
+  </>
+);
+
+/**
+ * What of chat `chatId` waits for its person's OK, each on its card, as
+ * core sends it (`waits`): the cards (`view`), and their shape, which
+ * every change of holds the chat's answers' pause (`pause`, waiting-for-
+ * you.tsx). `running`: whether the chat's turn runs, which keeps a card
+ * that nothing waits on any more until it ends. `onConfirmed` is told once
+ * a confirmation of App writes went through: the agent goes on in a new
+ * turn for them. One per chat: what it read and pressed are that chat's.
+ */
+export const useApprovals = ({
   chatId,
-  version,
+  waits,
   running,
   sourceNames,
   pause,
   onConfirmed,
 }: {
   chatId: string;
-  version: number;
+  waits: ChatWaits | undefined;
   running: boolean;
   sourceNames: ReadonlyMap<string, SourceName>;
   pause: AnswersPause;
   onConfirmed: () => void;
-}) => {
+}): { shape: string; view: ReactNode } => {
   const core = useCore();
   const words = useWords();
   const presses = usePresses();
   const pauseId = useId();
-  // The step core last said waits; none until read.
-  const [step, setStep] = useState<ChatHeldStep | null>(null);
-  const [group, setGroup] = useState<Group>();
-  const [apps, setApps] = useState<AppSeen[]>([]);
-  // Why core's step, or the writes to Apps, couldn't be read last time.
-  const [stepRefused, setStepRefused] = useState<string>();
-  const [appsRefused, setAppsRefused] = useState<string>();
-  const [reads, setReads] = useState(0);
-  // How many reads began: a press holds over each begun before core
-  // answered it (`Press.answered`).
-  const begun = useRef(0);
-  // App writes whose confirmation core is still carrying out.
+  const [card, setCard] = useState<Card>({
+    group: undefined,
+    apps: [],
+    starts: [],
+  });
+  // App writes and starts whose confirmation core is still carrying out.
   const [carrying, setCarrying] = useState<ReadonlySet<string>>(new Set());
   // Whether the turn ran when last drawn: once it no longer does and
   // nothing waits, the card goes.
   const [ran, setRan] = useState(running);
-  const readOf = useEffectEvent((found: ChatHeldStep, read: number) => {
-    presses.read(found, read);
-  });
-  const groupNow = useEffectEvent(() => group);
-  const failedNow = useEffectEvent(
-    (): ReadonlySet<string> => new Set(presses.failures.keys())
-  );
-  useEffect(() => {
-    let current = true;
-    let again: ReturnType<typeof setTimeout> | undefined;
-    const readAgain = () => {
-      setReads((count) => count + 1);
-    };
-    // A moment later, or once the tab is seen again if it is hidden then.
-    const readSoon = () => {
-      again = setTimeout(() => {
-        if (document.visibilityState === "hidden") {
-          document.addEventListener("visibilitychange", readAgain, {
-            once: true,
-          });
-        } else {
-          readAgain();
-        }
-      }, againMs);
-    };
-    const readNow = async (): Promise<void> => {
-      begun.current += 1;
-      const read = begun.current;
-      const found = await readWaiting(core, chatId);
-      if (!current) {
-        return;
-      }
-      const was = groupNow();
-      let seen = was;
-      if ("refused" in found.step) {
-        seen =
-          was === undefined ? undefined : withoutContent(was, { unread: true });
-      } else if (found.step.found === null) {
-        seen =
-          was === undefined
-            ? undefined
-            : withoutContent(was, { ended: true, unread: false });
-        setStep(null);
-      } else {
-        seen = nextGroup(was, found.step.found, found.actions, failedNow());
-        setStep(found.step.found);
-        readOf(found.step.found, read);
-      }
-      setGroup(seen);
-      setStepRefused("refused" in found.step ? found.step.refused : undefined);
-      const { calls } = found;
-      setAppsRefused("refused" in calls ? calls.refused : undefined);
-      setApps((before) => {
-        const listed = new Map(
-          ("found" in calls ? calls.found : []).map((call) => [call.id, call])
-        );
-        const known = new Set(before.map(({ id }) => id));
-        return [
-          ...before.map(({ id, kind, expiresAt }): AppSeen => {
-            const call = listed.get(id);
-            return {
-              id,
-              kind,
-              expiresAt,
-              ...(call === undefined ? {} : { call }),
-            };
-          }),
-          ...[...listed.values()]
-            .filter(({ id }) => !known.has(id))
-            .map((call) => ({
-              id: call.id,
-              kind: call.kind,
-              expiresAt: call.expiresAt,
-              call,
-            })),
-        ];
-      });
-      const unchecked =
-        seen?.calls.some(({ action }) => action?.withheld === "unchecked") ??
-        false;
-      if (
-        unchecked ||
-        seen?.unread === true ||
-        "refused" in found.step ||
-        "refused" in calls
-      ) {
-        readSoon();
-      }
-    };
-    void readNow();
-    return () => {
-      current = false;
-      clearTimeout(again);
-      document.removeEventListener("visibilitychange", readAgain);
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `version` and `reads` say when to read again
-  }, [core, chatId, version, reads]);
-  const settled =
-    !running &&
-    step === null &&
-    !apps.some(({ call }) => call !== undefined) &&
-    carrying.size === 0;
+  // What core sent last that the card took in: each new read once, as it
+  // is drawn.
+  const [taken, setTaken] = useState<ChatWaits>();
+  // What core sent, and the turn's end, taken in on the one card as this
+  // render has it: a write sent as the turn ends is waiting, never dropped.
+  let now = card;
+  if (waits !== undefined && waits !== taken) {
+    setTaken(waits);
+    now = cardAfter(now, waits, new Set(presses.failures.keys()));
+    presses.read(waits);
+  }
+  const settled = !running && nothingWaits(now, carrying);
   if (running !== ran) {
     setRan(running);
     if (running) {
       presses.begin();
     } else if (settled) {
       // Only the calls whose reason stays keep their place.
-      const lasting = presses.lasting();
-      setGroup((was) =>
-        was === undefined
-          ? undefined
-          : { ...was, calls: was.calls.filter(({ id }) => lasting.has(id)) }
-      );
-      setApps((was) => was.filter(({ id }) => lasting.has(id)));
+      now = lastingOf(now, presses.lasting());
       presses.settle();
     }
   }
-  // Read again once core answered, if a read began while it hadn't: what
-  // that read says of the calls pressed is older than the press.
-  const readAfter = (from: number): void => {
-    if (begun.current !== from) {
-      setReads((count) => count + 1);
-    }
-  };
+  if (now !== card) {
+    setCard(now);
+  }
+  const { group, apps, starts } = now;
+  const stepRefused = refusedOf(taken, "step");
+  const appsRefused = refusedOf(taken, "appWrite");
+  const startsRefused = refusedOf(taken, "start");
   const decideStep = async (decisions: CallDecision[]): Promise<void> => {
     if (group === undefined || group.ended) {
       return;
     }
-    const from = begun.current;
     presses.choose(decisions);
     const answer = await decided(
       core,
-      async (session): Promise<ChatHeldDecided[]> =>
+      async (session): Promise<ChatHeldAnswer> =>
         await session.chats.decide(
           chatId,
           group.step,
@@ -1004,71 +1063,100 @@ const Approvals = ({
       presses.rollBack(
         decisions.map(({ id }) => ({ id, reason: answer.failed }))
       );
-      readAfter(from);
       return;
     }
+    const { decided: outcomes, at } = answer.done;
     presses.answered(
-      answer.done.map(({ id }) => id),
-      begun.current
+      outcomes.map(({ id }) => id),
+      at
     );
     presses.rollBack(
-      answer.done.flatMap((taken) =>
-        taken.outcome === "refused"
-          ? [{ id: taken.id, reason: taken.reason }]
-          : []
+      outcomes.flatMap((each) =>
+        each.outcome === "refused" ? [{ id: each.id, reason: each.reason }] : []
       )
     );
     // Decided already, elsewhere: the decision that stands isn't known here.
     presses.elsewhere(
-      answer.done
+      outcomes
         .filter(({ outcome }) => outcome === "duplicate")
         .map(({ id }) => id),
-      begun.current
+      at
     );
-    readAfter(from);
   };
-  const decideApps = async (decisions: CallDecision[]): Promise<void> => {
+  /**
+   * Decides each of `decisions` by `act`, one by one: shown at once, back
+   * with why when one didn't go through. Whether a confirmation did.
+   */
+  const decideEach = async (
+    decisions: CallDecision[],
+    act: (session: Session, id: string, approve: boolean) => Promise<unknown>
+  ): Promise<boolean> => {
     presses.choose(decisions);
     const approving = new Set(
       decisions.filter(({ approve }) => approve).map(({ id }) => id)
     );
     setCarrying((was) => new Set([...was, ...approving]));
     const answers = await Promise.all(
-      decisions.map(async ({ id, approve }) => {
-        const call = apps.find((each) => each.id === id)?.call;
-        const answer = await decided(core, async (session) => {
-          await (approve
-            ? session.chats.confirmHeldCall(chatId, id, call?.requestHash ?? "")
-            : session.chats.declineHeldCall(chatId, id));
-        });
-        return { id, approve, answer };
-      })
+      decisions.map(async ({ id, approve }) => ({
+        id,
+        approve,
+        answer: await decided(
+          core,
+          async (session) => await act(session, id, approve)
+        ),
+      }))
     );
     setCarrying((was) => new Set([...was].filter((id) => !approving.has(id))));
     presses.answered(
       decisions.map(({ id }) => id),
-      begun.current
+      0
     );
     presses.rollBack(
       answers.flatMap(({ id, answer }) =>
         "failed" in answer ? [{ id, reason: answer.failed }] : []
       )
     );
+    return answers.some(({ approve, answer }) => approve && "done" in answer);
+  };
+  const decideApps = async (decisions: CallDecision[]): Promise<void> => {
+    const confirmed = await decideEach(
+      decisions,
+      async (session, id, approve) => {
+        const call = apps.find((each) => each.id === id)?.item;
+        await (approve
+          ? session.chats.confirmHeldCall(chatId, id, call?.requestHash ?? "")
+          : session.chats.declineHeldCall(chatId, id));
+      }
+    );
     // Confirmed, the agent goes on in a turn the person's message starts:
     // the decision reaches it as a note (GRA-2224). Once for them all.
-    if (answers.some(({ approve, answer }) => approve && "done" in answer)) {
+    if (confirmed) {
       onConfirmed();
     }
-    setReads((count) => count + 1);
+  };
+  const decideStarts = async (decisions: CallDecision[]): Promise<void> => {
+    await decideEach(decisions, async (session, id, approve) => {
+      const start = starts.find((each) => each.id === id)?.item;
+      await (approve
+        ? session.heldStarts.confirm(id, start?.argsHash ?? "")
+        : session.heldStarts.decline(id));
+    });
   };
   const stepCalls =
     group === undefined ? [] : stepCardOf(group, presses, sourceNames, words);
-  const appCalls = appCardOf(
+  const appCalls = seenCardOf(
     apps,
     presses,
     carrying,
     appsRefused !== undefined,
-    words
+    (seen, state, failure) => appCall(seen, state, failure, words)
+  );
+  const startCalls = seenCardOf(
+    starts,
+    presses,
+    carrying,
+    startsRefused !== undefined,
+    (seen, state, failure) => startCall(seen, state, failure, words)
   );
   // A card stays while a decision of it didn't go through, nothing waiting
   // on it and the turn over too, so its person sees why (`usePresses`).
@@ -1080,91 +1168,62 @@ const Approvals = ({
     calls.length > 0 &&
     (!settled ||
       calls.some(({ id, failure }) => failure !== undefined || inFlight(id)));
-  const showsStep = shows(stepCalls);
-  const showsApps = shows(appCalls);
-  // Every change of shape may move an answer under the pointer, the card's
-  // first coming too (it pushes down what stands under it): every answer
-  // in the chat holds a moment, before the page is drawn again. Only the
-  // first drawing, before anything was read, holds nothing.
-  const shape = [
-    showsStep ? shapeOf(stepCalls) : "",
-    stepRefused === undefined ? "" : "refused",
-    showsApps ? shapeOf(appCalls) : "",
-    appsRefused === undefined ? "" : "refused",
-  ].join("|");
-  const drawnAs = useRef(shape);
-  const holdAnswers = useEffectEvent(() => {
-    pause.hold();
-  });
-  useLayoutEffect(() => {
-    if (drawnAs.current !== shape) {
-      holdAnswers();
-    }
-    drawnAs.current = shape;
-  }, [shape]);
-  const pausedBy = pause.held ? pauseId : undefined;
-  return (
-    <>
-      {pause.held ? <PauseNote id={pauseId} /> : null}
-      {showsStep ? (
-        <ApprovalCard
-          calls={stepCalls}
-          onDecide={(decisions) => {
-            void decideStep(decisions);
-          }}
-          onDismiss={(id) => {
-            presses.dismiss(id);
-          }}
-          pausedBy={pausedBy}
-        />
-      ) : null}
-      <FailureLine>{stepRefused}</FailureLine>
-      {showsApps ? (
-        <ApprovalCard
-          calls={appCalls}
-          onDecide={(decisions) => {
-            void decideApps(decisions);
-          }}
-          onDismiss={(id) => {
-            presses.dismiss(id);
-          }}
-          pausedBy={pausedBy}
-        />
-      ) : null}
-      {/* Core's own reason says it, when it couldn't be read at all. */}
-      {appsRefused === undefined || appsRefused === stepRefused ? null : (
-        <CallsRefused
-          onRetry={() => {
-            setReads((count) => count + 1);
-          }}
-          reason={appsRefused}
-        />
-      )}
-    </>
-  );
+  // In their order: each card, what more of its kind waits, why it
+  // couldn't be read (said once, by the step's, when the same).
+  const given: CardOf[] = [
+    { calls: stepCalls, decide: decideStep, refused: stepRefused },
+    {
+      calls: appCalls,
+      decide: decideApps,
+      kind: "appWrite",
+      refused: appsRefused,
+    },
+    {
+      calls: startCalls,
+      decide: decideStarts,
+      kind: "start",
+      refused: startsRefused,
+    },
+  ];
+  const cards = given.map((each): CardOf => ({
+    ...each,
+    calls: shows(each.calls) ? each.calls : [],
+    refused:
+      each.kind !== undefined && each.refused === stepRefused
+        ? undefined
+        : each.refused,
+  }));
+  return {
+    // Every change of shape may move an answer under the pointer, the
+    // card's first coming too (it pushes down what stands under it).
+    shape: cards
+      .map(({ calls, kind, refused }) =>
+        [
+          shapeOf(calls),
+          // The line under a card that says how many more wait.
+          calls.length === 0 || kind === undefined
+            ? ""
+            : String(taken?.more[kind] ?? 0),
+          refused === undefined ? "" : "refused",
+        ].join("|")
+      )
+      .join("|"),
+    view: (
+      <>
+        {pause.held ? <PauseNote id={pauseId} /> : null}
+        {cards.map((shown, at) => (
+          <HeldCard
+            // In a fixed order: the same card each time.
+            key={at}
+            onDismiss={(id) => {
+              presses.dismiss(id);
+            }}
+            pausedBy={pause.held ? pauseId : undefined}
+            shown={shown}
+            waits={taken}
+          />
+        ))}
+      </>
+    ),
+  };
 };
-
-/**
- * What of chat `chatId` waits for its person's OK, each on its card. Read
- * again when `version` changes (`ChatUpdate.held`). `running`: whether
- * the chat's turn runs, which keeps a card that nothing waits on any more
- * until it ends. `pause`: the chat's answers' pause, which every change of
- * a card's shape holds and which holds the cards' answers.
- * `onConfirmed` is told once a confirmation of App writes went through:
- * the agent goes on in a new turn for them.
- */
-export const ChatApprovals = ({
-  chatId,
-  ...rest
-}: {
-  chatId: string;
-  version: number;
-  running: boolean;
-  sourceNames: ReadonlyMap<string, SourceName>;
-  pause: AnswersPause;
-  onConfirmed: () => void;
-}) => (
-  // One per chat: what it read and pressed are that chat's, never shown
-  // or pressed in the next one opened.
-  <Approvals chatId={chatId} key={chatId} {...rest} />
-);

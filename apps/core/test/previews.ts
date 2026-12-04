@@ -1,9 +1,10 @@
 import { definitionText } from "@grasp-os/runtime/definition";
 import type {
   PreviewAt,
+  PreviewBuilt,
   PreviewRefresh,
-  PreviewUpdate,
 } from "@grasp-os/shared/chat";
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -15,6 +16,7 @@ import {
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
@@ -241,13 +243,100 @@ export const outcome = (answer: unknown): unknown => {
   return result.ok ? result.value : result.error.code;
 };
 
-/** The build `update` hands the open frame: any other answer fails the test. */
-export const refreshed = (update: PreviewUpdate): PreviewRefresh => {
-  if (!("refresh" in update)) {
-    throw new Error(`The update handed no build: ${JSON.stringify(update)}`);
-  }
-  return update.refresh;
+/**
+ * How long a test waits for a build to be pushed before it fails, saying
+ * what was pushed: a build of the test's App takes a few seconds at most.
+ */
+const pushLanding = { timeout: 60_000, interval: 20 };
+
+/**
+ * A page of `person`'s following App `app`'s draft as one that hosts its
+ * preview's frame does (`builds`): `told` is every build pushed to it, and
+ * `at` answers the first of the draft at a revision, or a later one, once
+ * it settled (`DraftTold.preview`), failing the test, with what was told,
+ * when none comes. Told the latest at once as it follows, so a build
+ * pushed before it followed is heard too.
+ */
+export const followBuilds = async (
+  person: Pick<Person, "api">,
+  app: string
+): Promise<{
+  told: Required<DraftTold>[];
+  at: (revision: number) => Promise<PreviewBuilt>;
+  release: () => Promise<void>;
+}> => {
+  const told: Required<DraftTold>[] = [];
+  const following = await person.api.drafts.watch(
+    { kind: "app", id: app },
+    ({ revision, preview }: DraftTold) => {
+      if (preview !== undefined) {
+        told.push({ revision, preview });
+      }
+    },
+    { builds: true }
+  );
+  return {
+    told,
+    at: async (revision) =>
+      await vi.waitFor(() => {
+        const found = told.find((each) => each.revision >= revision);
+        expect(
+          found,
+          `A build of revision ${String(revision)} pushed; told: ${JSON.stringify(told.map((each) => each.revision))}`
+        ).toBeDefined();
+        return found?.preview ?? { failed: "none" };
+      }, pushLanding),
+    release: async () => {
+      await following.release();
+    },
+  };
 };
+
+/**
+ * What App `app`'s preview pushed `person`'s pages of its draft at
+ * `revision`, or a later one, once it settled, on a follow opened for it
+ * (`followBuilds`).
+ */
+export const pushedBuild = async (
+  person: Pick<Person, "api">,
+  app: string,
+  revision: number
+): Promise<PreviewBuilt> => {
+  const following = await followBuilds(person, app);
+  try {
+    return await following.at(revision);
+  } finally {
+    await following.release();
+  }
+};
+
+/** The build a push hands the open frame (`pushedBuild`): a failure fails the test. */
+export const refreshed = (built: PreviewBuilt): PreviewRefresh => {
+  if (!("refresh" in built)) {
+    throw new Error(`The push handed no build: ${JSON.stringify(built)}`);
+  }
+  return built.refresh;
+};
+
+/** Why a push said the build failed (`pushedBuild`): a build fails the test. */
+export const failedWith = (built: PreviewBuilt): string => {
+  if (!("failed" in built)) {
+    throw new Error(`The push handed a build: ${built.refresh.entry}`);
+  }
+  return built.failed;
+};
+
+/**
+ * Hears each revision a follow of the draft is told into `heard`, once:
+ * a write's telling and its build's name the same one.
+ */
+export const revisionsInto =
+  (heard: number[]) =>
+  ({ revision }: DraftTold): void => {
+    if (heard.at(-1) !== revision) {
+      heard.push(revision);
+    }
+  };
 
 /** The test stores App `app`'s preview named, oldest first. */
 export const previewStores = async (app: AppId): Promise<string[]> =>

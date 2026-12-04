@@ -35,6 +35,7 @@ import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { seed, seedCreate, seedOrganizations, seedPlaced } from "./e2e-seed.ts";
 
 export { AdminRuns } from "../src/run-object.ts";
+export { AdminLive } from "../src/live.ts";
 
 /** The tokens the fake lets in, which the seed puts in Secrets Store. */
 const tokens = {
@@ -101,6 +102,8 @@ const namespace = cloudflare.dispatcher(
   clientsNamespace("production")
 );
 Reflect.set(adminEnv.DISPATCHER, "get", namespace.get);
+// And the router, as the admin's service binding reaches it, likewise.
+Reflect.set(adminEnv.ROUTER, "fetch", cloudflare.router);
 
 /** The organizations seed's cores, by client, kept as the fake is. */
 const coresKey = Symbol.for("grasp-os.admin-e2e.cores");

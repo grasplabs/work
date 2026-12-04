@@ -15,7 +15,7 @@ import { onboardingStore } from "../src/onboarding/store.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import type { RealtimeSocket } from "./ai-providers-fake.ts";
 import { allEvents, logHead, eventsAfter } from "./audit-events.ts";
-import { platformOpenAiKey } from "./connect-providers.ts";
+import { platformMistralKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import {
   accountOf,
@@ -33,22 +33,23 @@ import {
   newestSocket,
   realtimeSockets,
 } from "./platform-providers.ts";
-import { clientOrigin, signInConfig } from "./sign-in-config.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import {
+  keepStaffOut,
   openRpc,
   outcome,
   routed,
   signedIn,
+  signedInApi,
   signedInWithRole,
   staffPerson,
   unique,
   whoami,
-  withSignIn,
 } from "./sign-in.ts";
 
 // What someone says, written down as they say it, relayed through core
 // over a WebSocket on the page's own origin (src/onboarding/
-// transcription.ts). OpenAI's realtime transcription, Grasp's own by
+// transcription.ts). Mistral's Voxtral realtime transcription, Grasp's own by
 // default (@grasp-os/shared/platform-ai), reached through connect, is the
 // outside system: a fake behind connect's fetch that answers the first
 // audio of a stretch with a delta, and each commit with a transcript
@@ -81,8 +82,7 @@ import {
 //   (`dictationSetUp`) saying something else than a dictation then does:
 //   offered where core refuses it, or hidden where core listens, for a
 //   member who isn't an admin too; a day's budget spent read as not set
-//   up; the question itself a model call, audited or charged; or answered
-//   to Grasp's staff, whose session reaches the onboarding alone.
+//   up; or the question itself a model call, audited or charged.
 
 const idp = mockIdp();
 
@@ -92,7 +92,7 @@ const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** What a session answers, as far as these tests read it: the device's key. */
 
-/** The realtime sockets OpenAI's fake took while `run` ran, as they are now. */
+/** The realtime sockets Mistral's fake took while `run` ran, as they are now. */
 interface Upstream {
   opened: RealtimeSocket[];
 }
@@ -107,7 +107,7 @@ const newMonth = (): string => {
 
 /**
  * What `run` returns with model spend counted in `month`, and the
- * realtime sockets OpenAI's fake took meanwhile.
+ * realtime sockets Mistral's fake took meanwhile.
  */
 const relaying = async <T>(
   run: () => Promise<T>,
@@ -447,74 +447,58 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       page.socket.send(tenthOfASecond());
       const partial = await page.next();
       page.socket.send(JSON.stringify({ type: "commit" }));
+      // The rest of the stretch, written down once silence followed it.
+      const flushed = await page.next();
       const final = await page.next();
       page.socket.close(1000, "Done");
       await page.ended();
-      return { ready: ready?.type, partial, final };
+      return { ready: ready?.type, partial, flushed, final };
     });
 
     const [opened] = upstream.opened;
     const session = z
       .object({
-        type: z.string(),
-        audio: z.object({
-          input: z.object({
-            format: z.unknown(),
-            transcription: z.object({
-              model: z.string(),
-              language: z.string(),
-              prompt: z.string(),
-            }),
-            turn_detection: z.unknown(),
-          }),
-        }),
+        audio_format: z.unknown(),
+        language: z.string(),
+        target_streaming_delay_ms: z.number(),
       })
       .parse(opened?.session);
     expect({
       ...result,
       path: opened?.path,
       authorization: opened?.authorization,
-      type: session.type,
-      format: session.audio.input.format,
-      model: session.audio.input.transcription.model,
-      language: session.audio.input.transcription.language,
+      format: session.audio_format,
+      language: session.language,
       // What to listen out for is the store's: the team, and its people.
       keyterms: ["Ops", "Person"].every((term) =>
-        session.audio.input.transcription.prompt.includes(term)
+        JSON.stringify(opened?.session).includes(term)
       ),
-      turns: session.audio.input.turn_detection,
       events: opened?.events,
-      // A tenth of a second at 16 kHz, as 24 kHz: 2,400 samples but the one
-      // after the last, which waits for more; each as sent.
+      // A tenth of a second at 16 kHz, as the session takes it.
       audio: opened?.audioBytes,
       samples: opened?.firstSamples,
     }).toStrictEqual({
       ready: "ready",
       partial: { type: "partial", text: "Hello" },
+      flushed: { type: "partial", text: "Hello there" },
       // The session times no words.
       final: { type: "final", text: "Hello there", words: [] },
-      path: "/v1/realtime?intent=transcription",
+      path: "/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-3",
       // Grasp's key, which connect added: core sent none.
-      authorization: `Bearer ${platformOpenAiKey}`,
-      type: "transcription",
-      format: { type: "audio/pcm", rate: 24_000 },
-      model: "gpt-4o-transcribe",
+      authorization: `Bearer ${platformMistralKey}`,
+      format: { encoding: "pcm_s16le", sample_rate: 16_000 },
       language: "nl",
       keyterms: true,
-      turns: { type: "server_vad" },
-      events: [
-        "session.update",
-        "input_audio_buffer.append",
-        "input_audio_buffer.commit",
-      ],
-      audio: 4798,
+      events: ["session.update", "input_audio.append", "input_audio.append"],
+      // A tenth of a second, then the silence after the stretch.
+      audio: 3198 + 15_360,
       samples: Array.from({ length: 8 }, () => 0x07_07),
     });
     // A tenth of a second heard, counted once the socket closed.
     await expect(heardCounted("interviews")).resolves.toBeCloseTo(before + 0.1);
   });
 
-  it("answers a commit the session already settled at a pause with an empty final, in its place", async () => {
+  it("answers a commit with nothing said since the last with an empty final, in its place", async () => {
     const { ada } = await openedTwo();
 
     const { upstream, result } = await relaying(async () => {
@@ -531,67 +515,25 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       page.socket.send(JSON.stringify({ type: "commit" }));
       // Nothing sent since: nothing to settle.
       page.socket.send(JSON.stringify({ type: "commit" }));
+      const flushed = await page.next();
       const finals = [await page.next(), await page.next()];
       page.socket.close(1000, "Done");
-      return finals;
+      return { flushed, finals };
     });
 
     expect({
-      finals: result,
-      commits: upstream.opened[0]?.events.filter(
-        (type) => type === "input_audio_buffer.commit"
+      ...result,
+      // The audio, then each commit's silence.
+      appended: upstream.opened[0]?.events.filter(
+        (type) => type === "input_audio.append"
       ).length,
     }).toStrictEqual({
+      flushed: { type: "partial", text: "Hello there" },
       finals: [
         { type: "final", text: "Hello there", words: [] },
         { type: "final", text: "", words: [] },
       ],
-      commits: 2,
-    });
-  });
-
-  it("sends one final for a stretch the session split at a pause, its first part's words written down after the page's commit", async () => {
-    const { ada } = await openedTwo();
-
-    const { result } = await relaying(async () => {
-      const page = await listen({ cookie: ada.cookie });
-      page.start({
-        type: "start",
-        language: "en",
-        sampleRate: 16_000,
-        link: ada,
-      });
-      await page.next();
-      page.socket.send(tenthOfASecond());
-      const first = await page.next();
-      // The person pauses: the session settles what they said so far, and
-      // writes it down only after the rest.
-      await actOnRealtime({ pause: true });
-      await vi.waitFor(async () => {
-        const socket = await newestSocket();
-        expect(socket?.paused).toBe(1);
-      });
-      page.socket.send(tenthOfASecond());
-      const both = await page.next();
-      page.socket.send(JSON.stringify({ type: "commit" }));
-      const final = await page.next();
-      // Nothing said since: this commit's own final, empty.
-      page.socket.send(JSON.stringify({ type: "commit" }));
-      const next = await page.next();
-      page.socket.close(1000, "Done");
-      return { first, both, final, next };
-    });
-
-    expect(result).toStrictEqual({
-      first: { type: "partial", text: "Hello" },
-      // The stretch so far: the part before the pause, then this one.
-      both: { type: "partial", text: "Hello Hello" },
-      final: {
-        type: "final",
-        text: "Before the pause Hello there",
-        words: [],
-      },
-      next: { type: "final", text: "", words: [] },
+      appended: 3,
     });
   });
 
@@ -614,7 +556,11 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       "interviewOnly",
       "auth.unauthenticated",
     ],
-    ["Grasp's staff who aren't admins, no link", "staff", "role.forbidden"],
+    [
+      "Grasp's staff while the organization keeps them out, no link",
+      "staff",
+      "auth.unauthenticated",
+    ],
     ["audio before it says whose it is", "audio", "transcription.invalid"],
     ["a start the relay doesn't take", "invalid", "transcription.invalid"],
   ] as const)(
@@ -622,15 +568,12 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     async (_, kind, refusal) => {
       const { ada, bo } = await openedTwo(kind !== "unagreed");
       const headers: Record<string, string> = {};
-      // Staff the deployment's config makes a member, not an admin.
-      const coreEnv =
-        kind === "staff"
-          ? withSignIn({ staff: { ...signInConfig.staff, role: "user" } })
-          : env;
+      const coreEnv = env;
       if (kind === "staff") {
-        headers.cookie = await signedIn(idp, "grasp-staff", staffPerson(), {
-          coreEnv,
-        });
+        // Signed in, then kept out by the organization's admin.
+        headers.cookie = await signedIn(idp, "grasp-staff", staffPerson());
+        const { api: admin } = await signedInApi(idp, "admin");
+        await keepStaffOut(admin);
       } else if (kind === "interviewOnly") {
         // As signing in for an interview makes one before Grasp's go.
         const member = await signedInWithRole(idp, "user");
@@ -1076,11 +1019,12 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     });
   });
 
-  it("doesn't tell Grasp's staff whether dictation is set up", async () => {
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
+  it("tells Grasp's staff whether dictation is set up, as it tells an admin", async () => {
+    const staff = await signedIn(idp, "grasp-staff", staffPerson());
+    const { session: admin } = await signedInWithRole(idp, "admin");
 
-    await expect(outcome(dictationSetUp(session))).resolves.toBe(
-      "role.forbidden"
+    await expect(outcome(dictationSetUp(staff))).resolves.toBe(
+      await outcome(dictationSetUp(admin))
     );
   });
 
@@ -1104,10 +1048,11 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     expect(result).toStrictEqual(["ready", "partial"]);
   });
 
-  it("relays for Grasp's staff as the onboarding's, audited when it opens and closes, with nothing heard", async () => {
+  it("relays for Grasp's staff as an admin's dictation, on record as theirs, never in the onboarding's name or use", async () => {
     const session = await signedIn(idp, "grasp-staff", staffPerson());
     const { userId } = await whoami(session);
     const head = await logHead();
+    const before = await heardCounted("reading");
 
     await relaying(async () => {
       const page = await listen({ cookie: session });
@@ -1119,36 +1064,17 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       return await page.ended();
     });
 
-    const audited = await transcriptionAudited(head);
-    // The session's close and the gateway's charge land in either order.
-    expect(
-      audited.toSorted((one, other) => one.action.localeCompare(other.action))
-    ).toStrictEqual([
+    await expect(transcriptionAudited(head)).resolves.toStrictEqual([
       {
         actor: { type: "staff", userId },
         action: "model.call",
-        purpose: "onboarding.transcription",
-        platform: undefined,
+        purpose: "chat.dictation",
+        platform: "dictation",
         seconds: 1,
         keys: undefined,
       },
-      {
-        actor: { type: "staff", userId },
-        action: "onboarding.transcription.closed",
-        purpose: undefined,
-        platform: undefined,
-        seconds: 0,
-        keys: ["ended", "seconds", "session"],
-      },
-      {
-        actor: { type: "staff", userId },
-        action: "onboarding.transcription.opened",
-        purpose: undefined,
-        platform: undefined,
-        seconds: undefined,
-        keys: ["session"],
-      },
     ]);
+    expect((await heardCounted("reading")) - before).toBe(0);
   });
 
   it("keeps nothing of the audio: not in the store, the database or the audit log", async () => {
@@ -1266,7 +1192,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     });
   });
 
-  it("listens at OpenAI's EU host, where Grasp's project keeps its data", async () => {
+  it("listens at Mistral's own host, in the European Union", async () => {
     const { ada } = await openedTwo();
 
     const { upstream, result } = await relaying(async () => {
@@ -1288,8 +1214,8 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       upstream.opened[0]?.path,
     ]).toStrictEqual([
       "ready",
-      "eu.api.openai.com",
-      "/v1/realtime?intent=transcription",
+      "api.mistral.ai",
+      "/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-3",
     ]);
   });
 });

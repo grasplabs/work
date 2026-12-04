@@ -1,14 +1,34 @@
+import {
+  mcpConnectorSource,
+  urlConnectorFields,
+} from "@grasp-os/compiler/connector-source";
+import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
+import { mcpManifestSchema } from "@grasp-os/runtime/connector";
 import { signCapability } from "@grasp-os/shared/capability";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { addConnectorSchema, connectionErrors } from "@grasp-os/shared/connect";
+import type {
+  AddBuiltConnector,
+  AddConnector,
+  ConnectionPerson,
+} from "@grasp-os/shared/connect";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { agentFor, clientOrigin, originOf, someone } from "./connect.ts";
+import builtCode from "#test-url-connector";
+
+import {
+  agentFor,
+  classesNow,
+  clientOrigin,
+  originOf,
+  someone,
+} from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { linearCopyOrigin, linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
+import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 // The internet as the tests of connectors served through an MCP server
 // see it (src/mcp-connectors.ts, threat model on GRA-1375): Linear's MCP
@@ -60,6 +80,7 @@ export const mcpInternet = (): void => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM connector_blocked_tools"),
       env.DB.prepare("DELETE FROM connectors"),
+      env.DB.prepare("DELETE FROM connector_versions"),
     ]);
     linear.reset();
     linearItself.reset();
@@ -98,19 +119,103 @@ export const mcpInternet = (): void => {
 
 export const admin = (): ConnectionPerson => someone("admin");
 
+const literal = (value: string): string => JSON.stringify(value);
+
+/**
+ * What a core sends connect for the connector `fields` describe, with
+ * `origin` as the deployment's, and the `client` an admin entered: its
+ * source generated from the fields, and its code as the compiler built it
+ * with placeholders (global-setup.ts `writeUrlConnector`), each field put
+ * in its placeholder's place as a JSON string literal, which is a
+ * JavaScript one. Nothing of it is checked here: what connect refuses of
+ * it is connect's own.
+ */
+export const builtConnector = (
+  person: ConnectionPerson,
+  fields: McpConnectorFields,
+  {
+    origin = clientOrigin,
+    client,
+  }: { origin?: string; client?: AddBuiltConnector["client"] } = {}
+): AddBuiltConnector => {
+  const { name, title, mcp } = fields;
+  const { registration } = mcp;
+  const filled: [string, string][] = [
+    [urlConnectorPlaceholders.name, literal(name)],
+    [urlConnectorPlaceholders.title, literal(title)],
+    [urlConnectorPlaceholders.url, literal(new URL(mcp.url).href)],
+    [
+      urlConnectorPlaceholders.registration,
+      // The value of `registration` in the code's `mcp` object literal,
+      // so the `network` beside it is written after it there.
+      `${
+        typeof registration === "string"
+          ? literal(registration)
+          : `{header:${literal(registration.header)}}`
+      }${mcp.network === "company" ? ',network:"company"' : ""}`,
+    ],
+  ];
+  let code = builtCode;
+  for (const [placeholder, value] of filled) {
+    code = code.replace(literal(placeholder), () => value);
+  }
+  return {
+    person,
+    origin,
+    id: name,
+    source: mcpConnectorSource(fields),
+    code,
+    compiler: "test",
+    ...(client === undefined ? {} : { client }),
+  };
+};
+
+/** An ID for a connector made from a URL, as core makes one. */
+export const urlConnectorId = (): string =>
+  `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
+
+/**
+ * What core sends connect when `person` asks for the connector `request`
+ * names (core's connections.ts `addConnector`), with `origin` as the
+ * deployment's: refused, as core refuses them, for fields that aren't a
+ * connector's; it leaves the role for connect to refuse.
+ */
+export const generatedConnector = (
+  person: ConnectionPerson,
+  request: AddConnector,
+  origin: string = clientOrigin
+): AddBuiltConnector => {
+  const parsed = addConnectorSchema.safeParse(request);
+  if (!parsed.success) {
+    throw connectionErrors.create("connection.invalid");
+  }
+  const fields = urlConnectorFields(urlConnectorId(), parsed.data);
+  const mcp = mcpManifestSchema.safeParse(fields.mcp);
+  if (!mcp.success) {
+    throw connectionErrors.create("connection.invalid");
+  }
+  const { auth } = parsed.data;
+  return builtConnector(
+    person,
+    { ...fields, mcp: mcp.data },
+    {
+      origin,
+      ...(auth.kind === "oauth" && auth.client !== undefined
+        ? { client: auth.client }
+        : {}),
+    }
+  );
+};
+
 /** Adds Linear's server as a connector, as `person` would: its ID. */
 export const addLinear = async (
   person: ConnectionPerson = admin(),
   url: string = linear.url,
   name = "Linear"
 ): Promise<string> => {
-  const { id } = await exports.default.addConnector({
-    person,
-    name,
-    url,
-    origin: clientOrigin,
-    auth: { kind: "oauth" },
-  });
+  const { id } = await exports.default.addConnector(
+    generatedConnector(person, { name, url, auth: { kind: "oauth" } })
+  );
   return id;
 };
 
@@ -144,6 +249,7 @@ export const connectLinear = async (
     await startLinear(connector, person, scope)
   );
   const { connectionId } = await exports.default.finishConnection({
+    ...classesNow,
     person,
     state,
     code,
@@ -183,6 +289,7 @@ export const confirmHeld = async (
       ...call,
       idempotencyKey: waiting?.idempotencyKey,
       origin: originOf(authority),
+      classesOn: classesNow.classes,
       decision: { kind: "confirm", pendingActionId: waiting?.id ?? "" },
     }),
   });

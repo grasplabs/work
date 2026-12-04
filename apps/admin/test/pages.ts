@@ -15,6 +15,7 @@ import { prerender } from "react-dom/static";
 import { fromCrossJSON, toJSONAsync } from "seroval";
 import { z } from "zod";
 
+import type { Part } from "../src/admin/settled.tsx";
 import { accessJwt } from "./access.ts";
 
 const origin = "https://ops.grasp.test";
@@ -59,6 +60,12 @@ export const rendered = async (element: ReactElement): Promise<string> => {
   const html = await new Response(prelude).text();
   return html.replaceAll(scripts, "");
 };
+
+/** A part of a page as its loader has it once read (src/admin/settled.tsx). */
+export const readPart = <T>(value: T): Part<T> => ({
+  status: "fulfilled",
+  value,
+});
 
 /**
  * The page `route` (a route of the admin's, at `pattern`, as its file

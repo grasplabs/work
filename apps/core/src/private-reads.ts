@@ -4,7 +4,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { chatSession } from "./durable-objects.ts";
+import { conversation } from "./durable-objects.ts";
 
 // What a chat wrote for others after it used something only its person
 // may read (GRA-1843; the threat model and the decisions are on the
@@ -62,10 +62,9 @@ import { chatSession } from "./durable-objects.ts";
 //   answers, unless its input names a web address the person didn't
 //   type, which is held in every chat (connect's call.ts `visitsOf`).
 // - A query of an App (`env.apps.call`, a query) runs at once: what it is
-//   asked with can reach the App's error log (a live App's `console`
-//   lines and thrown errors that quote it: server-logs.ts,
-//   app-error-log.ts), which its builders and their agents read: allowed
-//   and audited (GRA-1928). A toolkit read the App makes for it in its
+//   asked with can reach the App's error log (a thrown error that quotes
+//   it, as a page reports it: app-error-log.ts), which its builders and
+//   their agents read: allowed and audited (GRA-1928). A toolkit read the App makes for it in its
 //   own context isn't held for being asked from a marked chat: GRA-2220.
 // - Building an App or a workflow writes a draft its builders read, and
 //   asking for an App's npm packages (`env.build.resolveDependencies`)
@@ -102,7 +101,7 @@ export const markPrivateRead = async (
   scope: ChatScope,
   read: PrivateRead
 ): Promise<void> => {
-  const marked = await chatSession(env, scope).markPrivateRead(
+  const marked = await conversation(env, scope).markPrivateRead(
     privateReadEntry(scope, read)
   );
   if (marked === undefined) {
@@ -120,4 +119,4 @@ export const mustConfirmForOthers = async (
   env: Env,
   scope: Pick<AgentScope, "workspaceId" | "chatId">
 ): Promise<boolean> =>
-  (await chatSession(env, scope).isPrivateRead()) !== false;
+  (await conversation(env, scope).isPrivateRead()) !== false;

@@ -81,14 +81,21 @@ export const uploadNameSchema = z
 
 export const uploadErrors = defineErrorFamily({
   "upload.invalid": "That isn't a valid upload.",
-  "upload.too_large": "This file is over the upload limit of 10 MB.",
+  "upload.too_large": `This file is larger than ${uploadMaxBytes / 1024 / 1024} MB. Upload a smaller file.`,
+  /**
+   * Its name doesn't end in one of `uploadTypes`: .pdf, .docx, .xlsx,
+   * .pptx, .html, .vtt, .txt, .md, .csv, .tsv, .json, .xml or .yaml.
+   */
   "upload.unsupported":
-    "That kind of file can't be uploaded. Upload a PDF, a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file, a web page (.html), WebVTT captions (.vtt), or a text file (.txt, .md, .csv, .tsv, .json, .xml, .yaml).",
+    "Grasp can't read this kind of file. Upload a PDF, a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file, a web page, or a text file such as .txt, .csv or .md.",
   "upload.unreadable":
     "The file's text couldn't be read. Check that it opens, then upload it again.",
-  "upload.text_too_large": "This document is too large to save.",
+  "upload.text_too_large":
+    "This file has too much text to save. Split it into smaller files.",
+  /** It takes more work to read than an upload may take: damaged, or built to be. */
   "upload.too_complex":
-    "The file takes more work to read than an upload may take: it may be damaged, or built to be. Check that it opens, or save it again as a simpler file, then upload it again.",
+    "Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it.",
+  /** A scan without a text layer has none. */
   "upload.no_text":
-    "The file has no text to read: a scan without a text layer has none.",
+    "This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first.",
 });

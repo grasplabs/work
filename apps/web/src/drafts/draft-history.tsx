@@ -76,7 +76,7 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { isConflict, publishFailureText, settled } from "./publish-errors.ts";
-import { hasChanges, useDraft } from "./use-draft.ts";
+import { hasChanges, noChatWork, useDraft } from "./use-draft.ts";
 
 // The history of an App or a workflow, in its settings, as two lists with
 // one action, Restore. On top, the draft's checkpoints since the last
@@ -648,7 +648,7 @@ const DraftCheckpoints = ({
 
 /** The draft's checkpoints, followed as it is written. */
 const Unpublished = ({ subject }: { subject: Subject }) => {
-  const { draft, reread } = useDraft(subject, 0);
+  const { draft, reread } = useDraft(subject, noChatWork);
   return draft === undefined ? null : (
     // Its own list, what it shows included, for each subject.
     <DraftCheckpoints
@@ -873,7 +873,7 @@ interface VersionsOf {
   live: number | null;
   /** Whether the reader builds it: previews, restores. */
   builds: boolean;
-  identity: Pick<Identity, "userId" | "role" | "staff">;
+  identity: Pick<Identity, "userId" | "role">;
   /** What its kind says of a version besides, under its line. */
   renderDetails?: ((version: Version) => ReactNode) | undefined;
 }

@@ -1,12 +1,18 @@
 import { platformAccountId, platformWorkerName } from "@grasp-os/shared/names";
-import { assetKey } from "@grasp-os/shared/release";
+import { assetKey, manifestKey } from "@grasp-os/shared/release";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { auditEvents, clientProvisions, clients } from "../src/db/schema.ts";
+import { alert } from "../src/alerts/alert.ts";
+import {
+  alerts,
+  auditEvents,
+  clientProvisions,
+  clients,
+} from "../src/db/schema.ts";
 import { deployContext } from "../src/deploy/context.ts";
 import {
   allocateClientResources,
@@ -15,6 +21,7 @@ import {
 import {
   ProvisionOperationError,
   runClientProvision,
+  runOperationPhase,
   startClientProvision,
   startClientRelease,
 } from "../src/hosting/operation.ts";
@@ -61,6 +68,20 @@ import { useStoreSecrets } from "./secrets-store.ts";
 // client-provision-crashes.test.ts.
 
 mockCloudflareApi(token, cloudflare);
+
+/** The SQL a batch's statement sends, as Drizzle makes it. */
+const sqlOf = (statement: object): string => {
+  const made: unknown =
+    "toSQL" in statement && typeof statement.toSQL === "function"
+      ? Reflect.apply(statement.toSQL, statement, [])
+      : undefined;
+  return typeof made === "object" &&
+    made !== null &&
+    "sql" in made &&
+    typeof made.sql === "string"
+    ? made.sql
+    : "";
+};
 
 describe("provisioning a placed client", () => {
   useStoreSecrets({ deployer: token });
@@ -381,7 +402,7 @@ describe("provisioning a placed client", () => {
         body: text,
       });
     });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: manifest.releaseId,
     });
 
@@ -407,7 +428,7 @@ describe("provisioning a placed client", () => {
         .filter(([name]) => name.endsWith("-core"))
         .map(([, script]) => script.migrationTag),
       rollback: await codeOf(
-        startClientRelease(db, staff, await attempt(clientId), {
+        startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
           rollback: true,
         })
       ),
@@ -421,6 +442,150 @@ describe("provisioning a placed client", () => {
     // Up to the module's last chunk, and never whole.
     expect(sent[0]).toContain(`${first}${second}`);
     expect(sent[0]).not.toContain(`${first}${second}${last}`);
+  });
+
+  it("stops before any Cloudflare call when the release's manifest changed in the bucket since its import", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    await env.RELEASES.put(
+      manifestKey(manifest.releaseId),
+      JSON.stringify({ ...manifest, notes: "feat(core): rewritten" })
+    );
+    const before = cloudflare.calls.length;
+
+    await failing(held);
+
+    expect(cloudflare.calls).toHaveLength(before);
+    await expect(operationOf(clientId)).resolves.toMatchObject({
+      status: "failed",
+      step: null,
+      error: "release_blob_mismatch",
+    });
+  });
+
+  it("tells, once it's set up, that its setup told as needing a person is over", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    // Told as needing a person, on no channel: its recovery reaches nobody.
+    await alert(db, {
+      kind: "setup_needs_person",
+      clientId,
+      reason: "stuck",
+      since: 0,
+    });
+    const kept = async () =>
+      await db
+        .select({ failing: alerts.failing })
+        .from(alerts)
+        .where(eq(alerts.key, `setup:${clientId}`))
+        .get();
+    const before = await kept();
+
+    await runClientProvision(context, held);
+
+    // Recovered, and as no channel took its failure, dropped with it.
+    expect({ before, after: await kept() }).toStrictEqual({
+      before: { failing: true },
+      after: undefined,
+    });
+  });
+
+  it("records it set up and its recovery in one write: neither without the other", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    await alert(db, {
+      kind: "setup_needs_person",
+      clientId,
+      reason: "stuck",
+      since: 0,
+    });
+    let refused = 0;
+    // The write that would record it set up is refused once.
+    const refusing = new Proxy(context.db, {
+      get: (target, name): unknown =>
+        name === "batch"
+          ? async (statements: Parameters<typeof target.batch>[0]) => {
+              const touchesAlerts = statements.some((statement) =>
+                /"alerts"/u.test(sqlOf(statement))
+              );
+              if (refused === 0 && touchesAlerts) {
+                refused += 1;
+                throw new Error("the write was refused");
+              }
+              return await target.batch(statements);
+            }
+          : Reflect.get(target, name, target),
+    });
+    const kept = async () =>
+      await db
+        .select({ failing: alerts.failing })
+        .from(alerts)
+        .where(eq(alerts.key, `setup:${clientId}`))
+        .get();
+
+    await failing(held, { ...context, db: refusing });
+    const refusedOperation = await operationOf(clientId);
+    const afterRefused = {
+      status: refusedOperation?.status,
+      alert: await kept(),
+    };
+    await runClientProvision(context, await attempt(clientId));
+
+    expect({
+      refused,
+      afterRefused,
+      done: (await operationOf(clientId).then((row) => row?.status)) ?? null,
+      alert: await kept(),
+    }).toStrictEqual({
+      refused: 1,
+      afterRefused: { status: "failed", alert: { failing: true } },
+      done: "done",
+      alert: undefined,
+    });
+  });
+
+  it("records how an attempt failed though the database was too busy at first, rather than leaving it to read as lost", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    let refused = 0;
+    // The first write is refused as D1 refuses it when overloaded.
+    const busy = new Proxy(context.db, {
+      get: (target, name): unknown =>
+        name === "batch"
+          ? async (statements: Parameters<typeof target.batch>[0]) => {
+              if (refused === 0) {
+                refused += 1;
+                throw new Error("Failed query", {
+                  cause: new Error(
+                    "D1 DB is overloaded. Too many resources consumed within a 10 second window."
+                  ),
+                });
+              }
+              return await target.batch(statements);
+            }
+          : Reflect.get(target, name, target),
+    });
+
+    // An admin whose STAGE names no stage: stopped before it reads anything.
+    const stopped = await runOperationPhase(
+      {
+        ...context,
+        db: busy,
+        router: { ...context.router, namespace: undefined },
+      },
+      held,
+      "preflight"
+    );
+
+    expect({
+      code: stopped?.code,
+      refused,
+      operation: await operationOf(clientId),
+    }).toMatchObject({
+      code: "stage_unset",
+      refused: 1,
+      operation: { status: "failed", error: "stage_unset" },
+    });
   });
 
   it("does nothing once done", async () => {
@@ -441,14 +606,14 @@ describe("provisioning a placed client", () => {
     const manifest = await importRelease();
     const { clientId, operationId, held } = await setUp(manifest);
     await expect(
-      startClientProvision(db, staff, held, manifest.releaseId)
+      startClientProvision(db, env.RELEASES, staff, held, manifest.releaseId)
     ).resolves.toBe(operationId);
     await expect(
-      startClientProvision(db, staff, held, older.releaseId)
+      startClientProvision(db, env.RELEASES, staff, held, older.releaseId)
     ).resolves.toBe(operationId);
     const newer = await importRelease();
     await expect(
-      startClientProvision(db, staff, held, newer.releaseId)
+      startClientProvision(db, env.RELEASES, staff, held, newer.releaseId)
     ).resolves.toBe(operationId);
     await expect(
       db
@@ -468,7 +633,7 @@ describe("provisioning a placed client", () => {
     const newer = await importRelease();
 
     await expect(
-      startClientProvision(db, staff, held, newer.releaseId)
+      startClientProvision(db, env.RELEASES, staff, held, newer.releaseId)
     ).rejects.toMatchObject({ code: "operation_release_changed" });
     await expect(operationOf(clientId)).resolves.toMatchObject({
       releaseId: manifest.releaseId,
@@ -614,6 +779,80 @@ describe("provisioning a placed client", () => {
     }
   );
 
+  it("keeps the member count each deploy's probe answers, and the last one where a core from before the count answers none", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    const core = cloudflare.coreOf(clientId);
+    const peopleOf = async (): Promise<number | null | undefined> => {
+      const row = await db
+        .select({ people: clients.people })
+        .from(clients)
+        .where(eq(clients.id, clientId))
+        .get();
+      return row?.people;
+    };
+    const deploying = async (notes: string): Promise<void> => {
+      const later = await importRelease({ notes });
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        { releaseId: later.releaseId }
+      );
+      await runClientProvision(context, await attempt(clientId));
+    };
+    const before = await peopleOf();
+
+    core.coreProbe = { people: 7 };
+    await runClientProvision(context, held);
+    const counted = await peopleOf();
+    // A core from before the count.
+    core.coreProbe = {};
+    await deploying("feat(core): from before the count");
+    const kept = await peopleOf();
+    core.coreProbe = { people: 9 };
+    await deploying("feat(core): counted again");
+
+    expect({ before, counted, kept, again: await peopleOf() }).toStrictEqual({
+      before: null,
+      counted: 7,
+      kept: 7,
+      again: 9,
+    });
+  });
+
+  it("writes no member count from a runner that lost the client while core answered its probe", async () => {
+    const manifest = await importRelease();
+    const { clientId, held: stale } = await setUp(manifest);
+    const core = cloudflare.coreOf(clientId);
+    core.coreProbe = { people: 7 };
+    // A new attempt takes the client over while core answers the stale
+    // one's probe.
+    core.probeHeld = async () => {
+      delete core.probeHeld;
+      await claimRun(
+        db,
+        staff,
+        clientId,
+        stale.runId,
+        { action: "client.provision_placed", clientId },
+        { kind: "provision_placed", runId: `${clientId}-p2` }
+      );
+    };
+
+    await expect(failing(stale)).resolves.toMatchObject({
+      code: "runner_replaced",
+    });
+    const row = await db
+      .select({ people: clients.people })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .get();
+
+    expect(row?.people).toBeNull();
+  });
+
   it("leaves a company that starts closed unpublished on a release whose core starts open", async () => {
     const manifest = await importRelease();
     const { account, clientId, held } = await setUp(manifest);
@@ -637,7 +876,7 @@ describe("provisioning a placed client", () => {
     // Published once, a core from before it changes nothing: its gate is kept.
     cloudflare.coreOf(clientId).coreProbe = { beforeStartingClosed: true };
     const later = await importRelease({ notes: "feat(core): later" });
-    await startClientRelease(db, staff, await attempt(clientId), {
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));

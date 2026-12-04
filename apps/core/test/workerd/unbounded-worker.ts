@@ -71,7 +71,8 @@ export default {
               { type: "person", userId: builder.userId },
               { type: "app", id: "app-test" },
               "0".repeat(64),
-              "worker"
+              "worker",
+              () => ({})
             )
         )
       );

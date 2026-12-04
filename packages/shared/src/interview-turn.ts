@@ -6,22 +6,15 @@ import {
   interviewLimits,
   interviewLineSchema,
   interviewPhases,
-  interviewSecretSchema,
   voiceTags,
 } from "./interview-links.ts";
-import { interviewerSchema, interviewLocaleSchema } from "./onboarding.ts";
+import { interviewLocaleSchema } from "./onboarding.ts";
 
-// One turn of an interview with Stephen (core's onboarding/interview.ts):
-// what the page sends, the events it gets back, and the checks both go
-// through. The models write Stephen's line, but they don't get the last
-// word: a line with two questions, praise or filler, or a tone he doesn't
-// have is put right here before anyone hears it, and a fact whose words
-// weren't said is left out, and counted (`checkedTurn`). Ported from the
-// prototype (grasplabs/prototype, packages/grasp:
-// src/lib/interview-turn.ts), which the Stephen Lab measures: change the
-// rules there and here together.
-
-export const interviewTurnPath = "/api/interview/turn";
+// What Stephen writes down in an interview, and the checks it goes through
+// (`checkedTurn`): a fact whose words weren't said is left out, and counted.
+// Core's notes step uses it after each answer of a live conversation
+// (core's onboarding/voice.ts). Ported from the prototype
+// (grasplabs/prototype, packages/grasp: src/lib/interview-turn.ts).
 
 /**
  * What just happened: the interview starts; they answered; they came back
@@ -54,22 +47,14 @@ export const turnLinesMax = 160;
 export const turnAnswerMax = 4000;
 /** The longest line Stephen says: what his voice takes in one go. */
 export const sayMax = 560;
-/** The most words a question of his has. */
-export const questionWordsMax = 20;
-/** The most bytes one turn's request may carry. */
-export const interviewTurnMaxBytes = 768 * 1024;
-
 /**
- * What the page sends for one turn. Who they are, their team, their lead
- * and what Stephen knows come from the store, never from here: the page
- * sends only the conversation, which it holds, and what just happened.
+ * One turn: the conversation and what just happened. Core's notes step
+ * fills it from a live conversation, without the link it came on (core's
+ * `TurnAsked`).
  */
 export const interviewTurnRequestSchema = z.strictObject({
-  secret: interviewSecretSchema,
   event: z.enum(interviewEvents),
   locale: interviewLocaleSchema,
-  /** The one they chose on the way in; core holds the turn as Stephen whoever it names. */
-  interviewer: interviewerSchema.default("stephen"),
   /** The conversation so far, oldest first; the last line is what they just said. */
   lines: z
     .array(
@@ -88,7 +73,7 @@ export const interviewTurnRequestSchema = z.strictObject({
   /** Minutes since they pressed start. */
   minutes: z.number().min(0).max(240),
   /** With `readback`: the facts that were read back, by id. */
-  reading: z.array(interviewFactSchema.shape.id).max(12).optional(),
+  reading: z.array(interviewFactSchema.shape.id).max(60).optional(),
   /** They agreed to the read-back before and are back to add something. */
   adding: z.boolean().default(false),
 });
@@ -110,31 +95,6 @@ export interface StephenTurn {
   /** They agreed to the lines read back. */
   approved: boolean;
 }
-
-/** His line, known before the rest of his turn: what he says and how. */
-export interface EarlyLine {
-  say: string;
-  tone: VoiceTag | null;
-}
-
-/** Where the interview goes from his line on, known a moment after it. */
-export interface EarlyNext {
-  phase: InterviewPhase | null;
-  wants: InterviewWants;
-}
-
-/**
- * A turn as it comes back, a line of JSON at a time: the first sentence of
- * his line while the rest is still being written (`earlyOpening`); his
- * line as soon as it is written; where the interview goes from there
- * (`earlyNext`); then the whole turn; or that it failed, and how.
- */
-export type TurnEvent =
-  | { opening: EarlyLine }
-  | { line: EarlyLine }
-  | { next: EarlyNext }
-  | { turn: StephenTurn }
-  | { error: string; status: number };
 
 const isVoiceTag = (value: unknown): value is VoiceTag =>
   voiceTags.some((tag) => tag === value);
@@ -244,148 +204,9 @@ export const asStephenSays = (line: string): string => {
   return said.slice(0, sayMax);
 };
 
-export type LineMistake =
-  | "two questions"
-  | "long question"
-  | "praise or filler";
-
-/** What a line of his got wrong by his own rules, before it was put right: nothing when it is fine. */
-export const mistakesIn = (line: string): LineMistake[] => {
-  const sentences = sentencesOf(line);
-  const questions = sentences.filter((each) => each.endsWith("?"));
-  return [
-    ...(questions.length > 1 ? (["two questions"] as const) : []),
-    ...(questions.some((each) => each.split(spaces).length > questionWordsMax)
-      ? (["long question"] as const)
-      : []),
-    ...(sentences.some((each) => banned.some((phrase) => phrase.test(each)))
-      ? (["praise or filler"] as const)
-      : []),
-  ];
-};
-
-/**
- * His line written as plain lines, one thing to a line, each named: the
- * shape the quick model answers in, because it has the line out sooner
- * that way than in JSON. In the order they are written.
- */
-const plain = {
-  tone: "TONE",
-  say: "SAY",
-  phase: "PART",
-  wants: "WANTS",
-  more: "MORE",
-  approved: "AGREED",
-} as const;
-
-/**
- * What the model that says his line is told last: the plain lines it
- * answers in, and that what he writes down is asked of another.
- */
-export const onlyLine = `Answer with your line only, in exactly these six lines and nothing else:
-TONE: how you say it: one of your tones, or none
-SAY: what you say now, all of it on this one line; nothing after the colon when you say nothing
-PART: the part of the interview your line belongs to
-WANTS: answer, file, readback or end
-MORE: yes when they stopped mid-sentence and you wait for the rest, else no
-AGREED: yes when they agreed to the lines you read back, else no
-What you write down is asked of you separately.`;
-
 /** What the model that writes down what was said is told last. */
 export const onlyNotes =
   "Answer only with what you write down from what they just said: the facts, and the changes to facts from before. Your line is said separately; when they said nothing new about the work, both are empty.";
-
-const nameLines = new Map(
-  Object.values(plain).flatMap((name) => [
-    [
-      `${name}:whole`,
-      new RegExp(String.raw`^${name}:[ \t]*(?<value>.*)\n`, "imu"),
-    ],
-    [
-      `${name}:part`,
-      new RegExp(String.raw`^${name}:[ \t]*(?<value>.*)$`, "imu"),
-    ],
-  ])
-);
-
-/**
- * What stands after a name in what was written: the rest of its line.
- * None when that line isn't there, or, with `whole`, not finished yet.
- */
-const named = (lines: string, name: string, whole = false): string | null => {
-  const found = nameLines
-    .get(`${name}:${whole ? "whole" : "part"}`)
-    ?.exec(lines);
-  return found?.groups?.value?.trim() ?? null;
-};
-
-/**
- * Stephen's line out of plain lines the model is still writing, as he may
- * say it. `null` while it isn't finished; `false` when he says nothing
- * before the whole turn is in.
- */
-export const earlyPlainLine = (lines: string): EarlyLine | false | null => {
-  const tone = named(lines, plain.tone, true);
-  const said = named(lines, plain.say, true);
-  if (tone === null || said === null) {
-    return null;
-  }
-  const say = asStephenSays(said);
-  return say === "" ? false : { say, tone: isVoiceTag(tone) ? tone : null };
-};
-
-const firstSentence = /^(?<first>.*?[.!…])\s+\S/u;
-
-/**
- * The first sentence of his line while the rest of it is still to come,
- * so he can begin to say it: the model writes about forty words a second,
- * so a short first sentence ("Okay.") is there half a second before the
- * question after it. Only a sentence he may say as it is, and never a
- * question: his question is the last thing he says. `null` otherwise, also
- * once his line is whole (`earlyPlainLine`).
- */
-export const earlyOpening = (lines: string): EarlyLine | null => {
-  const tone = named(lines, plain.tone, true);
-  if (tone === null || named(lines, plain.say, true) !== null) {
-    return null;
-  }
-  const first = firstSentence.exec(named(lines, plain.say) ?? "")?.groups
-    ?.first;
-  if (first === undefined || asStephenSays(first) !== first) {
-    return null;
-  }
-  return { say: first, tone: isVoiceTag(tone) ? tone : null };
-};
-
-/**
- * Where the interview goes from his line on: the part and what he waits
- * for, once both are written. `null` before that, or when what he waits
- * for is nothing he can wait for.
- */
-export const earlyNext = (lines: string): EarlyNext | null => {
-  const phase = named(lines, plain.phase, true)?.toLowerCase();
-  const wants = wantsOf(named(lines, plain.wants, true)?.toLowerCase());
-  if (phase === undefined || wants === undefined) {
-    return null;
-  }
-  return { phase: phaseOf(phase) ?? null, wants };
-};
-
-const yes = /^(?:yes|true)\b/iu;
-
-/** Whether he waits for the rest of what they say, as far as it is written. */
-export const waitsForMore = (lines: string): boolean =>
-  yes.test(named(lines, plain.more) ?? "");
-
-/** His line as it was written in plain lines, whole, in the shape a turn is checked in (`checkedTurn`). */
-export const plainLine = (lines: string): Record<string, unknown> => ({
-  tone: named(lines, plain.tone) ?? undefined,
-  say: named(lines, plain.say) ?? "",
-  phase: named(lines, plain.phase)?.toLowerCase(),
-  wants: named(lines, plain.wants)?.toLowerCase(),
-  more: yes.test(named(lines, plain.more) ?? ""),
-  approved: yes.test(named(lines, plain.approved) ?? ""),
-});
 
 /**
  * What the model that writes down what was said answers: the facts, and
@@ -438,9 +259,8 @@ const notLetters = /(?<!\p{N})[.,]|[.,](?!\p{N})|[^\p{L}\p{N}.,]+/gu;
  * model that quotes it writes it as it should be. So the two are compared
  * with everything left out that is no letter or digit: the quote's letters
  * must stand in the answer, in a row. Nothing looser: a rule that lets one
- * word differ also lets "delete" stand for "open" and 40 for 14. How many
- * notes are still left out is what core's `interview.notes_dropped` shows,
- * and a looser rule waits for that number.
+ * word differ also lets "delete" stand for "open" and 40 for 14. A looser
+ * rule waits for a count of how many notes are still left out.
  */
 const heardIn = (answer: string, quote: string): boolean => {
   const wanted = plainWords(quote).replace(notLetters, "");
@@ -643,46 +463,4 @@ export const fileCalled = (name: string): string => {
       : trimmed;
   const spoken = stem.replace(wordMarks, " ").replace(spaces, " ").trim();
   return spoken === "" ? trimmed : spoken;
-};
-
-const turnEventSchema: z.ZodType<TurnEvent> = z.union([
-  z.object({
-    opening: z.object({ say: z.string(), tone: z.enum(voiceTags).nullable() }),
-  }),
-  z.object({
-    line: z.object({ say: z.string(), tone: z.enum(voiceTags).nullable() }),
-  }),
-  z.object({
-    next: z.object({
-      phase: z.enum(interviewPhases).nullable(),
-      wants: z.enum(interviewWants),
-    }),
-  }),
-  z.object({
-    turn: z.custom<StephenTurn>(
-      (value) => typeof value === "object" && value !== null
-    ),
-  }),
-  z.object({ error: z.string(), status: z.number() }),
-]);
-
-/**
- * The events in what has come in of a turn so far, one to every line that
- * is whole; `rest` is the start of a line that isn't, to put before what
- * comes in next. A line that is no event is left out.
- */
-export const turnEvents = (
-  arrived: string
-): { events: TurnEvent[]; rest: string } => {
-  const lines = arrived.split("\n");
-  const rest = lines.pop() ?? "";
-  const events = lines.flatMap((line) => {
-    try {
-      const parsed = turnEventSchema.safeParse(JSON.parse(line));
-      return parsed.success ? [parsed.data] : [];
-    } catch {
-      return [];
-    }
-  });
-  return { events, rest };
 };

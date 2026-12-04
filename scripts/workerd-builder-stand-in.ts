@@ -40,7 +40,12 @@ export type Outcome = z.infer<typeof outcomeSchema>;
 /** What the stand-in says of each module a build returned. */
 export const builtModulesSchema = z
   .array(
-    z.object({ entry: z.string(), bytes: z.number(), holdsExport: z.boolean() })
+    z.object({
+      entry: z.string(),
+      bytes: z.number(),
+      holdsExport: z.boolean(),
+      imports: z.number(),
+    })
   )
   .min(1);
 
@@ -72,7 +77,8 @@ export const serveBuilderStandIn = async (socket: string): Promise<string> => {
     socket,
     { SANDBOX_DEADLINE_MS: String(DEADLINE_MS) },
     { PACKAGE_BUILDER: path.join(dir, "package-builder.js") },
-    { ESBUILD_WASM: path.join(dir, "esbuild.wasm") }
+    { ESBUILD_WASM: path.join(dir, "esbuild.wasm") },
+    ["FILES"]
   );
 };
 

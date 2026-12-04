@@ -40,8 +40,6 @@ export interface DraftKind {
   /**
    * The subject `input` names, whose draft `by` may write now: its ID, or
    * refused (an archived App, a deleted workflow, no role to build it).
-   * Grasp staff never reach it: their sessions are refused before
-   * (session-check.ts, `fullAccess`).
    */
   editable: (env: Env, by: Acting, input: unknown) => Promise<string>;
   /** The version live now; null for none. */
@@ -171,8 +169,26 @@ export const filesOf = async (
 };
 
 /**
- * Has App `id`'s preview seal and build its draft as it is now for its
- * frames (app-preview.ts `prepare`), so whoever opens, calls or updates
+ * Tells App `id`'s object its packages were approved (graph
+ * `graphHash`): it builds its draft anew, makes their types ready and
+ * builds it again with them (app-preview.ts `packagesApproved`). Logged,
+ * never thrown: for `waitUntil`, off the approving person's way.
+ */
+export const packagesApproved = async (
+  env: Env,
+  id: string,
+  graphHash: string
+): Promise<void> => {
+  try {
+    await appPreview(env, appIdSchema.parse(id)).packagesApproved(graphHash);
+  } catch (error) {
+    log.warn("preview.unprepared", { appId: id, ...errorFields(error) });
+  }
+};
+
+/**
+ * Has App `id`'s preview build its draft as it is now through its gate
+ * (app-preview.ts `prepare`), so whoever opens, calls, updates or checks
  * it next finds it built: after any change of what decides its build,
  * its draft or its approved packages (packages/requests.ts). The build is
  * the object's work, which goes on after this request ends. Answers the
@@ -186,10 +202,10 @@ export const preparePreview = async (
   changed: { packages?: true } = {}
 ): Promise<StageFields | undefined> => {
   try {
-    // What the build that covered this ask said of itself (its line,
-    // `preview.prepare`): none from an object of the release before,
-    // which answers nothing.
-    return await appPreview(env, appIdSchema.parse(id)).prepare(changed);
+    const prepared = await appPreview(env, appIdSchema.parse(id)).prepare(
+      changed
+    );
+    return prepared?.line;
   } catch (error) {
     log.warn("preview.unprepared", { appId: id, ...errorFields(error) });
     return undefined;

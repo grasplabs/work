@@ -68,6 +68,16 @@ export interface AppIntegrationWords {
   /** What each means for one tool. */
   toolReadNote: string;
   toolWriteNote: string;
+  /** A tool's choice it can't take now: a Read kept of a tool that now changes something. */
+  staleNote: string;
+  /** In place of a tool's control: blocked over every connection, or its kind of access off. */
+  blockedWord: string;
+  unavailableWord: string;
+  /** A tool's switch in the block view, named: on while it is blocked. */
+  blockTool: (name: string) => string;
+  /** Beside that switch: whether the tool is blocked. */
+  blockedState: string;
+  notBlockedState: string;
   /** A group's or a tool's control, named. */
   choiceOf: (name: string) => string;
   other: string;
@@ -86,23 +96,6 @@ export interface AppIntegrationWords {
   offered: string;
   offeredOn: string;
   offeredOff: string;
-}
-
-/** The connect dialog's own words, beside the app's. */
-export interface ConnectAppWords {
-  title: (app: string) => string;
-  titleAgain: (app: string) => string;
-  whoUses: string;
-  forYou: string;
-  forEveryone: string;
-  /** Where the sign-in happens, in one line. */
-  signInAt: (host: string) => string;
-  cancel: string;
-  signIn: (app: string) => string;
-  /** The consent's label, the choice for every tool at once, and its Connect. */
-  consent: string;
-  allTools: string;
-  connect: string;
 }
 
 /** The app's parts' words, in the page's language. */
@@ -207,10 +200,16 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     mixed: t({ message: "Mixed", context: "what a tool may do" }),
     neverNote: t`Grasp doesn't use these`,
     readNote: t`Reads without asking, except when a chat would visit a web address, and changes nothing`,
-    writeNote: t`Reads, and asks before each change`,
+    writeNote: t`Reads; the person in the chat confirms each change`,
     mixedNote: t`Set tool by tool`,
     toolReadNote: t`Runs without asking, except when a chat would visit a web address`,
-    toolWriteNote: t`Asks before each run`,
+    toolWriteNote: t`The person in the chat confirms each use`,
+    staleNote: t`Set to Read, but it now changes something: choose Write or Never.`,
+    blockedWord: t`Blocked for your company`,
+    unavailableWord: t`Not available yet`,
+    blockTool: (name) => t`Block ${name}`,
+    blockedState: t`Blocked`,
+    notBlockedState: t`Not blocked`,
     choiceOf: (name) => t`What Grasp may do: ${name}`,
     other: t`Other`,
     toolGroup: (key) => toolGroups.get(key),
@@ -221,28 +220,5 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     offered: t`Available in your organization`,
     offeredOn: t`Members see it in Connectors.`,
     offeredOff: t`Hidden from members, and no one can connect it.`,
-  };
-};
-
-/** The connect dialog's words, in the page's language. */
-export const useConnectAppWords = (): ConnectAppWords => {
-  const { t } = useLingui();
-  return {
-    title: (app) => t`Connect ${app}`,
-    titleAgain: (app) => t`Connect ${app} again`,
-    whoUses: t`Who uses it`,
-    forYou: t`Just you`,
-    forEveryone: t`Everyone`,
-    signInAt: (host) =>
-      t({
-        message: `You’ll sign in at ${host}.`,
-        comment:
-          "{host} is the web address of the sign-in page, e.g. login.microsoftonline.com.",
-      }),
-    cancel: t`Cancel`,
-    signIn: (app) => t`Sign in to ${app}`,
-    consent: t`Consent`,
-    allTools: t`All tools`,
-    connect: t`Connect`,
   };
 };

@@ -1,23 +1,35 @@
+import {
+  applyOperation,
+  definitionManifest,
+} from "@grasp-os/runtime/definition";
+import { schemaHash } from "@grasp-os/runtime/host";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { holdThrowawayStore } from "../src/data-stores.ts";
+import { buildCachePrefix } from "../src/build-cache.ts";
+import { keepThrowawayStore } from "../src/data-stores.ts";
+import { callDraftOn } from "../src/draft-runs.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { testApp } from "./app-definitions.ts";
+import { appOf, testApp, withFiles } from "./app-definitions.ts";
+import type { AppSpec, TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
 import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
+  failedWith,
   outcome,
   previewCall,
   previewLease,
   previewOf,
   previewStores,
   previewWatch,
+  pushedBuild,
   requestFor,
   storeEmptied,
 } from "./previews.ts";
+import { withSandbox } from "./sandbox-holds.ts";
+import { appWith } from "./sealed-apps.ts";
 import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 // An App's preview of its one shared draft (draft-runs.ts), from the
 // page's side: the draft run through the normal runner on the path every
@@ -113,7 +125,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("takes a write of its pages while its server code doesn't build, on the references it last built, its calls saying why", async () => {
+  it("keeps the last build that passed while its server code doesn't build, its pages told why, its calls on that build's server code", async () => {
     const { builder, app, revision, write } = await setUp();
     // Opened once its server code built: its references are kept.
     await previewLease(builder, app);
@@ -131,7 +143,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
       },
       revision
     );
-    const update = await builder.api.apps.preview.update(app, broken, {});
+    const update = failedWith(await pushedBuild(builder, app, broken));
     const titles = outcome(
       await previewCall(
         builder,
@@ -142,51 +154,86 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
         })
       )
     );
-    expect({
-      refreshed: "refresh" in update && update.refresh.revision,
-      serverUnbuilt: "refresh" in update && update.refresh.serverUnbuilt,
-      titles,
-    }).toStrictEqual({
-      refreshed: broken,
-      serverUnbuilt: true,
-      titles: "version.build_failed",
+    expect({ update, titles }).toStrictEqual({
+      // Its gate refused it: the frame keeps what it shows, and hears why;
+      // its calls run the server code that build was built against.
+      update: "page.build_failed",
+      titles: [],
     });
-  });
-
-  it("starts a new store when the draft's schema changes", async () => {
-    const { builder, app, revision, write } = await setUp();
-    const create = await requestFor({ app, revision }, "notes.create", {
-      title: "Before",
-    });
-    await previewCall(builder, app, create);
-    // The same App, with a table more.
-    const next = await write(
-      testApp({
-        name: "Notes",
-        tables: {
-          notes: {
-            fields: { title: "v.string().min(1).max(200)" },
-            access: { read: "appMembers", write: "appMembers" },
-          },
-          tags: {
-            fields: { name: "v.string()" },
-            access: { read: "appMembers", write: "appMembers" },
-          },
-        },
-        permissions: ["permission.ai({ maxOutputTokens: 100 })"],
-      }),
-      revision
-    );
-    const titles = outcome(
-      await previewCall(
-        builder,
-        app,
-        await requestFor({ app, revision: next }, "notes.titles")
-      )
-    );
-    expect(titles).toStrictEqual([]);
   });
 });
+
+/** The Notes App's tables, as its version has them. */
+const notesTables = {
+  notes: {
+    fields: { title: "v.string().min(1).max(200)" },
+    access: { read: "appMembers", write: "appMembers" },
+  },
+} as const;
+
+/** The Notes App with `tables` in place of its own: a schema of its own. */
+const notesWith = (tables: AppSpec["tables"]) =>
+  testApp({
+    name: "Notes",
+    tables,
+    permissions: ["permission.ai({ maxOutputTokens: 100 })"],
+  });
+
+/** The Notes App's tables, with `count` tables more. */
+const withTablesSpec = (count: number): NonNullable<AppSpec["tables"]> => ({
+  ...notesTables,
+  ...Object.fromEntries(
+    Array.from({ length: count }, (_, index) => [
+      `extra${index + 1}`,
+      {
+        fields: { name: "v.string()" },
+        access: { read: "appMembers", write: "appMembers" },
+      },
+    ])
+  ),
+});
+
+/** The Notes App's definition with `count` tables more. */
+const withTables = (count: number) => notesWith(withTablesSpec(count));
+
+/**
+ * The Notes App with its notes' `title` renamed `heading`, by its own ID,
+ * as the data model's rename does, and its code reading it so.
+ */
+const renamedTitle = (): TestApp => {
+  const before = notesWith(notesTables);
+  return appOf(
+    applyOperation(
+      before.definition,
+      { op: "renameField", table: "notes", field: "title", name: "heading" },
+      () => {
+        throw new Error("A rename makes no ID.");
+      }
+    ),
+    {
+      "server/notes.ts": (
+        notesFiles("renamed").files["server/notes.ts"] ?? ""
+      ).replaceAll(/\btitle\b/gu, "heading"),
+    }
+  );
+};
+
+/** The Notes App without a table, its code reading none. */
+const withoutTables = (): TestApp =>
+  testApp(
+    { name: "Notes", permissions: ["permission.ai({ maxOutputTokens: 100 })"] },
+    {
+      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+
+export const titles = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: async () => await Promise.resolve([]),
+});
+`,
+    }
+  );
 
 /**
  * `setUp`'s preview with a note written to its throwaway store, and that
@@ -246,15 +293,56 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     });
   });
 
+  it("starts empty, and keeps what the preview wrote however long nobody uses it", async () => {
+    const { builder, app, revision } = await setUp();
+    const at = { app, revision };
+    const titles = async (): Promise<unknown> =>
+      outcome(
+        await previewCall(builder, app, await requestFor(at, "notes.titles"))
+      );
+    const first = await titles();
+    await previewCall(
+      builder,
+      app,
+      await requestFor(at, "notes.create", { title: "Typed in" })
+    );
+    const [storeId] = await previewStores(app);
+    if (storeId === undefined) {
+      throw new Error("The preview kept no store.");
+    }
+    const stub = inJurisdiction(env, env.DATA_STORES).getByName(storeId);
+    // Ten years on, the store wakes to its alarm.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+    });
+    try {
+      await runInDurableObject(stub, async (_instance, state) => {
+        await state.storage.setAlarm(Date.now());
+      });
+      await runDurableObjectAlarm(stub);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect({
+      first,
+      later: await titles(),
+      emptied: await storeEmptied(storeId),
+    }).toStrictEqual({ first: [], later: ["Typed in"], emptied: false });
+  });
+
   it("keeps its test data when the draft is discarded, for the next draft over the same schema", async () => {
-    const { builder, app, write, titles } = await withNote();
+    const { builder, app, write, storeId, titles } = await withNote();
     const { revision } = await builder.api.drafts.get({ kind: "app", id: app });
     await builder.api.drafts.discard({ kind: "app", id: app }, revision);
     await write(
       { "server/notes.ts": notesFiles("again").files["server/notes.ts"] ?? "" },
       revision + 1
     );
-    await expect(titles()).resolves.toStrictEqual(["Typed in"]);
+    expect({
+      after: await titles(),
+      emptied: await storeEmptied(storeId),
+    }).toStrictEqual({ after: ["Typed in"], emptied: false });
   });
 
   it("forgets a person an admin erased, and keeps everyone else", async () => {
@@ -265,13 +353,14 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     const store = inJurisdiction(env, env.DATA_STORES).getByName(
       storeIdSchema.parse(storeId)
     );
-    const preferencesOf = async (who: string): Promise<number> =>
+    // An import of each staged and never landed: its values are theirs.
+    const stagedOf = async (who: string): Promise<number> =>
       await runInDurableObject(
         store,
         (_instance, state) =>
           state.storage.sql
             .exec<{ count: number }>(
-              "SELECT count(*) AS count FROM sdk_preferences WHERE person_id = ?",
+              "SELECT count(*) AS count FROM sdk_import_rows WHERE principal = ?",
               who
             )
             .one().count
@@ -279,8 +368,10 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     await runInDurableObject(store, (_instance, state) => {
       for (const who of [person.userId, other.userId]) {
         state.storage.sql.exec(
-          "INSERT INTO sdk_preferences (person_id, revision, value_json, updated_at) VALUES (?, 1, '{}', ?)",
+          "INSERT INTO sdk_import_rows (import_id, position, principal, table_name, record_id, value_json, staged_at) VALUES (?, 0, ?, 'notes', ?, '{\"title\":\"Staged\"}', ?)",
+          `import-${who}`,
           who,
+          `record-${who}`,
           Date.now()
         );
       }
@@ -288,22 +379,9 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     await admin.api.members.remove(person.userId);
     await admin.api.members.erase(person.userId, String(person.person.name));
     expect({
-      theirs: await preferencesOf(person.userId),
-      others: await preferencesOf(other.userId),
+      theirs: await stagedOf(person.userId),
+      others: await stagedOf(other.userId),
     }).toStrictEqual({ theirs: 0, others: 1 });
-  });
-
-  it("never makes again the store of a call that read the preview's seed before its test data was reset", async () => {
-    const { builder, app } = await setUp();
-    // A call under way read the seed, then the test data was reset.
-    const { seed } = await previewOf(app).run();
-    await builder.api.apps.preview.resetData(app);
-    const storeId = `throwaway-${crypto.randomUUID()}`;
-    const kept = await refusalOf(previewOf(app).keepStore({ storeId, seed }));
-    expect({ kept, recorded: await previewStores(app) }).toStrictEqual({
-      kept: "app.preview_outdated",
-      recorded: [],
-    });
   });
 
   it("refuses the commit of a call still under way when its test data is reset, and the next call starts empty", async () => {
@@ -368,51 +446,633 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     await expect(storeEmptied(storeId)).resolves.toBeTruthy();
   });
 
-  it("is never held again once emptied, by a call that was already under way", async () => {
+  it("is never kept again once emptied, by a call that was already under way", async () => {
     const { builder, app, storeId } = await withNote();
     await builder.api.apps.preview.resetData(app);
-    const held = await refusalOf(
-      holdThrowawayStore(
-        env,
-        storeIdSchema.parse(storeId),
-        Date.now() + 24 * 60 * 60 * 1000
-      )
+    const kept = await refusalOf(
+      keepThrowawayStore(env, storeIdSchema.parse(storeId))
     );
-    expect({ held, emptied: await storeEmptied(storeId) }).toStrictEqual({
-      held: "data.fixture_discarded",
+    expect({ kept, emptied: await storeEmptied(storeId) }).toStrictEqual({
+      kept: "data.fixture_discarded",
       emptied: true,
     });
   });
+});
 
-  it("empties itself a day after its last use, and its preview starts again on an empty store", async () => {
-    const { storeId, titles } = await withNote();
-    const before = await titles();
-    const stub = inJurisdiction(env, env.DATA_STORES).getByName(storeId);
-    // Its hold ran out.
-    await runInDurableObject(stub, async (_instance, state) => {
-      state.storage.kv.put("grasp_throwaway_until", Date.now() - 1);
-      await state.storage.setAlarm(Date.now() - 1);
+/** The schema App `app`'s preview records its test store holding. */
+const heldSchema = async (
+  app: Parameters<typeof previewStores>[0]
+): Promise<string> =>
+  await runInDurableObject(
+    previewOf(app),
+    (_instance, state) =>
+      state.storage.kv.get<{ schema: string }>("testStore")?.schema ?? ""
+  );
+
+/** The schema hash `files`' definition gives its store. */
+const schemaOfApp = async (files: TestApp): Promise<string> =>
+  await schemaHash(definitionManifest(files.definition).schema);
+
+/**
+ * A migration of the notes from `fromSchema` to `toSchema`, giving each a
+ * category with `handler`.
+ */
+const categoryMigration = (
+  fromSchema: string,
+  toSchema: string,
+  handler: string
+): string => `import { defineMigration, v } from "@grasp-os/sdk";
+
+export default defineMigration({
+  name: "derive-category",
+  table: "notes",
+  fromSchema: ${JSON.stringify(fromSchema)},
+  toSchema: ${JSON.stringify(toSchema)},
+  input: v.object({ title: v.string().min(1).max(200) }),
+  output: v.object({
+    title: v.string().min(1).max(200),
+    category: v.enum(["launch", "general"]).default("general"),
+  }),
+  fixtures: [{ row: { title: "Note" } }],
+  handler: ${handler},
+});
+`;
+
+/** `categoryMigration` that throws on the note "Typed in". */
+const failingMigration = (fromSchema: string, toSchema: string): string =>
+  categoryMigration(
+    fromSchema,
+    toSchema,
+    `(ctx, row) => {
+    if (row.title === "Typed in") {
+      throw new Error("This note can't move.");
+    }
+    return { ...row, category: "general" as const };
+  }`
+  );
+
+/** `categoryMigration` that gives every note the launch category. */
+const derivingMigration = (fromSchema: string, toSchema: string): string =>
+  categoryMigration(
+    fromSchema,
+    toSchema,
+    `(ctx, row) => ({ ...row, category: "launch" as const })`
+  );
+
+/** How many test stores App `app`'s preview names. */
+const storeCount = async (app: Parameters<typeof previewStores>[0]) => {
+  const named = await previewStores(app);
+  return named.length;
+};
+
+/** The test data's titles, read through the preview as it is now. */
+const titlesOf = async (
+  builder: Parameters<typeof previewCall>[0],
+  app: Parameters<typeof requestFor>[0]["app"]
+): Promise<unknown> =>
+  outcome(
+    await previewCall(
+      builder,
+      app,
+      await requestFor({ app, revision: 0 }, "notes.titles")
+    )
+  );
+
+describe(
+  "a draft preview's test data as its data model changes",
+  { timeout: 180_000 },
+  () => {
+    it("follows the build the preview shows: back to the App's version's data model while the draft's change of it is refused with nothing else kept, and on once a change of it passes", async () => {
+      const { builder, app, revision, write, titles } = await withNote();
+      const tableNames = async (): Promise<string[]> => {
+        const tables = await builder.api.apps.preview.tables(app);
+        return tables.map(({ name }) => name).toSorted();
+      };
+      const added = await write(withTables(1), revision);
+      const withTable = { titles: await titles(), tables: await tableNames() };
+      // Nothing kept (a deploy), so the refused change keeps the version.
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        state.storage.kv.delete("built");
+      });
+      const refused = await write(
+        withFiles(withTables(1), {
+          "src/routes/index.tsx": "export default function Desk( {",
+        }),
+        added
+      );
+      const onVersion = { titles: await titles(), tables: await tableNames() };
+      // Its page fixed: the change of the data model passes.
+      await write(
+        withFiles(withTables(1), {
+          "src/routes/index.tsx":
+            notesFiles("drafted").files["src/routes/index.tsx"] ?? "",
+        }),
+        refused
+      );
+      const again = { titles: await titles(), tables: await tableNames() };
+      expect({
+        withTable,
+        onVersion,
+        again,
+        stores: await storeCount(app),
+      }).toStrictEqual({
+        withTable: { titles: ["Typed in"], tables: ["extra1", "notes"] },
+        // The table the version doesn't have went, with what it held.
+        onVersion: { titles: ["Typed in"], tables: ["notes"] },
+        again: { titles: ["Typed in"], tables: ["extra1", "notes"] },
+        stores: 1,
+      });
     });
-    await runDurableObjectAlarm(stub).catch(() => {
-      // The object ends itself once it emptied.
+
+    it("carries its records across a table added, a field added, a field renamed, and a table removed and added again", async () => {
+      const { builder, app, revision, write } = await withNote();
+      const added = await write(withTables(1), revision);
+      const afterTable = await titlesOf(builder, app);
+      const field = await write(
+        notesWith({
+          notes: {
+            fields: {
+              title: "v.string().min(1).max(200)",
+              done: "v.boolean().optional()",
+            },
+            access: { read: "appMembers", write: "appMembers" },
+          },
+        }),
+        added
+      );
+      const afterField = await titlesOf(builder, app);
+      const renamed = await write(renamedTitle(), field);
+      const afterRename = await titlesOf(builder, app);
+      const removed = await write(withoutTables(), renamed);
+      const whileRemoved = await titlesOf(builder, app);
+      await write(notesWith(notesTables), removed);
+      await write(
+        {
+          "server/notes.ts": notesFiles("back").files["server/notes.ts"] ?? "",
+        },
+        removed + 1
+      );
+      expect({
+        afterTable,
+        afterField,
+        afterRename,
+        whileRemoved,
+        back: await titlesOf(builder, app),
+        stores: await storeCount(app),
+      }).toStrictEqual({
+        afterTable: ["Typed in"],
+        afterField: ["Typed in"],
+        afterRename: ["Typed in"],
+        // A draft with no table keeps the store, its records kept aside.
+        whileRemoved: [],
+        back: ["Typed in"],
+        stores: 1,
+      });
     });
-    // Past the hour an isolate holds a store for before asking again.
-    vi.useFakeTimers({
-      toFake: ["Date"],
-      now: Date.now() + 2 * 60 * 60 * 1000,
+
+    it("keeps one store across ten changes of the schema, every record in it", async () => {
+      const { builder, app, write } = await setUp();
+      let { revision } = await builder.api.drafts.get({ kind: "app", id: app });
+      for (let change = 1; change <= 10; change += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one change after another
+        revision = await write(withTables(change), revision);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await previewCall(
+          builder,
+          app,
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await requestFor({ app, revision }, "notes.create", {
+            title: `Change ${change}`,
+          })
+        );
+      }
+      expect({
+        stores: await storeCount(app),
+        titles: await titlesOf(builder, app),
+      }).toStrictEqual({
+        stores: 1,
+        titles: Array.from(
+          { length: 10 },
+          (_, index) => `Change ${index + 1}`
+        ).toSorted(),
+      });
     });
-    try {
+
+    it("empties its test data as a reset does when the store can't take a change, and says which table to the builders and the agent", async () => {
+      const { builder, app, revision, write, storeId } = await withNote();
+      const before = await builder.api.apps.preview.testDataEmptied(app);
+      // Narrower: the records it holds may not fit, and no migration says how.
+      const narrowed = await write(
+        notesWith({
+          notes: {
+            fields: { title: "v.string().max(5)" },
+            access: { read: "appMembers", write: "appMembers" },
+          },
+        }),
+        revision
+      );
+      const titles = await titlesOf(builder, app);
+      const emptied = await builder.api.apps.preview.testDataEmptied(app);
+      const reports = await previewOf(app).reports(narrowed, 0);
+      await vi.waitFor(
+        async () => {
+          await expect(storeEmptied(storeId)).resolves.toBeTruthy();
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+      // Test data added again: nothing is empty any more.
+      await previewCall(
+        builder,
+        app,
+        await requestFor({ app, revision: narrowed }, "notes.create", {
+          title: "New",
+        })
+      );
       expect({
         before,
-        after: await titles(),
-        emptiedForGood: await storeEmptied(storeId),
+        titles,
+        emptied: emptied?.tables,
+        told: reports.problems.map(({ kind, message }) => ({ kind, message })),
+        afterAdded: await builder.api.apps.preview.testDataEmptied(app),
       }).toStrictEqual({
-        before: ["Typed in"],
-        after: [],
-        emptiedForGood: false,
+        before: null,
+        titles: [],
+        emptied: ["notes"],
+        told: [
+          {
+            kind: "warning",
+            message:
+              "The test data was emptied: the change to notes couldn't keep its records.",
+          },
+        ],
+        afterAdded: null,
       });
-    } finally {
-      vi.useRealTimers();
-    }
+    });
+
+    it("lets a call that read the seed before a change emptied the test data go on, on the new store", async () => {
+      const { builder, app, revision, write, storeId } = await withNote();
+      const { seed } = await previewOf(app).run();
+      const narrowed = await write(
+        notesWith({
+          notes: {
+            fields: { title: "v.string().max(5)" },
+            access: { read: "appMembers", write: "appMembers" },
+          },
+        }),
+        revision
+      );
+      await titlesOf(builder, app);
+      const held = await runInDurableObject(
+        previewOf(app),
+        (_instance, state) =>
+          state.storage.kv.get<{ schema: string }>("testStore")?.schema ?? ""
+      );
+      const named = await previewOf(app).testStore({
+        seed,
+        revision: narrowed,
+        schema: held,
+      });
+      await vi.waitFor(
+        async () => {
+          await expect(previewStores(app)).resolves.toStrictEqual([named]);
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+      expect(named).not.toBe(storeId);
+    });
+
+    it("carries its records into a checkpoint restored with an earlier schema, as the draft's next revision", async () => {
+      const { builder, app, revision, write } = await withNote();
+      const subject = { kind: "app", id: app } as const;
+      const [before] = await builder.api.drafts.checkpoints(subject);
+      const changed = await write(withTables(1), revision);
+      await previewCall(
+        builder,
+        app,
+        await requestFor({ app, revision: changed }, "notes.create", {
+          title: "Later",
+        })
+      );
+      await builder.api.drafts.restore(subject, before?.number ?? 0, changed);
+      expect({
+        titles: await titlesOf(builder, app),
+        stores: await storeCount(app),
+      }).toStrictEqual({ titles: ["Later", "Typed in"], stores: 1 });
+    });
+
+    it("refuses a call that read the seed before its test data was reset, and never names that store again", async () => {
+      const { builder, app, storeId } = await withNote();
+      // A call under way read the seed, then the test data was reset.
+      const { seed, shown } = await previewOf(app).run();
+      await builder.api.apps.preview.resetData(app);
+      const refused = await refusalOf(
+        previewOf(app).testStore({
+          seed,
+          revision: shown.revision,
+          schema: "any",
+        })
+      );
+      expect({
+        refused,
+        emptied: await storeEmptied(storeId),
+        named: await previewStores(app),
+      }).toStrictEqual({
+        refused: "app.preview_outdated",
+        emptied: true,
+        named: [],
+      });
+    });
+
+    it("never brings the store back to an older schema for a call of an earlier revision", async () => {
+      const { builder, app, revision, write } = await withNote();
+      const { seed } = await previewOf(app).run();
+      const changed = await write(withTables(1), revision);
+      await titlesOf(builder, app);
+      // A call of the earlier revision, sealed before the change, arrives late.
+      const refused = await refusalOf(
+        previewOf(app).testStore({ seed, revision, schema: "older" })
+      );
+      // And one of the newer revision once the draft moved on again.
+      const again = await write(withTables(2), changed);
+      await titlesOf(builder, app);
+      const late = await refusalOf(
+        previewOf(app).testStore({ seed, revision: changed, schema: "newer" })
+      );
+      expect({
+        refused,
+        late,
+        again: again > changed,
+        titles: await titlesOf(builder, app),
+      }).toStrictEqual({
+        refused: "app.preview_outdated",
+        late: "app.preview_outdated",
+        again: true,
+        titles: ["Typed in"],
+      });
+    });
+
+    it("empties and forgets the stores named before one store per seed, starting the preview on an empty store", async () => {
+      const { builder, app, storeId, titles } = await withNote();
+      // As a preview kept them before: stores named by seed and schema, and
+      // no record of the store it holds now.
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        state.storage.kv.delete("testStore");
+        state.storage.kv.put("seed", "an old seed");
+      });
+      const after = await titles();
+      await vi.waitFor(
+        async () => {
+          await expect(storeEmptied(storeId)).resolves.toBeTruthy();
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+      const named = await previewStores(app);
+      const oldSeed = await runInDurableObject(
+        previewOf(app),
+        (_instance, state) => state.storage.kv.get("seed") ?? null
+      );
+      expect({
+        after,
+        named: named.length,
+        fresh: !named.includes(storeId),
+        oldSeed,
+        titles: await titlesOf(builder, app),
+      }).toStrictEqual({
+        after: [],
+        named: 1,
+        fresh: true,
+        oldSeed: null,
+        titles: [],
+      });
+    });
+
+    it("empties an old store its first try left on the next call, erasure reaching it meanwhile", async () => {
+      const { builder, app } = await withNote();
+      // One the emptying of the stores named before left: still named.
+      const leftover = storeIdSchema.parse(
+        `throwaway-leftover-${crypto.randomUUID()}`
+      );
+      await keepThrowawayStore(env, leftover);
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        const stores = state.storage.kv.get<string[]>("stores") ?? [];
+        state.storage.kv.put("stores", [...stores, leftover]);
+        state.storage.kv.put("oldStores", [leftover]);
+      });
+      await titlesOf(builder, app);
+      await vi.waitFor(
+        async () => {
+          await expect(storeEmptied(leftover)).resolves.toBeTruthy();
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+      await vi.waitFor(
+        async () => {
+          await expect(previewStores(app)).resolves.not.toContain(leftover);
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+    });
+
+    it("moves the store again when its answer to a move never came, so the draft going back works", async () => {
+      const { builder, app, revision, write } = await withNote();
+      const atNotes = await heldSchema(app);
+      const changed = await write(withTables(1), revision);
+      await titlesOf(builder, app);
+      const atMore = await heldSchema(app);
+      // The store took the move, but its answer never came: the object
+      // still records the schema before, and the move it began.
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        const now = state.storage.kv.get<Record<string, unknown>>("testStore");
+        state.storage.kv.put("testStore", {
+          ...now,
+          schema: atNotes,
+          moving: atMore,
+        });
+      });
+      // The draft goes back to the schema the object recorded.
+      await write(notesWith(notesTables), changed);
+      await expect(titlesOf(builder, app)).resolves.toStrictEqual(["Typed in"]);
+    });
+
+    it("answers a call the store refuses as of an older schema as the preview's own refusal, never a publish's", async () => {
+      const { builder, app, revision, write } = await withNote();
+      const atNotes = await heldSchema(app);
+      const changed = await write(withTables(1), revision);
+      await titlesOf(builder, app);
+      // The object records the earlier schema, with nothing under way, while
+      // the store holds the newer one; the draft goes back to the earlier.
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        const now = state.storage.kv.get<Record<string, unknown>>("testStore");
+        state.storage.kv.put("testStore", { ...now, schema: atNotes });
+      });
+      await write(notesWith(notesTables), changed);
+      expect({
+        call: await titlesOf(builder, app),
+        data: await refusalOf(
+          builder.api.apps.preview.records(app, "notes", null)
+        ),
+      }).toStrictEqual({
+        call: "app.preview_outdated",
+        data: "app.preview_outdated",
+      });
+    });
+
+    it("empties its test data, naming the table, when the draft declares a migration from a schema the test data has moved on from", async () => {
+      const { builder, app, revision, write } = await withNote();
+      // An extra table first: the test data moves to that schema.
+      const extra = await write(withTables(1), revision);
+      await titlesOf(builder, app);
+      // Then a field derived by a migration from the published schema.
+      const derived = notesWith({
+        ...withTablesSpec(1),
+        notes: {
+          fields: {
+            title: "v.string().min(1).max(200)",
+            category: 'v.enum(["launch", "general"]).default("general")',
+          },
+          access: { read: "appMembers", write: "appMembers" },
+        },
+      });
+      await write(
+        withFiles(derived, {
+          "server/migrations/derive-category.ts": derivingMigration(
+            await schemaOfApp(notesWith(notesTables)),
+            await schemaOfApp(derived)
+          ),
+        }),
+        extra
+      );
+      const titles = await titlesOf(builder, app);
+      const emptied = await builder.api.apps.preview.testDataEmptied(app);
+      expect({ titles, emptied: emptied?.tables }).toStrictEqual({
+        // Never carried by the plain change, as the migration would have
+        // made the live records differently.
+        titles: [],
+        emptied: ["notes"],
+      });
+    });
+
+    it("resets its test data while a build of the draft is under way, both settling", async () => {
+      const { builder, app, revision, write, storeId } = await withNote();
+      // The write builds the draft as it lands; the reset comes meanwhile.
+      const writing = write(withTables(1), revision);
+      await builder.api.apps.preview.resetData(app);
+      await writing;
+      expect({
+        titles: await titlesOf(builder, app),
+        emptied: await storeEmptied(storeId),
+      }).toStrictEqual({ titles: [], emptied: true });
+    });
+
+    it("empties every test store when its App is removed during a move of the store to a new schema", async () => {
+      const { builder, app, revision, write, storeId } = await withNote();
+      await write(withTables(1), revision);
+      // The call moves the store to the new schema; the App goes meanwhile.
+      const moving = titlesOf(builder, app).catch(() => null);
+      await builder.api.apps.archive(app);
+      await builder.api.apps.remove(app);
+      await moving;
+      await vi.waitFor(
+        async () => {
+          await expect(storeEmptied(storeId)).resolves.toBeTruthy();
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+      await expect(previewStores(app)).resolves.toStrictEqual([]);
+    });
+
+    it("empties its test data when a migration fails on a test record, naming the table, nothing of it applied", async () => {
+      const { builder, app, revision, write, storeId } = await withNote();
+      const withCategory = notesWith({
+        notes: {
+          fields: {
+            title: "v.string().min(1).max(200)",
+            category: 'v.enum(["launch", "general"]).default("general")',
+          },
+          access: { read: "appMembers", write: "appMembers" },
+        },
+      });
+      const migrated = withFiles(withCategory, {
+        "server/migrations/derive-category.ts": failingMigration(
+          await schemaOfApp(notesWith(notesTables)),
+          await schemaOfApp(withCategory)
+        ),
+      });
+      await write(migrated, revision);
+      const titles = await titlesOf(builder, app);
+      await vi.waitFor(
+        async () => {
+          await expect(storeEmptied(storeId)).resolves.toBeTruthy();
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+      const emptied = await builder.api.apps.preview.testDataEmptied(app);
+      expect({
+        titles,
+        emptied: emptied?.tables,
+        stores: await storeCount(app),
+      }).toStrictEqual({ titles: [], emptied: ["notes"], stores: 1 });
+    });
+  }
+);
+
+describe("a draft preview of an App with no page", { timeout: 180_000 }, () => {
+  it("runs its calls on the draft as its gate passed it, with no frame kept to show", async () => {
+    const { owner, app } = await appWith(withoutTables(), "Notes");
+    // What the agent's write waits for: the gate of the draft as it is.
+    await previewOf(app).prepare();
+
+    const answer = await callDraftOn(
+      env,
+      owner,
+      app,
+      JSON.stringify({
+        reference: { name: "notes.titles", kind: "query" },
+        args: {},
+      }),
+      { deadline: Date.now() + 60_000, origin: "page" }
+    );
+
+    expect(outcome(answer)).toStrictEqual([]);
+  });
+
+  it("answers a call as still being prepared once the draft's seal was swept, sealing it again in the background, never within the call", async () => {
+    const { owner, app } = await appWith(withoutTables(), "Notes");
+    await previewOf(app).prepare();
+    const titles = async () =>
+      outcome(
+        await callDraftOn(
+          env,
+          owner,
+          app,
+          JSON.stringify({
+            reference: { name: "notes.titles", kind: "query" },
+            args: {},
+          }),
+          { deadline: Date.now() + 60_000, origin: "page" }
+        )
+      );
+    // Swept from R2, as the build cache's sweep takes what nobody holds.
+    const sealed = await env.FILES.list({
+      prefix: `${buildCachePrefix}draft-seal/${app}/`,
+    });
+    await env.FILES.delete(sealed.objects.map(({ key }) => key));
+
+    const first = await withSandbox({ hold: "inspection" }, async (sandbox) => {
+      const asked = titles();
+      // Sealed again, held: the call answered all the same.
+      await sandbox.reached();
+      const answered = await asked;
+      sandbox.release();
+      return answered;
+    });
+    await vi.waitFor(
+      async () => {
+        await expect(titles()).resolves.toStrictEqual([]);
+      },
+      { timeout: 60_000, interval: 100 }
+    );
+
+    expect(first).toBe("page.build_slow");
   });
 });

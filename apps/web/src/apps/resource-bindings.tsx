@@ -66,9 +66,9 @@ import { firstChoice, formKey, noChoice, targetOf } from "./binding-form.ts";
 // resource-bindings.ts): the models, integrations and the Brain
 // its current version declares, whether a binding serves each now and,
 // when it doesn't, why. An admin binds each one to something that may
-// serve it, and replaces or revokes a binding. Core decides who may (the organization's own admins, never
-// Grasp staff or builders) and checks every choice again; the page only
-// offers the controls to those core gives choices to.
+// serve it, and replaces or revokes a binding. Core decides who may (the
+// organization's admins, never builders) and checks every choice again;
+// the page only offers the controls to those core gives choices to.
 
 /** An App's resources, with the connections an admin may name. */
 export interface ResourcesPage {
@@ -98,10 +98,10 @@ const stateLabels: Readonly<Record<BindingState, MessageDescriptor>> = {
 /** Why a binding no longer serves its resource, by its state. */
 const stateReasons: Readonly<Partial<Record<BindingState, MessageDescriptor>>> =
   {
-    unbound: msg`The App's actions can't use it until an admin binds it.`,
+    unbound: msg`The App can't use this until an admin connects it.`,
     declaration_changed: msg`The current version declares it differently from the version its binding was approved for. Bind it again to approve what it declares now.`,
     contract_changed: msg`What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits.`,
-    grant_lost: msg`What it is bound to can't serve it any more: its permission was revoked, or the model is no longer allowed.`,
+    grant_lost: msg`This no longer works: its access was withdrawn, or the AI model is no longer allowed.`,
     unchecked: msg`The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always.`,
   };
 
@@ -350,7 +350,7 @@ const Revoke = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Revoke the binding of ${alias}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t`The App's next request through it is refused, and actions waiting on it are dropped. Bind it again to use it again.`}
+            {t`The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -511,7 +511,7 @@ const Undeclared = ({
         <CardHeader>
           <WithInfo
             of="title"
-            info={t`The current version doesn't declare these, so they serve nothing until a version declares them again.`}
+            info={t`The current version of the App no longer uses these, so they do nothing for now.`}
           >
             <CardTitle level={3}>{t`No longer declared`}</CardTitle>
           </WithInfo>

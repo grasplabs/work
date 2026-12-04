@@ -8,29 +8,32 @@ import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
+import { platformMistralKey } from "./connect-providers.ts";
 import { createIdp } from "./fake-idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { entraPerson, routed, signedIn, unique, whoami } from "./sign-in.ts";
 
-// What the tests of an interview's endpoints share (interview-turn.test.ts,
-// interview-story.test.ts): someone's link, opened signed in with the
+// What the tests of an interview's endpoints share (interview-voice.test.ts,
+// interview-agreement.test.ts): someone's link, opened signed in with the
 // company's sign-in as the person it was sent to, and the organization's
 // provider with Stephen's two models, faked behind connect
 // (test/model-provider.ts).
 
-/** The organization's default: both roles resolve to it. */
-export const quick = "anthropic/claude-sonnet-4-5";
-/** Its fallback. */
-export const careful = "anthropic/claude-opus-4-8";
-
-/** The models the organization chose for these tests: its default first. */
-export const interviewModels = [quick, careful] as const;
+/**
+ * The models the organization chose for these tests, its default first:
+ * what reads and draws what an interview wrote down. The interview itself
+ * runs on neither.
+ */
+export const interviewModels = [
+  "anthropic/claude-sonnet-4-5",
+  "anthropic/claude-opus-4-8",
+] as const;
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -43,6 +46,29 @@ export const codeOf = async (response: Response) => {
   return [response.status, parsed.success ? parsed.data.code : null];
 };
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * The day an onboarding test runs on (`onTestDay`), and the moment it
+ * starts at, nine in the morning (UTC): what it seeds and what core reads
+ * as today then never fall on two sides of midnight, as they could on the
+ * real clock. Tomorrow's, not a calendar day of its own: the tests' staff
+ * window (sign-in-config.ts) is open from a day before the real clock
+ * until three days after it.
+ */
+export const testDay = isoDay(Date.now() + dayMs);
+export const testDayStartsAt = Date.parse(`${testDay}T09:00:00.000Z`);
+
+/**
+ * The clock, core's too (its objects run in the tests' isolate), at
+ * `testDayStartsAt`, running on from it. Undone with `vi.useRealTimers()`.
+ */
+export const onTestDay = (): void => {
+  vi.useFakeTimers({
+    toFake: ["Date"],
+    now: testDayStartsAt,
+    shouldAdvanceTime: true,
+  });
+};
 
 /**
  * A link as the page holds it: its secret, and the session cookie of the
@@ -210,22 +236,26 @@ export const approveAgreed = async (
 };
 
 /**
- * A fresh onboarding running since yesterday, with one person in Ops (no
- * lead) whose link is out, opened signed in as them, and who agreed to take
- * part unless `participating` is false: their link as the page holds it,
- * and who they are.
+ * A fresh onboarding running since yesterday, with one person (`name`) in
+ * one team (`team`, no lead) whose link is out, opened signed in as them,
+ * and who agreed to take part unless `participating` is false: their link
+ * as the page holds it, and who they are.
  */
-export const openedFor = async ({ participating = true } = {}) => {
+export const openedFor = async ({
+  participating = true,
+  name = "Oli Olsen",
+  team = "Ops",
+} = {}) => {
   const store = onboardingStore(env);
   const person = `oli-${unique()}`;
   // An address of their own, holding nothing of their id on the list.
   const email = `person-${unique()}@acme.test`;
   const roster: Roster = {
-    teams: [{ id: "ops", name: "Ops", lead: null, does: "", off: false }],
+    teams: [{ id: "ops", name: team, lead: null, does: "", off: false }],
     people: [
       {
         id: person,
-        name: "Oli Olsen",
+        name,
         team: "ops",
         email,
         title: "",
@@ -275,7 +305,7 @@ export const answeringWith = async <T>(
   let done = false;
   const fake = await answeringProvider(
     async (requests) => (done ? undefined : await respond(requests)),
-    { models: interviewModels }
+    { models: interviewModels, platformKeys: [platformMistralKey] }
   );
   try {
     return { requests: fake.requests, result: await run() };
@@ -311,13 +341,43 @@ export const countedFor = async (model: string) => {
  * again, or it took a provider reply queued for the test's own drawing, or
  * its `model.call` landed amid the test's audit events, or it
  * gave the team to the brain before the test did. Deleting the alarm isn't
- * enough: the next agreement or drawing sets it again, and one already
- * going runs on.
+ * enough: the next agreement or drawing sets it again.
+ *
+ * An alarm already going when the hold begins runs on: one that fired
+ * between two tests, after the previous one's hold was lifted (each file's
+ * `mockIdp` restores every spy after each test), reached its own intake
+ * amid the next test and took that test's team. So the hold ends with the
+ * held alarm run once: workerd runs one alarm of an object at a time, so
+ * that run starts only once any alarm going before it has ended. The
+ * alarm is then set as it was.
  */
+export const holdAlarmOf = async (
+  store: ReturnType<typeof onboardingStore>
+): Promise<void> => {
+  const { held, runs, set } = await runInDurableObject(
+    store,
+    async (instance, state) => {
+      const spy = vi.spyOn(instance, "alarm").mockResolvedValue();
+      const at = await state.storage.getAlarm();
+      // Long past, whatever a test's clock says (the onboarding's are a
+      // day on, `onTestDay`); workerd takes no time before 1.
+      await state.storage.setAlarm(1);
+      return { held: spy, runs: spy.mock.calls.length, set: at };
+    }
+  );
+  await expect
+    .poll(() => held.mock.calls.length, { timeout: 30_000 })
+    .toBeGreaterThan(runs);
+  if (set !== null) {
+    await runInDurableObject(store, async (_instance, state) => {
+      await state.storage.setAlarm(set);
+    });
+  }
+};
+
+/** Holds the deployment's store's alarm (`holdAlarmOf`). */
 export const holdAlarm = async (): Promise<void> => {
-  await runInDurableObject(onboardingStore(env), (instance) => {
-    vi.spyOn(instance, "alarm").mockResolvedValue();
-  });
+  await holdAlarmOf(onboardingStore(env));
 };
 
 /**
@@ -346,7 +406,8 @@ const leftDueMax = 200;
  * test's `drawNext` or `intakeNext` took (GRA-1974). Each is tried once
  * here, as by a clock a day on, with no model answering: it fails and
  * waits past the test, or is done or given up. From then on only what the
- * test makes due is drawn or taken in.
+ * test makes due is drawn or taken in. A failed run of the company's
+ * opinions is forgotten too: its wait held up the next test's run.
  */
 export const aloneInTheStore = async (): Promise<void> => {
   await holdAlarm();
@@ -368,4 +429,7 @@ export const aloneInTheStore = async (): Promise<void> => {
   if (!settled.result) {
     throw new Error(`Earlier tests left more than ${leftDueMax} things due.`);
   }
+  await runInDurableObject(store, (_instance, state) => {
+    state.storage.sql.exec("DELETE FROM draw_failures WHERE item = 'opinions'");
+  });
 };

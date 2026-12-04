@@ -21,12 +21,8 @@ import type { Acting } from "./auth/identity.ts";
 import type { DraftFiles, DraftState } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
-import {
-  callDraft,
-  filesOfObject,
-  restoreInObject,
-  whoOf,
-} from "./object-drafts.ts";
+import { callObject } from "./durable-objects.ts";
+import { filesOfObject, restoreInObject, whoOf } from "./object-drafts.ts";
 import type { Drafted } from "./object-drafts.ts";
 import { workflowDrafted } from "./workflow-editor.ts";
 import { workflowSteps } from "./workflow-publish.ts";
@@ -259,7 +255,7 @@ const publishedAsIs = async (
   // One key for every try: a try whose answer was lost is answered as the
   // claim it made, never a second one.
   const key = crypto.randomUUID();
-  const claimed = await callDraft(
+  const claimed = await callObject(
     async () => await object().claim(live, whoOf(by), { over: revision, key })
   );
   const steps = kinds[subject.kind];

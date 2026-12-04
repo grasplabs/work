@@ -1,7 +1,5 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import type { ZipAttributes } from "fflate";
-import { SaxesParser } from "saxes";
-import type { SaxesTagNS } from "saxes";
+import { readXml, unzip, zip } from "@grasp-os/sdk/connector/formats";
+import type { XmlElement } from "@grasp-os/sdk/connector/formats";
 
 // The smallest Word document (.docx, Office Open XML) Word opens: the text
 // as plain paragraphs, and, when the call carries one, its effect key as a
@@ -11,9 +9,6 @@ import type { SaxesTagNS } from "saxes";
 
 /** The custom document property a draft carries its effect key in. */
 export const effectPropertyName = "GraspEffect";
-
-/** Every entry's time, so the same input always makes the same bytes. */
-const zipTime = new Date("1980-01-01T00:00:00Z");
 
 const xmlHeader = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
@@ -64,64 +59,14 @@ const customProperties = (key: string): string =>
 /** A Word document of `text`, carrying `key` if there is one. */
 export const wordDocument = (text: string, key: string | null): Uint8Array => {
   const tagged = key !== null;
-  const entry = (content: string): [Uint8Array, ZipAttributes] => [
-    strToU8(content),
-    { mtime: zipTime },
-  ];
-  return zipSync({
+  const encoder = new TextEncoder();
+  const entry = (content: string): Uint8Array => encoder.encode(content);
+  return zip({
     "[Content_Types].xml": entry(contentTypes(tagged)),
     "_rels/.rels": entry(packageRelationships(tagged)),
     "word/document.xml": entry(document(text)),
     ...(tagged ? { "docProps/custom.xml": entry(customProperties(key)) } : {}),
   });
-};
-
-/** What reading an XML part does with each of its elements and texts. */
-interface XmlReading {
-  open: (tag: SaxesTagNS) => void;
-  close: (tag: SaxesTagNS) => void;
-  text: (text: string) => void;
-}
-
-/**
- * The deepest an element may nest: saxes looks through the elements open
- * around each one for the namespaces its names' prefixes stand for, so an
- * element costs time by its depth. Word's own documents nest a few dozen
- * deep, a text box in a table in a table included.
- */
-const maxDepth = 128;
-
-/**
- * Reads the XML part `xml` as XML 1.0 with namespaces (saxes), strictly,
- * its elements and texts in document order, as events: so however deep it
- * nests, it can't exhaust the stack. A DTD is refused, as Office Open XML
- * allows none (ECMA-376 Part 2), so no entity one declares is ever
- * expanded. Throws on anything that isn't well-formed, or nests past
- * {@link maxDepth}.
- */
-const readXml = (xml: string, { open, close, text }: XmlReading): void => {
-  const parser = new SaxesParser({ xmlns: true, position: false });
-  let depth = 0;
-  parser.on("doctype", () => {
-    parser.fail("an Office Open XML part has no DTD");
-  });
-  parser.on("error", (error) => {
-    throw error;
-  });
-  parser.on("opentag", (tag) => {
-    depth += 1;
-    if (depth > maxDepth) {
-      parser.fail("this XML nests too deep to read");
-    }
-    open(tag);
-  });
-  parser.on("closetag", (tag) => {
-    depth -= 1;
-    close(tag);
-  });
-  parser.on("text", text);
-  parser.on("cdata", text);
-  parser.write(xml).close();
 };
 
 /** The largest custom properties part read back. */
@@ -177,15 +122,16 @@ const effectPropertyOf = (xml: string): string | undefined => {
  */
 export const effectKeyOf = (bytes: Uint8Array): string | undefined => {
   try {
-    const custom = unzipSync(bytes, {
+    const custom = unzip(
+      bytes,
       // Only the properties part, and only as large as one key's needs:
       // the file is the person's, and may be anything by now.
-      filter: ({ name, originalSize }) =>
-        name === "docProps/custom.xml" && originalSize <= maxPropertiesBytes,
-    })["docProps/custom.xml"];
+      ({ name, size }) =>
+        name === "docProps/custom.xml" && size <= maxPropertiesBytes
+    )["docProps/custom.xml"];
     return custom === undefined
       ? undefined
-      : effectPropertyOf(strFromU8(custom));
+      : effectPropertyOf(new TextDecoder().decode(custom));
   } catch {
     return undefined;
   }
@@ -201,7 +147,7 @@ const wordNamespaces: ReadonlySet<string> = new Set([
 ]);
 
 /** A WordprocessingML element's local name; `""` for any other element. */
-const wordName = ({ uri, local }: SaxesTagNS): string =>
+const wordName = ({ uri, local }: XmlElement): string =>
   wordNamespaces.has(uri) ? local : "";
 
 const compatibilityNamespace =
@@ -218,13 +164,13 @@ const compatibilityNamespace =
  * understand, and an ignorable namespace's content, are read all the
  * same, and left to the marking.
  */
-const isUnshown = ({ uri, local }: SaxesTagNS, name: string): boolean =>
+const isUnshown = ({ uri, local }: XmlElement, name: string): boolean =>
   (uri === compatibilityNamespace && local === "Fallback") ||
   name === "del" ||
   name === "moveFrom";
 
 /** The value of `tag`'s WordprocessingML attribute `local`, if it has one. */
-const wordAttribute = (tag: SaxesTagNS, local: string): string | undefined =>
+const wordAttribute = (tag: XmlElement, local: string): string | undefined =>
   Object.values(tag.attributes).find(
     (attribute) =>
       wordNamespaces.has(attribute.uri) && attribute.local === local
@@ -240,14 +186,14 @@ const drawingNamespaces: ReadonlySet<string> = new Set([
 ]);
 
 /** A WordprocessingML Drawing element's local name; `""` for any other. */
-const drawingName = ({ uri, local }: SaxesTagNS): string =>
+const drawingName = ({ uri, local }: XmlElement): string =>
   drawingNamespaces.has(uri) ? local : "";
 
 /**
  * Whether a drawing's properties (`wp:docPr`) hide it, as Word's
  * selection pane does: present, but not shown (ECMA-376 Part 1, 20.4.2.5).
  */
-const isHiddenDrawing = ({ attributes }: SaxesTagNS): boolean => {
+const isHiddenDrawing = ({ attributes }: XmlElement): boolean => {
   const hidden = Object.values(attributes).find(
     ({ uri, local }) => uri === "" && local === "hidden"
   )?.value;
@@ -259,7 +205,7 @@ const isHiddenDrawing = ({ attributes }: SaxesTagNS): boolean => {
  * `specVanish`), as Word hides it unless a person asks to see it: the
  * property's own, not one a style gives, which is left to the marking.
  */
-const hidesRun = (tag: SaxesTagNS, name: string): boolean => {
+const hidesRun = (tag: XmlElement, name: string): boolean => {
   if (name !== "vanish" && name !== "specVanish") {
     return false;
   }
@@ -297,7 +243,7 @@ const bodyText = (xml: string): string => {
    * A field's begin, separator or end, a run's `fldChar`: one in what the
    * document doesn't show (an unused fallback, a deletion) is no field's.
    */
-  const fieldChar = (tag: SaxesTagNS): void => {
+  const fieldChar = (tag: XmlElement): void => {
     if (inUnshown > 0) {
       return;
     }
@@ -317,7 +263,7 @@ const bodyText = (xml: string): string => {
    * a run, a field or a drawing, and whether it hides.
    */
   const opened = (
-    tag: SaxesTagNS,
+    tag: XmlElement,
     name: string,
     parent: string | undefined
   ): void => {
@@ -395,11 +341,14 @@ const bodyText = (xml: string): string => {
  */
 export const textOf = (bytes: Uint8Array): string | undefined => {
   try {
-    const main = unzipSync(bytes, {
-      filter: ({ name, originalSize }) =>
-        name === "word/document.xml" && originalSize <= maxDocumentBytes,
-    })["word/document.xml"];
-    return main === undefined ? undefined : bodyText(strFromU8(main));
+    const main = unzip(
+      bytes,
+      ({ name, size }) =>
+        name === "word/document.xml" && size <= maxDocumentBytes
+    )["word/document.xml"];
+    return main === undefined
+      ? undefined
+      : bodyText(new TextDecoder().decode(main));
   } catch {
     return undefined;
   }

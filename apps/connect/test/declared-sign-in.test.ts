@@ -11,10 +11,11 @@ import { exchangeCode } from "../src/oauth-client.ts";
 import type { TokenSet } from "../src/oauth-client.ts";
 import { startConnection } from "../src/oauth.ts";
 import { holdsClassRights } from "../src/provider-rights.ts";
-import { appProvider, grantedAsAsked, providers } from "../src/providers.ts";
+import { appProvider, grantedAsAsked, providerFor } from "../src/providers.ts";
 import type { OAuthProviderConfig } from "../src/providers.ts";
 import {
   auditEvents,
+  classesNow,
   clientOrigin,
   outcome,
   runMaintenance,
@@ -22,6 +23,7 @@ import {
   stateOf,
 } from "./connect.ts";
 import sampleTenant, {
+  sampleTenantApiHost,
   sampleTenantLoginHost,
   sampleTenantScopePrefix,
 } from "./fixtures/sample-tenant-connector.ts";
@@ -65,8 +67,8 @@ import { callTool } from "./tool-calls.ts";
 // AP12 A pinned sign-in whose check never names the tenant (no claim, and
 //      an issuer of any tenant among its issuers), or that takes an
 //      account from a lookup: any tenant's account would do.
-// AP13 Claims read more loosely than the suites' own configs read them:
-//      a claim that's missing, of another type, in another case, or
+// AP13 Claims read more loosely than the suites' configs before them read
+//      them: a claim that's missing, of another type, in another case, or
 //      `"true"` for `true`.
 // AP14 More access than its scopes, or than the classes on ask for: a
 //      class, an implied right, a shared mailbox or a renewal asking a
@@ -76,8 +78,8 @@ import { callTool } from "./tool-calls.ts";
 // AP15 A scope prefix stripping one scope into another's name: a prefix
 //      no URL, one its own scopes start with, or stripped anywhere but
 //      at the start.
-// AP16 A provider ID taking another's place: a suite's config or client
-//      (MICROSOFT_CLIENT_*), the directory's, the documents', an HR
+// AP16 A provider ID taking another's place: a suite's client (its entry
+//      in APP_OAUTH_CLIENTS), the directory's, the documents', an HR
 //      platform's, Composio's or a URL connector's; two connectors for
 //      one provider.
 // AP17 Revoking one token where the grant is the account's: an owed
@@ -85,6 +87,11 @@ import { callTool } from "./tool-calls.ts";
 // AP18 A grant connect can't read counted as held: a consent whose answer
 //      lists no grant kept as holding nothing, forever; a renewal that
 //      dropped what it must hold.
+// AP19 An address counted as the account's at a renewal that didn't
+//      confirm it: a renewed ID token or a userinfo answer for another
+//      account, of another tenant, or without the claims its sign-in
+//      requires; a userinfo read that failed, or was redirected, counted
+//      as confirming the address it had.
 
 const login = `https://${sampleTenantLoginHost}`;
 const client = appClients["sample-tenant"];
@@ -106,7 +113,7 @@ const connect = async (
 const listItems = async (id: string, person: ConnectionPerson) =>
   await callTool(
     { id, person },
-    "v1.boards.items.list",
+    "boards.items.list",
     { board: "board-1" },
     { resource: "board-1" }
   );
@@ -190,6 +197,7 @@ describe("a connector's declared sign-in", () => {
       scope: [...signIn, "Items.ReadWrite"].toSorted(),
     });
     const { connectionId } = await exports.default.finishConnection({
+      ...classesNow,
       person,
       state: stateOf(url),
       code: app.authorize(url, account),
@@ -348,41 +356,13 @@ describe("threat model", () => {
 
   // AP12 is the declarations' alone: runtime's sign-in.test.ts.
 
-  it("AP13: reads an ID token exactly as the suites' own configs do", async () => {
+  it("AP13: reads an ID token as the suites' connectors declare it, no more loosely", async () => {
     const owner = "person:someone";
-    // Microsoft 365's, as its connector will declare it. Entra's default
-    // response mode for the code flow is `query`, so it needs no
-    // `response_mode`, which a record may not set.
-    const microsoft = declared("microsoft", {
-      authorizeUrl:
-        "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize",
-      tokenUrl: "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token",
-      scopes: { openid: "", profile: "", email: "", offline_access: "" },
-      tenant: "guid",
-      idToken: {
-        issuer: "https://login.microsoftonline.com/{tenant}/v2.0",
-        subject: "oid",
-        name: ["preferred_username"],
-        email: ["email", "preferred_username"],
-        claims: { tid: "{tenant}" },
-        sameIssuer: ["idp"],
-      },
-    });
-    // Google Workspace's.
-    const google = declared("google", {
-      authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-      tokenUrl: "https://oauth2.googleapis.com/token",
-      scopes: { openid: "", email: "", profile: "" },
-      params: { access_type: "offline", prompt: "consent", hd: "{tenant}" },
-      tenant: "domain",
-      idToken: {
-        issuer: ["https://accounts.google.com", "accounts.google.com"],
-        subject: "sub",
-        name: ["email"],
-        email: ["email"],
-        claims: { hd: "{tenant}", email_verified: true },
-      },
-    });
+    const microsoft = providerFor("microsoft");
+    const google = providerFor("google");
+    if (microsoft?.kind !== "oauth" || google?.kind !== "oauth") {
+      throw new Error("Microsoft 365's and Google Workspace's sign-ins");
+    }
     const entra = `https://login.microsoftonline.com/${acmeTenant}/v2.0`;
     const microsoftBase = {
       iss: entra,
@@ -410,6 +390,9 @@ describe("threat model", () => {
         ...microsoftBase,
         iss: entra.replace(acmeTenant, otherTenant),
       },
+      // An issuer is compared exactly, as OpenID Connect has it (Core
+      // 3.1.3.7). Entra writes the tenant's GUID in lower case.
+      issuerInCase: { ...microsoftBase, iss: entra.toUpperCase() },
       sameIssuer: { ...microsoftBase, idp: entra },
       guest: { ...microsoftBase, idp: "https://sts.windows.net/other/" },
       numberGuest: { ...microsoftBase, idp: 1 },
@@ -446,66 +429,108 @@ describe("threat model", () => {
       otherClient: { ...googleBase, aud: clients.microsoft.id },
       emptySubject: { ...googleBase, sub: "" },
     };
-    /** The cases \`ours\` and \`theirs\` read differently. */
-    const differing = async (
-      ours: OAuthProviderConfig,
-      theirs: OAuthProviderConfig,
+    /** The cases `provider` takes an account from, each with its subject. */
+    const accepted = async (
+      provider: OAuthProviderConfig,
       tenant: string,
       clientId: string,
       cases: Record<string, unknown>
     ) => {
-      const results = await Promise.all(
+      const accounts = await Promise.all(
         Object.entries(cases).map(async ([name, claims]) => {
           const tokens: TokenSet = {
             accessToken: "access",
             expiresAt: Date.now() + 3_600_000,
             idToken: unsignedJwt(claims),
           };
-          return {
-            name,
-            declared: await ours.account(tokens, tenant, clientId, owner),
-            suite: await theirs.account(tokens, tenant, clientId, owner),
-            subjects: [ours.subject?.(tokens), theirs.subject?.(tokens)],
-          };
+          const account = await provider.account(
+            tokens,
+            tenant,
+            clientId,
+            owner
+          );
+          return account === null
+            ? []
+            : [{ name, account, subject: provider.subject?.(tokens) }];
         })
       );
-      return results.filter(
-        ({ declared: one, suite, subjects: [ourSubject, theirSubject] }) =>
-          JSON.stringify(one) !== JSON.stringify(suite) ||
-          ourSubject !== theirSubject
-      );
+      return accounts.flat();
     };
     await expect(
-      differing(
-        microsoft,
-        providers.microsoft,
-        acmeTenant,
-        clients.microsoft.id,
-        microsoftCases
-      )
-    ).resolves.toStrictEqual([]);
+      accepted(microsoft, acmeTenant, clients.microsoft.id, microsoftCases)
+    ).resolves.toStrictEqual([
+      {
+        name: "member",
+        account: {
+          id: "oid-1",
+          name: "ada@acme.test",
+          email: "ada.lovelace@acme.test",
+        },
+        subject: "oid-1",
+      },
+      {
+        name: "noEmail",
+        account: { id: "oid-1", name: "ada@acme.test", email: "ada@acme.test" },
+        subject: "oid-1",
+      },
+      {
+        name: "noName",
+        account: { id: "oid-1", name: null, email: "ada.lovelace@acme.test" },
+        subject: "oid-1",
+      },
+      {
+        name: "neither",
+        account: { id: "oid-1", name: null, email: null },
+        subject: "oid-1",
+      },
+      {
+        name: "emptyEmail",
+        account: { id: "oid-1", name: "ada@acme.test", email: "" },
+        subject: "oid-1",
+      },
+      {
+        name: "tenantInCase",
+        account: {
+          id: "oid-1",
+          name: "ada@acme.test",
+          email: "ada.lovelace@acme.test",
+        },
+        subject: "oid-1",
+      },
+      {
+        name: "sameIssuer",
+        account: {
+          id: "oid-1",
+          name: "ada@acme.test",
+          email: "ada.lovelace@acme.test",
+        },
+        subject: "oid-1",
+      },
+    ]);
     await expect(
-      differing(
-        google,
-        providers.google,
-        acmeDomain,
-        clients.google.id,
-        googleCases
-      )
-    ).resolves.toStrictEqual([]);
-    // The one difference: an issuer is compared exactly, as OpenID
-    // Connect has it (Core `3.1.3.7), where Entra's config read it without
-    // case. Entra writes the tenant's GUID in lower case.
-    const upper = await differing(
-      microsoft,
-      providers.microsoft,
-      acmeTenant,
-      clients.microsoft.id,
-      { issuerInCase: { ...microsoftBase, iss: entra.toUpperCase() } }
-    );
-    expect(
-      upper.map(({ declared: one, suite }) => [one, suite === null])
-    ).toStrictEqual([[null, false]]);
+      accepted(google, acmeDomain, clients.google.id, googleCases)
+    ).resolves.toStrictEqual([
+      {
+        name: "member",
+        account: { id: "g-1", name: "ada@acme.test", email: "ada@acme.test" },
+        subject: "g-1",
+      },
+      {
+        name: "bareIssuer",
+        account: { id: "g-1", name: "ada@acme.test", email: "ada@acme.test" },
+        subject: "g-1",
+      },
+      {
+        name: "domainInCase",
+        account: { id: "g-1", name: "ada@acme.test", email: "ada@acme.test" },
+        subject: "g-1",
+      },
+      {
+        name: "noEmail",
+        account: { id: "g-1", name: null, email: null },
+        subject: "g-1",
+      },
+    ]);
   });
 
   it("AP14: a consent never asks for more than the declared scopes of the classes on", async () => {
@@ -549,24 +574,35 @@ describe("threat model", () => {
       // Names an object has of its own: no right, and nothing they take in.
       inherited: "openid constructor __proto__ hasOwnProperty",
     };
+    const connected: Record<string, string> = {};
     const ids: Record<string, string> = {};
     for (const [name, granted] of Object.entries(grants)) {
       app.options.granted = granted;
       const person = someone();
       // oxlint-disable-next-line no-await-in-loop -- each with its own grant
-      ids[name] = await connect(person, accountOf(person));
+      connected[name] = await outcome(
+        connect(person, accountOf(person), { classes: ["read-own"] }).then(
+          (id) => {
+            ids[name] = id;
+          }
+        )
+      );
     }
-    await exports.default.requireClassRights({ classes: ["read-own"] });
-    expect({
-      prefixed: await statusOf(ids.prefixed ?? ""),
-      inside: await statusOf(ids.inside ?? ""),
-      inherited: await statusOf(ids.inherited ?? ""),
-    }).toStrictEqual({
-      prefixed: "active",
-      inside: "needs_reauth",
-      inherited: "needs_reauth",
+    expect(connected).toStrictEqual({
+      prefixed: "ok",
+      inside: "connection.consent_partial",
+      inherited: "connection.consent_partial",
     });
-    // A class whose rights it was never granted asks it again too.
+    // The same reading holds a grant to the classes turned on later.
+    expect({
+      inside: holdsClassRights("sample-tenant", grants.inside, ["read-own"]),
+      inherited: holdsClassRights("sample-tenant", grants.inherited, [
+        "read-own",
+      ]),
+    }).toStrictEqual({ inside: false, inherited: false });
+    // A class whose rights it was never granted asks it again.
+    await exports.default.requireClassRights({ classes: ["read-own"] });
+    await expect(statusOf(ids.prefixed ?? "")).resolves.toBe("active");
     await exports.default.requireClassRights({ classes: ["reach-others"] });
     await expect(statusOf(ids.prefixed ?? "")).resolves.toBe("needs_reauth");
   });
@@ -677,7 +713,7 @@ describe("threat model", () => {
     expect(before).toContain("Account.Read");
   });
 
-  it("AP16: a suite's own config stands, and a declared provider's client is its own entry", async () => {
+  it("AP16: a declared provider's client is its own entry, a suite's too", async () => {
     const person = someone();
     const request = {
       person,
@@ -686,8 +722,8 @@ describe("threat model", () => {
       returnTo: "/",
       tenant: acmeTenant,
     } as const;
-    // An apps' entry under a suite's name changes nothing of the suite's
-    // flow: connect's own config, its endpoint and its client.
+    // A suite's client is its entry under its own name, at the endpoint
+    // its connector declares.
     const { url } = await startConnection(
       {
         ...env,
@@ -703,7 +739,7 @@ describe("threat model", () => {
       client: suite.searchParams.get("client_id"),
     }).toStrictEqual({
       endpoint: `https://login.microsoftonline.com/${acmeTenant}/oauth2/v2.0/authorize`,
-      client: clients.microsoft.id,
+      client: "apps-microsoft",
     });
     // The fixture's client is its own entry, found by its name only.
     await expect(
@@ -720,6 +756,114 @@ describe("threat model", () => {
         )
       )
     ).resolves.toBe("connection.provider_unavailable");
+  });
+
+  it("AP19: confirms an address at a renewal only for the same account, with the claims its sign-in requires", async () => {
+    const userinfo = `https://${sampleTenantApiHost}/v1/userinfo`;
+    const workspace = declared("sample-userinfo", {
+      authorizeUrl: "https://accounts.example.test/o/oauth2/v2/auth",
+      tokenUrl: "https://oauth2.example.test/token",
+      scopes: { openid: "", email: "" },
+      tenant: "domain",
+      idToken: {
+        issuer: "https://accounts.example.test",
+        subject: "sub",
+        email: ["email"],
+        claims: { hd: "{tenant}", email_verified: true },
+        userinfo,
+      },
+    });
+    const { confirmAddress } = workspace;
+    if (confirmAddress === undefined) {
+      throw new Error("A sign-in that confirms addresses");
+    }
+    const base = {
+      sub: "g-1",
+      hd: acmeDomain,
+      email: "Ada@acme.test",
+      email_verified: true,
+    };
+    const answers = new Map<string, Response>();
+    const sent: { url: string; authorization: string | null }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      sent.push({
+        url: request.url,
+        authorization: request.headers.get("authorization"),
+      });
+      return await Promise.resolve(
+        answers.get(request.headers.get("authorization") ?? "") ??
+          new Response("Not found", { status: 404 })
+      );
+    });
+    const renewed = async (claims: Record<string, unknown>) =>
+      await confirmAddress(
+        {
+          accessToken: "access",
+          expiresAt: Date.now() + 3_600_000,
+          idToken: unsignedJwt({
+            iss: "https://accounts.example.test",
+            aud: "client",
+            ...claims,
+          }),
+        },
+        acmeDomain,
+        "client",
+        "g-1"
+      );
+    const fromUserinfo = async (token: string, answer: Response) => {
+      answers.set(`Bearer ${token}`, answer);
+      return await confirmAddress(
+        { accessToken: token, expiresAt: Date.now() + 3_600_000 },
+        acmeDomain,
+        "client",
+        "g-1"
+      );
+    };
+    await expect(
+      Promise.all([
+        renewed(base),
+        renewed({ ...base, sub: "g-2" }),
+        renewed({ ...base, hd: "evil.test" }),
+        renewed({ ...base, email_verified: false }),
+      ])
+    ).resolves.toStrictEqual(["ada@acme.test", null, null, null]);
+    // A renewal without its ID token, or with one that isn't for Grasp's
+    // client, asks the userinfo endpoint for the token just renewed.
+    await expect(
+      Promise.all([
+        fromUserinfo("same", Response.json(base)),
+        fromUserinfo("other-account", Response.json({ ...base, sub: "g-2" })),
+        fromUserinfo(
+          "other-tenant",
+          Response.json({ ...base, hd: "evil.test" })
+        ),
+        fromUserinfo(
+          "unverified",
+          Response.json({ ...base, email_verified: "true" })
+        ),
+        fromUserinfo("not-json", new Response("<html>")),
+        fromUserinfo("failed", Response.json(base, { status: 500 })),
+        fromUserinfo(
+          "redirected",
+          new Response(null, {
+            status: 302,
+            headers: { location: "https://evil.test/userinfo" },
+          })
+        ),
+      ])
+    ).resolves.toStrictEqual([
+      "ada@acme.test",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(new Set(sent.map(({ url }) => url))).toStrictEqual(
+      new Set([userinfo])
+    );
   });
 
   it("AP17: an owed revoke never ends the grant its account consented to again", async () => {

@@ -2,6 +2,7 @@ import { applyPartial } from "@grasp-os/shared/chat";
 import type {
   ChatMessage,
   ChatPartial,
+  ChatStop,
   ChatQuestion,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
@@ -129,7 +130,9 @@ interface TabView {
   messages: ChatMessage[];
   partial: ChatPartial | null;
   running: boolean;
-  stopped: string | null;
+  stopped: ChatStop | null;
+  /** Whether it offers Continue for a turn cut off. */
+  cutOff: boolean;
   /** The questions it shows waiting for the agent, by their words. */
   queued: string[];
 }
@@ -142,8 +145,8 @@ const notHeld = (): void => {
 /**
  * Opens the chat `chatId` in a tab on `chats`, from its start: the chat as
  * the tab shows it, kept up to date as its updates come, folded as the web
- * app's page folds them (a message it has sent again in place, new ones
- * after). `reconnect` follows it again on another connection after the
+ * app's page folds them (a window in place of what it had, a message that
+ * reads otherwise in place of the one it had, new ones after). `reconnect` follows it again on another connection after the
  * last message the tab has, as the page does once its connection dropped;
  * `hold` stops it taking updates (a page busy, or slow) until `release`.
  */
@@ -153,6 +156,7 @@ export const openTab = async (chats: Chats, chatId: string) => {
     partial: null,
     running: false,
     stopped: null,
+    cutOff: false,
     queued: [],
   };
   /** Every update the tab took, as it came, oldest first. */
@@ -164,19 +168,19 @@ export const openTab = async (chats: Chats, chatId: string) => {
     release: notHeld,
   };
   const fold = (update: ChatUpdate): void => {
-    const last = view.messages.at(-1)?.id ?? 0;
-    const again = new Map(
-      update.messages.flatMap((message) =>
-        message.id <= last ? [[message.id, message] as const] : []
-      )
+    const kept = update.older === undefined ? view.messages : [];
+    const last = kept.at(-1)?.id ?? 0;
+    const replaced = new Map(
+      (update.replaced ?? []).map((message) => [message.id, message] as const)
     );
     view.messages = [
-      ...view.messages.map((message) => again.get(message.id) ?? message),
+      ...kept.map((message) => replaced.get(message.id) ?? message),
       ...update.messages.filter(({ id }) => id > last),
     ];
     view.partial = applyPartial(view.partial, update.partial);
     view.running = update.running;
     view.stopped = update.stopped;
+    view.cutOff = update.cutOff;
     view.queued = (update.queued ?? []).map(({ text }) => text);
   };
   /** Takes `update` once the tab takes updates again. */
@@ -217,6 +221,8 @@ export const openTab = async (chats: Chats, chatId: string) => {
     state: () => ({ running: view.running, stopped: view.stopped }),
     /** The questions the tab shows waiting for the agent, by their words. */
     queued: (): string[] => view.queued,
+    /** Whether the tab offers Continue for a turn cut off. */
+    cutOff: (): boolean => view.cutOff,
     /**
      * Every update the tab took, oldest first, as JSON: from `from`, the
      * count it had then.

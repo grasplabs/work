@@ -261,10 +261,15 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "AUDIT_ARCHIVE",
   "AUDIT_LOG",
   "BETTER_AUTH_SECRET",
+  // What the admin's calls are signed from (core's src/console-signed.ts).
+  "ADMIN_CALL_SECRET",
+  "ADMIN_CALL_SECRET_PREVIOUS",
   // The Chat SDK's state for Stephen's door (core's @grasp-os/chat/state).
   "CHAT_STATE",
   // One chat's agent (core's src/chat-session.ts).
   "CHAT_SESSIONS",
+  // One person's conversation in a chat app thread (core's src/channel-conversation.ts).
+  "CHANNEL_CONVERSATIONS",
   "BRAIN_OBJECTS",
   // The Brain's store (core's src/brain-next.ts).
   "BRAIN_STORE",
@@ -533,6 +538,20 @@ export const grantReviewSchema = z.strictObject({
 });
 export type GrantReview = z.infer<typeof grantReviewSchema>;
 
+/**
+ * A connection a permission names, as its reader may see it: by its
+ * account, else its provider (`named`), where connect lists it to them, a
+ * shared one or their own, as a workflow's Triggers tab names it; as
+ * another person's own (`personal`), never by its account, which is
+ * usually that person's address, and by its owner only where the request
+ * already shows them, as the one who asked; or as disconnected, or gone
+ * from connect (`disconnected`).
+ */
+export type ConnectionLabel =
+  | { kind: "named"; name: string }
+  | { kind: "personal"; ownerUserId: string | null }
+  | { kind: "disconnected" };
+
 /** One permission, as the API returns it. */
 export interface Permission {
   id: PermissionId;
@@ -575,6 +594,12 @@ export interface Permission {
    */
   workflowNames?: Record<string, string>;
   /**
+   * The connections it names, as its object or its trigger's connection,
+   * by ID, as the reader may see each (`ConnectionLabel`). Absent where it
+   * names none, or connect didn't answer.
+   */
+  connectionLabels?: Record<string, ConnectionLabel>;
+  /**
    * For an independent workflow's permission on one of an App's functions
    * (an `app` object with its `function`), that function's path in the
    * App's current version, such as `tasks.create`: so whoever decides it
@@ -597,7 +622,7 @@ export interface PermissionsApi {
   request: (request: PermissionRequest) => Promise<Permission>;
   /**
    * Grants a requested permission, the admin's own request included.
-   * Admins only, never Grasp staff; audited. `reviewed.version` is the
+   * Admins only; audited. `reviewed.version` is the
    * version of the App
    * the admin reviewed, the one current as they decided (null for an
    * agent's permission, or an App with none current): the grant approves
@@ -607,12 +632,12 @@ export interface PermissionsApi {
   grant: (id: string, reviewed: GrantReview) => Promise<Permission>;
   /**
    * Revokes a permission; the next call that needs it is refused. Admins
-   * only, never Grasp staff; audited.
+   * only; audited.
    */
   revoke: (id: string) => Promise<Permission>;
   /**
    * Declines a requested permission, which can then never be granted.
-   * Admins only, never Grasp staff; audited as a revoke. Refused with
+   * Admins only; audited as a revoke. Refused with
    * `permission.not_requested`, changing nothing, once it is no longer
    * requested: a decline read before someone granted it leaves the grant.
    */
@@ -678,9 +703,15 @@ export type Authority = z.infer<typeof authoritySchema>;
  * (`workflowRun`, core's workflows/resource-calls.ts). The host sets it,
  * like the authority.
  */
+const chatContextSchema = chatRefSchema.extend({ type: z.literal("chat") });
+const appContextSchema = z.strictObject({
+  type: z.literal("app"),
+  appId: appIdSchema,
+});
+
 export const workContextSchema = z.discriminatedUnion("type", [
-  chatRefSchema.extend({ type: z.literal("chat") }),
-  z.strictObject({ type: z.literal("app"), appId: appIdSchema }),
+  chatContextSchema,
+  appContextSchema,
   z.strictObject({
     type: z.literal("workflowRun"),
     workflowId: workflowResourceIdSchema,
@@ -695,17 +726,29 @@ export const workContextSchema = z.discriminatedUnion("type", [
 ]);
 export type WorkContext = z.infer<typeof workContextSchema>;
 
+/**
+ * Where a held call came from: a chat or an App. Connect holds a call
+ * for a person there (`interactive`), which an independent workflow's
+ * never is, or of an agent's turn nobody asked for (`unattended`), and
+ * refuses to hold one of a run's.
+ */
+export const heldContextSchema = z.discriminatedUnion("type", [
+  chatContextSchema,
+  appContextSchema,
+]);
+export type HeldContext = z.infer<typeof heldContextSchema>;
+
 /** Why a permission call was refused. */
 export const permissionErrors = defineErrorFamily({
-  "permission.denied": "This App or agent has no permission to do that.",
+  "permission.denied":
+    "Grasp doesn't have access to do this, so nothing was done.",
   "permission.context_invalid":
     "This App or agent can't work in that chat or App, or it doesn't exist.",
   "permission.person_inactive":
-    "The person this acts for no longer has access to this deployment.",
+    "The person this runs for no longer has access to Grasp.",
   "permission.invalid": "That isn't a valid permission request.",
-  "permission.not_found": "There's no such permission.",
-  "permission.not_requested":
-    "This request was answered already, so it can no longer be granted or declined.",
+  "permission.not_found": "This request no longer exists. Reload the page.",
+  "permission.not_requested": "Someone already answered this request.",
   "permission.conflict":
     "This App or agent already has a permission with that binding name.",
   "permission.denied_before":

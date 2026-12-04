@@ -1,6 +1,7 @@
 import {
   composioConsentText,
   composioKeyConsentText,
+  connectErrors,
 } from "@grasp-os/shared/connect";
 import {
   readRelayRequest,
@@ -21,10 +22,8 @@ import {
   openRpc,
   outcome,
   routed,
-  signedIn,
   signedInApi,
   signedInWithRole,
-  staffPerson,
   withSignIn,
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -226,6 +225,58 @@ describe("connecting an account", () => {
     );
   });
 
+  it("returns a sign-in the setup started, and the provider refused, to that step with why", async () => {
+    const anna = await person();
+    const { url } = await anna.connections.start({
+      provider: "microsoft",
+      scope: "personal",
+      returnTo: "/setup?step=company",
+    });
+    const authorization = new URL(url);
+    const refused = await backFromProvider(anna.session, {
+      error: "access_denied",
+      state: authorization.searchParams.get("state") ?? "",
+    });
+    expect(refused.headers.get("location")).toBe(
+      `${clientOrigin}/setup?step=company&connectionError=connection.provider_refused`
+    );
+  });
+
+  it("returns a failed sign-in to where it started only for the person who started it", async () => {
+    const anna = await person();
+    const mallory = await person();
+    const { url } = await mallory.connections.start({
+      provider: "microsoft",
+      scope: "personal",
+      returnTo: "/setup?step=sources",
+    });
+    const authorization = new URL(url);
+    const swapped = await backFromProvider(anna.session, {
+      error: "access_denied",
+      state: authorization.searchParams.get("state") ?? "",
+    });
+    expect(swapped.headers.get("location")).toBe(
+      `${clientOrigin}/connectors?connectionError=connection.flow_invalid`
+    );
+  });
+
+  it("returns a failed sign-in started elsewhere to the Integrations page", async () => {
+    const anna = await person();
+    const { url } = await anna.connections.start({
+      provider: "microsoft",
+      scope: "personal",
+      returnTo: "/connectors/microsoft",
+    });
+    const authorization = new URL(url);
+    const refused = await backFromProvider(anna.session, {
+      error: "access_denied",
+      state: authorization.searchParams.get("state") ?? "",
+    });
+    expect(refused.headers.get("location")).toBe(
+      `${clientOrigin}/connectors?connectionError=connection.provider_refused`
+    );
+  });
+
   it("sends the browser back only to a path on this origin", async () => {
     const anna = await person();
     const elsewhere = [
@@ -269,17 +320,40 @@ describe("connecting an account", () => {
     );
   });
 
-  it("is refused to Grasp staff", async () => {
-    const session = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core } = await openRpc(session);
+  it("is refused for a suite whose connector the catalog doesn't list, as for a connector it doesn't", async () => {
+    const { session } = await signedInWithRole(idp, "user");
+    // Connect as a release would be whose suite's connector the catalog
+    // leaves out: it lists no tools of any entry.
+    const unlisted: Env = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          if (name === "catalogTools") {
+            return async (): Promise<never> => {
+              await Promise.resolve();
+              throw connectErrors.create("connect.catalog_entry_not_found");
+            };
+          }
+          const value: unknown = Reflect.get(target, name);
+          // An RPC stub's method, called on the stub: never its `bind`,
+          // which the stub would take for a method of connect's.
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      }),
+    };
+    const { core } = await openRpc(session, { coreEnv: unlisted });
     const { connections } = core.authenticate();
-    const started = await Promise.all(
-      (["personal", "shared"] as const).map(
-        async (scope) =>
-          await outcome(connections.start({ provider: "microsoft", scope }))
-      )
-    );
-    expect(started).toStrictEqual(["role.forbidden", "role.forbidden"]);
+    await expect(
+      Promise.all([
+        outcome(
+          connections.start({ provider: "microsoft", scope: "personal" })
+        ),
+        outcome(connections.start({ provider: "linear", scope: "personal" })),
+      ])
+    ).resolves.toStrictEqual(["connection.invalid", "connection.invalid"]);
   });
 
   it("of a shared account is for admins only", async () => {
@@ -416,13 +490,19 @@ describe("the catalog", () => {
       {
         entry: "connector:linear",
         description: null,
-        group: "Other",
+        group: "Projects and tasks",
         auth: "managed",
       },
       {
         entry: "connector:notion",
         description: null,
-        group: "Other",
+        group: "Files and documents",
+        auth: "managed",
+      },
+      {
+        entry: "connector:sentry",
+        description: null,
+        group: "Developer tools",
         auth: "managed",
       },
       {
@@ -799,6 +879,7 @@ describe("offering catalog entries", () => {
         "google:false",
         "linear:true",
         "notion:true",
+        "sentry:true",
         "hubspot:false",
         "acme_erp:true",
         "acme_crm:true",
@@ -812,6 +893,7 @@ describe("offering catalog entries", () => {
         "native:microsoft",
         "connector:linear",
         "connector:notion",
+        "connector:sentry",
         "composio:acme_erp",
         "composio:acme_crm",
         "composio:mail",
@@ -913,6 +995,7 @@ describe("offering catalog entries", () => {
       "native:google",
       "connector:linear",
       "connector:notion",
+      "connector:sentry",
       "composio:hubspot",
       "composio:acme_erp",
       "composio:acme_crm",
@@ -951,16 +1034,12 @@ describe("offering catalog entries", () => {
     ).resolves.toHaveLength(4);
   });
 
-  it("is changed by the organization's admins only, never by staff, and only for entries there can be", async () => {
+  it("is changed by the organization's admins only, and only for entries there can be", async () => {
     const admin = await person("admin");
     const anna = await person();
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const { core: staffCore } = await openRpc(staffSession);
-    const staff = staffCore.authenticate().connections;
     await expect(
       Promise.all([
         outcome(anna.connections.setOffered("native", "microsoft", false)),
-        outcome(staff.setOffered("native", "microsoft", false)),
         outcome(admin.connections.setOffered("native", "hubspot", false)),
         outcome(admin.connections.setOffered("composio", "Not A Slug", false)),
         // A slug, but of no toolkit Composio lists: a typo hides nothing.
@@ -970,7 +1049,6 @@ describe("offering catalog entries", () => {
         outcome(admin.connections.setOffered("other" as never, "x", false)),
       ])
     ).resolves.toStrictEqual([
-      "role.forbidden",
       "role.forbidden",
       "connection.invalid",
       "connection.invalid",

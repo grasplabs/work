@@ -1,6 +1,8 @@
 import type {
   CatalogTool,
   ComposioToolRule,
+  ConnectionToolChoice,
+  ConnectorToolView,
   ListedConnection,
 } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -12,8 +14,10 @@ import type { Integration } from "./integrations.ts";
 // What an admin chooses Grasp may do with a Composio toolkit's tools, when
 // connecting it and later on its page: which tools to allow, and which of
 // those only read; and an app's tools as the app parts (app/) draw
-// them. Kept apart from the screens so what they submit can be tested
-// without Composio.
+// them: a Composio connection's from the connection, a connector's or a
+// suite's from what core answers for one connection (GRA-2383), or for an
+// admin's block view. Kept apart from the screens so what they submit can
+// be tested without Composio.
 
 /** One tool the admin allows, and whether they say it only reads. */
 export interface AllowedTool {
@@ -106,15 +110,14 @@ export const allowedOf = (connection: ListedConnection): AllowedTool[] =>
 
 /**
  * The connection whose tools `identity` may change on `integration`'s page:
- * its active shared Composio connection, for an admin who isn't Grasp
- * staff (connect leaves the choice to the client's admins). A native
- * connector's tools are fixed.
+ * its active shared Composio connection, for an admin (connect leaves the
+ * choice to the client's admins). A native connector's tools are fixed.
  */
 export const changeableConnectionOf = (
   integration: Integration,
-  identity: Pick<Identity, "role" | "staff">
+  identity: Pick<Identity, "role">
 ): ListedConnection | undefined =>
-  isAdmin(identity.role) && !identity.staff && integration.source === "composio"
+  isAdmin(identity.role) && integration.source === "composio"
     ? integration.connections.find(
         ({ scope, status, tools }) =>
           scope === "shared" && status === "active" && tools !== undefined
@@ -127,10 +130,11 @@ export const changeableConnectionOf = (
  * may do with it through `connection`. A Composio connection allows the
  * tools its admin chose, each as its rule says, but connect runs a tool
  * as a read only while Composio says it only reads: a read saved of any
- * other tool is a write here too. A native one allows every tool; with
- * none, nothing is allowed. A tool the connection allows that the toolkit
- * no longer offers comes last, under `goneGroup`, as a write, which is
- * how connect runs it, so it can still be taken away.
+ * other tool is a write here too. A connector's or a suite's choices
+ * aren't in the connection (`chosenToolsOf`): each is Never here, shown
+ * as counts alone (`App.chosen`). A tool the connection allows that the
+ * toolkit no longer offers comes last, under `goneGroup`, as a write,
+ * which is how connect runs it, so it can still be taken away.
  */
 export const appToolsOf = (
   tools: readonly CatalogTool[],
@@ -143,13 +147,7 @@ export const appToolsOf = (
       ? undefined
       : allowedOf(connection);
   const choiceOf = (tool: CatalogTool): AppToolChoice => {
-    if (connection === undefined) {
-      return "never";
-    }
-    if (allowed === undefined) {
-      return tool.readOnly ? "read" : "write";
-    }
-    const rule = allowed.find(({ name }) => name === tool.name);
+    const rule = allowed?.find(({ name }) => name === tool.name);
     if (rule === undefined) {
       return "never";
     }
@@ -176,6 +174,85 @@ export const appToolsOf = (
     }));
   return [...listed, ...gone];
 };
+
+/**
+ * Whether `identity` chooses what `connection`'s tools may do in chats:
+ * a connector's or a native suite's not disconnected, its admin's for a
+ * shared one, Grasp's staff among its admins, its owner's for their own
+ * (connect decides the same).
+ */
+export const choosesTools = (
+  connection: Pick<
+    ListedConnection,
+    "source" | "scope" | "ownerUserId" | "status"
+  >,
+  identity: Identity
+): boolean =>
+  (connection.source === "connector" || connection.source === "native") &&
+  connection.status !== "disconnected" &&
+  (connection.scope === "shared"
+    ? isAdmin(identity.role)
+    : connection.ownerUserId === identity.userId);
+
+/**
+ * One connection's tools, with their choices as core answered them, as
+ * the app parts draw them. A personal connection's read is Read or Never
+ * (connect's `connection.tool_only_reads`); a blocked tool, or one whose
+ * kind of access is off, can't be chosen and stays on Never.
+ */
+export const chosenToolsOf = (
+  tools: readonly ConnectionToolChoice[],
+  app: string,
+  own: boolean
+): AppTool[] =>
+  tools.map((tool): AppTool => {
+    let unavailable: AppTool["unavailable"];
+    if (tool.blocked) {
+      unavailable = "blocked";
+    } else if (tool.classOff !== undefined) {
+      unavailable = "class-off";
+    }
+    const reads: readonly AppToolChoice[] = own
+      ? ["never", "read"]
+      : ["never", "read", "write"];
+    return {
+      id: tool.name,
+      name: toolWords(tool.name, app),
+      ...(tool.description === null ? {} : { description: tool.description }),
+      kind: tool.readOnly ? "read" : "write",
+      choice: unavailable === undefined ? (tool.choice ?? "never") : "never",
+      choices: tool.readOnly ? reads : ["never", "write"],
+      ...(unavailable === undefined ? {} : { unavailable }),
+    };
+  });
+
+/**
+ * A connector's or a suite's tools for its admin's block view: each but
+ * what Grasp never runs, blocked or not; one its list no longer holds
+ * under `goneGroup`, so it can still be let through.
+ */
+export const blockToolsOf = (
+  tools: readonly ConnectorToolView[],
+  app: string,
+  goneGroup: string
+): AppTool[] =>
+  tools.flatMap((tool): AppTool[] =>
+    tool.class === "never"
+      ? []
+      : [
+          {
+            id: tool.name,
+            name: toolWords(tool.name, app),
+            ...(tool.description === null
+              ? {}
+              : { description: tool.description }),
+            kind: tool.class?.startsWith("read-") === true ? "read" : "write",
+            choice: "never",
+            ...(tool.class === null ? { group: goneGroup } : {}),
+            ...(tool.blocked ? { unavailable: "blocked" as const } : {}),
+          },
+        ]
+  );
 
 /**
  * `allowed` after a change from the app's page, of the toolkit's `tools`:

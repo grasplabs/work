@@ -6,14 +6,7 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { readAgent } from "../src/agents.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // The agent builder over `/rpc`, as an admin's page reaches it. These
 // start from the ways it can fail: an agent made for anyone before an
@@ -80,7 +73,6 @@ describe("the agent builder", setUpTime, () => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM agents"),
       env.DB.prepare("DELETE FROM agent_reach"),
-      env.DB.prepare("DELETE FROM agent_places"),
       env.DB.prepare("DELETE FROM agent_tool_classes"),
       env.DB.prepare("DELETE FROM agent_wakes"),
     ]);
@@ -155,12 +147,9 @@ describe("the agent builder", setUpTime, () => {
     });
   });
 
-  it("is the company's own admins' alone: never a member's, never Grasp staff's", async () => {
+  it("is the company's own admins' alone: never a member's", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const staffSession = await signedIn(idp, "grasp-staff", staffPerson());
-    const staffRpc = await openRpc(staffSession);
-    const staff = staffRpc.core.authenticate();
     const made = await admin.api.connections.makeAgent(said());
     const everyone = { who: "everyone" } as const;
 
@@ -176,28 +165,14 @@ describe("the agent builder", setUpTime, () => {
       ),
     });
     const refused = "role.forbidden";
-    expect({
-      member: await tried(member.api.connections),
-      staff: await tried(staff.connections),
-    }).toStrictEqual({
-      member: {
-        reads: refused,
-        settings: refused,
-        makes: refused,
-        changes: refused,
-        pauses: refused,
-        reach: refused,
-        classes: refused,
-      },
-      staff: {
-        reads: refused,
-        settings: refused,
-        makes: refused,
-        changes: refused,
-        pauses: refused,
-        reach: refused,
-        classes: refused,
-      },
+    await expect(tried(member.api.connections)).resolves.toStrictEqual({
+      reads: refused,
+      settings: refused,
+      makes: refused,
+      changes: refused,
+      pauses: refused,
+      reach: refused,
+      classes: refused,
     });
     // Nothing of theirs was kept.
     const listed = await admin.api.connections.agents();

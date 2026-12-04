@@ -3,8 +3,8 @@ import type { Page } from "@playwright/test";
 
 /**
  * How long a step may take: its attempt against the fake Cloudflare API
- * (apps/admin/test/e2e-worker.ts) and the Setup's 5 s refreshes, on a
- * loaded machine.
+ * (apps/admin/test/e2e-worker.ts) and the Setup reading itself again as
+ * each step is written, on a loaded machine.
  */
 const stepMs = 90_000;
 
@@ -34,11 +34,16 @@ test("staff create an organization in three fields, and watch it set itself up",
   await expect(page.getByLabel("Web address")).toHaveValue(clientId);
   await expect(page.getByText(".grasp.test", { exact: true })).toBeVisible();
   await page.getByLabel("Company email domain").fill("acme.test");
-  await expect(page.getByText("Sign-in: Google Workspace")).toBeVisible();
+  await expect(
+    page.getByText("Google Workspace", { exact: true })
+  ).toBeVisible();
   await expect(page.getByLabel("First admin's email")).toHaveValue(
     "@acme.test"
   );
   await page.getByLabel("First admin's email").fill("ada@acme.test");
+  // Kept in the EU unless staff say otherwise, under More options.
+  await expect(page.getByText("Grasp Cloud, EU")).toBeVisible();
+  await page.getByRole("button", { name: "More options" }).click();
   await expect(
     page.getByRole("checkbox", { name: "Keep data in the EU" })
   ).toBeChecked();

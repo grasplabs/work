@@ -3,7 +3,6 @@ import { schemaFromDescriptor, schemaHash } from "@grasp-os/runtime/host";
 import type { ManifestTable } from "@grasp-os/runtime/host";
 import {
   appDataErrors,
-  appDataExportMaxRecords,
   appDataImportLimits,
   appDataImportSchema,
   appDataPageSize,
@@ -27,6 +26,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { jsonOf } from "@grasp-os/shared/functions";
 import { mintRecordId } from "@grasp-os/shared/record-ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { appDataExportMaxRecords } from "@grasp-os/shared/store-limits";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
 import type { QueryRequest, ReadRequest } from "@grasp-os/shared/store-reads";
 import { dataErrors, storedFieldsSchema } from "@grasp-os/shared/stores";
@@ -46,7 +46,6 @@ import { keepSensitiveReads } from "./sensitive-reads.ts";
 import type { SensitiveReadContext } from "./sensitive-reads.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { requireNotStaff } from "./sharing.ts";
 import type { TableFacts } from "./store-host.ts";
 import type { QueryAnswer } from "./store-queries.ts";
 import { StoreReader } from "./store-reader.ts";
@@ -58,9 +57,8 @@ import { StoreReader } from "./store-reader.ts";
 //
 // - Someone who doesn't build the App reads or changes its data: every
 //   call reads the person's role in the App again and needs `builder`
-//   (`appFor`), which admins have in every App; Grasp staff never (their
-//   sessions don't reach the workspace, and `requireNotStaff` here). An
-//   export checks again before every page it reads.
+//   (`appFor`), which admins have in every App. An export checks again
+//   before every page it reads.
 // - The browser reaching past what the table's access lets the person
 //   read: every read goes through the store's own read path, scoped to
 //   the person with a member's and builder's roles and the teams they are
@@ -124,7 +122,6 @@ const opened = async (
   by: Identity,
   input: unknown
 ): Promise<{ app: App; store?: Opened }> => {
-  requireNotStaff(by);
   const app = await appFor(env, by, input, "builder");
   const version = app.currentVersion;
   if (version === null) {
@@ -137,7 +134,7 @@ const opened = async (
   // The teams they are in now, from core's records: what a table's `team`
   // row rules match (store-rules.ts), for the browser, an export and an
   // import alike.
-  const teams = await teamsOf(env.DB, by.userId);
+  const teams = await teamsOf(env, by.userId);
   return {
     app,
     store: {

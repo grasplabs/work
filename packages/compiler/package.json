@@ -5,6 +5,9 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "imports": {
+    "#connector-sdk": {
+      "types": "./src/connector-sdk.d.ts"
+    },
     "#kit": {
       "types": "./src/kit-module.d.ts"
     },
@@ -21,6 +24,9 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./build-connectors": "./build-connectors.ts",
+    "./connector": "./src/connector.ts",
+    "./connector-source": "./src/connector-source.ts",
     "./fixtures": "./src/fixtures.ts",
     "./inputs": "./src/inputs.ts",
     "./mirror": "./src/mirror.ts",
@@ -43,9 +49,9 @@
     "@tanstack/router-generator": "catalog:",
     "@tsrs/wasm": "catalog:",
     "@tybys/wasm-util": "catalog:",
-    "cjs-module-lexer": "catalog:",
     "es-module-lexer": "catalog:",
     "esbuild-wasm": "catalog:",
+    "fflate": "catalog:",
     "lucide-react": "catalog:",
     "modern-tar": "catalog:",
     "react": "catalog:",

@@ -16,16 +16,16 @@ import {
   stageNamed,
 } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
-import { z } from "zod";
 
-import type { ClientDispatcher } from "../clients/core-address.ts";
+import { clientDomain, ClientDomainUnsetError } from "../client-domain.ts";
 import { cloudflareApi } from "../cloudflare/api.ts";
 import type { CloudflareApi, CloudflareApiOptions } from "../cloudflare/api.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import type { ReleaseStore } from "../releases/import.ts";
-import { ClientDomainUnsetError } from "./client-domain.ts";
-import type { GraspStaff, SignInApps } from "./core-config.ts";
+import { MissingStoreSecretError, storeSecret } from "../secrets-store.ts";
+import type { ClientDispatcher } from "./core-address.ts";
+import type { SignInApps } from "./core-config.ts";
 import type { RouterHosts, SmokeOptions } from "./router.ts";
 import type { DeploySecrets } from "./secrets.ts";
 
@@ -49,6 +49,20 @@ const platformKeySecrets = [
 ] as const;
 type PlatformKeySecret = (typeof platformKeySecrets)[number];
 
+/**
+ * The directory's own OAuth apps at Google and Microsoft, for the
+ * onboarding's staff import (connect's src/providers.ts): their ids too,
+ * so both halves of an app come from one place. Connect goes without
+ * them, refusing only that import, so a deploy never waits on one.
+ */
+const directoryAppSecrets = [
+  "GOOGLE_DIRECTORY_CLIENT_ID",
+  "GOOGLE_DIRECTORY_CLIENT_SECRET",
+  "MICROSOFT_DIRECTORY_CLIENT_ID",
+  "MICROSOFT_DIRECTORY_CLIENT_SECRET",
+] as const;
+type DirectoryAppSecret = (typeof directoryAppSecrets)[number];
+
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
   | "ENTRA_CLIENT_SECRET"
@@ -56,18 +70,25 @@ type SharedSecret =
   | "GOOGLE_CLIENT_SECRET"
   | "COMPOSIO_API_KEY"
   | "APP_OAUTH_CLIENTS"
+  | DirectoryAppSecret
   | PlatformKeySecret;
 
 /**
  * Which Worker gets which shared secret: core signs people in with the
- * Entra and Google apps, connect connects their Microsoft and Google
- * accounts and reaches Composio. Each is named as the Worker secret it
- * becomes.
+ * Entra and Google apps, connect connects people's accounts and reaches
+ * Composio. Each is named as the Worker secret it becomes.
  *
- * `APP_OAUTH_CLIENTS` holds Grasp's OAuth apps at every other app, as
- * JSON by provider (`{"<provider>": {"id", "secret"}}`): one secret for
- * them all, so a new app is an entry in the store, never a change here or
- * in connect (connect's src/providers.ts).
+ * `APP_OAUTH_CLIENTS` holds Grasp's OAuth apps at every connector that
+ * declares its own sign-in, Microsoft 365's (`microsoft`) and Google
+ * Workspace's (`google`) among them, as JSON by provider
+ * (`{"<provider>": {"id", "secret"}}`): one secret for them all, so a new
+ * app is an entry in the store, never a change here or in connect
+ * (connect's src/providers.ts).
+ *
+ * `MICROSOFT_CLIENT_SECRET` is Microsoft 365's secret as connect read it
+ * before its connector declared its sign-in: a client on a release from
+ * before then, pinned or rolled back to it, still reads it. To go once no
+ * client can be on such a release.
  *
  * Grasp's AI provider keys go to connect alone, which makes every
  * provider call (connect's src/ai-providers.ts): never to core, which
@@ -81,65 +102,11 @@ const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   core: ["ENTRA_CLIENT_SECRET", "GOOGLE_CLIENT_SECRET"],
   connect: [
     "MICROSOFT_CLIENT_SECRET",
-    "GOOGLE_CLIENT_SECRET",
     "COMPOSIO_API_KEY",
     "APP_OAUTH_CLIENTS",
+    ...directoryAppSecrets,
     ...platformKeySecrets,
   ],
-};
-
-/** The admin's Secrets Store bindings (wrangler.jsonc). */
-export type StoreSecret = {
-  [Name in keyof Env]-?: Env[Name] extends SecretsStoreSecret ? Name : never;
-}[keyof Env];
-
-/** A Secrets Store secret the admin needs isn't there. */
-export class MissingStoreSecretError extends Error {
-  /** The secret that isn't there: its name, never a value. */
-  readonly secret: StoreSecret;
-
-  constructor(name: StoreSecret) {
-    super(`${name} is missing from Secrets Store`);
-    this.name = "MissingStoreSecretError";
-    this.secret = name;
-  }
-}
-
-/** What `read` answers, or null when a secret it reads isn't in Secrets Store. */
-export const ifStored = async <T>(
-  read: () => Promise<T>
-): Promise<T | null> => {
-  try {
-    return await read();
-  } catch (error) {
-    if (error instanceof MissingStoreSecretError) {
-      return null;
-    }
-    throw error;
-  }
-};
-
-/**
- * The value of the Secrets Store secret `name`. One that's missing or
- * empty stops the caller (`MissingStoreSecretError`), naming the secret
- * and nothing of its value: Deploy platform copies every one of them in
- * from 1Password, so a gap is a store to fix, not a secret to leave off.
- */
-export const storeSecret = async (
-  env: Env,
-  name: StoreSecret
-): Promise<string> => {
-  let value = "";
-  try {
-    value = await env[name].get();
-  } catch {
-    // The binding throws for a secret the store doesn't have: reported
-    // below, by name.
-  }
-  if (value === "") {
-    throw new MissingStoreSecretError(name);
-  }
-  return value;
 };
 
 /** The deployer's API token, from Secrets Store. */
@@ -152,21 +119,12 @@ export const deployerToken = async (env: Env): Promise<string> =>
  */
 export const deployerApi = async (
   env: Env,
-  options: Pick<
-    CloudflareApiOptions,
-    "waitBudgetMs" | "signal" | "failRateLimited"
-  > = {}
+  options: Pick<CloudflareApiOptions, "waitBudgetMs" | "signal"> = {}
 ): Promise<CloudflareApi> =>
   cloudflareApi({
     ...options,
     token: await storeSecret(env, "DEPLOYER_API_TOKEN"),
   });
-
-/** The domain clients are served under, or null while none is set. */
-export const clientDomain = (env: Env): string | null => {
-  const domain = env.CLIENT_DOMAIN?.trim() ?? "";
-  return domain === "" ? null : domain;
-};
 
 /**
  * Shared secrets a deploy goes on without, with the value it gives
@@ -210,19 +168,22 @@ const optionalStoreSecret = async (
 const isPlatformKey = (name: SharedSecret): name is PlatformKeySecret =>
   platformKeySecrets.some((each) => each === name);
 
+const isDirectoryApp = (name: SharedSecret): name is DirectoryAppSecret =>
+  directoryAppSecrets.some((each) => each === name);
+
 /**
  * A shared secret's value, its stand-in while the store has none, or
  * undefined for one of Grasp's AI provider keys the store doesn't have:
  * connect then goes without it, and a platform feature whose provider has
  * no key says it isn't configured yet, never served by another provider.
  * A deploy never waits on one; Platform's Readiness names a key the
- * features staff chose still lack (src/admin/readiness.ts).
+ * features staff chose still lack (src/deploy/readiness.ts).
  */
 const sharedSecret = async (
   env: Env,
   name: SharedSecret
 ): Promise<string | undefined> => {
-  if (isPlatformKey(name)) {
+  if (isPlatformKey(name) || isDirectoryApp(name)) {
     return await optionalStoreSecret(env, name);
   }
   const standIn = optionalSharedSecrets[name];
@@ -262,6 +223,7 @@ export const deploySecrets = async (env: Env): Promise<DeploySecrets> => {
   return {
     routerKey: await storeSecret(env, "ROUTER_KEY"),
     clientKey: await storeSecret(env, "CLIENT_KEY"),
+    adminKey: await storeSecret(env, "ADMIN_KEY"),
     shared,
   };
 };
@@ -270,39 +232,6 @@ export const deploySecrets = async (env: Env): Promise<DeploySecrets> => {
 const varOf = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim() ?? "";
   return trimmed === "" ? undefined : trimmed;
-};
-
-const graspStaffSchema = z.object({
-  tenantId: z.guid(),
-  oids: z.array(z.guid()).min(1),
-  domains: z.array(z.string().min(1)).min(1),
-});
-
-/** A comma-separated var's entries, trimmed, without empty ones. */
-const listOf = (value: string | undefined): string[] =>
-  (value ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== "");
-
-/**
- * Grasp's own staff, as a client's staff window lets them in, from the
- * admin's vars: STAFF_ENTRA_TENANT_ID (Grasp's Entra tenant),
- * STAFF_ENTRA_OIDS (the object ids of the staff who may come in) and
- * STAFF_EMAIL_DOMAINS (joingrasp.com unless set). Undefined while the
- * tenant or the ids aren't set, or aren't GUIDs: no window opens then.
- */
-export const graspStaffOf = (env: {
-  STAFF_ENTRA_TENANT_ID?: string;
-  STAFF_ENTRA_OIDS?: string;
-  STAFF_EMAIL_DOMAINS?: string;
-}): GraspStaff | undefined => {
-  const parsed = graspStaffSchema.safeParse({
-    tenantId: varOf(env.STAFF_ENTRA_TENANT_ID),
-    oids: listOf(env.STAFF_ENTRA_OIDS),
-    domains: listOf(env.STAFF_EMAIL_DOMAINS ?? "joingrasp.com"),
-  });
-  return parsed.success ? parsed.data : undefined;
 };
 
 /**
@@ -333,11 +262,9 @@ export const usualHostsOf = (env: {
 export const signInApps = (env: Env): SignInApps => {
   const entraClientId = varOf(env.ENTRA_CLIENT_ID);
   const googleClientId = varOf(env.GOOGLE_CLIENT_ID);
-  const staff = graspStaffOf(env);
   return {
     ...(entraClientId === undefined ? {} : { entraClientId }),
     ...(googleClientId === undefined ? {} : { googleClientId }),
-    ...(staff === undefined ? {} : { staff }),
   };
 };
 
@@ -369,7 +296,7 @@ export interface DeployContext {
     hosts: RouterHosts;
     /** The domain clients are served under: a client is `<id>.<domain>`. */
     domain: string;
-    /** How long the smoke check waits between tries, and for each. */
+    /** How long the smoke check goes on trying, waits between tries, and gives each. */
     smoke?: SmokeOptions;
     /**
      * The clients' dispatch namespace, as the router binds it: how a core
@@ -405,10 +332,7 @@ export const oauthRelayOf = (env: {
     : undefined;
 };
 
-export const deployContext = async (
-  env: Env,
-  api: Pick<CloudflareApiOptions, "failRateLimited"> = {}
-): Promise<DeployContext> => {
+export const deployContext = async (env: Env): Promise<DeployContext> => {
   const domain = clientDomain(env);
   if (domain === null) {
     throw new ClientDomainUnsetError();
@@ -419,7 +343,7 @@ export const deployContext = async (
   const relay = oauthRelayOf(env);
   const usualHosts = usualHostsOf(env);
   return {
-    api: await deployerApi(env, api),
+    api: await deployerApi(env),
     db: adminDatabase(env.DB),
     store: env.RELEASES,
     secrets: await deploySecrets(env),

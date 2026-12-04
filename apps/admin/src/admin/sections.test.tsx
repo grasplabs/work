@@ -1,5 +1,6 @@
-// @vitest-environment happy-dom
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
+// @vitest-environment happy-dom
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -11,7 +12,6 @@ import {
 import type { Answers } from "../../test/app.tsx";
 import { daysAgo, emptyAdminSnapshot } from "../../test/snapshots.ts";
 import type { ClientAdmin } from "../clients/admin.ts";
-import type { GridRow } from "../clients/grid.ts";
 import { orgSections, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { formatDate } from "./words.ts";
@@ -38,7 +38,6 @@ const acme = gridRow({ id: "acme", name: "Acme" });
 /** What the sections that read beside the snapshot get: nothing yet. */
 const sectionAnswers: Answers = {
   fetchClientSetup: null,
-  fetchPinChoices: { releases: [] },
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,
@@ -116,11 +115,10 @@ const memberFigureOf = (root: Element, label: string): string[] => {
 /** A client whose core doesn't answer now (`error`), never having answered. */
 const unread = (
   client: GridRow,
-  error: "timeout" | "not_deployed"
+  error: "timeout" | "not_deployed" | "staff_access_off"
 ): ClientAdmin => ({
   client,
   state: "unreachable",
-  lastAnsweredAt: null,
   error,
 });
 
@@ -136,6 +134,8 @@ const waitingRow = gridRow({
   hostname: null,
 });
 const waitingAdmin = unread(waitingRow, "not_deployed");
+const offRow = gridRow({ id: "off", name: "Off" });
+const offAdmin = unread(offRow, "staff_access_off");
 
 /** What `section` of `client` says, its core not read as `admin` has it. */
 const sectionOf = async (
@@ -173,6 +173,7 @@ const sectionOf = async (
       "isn’t set up yet",
       "See how its setting up goes",
       "’s Grasp didn’t answer",
+      "has turned Grasp staff access off",
       "Try again",
     ].filter((words) => page.includes(words)),
   };
@@ -383,6 +384,12 @@ describe("an organization's sections without its core", () => {
       client: waitingRow,
       admin: waitingAdmin,
       state: ["isn’t set up yet", "See how its setting up goes"],
+    },
+    {
+      which: "one that turned Grasp staff access off",
+      client: offRow,
+      admin: offAdmin,
+      state: ["has turned Grasp staff access off", "Try again"],
     },
   ];
 

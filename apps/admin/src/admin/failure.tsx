@@ -5,10 +5,15 @@
  * and skeletons while a slow read comes. Never the router's own pages.
  * Every route takes `RouteFailure` (src/router.tsx), so a section that
  * fails shows it where the section would be, under its organization's
- * column and the admin's sidebar, which keep working; only a frame that
- * can't be read at all shows `FrameFailure` in its place.
+ * column and the admin's sidebar, which keep working. A part of a page
+ * whose read failed while the rest came says so in its place
+ * (`UnreadPart`). Only a frame that can't be drawn at all shows
+ * `FrameFailure` in its place: its own reads never fail it
+ * (src/routes/__root.tsx), so that is a fault in its code, or its code
+ * that couldn't be fetched.
  */
 import { AppShellPageSkeleton } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
+import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
@@ -23,8 +28,8 @@ import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useMatch, useRouter } from "@tanstack/react-router";
-import type { ErrorComponentProps } from "@tanstack/react-router";
 
+import { PagePart } from "./page-part.tsx";
 import { AdminHeader } from "./page.tsx";
 import type { Crumb } from "./page.tsx";
 
@@ -51,6 +56,8 @@ const styles = stylex.create({
     width: "100%",
   },
   line: { width: "100%" },
+  // A part that didn't load: its Alert, Try again under it, at the start.
+  part: { display: "grid", justifyItems: "start", gap: space["3"] },
   lastLine: { width: "66%" },
 });
 
@@ -72,23 +79,77 @@ export const LoadingLines = ({ lines = 3 }: { lines?: number }) => (
 );
 
 /**
- * Reads the page again and shows it anew: its loaders run again, and
- * what failed while rendering is rendered again.
+ * Reads again what the route this renders in loaded, and with `below`
+ * every route under it too: the part that failed, never the frame round
+ * it unless it is the frame. (The router reads again, with any load, a
+ * route whose answer is stale by its own `staleTime`.) Resolves once the
+ * answer is in (`sync`): what failed shows again only with what it read,
+ * never before it. The router never throws for a load: one that fails
+ * shows where it would be.
  */
-const TryAgain = ({ reset }: { reset: () => void }) => {
+export const useLoadAgain = (below: boolean): (() => Promise<void>) => {
   const router = useRouter();
-  return (
-    <Button
-      onClick={() => {
-        reset();
-        void router.invalidate();
-      }}
-    >
-      <Icon icon={RefreshCwIcon} />
-      Try again
-    </Button>
-  );
+  const id = useMatch({ strict: false, select: (match) => match.id });
+  return async () => {
+    const { matches } = router.state;
+    const from = matches.findIndex((match) => match.id === id);
+    const loaded = new Set(
+      below && from !== -1 ? matches.slice(from).map((match) => match.id) : [id]
+    );
+    await router.invalidate({
+      filter: (match) => loaded.has(match.id),
+      sync: true,
+    });
+  };
 };
+
+/** Try again, saying so while it reads: a button of the size `size`. */
+const TryAgainButton = ({
+  load,
+  size,
+}: {
+  load: () => Promise<void>;
+  size?: "sm";
+}) => (
+  <Button
+    loadingText="Reading…"
+    onClick={load}
+    size={size}
+    variant={size === undefined ? undefined : "outline"}
+  >
+    <Icon icon={RefreshCwIcon} />
+    Try again
+  </Button>
+);
+
+/**
+ * Reads the route that failed again, with every route under it, whose
+ * reads may have failed with it; it shows anew once they are in (its
+ * error page goes as its route's state changes).
+ */
+const TryAgain = () => <TryAgainButton load={useLoadAgain(true)} />;
+
+/**
+ * A part of a page whose read failed while the rest came, as the
+ * product's pages say it (apps/web/src/frame/part-not-loaded.tsx): an
+ * Alert in the danger colour, and Try again, which reads its route
+ * again; the rest of the page stays as it is.
+ */
+export const UnreadPart = () => (
+  <div {...stylex.props(styles.part)}>
+    <Alert variant="destructive">
+      <AlertTitle>This didn’t load</AlertTitle>
+    </Alert>
+    <TryAgainButton load={useLoadAgain(false)} size="sm" />
+  </div>
+);
+
+/** A titled part of a page whose read failed: its title, and `UnreadPart` under it. */
+export const UnreadSection = ({ id, title }: { id: string; title: string }) => (
+  <PagePart id={id} title={title}>
+    <UnreadPart />
+  </PagePart>
+);
 
 /**
  * The way back from a page that isn't there or didn't load: a link that
@@ -112,13 +173,7 @@ type BackTo = "/";
 type FailureHeading = 1 | 2;
 
 /** What failed, said plainly, with a way to try again. */
-export const FailureState = ({
-  reset,
-  heading = 2,
-}: {
-  reset: () => void;
-  heading?: FailureHeading;
-}) => (
+const FailureState = ({ heading = 2 }: { heading?: FailureHeading }) => (
   <Empty
     size={heading === 1 ? "lg" : "default"}
     style={heading === 1 ? styles.whole : undefined}
@@ -132,7 +187,7 @@ export const FailureState = ({
       </EmptyDescription>
     </EmptyHeader>
     <EmptyContent>
-      <TryAgain reset={reset} />
+      <TryAgain />
     </EmptyContent>
   </Empty>
 );
@@ -145,21 +200,21 @@ const sectionRoutes = "/organizations/$clientId/";
  * organization's section, under its page's title and column; any other,
  * a whole page, so under the bar with the sidebar's trigger, as its `h1`.
  */
-export const RouteFailure = ({ reset }: ErrorComponentProps) => {
+export const RouteFailure = () => {
   const failed: string = useMatch({ strict: false }).routeId ?? "";
   if (failed.startsWith(sectionRoutes)) {
-    return <FailureState reset={reset} />;
+    return <FailureState />;
   }
   return (
     <>
       <AdminHeader page="This page didn’t load" />
-      <FailureState heading={1} reset={reset} />
+      <FailureState heading={1} />
     </>
   );
 };
 
-/** The admin's frame itself couldn't be read: said plainly, with a way back. */
-export const FrameFailure = ({ reset }: ErrorComponentProps) => (
+/** The admin's frame itself couldn't be drawn: said plainly, with a way back. */
+export const FrameFailure = () => (
   <main {...stylex.props(styles.frameless)}>
     <Empty size="lg" style={styles.whole} variant="destructive">
       <EmptyHeader>
@@ -171,7 +226,7 @@ export const FrameFailure = ({ reset }: ErrorComponentProps) => (
       </EmptyHeader>
       <EmptyContent>
         <div {...stylex.props(styles.buttons)}>
-          <TryAgain reset={reset} />
+          <TryAgain />
           <Back label="Back to the admin" to="/" />
         </div>
       </EmptyContent>

@@ -17,6 +17,7 @@ import {
   auditEvents,
   callAs,
   chatOrigin,
+  classesNow,
   connectAccount,
   outcome,
   ownAccount,
@@ -53,11 +54,26 @@ const writes = () => requests().filter(({ method }) => method !== "GET");
 
 const mailboxPath = `/v1.0/users/${encodeURIComponent(invoices)}`;
 
+/** The message, as Graph's draft and send take it. */
+const message = {
+  subject: "Invoice 2026-0041",
+  body: { content: "Attached." },
+  toRecipients: [
+    { emailAddress: { address: "billing@northwind.example.org" } },
+  ],
+};
+
+/** A send of the message, attaching `files`. */
 const mail = (files: readonly Attached[]) => ({
   mailbox: invoices,
-  subject: "Invoice 2026-0041",
-  body: "Attached.",
-  to: ["billing@northwind.example.org"],
+  message,
+  attachments: files.map(({ entry }) => entry),
+});
+
+/** A draft of the message, attaching `files`. */
+const draft = (files: readonly Attached[]) => ({
+  mailbox: invoices,
+  ...message,
   attachments: files.map(({ entry }) => entry),
 });
 
@@ -66,13 +82,18 @@ const send = async (
   connection: Connection,
   files: readonly Attached[],
   key: string,
-  action = "mail.send"
+  action = "users.sendMail"
 ) =>
-  await call(connection, action, mail(files), {
-    resource: invoices,
-    idempotencyKey: key,
-    attachments: bytesOf(files),
-  });
+  await call(
+    connection,
+    action,
+    action === "users.sendMail" ? mail(files) : draft(files),
+    {
+      resource: invoices,
+      idempotencyKey: key,
+      attachments: bytesOf(files),
+    }
+  );
 
 describe("a Microsoft 365 write that attaches files", () => {
   it("hands Graph each file as an inline attachment, named and typed as its entry says, with its content as it is", async () => {
@@ -80,7 +101,7 @@ describe("a Microsoft 365 write that attaches files", () => {
     const notes = await attach("notes.txt", "text/plain", "Paid in full.");
     const report = await attach("report.json", "application/json", '{"a":1}');
     await send(connection, [notes, report], "run-1:send");
-    await send(connection, [report], "run-1:draft", "mail.createDraft");
+    await send(connection, [report], "run-1:draft", "users.messages.create");
     const [sent, drafted] = writes();
     expect(sent).toMatchObject({
       method: "POST",
@@ -155,31 +176,31 @@ describe("a Microsoft 365 write that attaches files", () => {
       Call["input"],
       AttachmentBytes | undefined,
     ][] = [
-      ["mail.send", "no bytes", mail([file]), undefined],
-      ["mail.send", "empty bytes", mail([file]), {}],
-      ["mail.send", "an extra part", mail([file]), bytesOf([file, other])],
-      ["mail.send", "another content", mail([file]), wrongContent],
+      ["users.sendMail", "no bytes", mail([file]), undefined],
+      ["users.sendMail", "empty bytes", mail([file]), {}],
+      ["users.sendMail", "an extra part", mail([file]), bytesOf([file, other])],
+      ["users.sendMail", "another content", mail([file]), wrongContent],
       [
-        "mail.send",
+        "users.sendMail",
         "another length",
         { ...mail([file]), attachments: [{ ...file.entry, size: 4 }] },
         bytesOf([file]),
       ],
       [
-        "mail.send",
+        "users.sendMail",
         "a path in a name",
         { ...mail([file]), attachments: [{ ...file.entry, name: "../a.txt" }] },
         bytesOf([file]),
       ],
       [
-        "mail.send",
+        "users.sendMail",
         "a run file's reference where its digest goes",
         { ...mail([]), attachments: [{ file: crypto.randomUUID() }] },
         bytesOf([file]),
       ],
-      ["mail.send", "too many files", mail(tooMany), bytesOf(tooMany)],
+      ["users.sendMail", "too many files", mail(tooMany), bytesOf(tooMany)],
       [
-        "mail.send",
+        "users.sendMail",
         "a file past the largest",
         {
           ...mail([file]),
@@ -189,12 +210,25 @@ describe("a Microsoft 365 write that attaches files", () => {
         },
         bytesOf([file]),
       ],
-      ["mail.send", "bytes with no files named", mail([]), bytesOf([file])],
+      [
+        "users.sendMail",
+        "bytes with no files named",
+        mail([]),
+        bytesOf([file]),
+      ],
       // Files for an action that takes none.
       [
-        "mail.move",
+        "users.messages.createReply",
         "files for a tool that takes none",
-        { mailbox: invoices, message: "m1", destination: "archive" },
+        {
+          mailbox: invoices,
+          message: "m1",
+          subject: "RE: Invoice 2026-0041",
+          comment: "Attached.",
+          toRecipients: [
+            { emailAddress: { address: "billing@northwind.example.org" } },
+          ],
+        },
         bytesOf([file]),
       ],
     ];
@@ -280,7 +314,7 @@ const hold = async (
     inChat(connection.person.userId),
     {
       connectionId: connection.id,
-      action: "mail.send",
+      action: "users.sendMail",
       input: mail(files),
       resource: invoices,
       idempotencyKey: key,
@@ -322,6 +356,7 @@ const confirm = async (
         action: held.action,
         idempotencyKey: held.idempotencyKey,
         origin: chatOrigin,
+        classesOn: classesNow.classes,
         decision: { kind: "confirm", pendingActionId: held.id },
       }
     ),

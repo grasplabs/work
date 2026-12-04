@@ -12,9 +12,8 @@ import {
 } from "../../test/snapshots.ts";
 import { formatDate } from "./words.ts";
 
-// An organization's interviews, and Stephen across every organization in
-// the Lab, as the browser shows them from the snapshots their cores
-// answer. That the Worker drops what a core must never send is in
+// An organization's interviews, as the browser shows them from the
+// snapshots their cores answer. That the Worker drops what a core must never send is in
 // test/admin-interviews.test.ts.
 
 /** What of `texts` a page doesn't say. */
@@ -184,61 +183,5 @@ describe("an organization's interviews", () => {
 
     // None of the two who started.
     expect(figureOf("Finished")).toContain("0 of 2");
-  });
-
-  it("measures Stephen across every organization in the Lab, each opening how he did there, never with what anyone said", async () => {
-    const interviewing = await liveClient();
-    interviewing.core.admin = interviewingSnapshot();
-    const quiet = await liveClient();
-    quiet.core.admin = emptyAdminSnapshot("Acme");
-
-    const { html } = await page("/lab");
-    const name = `Acme ${interviewing.clientId}`;
-    const rowOf = (text: string) =>
-      text.slice(
-        text.indexOf(`>${name}</a>`),
-        text.indexOf("</tr>", text.indexOf(`>${name}</a>`))
-      );
-
-    expect({
-      figures: [
-        "In the lab",
-        "Finished, with real people",
-        "Notes kept, with real people",
-        "Rating, with real people",
-      ].map((label) => html.includes(`>${label}<`)),
-      // Core here doesn't say which Stephen held an interview.
-      inUse: html.includes("No interview says which Stephen held it yet."),
-      // No lab run is kept in this checkout. Of the three who started only Ana finished, and gave
-      // it a 5: her interview is kept as held by Claire, and counts as any other.
-      noRun: html.includes("No lab run is kept yet"),
-      finished: html.includes(">1 of 3<"),
-      rated: rowOf(html).includes("5.0 (1)"),
-      // One row a company whose interviews started, opening how Stephen did there.
-      opens: html.includes(
-        `href="/organizations/${interviewing.clientId}/interviews?tab=interviewers"`
-      ),
-      quietListed: html.includes(`>Acme ${quiet.clientId}</a>`),
-      quietCounted: html.includes("started interviews yet."),
-      leaked: missingIn(html, [said, fact, linkCode]).length,
-    }).toStrictEqual({
-      figures: [true, true, true, true],
-      inUse: true,
-      noRun: true,
-      finished: true,
-      rated: true,
-      opens: true,
-      quietListed: false,
-      quietCounted: true,
-      leaked: 3,
-    });
-
-    // Every organization follows Stable here: on Edge there is no one to count.
-    const edge = await page("/lab?where=edge");
-    const stable = await page("/lab?where=stable");
-    expect({
-      edgeListed: edge.html.includes(`>${name}</a>`),
-      stableListed: stable.html.includes(`>${name}</a>`),
-    }).toStrictEqual({ edgeListed: false, stableListed: true });
   });
 });

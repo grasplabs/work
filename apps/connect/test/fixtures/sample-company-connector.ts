@@ -5,6 +5,8 @@
  * token response names the company's host (`hostsFrom`), which connect
  * checks against its template and fills in as each request leaves. Its
  * authorization server and API are test/egress-credentials.test.ts's fake.
+ * `items.send.create` says where its nested args hold what its card shows as an
+ * email (pending.test.ts).
  */
 import { auth, defineConnector, page, tool, v } from "@grasp-os/sdk/connector";
 
@@ -30,7 +32,10 @@ export default defineConnector({
   auth: auth.oauth2({
     authorizeUrl: `${login}/oauth/authorize`,
     tokenUrl: `${login}/oauth/token`,
-    scopes: { "items:read": "Read your items" },
+    scopes: {
+      "items:read": "Read your items",
+      "items:write": "Send your items",
+    },
     hostsFrom: { [sampleCompanyTemplate]: `/${sampleCompanyHostField}` },
     account: {
       url: `https://${sampleCompanyTemplate}/v1/me`,
@@ -52,6 +57,38 @@ export default defineConnector({
         const answer = await api.get("/items", { returns: Items });
         return { items: answer.items, next: null };
       },
+    }),
+    "items.send.create": tool({
+      description: "Sends an item to people, as a message",
+      readOnly: false,
+      reach: "others",
+      scopes: ["items:write"],
+      routes: ["POST /items/send"],
+      args: {
+        message: v.object({
+          subject: v.string(),
+          body: v.object({ content: v.string() }),
+          toRecipients: v.array(
+            v.object({ emailAddress: v.object({ address: v.string() }) })
+          ),
+        }),
+      },
+      describe: {
+        title: "Send an item",
+        fields: [{ label: "Message", arg: "message" }],
+        shows: {
+          kind: "email",
+          to: ["message", "toRecipients", "emailAddress", "address"],
+          subject: ["message", "subject"],
+          body: ["message", "body", "content"],
+        },
+      },
+      returns: v.object({ id: v.string() }),
+      handler: async ({ message }, api) =>
+        await api.post("/items/send", {
+          body: { message },
+          returns: v.object({ id: v.string() }),
+        }),
     }),
   },
 });

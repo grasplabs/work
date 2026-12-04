@@ -3,8 +3,8 @@
  * each core answers at `adminSummaryPath` (core's src/admin-summary.ts),
  * counts and dates only, beside what its Stripe customer says is overdue.
  * Asked as the grid asks for the onboarding summary (onboarding.ts):
- * through the router's route with the router secret, signed with the key
- * both derive from the client's auth secret, here for the summary's
+ * through the router (src/clients/admin-call.ts), signed with the key
+ * both derive from the client's admin call secret, here for the summary's
  * purpose alone. Unlike the admin snapshot (admin.ts) it names nobody, so
  * no staff member is named and no core audits the read: the frame can
  * read it on every load.
@@ -28,25 +28,22 @@ import {
 } from "@grasp-os/shared/admin-summary";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { routerSecretHeader } from "@grasp-os/shared/router";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
 import type { Billing } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
-import { deploySecrets, ifStored } from "../deploy/context.ts";
-import { errorCode } from "../deploy/errors.ts";
-import { clientAuthSecret } from "../deploy/secrets.ts";
-import type { DeploySecrets } from "../deploy/secrets.ts";
+import { failureCode } from "../failure-code.ts";
 import { eachLimited, within } from "../live-reads.ts";
+import type { AdminCaller } from "./admin-call.ts";
 import { clientAdmins, defaultAdminReadOptions } from "./admin.ts";
 import type { AdminReadOptions, ClientAdmin } from "./admin.ts";
-import { clientGrid, routeOf } from "./grid.ts";
-import type { GridRow } from "./grid.ts";
+import { answeredByCore } from "./core-address.ts";
 
 const encoder = new TextEncoder();
 
@@ -128,7 +125,7 @@ const cached = async (clientId: string): Promise<AdminSummary | null> => {
   } catch (error) {
     log.warn("admin.summary_cache_unread", {
       clientId,
-      error: errorCode(error),
+      error: failureCode(error),
     });
     return null;
   }
@@ -156,7 +153,7 @@ export const forgetSummary = async (clientId: string): Promise<void> => {
   } catch (error) {
     log.warn("admin.summary_cache_unforgotten", {
       clientId,
-      error: errorCode(error),
+      error: failureCode(error),
     });
   }
 };
@@ -182,7 +179,7 @@ const keep = async (
   } catch (error) {
     log.warn("admin.summary_cache_unkept", {
       clientId,
-      error: errorCode(error),
+      error: failureCode(error),
     });
   }
 };
@@ -190,52 +187,38 @@ const keep = async (
 /**
  * Client `row`'s summary, asked of its core within `timeoutMs` from when
  * this is called, signed for the summary's purpose alone, never following
- * a redirect (it would take the signed body and the router secret
- * elsewhere); `older` when its core answers 404, a release from before
- * the summary; null when it can't be asked or doesn't answer with one.
- * Never throws.
+ * a redirect (it would take the signed body elsewhere); `older` when its
+ * core answers 404, a release from before the summary; null when it can't
+ * be asked or doesn't answer with one. Never throws.
  */
 const askedSummary = async (
-  env: Env,
-  secrets: DeploySecrets | null,
+  coreOf: AdminCaller | null,
   row: GridRow,
   timeoutMs: number
 ): Promise<AdminSummary | "older" | null> =>
   await within(
     timeoutMs,
     async (signal) => {
-      if (secrets === null) {
-        return null;
-      }
-      const route = await routeOf(
-        env.ROUTER_HOSTS,
-        secrets.routerKey,
-        row.id,
-        row.hostname,
-        env.DISPATCHER
-      );
-      if (typeof route === "string") {
+      const call = coreOf === null ? null : await coreOf(row.id);
+      if (call === null) {
         return null;
       }
       try {
         const body = JSON.stringify({ sentAt: new Date().toISOString() });
-        const key = await hkdfHmacKey(
-          await clientAuthSecret(secrets, row.id, route.generation),
-          adminSummaryPurpose,
-          ["sign"]
-        );
+        const key = await hkdfHmacKey(call.callSecret, adminSummaryPurpose, [
+          "sign",
+        ]);
         const signature = toHex(
           new Uint8Array(
             await crypto.subtle.sign("HMAC", key, encoder.encode(body))
           )
         );
-        const response = await route.core.fetch(
-          `${route.core.origin}${adminSummaryPath}`,
+        const response = await call.address.fetch(
+          `${call.address.origin}${adminSummaryPath}`,
           {
             method: "POST",
             headers: {
               "content-type": "application/json",
-              [routerSecretHeader]: route.secret,
               [platformUpdateSignatureHeader]: signature,
             },
             body,
@@ -245,14 +228,16 @@ const askedSummary = async (
         );
         if (!response.ok) {
           await response.body?.cancel();
-          return response.status === 404 ? "older" : null;
+          return response.status === 404 && answeredByCore(response)
+            ? "older"
+            : null;
         }
         const parsed = adminSummarySchema.safeParse(await response.json());
         return parsed.success ? parsed.data : null;
       } catch (error) {
         log.warn("admin.summary_unread", {
           clientId: row.id,
-          error: errorCode(error),
+          error: failureCode(error),
         });
         return null;
       }
@@ -266,8 +251,7 @@ const askedSummary = async (
  * can't be asked or doesn't answer with one. Never throws.
  */
 const summaryOf = async (
-  env: Env,
-  secrets: DeploySecrets | null,
+  coreOf: AdminCaller | null,
   row: GridRow,
   timeoutMs: number
 ): Promise<AdminSummary | "older" | null> => {
@@ -276,7 +260,7 @@ const summaryOf = async (
     return kept;
   }
   const askedAt = Date.now();
-  const read = await askedSummary(env, secrets, row, timeoutMs);
+  const read = await askedSummary(coreOf, row, timeoutMs);
   if (read !== null && read !== "older") {
     await keep(row.id, read, askedAt);
   }
@@ -291,16 +275,13 @@ const summaryOf = async (
 export const clientSummaries = async (
   env: Env,
   staff: Staff,
+  rows: readonly GridRow[],
+  coreOf: AdminCaller | null,
   options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientSummary[]> => {
   const db = adminDatabase(env.DB);
-  const grid = await clientGrid(env);
-  const known = grid.filter(({ status }) => status !== "offboarded");
-  const [secrets, key, links] = await Promise.all([
-    ifStored(async (): Promise<DeploySecrets> => await deploySecrets(env)),
-    stripeKey(env),
-    stripeLinks(db),
-  ]);
+  const known = rows.filter(({ status }) => status !== "offboarded");
+  const [key, links] = await Promise.all([stripeKey(env), stripeLinks(db)]);
   // Each client's deadline starts inside its turn, not here.
   return await eachLimited(
     known,
@@ -310,7 +291,7 @@ export const clientSummaries = async (
         return { client, state: "not_deployed" };
       }
       const [summary, billing] = await Promise.all([
-        summaryOf(env, secrets, client, options.timeoutMs),
+        summaryOf(coreOf, client, options.timeoutMs),
         billingOf({
           key,
           customerId: links.get(client.id) ?? null,
@@ -322,7 +303,13 @@ export const clientSummaries = async (
         // As before the summary: its full snapshot, read as `staff`, whom
         // its audit log records, for this client alone. Not read either, it
         // is a client whose core didn't answer.
-        const [admin] = await clientAdmins(env, staff, options, client.id);
+        const [admin] = await clientAdmins(
+          env,
+          staff,
+          [client],
+          coreOf,
+          options
+        );
         return admin?.state === "answered"
           ? { client, state: "older", admin }
           : { client, state: "unreachable" };

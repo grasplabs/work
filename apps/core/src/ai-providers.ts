@@ -4,6 +4,7 @@ import {
   aiModelChoiceSchema,
   aiProviderAddSchema,
   aiProviderErrors,
+  aiSmallModelSchema,
   aiSourceSchema,
   graspAi,
   organizationProviderIdSchema,
@@ -28,6 +29,7 @@ import type {
   GraspAiListed,
 } from "@grasp-os/shared/ai-providers";
 import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditEntry } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
@@ -39,13 +41,16 @@ import { z } from "zod";
 import {
   aiModelsKind,
   aiRoutesOf,
+  aiSmallModelKind,
   aiSourceKind,
+  automaticSmallModelOf,
   choiceNow,
   choiceOf,
   graspAiAvailable,
+  graspAiOf,
   isConnectedModel,
-  readAiSource,
-  readModelChoice,
+  isUsableSmallModel,
+  readAiSettings,
   readStoredChoice,
 } from "./ai-model-choice.ts";
 import { drainConnectOutboxSoon } from "./audit-drains.ts";
@@ -72,9 +77,8 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 // ai-providers, `AiProvidersApi`): its keys, which live only in connect,
 // sealed (connect's ai-providers.ts), and the models its calls use, which
 // core's model gateway routes by (models.ts, ai-model-choice.ts). Its
-// admins read them, Grasp staff included (whose every view is audited,
-// staff-audit.ts); only its own admins change them: whose key pays for
-// the organization's calls is the client's to say. Threat model, and how
+// admins read and change them (a Grasp staff member's every view is
+// audited, staff-audit.ts). Threat model, and how
 // each is closed:
 //
 // - A key kept, logged or answered by core: `add` hands it straight to
@@ -87,7 +91,7 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 //   on every request, and is sealed with the key, which is only ever sent
 //   there.
 // - Someone other than the organization's own admins changing whose key
-//   pays: every change requires one, never Grasp staff, checked again
+//   pays: every change requires one, checked again
 //   against the members table as it is made (a session's role may be a
 //   few minutes old), and is audited in their name with the provider and
 //   never the key: by connect, in the same write as the key's change, so
@@ -105,9 +109,9 @@ const testLine = "Reply with the single word OK.";
 /** How long a test may take. */
 const testTimeoutMs = 30_000;
 
-/** Only the organization's own admins change its providers, never Grasp staff. */
+/** Only the organization's admins change its providers. */
 const requireOwnAdmin = (by: Identity): void => {
-  if (by.staff || !isAdmin(by.role)) {
+  if (!isAdmin(by.role)) {
     log.warn("ai_provider.refused", { actor: by.userId });
     throw roleErrors.create("role.forbidden");
   }
@@ -121,7 +125,7 @@ const requireOwnAdmin = (by: Identity): void => {
 const requireOwnAdminNow = async (env: Env, by: Identity): Promise<void> => {
   requireOwnAdmin(by);
   const still = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
+    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
   );
   if (still.admin !== 1) {
     log.warn("ai_provider.refused", { actor: by.userId });
@@ -208,18 +212,24 @@ const platformProvider = (
  * switch them off here, but they see where that data goes.
  */
 const platformUses = (env: Env): AiPlatformUse[] => {
-  const { transcription, speech, conversation } = platformAi;
+  const { transcription, speech, agent, opportunityMap } = platformAi;
   return [
     {
       feature: "transcription",
       provider: platformProvider(env, transcription.provider),
     },
     { feature: "speech", provider: platformProvider(env, speech.provider) },
-    // An interview's live voice session: its audio goes from the browser
+    // An interview's live conversation: its audio goes from the browser
     // to the provider directly.
     {
       feature: "conversation",
-      provider: platformProvider(env, conversation.provider),
+      provider: platformProvider(env, agent.provider),
+    },
+    // The opportunity map Grasp's staff ask for, written from what the
+    // company reads of its interviews.
+    {
+      feature: "opportunity_map",
+      provider: platformProvider(env, opportunityMap.provider),
     },
   ];
 };
@@ -230,31 +240,33 @@ const graspListed = (
   routes: AiProviderRoutes,
   month: GraspAiListed["month"]
 ): GraspAiListed => {
-  const model = catalogModelsOf(graspAi.provider).find(
-    (each) => each.model === graspAi.model
+  // Where Grasp has no key for it, the first it would run on, shown as not available.
+  const here = graspAiOf(routes);
+  const grasp = here ?? graspAi.models[0];
+  const model = catalogModelsOf(grasp.provider).find(
+    (each) => each.model === grasp.model
   );
   return {
-    available: model !== undefined && graspAiAvailable(routes),
-    model: model ?? { model: graspAi.model, name: graspAi.model },
+    available: model !== undefined && here !== undefined,
+    model: model ?? { model: grasp.model, name: grasp.model },
     whereItRuns:
-      platformRouteOf(graspAi.provider, usualHostsOf(env))?.whereItRuns ??
-      aiProviders[graspAi.provider].whereItRuns,
+      platformRouteOf(grasp.provider, usualHostsOf(env))?.whereItRuns ??
+      aiProviders[grasp.provider].whereItRuns,
     month,
   };
 };
 
 /** The organization's providers, as its admins see them. */
 const listing = async (env: Env): Promise<AiProvidersListing> => {
-  const [keys, health, choice, routes, source, month] = await Promise.all([
+  const [keys, health, settings, routes, month] = await Promise.all([
     env.CONNECT.aiProviderKeys(),
     providerHealthOf(env),
-    readModelChoice(env),
+    readAiSettings(env),
     env.CONNECT.aiProviderRoutes(),
-    readAiSource(env),
     graspAiMonth(env, spendMonth(env)),
   ]);
   return {
-    source,
+    source: settings.source,
     grasp: graspListed(env, routes, month),
     providers: keys.map((key) => listed(key, health)),
     offered: organizationProviderIds.map((provider) => ({
@@ -266,8 +278,14 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
     // As it stands: never a model of a provider no longer connected.
     choice: choiceOf(
       keys.map(({ provider }) => provider),
-      choice
+      settings.choice
     ),
+    small: {
+      chosen: settings.small,
+      usable:
+        settings.small !== null && isUsableSmallModel(routes, settings.small),
+      automatic: automaticSmallModelOf(routes, settings.choice) ?? null,
+    },
     platform: platformUses(env),
   };
 };
@@ -372,29 +390,30 @@ const testProvider = async (
 };
 
 /**
- * Keeps `choice` as the organization's models while `by` is still one of
- * its admins: the write and its audit event in one batch, recorded only
- * when it changed.
+ * Keeps `value` as the organization's setting of `kind` while `by` is
+ * still one of its admins: the write and its audit event (`event`, in
+ * their name) in one batch, recorded only when it changed. Whether it
+ * changed.
  */
-const writeChoice = async (
+const writeSetting = async (
   env: Env,
   by: Identity,
-  choice: AiModelChoiceNow
-): Promise<void> => {
-  const { defaultModel, fallbacks } = choice;
-  const value = JSON.stringify(choice);
+  kind: string,
+  value: string,
+  event: Pick<AuditEntry, "action" | "detail">
+): Promise<boolean> => {
   const now = Date.now();
   const db = drizzle(env.DB);
   // A row only while they are still an admin; written only while it
-  // differs, so the same choice twice records one change.
+  // differs, so the same setting twice records one change.
   const whileAdmin = db
     .select({
-      kind: sql<string>`${aiModelsKind}`.as("kind"),
+      kind: sql<string>`${kind}`.as("kind"),
       value: sql<string>`${value}`.as("value"),
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(activeMember(by.userId, ["admin"]));
+    .where(activeMember(env, by.userId, ["admin"]));
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)
@@ -405,20 +424,34 @@ const writeChoice = async (
         setWhere: sql`${orgSettings.value} <> ${value}`,
       }),
     outboxedIfChanged(db, {
+      ...event,
       actor: actorOf(by),
-      action: "ai_provider.models_set",
-      target: { type: "organization_ai", id: aiModelsKind },
-      detail: { defaultModel, fallbacks: fallbacks.join(" ") },
+      target: { type: "organization_ai", id: kind },
     }),
   ]);
-  if (written.meta.changes === 0) {
-    const still = await db.get<{ admin: number }>(
-      sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
-    );
-    if (still.admin !== 1) {
-      throw roleErrors.create("role.forbidden");
-    }
+  if (written.meta.changes > 0) {
+    return true;
   }
+  const still = await db.get<{ admin: number }>(
+    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
+  );
+  if (still.admin !== 1) {
+    throw roleErrors.create("role.forbidden");
+  }
+  return false;
+};
+
+/** Keeps `choice` as the organization's models (`writeSetting`). */
+const writeChoice = async (
+  env: Env,
+  by: Identity,
+  choice: AiModelChoiceNow
+): Promise<void> => {
+  const { defaultModel, fallbacks } = choice;
+  await writeSetting(env, by, aiModelsKind, JSON.stringify(choice), {
+    action: "ai_provider.models_set",
+    detail: { defaultModel, fallbacks: fallbacks.join(" ") },
+  });
 };
 
 /** How often a prune is tried while other writes keep getting there first. */
@@ -459,7 +492,7 @@ const pruneChoice = async (env: Env, by: Identity): Promise<void> => {
           and(
             eq(orgSettings.kind, aiModelsKind),
             eq(orgSettings.value, stored.value),
-            activeMember(by.userId, ["admin"])
+            activeMember(env, by.userId, ["admin"])
           )
         ),
       outboxedIfChanged(db, {
@@ -555,8 +588,7 @@ const removeProvider = async (
 
 /**
  * Sets whose key the organization's AI runs on, while `by` is one of its
- * own admins: never Grasp's staff, who would be choosing what Grasp is
- * paid for. Grasp's AI only where this deployment has Grasp's key for it.
+ * admins. Grasp's AI only where this deployment has Grasp's key for it.
  * The write and its audit event in one batch, recorded only when it
  * changed. Every workflow run held for a working key tries again at once:
  * on the key now chosen.
@@ -575,45 +607,43 @@ const setSource = async (
   if (source === "grasp" && !graspAiAvailable(await aiRoutesOf(env))) {
     throw aiProviderErrors.create("ai_provider.grasp_unavailable");
   }
-  const value = JSON.stringify({ source });
-  const now = Date.now();
-  const db = drizzle(env.DB);
-  // A row only while they are still an admin; written only while it
-  // differs, so the same source twice records one change.
-  const whileAdmin = db
-    .select({
-      kind: sql<string>`${aiSourceKind}`.as("kind"),
-      value: sql<string>`${value}`.as("value"),
-      updatedAt: sql<Date>`${now}`.as("updated_at"),
-    })
-    .from(sql`(SELECT 1)`)
-    .where(activeMember(by.userId, ["admin"]));
-  const [written] = await auditedBatch(env, db, [
-    db
-      .insert(orgSettings)
-      .select(whileAdmin)
-      .onConflictDoUpdate({
-        target: orgSettings.kind,
-        set: { value, updatedAt: new Date(now) },
-        setWhere: sql`${orgSettings.value} <> ${value}`,
-      }),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "ai_provider.source_set",
-      target: { type: "organization_ai", id: aiSourceKind },
-      detail: { source },
-    }),
-  ]);
-  if (written.meta.changes === 0) {
-    const still = await db.get<{ admin: number }>(
-      sql`SELECT ${activeMember(by.userId, ["admin"])} AS admin`
-    );
-    if (still.admin !== 1) {
-      throw roleErrors.create("role.forbidden");
-    }
-    return;
+  const changed = await writeSetting(
+    env,
+    by,
+    aiSourceKind,
+    JSON.stringify({ source }),
+    { action: "ai_provider.source_set", detail: { source } }
+  );
+  if (changed) {
+    await wakeAiWaits(env);
   }
-  await wakeAiWaits(env);
+};
+
+/**
+ * Sets the model for small tasks of core's own (a chat's title), while
+ * `by` is one of its own admins: one of a provider it connected and still
+ * offered (`isUsableSmallModel`), or none for Automatic. Kept as chosen as
+ * providers come and go: while it isn't usable, Automatic's model is used
+ * (`smallModelOf`). Audited, recorded only when it changed.
+ */
+const setSmallModel = async (
+  env: Env,
+  by: Identity,
+  input: unknown
+): Promise<void> => {
+  requireOwnAdmin(by);
+  const parsed = aiSmallModelSchema.safeParse(input);
+  if (!parsed.success) {
+    throw aiProviderErrors.create("ai_provider.invalid");
+  }
+  const model = parsed.data;
+  if (model !== null && !isUsableSmallModel(await aiRoutesOf(env), model)) {
+    throw aiProviderErrors.create("ai_provider.model_unavailable");
+  }
+  await writeSetting(env, by, aiSmallModelKind, JSON.stringify({ model }), {
+    action: "ai_provider.small_model_set",
+    detail: { model: model ?? "automatic" },
+  });
 };
 
 /** The organization's AI providers over `/rpc`, for admins. */
@@ -651,6 +681,12 @@ export class AiProvidersRpc extends CoreRpcTarget implements AiProvidersApi {
   async setModels(choice: z.input<typeof aiModelChoiceSchema>): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await setModels(this.#env, person, choice);
+    });
+  }
+
+  async setSmallModel(model: string | null): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await setSmallModel(this.#env, person, model);
     });
   }
 

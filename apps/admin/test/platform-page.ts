@@ -1,11 +1,13 @@
-import { fetchPlatform } from "../src/admin/platform-data.ts";
-import { fetchReadiness } from "../src/admin/readiness.ts";
-import { fetchAlertChannelsFn } from "../src/alerts/functions.ts";
-import { fetchClientGrid } from "../src/clients/functions.ts";
+import {
+  fetchPlatform,
+  fetchAlertChannelsFn,
+  fetchClientGrid,
+  fetchReadiness,
+} from "../src/admin/deployer-reads.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
 import { Route as PlatformRoute } from "../src/routes/platform/index.tsx";
 import { Route as MaintenanceRoute } from "../src/routes/platform/maintenance.tsx";
-import { callServerFn, renderedPage } from "./pages.ts";
+import { callServerFn, readPart, renderedPage } from "./pages.ts";
 
 /**
  * Platform, as `email` (a staff member) sees it: what its route reads,
@@ -24,9 +26,9 @@ export const platformPage = async (
     () => null
   );
   return await renderedPage(PlatformRoute, "/platform/", "/platform", {
-    rows,
-    platform,
-    readiness,
+    rows: readPart(rows),
+    platform: readPart(platform),
+    readiness: readPart(readiness),
     spend: Promise.resolve(spend),
   });
 };
@@ -47,6 +49,10 @@ export const maintenancePage = async (
     MaintenanceRoute,
     "/platform/maintenance",
     "/platform/maintenance",
-    { rows, platform, alertChannels }
+    {
+      rows: readPart(rows),
+      platform: readPart(platform),
+      alertChannels: readPart(alertChannels),
+    }
   );
 };

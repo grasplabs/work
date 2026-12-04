@@ -1,6 +1,4 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { oauthProviderSchema } from "@grasp-os/shared/connect";
-import type { OAuthProvider } from "@grasp-os/shared/connect";
 import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import {
   kickoffErrors,
@@ -33,7 +31,8 @@ import { z } from "zod";
 
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import type { LocalExtractorEnv } from "../files/extract.ts";
-import { modelSettings, modelForRole, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models.ts";
+import { nativeTenants } from "../native-tool-classes.gen.ts";
 
 // The kickoff, read for the ten things Stephen needs before his first
 // interview (GRA-318), from the prototype's `worker/first-conversation.ts`
@@ -316,11 +315,13 @@ export const readingOf = (
 };
 
 /**
- * How the company names each suite, apart from its places, lower case as
- * `plain` makes it. Only the suite's own products: "google" alone is no
- * sign of Google Workspace ("Google Analytics", "we google it").
+ * How the company names each suite, by its provider, apart from its
+ * places, lower case as `plain` makes it. Only the suite's own products:
+ * "google" alone is no sign of Google Workspace ("Google Analytics", "we
+ * google it"). A suite of the release with no words here is named by its
+ * places alone.
  */
-const suiteNames: Record<OAuthProvider, readonly string[]> = {
+const suiteNames: Readonly<Record<string, readonly string[]>> = {
   microsoft: [
     "microsoft",
     "office 365",
@@ -346,7 +347,7 @@ const suiteNames: Record<OAuthProvider, readonly string[]> = {
 /** How the company names each place for documents, and the suite it comes with, if any: a place named is its suite named too. */
 const sources: Record<
   DocumentSourceId,
-  { names: readonly string[]; suite: OAuthProvider | null }
+  { names: readonly string[]; suite: string | null }
 > = {
   sharepoint: { names: ["sharepoint"], suite: "microsoft" },
   onedrive: { names: ["onedrive", "one drive"], suite: "microsoft" },
@@ -357,11 +358,31 @@ const sources: Record<
 };
 
 /**
+ * The HR platforms a kickoff may name, by their product names, and how the
+ * company says them: the admin's onboarding offers the one named first.
+ */
+const hrNames: readonly (readonly [string, readonly string[]])[] = [
+  ["Personio", ["personio"]],
+  ["AFAS", ["afas", "afas profit", "afas insite"]],
+  ["HiBob", ["hibob", "hi bob"]],
+  ["Nmbrs", ["nmbrs"]],
+  ["Loket", ["loket", "loket nl"]],
+  ["Workday", ["workday"]],
+  ["BambooHR", ["bamboohr", "bamboo hr"]],
+  ["Visma Youforce", ["youforce", "visma youforce", "visma raet", "raet"]],
+  ["Factorial", ["factorial", "factorialhr"]],
+  ["Employes", ["employes"]],
+  ["SAP SuccessFactors", ["successfactors", "success factors"]],
+  ["Rippling", ["rippling"]],
+];
+
+/**
  * What the admin's onboarding knows of the company from the kickoff:
  * the suites and places named where it says which tools they use (or in
  * the sponsor's answer to that), and Stephen's words about it. A place
  * named counts for its suite too, so a company on Microsoft 365 and Google
- * Drive is offered both. Before the kickoff is in, nothing.
+ * Drive is offered both. The HR platform is the one said first, where more
+ * are. Before the kickoff is in, nothing.
  */
 export const contextOf = (
   reading: KickoffReading | null,
@@ -379,12 +400,33 @@ export const contextOf = (
   const named = documentSourceIds.filter((source) =>
     names(sources[source].names)
   );
-  const suites = oauthProviderSchema.options.filter(
+  // The release's suites (`nativeTenants`), those with words here first,
+  // in their order.
+  const suites = [
+    ...new Set([...Object.keys(suiteNames), ...Object.keys(nativeTenants)]),
+  ].filter(
     (suite) =>
-      names(suiteNames[suite]) ||
-      named.some((source) => sources[source].suite === suite)
+      Object.hasOwn(nativeTenants, suite) &&
+      (names(
+        (Object.hasOwn(suiteNames, suite) ? suiteNames[suite] : undefined) ?? []
+      ) ||
+        named.some((source) => sources[source].suite === suite))
   );
-  return { suites, sources: named, words: reading?.words ?? {} };
+  const spaced = ` ${systems} `;
+  const hr =
+    hrNames
+      .map(([name, said]) => ({
+        name,
+        at: Math.min(
+          ...said.map((each) => {
+            const at = spaced.indexOf(` ${each} `);
+            return at === -1 ? Infinity : at;
+          })
+        ),
+      }))
+      .filter(({ at }) => at !== Infinity)
+      .toSorted((one, other) => one.at - other.at)[0]?.name ?? null;
+  return { suites, sources: named, hr, words: reading?.words ?? {} };
 };
 
 /** A header or note line, or a cue's timing line, in a `.vtt` or `.srt` file. */
@@ -482,7 +524,7 @@ export const transcriptOf = async (
 
 /** The model the kickoff is read with: the deployment's careful one. */
 const readingModel = async (env: Env): Promise<string> =>
-  modelForRole(await modelSettings(env), "careful");
+  defaultModelOf(await modelSettings(env));
 
 /** How long a reading may take: a long conversation, read once. */
 const readingTimeoutMs = 120_000;

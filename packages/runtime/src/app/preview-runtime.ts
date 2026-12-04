@@ -1,7 +1,8 @@
+import { pageModuleTokenParameter } from "@grasp-os/shared/page-limits";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { RpcStub } from "capnweb";
 
-import type { PageBridge, PreviewLoad } from "./page-bridge.ts";
+import type { PageBridge, PreviewApplied, PreviewLoad } from "./page-bridge.ts";
 import type { PageHooks, PageStart } from "./page-runtime.ts";
 /**
  * What runs a chat's preview of a draft in its frame: the
@@ -21,6 +22,7 @@ import type { PageHooks, PageStart } from "./page-runtime.ts";
  * rendered nothing at all: a problem the agent hears of, as of an error.
  */
 import { commit, discard, refresh } from "./preview-refresh.ts";
+import { shown, watch } from "./preview-reveal.ts";
 import {
   ModuleNotLoadedError,
   notLoaded,
@@ -67,11 +69,15 @@ const nextTask = async (): Promise<void> => {
  * Where `load`'s module is, beside `first`, the address the frame first
  * loaded the route tree's module at: in the same directory, the
  * preview's own (core's page-frame.ts), under its visit from 1 on, with
- * the same query, which carries the directory's token.
+ * the token `load` names in its query.
  */
-const addressOf = (first: string, { entry, visit }: PreviewLoad): string => {
+const addressOf = (
+  first: string,
+  { entry, visit, token }: PreviewLoad
+): string => {
   const file = visit === 0 ? `${entry}.js` : `${visit}/${entry}.js`;
-  return new URL(`${file}${new URL(first).search}`, first).href;
+  const query = new URLSearchParams({ [pageModuleTokenParameter]: token });
+  return new URL(`${file}?${query.toString()}`, first).href;
 };
 
 /**
@@ -89,18 +95,48 @@ const pageStyle = (): HTMLStyleElement => {
 };
 
 /**
+ * Answers the one ask on `picturePort` with a picture of the page, or
+ * null where it draws none, then closes it.
+ */
+const answerPicture = (picturePort: MessagePort): void => {
+  picturePort.addEventListener(
+    "message",
+    () => {
+      void (async () => {
+        try {
+          const { takePicture } = await import("./page-picture.ts");
+          const picture = await takePicture();
+          picturePort.postMessage(picture, [picture.bytes]);
+        } catch {
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a MessagePort takes no origin
+          picturePort.postMessage(null);
+        } finally {
+          picturePort.close();
+        }
+      })();
+    },
+    { once: true }
+  );
+  picturePort.start();
+};
+
+/**
  * Runs the preview's pages as `runPage` runs an App's, registering
  * their components with Refresh once their modules have evaluated, before
  * they first render, and taking the draft's updates once they have
- * rendered.
+ * rendered. With `picturePort`, it answers that port's ask for a picture.
  */
 export const runPage = async (
   port: MessagePort,
   entry: string,
   start: PageStart,
   filePort: MessagePort,
-  linkPort: MessagePort
+  linkPort: MessagePort,
+  picturePort?: MessagePort
 ): Promise<void> => {
+  if (picturePort !== undefined) {
+    answerPicture(picturePort);
+  }
   const pages: unknown = await import(pageRuntimeModule);
   if (!isPageRuntime(pages)) {
     throw new Error("The preview kit has no page runtime.");
@@ -140,7 +176,11 @@ export const runPage = async (
             : error;
         }
       },
-      commit,
+      // What the update changes fades in (preview-reveal.ts).
+      commit: () => {
+        watch();
+        commit();
+      },
       discard,
       refresh,
       route: (module) => pages.routeBy(router, module),
@@ -155,7 +195,13 @@ export const runPage = async (
       },
     });
     void page.refresh(async (load) => {
-      const answer = await receive(load);
+      // A receiver that throws ends its update's fade too.
+      let answer: PreviewApplied = "failed";
+      try {
+        answer = await receive(load);
+      } finally {
+        shown(answer);
+      }
       if (answer === "applied") {
         rendersNothing(root);
       }

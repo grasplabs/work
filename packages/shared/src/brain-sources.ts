@@ -17,7 +17,9 @@ import type {
 import { defineErrorFamily } from "./errors.ts";
 
 /**
- * Who added a source: an upload, a chat, a workflow run, what an agent
+ * Who added a source: an upload, a chat, a conversation in a chat app
+ * (`channel`: their direct message with the assistant in Teams), a
+ * workflow run, what an agent
  * fetched through a connection (`capture`), the person's own interview,
  * a claim five or more of their team made in theirs, a drawing of a
  * team's piece of work from what five or more of its people told, an
@@ -30,6 +32,7 @@ import { defineErrorFamily } from "./errors.ts";
 export type BrainSourceProducer =
   | "upload"
   | "chat"
+  | "channel"
   | "run"
   | "capture"
   | "interview"
@@ -362,28 +365,33 @@ export interface BrainSourcesApi {
  */
 export const brainSourceErrors = defineErrorFamily({
   "brain.source_erased":
-    "What this adds was erased: it stays erased, and isn't added.",
+    "This was erased from the Brain and can't be added again.",
   "brain.source_removed":
-    "What this adds was removed: it stays out of use, and isn't added.",
+    "This was removed from the Brain, so it can't be added again.",
   "brain.request_invalid": "That isn't a valid request to the Brain.",
+  /** It was added before with other text or readers. */
   "brain.source_change_taken":
-    "This change was added before with other text or readers; nothing changed.",
-  "brain.source_no_text": "There's no text in this to keep.",
-  "brain.source_too_large": "This text is too large for the Brain to keep.",
+    "This change was already made with different content, so nothing changed.",
+  "brain.source_no_text": "There's no text in this to save.",
+  "brain.source_too_large":
+    "This text is too long for the Brain. Split it into smaller parts.",
 });
 
 export const brainUploadErrors = defineErrorFamily({
-  "brain.upload_not_found": "There's no such upload, or you can't see it.",
+  "brain.upload_not_found":
+    "This upload no longer exists, or you can't see it.",
+  /** An admin can delete one that isn't one person's own. */
   "brain.upload_not_allowed":
-    "Only the person who uploaded this file can do that (or an admin can delete it, when it isn't one person's own).",
+    "Only the person who uploaded this file can do that. An admin can delete it if it's shared.",
   "brain.upload_readers":
     "You can share an upload only with yourself, a team you're in, or everyone.",
   "brain.upload_deleted":
-    "This upload was deleted, so it takes no new version.",
+    "This file was deleted, so you can't add a new version.",
   "brain.upload_text_too_long":
     "This file's text is too long to keep. Split it into smaller files and upload those.",
+  /** The other file is kept as it was. */
   "brain.upload_other_file":
-    "This upload was already made with another file, which is kept as it was. Choose the file again to upload it as a new upload, or add it as a new version.",
+    "This upload was started with a different file. Choose the file again to upload it separately, or add it as a new version.",
   "brain.upload_retry_refused":
     "This upload can't go on. Choose the file again to upload it.",
   "brain.upload_busy":

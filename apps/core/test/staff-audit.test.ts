@@ -4,18 +4,16 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { connectionCallbackPath } from "@grasp-os/shared/connect";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
+import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { labPath } from "@grasp-os/shared/lab";
 import {
   pageLeaseHeader,
   pagePersonHeader,
 } from "@grasp-os/shared/page-limits";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
-import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import worker from "../src/index.ts";
 import { PageFrameRpc } from "../src/pages-rpc.ts";
 import { SessionRpc } from "../src/session-rpc.ts";
 import { staffAudited } from "../src/staff-audit.ts";
@@ -36,9 +34,8 @@ import { callWaitMs, targetMethods } from "./target-methods.ts";
 // Every view and action of Grasp's staff is in the client's audit log
 // (GRA-1087, its threat model): each ask, over `/rpc` or a route, writes
 // one entry the client's admins see, as "(Grasp staff)", naming what was
-// asked and never what it holds. Outside the onboarding a staff session is
-// refused (staff-scope.test.ts), and the attempt is still on record. The
-// ways it can fail, tried here:
+// asked and never what it holds; a refused ask is on record too. The ways
+// it can fail, tried here:
 // 1. A surface staff ask, answered or refused, writes no entry.
 // 2. A page asking again floods the log, or a view of something else is
 //    folded into another's entry.
@@ -131,24 +128,17 @@ describe("Grasp staff's views, audited", () => {
           }),
       ],
       [
-        "onboarding.lab",
-        async () =>
-          await worker.fetch(
-            new Request(`http://localhost:8787${labPath}`, {
-              method: "POST",
-              headers: { "content-type": "application/json", cookie: session },
-              body: "{}",
-            }),
-            { ...env, DEV_SKIP_ROUTER_SECRET: "true" },
-            createExecutionContext()
-          ),
-      ],
-      [
         "onboarding.speech",
         async () =>
           await routed(speechPath, {
             method: "POST",
-            headers: { "content-type": "application/json", cookie: session },
+            // From the deployment's own page: a request that names no
+            // origin is refused before anything is read.
+            headers: {
+              "content-type": "application/json",
+              cookie: session,
+              origin: clientOrigin,
+            },
             body: JSON.stringify({ text: "Hello.", language: "en" }),
           }),
       ],
@@ -234,6 +224,35 @@ describe("Grasp staff's views, audited", () => {
       upload: [uploadId],
       content: false,
       visible: true,
+    });
+  });
+
+  it("write a call of an App's functions whose body is past its bound, refused as too large", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Notes" });
+    const { session, api } = await staffOn();
+    const { userId } = await api.whoami();
+    let status = 0;
+    const events = await auditedDuring(
+      async () => {
+        const response = await routed(`/api/app-functions/${app}`, {
+          method: "POST",
+          headers: {
+            cookie: session,
+            origin: clientOrigin,
+            "content-type": "application/json",
+            [pagePersonHeader]: userId,
+          },
+          body: `{${" ".repeat(functionRequestMaxBytes)}}`,
+        });
+        ({ status } = response);
+        await response.body?.cancel();
+      },
+      { staffAccesses: true }
+    );
+    expect({ status, surfaces: surfacesOf(events) }).toStrictEqual({
+      status: 413,
+      surfaces: ["app.functions"],
     });
   });
 

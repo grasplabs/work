@@ -9,7 +9,7 @@ import type {
   ConnectionAudience,
   ConnectionAudienceSetting,
 } from "@grasp-os/shared/connect";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { placesListing, syncErrors } from "@grasp-os/shared/sync";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
@@ -53,8 +53,8 @@ import {
 // choose. Back to nobody hides it from everyone and keeps it.
 //
 // The ways it can fail, which the tests start from: an audience set by
-// someone other than one of the company's own admins (Grasp staff
-// included), or without a trace; one set on a personal connection, or on
+// someone other than one of the company's own admins, or without a
+// trace; one set on a personal connection, or on
 // one that doesn't exist or was disconnected; one naming a team the
 // company doesn't have; a row that can't be read opening anything.
 
@@ -376,13 +376,12 @@ const requireOpenable = async (
 /**
  * Chooses who may use the shared connection `connectionId`, in their own
  * chat, through an App that holds it and in the Brain: one team,
- * everyone, or nobody (`audience`).
- * Admins only, never Grasp staff, who never decide what a client's people
- * connect. One audit event a change, with the audience before and after;
- * the same audience again records nothing. Throws `connection.invalid`
- * for an audience that isn't one, and, for one that reads, a team the
- * company doesn't have or a connection that isn't a shared one connect
- * holds and hasn't disconnected. Nobody is taken on any connection.
+ * everyone, or nobody (`audience`). Admins only. One audit event a
+ * change, with the audience before and after; the same audience again
+ * records nothing. Throws `connection.invalid` for an audience that isn't
+ * one, and, for one that reads, a team the company doesn't have or a
+ * connection that isn't a shared one connect holds and hasn't
+ * disconnected. Nobody is taken on any connection.
  *
  * `from` is the audience the admin was looking at: the change is made
  * only while that is still the one held, compared in the statement that
@@ -407,9 +406,6 @@ export const setConnectionAudience = async (
   acknowledged?: unknown
 ): Promise<void> => {
   requireAdmin(identity);
-  if (identity.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
   const id = brainConnectionIdSchema.safeParse(connectionId);
   const chosen = connectionAudienceSchema.safeParse(audience);
   const seen = connectionAudienceSchema.safeParse(from);

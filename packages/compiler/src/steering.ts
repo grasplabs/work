@@ -144,7 +144,7 @@ const ownReference =
   /^\/\/\/[ \t]*<reference[ \t]+path[ \t]*=[ \t]*(?:"(?<double>[^"]*)"|'(?<single>[^']*)')[ \t]*\/>[ \t]*$/u;
 
 /** Where `/// <reference path>` in `file` points: a path from the App's root. */
-const referencedPath = (file: string, reference: string): string => {
+const pathFrom = (file: string, reference: string): string => {
   const parts = reference.startsWith("/") ? [] : file.split("/").slice(0, -1);
   for (const part of reference.split("/")) {
     if (part === "..") {
@@ -154,6 +154,21 @@ const referencedPath = (file: string, reference: string): string => {
     }
   }
   return parts.join("/");
+};
+
+/**
+ * The file a triple-slash directive (`directive`) in `file` names, a path
+ * from the App's root, when it is the one an App file may hold
+ * (`ownReference`); undefined for any other.
+ */
+export const referencedPath = (
+  directive: string,
+  file: string
+): string | undefined => {
+  const groups = ownReference.exec(directive)?.groups;
+  return groups === undefined
+    ? undefined
+    : pathFrom(file, groups.double ?? groups.single ?? "");
 };
 
 /**
@@ -180,7 +195,7 @@ export const referenceError = (
     return `${directive} is never in App files: a triple-slash directive names only another of the App's files, as /// <reference path="./types.d.ts" />.`;
   }
   const name = groups.double ?? groups.single ?? "";
-  return files.has(referencedPath(file, name))
+  return files.has(pathFrom(file, name))
     ? undefined
     : `"${name}" is not one of the App's files: a reference path names only those.`;
 };

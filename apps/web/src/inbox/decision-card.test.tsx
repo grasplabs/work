@@ -338,7 +338,7 @@ describe("a decision's card, its ask withheld while it is open", () => {
     await press("Approve");
     const refused = seen();
     // Why it was refused, until trying again says why that failed.
-    const why = document.body.textContent.includes("it can only be rejected");
+    const why = document.body.textContent.includes("you can only reject it");
     await press("Try again");
 
     const unreadable = {

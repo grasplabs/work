@@ -3,7 +3,7 @@ import type {
   AiProvidersListing,
   ProviderTrouble,
 } from "@grasp-os/shared/ai-providers";
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   Alert,
@@ -21,19 +21,24 @@ import type { ReactNode } from "react";
 import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatSince } from "../format.ts";
+import { useTabShown } from "../use-tab-shown.ts";
 
-// What the organization's own admins see over every page while one of its
+// What the organization's admins see over every page while one of its
 // AI providers fails its calls, worded by what was seen, by HTTP class
 // only, never a guess at why (`ProviderTrouble`, from the gateway's
 // provider health through `aiProviders.list`): it refuses the key, it
 // isn't answering (an outage, most often), or it is limiting requests. No
 // call has worked since. Chats fall back to the organization's backup
 // model where it has one; workflow runs wait. The banner goes once a call
-// works again, or the key is replaced. Members and Grasp staff never see
-// it: only the organization's admins can change a key or a provider.
+// works again, or the key is replaced. Members never see it: only the
+// organization's admins can change a key or a provider.
 
 /** How often the banner asks again how the providers fare, in ms. */
 const refreshMs = 60_000;
+
+const noTimer = () => {
+  // Nothing to stop.
+};
 
 /** A connected provider whose calls fail, as the banner names it. */
 export interface FailingProvider {
@@ -111,7 +116,7 @@ const FailingLine = ({ failing }: { failing: FailingProvider }) => {
     description = (
       <Link asChild>
         <RouterLink to="/settings/ai-providers">
-          <Trans>Check or replace it in Settings › AI providers.</Trans>
+          <Trans>Check or replace it in Settings › AI and spend.</Trans>
         </RouterLink>
       </Link>
     );
@@ -145,14 +150,14 @@ export const providersOf =
 /**
  * The failing providers `identity` is shown, read before the page shows.
  * Unread (undefined), which leaves it to the banner, for anyone but the
- * organization's own admins (the banner reads at once should they become
+ * organization's admins (the banner reads at once should they become
  * one while on the page) and when core doesn't answer in time.
  */
 export const failingUpFront = async (
   identity: Identity,
   providers: () => Promise<AiProvidersListing>
 ): Promise<FailingProvider[] | undefined> => {
-  if (!isMemberAdmin(identity)) {
+  if (!isAdmin(identity.role)) {
     return undefined;
   }
   try {
@@ -165,7 +170,7 @@ export const failingUpFront = async (
 /**
  * A banner across the top of the page's card (Damsko's Alert, as a
  * banner), for each AI provider whose calls fail,
- * for the organization's own admins; nothing for anyone else, or while
+ * for the organization's admins; nothing for anyone else, or while
  * every key works.
  */
 export const AiKeyBanner = ({
@@ -181,20 +186,28 @@ export const AiKeyBanner = ({
    * the banner then comes with the page, and never pushes it down under
    * the person's pointer as it arrives. Without it, read once mounted.
    * Only what it had as it mounted counts: after that it reads again
-   * itself, every minute.
+   * itself, every minute while the tab is shown, and as it is shown again.
    */
   failing?: FailingProvider[];
 }) => {
   const [failing, setFailing] = useState<FailingProvider[]>(readBefore ?? []);
-  const shown = isMemberAdmin(identity);
+  const shown = isAdmin(identity.role);
   // As it was mounted: the shell hands it over once, as it is entered.
   const readAtMount = useRef(readBefore !== undefined);
+  // A hidden tab asks nothing on a timer, as the connection makes no
+  // reconnect for it: it reads again at once as it is shown.
+  const tabShown = useTabShown();
+  const wasHidden = useRef(false);
   useEffect(() => {
+    if (!shown) {
+      return noTimer;
+    }
+    if (!tabShown) {
+      wasHidden.current = true;
+      return noTimer;
+    }
     let live = true;
     const read = async () => {
-      if (!shown) {
-        return;
-      }
       try {
         const listing = await providers();
         if (live) {
@@ -204,19 +217,18 @@ export const AiKeyBanner = ({
         // Not read just now: the banner stays as it was until the next read.
       }
     };
-    if (!readAtMount.current) {
+    if (!readAtMount.current || wasHidden.current) {
       void read();
     }
-    const timer = shown
-      ? setInterval(() => {
-          void read();
-        }, refreshMs)
-      : undefined;
+    wasHidden.current = false;
+    const timer = setInterval(() => {
+      void read();
+    }, refreshMs);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [providers, shown]);
+  }, [providers, shown, tabShown]);
   if (!shown || failing.length === 0) {
     return null;
   }

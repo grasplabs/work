@@ -3,10 +3,17 @@ import {
   appPictureMaxPixels,
   appPicturePath,
 } from "@grasp-os/shared/apps";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { setVersionPicture } from "../src/app-pictures.ts";
+import { picturePrompt, validSamples } from "../src/app-picture-samples.ts";
+import { setPicture } from "../src/app-pictures.ts";
+import { loadRelease } from "../src/app-releases.ts";
+import { modelUsage } from "../src/db/core/schema.ts";
+import { says } from "./agent-chat.ts";
 import {
   commitApp,
   outlook,
@@ -15,25 +22,35 @@ import {
   requestGranted,
 } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { fakeProvider } from "./model-provider.ts";
+import { notesApp } from "./preview-drafts.ts";
 import {
   auditedDuring,
-  openRpc,
   outcome,
   routed,
-  signedIn,
   signedInApi,
-  staffPerson,
   unique,
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// A picture of each published App version, for the Apps overview's cards
+// A picture of each App's published version, for the Apps overview's
+// cards, taken once (app-pictures.ts): a builder's browser draws the
+// version's own build over made-up answers of the queries its page read,
+// which core has the small model write from what each declares it
+// returns (app-picture-samples.ts), the model a stand-in here. From its
+// threat model: data reaching the prompt; a model's answer that doesn't
+// fit; one picture replacing another, or two at once; cost past the
+// version's bound; someone who may not publish the App asking or setting;
+// a version that isn't the App's current one; a file a browser would
+// run; anyone who may not open the App reading it.
+//
+// What follows is the earlier note on the threat model of serving it:
 // (app-pictures.ts). From its threat model: someone who may not publish
-// the App sets one (a builder of another App, a user of it, Grasp staff);
+// the App sets one (a builder of another App, a user of it);
 // one is set for a version not published, or for another App's version; a
 // file a browser would run (HTML or an SVG posing as a PNG), one too
 // large, with no pixels or cut short, is kept; anyone who may not open the
-// App (a member without a role in it, a builder of another App, staff,
+// App (a member without a role in it, a builder of another App,
 // nobody signed in, someone whose share was taken away or who can't read
 // what the App read), or anyone at all once it is removed, reads it; a set
 // refused as it is written, or two at once, leave the row, the audit and
@@ -173,13 +190,6 @@ const pictureAnswer = (type: string, bytes: Uint8Array) => ({
   bytes: [...bytes],
 });
 
-/** Grasp staff, signed in, and their API. */
-const staffApi = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session);
-  return { session, api: core.authenticate() };
-};
-
 /** A builder's App, shared with `user` to use, its first version live. */
 const liveApp = async (builder: Person, user?: Person): Promise<string> => {
   const { id } = await builder.api.apps.create({ name: "Invoices" });
@@ -231,37 +241,236 @@ const overviewPicture = async (
   return listed.find((overview) => overview.app.id === app)?.picture;
 };
 
-describe("an App version's picture", slow, () => {
-  it("is set only by whoever may publish the App, for a published version of it, as a PNG, JPEG or WebP within the limits", async () => {
+/** What a picture's samples are written for: the queries the page read. */
+const queriesRead = [
+  "notes.titles",
+  "notes.list",
+  "notes.create",
+  "notes.gone",
+];
+
+/** An empty last page of notes, as the model may write it: split where only core may say. */
+const lastPage = { items: [], hasMore: false, nextCursor: null };
+
+/** Twelve titles: more than a card shows. */
+const titles = Array.from(
+  { length: 12 },
+  (_, at) => `Notitie ${String(at + 1)}`
+);
+
+/** The model's answer for them: a list too long, and a page split. */
+const written = says(
+  JSON.stringify({
+    "notes.titles": titles,
+    "notes.list": { ...lastPage, splitCursor: "Teamuitje" },
+    "notes.create": "a mutation, never asked",
+  })
+);
+
+/** The model's requests for picture samples, as the fake provider got them. */
+const promptsOf = (provider: Awaited<ReturnType<typeof fakeProvider>>) =>
+  provider.requests.map(({ body }) => JSON.stringify(body));
+
+describe("an App's card picture", slow, () => {
+  it("is taken once of its published version: its page's reads answered by one model call, from their declared shapes and the App's name and description alone", async () => {
+    const [owner, user] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "user"),
+    ]);
+    const app = await notesApp(owner);
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const provider = await fakeProvider(written);
+    const capture = await owner.api.apps.preview.capture(app);
+    let samples: Record<string, unknown> | null = null;
+    const events = await auditedDuring(async () => {
+      samples = await owner.api.apps.preview.pictureSamples(
+        app,
+        1,
+        queriesRead,
+        "nl"
+      );
+    });
+    // What the model was told: what the version's sealed manifest declares
+    // of the queries the page read, and the App's name and description.
+    const release = await loadRelease(env, appIdSchema.parse(app), 1);
+    const declared = (name: string) => {
+      const returns = release.app.functions[name]?.returns;
+      if (returns === undefined || returns === null) {
+        throw new Error(`${name} declares nothing`);
+      }
+      return returns;
+    };
+    const { name, description } = await owner.api.apps.get(app);
+    const shapes = {
+      "notes.titles": declared("notes.titles"),
+      "notes.list": declared("notes.list"),
+    };
+    const prompt = picturePrompt({ name, description }, "nl", shapes);
+    const unfit = validSamples(shapes, {
+      "notes.titles": ["Kwartaalcijfers", 7],
+      "notes.list": "not a page",
+    });
+    const path = await owner.api.apps.setPicture(app, 1, realPng);
+    const spent = await drizzle(env.DB)
+      .select({ person: modelUsage.personId, purpose: modelUsage.purpose })
+      .from(modelUsage)
+      .where(and(eq(modelUsage.purpose, "app.picture")))
+      .all();
+
+    expect({
+      capture: capture === null ? null : capture.version,
+      samples,
+      unfit,
+      calls: provider.requests.length,
+      prompted: promptsOf(provider).every((sent) =>
+        sent.includes(JSON.stringify(prompt).slice(1, -1))
+      ),
+      audited: events
+        .filter(({ action }) => action === "model.call")
+        .map(({ detail }) => [detail.purpose, detail.platform, detail.app]),
+      spent: spent.filter(({ person }) => person === owner.userId).length,
+      path,
+      // Taken: nothing more to take, and no call more.
+      again: await owner.api.apps.preview.capture(app),
+      samplesAgain: await owner.api.apps.preview.pictureSamples(
+        app,
+        1,
+        queriesRead,
+        "nl"
+      ),
+      callsAfter: provider.requests.length,
+      usersCard: await overviewPicture(user, app),
+      read: await served(path, user.session),
+    }).toStrictEqual({
+      capture: 1,
+      // Lists cut to ten, and a page never split (a list would read
+      // again); the mutation and the query the version hasn't, nothing.
+      samples: { "notes.titles": titles.slice(0, 10), "notes.list": lastPage },
+      // An answer that doesn't fit its shape answers nothing.
+      unfit: { "notes.titles": null, "notes.list": null },
+      calls: 1,
+      prompted: true,
+      audited: [["app.picture", "app_picture", app]],
+      spent: 1,
+      path: appPicturePath(app, 1),
+      again: null,
+      samplesAgain: null,
+      callsAfter: 1,
+      usersCard: appPicturePath(app, 1),
+      read: pictureAnswer("image/png", realPng),
+    });
+  });
+
+  it("is one picture when two builders take it at once", async () => {
+    const [owner, builder] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "builder"),
+    ]);
+    const app = await liveApp(owner);
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: builder.userId,
+      role: "builder",
+    });
+    const both = await Promise.all([
+      outcome(owner.api.apps.setPicture(app, 1, realPng)),
+      outcome(builder.api.apps.setPicture(app, 1, realWebp)),
+    ]);
+
+    expect({
+      kept: both.filter((one) => one === "ok").length,
+      refused: both.filter((one) => one === "app.conflict").length,
+      objects: await keptPictures(app),
+    }).toStrictEqual({ kept: 1, refused: 1, objects: 1 });
+  });
+
+  it("asks the model once for each call, within an output limit, and an answer that isn't JSON writes nothing", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const app = await notesApp(owner);
+    const provider = await fakeProvider(
+      says("not JSON at all"),
+      says(JSON.stringify({ "notes.titles": ["Asked again"] }))
+    );
+    await owner.api.apps.preview.capture(app);
+
+    const samples = await owner.api.apps.preview.pictureSamples(
+      app,
+      1,
+      queriesRead,
+      "en"
+    );
+
+    expect({
+      samples,
+      requests: provider.requests.length,
+      limit: /"max(?:_completion)?_tokens":(?<limit>\d+)/u.exec(
+        JSON.stringify(provider.requests[0]?.body)
+      )?.groups?.limit,
+    }).toStrictEqual({ samples: null, requests: 1, limit: "4096" });
+  });
+
+  it("gets three captures of its version, each with at most two model calls, then none until the next version", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const app = await notesApp(owner);
+    // A provider with no answer: each call fails.
+    const provider = await fakeProvider();
+    const ask = async () =>
+      await owner.api.apps.preview.pictureSamples(app, 1, queriesRead, "en");
+    const beforeCapture = await ask();
+    const captures = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one capture after the other
+      const capture = await owner.api.apps.preview.capture(app);
+      // oxlint-disable-next-line no-await-in-loop -- one call after the other
+      const samples = [await ask(), await ask(), await ask()];
+      captures.push({ version: capture?.version, samples });
+    }
+    const given = {
+      beforeCapture,
+      captures,
+      calls: provider.requests.length,
+      fourth: await owner.api.apps.preview.capture(app),
+      samples: await ask(),
+    };
+    await commitApp(owner.api, app, { "README.md": "Two.\n" });
+    await published(app);
+
+    const next = await owner.api.apps.preview.capture(app);
+
+    const failed = { version: 1, samples: [null, null, null] };
+    expect({ given, next: next?.version }).toStrictEqual({
+      given: {
+        beforeCapture: null,
+        captures: [failed, failed, failed],
+        calls: 6,
+        fourth: null,
+        samples: null,
+      },
+      next: 2,
+    });
+  });
+
+  it("is set only by whoever may publish the App, of its current published version, while it has none, as a PNG, JPEG or WebP within the limits", async () => {
     const [owner, otherBuilder, user] = await Promise.all([
       signedInApi(idp, "builder"),
       signedInApi(idp, "builder"),
       signedInApi(idp, "user"),
     ]);
-    const staff = await staffApi();
     const app = await liveApp(owner, user);
-    // A second version, committed and never published.
-    const { version: unpublished } = await commitApp(owner.api, app, {
-      "README.md": "Two.\n",
-    });
-    // Another App, whose versions go past this one's.
-    const other = await liveApp(otherBuilder);
-    await commitApp(otherBuilder.api, other, { "README.md": "Two.\n" });
-    await published(other);
-    const { version: othersOnly } = await commitApp(otherBuilder.api, other, {
-      "README.md": "Three.\n",
-    });
-    await published(other);
     const set = async (by: Person["api"], version: number, image: Uint8Array) =>
-      await outcome(by.apps.setVersionPicture(app, version, image));
-
-    expect({
+      await outcome(by.apps.setPicture(app, version, image));
+    const refusals = {
       otherBuilder: await set(otherBuilder.api, 1, realPng),
       user: await set(user.api, 1, realPng),
-      staff: await set(staff.api, 1, realPng),
-      unpublished: await set(owner.api, unpublished, realPng),
+      usersCapture: await outcome(user.api.apps.preview.capture(app)),
+      usersSamples: await outcome(
+        user.api.apps.preview.pictureSamples(app, 1, queriesRead, "en")
+      ),
       unknown: await set(owner.api, 99, realPng),
-      othersVersion: await set(owner.api, othersOnly, realPng),
       htmlAsPng: await set(
         owner.api,
         1,
@@ -282,132 +491,61 @@ describe("an App version's picture", slow, () => {
         png({ width: appPictureMaxPixels + 1, height: 10 })
       ),
       noPixels: await set(owner.api, 1, png({ height: 0 })),
-      // Its header, then an upload cut short.
       cutShort: await set(owner.api, 1, realPng.subarray(0, 40)),
-      // A card's picture stands still.
       animatedPng: await set(owner.api, 1, animatedPng),
       animatedWebp: await set(owner.api, 1, animatedWebp),
       // Nothing refused was kept.
       overview: await overviewPicture(owner, app),
-      read: await served(appPicturePath(app, 1), owner.session),
-      jpeg: await set(owner.api, 1, jpeg),
-      // At the limits, it is taken.
+    };
+    // A version committed and never published, then the next published:
+    // the one before is no longer current.
+    const { version: unpublished } = await commitApp(owner.api, app, {
+      "README.md": "Two.\n",
+    });
+    const versions = {
+      unpublished: await set(owner.api, unpublished, realPng),
+    };
+    await published(app);
+    const current = {
+      older: await set(owner.api, 1, realPng),
       atLimits: await set(
         owner.api,
-        1,
+        unpublished,
         png({
           width: appPictureMaxPixels,
           height: appPictureMaxPixels,
           size: appPictureMaxBytes,
         })
       ),
-    }).toStrictEqual({
-      otherBuilder: "app.not_found",
-      user: "role.forbidden",
-      staff: "role.forbidden",
-      unpublished: "version.unpublished",
-      unknown: "app.version_not_found",
-      othersVersion: "app.version_not_found",
-      htmlAsPng: "app.picture_invalid",
-      svgAsPng: "app.picture_invalid",
-      gif: "app.picture_invalid",
-      oversized: "app.picture_invalid",
-      tooWide: "app.picture_invalid",
-      noPixels: "app.picture_invalid",
-      cutShort: "app.picture_invalid",
-      animatedPng: "app.picture_invalid",
-      animatedWebp: "app.picture_invalid",
-      overview: null,
-      read: guardedAnswer(404),
-      jpeg: "ok",
-      atLimits: "ok",
+      // Kept once: never replaced.
+      replaced: await set(owner.api, unpublished, jpeg),
+    };
+
+    expect({ refusals, versions, current }).toStrictEqual({
+      refusals: {
+        otherBuilder: "app.not_found",
+        user: "role.forbidden",
+        usersCapture: "role.forbidden",
+        usersSamples: "role.forbidden",
+        unknown: "app.version_not_found",
+        htmlAsPng: "app.picture_invalid",
+        svgAsPng: "app.picture_invalid",
+        gif: "app.picture_invalid",
+        oversized: "app.picture_invalid",
+        tooWide: "app.picture_invalid",
+        noPixels: "app.picture_invalid",
+        cutShort: "app.picture_invalid",
+        animatedPng: "app.picture_invalid",
+        animatedWebp: "app.picture_invalid",
+        overview: null,
+      },
+      versions: { unpublished: "version.unpublished" },
+      current: {
+        older: "app.conflict",
+        atLimits: "ok",
+        replaced: "app.conflict",
+      },
     });
-  });
-
-  it("is replaced when set again, each time audited, and served as its bytes' type to whoever may open the App alone", async () => {
-    const [owner, otherBuilder, user, outsider] = await Promise.all([
-      signedInApi(idp, "builder"),
-      signedInApi(idp, "builder"),
-      signedInApi(idp, "user"),
-      signedInApi(idp, "user"),
-    ]);
-    const staff = await staffApi();
-    const app = await liveApp(owner, user);
-    await liveApp(otherBuilder);
-    const path = appPicturePath(app, 1);
-
-    let paths: string[] = [];
-    const events = await auditedDuring(async () => {
-      paths = [
-        await owner.api.apps.setVersionPicture(app, 1, realPng),
-        await owner.api.apps.setVersionPicture(app, 1, realWebp),
-      ];
-    });
-
-    expect({
-      paths,
-      // Its version, type and size: never its bytes.
-      audited: events
-        .filter(({ action }) => action === "app.version.picture_set")
-        .map(({ target, detail }) => [
-          target?.id,
-          detail.version,
-          detail.type,
-          detail.bytes,
-        ]),
-      owner: await served(path, owner.session),
-      user: await served(path, user.session),
-      // No role in it: as for an App that isn't there.
-      outsider: await served(path, outsider.session),
-      otherBuilder: await served(path, otherBuilder.session),
-      staff: await served(path, staff.session),
-      nobody: await served(path),
-      // A version without one, and an App that isn't there.
-      noPicture: await served(appPicturePath(app, 2), owner.session),
-      noApp: await served(
-        appPicturePath(crypto.randomUUID(), 1),
-        owner.session
-      ),
-    }).toStrictEqual({
-      paths: [path, path],
-      audited: [
-        [app, 1, "image/png", realPng.byteLength],
-        [app, 1, "image/webp", realWebp.byteLength],
-      ],
-      owner: pictureAnswer("image/webp", realWebp),
-      user: pictureAnswer("image/webp", realWebp),
-      outsider: guardedAnswer(404),
-      otherBuilder: guardedAnswer(404),
-      staff: guardedAnswer(401),
-      nobody: guardedAnswer(401),
-      noPicture: guardedAnswer(404),
-      noApp: guardedAnswer(404),
-    });
-  });
-
-  it("is the overview's only while its version is current, never an older version's in its place", async () => {
-    const [owner, user] = await Promise.all([
-      signedInApi(idp, "builder"),
-      signedInApi(idp, "user"),
-    ]);
-    const app = await liveApp(owner, user);
-    const before = await overviewPicture(user, app);
-    await owner.api.apps.setVersionPicture(app, 1, realPng);
-    const set = await overviewPicture(user, app);
-    await commitApp(owner.api, app, { "README.md": "Two.\n" });
-    await published(app);
-    const moved = await overviewPicture(user, app);
-
-    expect({ before, set, moved }).toStrictEqual({
-      before: null,
-      set: appPicturePath(app, 1),
-      // The current version has none: the card shows the App's tile.
-      moved: null,
-    });
-    // The older version's is still read where it is.
-    await expect(
-      served(appPicturePath(app, 1), user.session)
-    ).resolves.toStrictEqual(pictureAnswer("image/png", realPng));
   });
 
   it("goes on being served only to whoever may open the App: not once a share is taken away, the App is archived for its users, or removed, nor to someone who can't read what it read", async () => {
@@ -423,7 +561,7 @@ describe("an App version's picture", slow, () => {
       id: colleague.userId,
       role: "user",
     });
-    await owner.api.apps.setVersionPicture(app, 1, realPng);
+    await owner.api.apps.setPicture(app, 1, realPng);
     const path = appPicturePath(app, 1);
     const shown = pictureAnswer("image/png", realPng);
     const before = await served(path, user.session);
@@ -439,7 +577,6 @@ describe("an App version's picture", slow, () => {
     });
     await owner.api.apps.archive(app);
     const archived = {
-      set: await outcome(owner.api.apps.setVersionPicture(app, 1, realWebp)),
       user: await served(path, user.session),
       // Its builders still see it, as they see the App on the overview.
       owner: await served(path, owner.session),
@@ -451,7 +588,6 @@ describe("an App version's picture", slow, () => {
       object: { type: "connection", connectionId: await mailboxOf(owner) },
     });
     const unreadable = {
-      get: await outcome(colleague.api.apps.get(app)),
       read: await served(path, colleague.session),
       overview: await overviewPicture(colleague, app),
       owners: await overviewPicture(owner, app),
@@ -465,18 +601,9 @@ describe("an App version's picture", slow, () => {
 
     expect({ before, unreadable, unshared, archived, removed }).toStrictEqual({
       before: shown,
-      unreadable: {
-        get: "app.unreadable",
-        read: guardedAnswer(404),
-        overview: null,
-        owners: path,
-      },
+      unreadable: { read: guardedAnswer(404), overview: null, owners: path },
       unshared: guardedAnswer(404),
-      archived: {
-        set: "app.archived",
-        user: guardedAnswer(404),
-        owner: shown,
-      },
+      archived: { user: guardedAnswer(404), owner: shown },
       removed: { owner: guardedAnswer(404), admin: guardedAnswer(404) },
     });
   });
@@ -492,13 +619,12 @@ describe("an App version's picture", slow, () => {
       id: builder.userId,
       role: "builder",
     });
-    await builder.api.apps.setVersionPicture(app, 1, realPng);
     const by = await builder.api.whoami();
 
     let refused = "";
     const events = await auditedDuring(async () => {
       refused = await outcome(
-        setVersionPicture(
+        setPicture(
           // Their share taken away after the call let them in.
           racing(async () => {
             await owner.api.apps.members.remove(app, {
@@ -520,55 +646,13 @@ describe("an App version's picture", slow, () => {
         ({ action }) => action === "app.version.picture_set"
       ).length,
       served: await served(appPicturePath(app, 1), owner.session),
-      // Its own object went; the one the row names stayed.
+      // Its own object went.
       kept: await keptPictures(app),
     }).toStrictEqual({
       refused: "app.not_found",
       audited: 0,
-      served: pictureAnswer("image/png", realPng),
-      kept: 1,
-    });
-  });
-
-  it("is the last set's to commit when two land at once: the row, the audit and the bytes served agree", async () => {
-    const owner = await signedInApi(idp, "builder");
-    const app = await liveApp(owner);
-    await owner.api.apps.setVersionPicture(app, 1, realPng);
-    const by = await owner.api.whoami();
-
-    const events = await auditedDuring(async () => {
-      // The WebP is put first; the JPEG is put and committed before the
-      // WebP's write lands.
-      await setVersionPicture(
-        racing(
-          async () => await owner.api.apps.setVersionPicture(app, 1, jpeg)
-        ),
-        by,
-        app,
-        1,
-        realWebp
-      );
-    });
-    const named = await env.DB.prepare(
-      "SELECT picture FROM app_versions WHERE app_id = ? AND version = 1"
-    )
-      .bind(app)
-      .first<string>("picture");
-    const sets = events.filter(
-      ({ action }) => action === "app.version.picture_set"
-    );
-
-    expect({
-      audited: sets.map(({ detail }) => detail.type),
-      lastNamesTheRow: sets.at(-1)?.detail.picture === named,
-      served: await served(appPicturePath(app, 1), owner.session),
-      // Every replaced picture went.
-      kept: await keptPictures(app),
-    }).toStrictEqual({
-      audited: ["image/jpeg", "image/webp"],
-      lastNamesTheRow: true,
-      served: pictureAnswer("image/webp", realWebp),
-      kept: 1,
+      served: guardedAnswer(404),
+      kept: 0,
     });
   });
 });

@@ -3,7 +3,7 @@
  * (src/admin/setup.tsx), as the admin's own client page did before the
  * admin took it in: pin it to a release, move it to another channel,
  * change how its people sign in, apply its settings now, rotate its
- * secrets. Each is the same server
+ * secrets, set its mail's daily limit or stop it. Each is the same server
  * function, audited as the staff member Access vouches for, and each
  * reads the Setup again after, whether it worked or not.
  *
@@ -11,7 +11,19 @@
  * drift, shared secrets), as the admin's grid read it.
  */
 
+import type { Change } from "@grasp-os/shared/deployer/change";
+import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
+import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import type {
+  TeamsBot,
+  SealedSecretName,
+} from "@grasp-os/shared/deployer/organizations";
+import type { ClientDriftState } from "@grasp-os/shared/deployer/rollout";
+import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
+import { mailCapMax } from "@grasp-os/shared/mail-limits";
+import type { MailLimits } from "@grasp-os/shared/mail-limits";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,47 +49,30 @@ import {
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
 import { Text } from "@grasp-os/ui/components/text";
-import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import type { LiveStatus, Reach } from "../clients/org-live.ts";
+import { thenRefresh } from "../use-action.ts";
+import { ChangeDialog } from "./change-dialog.tsx";
 import {
   applySettingsFn,
-  closeStaffWindowFn,
-  fetchClientLive,
-  fetchTeamsPackageFn,
-  openStaffWindowFn,
   rotateSecretsFn,
+  setMailCapFn,
+  setMailStoppedFn,
   setSealedSecretFn,
   setSignInFn,
   setTeamsBotFn,
-} from "../clients/functions.ts";
-import type { LiveStatus, Reach } from "../clients/grid.ts";
-import type { StaffWindowSetup } from "../clients/setup.ts";
-import { SignInFields, signInOf, textOf } from "../clients/sign-in-fields.tsx";
-import type { ClientSignInRecord } from "../clients/sign-in-schema.ts";
-import type { TeamsBot } from "../clients/teams-bot.ts";
-import { useSettingsAction } from "../clients/use-action.ts";
-import type { StaffWindow } from "../deploy/core-config.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
-import { formatTime } from "../releases/format.ts";
-import { releaseName } from "../releases/version.ts";
-import type { Change } from "../rollout/change.ts";
-import { channelIds } from "../rollout/channel-ids.ts";
-import type { Channel } from "../rollout/channel-ids.ts";
-import { channelWords } from "../rollout/channel-words.ts";
-import type { ClientDriftState } from "../rollout/drift.ts";
-import { pinClientFn, setChannelFn } from "../rollout/functions.ts";
-import { useRolloutAction } from "../rollout/use-action.ts";
-import { thenRefresh } from "../use-action.ts";
-import { ChangeDialog } from "./change-dialog.tsx";
+  pinClientFn,
+  setChannelFn,
+} from "./deployer-acts.ts";
+import { fetchClientLive, fetchTeamsPackageFn } from "./deployer-reads.ts";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";
 import type { Fact } from "./setup-parts.tsx";
-
-const styles = stylex.create({
-  // As wide as its longest choice, beside its buttons.
-  days: { width: "8rem" },
-});
+import { SignInFields, signInOf, textOf } from "./sign-in-fields.tsx";
+import { useRolloutAction } from "./use-rollout-action.ts";
+import { useSettingsAction } from "./use-settings-action.ts";
+import { releaseName } from "./version.ts";
 
 /** Reads the page again after a change: whatever it shows, read anew. */
 export type Refresh = () => Promise<void>;
@@ -358,126 +353,6 @@ export const SignInChange = ({
         <Failure failure={failure} />
       </Actions>
     </FormStack>
-  );
-};
-
-/** What a staff window reaches, in words. */
-const scopeWords = (window: StaffWindow): string =>
-  window.scope === "onboarding"
-    ? "The onboarding only"
-    : "Everything an admin can";
-
-/** Whether the staff window is open, in words. */
-const openWords = (setup: StaffWindowSetup): string => {
-  if (setup.window === null) {
-    return "No";
-  }
-  return setup.open
-    ? `Until ${formatTime(new Date(setup.window.until))}`
-    : "No, it ended";
-};
-
-/**
- * Grasp's staff window on the company: opened from here for 1 to 7 days,
- * in the onboarding's scope, so staff can bring in its kickoff and steer
- * its onboarding; closed from here too. Either reaches its core once its
- * settings are applied.
- */
-export const StaffWindowChange = ({
-  clientId,
-  setup,
-  canChange,
-  configPending,
-  refresh,
-}: {
-  clientId: string;
-  setup: StaffWindowSetup;
-  canChange: boolean;
-  configPending: boolean;
-  refresh: Refresh;
-}) => {
-  const { busy, failure, run } = useSettingsAction();
-  const [days, setDays] = useState("7");
-  const { window } = setup;
-  return (
-    <>
-      <Facts
-        rows={[
-          { label: "Open", value: openWords(setup) },
-          ...(window === null
-            ? []
-            : [{ label: "Reaches", value: scopeWords(window) }]),
-          ...(window !== null && configPending
-            ? [
-                {
-                  label: "Live",
-                  value: "Once its settings are applied",
-                  attention: true,
-                },
-              ]
-            : []),
-        ]}
-      />
-      {canChange ? (
-        <Actions>
-          <NativeSelect
-            aria-label="How long"
-            disabled={busy}
-            onChange={(event) => {
-              setDays(event.currentTarget.value);
-            }}
-            size="sm"
-            style={styles.days}
-            value={days}
-          >
-            {["1", "2", "3", "7"].map((each) => (
-              <NativeSelectOption key={each} value={each}>
-                {each === "1" ? "1 day" : `${each} days`}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void run(
-                async () =>
-                  await thenRefresh(
-                    async () =>
-                      await openStaffWindowFn({
-                        data: { clientId, days: Number(days) },
-                      }),
-                    refresh
-                  )
-              );
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {setup.open ? "Open it again from now" : "Open a staff window"}
-          </Button>
-          {window === null ? null : (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                void run(
-                  async () =>
-                    await thenRefresh(
-                      async () =>
-                        await closeStaffWindowFn({ data: { clientId } }),
-                      refresh
-                    )
-                );
-              }}
-              size="sm"
-              variant="outline"
-            >
-              Close it
-            </Button>
-          )}
-          <Failure failure={failure} />
-        </Actions>
-      ) : null}
-    </>
   );
 };
 
@@ -844,6 +719,117 @@ export const RotateSecrets = ({
         }
       />
     </Actions>
+  );
+};
+
+/**
+ * Its mail: the most it sends in a day (UTC), and stopping it, or starting
+ * it again. Both reach the gateway at once; stopping is asked first.
+ */
+export const MailChange = ({
+  clientId,
+  mail,
+  refresh,
+}: {
+  clientId: string;
+  mail: MailLimits;
+  refresh: Refresh;
+}) => {
+  const { busy, failure, run } = useSettingsAction();
+  const setStopped = (stopped: boolean) => {
+    void run(
+      async () =>
+        await thenRefresh(
+          async () => await setMailStoppedFn({ data: { clientId, stopped } }),
+          refresh
+        )
+    );
+  };
+  return (
+    <FormStack
+      onSubmit={(event) => {
+        event.preventDefault();
+        // As the field shows it: digits, with the thousands marked.
+        const cap = Number(
+          textOf(new FormData(event.currentTarget), "cap").replaceAll(",", "")
+        );
+        void run(
+          async () =>
+            await thenRefresh(
+              async () => await setMailCapFn({ data: { clientId, cap } }),
+              refresh
+            )
+        );
+      }}
+    >
+      {/* Keyed by what was read: the field starts again from it after a save. */}
+      <Field key={mail.cap}>
+        <FieldLabel>Daily limit</FieldLabel>
+        <Input
+          defaultValue={mail.cap.toLocaleString("en")}
+          inputMode="numeric"
+          name="cap"
+          pattern="[0-9,]+"
+          required
+        />
+        <FieldDescription>
+          The most mail it sends in a day (UTC), from 1 to{" "}
+          {mailCapMax.toLocaleString("en")}: its people&apos;s links and
+          reminders, its admin&apos;s updates. Its guests&apos; sign-in codes
+          aren&apos;t counted. What is over it waits for the next day, or goes
+          out when the limit is raised.
+        </FieldDescription>
+      </Field>
+      <Actions>
+        <Button disabled={busy} size="sm" type="submit" variant="outline">
+          Set limit
+        </Button>
+        {mail.stopped ? (
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setStopped(false);
+            }}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Start its mail again
+          </Button>
+        ) : (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button disabled={busy} size="sm" type="button" variant="outline">
+                Stop its mail
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Stop its mail?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  No mail goes out for it until it is started again: not its
+                  people&apos;s links or reminders, nor its guests&apos; sign-in
+                  codes. What it tries to send meanwhile fails, and its admin is
+                  told to send the links by hand.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep it sending</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => {
+                    setStopped(true);
+                  }}
+                  variant="destructive"
+                >
+                  Stop its mail
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+        <Failure failure={failure} />
+      </Actions>
+    </FormStack>
   );
 };
 

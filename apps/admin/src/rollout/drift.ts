@@ -6,14 +6,16 @@
  * dashboard); one whose traffic is split was left so.
  */
 import "@tanstack/react-start/server-only";
+import type {
+  ClientDrift,
+  ClientDriftState,
+  WorkerDrift,
+} from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { coreAddressOf } from "../clients/core-address.ts";
-import type { ClientDispatcher } from "../clients/core-address.ts";
-import type { WorkerDeployment } from "../cloudflare/workers.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
   clientPlacements,
@@ -21,8 +23,9 @@ import {
   clients,
   clientWorkers,
 } from "../db/schema.ts";
+import { coreAddressOf } from "../deploy/core-address.ts";
+import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { errorCode } from "../deploy/errors.ts";
-import type { importedManifest } from "../deploy/release.ts";
 import { answeringVersion } from "../deploy/router.ts";
 import { clientAuthSecret } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
@@ -30,44 +33,6 @@ import { clientInventory } from "../hosting/inventory.ts";
 import { connectVersionOf } from "../hosting/probe.ts";
 import type { ProbeRequest } from "../hosting/probe.ts";
 import { stoppedBy } from "../live-reads.ts";
-
-/**
- * A Worker's drift: `in_sync` (all its traffic on the version the admin
- * made live), `drifted` (all of it on another), `split` (between
- * versions), or `unknown` (the account didn't answer).
- */
-export type DriftState = "in_sync" | "drifted" | "split" | "unknown";
-
-/**
- * A client's drift: its worst Worker's, or `off_pin` when it runs what the
- * admin made live but that isn't the release it's pinned to, or
- * `unknown` when the admin has made nothing live on it yet.
- */
-export type ClientDriftState = DriftState | "off_pin";
-
-/** One of a client's Workers, as drift reads it. */
-export interface WorkerDrift {
-  worker: string;
-  scriptName: string;
-  /** The version the admin last made live; null when it has no record of the Worker. */
-  recorded: string | null;
-  /** Its current deployment's versions and shares; null when unknown. */
-  live: WorkerDeployment["versions"] | null;
-  state: DriftState;
-}
-
-/** A client's drift. */
-export interface ClientDrift {
-  clientId: string;
-  /**
-   * The release it should run: the one it's pinned to, else the one the
-   * admin last made live on it.
-   */
-  intendedRelease: string | null;
-  /** Its drift: drifted, then split, off its pin, unknown, in sync. */
-  state: ClientDriftState;
-  workers: WorkerDrift[];
-}
 
 /** A client's drift is the worst it has, in this order. */
 const severity: readonly ClientDriftState[] = [
@@ -79,21 +44,13 @@ const severity: readonly ClientDriftState[] = [
 ];
 
 /**
- * A release's manifest, as the admin imported it: `importedManifest`,
- * or one read once for many clients (the grid).
- */
-export type ManifestOf = (
-  releaseId: string
-) => ReturnType<typeof importedManifest>;
-
-/**
  * How drift reads a Worker's version where only core tells it: in a
  * namespace, whose versions Cloudflare's API doesn't list.
  */
 export interface HealthReads {
   /**
    * The dispatch namespace the router binds (`DISPATCHER`): core is asked
-   * through it, never over the internet (src/clients/core-address.ts).
+   * through it, never over the internet (src/core-address.ts).
    * Without it, every Worker is `unknown`.
    */
   dispatcher: ClientDispatcher | undefined;

@@ -5,15 +5,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  routed,
-  signedIn,
-  signedInApi,
-  staffPerson,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 import { wordFile } from "./word-file.ts";
 
@@ -66,8 +58,6 @@ const reading = {
   tools: ["ClaimsPro"],
   teams: ["Ops"],
   unclear: ["How long a claim waits for a manager."],
-  question: "Is this 2019 draft still how claims go today?",
-  options: ["Yes, still current", "No, it changed"],
 };
 
 const answer: ProviderReply = {
@@ -117,12 +107,6 @@ const connected = async () => {
   };
 };
 
-const asStaff = async () => {
-  const session = await signedIn(idp, "grasp-staff", staffPerson());
-  const { core } = await openRpc(session);
-  return await core.authenticate();
-};
-
 const top = { place: "me", folder: null, query: null, cursor: null };
 
 describe("documents picked where they live", { timeout: 60_000 }, () => {
@@ -136,7 +120,6 @@ describe("documents picked where they live", { timeout: 60_000 }, () => {
     await oneDriveHolds([{ id, name: "Claims procedure.docx", bytes: draft }]);
     const { admin, authorization, back } = await connected();
     const member = await signedInApi(idp, "user");
-    const staff = await asStaff();
     const { items } = await admin.api.onboarding.placeItems(top);
     expect({
       unconnected,
@@ -151,11 +134,6 @@ describe("documents picked where they live", { timeout: 60_000 }, () => {
       memberItems: await outcome(member.api.onboarding.placeItems(top)),
       memberConnect: await outcome(
         member.api.onboarding.connectDocumentPlaces("microsoft", documentsStep)
-      ),
-      staffList: await outcome(staff.onboarding.listDocumentPlaces()),
-      staffItems: await outcome(staff.onboarding.placeItems(top)),
-      staffConnect: await outcome(
-        staff.onboarding.connectDocumentPlaces("microsoft", documentsStep)
       ),
       elsewhere: await outcome(
         admin.api.onboarding.connectDocumentPlaces(
@@ -191,9 +169,6 @@ describe("documents picked where they live", { timeout: 60_000 }, () => {
       memberPlaces: "role.forbidden",
       memberItems: "role.forbidden",
       memberConnect: "role.forbidden",
-      staffList: "role.forbidden",
-      staffItems: "role.forbidden",
-      staffConnect: "role.forbidden",
       elsewhere: "connection.invalid",
       otherSuite: "place.invalid",
     });
@@ -225,7 +200,6 @@ describe("documents picked where they live", { timeout: 60_000 }, () => {
           })
       );
     });
-    const staff = await asStaff();
     const documents = await admin.api.onboarding.documents();
     expect({
       reading: picked?.result.reading,
@@ -235,9 +209,6 @@ describe("documents picked where they live", { timeout: 60_000 }, () => {
       recorded: events
         .filter(({ action }) => action === "onboarding.document_fetched")
         .map(({ target, detail }) => ({ target: target?.type, detail })),
-      staff: await outcome(
-        staff.onboarding.sharePlaceFile({ locale: "en", place: "me", item: id })
-      ),
       missing: await outcome(
         admin.api.onboarding.sharePlaceFile({
           locale: "en",
@@ -251,7 +222,6 @@ describe("documents picked where they live", { timeout: 60_000 }, () => {
       sent: dropped.requests.map(({ body }) => body),
       kept: 2,
       recorded: [{ target: "connection", detail: { place: "me", item: id } }],
-      staff: "role.forbidden",
       missing: "place.no_item",
     });
   });

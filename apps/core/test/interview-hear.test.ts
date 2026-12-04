@@ -204,17 +204,12 @@ const everythingStored = async (): Promise<string> => {
   return [stored, ...tables, asText(await allEvents())].join("\n");
 };
 
-/** The company's name, as the deployment's organization has it. */
+/** The company's name, as an admin named the deployment's organization. */
 const companyNamed = async (): Promise<string> => {
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-  )
-    .bind(Date.now())
-    .run();
-  const row = await env.DB.prepare(
-    "SELECT name FROM organizations LIMIT 1"
-  ).first<{ name: string }>();
-  return row?.name ?? "";
+    "UPDATE organizations SET name = 'Acme Works' WHERE id = 'organization'"
+  ).run();
+  return "Acme Works";
 };
 
 describe(

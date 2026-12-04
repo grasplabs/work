@@ -32,7 +32,9 @@
     "./server-modules": "./src/app/server-modules.ts",
     "./forms": "./src/app/forms.ts",
     "./vitest": "./src/app/vitest.ts",
-    "./connector": "./src/connector/connector.ts"
+    "./connector": "./src/connector/connector.ts",
+    "./connector/formats": "./src/connector/formats.ts",
+    "./connector/mail-addresses": "./src/connector/mail-addresses.ts"
   },
   "dependencies": {
     "@grasp-os/shared": "workspace:*",
@@ -43,7 +45,12 @@
     "@tanstack/react-router": "catalog:",
     "@vitest/expect": "catalog:",
     "capnweb": "catalog:",
+    "fflate": "catalog:",
+    "html-to-image": "catalog:",
+    "parse5": "catalog:",
+    "postal-mime": "catalog:",
     "react-refresh": "catalog:",
+    "saxes": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -122,6 +122,42 @@ export const connectionOf = async (
     api.sent.length = 0;
     return { id: connectionId, person };
   }
+  // The app that declares events: a shared connection an admin gives a
+  // key the app takes.
+  if (provider === "sample-deals") {
+    const person = someone("admin");
+    const { connectionId } = await exports.default.connectWithKey({
+      person,
+      provider,
+      scope: "shared",
+      key: "a-deals-key",
+    });
+    // Its account lookup isn't what the test reads back.
+    api.sent.length = 0;
+    return { id: connectionId, person };
+  }
+  // An app that signs in with a call: a shared connection an admin gives
+  // the fields of, which the sample API logs in.
+  if (
+    provider === "sample-login" ||
+    provider === "sample-cookie" ||
+    provider === "sample-cookie-expiry"
+  ) {
+    const person = someone("admin");
+    const user = `user-${crypto.randomUUID()}`;
+    const { connectionId } = await exports.default.connectWithKey({
+      person,
+      provider,
+      scope: "shared",
+      fields:
+        provider === "sample-login"
+          ? { userName: user, password: "a-password" }
+          : { user, secret: "a-password" },
+    });
+    // Its login isn't what the test reads back.
+    api.sent.length = 0;
+    return { id: connectionId, person };
+  }
   if (!isApp(provider)) {
     return await connectionTo(
       server,
@@ -212,9 +248,16 @@ export const egressProps = (
 // connector refuses the rest itself, before anything goes out.
 export const tools = bundled.flatMap(({ manifest }) => {
   const parsed = connectorManifestSchema.safeParse(manifest);
-  // `sample-unreached`, which connect refuses whole (above); and one
-  // serving an MCP server, whose own tools aren't served as native ones.
-  if (!parsed.success || parsed.data.mcp !== undefined) {
+  // `sample-unreached`, which connect refuses whole (above); one serving
+  // an MCP server, whose own tools aren't served as native ones; and
+  // `sample-relay`, written in after the build too, whose code answers
+  // nothing but polls (declared-events.test.ts), with whatever its vendor
+  // says.
+  if (
+    !parsed.success ||
+    parsed.data.mcp !== undefined ||
+    parsed.data.name === "sample-relay"
+  ) {
     return [];
   }
   const { name, provider, actions } = parsed.data;

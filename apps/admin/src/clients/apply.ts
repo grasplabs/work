@@ -12,16 +12,18 @@
  * whether it worked or not.
  */
 import "@tanstack/react-start/server-only";
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { log } from "@grasp-os/shared/log";
 import type { WorkflowDefinition } from "@grasp-os/workerflow/contracts";
 import { z } from "zod";
 
-import type { Staff } from "../access.ts";
+import type { Staff } from "../access-token.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { importedManifest } from "../deploy/release.ts";
 import { InventoryError } from "../hosting/inventory.ts";
 import {
   ProvisionOperationError,
@@ -40,6 +42,8 @@ import {
 } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import {
+  asOperationStepError,
+  endedEarlier,
   guarded,
   quickStep,
   stop,
@@ -54,7 +58,7 @@ import { SettingsError } from "./settings.ts";
  */
 const applyParamsSchema = z.object({
   clientId: z.string(),
-  startedBy: z.object({ email: z.string(), sub: z.string() }),
+  startedBy: z.object({ email: z.string() }),
 });
 export type ApplyParams = z.infer<typeof applyParamsSchema>;
 
@@ -79,8 +83,10 @@ const releaseQuietly = async (
  * Starts applying client `clientId`'s settings, as `staff`, and returns
  * its run's id. Refused for a client the admin doesn't have
  * (`unknown_client`), one that isn't active (`not_active`), one whose
- * Workers don't run one release (`nothing_deployed`), and while another
- * runner has it (`client_busy`).
+ * Workers don't run one release (`nothing_deployed`), one whose release
+ * reads another shape of the config than the admin writes
+ * (`release_older_than_config`, `admin_older_than_release`), and while
+ * another runner has it (`client_busy`).
  *
  * The release checked here only decides whether to start: the run reads
  * the release it deploys again once it holds the client, so a deploy
@@ -99,10 +105,28 @@ export const applySettings = async (
   if (client.status !== "active") {
     throw new SettingsError("not_active", `${clientId} isn't active`);
   }
-  if (runningRelease(client) === null) {
+  const running = runningRelease(client);
+  if (running === null) {
     throw new SettingsError(
       "nothing_deployed",
       `${clientId}'s Workers don't run one release`
+    );
+  }
+  // Refused here, where staff read it, rather than in the run: a release
+  // that can't parse the config it would be sent (src/hosting/operation.ts
+  // refuses it again, as every operation does).
+  const manifest = await importedManifest(db, env.RELEASES, running);
+  const reads = manifest?.coreConfigShape;
+  if (reads !== undefined && reads < coreConfigShape) {
+    throw new SettingsError(
+      "release_older_than_config",
+      `${clientId} runs ${running}, whose core reads an older config`
+    );
+  }
+  if (reads !== undefined && reads > coreConfigShape) {
+    throw new SettingsError(
+      "admin_older_than_release",
+      `${clientId} runs ${running}, whose core reads a newer config`
     );
   }
   const busy = new SettingsError(
@@ -126,7 +150,7 @@ export const applySettings = async (
   }
   const params: ApplyParams = {
     clientId,
-    startedBy: { email: staff.email, sub: staff.sub },
+    startedBy: { email: staff.email },
   };
   try {
     await adminWorkflow<ApplyParams>(env, adminWorkflows.applyClient).create({
@@ -166,19 +190,26 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
             );
           }
           // As the client's runner, which claimed it before this run began.
-          await startClientRelease(
-            db,
-            startedBy,
-            { clientId, runId: event.instanceId },
-            {
-              releaseId,
-              again: true,
-              // New secrets go with it when a rotation waits too.
-              what: client.rotationPending
-                ? "settings_and_secrets"
-                : "settings",
-            }
-          );
+          // A refusal (a release whose core can't parse the config it would
+          // be sent, among others) stops the run at once, with its code.
+          try {
+            await startClientRelease(
+              db,
+              env.RELEASES,
+              startedBy,
+              { clientId, runId: event.instanceId },
+              {
+                releaseId,
+                again: true,
+                // New secrets go with it when a rotation waits too.
+                what: client.rotationPending
+                  ? "settings_and_secrets"
+                  : "settings",
+              }
+            );
+          } catch (error) {
+            throw asOperationStepError(error);
+          }
         })
       );
       await step.do(
@@ -195,11 +226,9 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
             attempt,
             attemptKey: idempotencyKey,
           };
-          // An earlier try finished the operation, and gave the client
-          // back, but its result was lost before the engine kept it:
-          // done already, so this try succeeds at once.
-          const operation = await provisionOf(db, clientId);
-          if (operation?.status === "done" && operation.runId === held.runId) {
+          // An earlier try ended the operation, but its result was lost
+          // before the engine kept it (`endedEarlier`).
+          if (endedEarlier(await provisionOf(db, clientId), held.runId)) {
             return;
           }
           // Taken before anything else is read: from here only this
@@ -220,11 +249,7 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
             throw error;
           }
           try {
-            // The release it runs, again: going back a release wouldn't
-            // undo a setting that broke it.
-            await runClientProvision(context, held, {
-              rollBackOnProbe: false,
-            });
+            await runClientProvision(context, held);
           } catch (error) {
             if (
               error instanceof ProvisionOperationError ||

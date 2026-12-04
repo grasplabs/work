@@ -7,7 +7,7 @@
 //
 // Each goes to the provider and model the platform's settings name
 // (@grasp-os/shared/platform-ai), with Grasp's own key, which connect
-// holds: Mistral says lines, OpenAI writes down what is heard.
+// holds: ElevenLabs says lines, OpenAI and Mistral write down what is heard.
 //
 // Speech is core's src/speech.ts, said for the onboarding's pages at
 // `POST /api/speech` (core's src/onboarding/speech.ts). Live transcription
@@ -156,6 +156,12 @@ export const speechRequestSchema = z.strictObject({
   tone: z.enum(voiceTags).optional(),
   /** Someone's interview link: its secret (the session says whose it is). */
   link: z.strictObject({ secret: interviewSecretSchema }).optional(),
+  /**
+   * Answered as the line is made ({@link SpeechStreamEvent}), so the page
+   * plays its start while the rest is still coming: for a line someone
+   * waits to hear, as in an interview.
+   */
+  stream: z.boolean().default(false),
 });
 export type SpeechRequestBody = z.input<typeof speechRequestSchema>;
 
@@ -169,13 +175,27 @@ export interface SpeechAnswer {
   words: SpokenWord[];
 }
 
+/** The media type of a line answered as it is made: a line of JSON for each {@link SpeechStreamEvent}. */
+export const speechStreamMime = "application/x-ndjson";
+
+/**
+ * A line as `POST /api/speech` answers it with `stream`, an event at a
+ * time: its audio, base64, in order when it comes in more than one piece
+ * (together they are one file); then the words of the line and when each
+ * is said; or that it broke off, after which nothing comes.
+ */
+export type SpeechStreamEvent =
+  | { audio: string }
+  | { words: SpokenWord[] }
+  | { failed: true };
+
 /** Why a line wasn't said. */
 export const speechErrors = defineErrorFamily({
   "speech.invalid": "That isn't a line the voice can say.",
   "speech.limited":
-    "The voice has said a lot today. Read on, and it speaks again tomorrow.",
+    "Spoken answers are used up for today. Keep reading; the voice is back tomorrow.",
   "speech.busy": "The voice is busy. Try again in a moment.",
-  "speech.unavailable": "The voice isn't set up for this deployment yet.",
+  "speech.unavailable": "Spoken answers aren't set up for your company yet.",
   "speech.failed": "The voice couldn't say that. Try again.",
 });
 
@@ -249,12 +269,13 @@ export const transcriptionCloseCodes = {
 export const transcriptionErrors = defineErrorFamily({
   "transcription.invalid": "That isn't something live transcription takes.",
   "transcription.limited":
-    "Stephen has listened a lot today. Type your answers, and he listens again tomorrow.",
+    "Voice input is used up for today. Type your answers; voice is back tomorrow.",
   "transcription.busy":
     "Listening is busy right now. Type your answer, or try again in a moment.",
   "transcription.expired":
-    "This listening session reached its end. Start a new one to go on.",
+    "Voice input stopped after its time limit. Start it again to continue.",
   "transcription.unavailable":
-    "Live transcription isn't set up for this deployment yet.",
-  "transcription.failed": "Live transcription stopped. Try again.",
+    "Voice input isn't set up for your company yet. Type your answers.",
+  "transcription.failed":
+    "Voice input stopped. Try again, or type your answer.",
 });

@@ -1,5 +1,5 @@
 import type { AgentSettings, AgentWake } from "@grasp-os/shared/agents";
-import { isAdmin, isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
@@ -17,9 +17,9 @@ import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
 // The Agents page (agents/agents-overview.tsx): the person's own agents
-// (`connections.ownAgents`), and for the company's own admins every agent
-// of the company with what core keeps of it. Only admins read the rest, as core checks
-// on every call; the first agent's reach is Settings › Stephen's, so only
+// (`connections.ownAgents`), and for the company's admins every agent of
+// the company with what core keeps of it. Only admins read the rest, as
+// core checks on every call; the first agent's reach is Settings › Stephen's, so only
 // the others' is read here. The tab an admin is on is in the address
 // (`?tab=`), so a link or a reload leads back to it.
 
@@ -35,7 +35,7 @@ export const readManaged = async (session: Session): Promise<ManagedAgents> => {
     Promise.allSettled([session.connections.agentsUsage()]),
   ]);
   // Each other agent's reach and classes: none for one core won't say
-  // them of, as it won't for Grasp's staff.
+  // them of.
   const read = await Promise.allSettled(
     agents
       .slice(1)
@@ -98,8 +98,8 @@ const AgentsPage = () => {
     <>
       <SiteHeader crumbs={[{ label: t`Agents` }]} />
       <AgentsOverview
-        makes={isMemberAdmin(identity)}
-        makesOwn={!identity.staff && page.data.ownOn}
+        makes={isAdmin(identity.role)}
+        makesOwn={page.data.ownOn}
         managed={page.data.managed}
         offered={page.data.offered}
         onTab={(chosen) => {
@@ -116,9 +116,9 @@ const AgentsPage = () => {
 /**
  * The Agents page before its agents arrive: its crumbs, then the library's
  * agents skeleton, its grid of portrait cards on the page's own paper, with
- * New agent in its place for whoever may make one: anyone but Grasp's
- * staff, as people may make their own until an admin turns that off
- * (`ownAgentsDefault`), which the page knows only once it has loaded. The
+ * New agent in its place, as people may make their own until an admin
+ * turns that off (`ownAgentsDefault`), which the page knows only once it
+ * has loaded. The
  * tabs stand in their place for the company's admins, who have them on the
  * loaded page.
  */
@@ -134,12 +134,10 @@ const AgentsLoading = () => {
       <AppShellPage>
         <AgentsSkeleton
           actions={
-            identity.staff ? undefined : (
-              <Button size="sm">
-                <Icon icon={PlusIcon} />
-                {t`New agent`}
-              </Button>
-            )
+            <Button size="sm">
+              <Icon icon={PlusIcon} />
+              {t`New agent`}
+            </Button>
           }
           cards={4}
           toolbar={admin ? <AgentTabsWaiting tab={tab} /> : undefined}
@@ -165,7 +163,7 @@ export const Route = createFileRoute("/_shell/agents/")({
         // The person's own, which nobody else is ever listed.
         session.connections.ownAgents(),
         session.orgSettings.ownAgents(),
-        // Admins, Grasp's staff among them, who read and change nothing.
+        // The company's agents, and those offered, for its admins.
         admin ? readManaged(session) : undefined,
         admin ? readOffered(session) : undefined,
       ]);

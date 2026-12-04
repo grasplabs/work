@@ -100,7 +100,7 @@ describe("where the directory's daily read stands", () => {
     });
   });
 
-  it("is the client's admins' alone: a member and Grasp staff are refused", async () => {
+  it("is for the client's admins, Grasp staff among them: a member is refused", async () => {
     await connectedDirectory(idp);
     await directoryHolds([user()]);
     await readAt(nextDay());
@@ -112,6 +112,6 @@ describe("where the directory's daily read stands", () => {
     expect({
       member: await outcome(member.api.members.directoryReads()),
       staff: await outcome(staff.core.authenticate().members.directoryReads()),
-    }).toStrictEqual({ member: "role.forbidden", staff: "role.forbidden" });
+    }).toStrictEqual({ member: "role.forbidden", staff: "ok" });
   });
 });

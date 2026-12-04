@@ -2,7 +2,11 @@ import { z } from "zod";
 
 import { METER_PURPOSES } from "./admin/org-record.ts";
 import { identifierMaxLength } from "./identifier.ts";
-import { interviewPhases, personStates } from "./interview-links.ts";
+import {
+  interviewFeedbackLimit,
+  interviewPhases,
+  personStates,
+} from "./interview-links.ts";
 import { onboardingFlowSchema } from "./onboarding-flow.ts";
 import { staffWorksSchema } from "./onboarding-staff.ts";
 import {
@@ -19,7 +23,7 @@ import { roleSchema } from "./roles.ts";
 // admin-snapshot.ts): the prototype's staff snapshot (`StaffSnapshot` in
 // ./admin/org-record.ts), from what core holds. For Grasp's staff only:
 // the admin asks, signed with the key both derive from the client's
-// auth secret for this purpose alone, as it asks for the onboarding
+// admin call secret for this purpose alone, as it asks for the onboarding
 // summary (`onboarding-summary.ts`), and names the staff member Cloudflare
 // Access let in, whom core's audit log records as the reader. Unlike the
 // summary it names people, so every read is in the company's audit log.
@@ -117,24 +121,19 @@ export const adminInterviewSchema = z.object({
   /**
    * Of the facts kept in, those the person chose to share with their team
    * as how they work (GRA-1987); the rest are only counted anonymously.
-   * Missing from a core older than this field (expand, then contract).
+   * Missing from a core older than this field.
    */
   shared: count.optional(),
   /** From 1 to 5, when they gave one: it is theirs to give or not. */
   rating: z.int().min(1).max(5).nullable(),
+  /**
+   * What they wrote with their rating, about talking to Stephen: words for Grasp, to measure and
+   * improve the interview by, never what they said about their work. Missing from a core older
+   * than this field (expand, then contract).
+   */
+  feedback: z.string().max(interviewFeedbackLimit).nullable().optional(),
   typed: z.boolean(),
   interviewer: interviewerSchema.nullable(),
-  /**
-   * Which Stephen held its last turn: one name for every text of a release
-   * (`stephenVersion` in core's onboarding/lab-marks.ts). Null before core
-   * kept it; missing from a core older than this field (expand, then contract).
-   */
-  version: z.string().max(64).nullable().optional(),
-  /**
-   * The language its last turn was held in. Null before a turn ran; missing
-   * from a core older than this field (expand, then contract).
-   */
-  locale: z.string().max(16).nullable().optional(),
 });
 export type AdminInterview = z.output<typeof adminInterviewSchema>;
 
@@ -304,8 +303,8 @@ const notYetHeld = z.unknown().transform((): null => null);
 /**
  * How Stephen fared in the chat apps over a window (core's
  * src/channels/signals.ts), every platform together: counts and answer
- * times only, never who wrote or what, for Grasp's admin to watch
- * (its src/clients/watch.ts).
+ * times only, never who wrote or what, for Grasp's admin to show on the
+ * client's Setup (apps/admin/src/clients/stephen-signals.ts).
  */
 export const adminStephenSignalsSchema = z.object({
   /** How long it covers, ending at the snapshot's `now`, in hours. */

@@ -10,61 +10,39 @@
  * client
  * (`configChangedAt`), so its Setup says a change waits until staff
  * apply it, or a deploy of its next release carries it.
+ *
+ * Its mail is the exception: its daily limit and whether it is stopped
+ * live in the gateway (its src/mail-quota.ts), which the admin reaches
+ * through its `MAIL_CONTROL` binding, and change at once. Each change is
+ * audited first, on its own, as a change outside the admin's database is.
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import { teamsBotSchema } from "@grasp-os/shared/deployer/organizations";
+import type {
+  SettingsErrorCode,
+  SealedSecretName,
+  SealedSecretInput,
+  SignInInput,
+  TeamsBotInput,
+} from "@grasp-os/shared/deployer/organizations";
+import {
+  adminUnreachable,
+  clientSignInSchema,
+} from "@grasp-os/shared/deployer/sign-in";
+import { mailLimitsSchema } from "@grasp-os/shared/mail-limits";
+import type { MailControl, MailLimits } from "@grasp-os/shared/mail-limits";
 import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
-import { z } from "zod";
 
-import type { Staff } from "../access.ts";
-import { actIfChanged, adminDatabase } from "../db/act.ts";
+import type { Staff } from "../access-token.ts";
+import { actIfChanged, adminDatabase, audit } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients, clientSealedSecrets } from "../db/schema.ts";
-import {
-  MissingStoreSecretError,
-  signInApps,
-  storeSecret,
-} from "../deploy/context.ts";
-import {
-  missingSignInApp,
-  staffWindowMaxDays,
-  staffWindowOf,
-} from "../deploy/core-config.ts";
-import type { StaffWindow } from "../deploy/core-config.ts";
+import { signInApps } from "../deploy/context.ts";
+import { missingSignInApp } from "../deploy/core-config.ts";
 import { sealSecret } from "../deploy/sealed-secrets.ts";
-import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import { keyedHash } from "../deploy/upload.ts";
-import { adminUnreachable, clientSignInSchema } from "./sign-in-schema.ts";
-import { teamsBotSchema } from "./teams-bot.ts";
-
-/** Why staff's change to a client's settings was refused, as the page words it. */
-export const settingsErrorCodes = [
-  /** No such client. */
-  "unknown_client",
-  /** The sign-in isn't one: no IdP, a domain or email that isn't one. */
-  "sign_in_invalid",
-  /** The sign-in names no first admin, or one whose email isn't in its domains. */
-  adminUnreachable,
-  /** The sign-in names an IdP the admin has no OAuth app id for (ENTRA_CLIENT_ID, GOOGLE_CLIENT_ID). */
-  "sign_in_app_missing",
-  /** The client isn't active, so there's nothing live to apply settings to. */
-  "not_active",
-  /** The client's Workers don't run one release the admin made live. */
-  "nothing_deployed",
-  /** Another runner (provisioning, a deploy) has the client. */
-  "client_busy",
-  /** Secrets Store has no `CLIENT_KEY` to fingerprint a sign-in's admins, or seal a secret, with. */
-  "store_secret_missing",
-  /** A secret to seal isn't one: empty, with spaces in it, or too long. */
-  "secret_invalid",
-  /** A Teams bot that isn't one: an app id or tenant that isn't a GUID, or no expiry day. */
-  "teams_bot_invalid",
-  /** A staff window can't be opened: the client has no sign-in for core to keep it in. */
-  "staff_window_unavailable",
-  /** A staff window that isn't one: not 1 to 7 days, or another scope. */
-  "staff_window_invalid",
-] as const;
-export type SettingsErrorCode = (typeof settingsErrorCodes)[number];
+import { MissingStoreSecretError, storeSecret } from "../secrets-store.ts";
 
 export class SettingsError extends Error {
   readonly code: SettingsErrorCode;
@@ -75,17 +53,6 @@ export class SettingsError extends Error {
     this.code = code;
   }
 }
-
-const clientIdSchema = z.string().min(1);
-
-/**
- * A sign-in as the page sends it, checked here rather than by the server
- * function's validator, so a refusal comes back as its code.
- */
-export const signInInputSchema = z.object({
-  clientId: clientIdSchema,
-  signIn: z.unknown(),
-});
 
 /** Throws `unknown_client` unless the admin has client `clientId`. */
 const assertClient = async (
@@ -155,10 +122,10 @@ const clientKey = async (env: Env): Promise<string | null> => {
 export const setSignIn = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof signInInputSchema>
+  input: SignInInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, signIn } = signInInputSchema.parse(input);
+  const { clientId, signIn } = input;
   const parsed = clientSignInSchema.safeParse(signIn);
   if (!parsed.success) {
     const unreachable = parsed.error.issues.some(
@@ -226,17 +193,6 @@ export const setSignIn = async (
     }
   );
 };
-
-/**
- * A secret to seal as the page sends it: its value checked here rather
- * than by the server function's validator, so a refusal comes back as its
- * code and never carries the value back with it.
- */
-export const sealedSecretInputSchema = z.object({
-  clientId: clientIdSchema,
-  name: z.enum(clientSealedSecrets.name.enumValues),
-  value: z.unknown(),
-});
 
 /**
  * A secret's value: printable ASCII without spaces, as Entra's client
@@ -343,10 +299,10 @@ const writeSealed = async (
 export const setSealedSecret = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof sealedSecretInputSchema>
+  input: SealedSecretInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, name, value } = sealedSecretInputSchema.parse(input);
+  const { clientId, name, value } = input;
   const trimmed = typeof value === "string" ? value.trim() : "";
   if (!isSecretOf(name, trimmed)) {
     throw new SettingsError(
@@ -376,16 +332,6 @@ export const setSealedSecret = async (
 };
 
 /**
- * A Teams bot as the page sends it, checked here rather than by the
- * server function's validator, so a refusal comes back as its code. Null
- * takes the bot away.
- */
-export const teamsBotInputSchema = z.object({
-  clientId: clientIdSchema,
-  bot: z.unknown(),
-});
-
-/**
  * Sets client `clientId`'s Teams bot (src/clients/teams-bot.ts), or takes
  * it away with null, as `staff`: audited (`client.teams_bot`, with the
  * bot's app id, tenant and secret's expiry, none of them secret) and
@@ -398,10 +344,10 @@ export const teamsBotInputSchema = z.object({
 export const setTeamsBot = async (
   env: Env,
   staff: Staff,
-  input: z.input<typeof teamsBotInputSchema>
+  input: TeamsBotInput
 ): Promise<boolean> => {
   const db = adminDatabase(env.DB);
-  const { clientId, bot } = teamsBotInputSchema.parse(input);
+  const { clientId, bot } = input;
   const parsed = bot === null ? null : teamsBotSchema.safeParse(bot);
   if (parsed !== null && !parsed.success) {
     throw new SettingsError(
@@ -446,126 +392,80 @@ export const setTeamsBot = async (
 };
 
 /**
- * A staff window as the page asks for it: how many days from now, at most
- * seven, and what it lets Grasp's staff reach (the onboarding alone,
- * unless staff ask for everything).
+ * Calls `method` of the gateway's `MailControl` through the admin's
+ * binding to it (wrangler.jsonc), whose types name it only as a Service,
+ * and reads what it answers.
  */
-export const staffWindowInputSchema = z.object({
-  clientId: clientIdSchema,
-  days: z.unknown(),
-  scope: z.unknown().optional(),
-});
-
-const staffWindowAskSchema = z.object({
-  days: z.int().min(1).max(staffWindowMaxDays),
-  scope: z.enum(["full", "onboarding"]).default("onboarding"),
-});
-
-/**
- * Opens a staff window on client `clientId`, as `staff`: from now for
- * `days` days (at most seven), in `scope`. Grasp's staff can then bring in
- * its kickoff and steer its onboarding from the admin (core's
- * `staffLetIn`), once a deploy, or applying its settings, gives its core
- * the window. Audited (`client.staff_window`, with when it opened and
- * until when) and marks the client, so its Setup says a change waits.
- * Opening again replaces the window. Refused (`staff_window_unavailable`)
- * while the client has no sign-in, since core would have no `SIGN_IN` to
- * keep it in.
- */
-export const openStaffWindow = async (
+const callMailControl = async <Method extends keyof MailControl>(
   env: Env,
-  staff: Staff,
-  input: z.input<typeof staffWindowInputSchema>,
-  now: Date = new Date()
-): Promise<StaffWindow> => {
-  const db = adminDatabase(env.DB);
-  const { clientId, ...ask } = staffWindowInputSchema.parse(input);
-  const asked = staffWindowAskSchema.safeParse(ask);
-  if (!asked.success) {
-    throw new SettingsError(
-      "staff_window_invalid",
-      `A staff window is 1 to ${String(staffWindowMaxDays)} days`
-    );
+  method: Method,
+  ...args: Parameters<MailControl[Method]>
+): Promise<MailLimits> => {
+  const call: unknown = Reflect.get(env.MAIL_CONTROL, method);
+  if (typeof call !== "function") {
+    throw new TypeError("MAIL_CONTROL isn't the gateway's MailControl");
   }
-  const [client] = await db
-    .select({ signIn: clients.signIn })
-    .from(clients)
-    .where(eq(clients.id, clientId));
-  if (client === undefined) {
-    throw new SettingsError("unknown_client", `No client ${clientId}`);
-  }
-  if (client.signIn === null) {
-    throw new SettingsError(
-      "staff_window_unavailable",
-      `${clientId} has no sign-in for its core to keep a staff window in`
-    );
-  }
-  const window: StaffWindow = {
-    opened: now.toISOString(),
-    until: new Date(
-      now.getTime() + asked.data.days * 24 * 60 * 60 * 1000
-    ).toISOString(),
-    scope: asked.data.scope,
-  };
-  await actIfChanged(
-    db,
-    staff,
-    db
-      .update(clients)
-      .set({
-        staffWindow: JSON.stringify(window),
-        configChangedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(clients.id, clientId)),
-    {
-      action: "client.staff_window",
-      clientId,
-      detail: {
-        opened: window.opened,
-        until: window.until,
-        scope: window.scope,
-      },
-    }
-  );
-  return window;
+  const answer: unknown = await Reflect.apply(call, env.MAIL_CONTROL, args);
+  return mailLimitsSchema.parse(answer);
 };
 
-/**
- * Closes client `clientId`'s staff window, as `staff`: its next deploy,
- * or applying its settings, takes Grasp's staff out of its core. Audited
- * (`client.staff_window`, `closed`) only when one was there. Returns
- * whether it closed one.
- */
-export const closeStaffWindow = async (
-  env: Env,
-  staff: Staff,
-  input: { clientId: string }
-): Promise<boolean> => {
-  const db = adminDatabase(env.DB);
-  const clientId = clientIdSchema.parse(input.clientId);
-  await assertClient(db, clientId);
-  const now = new Date();
-  return await actIfChanged(
-    db,
-    staff,
-    db
-      .update(clients)
-      .set({ staffWindow: null, configChangedAt: now, updatedAt: now })
-      .where(and(eq(clients.id, clientId), isNotNull(clients.staffWindow))),
-    { action: "client.staff_window", clientId, detail: { closed: true } }
-  );
-};
-
-/** Client `clientId`'s staff window as its record keeps it, or null for none. */
-export const staffWindowOfClient = async (
+/** Client `clientId`'s mail as the gateway keeps it; null for no such client. */
+export const readMailLimits = async (
   env: Env,
   clientId: string
-): Promise<StaffWindow | null> => {
-  const db = adminDatabase(env.DB);
-  const [client] = await db
-    .select({ staffWindow: clients.staffWindow })
+): Promise<MailLimits | null> => {
+  const [client] = await adminDatabase(env.DB)
+    .select({ id: clients.id })
     .from(clients)
     .where(eq(clients.id, clientId));
-  return staffWindowOf(client?.staffWindow ?? null);
+  return client === undefined
+    ? null
+    : await callMailControl(env, "limitsOf", clientId);
+};
+
+/**
+ * Sets the most mail client `clientId` sends in a day (UTC), as `staff`,
+ * at once: audited (`client.mail_cap`, with the limit) when it changes.
+ */
+export const setMailCap = async (
+  env: Env,
+  staff: Staff,
+  { clientId, cap }: { clientId: string; cap: number }
+): Promise<boolean> => {
+  const db = adminDatabase(env.DB);
+  await assertClient(db, clientId);
+  const before = await callMailControl(env, "limitsOf", clientId);
+  if (before.cap === cap) {
+    return false;
+  }
+  await audit(db, staff, {
+    action: "client.mail_cap",
+    clientId,
+    detail: { cap },
+  });
+  await callMailControl(env, "setCap", clientId, cap);
+  return true;
+};
+
+/**
+ * Stops client `clientId`'s mail, or starts it again, as `staff`, at
+ * once: audited (`client.mail_stop`, `client.mail_start`) when it changes.
+ */
+export const setMailStopped = async (
+  env: Env,
+  staff: Staff,
+  { clientId, stopped }: { clientId: string; stopped: boolean }
+): Promise<boolean> => {
+  const db = adminDatabase(env.DB);
+  await assertClient(db, clientId);
+  const before = await callMailControl(env, "limitsOf", clientId);
+  if (before.stopped === stopped) {
+    return false;
+  }
+  await audit(db, staff, {
+    action: stopped ? "client.mail_stop" : "client.mail_start",
+    clientId,
+  });
+  await callMailControl(env, "setStopped", clientId, stopped);
+  return true;
 };

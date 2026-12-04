@@ -40,7 +40,7 @@ import {
   zendeskSaid,
 } from "./onboarding-team.ts";
 import type { Ids } from "./onboarding-team.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // What the onboarding learned, in the brain (GRA-367,
 // src/onboarding/brain-intake.ts): once a piece of work is drawn, its
@@ -59,8 +59,8 @@ import { outcome, signedInApi } from "./sign-in.ts";
 // - What a record rests on lost, so deleting an interview can't find it.
 // - Someone else adding, or squatting on, the onboarding's own records.
 // - What someone said, approved or not, on their team's interviews'
-//   source: it has no transcript, for members and admins alike, and
-//   Grasp's staff read no brain at all.
+//   source: it has no transcript, for members, admins and Grasp's staff
+//   alike.
 
 const idp = mockIdp();
 
@@ -143,8 +143,7 @@ const drawnTeam = async () => {
 
 // What a team said reaches the brain only put together, as claims of how
 // its work runs, from the first person who told it (GRA-1084, GRA-1987,
-// src/onboarding/team-claims.ts), and Grasp's staff read none of it. The
-// ways it can fail, tried here:
+// src/onboarding/team-claims.ts). The ways it can fail, tried here:
 //
 // - A claim resting on facts that don't say it, on facts that don't exist
 //   or on facts of another kind, or of a kind that doesn't describe the
@@ -153,7 +152,6 @@ const drawnTeam = async () => {
 // - A claim kept once fewer than five of the people behind it still
 //   agree, or kept after the team's claims were put together anew.
 // - No model: a person's fact written as a statement of its own instead.
-// - Staff reading what the company's people said.
 describe("what a team said, put together", { timeout: 120_000 }, () => {
   // The test gives the brain each team itself, step by step, with a model
   // faked: the store's own alarm, which has none, would try first.
@@ -190,11 +188,11 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       },
       // No statement kind at all.
       { kind: "goal", text: "Everyone wants Zendesk.", cites: zendeskSaid },
-      // Five people, in words that name two of them.
+      // Five people, in words that name two of them: a whole name is one "someone".
       {
         kind: "tool",
         text: "Max and Noor Nijs keep the tickets in Zendesk.",
-        checked: "Someone and someone someone keep the tickets in Zendesk.",
+        checked: "Someone and someone keep the tickets in Zendesk.",
         cites: zendeskSaid,
       },
     ]);
@@ -224,7 +222,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       statements: [
         "Ghosts use Zendesk.",
-        "Someone and someone someone keep the tickets in Zendesk.",
+        "Someone and someone keep the tickets in Zendesk.",
         "Tickets come in through Zendesk.",
         "Zendesk sends the tickets on.",
       ],
@@ -232,7 +230,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       // kind that exists, is checked against what it cites.
       checked: [
         "Ghosts use Zendesk.",
-        "Someone and someone someone keep the tickets in Zendesk.",
+        "Someone and someone keep the tickets in Zendesk.",
         "Someone answers in Zendesk.",
         "Tickets come in through Zendesk.",
         "Zendesk sends the tickets on.",
@@ -731,7 +729,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     });
   });
 
-  it("shows members and admins the team's claims, and Grasp's staff none", async () => {
+  it("shows members, admins and Grasp's staff the team's claims", async () => {
     const ids = await drawnTeam();
     await intake(ids);
     const member = await signedInApi(idp, "user");
@@ -740,12 +738,12 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     expect({
       member: await statementsFor(member.api, ids),
       admin: await statementsFor(admin.api, ids),
-      staff: await outcome(statementsFor(staff, ids)),
+      staff: await statementsFor(staff, ids),
     }).toStrictEqual({
       member: ["Tickets come in through Zendesk."],
       admin: ["Tickets come in through Zendesk."],
-      // Staff manage, and read no brain (Nick, 2026-11-01).
-      staff: "role.forbidden",
+      // Staff read what an admin reads.
+      staff: ["Tickets come in through Zendesk."],
     });
   });
 

@@ -119,7 +119,7 @@ const storedUnchecked = async (
   const tree = await sha256Hex(json);
   await env.FILES.put(`apps/${app}/trees/${tree}.json`, json);
   await env.DB.prepare(
-    "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, message, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'Earlier', 0)"
+    "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 0)"
   )
     .bind(
       app,
@@ -358,7 +358,7 @@ export const Route = createFileRoute("/")({ component: Page });
     await publishApp(api, app.id, appOf(two, first.files));
     // Drafts over the live version 1, each holding a change.
     const live = await findApp(env, app.id);
-    const by = await memberOf(env.DB, userId);
+    const by = await memberOf(env, userId);
     if (by === undefined) {
       throw new Error("Not a member");
     }

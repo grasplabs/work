@@ -5,7 +5,14 @@ import type { VisionField } from "@grasp-os/shared/kickoff";
 import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { zipSync } from "fflate";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { mondayOf } from "../src/onboarding/rules.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
@@ -291,7 +298,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         ({ status }) => status === "available"
       ),
     }).toStrictEqual({
-      company: { name: "Organization", sector: "", people: 0 },
+      company: { name: "Acme", sector: "", people: 0 },
       vision: {
         ambition: "",
         whyNow: "",
@@ -341,7 +348,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         .every(({ status }) => status === "available"),
     }).toStrictEqual({
       company: {
-        name: "Organization",
+        name: "Acme",
         sector: "An accounting firm in Utrecht.",
         people: 4,
       },
@@ -440,7 +447,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       sources: asMember.sources,
       mail: asMember.connections.filter(({ name }) => name === "mail"),
     }).toStrictEqual({
-      company: { name: "Organization", sector: "", people: 0 },
+      company: { name: "Acme", sector: "", people: 0 },
       vision: { ...workspace.vision, inviteTeamIds: [] },
       teams: [
         {
@@ -461,6 +468,18 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
   });
 
   it("shows each team lead's interview by its week and the documents shared, with their tools, to admins alone", async () => {
+    // One clock for the test's days (`daysAgo`, `today`, `mondayOf`) and
+    // core's, which runs in the tests' isolate, held: what is shared and
+    // finished today is read today. On the real clock a run across
+    // midnight finished Legal's lead and shared both documents on one day
+    // and read them on the next. Held a second or more before midnight, so
+    // the millisecond it moves on between the two documents keeps the day.
+    const now = Date.now();
+    const midnight = new Date(now).setUTCHours(24, 0, 0, 0);
+    vi.useFakeTimers({ toFake: ["Date"], now: Math.min(now, midnight - 1000) });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     await admin.api.onboarding.saveRoster(await teamsMade(twoLeads));
@@ -512,18 +531,38 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         ),
       })
     );
+    // The file's tests share one store, and a retry the store its failed
+    // attempt left: this test's documents and tools by its own tag.
+    const tag = unique();
     const first = await shareDocument(
       admin,
       `booking-${crypto.randomUUID()}.docx`,
-      ["Exact Online", "ClaimsPro", "Microsoft Project", "Microsoft.Project"],
+      [
+        `Exact Online ${tag}`,
+        `ClaimsPro ${tag}`,
+        `Microsoft Project ${tag}`,
+        `Microsoft.Project ${tag}`,
+      ],
       ["finance", "Nobody"]
     );
+    // Shared after the first: documents are told apart by when.
+    vi.setSystemTime(Date.now() + 1);
     const second = await shareDocument(
       admin,
       `contracts-${crypto.randomUUID()}.docx`,
-      ["claimspro"],
+      [`claimspro ${tag}`],
       ["Legal"]
     );
+    const ours = new Set(
+      [first.id, second.id].map((id) => `src.document-${id}`)
+    );
+    /** The onboarding's sources but documents shared outside this test. */
+    const shown = (sources: readonly { id: string }[]) =>
+      sources.filter(
+        ({ id }) =>
+          id.startsWith("src.") &&
+          (!id.startsWith("src.document-") || ours.has(id))
+      );
 
     const workspace = await admin.api.brain.read();
     const asMember = await member.api.brain.read();
@@ -532,12 +571,12 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
 
     expect({
       leadTalked: progress?.teams.map(({ id, leadTalked }) => [id, leadTalked]),
-      sources: workspace.sources.filter(({ id }) => id.startsWith("src.")),
-      tools: workspace.tools,
+      sources: shown(workspace.sources),
+      tools: workspace.tools.filter(({ name }) => name.includes(tag)),
       member: {
         // The kickoff an earlier test brought in is the company's: this
         // test's sources alone.
-        sources: asMember.sources.filter(({ id }) => id.startsWith("src.")),
+        sources: shown(asMember.sources),
         tools: asMember.tools,
       },
     }).toStrictEqual({
@@ -577,27 +616,27 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       ],
       tools: [
         {
-          id: "tool.document-exact-online",
-          name: "Exact Online",
+          id: `tool.document-exact-online-${tag}`,
+          name: `Exact Online ${tag}`,
           teamIds: ["finance"],
           sourceId: `src.document-${first.id}`,
         },
         {
-          id: "tool.document-claimspro",
-          name: "ClaimsPro",
+          id: `tool.document-claimspro-${tag}`,
+          name: `ClaimsPro ${tag}`,
           teamIds: ["finance", "legal"],
           sourceId: `src.document-${first.id}`,
         },
         // Two names whose letters read alike stay two tools.
         {
-          id: "tool.document-microsoft-project",
-          name: "Microsoft Project",
+          id: `tool.document-microsoft-project-${tag}`,
+          name: `Microsoft Project ${tag}`,
           teamIds: ["finance"],
           sourceId: `src.document-${first.id}`,
         },
         {
-          id: "tool.document-microsoft-project-2",
-          name: "Microsoft.Project",
+          id: `tool.document-microsoft-project-${tag}-2`,
+          name: `Microsoft.Project ${tag}`,
           teamIds: ["finance"],
           sourceId: `src.document-${first.id}`,
         },

@@ -1,4 +1,4 @@
-import { isMemberAdmin } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { readWithin } from "./core-connection.ts";
@@ -40,8 +40,8 @@ export const onboardingIsBehind = async (
   }
 };
 
-/** The onboarding's own page under Settings, which its admins keep: who was asked, and the links. */
-const onboardingSettings = "/settings/onboarding";
+/** The interviews' own page under Settings, which its admins keep while they run: how far they are, and the links. */
+const interviewsSettings = "/settings/interviews";
 
 /**
  * Where someone on their way to `path` goes instead while the onboarding
@@ -54,15 +54,15 @@ export const heldWhileOnboarding = ({
   behind,
 }: {
   path: string;
-  identity: Pick<Identity, "role" | "staff" | "onboardingOnly">;
+  identity: Pick<Identity, "role">;
   /** Whether the onboarding is behind the company, as core says. */
   behind: boolean;
 }): "/setup" | "/waiting" | null => {
   if (behind) {
     return null;
   }
-  if (!isMemberAdmin(identity) || identity.onboardingOnly === true) {
+  if (!isAdmin(identity.role)) {
     return "/waiting";
   }
-  return path === onboardingSettings ? null : "/setup";
+  return path === interviewsSettings ? null : "/setup";
 };

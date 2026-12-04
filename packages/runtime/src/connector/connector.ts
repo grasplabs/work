@@ -11,22 +11,31 @@ export {
   attachments,
   auth,
   defineConnector,
-  event,
   page,
   sync,
   tool,
+  withNativeSyncs,
 } from "./define.ts";
+export { event } from "./event.ts";
+export type {
+  ConnectorEvent,
+  EventDeclaration,
+  EventOccurrence,
+  EventPoll,
+} from "./event.ts";
 export type {
   AccountDeclaration,
+  AddressesDeclaration,
   AttachedFile,
+  CatalogDeclaration,
   Checkpoint,
   ConnectorAuth,
   ConnectorDeclaration,
   ConnectorReader,
   ConnectorTool,
   DefinedConnector,
-  EventDeclaration,
   IdTokenDeclaration,
+  LoginDeclaration,
   McpDeclaration,
   OAuth2Declaration,
   RightsDeclaration,
@@ -42,6 +51,7 @@ export type {
   QueryValue,
   RouteMethod,
   RouteText,
+  VendorErrors,
 } from "./api.ts";
 export {
   credentialStandIn,
@@ -57,6 +67,7 @@ export type {
   Fixtures,
   Seen,
 } from "./fixtures.ts";
+export { isClosed } from "./closed-schema.ts";
 export {
   ToolError,
   callMetaOf,
@@ -64,7 +75,6 @@ export {
   contractSchemaOf,
   failure,
   invalidCode,
-  isClosed,
   lookUp,
   recoveryOf,
   runFailure,
@@ -77,6 +87,9 @@ export type {
   ConnectorBase,
   FailureKind,
   JsonObject,
+  PollAnswer,
+  RpcError,
+  ServedEvent,
   Tool,
   ToolChange,
   ToolErrorCode,
@@ -87,12 +100,18 @@ export {
   connectorIsolateRequests,
   connectorManifestSchema,
   connectorNameSchema,
+  eventManifestSchema,
+  eventNameSchema,
+  eventPollResultSchema,
   generatedContractMajor,
   generatedContracts,
   hostSchema,
+  isSuite,
+  mcpManifestSchema,
   mcpServerKey,
   provenanceSchema,
   readAsSchema,
+  recordlessConnectors,
   recoveryModes,
   redirectHostMatches,
   routeSchema,
@@ -108,6 +127,8 @@ export type {
   ActionManifest,
   ConnectorManifest,
   ContractAction,
+  EventManifest,
+  EventPollResult,
   McpManifest,
   RecoveryMode,
   Route,
@@ -115,18 +136,31 @@ export type {
   SyncParams,
 } from "./manifest.ts";
 export {
+  accountAddressesMethod,
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
+  droppedEventsMetaKey,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
   egressHeader,
+  eventActionMetaKey,
+  eventErrorCodes,
+  eventsExtension,
+  eventsListMethod,
+  eventsPollMethod,
   egressKind,
   egressTooLargeMessage,
   findMetaKey,
   httpMethods,
+  isEventTimestamp,
+  manifestMethod,
   maxChangeBytes,
+  maxEventCursorBytes,
+  maxEventDataBytes,
+  maxEventIdLength,
+  maxPollEvents,
   maxProvenanceItems,
   maxRetryAfterSeconds,
   mcpProtocolVersion,
@@ -134,6 +168,7 @@ export {
   outcomeUnknownMetaKey,
   pathMatches,
   provenanceMetaKey,
+  providerReasonIn,
   resourceMetaKey,
   stampHeader,
   stampMetaKey,
@@ -150,6 +185,8 @@ export {
   accountLookupSchema,
   endpointHost,
   keyHeaderSchema,
+  loginPlaceholderOf,
+  openIdScopes,
   plainEndpointSchema,
   reservedAuthorizationParams,
   scopeToken,
@@ -165,12 +202,11 @@ export {
   hostTemplateOf,
   requestHost,
 } from "./hosts.ts";
-export { addressesOf } from "./mail-addresses.ts";
-export type { Address } from "./mail-addresses.ts";
 export type {
   AccountLookup,
   DeclaredRights,
   IdTokenCheck,
+  LoginSignIn,
   SignIn,
   SignInInput,
   TenantKind,
@@ -187,7 +223,7 @@ export {
   topNames,
   webAddressesIn,
 } from "./tool-rules.ts";
-export type { RuledTool, ToolHints } from "./tool-rules.ts";
+export type { DeclaredMail, RuledTool, ToolHints } from "./tool-rules.ts";
 export type { Provider, ProviderDefinition } from "./provider.ts";
 export {
   checkReadable,
