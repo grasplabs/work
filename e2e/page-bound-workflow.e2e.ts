@@ -220,7 +220,8 @@ test("a page starts and cancels a bound workflow's run, and a reload during a st
   starts.hold();
   await appPage.getByRole("button", { name: "Start follow-up" }).click();
   await expect(field(appPage, "Starting")).toHaveText("yes");
-  await expect.poll(() => starts.stalled()).toBe(1);
+  // Core answered it: the run is admitted, its answer held back.
+  await expect.poll(() => starts.answersHeld()).toBe(1);
   await page.reload();
   // The answer held is for a page that is gone.
   starts.forget();

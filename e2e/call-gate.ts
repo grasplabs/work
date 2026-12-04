@@ -158,6 +158,9 @@ export const callGate = async (page: Page, call: string) => {
     },
     /** How many calls have been held back so far. */
     stalled: () => stalled,
+    /** How many of core's answers to them are held now: what it did. */
+    answersHeld: () =>
+      connections.reduce((sum, { answers }) => sum + answers.length, 0),
     /** How many calls naming `call` the page has made, on every connection. */
     made: () => made,
     /** How many connections the page has opened to core. */
