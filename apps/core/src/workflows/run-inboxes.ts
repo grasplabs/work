@@ -81,10 +81,12 @@ const tokenPurpose = "grasp-os run inbox token";
 
 /**
  * Which token of a binding a run's code gets. A run's tokens are never
- * reissued, so each is the first; one reissued would take the next, and
- * the old one would no longer hash to its row.
+ * reissued; a new generation makes every token new, and the old ones no
+ * longer hash to their rows. 2: tokens are written in base32 for the
+ * inbox's `r-` tag, where generation 1's were hex; a run started before
+ * reads no reply address for its binding (`workflow.inbox_unkeyed`).
  */
-const tokenGeneration = 1;
+const tokenGeneration = 2;
 
 /** A run inbox's token, as its address carries it: 128 bits, in base32. */
 const runInboxTokenPattern = /^[a-z2-7]{26}$/u;
