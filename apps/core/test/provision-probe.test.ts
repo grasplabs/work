@@ -436,7 +436,7 @@ describe("the console's provisioning probe", () => {
     );
     const [suspended] = members;
     await env.DB.prepare(
-      "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+      "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
     )
       .bind(Date.now(), suspended?.userId ?? "")
       .run();

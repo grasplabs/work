@@ -28,8 +28,8 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import {
   activeMember,
   isRemoved,
-  notRemoved,
-  organizationId,
+  removedSql,
+  removedUser,
 } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
@@ -55,7 +55,6 @@ import {
   channelLinks,
   chatWorkflowOffers,
   invitations,
-  memberRemovals,
   notifications,
   chatAudiences,
   businessStores,
@@ -1184,7 +1183,7 @@ export const erasePerson = async (
   const now = new Date();
   const emailHash = await emailHashOf(env, person.email);
   const asked = sql`${activeMember(env, by.userId, ["admin"])}
-    AND NOT ${notRemoved(target)}
+    AND ${removedSql(target)}
     AND NOT EXISTS (
       SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${target}
     )`;
@@ -1399,26 +1398,22 @@ export const removedPeople = async (
   before?: unknown
 ): Promise<RemovedPeoplePage> => {
   requireAdmin(by);
-  const after = pageBefore(
-    before,
-    memberRemovals.removedAt,
-    memberRemovals.userId
-  );
+  const after = pageBefore(before, users.bannedAt, users.id);
   const rows = await drizzle(env.DB)
     .select({
-      userId: memberRemovals.userId,
+      userId: users.id,
       name: users.name,
       email: users.email,
-      removedAt: memberRemovals.removedAt,
+      // A removal always stamps when (auth/grasp-system.ts).
+      removedAt: sql<number>`${users.bannedAt}`,
       requestedAt: personErasures.requestedAt,
       completedAt: personErasures.completedAt,
       emailHash: personErasures.emailHash,
     })
-    .from(memberRemovals)
-    .innerJoin(users, eq(users.id, memberRemovals.userId))
-    .leftJoin(personErasures, eq(personErasures.userId, memberRemovals.userId))
-    .where(and(eq(memberRemovals.organizationId, organizationId), after))
-    .orderBy(desc(memberRemovals.removedAt), desc(memberRemovals.userId))
+    .from(users)
+    .leftJoin(personErasures, eq(personErasures.userId, users.id))
+    .where(and(removedUser, after))
+    .orderBy(desc(users.bannedAt), desc(users.id))
     // One past the page: whether more follow.
     .limit(erasurePageSize + 1);
   const page = rows.slice(0, erasurePageSize);
@@ -1431,7 +1426,7 @@ export const removedPeople = async (
       userId: row.userId,
       name: row.name,
       email: row.requestedAt === null ? row.email : null,
-      removedAt: row.removedAt.toISOString(),
+      removedAt: new Date(row.removedAt).toISOString(),
       erasure:
         row.requestedAt === null
           ? null

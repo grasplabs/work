@@ -18,7 +18,7 @@ import { consentCode } from "./connect-providers.ts";
 import { connectionIn, envOf, reached } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
-import { writes } from "./racing-db.ts";
+import { steppedDb, writes } from "./racing-db.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -143,6 +143,11 @@ describe("removing a member", () => {
 
     const again = await signIn(idp, "microsoft", person.person);
     expect(again.session).toBeUndefined();
+    // Refused by the ban, told as anyone without access is (the page's
+    // words for it are those of "unable to create session").
+    expect(
+      new URL(again.location ?? "", clientOrigin).searchParams.get("error")
+    ).toBe("BANNED_USER");
     const listed = await admin.api.members.list();
     expect(listed.map(({ userId }) => userId)).not.toContain(person.userId);
   });
@@ -243,6 +248,148 @@ describe("removing a member", () => {
     expect(text).not.toContain(String(person.person.email));
     expect(text).not.toContain(String(person.person.name));
     expect(text).not.toContain(person.session);
+  });
+});
+
+/** How many admins the organization has now. */
+const activeAdmins = async (): Promise<number> => {
+  const row = await env.DB.prepare(
+    `SELECT count(*) AS count FROM members
+     WHERE role = 'admin' AND user_id NOT IN (SELECT id FROM users WHERE banned)`
+  ).first<{ count: number }>();
+  return row?.count ?? 0;
+};
+
+/** A ban being written (auth/grasp-system.ts `banPerson`), as D1 is sent it. */
+const banWritten = /^update "users" set .*"ban_reason" = \?/u;
+
+describe("removing a member, as other writes cross it", () => {
+  it("ends the session of a sign-in it lands in the middle of", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "builder");
+    // Their sign-in past the ban's check, the removal landing just before
+    // its session is stored.
+    const crossed = steppedDb([
+      [
+        /^insert into "sessions"/u,
+        async (run) => {
+          await admin.api.members.remove(person.userId);
+          return await run();
+        },
+      ],
+    ]);
+
+    const again = await signIn(idp, "microsoft", person.person, {
+      coreEnv: { ...env, DB: crossed },
+    });
+
+    expect({
+      session: await nowSignedIn(again.session ?? ""),
+      sessions: await env.DB.prepare(
+        "SELECT count(*) AS n FROM sessions WHERE user_id = ?"
+      )
+        .bind(person.userId)
+        .first<number>("n"),
+    }).toStrictEqual({ session: "auth.unauthenticated", sessions: 0 });
+  });
+
+  it("keeps an admin when the remover's demotion lands just before the ban", async () => {
+    const [first, second] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "admin"),
+    ]);
+    await onlyAdmins(first.userId, second.userId);
+    const crossed = steppedDb([
+      [
+        banWritten,
+        async (run) => {
+          await second.api.members.setRole(first.userId, "user");
+          return await run();
+        },
+      ],
+    ]);
+    const { core } = await openRpc(first.session, {
+      coreEnv: { ...env, DB: crossed },
+    });
+
+    const removal = await outcome(
+      core.authenticate().members.remove(second.userId)
+    );
+
+    expect({
+      removal,
+      admins: await activeAdmins(),
+      first: await nowSignedIn(first.session),
+      second: await nowSignedIn(second.session),
+    }).toStrictEqual({
+      removal: "member.last_admin",
+      admins: 1,
+      first: "user",
+      second: "admin",
+    });
+  });
+
+  it("is finished, and recorded once, when tried again after the answer to its batch was lost", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    // The removal's batch lands, and D1's answer to it is lost once.
+    let lost = false;
+    const losing = new Proxy(env.DB, {
+      get: (target, key): unknown => {
+        if (key === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            const results = await target.batch(statements);
+            const removing = statements.some((statement) =>
+              String(Reflect.get(statement, "statement")).startsWith(
+                'delete from "members"'
+              )
+            );
+            if (removing && !lost) {
+              lost = true;
+              throw new Error("Network connection lost.");
+            }
+            return results;
+          };
+        }
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+    const { core } = await openRpc(admin.session, {
+      coreEnv: { ...env, DB: losing },
+    });
+    const api = core.authenticate();
+    const tries: string[] = [];
+
+    const events = await auditedDuring(async () => {
+      tries.push(
+        await outcome(api.members.remove(person.userId)),
+        await outcome(api.members.remove(person.userId))
+      );
+    });
+    const again = await signIn(idp, "microsoft", person.person);
+
+    expect({
+      lost,
+      last: tries.at(-1),
+      recorded: events.filter(({ action }) => action === "member.removed")
+        .length,
+      memberships: await env.DB.prepare(
+        "SELECT count(*) AS n FROM members WHERE user_id = ?"
+      )
+        .bind(person.userId)
+        .first<number>("n"),
+      signIn: again.session,
+    }).toStrictEqual({
+      lost: true,
+      last: "ok",
+      recorded: 1,
+      memberships: 0,
+      signIn: undefined,
+    });
+    expect(tries[0]).not.toBe("ok");
   });
 });
 
@@ -360,7 +507,7 @@ describe("offboarding", () => {
     expect(outcomes.filter((each) => each === "ok")).toHaveLength(1);
     const admins = await env.DB.prepare(
       `SELECT count(*) AS count FROM members
-       WHERE role = 'admin' AND user_id NOT IN (SELECT user_id FROM member_removals)`
+       WHERE role = 'admin' AND user_id NOT IN (SELECT id FROM users WHERE banned)`
     ).first<{ count: number }>();
     expect(admins?.count).toBe(1);
   });
@@ -557,7 +704,7 @@ const removedLongAgo = async (count: number, removedAt: number) => {
         "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, 'Removed', ?, 1, ?, ?)"
       ).bind(id, `${id}@acme.test`, now, now),
       env.DB.prepare(
-        "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
       ).bind(id, removedAt),
     ])
   );
@@ -579,9 +726,7 @@ describe("the clock's disconnect retry", () => {
     await expect(tokensHeld(connectionId)).resolves.toBeGreaterThan(0);
     // As if all that was months ago, with more removals still pending
     // since than one call to connect takes.
-    await env.DB.prepare(
-      "UPDATE member_removals SET removed_at = ? WHERE user_id = ?"
-    )
+    await env.DB.prepare("UPDATE users SET banned_at = ? WHERE id = ?")
       .bind(Date.now() - 90 * dayMs, person.userId)
       .run();
     await removedLongAgo(
@@ -623,22 +768,13 @@ describe("the clock's disconnect retry", () => {
     expect(mostInFlight).toBeGreaterThan(1);
     expect(mostInFlight).toBeLessThanOrEqual(4);
     const pending = await env.DB.prepare(
-      "SELECT count(*) AS count FROM member_removals WHERE removed_at = ? AND disconnected_at IS NULL"
+      "SELECT count(*) AS count FROM users WHERE banned_at = ? AND disconnected_at IS NULL"
     )
       .bind(removedAt)
       .first<{ count: number }>();
     expect(pending?.count).toBe(0);
   });
 });
-
-/** How many admins the organization has now. */
-const activeAdmins = async (): Promise<number> => {
-  const row = await env.DB.prepare(
-    `SELECT count(*) AS count FROM members
-     WHERE role = 'admin' AND user_id NOT IN (SELECT user_id FROM member_removals)`
-  ).first<{ count: number }>();
-  return row?.count ?? 0;
-};
 
 describe("changing a member's role", () => {
   it("applies on their next call, and is audited with identifiers only", async () => {

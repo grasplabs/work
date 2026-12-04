@@ -351,12 +351,12 @@ describe("a guest", { timeout: 60_000 }, () => {
     await admin.api.members.remove(guest.userId);
 
     const removed = await env.DB.prepare(
-      "SELECT count(*) AS n FROM member_removals WHERE user_id = ?"
+      "SELECT ban_reason AS reason FROM users WHERE id = ?"
     )
       .bind(guest.userId)
-      .first<number>("n");
+      .first<string>("reason");
     expect({ removed, role: await roleOf(guest.userId) }).toStrictEqual({
-      removed: 1,
+      removed: "removed",
       role: null,
     });
   });

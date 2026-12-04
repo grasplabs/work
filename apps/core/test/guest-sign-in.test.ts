@@ -27,6 +27,7 @@ import {
   releaseRoster,
 } from "./mail-capture.ts";
 import type { CapturedMail } from "./mail-capture.ts";
+import { membershipWritten, steppedDb } from "./racing-db.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -344,6 +345,54 @@ describe("inviting a guest", () => {
       erased: "member.invite_removed",
       notAnAddress: "member.guest_email",
     });
+  });
+});
+
+describe("inviting a guest, when D1 fails part way", () => {
+  it("is finished by inviting again: their user made, their membership not", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const address = outsider();
+    // Their user lands; writing their membership fails once.
+    let failed = false;
+    const failing = steppedDb([
+      [
+        membershipWritten,
+        async (run) => {
+          if (!failed) {
+            failed = true;
+            throw new Error("D1_ERROR: Network connection lost.");
+          }
+          return await run();
+        },
+      ],
+    ]);
+    const { core } = await openRpc(admin.session, {
+      coreEnv: { ...env, DB: failing },
+    });
+    const api = core.authenticate();
+    const tries: string[] = [];
+    let made = "";
+
+    const events = await auditedDuring(async () => {
+      tries.push(await outcome(api.members.inviteGuest(address)));
+      ({ userId: made } = await api.members.inviteGuest(address));
+    });
+
+    expect({
+      failed,
+      held: await heldBy(address),
+      role: await env.DB.prepare("SELECT role FROM members WHERE user_id = ?")
+        .bind(made)
+        .first<string>("role"),
+      invited: events.filter(({ action }) => action === "member.guest_invited")
+        .length,
+    }).toStrictEqual({
+      failed: true,
+      held: { users: 1, accounts: 0 },
+      role: guestRole,
+      invited: 1,
+    });
+    expect(tries[0]).not.toBe("ok");
   });
 });
 

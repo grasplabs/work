@@ -27,7 +27,9 @@ import { directoryProviderId, signInConfig } from "./config.ts";
 //   made from the directory is checked against it again before they are
 //   answered (channels/door.ts).
 // - Someone an admin removed comes back from the directory: a removal is
-//   kept after the membership goes, and every insert here checks it.
+//   a ban, kept after the membership goes; it keeps their accounts, so no
+//   member is made again for them, and the database refuses a banned
+//   person's membership besides (migration 0319).
 // - Someone an admin removed and then erased comes back from the
 //   directory: their accounts went, so the directory would make them a
 //   new member; the keyed hash of their object id kept by the erasure
@@ -87,7 +89,9 @@ export const madeMemberStatements = (
     db
       .insert(users)
       .select(
-        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, NULL, ${now}, ${now}
+        // Every column of `users`, in its order: drizzle names them all.
+        sql`SELECT value ->> 1, value ->> 2, lower(value ->> 0) || ${placeholderDomain}, 0, NULL, ${now}, ${now},
+            NULL, 0, NULL, NULL, NULL, NULL
           FROM json_each(${made}) WHERE ${makeable}`
       )
       .onConflictDoNothing(),
@@ -103,7 +107,7 @@ export const madeMemberStatements = (
     db
       .insert(members)
       .select(
-        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}, NULL, NULL
+        sql`SELECT ${uuidSql}, ${organizationId}, value ->> 1, 'user', ${now}
           FROM json_each(${made}) WHERE ${madeNow} AND ${mayAct(sql`value ->> 1`)}`
       )
       .onConflictDoNothing(),

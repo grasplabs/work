@@ -10,18 +10,19 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit-outbox.ts";
 import {
   activeMember,
-  notRemoved,
+  notBanned,
   openInvitationAt,
   organizationId,
+  removedUser,
+  systemAuth,
 } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { guestNow } from "./auth/membership-sql.ts";
 import {
   invitations,
-  memberRemovals,
   members,
   personErasures,
   users,
@@ -33,10 +34,10 @@ import { mailSends } from "./mail.ts";
 // admin or a builder invites by address, who signs in with a code mailed
 // to them (auth/guest-codes.ts) and reaches nothing of the company
 // (identity.ts, membership-sql.ts `mayAct`). Inviting makes their Better
-// Auth user and a `guest` membership at once, as the directory makes a
-// member (auth/directory-members.ts): no invitation row, and no user made
-// at sign-in. What stops each way it could be misused (the threat model
-// is on the issue):
+// Auth user and a `guest` membership at once, through the library's own
+// `createUser` and `addMember` (auth/grasp-system.ts `inviteGuest`): no
+// invitation row, and no user made at sign-in. What stops each way it
+// could be misused (the threat model is on the issue):
 //
 // - Taking a colleague's address, to lock them out of their own sign-in
 //   (account linking is off, so their SSO would find someone else's user)
@@ -44,13 +45,17 @@ import { mailSends } from "./mail.ts";
 //   (a member, suspended, removed, someone signed in for an interview,
 //   Grasp staff who signed in), an erased person's, one an open member
 //   invitation names, a configured admin's, and any at the company's own
-//   sign-in domains or Grasp staff's.
+//   sign-in domains or Grasp staff's. The address is unique to one user,
+//   so two invitations at once make one; anyone banned is never made a
+//   member again (migration 0319).
 // - Someone who may not build inviting: admins and builders who may act
-//   alone, checked in the statement that makes the guest.
+//   alone, checked as the invitation is asked for, as the library's own
+//   permission checks are.
 // - Unseen: inviting is audited as the inviter, by the guest's user ID.
 //
 // A guest stays a guest: no role change makes one a member (members.ts).
-// An admin removes a guest as any member, which ends their sessions.
+// An admin removes a guest as any member: a ban, which ends their
+// sessions.
 
 const guestEmailSchema = z.email().max(254).toLowerCase();
 
@@ -61,10 +66,8 @@ const isUserEmail = (email: string): SQL => sql`EXISTS (
 
 /** That an admin removed whoever held `email`, as SQL. */
 const isRemovedEmail = (email: string): SQL => sql`EXISTS (
-  SELECT 1 FROM ${memberRemovals}
-    JOIN ${users} ON ${users.id} = ${memberRemovals.userId}
-  WHERE ${memberRemovals.organizationId} = ${organizationId}
-    AND lower(${users.email}) = ${email}
+  SELECT 1 FROM ${users}
+  WHERE lower(${users.email}) = ${email} AND ${removedUser}
 )`;
 
 /** Logs a refusal, IDs only, and hands back the error to throw. */
@@ -120,9 +123,10 @@ const inviteRefusal = async (
 
 /**
  * Invites `email` as a guest: makes their user and their `guest`
- * membership, audited, in one batch, while nobody holds the address and
- * the inviter still may build. Answers the guest's user ID; for an address
- * that is a guest's already, that guest's, with nothing changed.
+ * membership (`graspSystem.inviteGuest`), audited, while nobody else holds
+ * the address and the inviter may build. Answers the guest's user ID; for
+ * an address that is a guest's already, that guest's, with nothing
+ * changed.
  */
 export const inviteGuest = async (
   env: Env,
@@ -152,52 +156,40 @@ export const inviteGuest = async (
   }
   const db = drizzle(env.DB);
   // Someone erased: their address is gone from `users`, kept only as a
-  // keyed hash (person-erasure.ts). Checked by the insert itself, as the
-  // member invitation does (members.ts).
+  // keyed hash (person-erasure.ts). An erasure keeps the hash from the
+  // moment it is asked for, before it frees the address.
   const erased = sql`EXISTS (
     SELECT 1 FROM ${personErasures}
     WHERE ${erasedAddress(await emailHashOf(env, address.data))}
   )`;
   const now = Date.now();
-  const userId = crypto.randomUUID();
-  const madeNow = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${userId})`;
-  await auditedBatch(env, db, [
-    // Their address unproven until a code they were mailed signs them in.
-    // No name: a guest is shown by their address while they have one
-    // (`email`), and a name is kept after an erasure, so it never holds
-    // the address.
-    db
-      .insert(users)
-      .select(
-        sql`SELECT ${userId}, '', ${address.data}, 0, NULL, ${now}, ${now}
-          WHERE NOT ${isUserEmail(address.data)}
-            AND NOT ${erased}
-            AND NOT EXISTS (
-              SELECT 1 FROM ${invitations}
-              WHERE ${invitations.email} = ${address.data}
-                AND ${openInvitationAt(env, now)}
-            )
-            AND ${activeMember(env, by.userId, ["admin", "builder"])}`
+  const open = await db.get<{ open: number }>(
+    sql`SELECT NOT ${erased}
+      AND NOT EXISTS (
+        SELECT 1 FROM ${invitations}
+        WHERE ${invitations.email} = ${address.data}
+          AND ${openInvitationAt(env, now)}
       )
-      .onConflictDoNothing(),
-    db
-      .insert(members)
-      .select(
-        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}, NULL, NULL
-          WHERE ${madeNow} AND ${notRemoved(userId)}`
-      )
-      .onConflictDoNothing(),
-    outboxedIfChanged(db, {
+      AND ${activeMember(env, by.userId, ["admin", "builder"])} AS open`
+  );
+  if (open.open !== 1) {
+    throw refusal(by, await inviteRefusal(env, address.data, erased));
+  }
+  const auth = await systemAuth(env);
+  const { userId, made } = await auth.api.inviteGuest({
+    body: { email: address.data },
+  });
+  if (userId === null) {
+    throw refusal(by, await inviteRefusal(env, address.data, erased));
+  }
+  if (made) {
+    await keepAuditEvent(env, db, {
       actor: actorOf(by),
       action: "member.guest_invited",
       target: { type: "user", id: userId },
-    }),
-  ]);
-  const made = await guestHolding(env, address.data);
-  if (made !== undefined) {
-    return { userId: made };
+    });
   }
-  throw refusal(by, await inviteRefusal(env, address.data, erased));
+  return { userId };
 };
 
 /** The organization's guests, by address. For admins. */
@@ -214,7 +206,7 @@ export const guestsOf = async (env: Env): Promise<Guest[]> => {
       and(
         eq(members.organizationId, organizationId),
         eq(members.role, guestRole),
-        notRemoved(members.userId)
+        notBanned(members.userId)
       )
     )
     .orderBy(asc(users.email));

@@ -32,7 +32,7 @@ import {
 } from "./db/core/schema.ts";
 import { groupStatements, mappedGroupsRead } from "./directory-group-reads.ts";
 import type { GroupRead } from "./directory-group-reads.ts";
-import { suspendedAt, suspensionStatements } from "./directory-suspensions.ts";
+import { suspendAsListed } from "./directory-suspensions.ts";
 import {
   jsonValuesOf,
   keptIn,
@@ -491,9 +491,6 @@ const apply = async (
     // Before the tie, which ties each to the account made for them.
     ...making,
     tieDirectoryPeople(db, kind, claimed),
-    // Before the placement, so someone listed on again is lifted and
-    // placed in the same batch.
-    ...suspensionStatements(db, kind, claimed, startedAt),
     // After the people's rows, which each group row needs, and before the
     // placement, which places by them.
     ...groupStatements(db, kind, listed.tenant, groups, claimed, startedAt),
@@ -529,14 +526,16 @@ const apply = async (
     ),
   ]);
   await tellKept(env, keptIn(results[1 + own.length + placing.revocation]));
-  // Whom the read suspended now: signed out in its batch, their open
-  // connections close (identity-changes.ts). The read landed whatever
-  // comes of this; a connection reads its session within seconds anyway.
   identityChanged(env, leftIn(results[1 + own.length + placing.leaves]));
+  // Then the suspensions its rows call for (directory-suspensions.ts):
+  // whom it suspended are signed out by their ban, and their open
+  // connections close (identity-changes.ts). The read landed whatever
+  // comes of this; what fails is done by the next read, from the rows as
+  // they are then.
   try {
-    identityChanged(env, await suspendedAt(env, startedAt));
+    identityChanged(env, await suspendAsListed(env, kind));
   } catch (error) {
-    log.warn("directory.suspensions_untold", errorFields(error));
+    log.error("directory.suspensions_failed", errorFields(error));
   }
 };
 

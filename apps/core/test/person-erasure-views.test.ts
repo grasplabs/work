@@ -44,7 +44,7 @@ const removedLongAgo = async (count: number, by: string): Promise<string[]> => {
           "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)"
         ).bind(id, `Old ${index}`, `erased-${id}@erased.invalid`, at, at),
         env.DB.prepare(
-          "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+          "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
         ).bind(id, at),
         env.DB.prepare(
           "INSERT INTO person_erasures (user_id, name, email_hash, email_key_version, requested_by, requested_at, completed_at) VALUES (?, ?, NULL, 1, ?, ?, ?)"
