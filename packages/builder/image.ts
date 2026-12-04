@@ -1,0 +1,92 @@
+/**
+ * The build context of the builder's image (Dockerfile), in `image/`: the
+ * builder bundled (src/main.ts and the process each build runs in,
+ * src/child.ts) with every dependency but Rolldown, and Rolldown with its
+ * Linux x64 binding, copied from the pinned install, as the gateway's
+ * deploy builds the image from it (apps/gateway/wrangler.jsonc,
+ * `containers`). Run on Linux x64 (glibc), the container's platform, after
+ * `vp install`: `node image.ts`. Every file's time is set to 0, so the same
+ * sources make the same layer and an image push adds nothing new for an
+ * unchanged builder.
+ */
+import {
+  cpSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+import { build } from "rolldown";
+
+const here = import.meta.dirname;
+const out = path.join(here, "image");
+const binding = "@rolldown/binding-linux-x64-gnu";
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+
+await build({
+  input: {
+    main: path.join(here, "src/main.ts"),
+    child: path.join(here, "src/child.ts"),
+  },
+  platform: "node",
+  // Rolldown itself runs from node_modules, its native binding beside it.
+  external: [/^rolldown(?:\/|$)/u, /^node:/u],
+  output: {
+    dir: out,
+    format: "esm",
+    entryFileNames: "[name].js",
+    chunkFileNames: "[name].js",
+  },
+});
+writeFileSync(
+  path.join(out, "package.json"),
+  `${JSON.stringify({ type: "module" })}\n`
+);
+
+/** Package `name`'s folder, as `from` finds it. */
+const folderOf = (from: string, name: string): string =>
+  path.dirname(
+    realpathSync(
+      createRequire(path.join(from, "package.json")).resolve(
+        `${name}/package.json`
+      )
+    )
+  );
+
+const rolldown = folderOf(here, "rolldown");
+const copied = new Map<string, string>([["rolldown", rolldown]]);
+for (const name of ["@rolldown/pluginutils", "@oxc-project/types", binding]) {
+  try {
+    copied.set(name, folderOf(rolldown, name));
+  } catch {
+    throw new Error(
+      `${name} isn't installed: build the image on Linux x64 (glibc)`
+    );
+  }
+}
+for (const [name, from] of copied) {
+  cpSync(from, path.join(out, "node_modules", name), {
+    recursive: true,
+    dereference: true,
+  });
+}
+
+/** Every file and folder under `dir`, its time set to 0. */
+const timeless = (dir: string): void => {
+  for (const name of readdirSync(dir)) {
+    const at = path.join(dir, name);
+    if (statSync(at).isDirectory()) {
+      timeless(at);
+    }
+    utimesSync(at, 0, 0);
+  }
+};
+timeless(out);

@@ -515,6 +515,10 @@ msgstr "{count, plural, one {changed # file} other {changed # files}}"
 msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
 msgstr "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
 
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Dropped # event of a connection disconnected before a workflow took it} other {Dropped # events of a connection disconnected before a workflow took them}}"
+msgstr "{count, plural, one {Dropped # event of a connection disconnected before a workflow took it} other {Dropped # events of a connection disconnected before a workflow took them}}"
+
 #: src/brain/skills-page.tsx
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
@@ -522,6 +526,10 @@ msgstr "{count, plural, one {From your last run of {workflow}, version {version}
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
+
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Left out # event that didn't fit the connection's connector} other {Left out # events that didn't fit the connection's connector}}"
+msgstr "{count, plural, one {Left out # event that didn't fit the connection's connector} other {Left out # events that didn't fit the connection's connector}}"
 
 #: src/inbox/day/day-view.tsx
 msgid "{count, plural, one {One thing is ready for your review.} =2 {Two things are ready for your review.} =3 {Three things are ready for your review.} =4 {Four things are ready for your review.} =5 {Five things are ready for your review.} =6 {Six things are ready for your review.} =7 {Seven things are ready for your review.} =8 {Eight things are ready for your review.} =9 {Nine things are ready for your review.} =10 {Ten things are ready for your review.} other {# things are ready for your review.}}"
@@ -673,6 +681,10 @@ msgstr "{drafted, plural, one {Send # drafted reply} other {Send # drafted repli
 #: src/apps/app-webhooks.tsx
 msgid "{dropped, plural, one {# event wasn't sent: too many were waiting for this address.} other {# events weren't sent: too many were waiting for this address.}}"
 msgstr "{dropped, plural, one {# event wasn't sent: too many were waiting for this address.} other {# events weren't sent: too many were waiting for this address.}}"
+
+#: src/activity/audit-words.ts
+msgid "{dropped, plural, one {Read what changed at a connection, and left out # event that didn't fit the connection's connector} other {Read what changed at a connection, and left out # events that didn't fit the connection's connector}}"
+msgstr "{dropped, plural, one {Read what changed at a connection, and left out # event that didn't fit the connection's connector} other {Read what changed at a connection, and left out # events that didn't fit the connection's connector}}"
 
 #: src/brain/thinking/work-hours.tsx
 msgid "{each, plural, one {# hour a week} other {# hours a week}}"
@@ -7072,6 +7084,10 @@ msgid "Dropped a reply to a run's email"
 msgstr "Dropped a reply to a run's email"
 
 #: src/activity/audit-words.ts
+msgid "Dropped an event after delivering it kept failing"
+msgstr "Dropped an event after delivering it kept failing"
+
+#: src/activity/audit-words.ts
 msgid "Dropped an event no workflow could take"
 msgstr "Dropped an event no workflow could take"
 
@@ -7533,6 +7549,7 @@ msgid "European Union"
 msgstr "European Union"
 
 #: src/activity/audit-log.tsx
+#: src/inbox/items.ts
 #: src/workflows/workflow-triggers.tsx
 msgid "Event"
 msgstr "Event"
@@ -10888,6 +10905,11 @@ msgstr "Leave this page?"
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Leaves this list"
+
+#: src/inbox/inbox-kind.tsx
+msgctxt "inbox item kind: events at a connection that didn't fit and were left out"
+msgid "Left out"
+msgstr "Left out"
 
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
@@ -17701,6 +17723,7 @@ msgctxt "kind of app"
 msgid "Signing"
 msgstr "Signing"
 
+#: src/inbox/items.ts
 #: src/routes/_shell.settings.members.tsx
 msgid "Since"
 msgstr "Since"
@@ -17801,6 +17824,10 @@ msgstr ""
 #: src/routes/_shell.connectors.index.tsx
 msgid "Some connectors can't be loaded right now. Try again in a few minutes."
 msgstr "Some connectors can't be loaded right now. Try again in a few minutes."
+
+#: src/inbox/items.ts
+msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
+msgstr "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -23223,6 +23250,7 @@ msgstr "When you publish"
 msgid "When, as a cron expression"
 msgstr "When, as a cron expression"
 
+#: src/inbox/items.ts
 #: src/interview/words.ts
 msgid "Where"
 msgstr "Where"
@@ -24464,6 +24492,14 @@ msgstr "Your teams' skills"
 #: src/onboarding/send-plan-form.tsx
 msgid "Your time ({zone})"
 msgstr "Your time ({zone})"
+
+#: src/inbox/items.ts
+msgid "Your triggers missed events at {name}"
+msgstr "Your triggers missed events at {name}"
+
+#: src/inbox/items.ts
+msgid "Your triggers missed events at a connection"
+msgstr "Your triggers missed events at a connection"
 
 #: src/inbox/items.ts
 msgid "Your triggers start a new version of {workflowName}"

@@ -53,6 +53,7 @@ import type {
   UseRefusal,
 } from "../src/function-host.ts";
 import { hostedRelease } from "../src/release-runner.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
@@ -596,9 +597,6 @@ const defaultRun: Runner = async (path, args, channel) =>
 const person = async (): Promise<Acting> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -2540,9 +2538,10 @@ export const stamp = mutation({
       const requestId = crypto.randomUUID();
       const result = await hostFunctionCall(
         { manifest: release.app, run: hostedRelease(env, release).run },
-        await invocationFor(env, release, {
+        invocationFor(env, release, {
           by: fixture.owner,
           origin: "page",
+          admitted: await admittedCallOf(env, fixture.owner, release),
           requestId,
           deadline: Date.now() + 30_000,
         }),
@@ -2737,9 +2736,10 @@ export const both = action({
       const requestId = crypto.randomUUID();
       const result = await hostFunctionCall(
         { manifest: release.app, run: hostedRelease(env, release).run },
-        await invocationFor(env, release, {
+        invocationFor(env, release, {
           by,
           origin: "page",
+          admitted: await admittedCallOf(env, by, release),
           requestId,
           deadline: Date.now() + 30_000,
         }),
@@ -2869,9 +2869,10 @@ export const probe = action({ args: {}, returns: v.null(), handler: async () => 
     const personRequest = crypto.randomUUID();
     const byPerson = await hostFunctionCall(
       { manifest: release.app, run },
-      await invocationFor(env, release, {
+      invocationFor(env, release, {
         by: fixture.owner,
         origin: "page",
+        admitted: await admittedCallOf(env, fixture.owner, release),
         requestId: personRequest,
         deadline: Date.now() + 30_000,
       }),

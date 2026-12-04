@@ -363,7 +363,7 @@ export const EventInspector = ({
         // has no foot to fold it in.
         { id: "integrity", title: t`Integrity`, facts: integrity },
       ]}
-      title={entryWords(event?.action)}
+      title={entryWords(event)}
       {...(onClose === undefined ? {} : { onClose })}
       {...(layout === undefined ? {} : { style: layout })}
     />

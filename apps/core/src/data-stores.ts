@@ -20,6 +20,7 @@ import type {
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requireAppRole, requireNotArchived } from "./app-access.ts";
@@ -638,31 +639,44 @@ const storeClient = (
 };
 
 /**
- * The store `id`, if the inventory lists it and it isn't deleted;
- * otherwise `data.store_unavailable`, the same for a store that never
- * existed as for a deleted one.
+ * Whether the inventory lists store `id` and hasn't deleted it, as a
+ * statement to batch with others (`listedStore` reads it back). `id` may
+ * be SQL, as a batch reads which store a release binds.
  */
+export const listedStoreRead = (db: DrizzleD1Database, id: string | SQL) =>
+  db
+    .select({ id: businessStores.id })
+    .from(businessStores)
+    .where(and(eq(businessStores.id, id), isNull(businessStores.deletedAt)))
+    .limit(1);
+
+/**
+ * The store `id`, once the inventory was read to list it and not have it
+ * deleted (`listed`, from `listedStoreRead`); otherwise
+ * `data.store_unavailable`, the same for a store that never existed as
+ * for a deleted one.
+ */
+export const listedStore = (
+  env: Pick<Env, "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
+  id: string,
+  listed: boolean
+): OpenStore => {
+  const parsed = storeIdSchema.safeParse(id);
+  if (!(parsed.success && listed)) {
+    throw dataErrors.create("data.store_unavailable");
+  }
+  return storeClient(env, parsed.data);
+};
+
+/** `listedStore`, of what `listedStoreRead` reads now. */
 export const openStore = async (
   env: Pick<Env, "DB" | "DATA_STORES" | "DURABLE_OBJECT_JURISDICTION">,
   id: string
 ): Promise<OpenStore> => {
-  const parsed = storeIdSchema.safeParse(id);
-  const row = parsed.success
-    ? await drizzle(env.DB)
-        .select({ id: businessStores.id })
-        .from(businessStores)
-        .where(
-          and(
-            eq(businessStores.id, parsed.data),
-            isNull(businessStores.deletedAt)
-          )
-        )
-        .get()
-    : undefined;
-  if (!parsed.success || row === undefined) {
-    throw dataErrors.create("data.store_unavailable");
-  }
-  return storeClient(env, parsed.data);
+  const listed = storeIdSchema.safeParse(id).success
+    ? await listedStoreRead(drizzle(env.DB), id)
+    : [];
+  return listedStore(env, id, listed.length > 0);
 };
 
 /**

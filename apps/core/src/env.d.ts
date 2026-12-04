@@ -105,8 +105,8 @@ interface __BaseEnv_Env {
    * `SANDBOX_HOST` off Cloudflare, accepting that nothing bounds their CPU:
    * tests and local development only, never on-prem (src/sandboxed.ts).
    * No isolate core loads prints anything (@grasp-os/shared/quiet-loader):
-   * what a draft's preview writes goes to its tail's report, recorded in
-   * the isolate rather than printed (GRA-919). That holds as long as the
+   * what a draft's preview writes is recorded in the isolate and handed
+   * back with each call's answer rather than printed (GRA-919). That holds as long as the
    * process isn't served `--verbose`, which core can't detect: served so,
    * a timer imported by name from `node:timers` in core's own Node code
    * (the compiler, extraction) still has its throw reported. An operator

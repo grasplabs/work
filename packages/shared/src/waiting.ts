@@ -13,6 +13,7 @@ import type { HeldStart } from "./held-starts.ts";
 import { identifierSchema } from "./ids.ts";
 import type {
   AppMessageNotification,
+  EventsDroppedNotification,
   EventsStoppedNotification,
   GapAskedNotification,
   PackageNotification,
@@ -134,6 +135,19 @@ export interface StoppedEventsItem extends ItemBase {
   } | null;
 }
 
+/**
+ * A source the person's triggers listen to, whose records connect began
+ * leaving out as they don't fit its event: their triggers start nothing
+ * for those.
+ */
+export interface DroppedEventsItem extends ItemBase {
+  kind: "droppedEvents";
+  verdicts: never[];
+  notification: EventsDroppedNotification;
+  /** The connection's account and catalog entry, while the person may see it. */
+  account: StoppedEventsItem["account"];
+}
+
 /** What an App the person can open told them: opened on the App's page. */
 export interface AppMessageItem extends ItemBase {
   kind: "appMessage";
@@ -188,6 +202,7 @@ export type WaitingItem =
   | WorkflowChangedItem
   | PackageNoticeItem
   | StoppedEventsItem
+  | DroppedEventsItem
   | AppMessageItem
   | BindingApprovalItem
   | SignInAgainItem

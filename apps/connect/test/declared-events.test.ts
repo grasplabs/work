@@ -80,11 +80,11 @@ let relayPolls: Record<string, unknown>[] = [];
 /** How long each poll of the relay takes, by the clock. */
 let relayTakesMs = 0;
 /**
- * Whether the relay's vendor holds each poll until the test lets it
- * answer: plain values, which the request's context looks for, as a
- * resolver made in the test can't be used there.
+ * How many of its first polls the relay's vendor holds until the test
+ * lets them answer: plain values, which the request's context looks for,
+ * as a resolver made in the test can't be used there.
  */
-const relayHold = { holding: false, letGo: false };
+const relayHold = { held: 0, letGo: false };
 /** Microsoft Graph, for a mailbox's events beside a connector's. */
 let graph: GraphEventsFake = graphEventsFake();
 
@@ -154,8 +154,9 @@ const internet = fakeInternet(async (request, url) => {
   }
   const poll = url.searchParams.get("poll");
   if (poll !== null) {
+    const index = relayPolls.length;
     relayPolls.push(z.record(z.string(), z.unknown()).parse(JSON.parse(poll)));
-    while (relayHold.holding && !relayHold.letGo) {
+    while (index < relayHold.held && !relayHold.letGo) {
       // oxlint-disable-next-line no-await-in-loop -- waits for the test
       await scheduler.wait(5);
     }
@@ -343,7 +344,7 @@ describe("events a connector declares", () => {
     relayAnswers = [];
     relayPolls = [];
     relayTakesMs = 0;
-    relayHold.holding = false;
+    relayHold.held = 0;
     relayHold.letGo = false;
     graph = graphEventsFake();
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -631,7 +632,7 @@ describe("events a connector declares", () => {
     });
   });
 
-  it("pass on the deals won beside one whose event doesn't fit, poll on past it, and record each poll's left-out count in its one audit event", async () => {
+  it("pass on the deals won beside one whose event doesn't fit, poll on past it, and record each poll's left-out count in its one audit event, saying since when its source has been leaving them out", async () => {
     const crm = await connected();
     await sync([listener(crm)]);
     later();
@@ -639,8 +640,12 @@ describe("events a connector declares", () => {
     const unfit = { title: "x".repeat(17 * 1024) };
     deals.push(won(1), won(2, unfit), won(3));
     const firstAt = iso();
+    const began = Date.now();
     await sync([listener(crm)]);
     const first = await theSource();
+    // A quiet poll says nothing of whether deals fit again.
+    later();
+    await sync([listener(crm)]);
     later();
     // A poll whose every deal doesn't fit keeps nothing, and moves on.
     deals.push(won(4, unfit));
@@ -650,6 +655,11 @@ describe("events a connector declares", () => {
     const lastAt = iso();
     await sync([listener(crm)]);
     const last = await theSource();
+    // Kept with none left out: the next one left out begins again.
+    later();
+    const beganAgain = Date.now();
+    deals.push(won(6, unfit));
+    await sync([listener(crm)]);
     const recorded = await listening(
       "connection.events.read",
       "connection.events.dropped"
@@ -669,7 +679,12 @@ describe("events a connector declares", () => {
       recorded: [
         {
           action: "connection.events.read",
-          detail: { type: dealWon, count: 2, dropped: 1 },
+          detail: {
+            type: dealWon,
+            count: 2,
+            dropped: 1,
+            droppingSince: began,
+          },
           provenance: [
             `1@${encodeURIComponent(firstAt)}`,
             `3@${encodeURIComponent(firstAt)}`,
@@ -677,13 +692,98 @@ describe("events a connector declares", () => {
         },
         {
           action: "connection.events.dropped",
-          detail: { type: dealWon, reason: "not_declared", count: 1 },
+          detail: {
+            type: dealWon,
+            reason: "not_declared",
+            count: 1,
+            droppingSince: began,
+          },
           provenance: [],
         },
         {
           action: "connection.events.read",
           detail: { type: dealWon, count: 1 },
           provenance: [`5@${encodeURIComponent(lastAt)}`],
+        },
+        {
+          action: "connection.events.dropped",
+          detail: {
+            type: dealWon,
+            reason: "not_declared",
+            count: 1,
+            droppingSince: beganAgain,
+          },
+          provenance: [],
+        },
+      ],
+    });
+  });
+
+  it("keep and record a poll's reads and what it left out once, when two syncs poll one cursor after the first's lease ran out", async () => {
+    const { listeners } = await primedRelay();
+    // The second sync's poll answers first, and keeps the cursor; the
+    // first's answers after, with a deal the vendor won meanwhile.
+    relayAnswers = [
+      answered({
+        events: [occurrence("1@a")],
+        _meta: { [droppedEventsMetaKey]: 2 },
+      }),
+      answered({
+        events: [occurrence("1@a"), occurrence("2@b")],
+        _meta: { [droppedEventsMetaKey]: 2 },
+      }),
+    ];
+    relayHold.held = 1;
+    const slow = sync(listeners);
+    while (relayPolls.length < 1) {
+      // oxlint-disable-next-line no-await-in-loop -- waiting on the poll
+      await scheduler.wait(5);
+    }
+    // The first sync's lease on the source runs out while it polls.
+    later(3 * pollIntervalMs);
+    const began = Date.now();
+    await sync(listeners);
+    relayHold.letGo = true;
+    await slow;
+    const raced = await outboxedIds();
+    // The vendor answers the deal the overtaken poll read to the next
+    // poll from the kept cursor.
+    relayAnswers = [
+      answered({ cursor: "relay-on", events: [occurrence("2@b")] }),
+    ];
+    later();
+    await sync(listeners);
+    const source = await theSource();
+
+    expect({
+      polled: relayPolls.map(({ cursor }) => cursor),
+      source: [source.cursor, source.failures],
+      raced,
+      outbox: await outboxedIds(),
+      recorded: await listening(
+        "connection.events.read",
+        "connection.events.dropped"
+      ),
+    }).toStrictEqual({
+      polled: ["relay-cursor", "relay-cursor", "relay-next"],
+      source: ["relay-on", 0],
+      raced: ["1@a"],
+      outbox: ["1@a", "2@b"],
+      recorded: [
+        {
+          action: "connection.events.read",
+          detail: {
+            type: relayWon,
+            count: 1,
+            dropped: 2,
+            droppingSince: began,
+          },
+          provenance: ["1@a"],
+        },
+        {
+          action: "connection.events.read",
+          detail: { type: relayWon, count: 1 },
+          provenance: ["2@b"],
         },
       ],
     });
@@ -710,6 +810,7 @@ describe("events a connector declares", () => {
         _meta: { [droppedEventsMetaKey]: 100 },
       }),
     ];
+    const began = Date.now();
     await syncWhenDue(listeners, 4);
     const refused = await theSource();
     const recorded = await listening(
@@ -726,7 +827,10 @@ describe("events a connector declares", () => {
       source: ["relay-fresh", 2],
       outbox: ["1@a"],
       recorded: [
-        ["connection.events.read", { type: relayWon, count: 1, dropped: 2 }],
+        [
+          "connection.events.read",
+          { type: relayWon, count: 1, dropped: 2, droppingSince: began },
+        ],
         [
           "connection.events.dropped",
           {
@@ -734,6 +838,7 @@ describe("events a connector declares", () => {
             reason: "not_declared",
             count: 1,
             truncated: true,
+            droppingSince: began,
           },
         ],
       ],
@@ -1039,7 +1144,7 @@ describe("events a connector declares", () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(now);
     relayAnswers = [answered({ events: [occurrence("late@a")] })];
-    relayHold.holding = true;
+    relayHold.held = 1;
     const polling = connectWith({}).syncEventSources(listeners);
     while (relayPolls.length === 0) {
       // oxlint-disable-next-line no-await-in-loop -- waiting on the poll

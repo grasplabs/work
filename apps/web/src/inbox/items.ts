@@ -59,6 +59,7 @@ export type InboxKind =
   | "workflowChanged"
   | "packageNotice"
   | "stoppedEvents"
+  | "droppedEvents"
   | "appMessage"
   | "bindingApproval"
   | "skillShare"
@@ -100,6 +101,7 @@ export type InboxSource =
     }
   | { type: "packageNotice"; notification: PackageNotification }
   | { type: "stoppedEvents"; notification: EventsStoppedNotification }
+  | { type: "droppedEvents"; notification: EventsDroppedNotification }
   | { type: "appMessage"; notification: AppMessageNotification }
   | { type: "decision"; decision: DecisionView };
 
@@ -498,6 +500,63 @@ const stoppedEventsItems = (
     ];
   });
 
+/** Connect began leaving out a source's records: what the notification says of it. */
+type EventsDroppedNotification = Extract<
+  NotificationsPage["page"]["notifications"][number],
+  { type: "events_dropped" }
+>;
+
+/**
+ * A source the person's triggers listen to whose records connect began
+ * leaving out, as they don't fit what its connector says the event holds.
+ */
+const droppedEventsItems = (
+  notifications: NotificationsPage,
+  me: string
+): InboxItem[] =>
+  notifications.page.notifications.flatMap((notification): InboxItem[] => {
+    if (notification.type !== "events_dropped") {
+      return [];
+    }
+    const { at, resource } = notification;
+    // The connector's words for it, as the person's trigger keeps them;
+    // its type once they have none there.
+    const event = notification.description ?? notification.event;
+    const account = notifications.accounts?.get(notification.connection);
+    const name = account?.name ?? undefined;
+    return [
+      {
+        id: `droppedEvents:${notification.id}`,
+        kind: "droppedEvents",
+        title:
+          name === undefined
+            ? t`Your triggers missed events at a connection`
+            : t`Your triggers missed events at ${name}`,
+        context: name ?? event,
+        body: [
+          t`Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand.`,
+        ],
+        facts: [
+          { label: t`Event`, value: event },
+          ...(resource === null ? [] : [{ label: t`Where`, value: resource }]),
+          { label: t`Since`, value: formatDateTime(at) },
+        ],
+        ...(account === undefined
+          ? {}
+          : {
+              about: {
+                kind: "integration",
+                integration: integrationKey(account.source, account.provider),
+              },
+            }),
+        forWhom: { person: me },
+        date: at,
+        urgent: true,
+        source: { type: "droppedEvents", notification },
+      },
+    ];
+  });
+
 /** A schedule trigger of the person's that stopped after its starts kept failing, until they enable it again. */
 const stoppedItems = (
   notifications: NotificationsPage,
@@ -745,6 +804,9 @@ export const inboxItems = (
     ...(notifications === undefined
       ? []
       : stoppedEventsItems(notifications, me)),
+    ...(notifications === undefined
+      ? []
+      : droppedEventsItems(notifications, me)),
     ...(notifications === undefined ? [] : appMessageItems(notifications, me)),
     ...reconnect,
   ].toSorted(order);

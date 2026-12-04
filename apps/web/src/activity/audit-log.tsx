@@ -1,4 +1,4 @@
-import type { AuditActor } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
 import {
   auditExportPath,
   auditEventTypeSchema,
@@ -80,7 +80,7 @@ import {
 import type { Directory } from "../directory.ts";
 import { RowAlert } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { actionWords } from "./audit-words.ts";
+import { actionWords, detailWords } from "./audit-words.ts";
 import { logSearchOf } from "./log-search.ts";
 import type { LogSearch } from "./log-search.ts";
 import { typeLabels } from "./type-labels.ts";
@@ -632,12 +632,16 @@ const entryTime = (iso: string): string => {
 };
 
 /** What the entry did, in words; the action as recorded where there are none. */
-export const entryWords = (action: string | undefined): string => {
-  if (action === undefined) {
+export const entryWords = (
+  event: Pick<AuditEvent, "action" | "detail"> | null | undefined
+): string => {
+  if (event === null || event === undefined) {
     return i18n._(msg`Unreadable event`);
   }
-  const text = actionWords(action);
-  return text === undefined ? action : i18n._(text);
+  const text = actionWords(event.action);
+  return (
+    detailWords(event) ?? (text === undefined ? event.action : i18n._(text))
+  );
 };
 
 /** The icon for who did it, where they have no face: an agent, an App, a run, Grasp. */
@@ -757,7 +761,7 @@ const columns = ({
     value: (record) => record.event?.action ?? "",
     cell: (record) => (
       <span {...stylex.props(styles.event)}>
-        {entryWords(record.event?.action)}
+        {entryWords(record.event)}
         {record.verified ? null : (
           <Badge size="sm" variant="warning">
             {words.notVerified}

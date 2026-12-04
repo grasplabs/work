@@ -60,6 +60,7 @@ import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -231,9 +232,6 @@ const hosted: HostedApp = { manifest, run: runner };
 const person = async (role: Role): Promise<Identity> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
     env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
@@ -457,9 +455,10 @@ const call = async (
   path: keyof typeof kinds,
   args: Json
 ): Promise<FunctionResult> => {
-  const invocation = await invocationFor(env, fx.release, {
+  const invocation = invocationFor(env, fx.release, {
     by,
     origin: "page",
+    admitted: await admittedCallOf(env, by, fx.release),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
   });

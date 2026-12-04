@@ -1,10 +1,6 @@
 import { chunkBytes } from "@grasp-os/shared/chunks";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { pageLimits } from "@grasp-os/shared/pages";
-import {
-  maxCapturedLines,
-  maxCapturedMessage,
-} from "@grasp-os/shared/quiet-isolate";
 import type {
   HeldPool,
   RpcAccountingLimits,
@@ -17,7 +13,6 @@ import {
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { RpcSession, WebSocketTransport } from "capnweb";
-import { z } from "zod";
 
 import { sessionMaxRuns } from "./call-limits.ts";
 import { capabilityMarker } from "./on-prem/sandbox-capability.ts";
@@ -100,9 +95,10 @@ export interface SessionCall {
   readonly nodejsCompat?: boolean;
   /**
    * Whether the isolate gets `AsyncLocalStorage` alone (`nodejs_als`), as
-   * workflow code's run bindings need it: what core's Loader gives it off
-   * the sandbox host (workflows/sealed-isolate.ts, `sealedSandbox`), never the rest
-   * of Node.js.
+   * workflow code's run bindings and an App function's call runtime need
+   * it: what core's Loader gives them off the sandbox host
+   * (workflows/sealed-isolate.ts, `sealedSandbox`; release-runner.ts,
+   * `functionSandbox`), never the rest of Node.js.
    */
   readonly asyncContext?: boolean;
   /**
@@ -114,13 +110,6 @@ export interface SessionCall {
   readonly entrypoint: string;
   readonly method: string;
   readonly args: readonly SessionArgument[];
-  /**
-   * Takes what the call writes with `console`, bounded, once it settled
-   * (`consoleLinesOf`): a draft's sealed preview's, for the agent's check
-   * of it, as a Loader tail would on Cloudflare (server-logs.ts). Any
-   * other call's output is dropped (@grasp-os/shared/quiet-isolate).
-   */
-  readonly console?: (lines: ConsoleLine[]) => unknown;
   /** CPU time the call may use: the runtime's limit on Cloudflare. */
   readonly cpuMs: number;
   /** Wall-clock time the call may take, waits included. */
@@ -197,45 +186,8 @@ export const inOrderReader = (
 /** A call made in a session already open, in its process. */
 export type NestedCall = Pick<
   SessionCall,
-  "mainModule" | "modules" | "entrypoint" | "method" | "args" | "console"
+  "mainModule" | "modules" | "entrypoint" | "method" | "args" | "asyncContext"
 >;
-
-/** One line a call wrote with `console`, as the sandbox host records it. */
-export interface ConsoleLine {
-  /** When, in milliseconds since the epoch. */
-  at: number;
-  level: "debug" | "info" | "log" | "warn" | "error";
-  message: string;
-}
-
-const consoleLinesSchema = z
-  .array(
-    z.strictObject({
-      at: z.number(),
-      level: z.enum(["debug", "info", "log", "warn", "error"]),
-      message: z.string().max(maxCapturedMessage),
-    })
-  )
-  .max(maxCapturedLines);
-
-/**
- * `sink` as the call's console sink: what the isolate hands it read as
- * lines, bounded as the sandbox host bounds them, and taken once. It comes
- * from the App's isolate, so anything else is dropped, never trusted.
- */
-export const consoleSinkOf = (
-  sink: (lines: ConsoleLine[]) => unknown
-): ((given: unknown) => Promise<void>) => {
-  let taken = false;
-  return async (given) => {
-    const lines = consoleLinesSchema.safeParse(given);
-    if (taken || !lines.success) {
-      return;
-    }
-    taken = true;
-    await sink(lines.data);
-  };
-};
 
 /**
  * Runs `call` in the open session it was given for, as the session's own
@@ -919,14 +871,6 @@ export const runInSession = async (
     const args = given.args.map((arg) =>
       "capability" in arg ? { capability: named(arg.capability) } : arg
     );
-    const sink =
-      given.console === undefined
-        ? {}
-        : {
-            consoleSink: named(
-              functionCapability(consoleSinkOf(given.console))
-            ),
-          };
     // Platform modules go as their sizes, read through a reader of their
     // own in their order: the sandbox host takes no more than they are.
     const platform = Object.entries(given.platformModules ?? {});
@@ -968,7 +912,6 @@ export const runInSession = async (
         ...(given.asyncContext === true ? { asyncContext: true } : {}),
         ...(given.program === undefined ? {} : { program: given.program }),
         ...chunked,
-        ...sink,
       },
       stubs,
     ]);

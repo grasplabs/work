@@ -11,7 +11,7 @@ import { frameChanged } from "../frame/frame-read.ts";
 export interface NotificationsPage {
   page: Omit<NotificationPage, "more">;
   /**
-   * The accounts of the connections the page's stopped sources are at,
+   * The accounts of the connections the page's stopped or left-out sources are at,
    * by connection ID, as the feed named them; none where it couldn't.
    */
   accounts?: ReadonlyMap<string, StoppedAccount>;

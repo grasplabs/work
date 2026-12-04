@@ -22,7 +22,7 @@ export const organizationNameSchema = z
   .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u);
 
 /**
- * What core names the organization when it is made, before anyone said
+ * The name migration 0318 seeds the organization with, before anyone said
  * what the company is called: never shown as its name (`companyNameOf`).
  */
 export const placeholderOrganizationName = "Organization";
@@ -162,10 +162,3 @@ export const organizationErrors = defineErrorFamily({
   "organization.changes_invalid":
     "Say what to change: the name, the time zone or both.",
 });
-
-/**
- * The name core gives the organization as it makes it: the one its first
- * sign-in domain spells, or the placeholder when that gives none.
- */
-export const newOrganizationName = (domains: readonly string[]): string =>
-  companyNameOf("", domains) ?? placeholderOrganizationName;

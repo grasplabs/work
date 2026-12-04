@@ -30,7 +30,12 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import { provenanceGroups, recordEventIf, recordEvents } from "./audit.ts";
+import {
+  provenanceGroups,
+  recordEventIf,
+  recordEvents,
+  recordEventsIf,
+} from "./audit.ts";
 import type { Connection } from "./connections.ts";
 import { connections, connectorEvents, eventSources } from "./db/schema.ts";
 import {
@@ -522,7 +527,7 @@ const reconcile = async (
           .select(
             sql`SELECT ${crypto.randomUUID()}, ${source.connectionId},
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
-              NULL, NULL, ${now.getTime()}, ${now.getTime()}
+              NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL
               WHERE NOT ${ownerErased(source.connectionId)}
                 AND NOT EXISTS (
                   SELECT 1 FROM ${eventSources}
@@ -611,7 +616,20 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
  * `auditCall`). A read that found nothing to keep records what it lost
  * alone: what its server left out (`connection.events.dropped`, its
  * `count`, and `truncated` with it), else the possible gap
- * (`connection.events.truncated`).
+ * (`connection.events.truncated`). Each is recorded only if the read's
+ * cursor is kept (`sameCursor`): a read that outlived its lease, its
+ * source read on by another sync since, keeps no cursor and records
+ * nothing, so two syncs that read from one cursor record it once.
+ *
+ * A read that left records out sets when its source began to
+ * (`dropping_since`), unless it already had; one that kept events and
+ * left none out clears it, and a read that found nothing leaves it. Its
+ * audit event names it (`droppingSince`), read in the same transaction as
+ * it is set: the owners of the source's triggers are told once each time
+ * it is set, each by that time (core's connector-source-notices.ts), never
+ * once a poll: every record of a connector that matches nothing is left
+ * out, poll after poll, and a quiet poll in between says nothing of
+ * whether records fit again.
  *
  * `read_at` moves only with a read that reached the end of what the
  * provider had: a read that stopped with more to come leaves it, so the
@@ -636,6 +654,16 @@ const keepRead = async (
     }))
   );
   const done = new Date();
+  const truncated = found.truncated === true;
+  const { dropped = 0 } = found;
+  // When the source began leaving records out, as this read leaves it.
+  const droppingSince = sql`coalesce(${eventSources.droppingSince}, ${done.getTime()})`;
+  let dropping: { droppingSince?: SQL | null } = {};
+  if (dropped > 0) {
+    dropping = { droppingSince };
+  } else if (events.length > 0) {
+    dropping = { droppingSince: null };
+  }
   const update = db
     .update(eventSources)
     .set({
@@ -644,10 +672,14 @@ const keepRead = async (
       ...(found.hasMore ? {} : { readAt }),
       pollAt: new Date(done.getTime() + (found.hasMore ? 0 : pollIntervalMs)),
       updatedAt: done,
+      ...dropping,
     })
     .where(sameCursor(source));
   // Never for a connection whose owner's erasure began: a read that was
   // out as it began keeps nothing of theirs after it (person-erasure.ts).
+  // Only while the read's cursor is kept, read before the update that
+  // moves it: a read another sync overtook keeps nothing, and the sync
+  // that keeps the cursor reads its events again.
   const inserts: BatchItem<"sqlite">[] = events.map((event) =>
     db
       .insert(connectorEvents)
@@ -665,12 +697,21 @@ const keepRead = async (
             ...(event.stamp === undefined ? {} : { stamp: event.stamp }),
           })},
           0, ${done.getTime()}, ${done.getTime()}
-          WHERE NOT ${ownerErased(connection.id)}`
+          WHERE NOT ${ownerErased(connection.id)}
+            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${sameCursor(source) ?? sql`0`})`
       )
       .onConflictDoNothing()
   );
-  const truncated = found.truncated === true;
-  const { dropped = 0 } = found;
+  // Read on the source's row as it stood before this read's update.
+  const kept = {
+    from: eventSources,
+    where: sameCursor(source) ?? sql`0`,
+    ...(dropped > 0
+      ? {
+          counted: { droppingSince },
+        }
+      : {}),
+  };
   if (dropped > 0) {
     // For Grasp's staff, as every lost event is (`events.dropped`): a
     // connector whose vendor's records don't fit its event, by its type
@@ -688,7 +729,9 @@ const keepRead = async (
     } else if (truncated) {
       lost = sourceEntry("connection.events.truncated", source);
     }
-    await (lost === undefined ? update : recordEvents(env, [lost], [update]));
+    await (lost === undefined
+      ? update
+      : recordEventIf(env, lost, kept, [update]));
     return 0;
   }
   const [first = [], ...rest] = provenanceGroups(events.map(({ id }) => id));
@@ -701,10 +744,13 @@ const keepRead = async (
     type: source.type,
     ...(source.resource === "" ? {} : { resource: source.resource }),
   };
-  await recordEvents(
-    env,
-    [
-      {
+  const writes = [...inserts, update];
+  // Every event's condition is read before the update moves the cursor:
+  // the writes go with the last of them.
+  await recordEventsIf(env, [
+    {
+      ...kept,
+      entry: {
         ...common,
         action: "connection.events.read",
         provenance: first,
@@ -715,15 +761,20 @@ const keepRead = async (
           ...(dropped > 0 ? { dropped } : {}),
         },
       },
-      ...rest.map((group) => ({
+      writes: rest.length === 0 ? writes : [],
+    },
+    ...rest.map((group, at) => ({
+      from: kept.from,
+      where: kept.where,
+      entry: {
         ...common,
         action: "connection.events.read.provenance",
         provenance: group,
         detail: where,
-      })),
-    ],
-    [...inserts, update]
-  );
+      },
+      writes: at === rest.length - 1 ? writes : [],
+    })),
+  ]);
   return events.length;
 };
 

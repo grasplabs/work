@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
+import { admitCall } from "../src/call-admission.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
@@ -75,7 +76,7 @@ describe("a workflow reference's run list", { timeout: 120_000 }, () => {
       await callPageFunction(
         env,
         bob,
-        app,
+        await admitCall(env, bob, app),
         JSON.stringify({
           reference: queryReference(release, "followUp", "run"),
           args: { runId },

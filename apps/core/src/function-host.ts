@@ -594,7 +594,7 @@ export type Runner = (
   /**
    * A mutation's: when it started and the seed of its randomness, from
    * its receipt, which its time and randomness answer from inside it
-   * (the SDK's `installMutationRuntime`). None for a query or an action.
+   * (the runtime's call-runtime.ts). None for a query or an action.
    */
   start?: MutationStart
 ) => Promise<unknown>;
@@ -662,10 +662,9 @@ export interface CallOptions {
    */
   readonly commitIntent?: (
     startedAt: number
-  ) => Promise<
+  ) =>
     | { readonly full: SubmissionIntent; readonly lean: SubmissionIntent }
-    | undefined
-  >;
+    | undefined;
   /**
    * What the named mutation's receipt is scoped by in place of its path,
    * for a caller that names the function by the stable ID its App's
@@ -2757,6 +2756,56 @@ const untilCancelled = async <Answer>(
 /** Thrown by a run whose failure came from stale reads: run it again. */
 const staleRun = new Error("A run's reads went stale");
 
+/**
+ * What a runner throws when the runtime ended the isolate a run was in,
+ * rather than the run answering (release-runner.ts): never App code's
+ * answer, which always comes back as data.
+ */
+export class IsolateLostError extends Error {
+  constructor(cause: unknown) {
+    super("The isolate the run was in ended", { cause });
+    this.name = "IsolateLostError";
+  }
+}
+
+/**
+ * Thrown in place of a query's or a mutation's failure, the one its caller
+ * named, when the runtime ended its isolate under it (`IsolateLostError`, a
+ * neighbour's memory or CPU, an eviction): run once more, as nothing of it
+ * was answered or committed. An action's effects may have happened, so it
+ * fails as it is.
+ */
+const lostRun = new Error("A run's isolate was lost");
+
+/** The runs `lostRun` ran again: once each. */
+const ranAgainAfterLoss = new WeakSet<Run>();
+
+/**
+ * Whether `thrown`, what a run of `fn` failed with, is its isolate lost
+ * under it, to run once more (`lostRun`): only the function its caller
+ * named, never an action, and once.
+ */
+const toRunAgainAfterLoss = (
+  run: Run,
+  fn: FunctionManifest,
+  thrown: unknown
+): boolean => {
+  if (
+    !(thrown instanceof IsolateLostError) ||
+    run.depth !== 0 ||
+    fn.kind === "action" ||
+    ranAgainAfterLoss.has(run)
+  ) {
+    return false;
+  }
+  ranAgainAfterLoss.add(run);
+  log.warn("function.isolate_lost", {
+    requestId: run.invocation.requestId,
+    kind: fn.kind,
+  });
+  return true;
+};
+
 /** The capabilities one handler's channel gets, besides its refusals. */
 interface Capabilities {
   /** Told of every refused or failed use, as the channel's `refused`. */
@@ -3021,8 +3070,8 @@ const runHandler = async (
       : { refused: capabilities.onRefused }),
     refusals: refusalsOf[fn.kind],
   });
-  // One line a function run, each its own isolate: how many runs come
-  // from where, and of which kind. Nothing of the App or the person.
+  // One line a function run: how many runs come from where, and of which
+  // kind. Nothing of the App or the person.
   log.info("function.ran", {
     requestId: run.invocation.requestId,
     origin: run.invocation.origin,
@@ -3064,6 +3113,9 @@ const runHandler = async (
       );
     }
     const unfinished = left.value;
+    if ("thrown" in outcome && toRunAgainAfterLoss(run, fn, outcome.thrown)) {
+      throw lostRun;
+    }
     if ("thrown" in outcome) {
       if (stale !== undefined && (await stale())) {
         throw staleRun;
@@ -3100,7 +3152,7 @@ const runHandler = async (
     }
     return checkedReturn(run.compiled, fn, outcome.value);
   } catch (error) {
-    if (error === staleRun) {
+    if (error === staleRun || error === lostRun) {
       throw error;
     }
     throw sealed(error);
@@ -3321,23 +3373,33 @@ const runQuery = async (
   const scope = await trusted(
     async () => await scopeOf(compiled, invocation, await admit(invocation))
   );
-  return await trusted(
-    async () =>
-      await readConsistently(
-        invocation.store,
-        scope,
-        async (reader) => {
-          const budget = runReads(run);
-          return await runHandler(run, fn, args, {
-            read: async (request) => {
-              spendRead(budget, 0);
-              return await readFor(run, fn, reader, request);
-            },
-          });
-        },
-        run.depth === 0 ? invocation.observeReads : undefined
-      )
-  );
+  const read = async (): Promise<Json> =>
+    await trusted(
+      async () =>
+        await readConsistently(
+          invocation.store,
+          scope,
+          async (reader) => {
+            const budget = runReads(run);
+            return await runHandler(run, fn, args, {
+              read: async (request) => {
+                spendRead(budget, 0);
+                return await readFor(run, fn, reader, request);
+              },
+            });
+          },
+          run.depth === 0 ? invocation.observeReads : undefined
+        )
+    );
+  try {
+    return await read();
+  } catch (error) {
+    // Its isolate lost under it: once more (`lostRun`).
+    if (error === lostRun) {
+      return await read();
+    }
+    throw error;
+  }
 };
 
 /** The aliases of the App's files resources that declare `use`. */
@@ -3400,7 +3462,7 @@ const runMutation = async (
   }
   // What its commit carries for its caller, once, whatever reruns it takes.
   const carried =
-    run.depth === 0 ? await run.commitIntent?.(claimed.startedAt) : undefined;
+    run.depth === 0 ? run.commitIntent?.(claimed.startedAt) : undefined;
   for (let attempt = 0; attempt <= queryMaxReruns; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one run after the other
     const scope = await scopeOf(compiled, invocation, roles);
@@ -3579,7 +3641,7 @@ const runMutation = async (
         { startedAt: claimed.startedAt, seed: claimed.seed }
       );
     } catch (error) {
-      if (error === staleRun) {
+      if (error === staleRun || error === lostRun) {
         continue;
       }
       throw error;

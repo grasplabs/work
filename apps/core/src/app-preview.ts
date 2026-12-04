@@ -95,7 +95,8 @@ import { watcherHandlers } from "./socket-watchers.ts";
 //   does;
 // - what its pages and calls ran into, for the next check of the draft by
 //   any builder's agent (preview-reports.ts), and what its server code
-//   logged (server-logs.ts);
+//   logged, each call's lines as its isolate handed them back
+//   (release-runner.ts);
 // - the gate every change of the draft passes, built here when the draft
 //   changes (app-gate.ts): what it kept of the draft's modules and lint,
 //   and its verdict, which the write that made the change, the turn's
@@ -1888,7 +1889,8 @@ export class AppPreview extends CoreObject {
 
   /**
    * Keeps what the draft's server code at `revision` wrote with `console`
-   * in the preview: for the preview's tail alone (server-logs.ts).
+   * in the preview: for the draft's runs alone (draft-runs.ts), each
+   * call's lines as its isolate handed them back (release-runner.ts).
    */
   logs(revision: number, logs: ServerLog[]): void {
     this.#reports.log(revision, logs);

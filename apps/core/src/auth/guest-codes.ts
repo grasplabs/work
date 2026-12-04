@@ -3,6 +3,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
@@ -244,13 +245,18 @@ export const guestCodeAsked = async (
   return Response.json({ success: true });
 };
 
+/**
+ * Whether `userId` is a guest (`guestNow`), as a statement to batch with
+ * others: its row's `guest` is 1 when they are.
+ */
+export const guestRead = (db: DrizzleD1Database, userId: string) =>
+  db.select({ guest: sql<number>`${guestNow(userId)}` }).from(sql`(SELECT 1)`);
+
 /** Whether `userId` is a guest now (`guestNow`). */
 export const isGuestNow = async (
   env: Pick<Env, "DB">,
   userId: string
 ): Promise<boolean> => {
-  const row = await drizzle(env.DB).get<{ guest: number }>(
-    sql`SELECT ${guestNow(userId)} AS guest`
-  );
-  return row.guest === 1;
+  const [row] = await guestRead(drizzle(env.DB), userId);
+  return row?.guest === 1;
 };

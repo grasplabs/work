@@ -74,6 +74,7 @@ import {
   resourceRunFor,
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
+import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
@@ -320,9 +321,6 @@ const person = async (role: Role): Promise<Identity> => {
   const userId = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, created_at) VALUES ('organization', 'Acme', 'acme', ?)"
-    ).bind(Date.now()),
-    env.DB.prepare(
       "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
     ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
     env.DB.prepare(
@@ -541,9 +539,10 @@ const call = async (
     runEnv?: Env;
   } = {}
 ): Promise<FunctionResult> => {
-  const invocation = await invocationFor(options.runEnv ?? env, fx.release, {
+  const invocation = invocationFor(options.runEnv ?? env, fx.release, {
     by,
     origin: "page",
+    admitted: await admittedCallOf(options.runEnv ?? env, by, fx.release),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
     ...(options.agent === undefined ? {} : { agent: options.agent }),
@@ -964,7 +963,10 @@ describe("an action starting a workflow", () => {
   it("starts nothing without the App's own grant, its binding, or the caller's use of the App, and says only that it can't", async () => {
     const fx = await fixture();
     const eve = await person("user");
-    const outsider = await call(fx, eve, "requests.kickOff", { who: "Eve" });
+    // Eve may not use the App at all: her call is never admitted.
+    await expect(admittedCallOf(env, eve, fx.release)).rejects.toMatchObject({
+      code: "app.not_found",
+    });
     await revokePermission(env, fx.admin, fx.permissionId);
     const ungranted = await call(fx, fx.bob, "requests.kickOff", {
       who: "Bob",
@@ -990,13 +992,10 @@ describe("an action starting a workflow", () => {
       .run();
     const unbound = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
     expect({
-      outsider: answerOf(outsider),
       ungranted: answerOf(ungranted),
       unbound: answerOf(unbound),
       receipts: await receiptsOf(fx.app),
     }).toStrictEqual({
-      // Eve may not use the App at all.
-      outsider: "app.not_found",
       ungranted: "permission.unavailable",
       unbound: "permission.unavailable",
       receipts: [],
