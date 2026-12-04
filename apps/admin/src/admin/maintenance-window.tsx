@@ -1,3 +1,13 @@
+/**
+ * An organization's maintenance window on its Setup's Releases tab
+ * (src/admin/setup.tsx), read first as one sentence: when it takes new
+ * releases and when its window next opens. Then one action: set it, or
+ * change or remove it, the common choices first and days and times only
+ * for a window of its own, with a sentence saying what was chosen as it's
+ * chosen. A release waiting for the window says so right there, with the
+ * one thing to do about it: deploy it now anyway, confirmed and recorded
+ * (apps/deployer/src/rollout/windows.ts, apps/deployer/src/rollout/channels.ts).
+ */
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
 import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
 import { minutesOf } from "@grasp-os/shared/deployer/rollout";
@@ -8,16 +18,6 @@ import {
   AlertAction,
   AlertDescription,
 } from "@grasp-os/ui/components/alert";
-/**
- * An organization's maintenance window on its Setup's Releases tab
- * (src/admin/setup.tsx), read first as one sentence: when it takes new
- * releases and when its window next opens. Then one action: set it, or
- * change or remove it, the common choices first and days and times only
- * for a window of its own, with a sentence saying what was chosen as it's
- * chosen. A release waiting for the window says so right there, with the
- * one thing to do about it: deploy it now anyway, confirmed and recorded
- * (src/rollout/windows.ts, src/rollout/channels.ts).
- */
 import {
   AlertDialog,
   AlertDialogAction,
@@ -205,7 +205,7 @@ const chosenWindow = (
 
 /**
  * Whether `window` is open at least an hour, as the admin requires
- * (src/rollout/windows.ts, `minWindowMs`): a shorter one is easily missed
+ * (apps/deployer/src/rollout/windows.ts, `minWindowMs`): a shorter one is easily missed
  * every week. A `to` at or before `from` ends the next day.
  */
 const longEnough = ({ from, to }: MaintenanceWindow): boolean =>

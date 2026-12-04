@@ -24,6 +24,7 @@ import type {
   QueryRequest,
 } from "@grasp-os/shared/store-reads";
 import { dataErrors, storedFieldsSchema } from "@grasp-os/shared/stores";
+import type { WriterRoles } from "@grasp-os/shared/stores";
 
 import { answerSize, pageCut } from "./page-splits.ts";
 import {
@@ -183,6 +184,24 @@ const scopeClause = (table: ReadTable, scope: ReadScope): Fragment => {
 };
 
 /**
+ * Whether `roles` may read a table declared as `declared` at all (its
+ * records then by owner and row rules): a test's own transaction reads
+ * every table.
+ */
+export const readAdmits = (
+  declared: { readonly access: { readonly read: string } },
+  roles: Pick<WriterRoles, "appMember" | "appBuilder" | "unrestricted">
+): boolean => {
+  const mode = declared.access.read;
+  return (
+    roles.unrestricted === true ||
+    mode === "owner" ||
+    (mode === "appMembers" && (roles.appMember || roles.appBuilder)) ||
+    (mode === "appBuilders" && roles.appBuilder)
+  );
+};
+
+/**
  * Table `name` of the pinned schema, if the caller may read it: refused
  * when the schema has no such table (`data.unknown_table`) or the caller
  * isn't who its read mode admits (`data.access_denied`).
@@ -206,11 +225,7 @@ export const readableTable = (
     return { name, tableId, declared, ownerScoped: false, rows: undefined };
   }
   const mode = declared.access.read;
-  const admitted =
-    mode === "owner" ||
-    (mode === "appMembers" && (scope.appMember || scope.appBuilder)) ||
-    (mode === "appBuilders" && scope.appBuilder);
-  if (!admitted) {
+  if (!readAdmits(declared, scope)) {
     throw dataErrors.create("data.access_denied", { table: name });
   }
   return {

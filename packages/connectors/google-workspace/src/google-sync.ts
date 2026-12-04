@@ -1,6 +1,6 @@
 import { providerFetch } from "@grasp-os/runtime/connector";
 
-import { googleErrors } from "./google.ts";
+import { googleErrors } from "./errors.ts";
 
 // Google, as the syncs reach it: plain `fetch` through connect's egress,
 // Google's error answers read as the connector's `googleErrors` says.
@@ -34,6 +34,7 @@ const google = providerFetch({
   name: "Google",
   errorCodeOf: googleErrors.code,
   isThrottled: googleErrors.isThrottled,
+  isServiceOff: googleErrors.isServiceOff,
   invalidStatuses: googleErrors.invalid,
 });
 

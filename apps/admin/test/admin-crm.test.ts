@@ -2,30 +2,36 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import {
+  setStoreSecret,
+  useStoreSecrets,
+} from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
 import { fetchClientAdmin } from "../src/clients/org-functions.ts";
 import { attioLimits } from "../src/crm/attio.ts";
 import type { Crm } from "../src/crm/crm.ts";
 import { setAttioCompanyFn } from "../src/crm/functions.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clients, orgLinks } from "../src/db/schema.ts";
-import { mockAccess } from "./access.ts";
+import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
+import { auditEvents, orgLinks } from "../src/db/schema.ts";
 import { attioValue, fakeAttio } from "./attio-fake.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 
 const token = "test-deployer-token-admin-crm-7d2e41";
 /** Attio's read-only key; never a real one. */
 const attioKey = "attio-read-key-admin-crm-fake-4f1b8c2e";
 
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 mockAccess();
 const attio = fakeAttio(attioKey);
 
 const db = adminDatabase(env.DB);
+const adminDb = adminOwnDatabase(env.ADMIN_DB);
 const staff = { email: "ops@grasp.test" };
 
 /**
@@ -322,7 +328,7 @@ describe("an organization's company in Attio, with Attio's key", () => {
     const again = await link(clientId, recordId);
     const unlinked = await link(clientId, null);
     const unknown = await link("no-such-client", recordId);
-    const events = await db
+    const events = await adminDb
       .select({ actor: auditEvents.actor, target: auditEvents.target })
       .from(auditEvents)
       .where(
@@ -332,7 +338,7 @@ describe("an organization's company in Attio, with Attio's key", () => {
         )
       )
       .orderBy(auditEvents.at);
-    const [row] = await db
+    const [row] = await adminDb
       .select({ recordId: orgLinks.attioCompanyId })
       .from(orgLinks)
       .where(eq(orgLinks.clientId, clientId));

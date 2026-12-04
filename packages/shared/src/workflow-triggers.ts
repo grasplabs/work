@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { ConnectionEvent } from "./connect.ts";
 import { connectionIdSchema, identifierSchema } from "./ids.ts";
 import { jsonPointerPattern } from "./json.ts";
 import type { Json } from "./json.ts";
@@ -195,6 +196,15 @@ export interface WorkflowTrigger {
    */
   eventAction: string | null;
   eventDescription: string | null;
+  /**
+   * Whether a connector trigger no longer hears its event: its connection
+   * reports the event with another read action than the one the trigger
+   * keeps, or taking a part of the connection where the trigger names
+   * none or the other way round (a release of its connector changed it),
+   * or no longer reports it. Read from connect as the trigger is listed, never stored; false
+   * for any other kind, and when connect didn't answer.
+   */
+  eventChanged: boolean;
 }
 
 /**
@@ -282,6 +292,18 @@ export interface WorkflowTriggersApi {
    * anyone else.
    */
   list: (workflowId: string) => Promise<WorkflowTrigger[]>;
+  /**
+   * The events connection `connectionId` reports, for a connector trigger
+   * of workflow `workflowId` to start on, to whoever may create one there,
+   * by creation's own checks: a builder of the workflow (Grasp staff the
+   * organization lets in are admins), on a connection that is connected
+   * and, if personal, their own. Refused alike for a connection they may
+   * not use and one that doesn't exist.
+   */
+  connectionEvents: (
+    workflowId: string,
+    connectionId: string
+  ) => Promise<ConnectionEvent[]>;
   /**
    * Creates a trigger (`workflowTriggerCreateSchema`) that acts for the
    * caller, who must build the workflow, and with it the request for its

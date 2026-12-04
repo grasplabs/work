@@ -5,16 +5,18 @@ import type {
   Draft,
   DraftCheck,
   DraftCheckpoint,
+  DraftRead,
   DraftsApi,
   DraftTold,
   DraftWatchOptions,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { writeAppDraft } from "./app-review.ts";
@@ -35,6 +37,7 @@ import {
   check as checkDraft,
   kinds,
   objectDrafted,
+  outdatedLive,
   publish,
   subjectOf,
 } from "./publish.ts";
@@ -91,6 +94,31 @@ const watchOptionsSchema = z.strictObject({
 /** A checkpoint's number as the page sends it, to list those before it. */
 const checkpointSchema = z.int().min(1);
 
+/**
+ * Whether the version live of the draft `drafted` is one this release no
+ * longer opens (publish.ts `outdatedLive`). A read of it that fails (its
+ * storage out of reach) says not, logged: it only turns Publish on, and
+ * the draft itself was read; opening or publishing the version meets the
+ * same failure and says it.
+ */
+const liveOutdated = async (
+  env: Env,
+  kind: SubjectKind,
+  id: string,
+  drafted: { live: { version: number | null } }
+): Promise<boolean> => {
+  try {
+    return await outdatedLive(env, kind, id, drafted.live.version);
+  } catch (error) {
+    log.warn("draft.live_outdated_unread", {
+      kind,
+      id,
+      ...errorFields(error),
+    });
+    return false;
+  }
+};
+
 export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
@@ -128,10 +156,19 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     }
   }
 
-  async get(subject: Subject): Promise<Draft> {
+  async get(subject: Subject): Promise<DraftRead> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
-      return await draftOfObject(await objectDrafted(this.#env, by, kind, id));
+      const drafted = await objectDrafted(this.#env, by, kind, id);
+      const draft = await draftOfObject(drafted);
+      const changes = draft.changed.length > 0 || draft.definitionChanged;
+      return {
+        ...draft,
+        // Asked only while the draft changes nothing: then publishing it
+        // as it is is the one way to mend a version live no longer opens.
+        liveOutdated:
+          !changes && (await liveOutdated(this.#env, kind, id, drafted)),
+      };
     });
   }
 

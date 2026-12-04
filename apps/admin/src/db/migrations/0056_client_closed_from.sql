@@ -1,1 +1,0 @@
-ALTER TABLE `clients` ADD `closed_from` integer;

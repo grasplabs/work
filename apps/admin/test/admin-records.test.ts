@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { act, adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
 import { fetchOrganizationTrail } from "../src/admin/deployer-reads.ts";
-import { act, adminDatabase } from "../src/db/act.ts";
-import { clients } from "../src/db/schema.ts";
-import { mockAccess } from "./access.ts";
 import { callServerFn } from "./pages.ts";
 
 // What an organization's Log reads of what Grasp did to it here: its own

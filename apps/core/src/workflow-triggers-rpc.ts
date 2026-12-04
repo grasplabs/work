@@ -1,3 +1,4 @@
+import type { ConnectionEvent } from "@grasp-os/shared/connect";
 import type {
   CreatedWorkflowTrigger,
   WorkflowTrigger,
@@ -10,6 +11,7 @@ import type { SessionCheck } from "./session-check.ts";
 import {
   createTriggerResource,
   deleteTriggerResource,
+  listConnectionEvents,
   listWorkflowTriggers,
   setTriggerEnabled,
   workflowTrigger,
@@ -37,6 +39,17 @@ export class WorkflowTriggersRpc
       this.#check,
       async (person) =>
         await listWorkflowTriggers(this.#env, person, workflowId)
+    );
+  }
+
+  async connectionEvents(
+    workflowId: string,
+    connectionId: string
+  ): Promise<ConnectionEvent[]> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await listConnectionEvents(this.#env, person, workflowId, connectionId)
     );
   }
 

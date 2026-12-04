@@ -22,6 +22,12 @@ import type { QueryAnswer } from "./store-queries.ts";
 // three more times, and then gives up with the retryable
 // `query.concurrent_change`. A read that matched nothing still depends on
 // its table, so a record inserted into it after is seen as a change.
+// A query that read once is one state already: the store answers each
+// read in one transaction, taking the generations it hands back in that
+// same transaction (store-host.ts `#readIn`), a page and the records a
+// `with` names included. Nothing is asked of the store again for it: a
+// commit that lands after that read is what a live query's watch is told
+// of, from the generations the read handed back (store-watches.ts).
 //
 // A mutation's commit gets its read set (the generation of each table it
 // read, `readSet`), and is refused once any of those tables moved on
@@ -84,6 +90,8 @@ export class StoreReader {
    * sure, known without asking the store again.
    */
   #torn = false;
+  /** How many reads looked at records: what they depended on is recorded. */
+  #reads = 0;
 
   constructor(
     store: OpenStore,
@@ -126,7 +134,11 @@ export class StoreReader {
 
   /** Counts `generations` (by table) into the invocation's read set. */
   #record(generations: Readonly<Record<string, number>>): void {
-    for (const [table, generation] of Object.entries(generations)) {
+    const tables = Object.entries(generations);
+    if (tables.length > 0) {
+      this.#reads += 1;
+    }
+    for (const [table, generation] of tables) {
       const seen = this.#generations.get(table);
       if (seen === undefined) {
         this.#generations.set(table, generation);
@@ -163,6 +175,16 @@ export class StoreReader {
       ([table, generation]) => current[table] === generation
     );
   }
+
+  /**
+   * Whether the invocation's reads were one state of the store: at most
+   * one read that looked at records always was (see the header), so the
+   * store isn't asked; several were while every table they read is still
+   * at the generation first read (`isCurrent`).
+   */
+  async isOneState(): Promise<boolean> {
+    return this.#reads <= 1 || (await this.isCurrent());
+  }
 }
 
 /**
@@ -170,7 +192,7 @@ export class StoreReader {
  * reader it is handed) until its reads were one state of the store: at
  * most once and `queryMaxReruns` times again, each run with a reader of
  * its own; then `query.concurrent_change`, retryable. What a run returns
- * is answered only once its reads are known current. `observe`, if
+ * is answered only once its reads are known one state (`isOneState`). `observe`, if
  * given, is told the read set of the run that stands, answered or failed:
  * what a live query of it depends on (query-subscriptions.ts).
  */
@@ -191,11 +213,11 @@ export const readConsistently = async <Answer>(
     } catch (error) {
       answer = { error };
     }
-    // An answer or a failure alike stands only if what was read is still
+    // An answer or a failure alike stands only if what was read is
     // one state: a failure a torn read caused (a record not found between
     // two reads, `unique` across an insert) is a stale run too.
     // oxlint-disable-next-line no-await-in-loop -- see above
-    if (await reader.isCurrent()) {
+    if (await reader.isOneState()) {
       observe?.(reader.readSet());
       if ("error" in answer) {
         throw answer.error;

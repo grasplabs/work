@@ -3,6 +3,11 @@ import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  emptyAdminSnapshot,
+  readySnapshot,
+  toldSnapshot,
+} from "../../../deployer/test/snapshots.ts";
+import {
   act,
   answeredAdmin,
   answeredSummary,
@@ -13,11 +18,6 @@ import {
   settle,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
-import {
-  emptyAdminSnapshot,
-  readySnapshot,
-  toldSnapshot,
-} from "../../test/snapshots.ts";
 import type { ClientSummary } from "../clients/summary.ts";
 import type { Crm } from "../crm/crm.ts";
 

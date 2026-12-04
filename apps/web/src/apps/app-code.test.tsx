@@ -78,7 +78,11 @@ const smallVersions: Versions = {
 
 const notesAt = (limit: number): string => `export const limit = ${limit};\n`;
 
-/** The App's draft at each revision, as a chat's agent wrote it. */
+/**
+ * The App's draft at each revision, as a chat's agent wrote it; at 3, an
+ * App made from a blueprint, never live, its draft changing nothing over
+ * the version it was made with, whose files core serves for it.
+ */
 const draftAt: Record<number, AppFiles> = {
   1: { "grasp.config.ts": appV1, "server/notes.ts": notesAt(10) },
   2: {
@@ -86,13 +90,20 @@ const draftAt: Record<number, AppFiles> = {
     "server/notes.ts": notesAt(25),
     "src/routes/inbox.tsx": inboxText,
   },
+  3: smallVersions[1] ?? {},
 };
+
+/** The version each revision's draft is over, where it is over one. */
+const draftBases: Record<number, number> = { 3: 1 };
 
 /** The App's draft, at `revision`. */
 const appDraft = (revision: number): Draft => ({
   subject: { kind: "app", id: appId },
-  base: null,
-  changed: Object.keys(draftAt[revision] ?? {}).toSorted(),
+  base: draftBases[revision] ?? null,
+  changed:
+    draftBases[revision] === undefined
+      ? Object.keys(draftAt[revision] ?? {}).toSorted()
+      : [],
   deleted: [],
   definitionChanged: false,
   revision,
@@ -336,6 +347,19 @@ describe("An App's Code", () => {
     expect({ path: pathShown(), open: openInTree() }).toStrictEqual({
       path: "src/routes/inbox.tsx",
       open: "inbox.tsx",
+    });
+  });
+
+  it("shows an App made from a blueprint, never live, as its draft over its version has it, as the preview does", async () => {
+    revisionNow = 3;
+    await shown("builder", null, smallVersions, true);
+
+    expect({
+      tree: treeShown(),
+      none: document.body.textContent.includes("No code yet"),
+    }).toStrictEqual({
+      tree: ["grasp.config.ts", "schema.ts"],
+      none: false,
     });
   });
 

@@ -7,6 +7,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import {
+  adminBindingErrors,
+  deployerErrors,
   migrationOrderErrors,
   platformNameErrors,
   sharedRateLimitIds,
@@ -43,6 +45,8 @@ const names = [
     (id) =>
       `Rate limit namespace ${id} is used twice: each stage needs its own.`
   ),
+  ...deployerErrors(texts),
+  ...texts.flatMap(({ file, text }) => adminBindingErrors(file, text)),
 ];
 /** `file` as main has it, or undefined when main has no such file. */
 const onMain = (file: string): string | undefined => {

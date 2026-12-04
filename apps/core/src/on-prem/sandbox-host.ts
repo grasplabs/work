@@ -49,6 +49,8 @@ interface SandboxCall {
   entrypoint: string;
   method: string;
   args: unknown[];
+  /** Whether the isolate gets `AsyncLocalStorage` (`nodejs_als`), as a session may. */
+  asyncContext: boolean;
 }
 
 /** What a call comes to: its JSON result, or why it threw. */
@@ -67,40 +69,54 @@ const isStringRecord = (value: unknown): value is Record<string, string> =>
   Object.values(value).every((entry) => typeof entry === "string");
 
 /**
- * `body` as a call, or undefined for anything else. Only the code is read
- * from it: anything else it carries (an env, an outbound, flags, limits)
- * is ignored.
+ * `body` as a call, or undefined for anything else. Only the code, and
+ * whether it gets `AsyncLocalStorage`, are read from it: anything else it
+ * carries (an env, an outbound, other flags, limits) is ignored.
  */
 const callOf = (body: unknown): SandboxCall | undefined => {
   if (!isRecord(body) || !isRecord(body.worker)) {
     return undefined;
   }
-  const { worker, entrypoint, method, args } = body;
+  const { worker, entrypoint, method, args, asyncContext = false } = body;
   const { mainModule, modules } = worker;
   if (
     typeof mainModule !== "string" ||
     !isStringRecord(modules) ||
     typeof entrypoint !== "string" ||
     typeof method !== "string" ||
-    !Array.isArray(args)
+    !Array.isArray(args) ||
+    typeof asyncContext !== "boolean"
   ) {
     return undefined;
   }
-  return { worker: { mainModule, modules }, entrypoint, method, args };
+  return {
+    worker: { mainModule, modules },
+    entrypoint,
+    method,
+    args,
+    asyncContext,
+  };
 };
 
 /** Runs `call` in an isolate of its own: no env, no network, no cache. */
 const run = async (
   env: SandboxHostEnv,
-  { worker, entrypoint, method, args }: SandboxCall
+  { worker, entrypoint, method, args, asyncContext }: SandboxCall
 ): Promise<SandboxAnswer> => {
   try {
-    const stub: unknown = env.LOADER.get(null, () => ({
+    const settings = {
       ...isolateSettings,
+      compatibilityFlags: [
+        ...isolateSettings.compatibilityFlags,
+        ...(asyncContext ? ["nodejs_als"] : []),
+      ],
+    };
+    const stub: unknown = env.LOADER.get(null, () => ({
+      ...settings,
       mainModule: worker.mainModule,
       // Printing nothing to the process's output, the deployment's logs.
       modules: quietModules(worker.mainModule, worker.modules, {
-        nodejsCompat: hasNodeModules(isolateSettings),
+        nodejsCompat: hasNodeModules(settings),
       }),
       env: {},
       globalOutbound: null,

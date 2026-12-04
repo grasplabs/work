@@ -6,6 +6,7 @@ import { fixtureHostFor } from "../src/app-tests.ts";
 import { releaseIdsOf } from "../src/apps.ts";
 import { queryMaxReruns } from "../src/call-limits.ts";
 import { maxTornReads } from "../src/query-subscriptions.ts";
+import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,
   appWith,
@@ -30,10 +31,31 @@ const session = async () => {
 };
 
 /**
+ * The Notes App with a list that reads twice: a query's reads are looked
+ * at again only when it made more than one (store-reader.ts), a single
+ * read being one state of the store already.
+ */
+const twiceFiles = withFiles(appFiles, {
+  "server/twice.ts": `import { paginationOptionsValidator, paginationResultValidator } from "@grasp-os/sdk";
+import { doc, query } from "@server/_generated/server";
+
+export const list = query({
+  args: { pagination: paginationOptionsValidator },
+  returns: paginationResultValidator(doc("notes")),
+  handler: async (ctx, args) => {
+    await ctx.db.query("notes").take(1);
+    return await ctx.db.query("notes").withIndex("by_updated").order("desc").paginate(args.pagination);
+  },
+});
+`,
+});
+
+/**
  * A session of a sealed Notes App's test run whose store answers as it
  * does, but for its next `torn` looks at its tables' generations after
- * a read (store-reader.ts): each says every table moved on since, so
- * that run of a read is torn. `tear` asks for more such looks.
+ * a query's reads (store-reader.ts): each says every table moved on
+ * since, so that run of a read is torn. `tear` asks for more such looks.
+ * It follows the list that reads twice.
  */
 const tearingSession = async (torn: number) => {
   let left = torn;
@@ -64,7 +86,7 @@ const tearingSession = async (torn: number) => {
         });
     },
   });
-  const built = await appWith(appFiles);
+  const built = await appWith(twiceFiles);
   await makeLive(env, built.owner, built.app, 1);
   const release = await loadRelease(env, built.app, 1);
   const host = fixtureHostFor(
@@ -77,7 +99,7 @@ const tearingSession = async (torn: number) => {
   const followed = follower();
   await opened.subscribe(
     "note-owner",
-    requestFor(release, "notes.list", { pagination: {} }),
+    requestFor(release, "twice.list", { pagination: {} }),
     followed.onSnapshot,
     followed.onLost
   );

@@ -195,14 +195,49 @@ describe("a query's reads", () => {
     });
   });
 
+  it("are answered from a single read's own state, asking the store nothing more, though a commit lands right after it", async () => {
+    const fixture = await storeWithNotes();
+    await insertNote(fixture);
+    // The store's way in, counting every call the query makes of it.
+    let calls = 0;
+    const counted: OpenStore = {
+      ...fixture.store,
+      read: async (...args) => {
+        calls += 1;
+        return await fixture.store.read(...args);
+      },
+      generations: async (names) => {
+        calls += 1;
+        return await fixture.store.generations(names);
+      },
+    };
+    let runs = 0;
+    const count = await readConsistently(
+      counted,
+      fixture.scope,
+      async (reader) => {
+        runs += 1;
+        const notes = await dbOver(reader).query("notes").count();
+        await insertNote(fixture, { title: "after" });
+        return notes;
+      }
+    );
+    // One read is one transaction of the store: its answer stands, and a
+    // live query of it is told of the commit after it by its watch.
+    expect({ count, runs }).toStrictEqual({ count: 1, runs: 1 });
+    expect(calls).toBe(1);
+  });
+
   it(`give up after ${queryMaxReruns} reruns under persistent contention, retryably`, async () => {
     const fixture = await storeWithNotes();
     let runs = 0;
     const failure = await failureOf(
       readConsistently(fixture.store, fixture.scope, async (reader) => {
         runs += 1;
-        const found = await dbOver(reader).query("notes").collect();
+        const db = dbOver(reader);
+        const found = await db.query("notes").collect();
         await insertNote(fixture, { title: `run ${runs}` });
+        await db.query("people").count();
         return found;
       })
     );

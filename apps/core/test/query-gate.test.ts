@@ -34,14 +34,16 @@ describe("a live query's gate", () => {
       // The rights narrow while the gate looks for the push itself (the
       // third look: the read is passed before and after it reads): the
       // next reading is the narrower one.
-      access: async () => {
+      access: async (by) => {
         looks += 1;
         if (looks === pushLook) {
           reading = narrow;
         }
-        return await Promise.resolve("open" as const);
+        return await Promise.resolve({
+          access: "open" as const,
+          roles: by.roles,
+        });
       },
-      roles: async (by) => await Promise.resolve(by.roles),
       admit: async () => await Promise.resolve(true),
       revocable: false,
       // Looked at before every push, never kept: what each gate reads.

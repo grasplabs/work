@@ -4,6 +4,41 @@ import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  auditEvents,
+  channels,
+  clientPlacements,
+  clientResources,
+  clientProvisions,
+  clients,
+  clientRuns,
+  clientSealedSecrets,
+} from "../../deployer/src/db/schema.ts";
+import {
+  DiscardError,
+  discardClient,
+} from "../../deployer/src/hosting/discard.ts";
+import {
+  allocateClientResources,
+  placeClient,
+} from "../../deployer/src/hosting/inventory.ts";
+import { getClientHosting } from "../../deployer/src/hosting/placement.ts";
+import { claimRun } from "../../deployer/src/runners.ts";
+import { adminWorkflows } from "../../deployer/src/workflow-runs.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { pin } from "../../deployer/test/edge.ts";
+import {
+  client,
+  db,
+  destination,
+  onChannel,
+  release,
+  staff,
+} from "../../deployer/test/hosting.ts";
+import { recordImported } from "../../deployer/test/releases.ts";
+import { ended, startsOf } from "../../deployer/test/runs.ts";
+import type { Starts } from "../../deployer/test/runs.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
   deletePlacedClientFn,
   discardClientFn,
   offboardPlacedClientFn,
@@ -15,45 +50,13 @@ import {
   fetchClientHosting,
   fetchOffboardedClients,
 } from "../src/admin/deployer-reads.ts";
-import {
-  auditEvents,
-  channels,
-  clientPlacements,
-  clientResources,
-  clientProvisions,
-  clients,
-  clientRuns,
-  clientSealedSecrets,
-} from "../src/db/schema.ts";
-import { DiscardError, discardClient } from "../src/hosting/discard.ts";
-import {
-  allocateClientResources,
-  placeClient,
-} from "../src/hosting/inventory.ts";
-import { getClientHosting } from "../src/hosting/placement.ts";
-import { claimRun } from "../src/runners.ts";
-import { adminWorkflows } from "../src/workflow-runs.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { pin } from "./edge.ts";
-import {
-  client,
-  db,
-  destination,
-  onChannel,
-  release,
-  staff,
-} from "./hosting.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { ownId } from "./own-destination.ts";
 import { callServerFn } from "./pages.ts";
-import { recordImported } from "./releases.ts";
-import { ended, startsOf } from "./runs.ts";
-import type { Starts } from "./runs.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 import { setupPage } from "./setup-page.ts";
 
 const token = "test-deployer-token-hosting-3c81d2";
-mockCloudflareApi(token);
+mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -192,7 +195,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
     expect(result.runId).toBeTypeOf("string");
   });
 
-  it("places nothing on an admin whose STAGE names no stage", async () => {
+  it("places nothing on a deployer whose STAGE names no stage", async () => {
     const clientId = await client();
     const releaseId = await importedRelease();
     const stage = env.STAGE;

@@ -64,7 +64,7 @@ interface Stored {
   comment?: string;
 }
 
-/** Every secret the admin and router bind, by binding name. */
+/** Every secret the admin, deployer and router bind, by binding name. */
 const required = [
   "DEPLOYER_API_TOKEN",
   "ROUTER_KEY",
@@ -171,7 +171,7 @@ describe("copying the runtime secrets into the Secrets Store", () => {
       ...secrets,
     });
 
-  it("names every secret the admin and router bind, by the name 1Password keeps", async () => {
+  it("names every secret the admin, deployer and router bind, by the name 1Password keeps", async () => {
     const printed = await run(["names", "staging"], { PATH: process.env.PATH });
     const names = printed.trim().split(" ");
     expect(names.toSorted()).toStrictEqual(

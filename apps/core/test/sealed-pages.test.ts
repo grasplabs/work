@@ -1029,15 +1029,21 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("publishes the unchanged draft of an outdated version, sealing the same source, and no other unchanged draft", async () => {
+  it("says its draft's read that an outdated version is live, publishes the unchanged draft of it, sealing the same source, and no other unchanged draft", async () => {
     const { builder, app, id } = await published(withHello);
     const subject = { kind: "app", id: app } as const;
     const publishUnchanged = async () => {
       const { revision } = await builder.api.drafts.get(subject);
       return await builder.api.drafts.publish(subject, revision);
     };
+    const outdated = async (): Promise<boolean> => {
+      const { liveOutdated } = await builder.api.drafts.get(subject);
+      return liveOutdated;
+    };
     const current = await failure(publishUnchanged);
+    const currentRead = await outdated();
     await sealInOlderFormat(id);
+    const outdatedRead = await outdated();
 
     const republished = await publishUnchanged();
     const frame = await loadFrame(await builder.api.pages.open(app));
@@ -1048,18 +1054,24 @@ export const Route = createFileRoute("/")({ component: Desk });
 
     expect({
       current,
+      currentRead,
+      outdatedRead,
       version: republished.version,
       files: after,
       // Its frame is served, and every module it loads.
       opens:
         frame !== null && !Object.values(frame.modules).includes("Not found"),
       again: await failure(publishUnchanged),
+      againRead: await outdated(),
     }).toStrictEqual({
       current: "draft.empty",
+      currentRead: false,
+      outdatedRead: true,
       version: 2,
       files: before,
       opens: true,
       again: "draft.empty",
+      againRead: false,
     });
   });
 

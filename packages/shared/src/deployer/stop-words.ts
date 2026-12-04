@@ -1,7 +1,7 @@
 /**
  * Why a deploy or provisioning operation stopped, and why setting one up
  * hasn't started, in the admin's own words (it's English only): what the
- * alerts say (apps/admin/src/alerts/message.ts) and the admin's screens
+ * alerts say (apps/deployer/src/alerts/message.ts) and the admin's screens
  * show beside the code, as staff search the audit log and the code by it.
  */
 import type {
@@ -26,7 +26,7 @@ export const inventoryWords: Readonly<Record<InventoryErrorCode, string>> = {
   resource_missing:
     "A binding needs a resource the client's inventory doesn't have, or hasn't observed yet.",
   // One code for a database a person deleted and one that isn't the one
-  // recorded (apps/admin/src/hosting/operation.ts): the words hold for both.
+  // recorded (apps/deployer/src/hosting/operation.ts): the words hold for both.
   foreign_resource:
     "A database or other resource the release needs is missing from the client's account, or isn't the one recorded as its own (made again under its name, or another client's): look in the account before releasing again.",
   unsupported_binding: "The release has a binding the admin doesn't map.",
@@ -49,9 +49,9 @@ export const operationWords: Readonly<
 > = {
   client_unknown: "There's no such client.",
   destination_other_stage:
-    "That destination is in the other stage's clients' namespace: this admin places clients only in its own.",
+    "That destination is in the other stage's clients' namespace: the deployer places clients only in its own.",
   stage_unset:
-    "This admin's STAGE is neither staging nor production, so it runs no operation: set it in its deploy, then start again.",
+    "The deployer's STAGE is neither staging nor production, so it runs no operation: set it in apps/deployer/wrangler.jsonc, then start again.",
   release_not_imported: "That release isn't imported.",
   operation_release_changed:
     "It's live already, or its provisioning changed release as this started: provisioning never changes what a live client runs.",
@@ -120,7 +120,7 @@ export const operationWords: Readonly<
  */
 const startWords: Readonly<Record<string, string>> = {
   client_domain_unset:
-    "This admin has no CLIENT_DOMAIN set, so it deploys no client: set it in its deploy, then resume.",
+    "The deployer has no CLIENT_DOMAIN set, so it deploys no client: set it in apps/deployer/wrangler.jsonc, then resume.",
   run_errored:
     "Its attempt failed without recording why (it may have crashed or run out of retries): resume it, and look at the attempt's run if it fails again.",
   run_terminated: "Its attempt was stopped before it finished: resume it.",
@@ -239,7 +239,7 @@ export const notStartedWords = (why: string | null): string => {
     return "On-premises: Grasp's cloud sets nothing up for it. On-prem setup arrives with GRA-1291.";
   }
   if (why === "no_destination") {
-    return "Not started: this admin's STAGE names no stage, so it has nowhere to place it.";
+    return "Not started: the deployer's STAGE names no stage, so it has nowhere to place it.";
   }
   if (why === "no_release") {
     return "Not started: its channel has no release yet. Promote a release to it first, from Platform.";

@@ -432,6 +432,45 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
+  it("reports server code that replaces randomness as it loads at its file, as sealing refuses it", async () => {
+    // Its functions' isolate locks randomness before any App module loads:
+    // the check loads the code as that isolate will, never passing code
+    // whose every call would fail.
+    const serverCode = notesCode["server/notes.ts"] ?? "";
+    const replacing = serverCode.replace(
+      "\nexport const list = query({",
+      "\nMath.random = () => 0.5;\nexport const list = query({"
+    );
+    const { chat } = await setUp(
+      [
+        codeStep(`export default async (self, env) => {
+        ${findApp}
+        ${defineNotes}
+        await env.build.write(app.id, ${JSON.stringify({ ...notesCode, "server/notes.ts": replacing })}, { revision: (await env.build.files(app.id)).revision });
+        const checked = await env.build.check(app.id);
+        const errors = [checked.pages, checked.server].flatMap(({ diagnostics }) => diagnostics).filter(({ severity }) => severity === "error");
+        return {
+          passed: checked.passed,
+          diagnostics: errors.map(({ file, rule }) => ({ file, rule })),
+          says: errors.some(({ message }) => message.includes("random")),
+        };
+      };`),
+        says("It replaces randomness."),
+      ],
+      "builder",
+      true
+    );
+
+    await chat.ask("Build a notes App");
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    expect(returned(result?.text)).toMatchObject({
+      passed: false,
+      diagnostics: [{ file: "server/notes.ts", rule: "server" }],
+      says: true,
+    });
+  });
+
   it("never passes pages checked against stand-ins, while the sandbox ends the inspections of the server code they call", async () => {
     // The attack, under load: the sandbox ends the inspections of the
     // server code (their deadline), so the pages are built against the

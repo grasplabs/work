@@ -9,18 +9,21 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { mockAccess } from "../../deployer/test/access.ts";
+import {
+  emptyStoreSecret,
+  useStoreSecrets,
+} from "../../deployer/test/secrets-store.ts";
 import { askGraspFn } from "../src/admin/ask-functions.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import { auditEvents } from "../src/db/schema.ts";
-import { mockAccess } from "./access.ts";
 import { callServerFn } from "./pages.ts";
-import { emptyStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 
 // Ask Grasp (src/admin/ask.ts): the admin asks Grasp's own OpenAI key,
 // at OpenAI's EU host, from the document the page sends. OpenAI is the
 // outside system, faked here by its Responses API's stream.
 
-const db = adminDatabase(env.DB);
+const adminDb = adminDatabase(env.ADMIN_DB);
 const staff = { email: "ops@grasp.test" };
 
 /** Where Grasp's key may send a question: OpenAI's EU data residency host. */
@@ -95,7 +98,7 @@ const ask = async (said: { role: "user" | "assistant"; text: string }[]) =>
 
 /** The audit events of staff's questions. */
 const askedEvents = async () =>
-  await db
+  await adminDb
     .select({ detail: auditEvents.detail })
     .from(auditEvents)
     .where(
@@ -133,7 +136,9 @@ describe("Ask Grasp", () => {
   useStoreSecrets({ deployer: "test-deployer-token-admin-ask-71c0d2" });
 
   it("asks OpenAI's EU host with Grasp's key, the document and the conversation as turns, on record as the staff member", async () => {
-    await db.delete(auditEvents).where(eq(auditEvents.action, "admin.ask"));
+    await adminDb
+      .delete(auditEvents)
+      .where(eq(auditEvents.action, "admin.ask"));
     openai.reply = { text: "Noordkade: 12 of 20 interviews." };
 
     const answer = await ask([

@@ -429,7 +429,7 @@ const dayOutcome = async (organization: string, more = {}) => {
   }
 };
 
-/** Whether the admin's call `work` was taken or refused. */
+/** Whether the deployer's call `work` was taken or refused. */
 const refused = async (work: () => Promise<unknown>) => {
   try {
     await work();
@@ -489,7 +489,7 @@ describe("an organization's day of mail", () => {
     });
   });
 
-  it("takes from the admin only an organization's id and a limit it may have", async () => {
+  it("takes from the deployer only an organization's id and a limit it may have", async () => {
     expect({
       notAnId: await refused(
         async () => await exports.MailControl.limitsOf("acme/../other")

@@ -174,6 +174,9 @@ const failureError = ({
     case "inactive": {
       return syncErrors.create("sync.inactive", named);
     }
+    case "service_off": {
+      return syncErrors.create("sync.service_off", named);
+    }
     case "failed": {
       return syncErrors.create("sync.provider_failed", named);
     }

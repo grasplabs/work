@@ -19,7 +19,7 @@ export const placeRefusals: Readonly<Record<PlaceRefusal, string>> = {
   ...inventoryWords,
   ...operationWords,
   no_destination:
-    "This admin's STAGE names no stage, so it has no destination to place the client in: set it in its deploy.",
+    "The deployer's STAGE names no stage, so it has no destination to place the client in: set it in apps/deployer/wrangler.jsonc.",
   other_run_held:
     "Another kind of run last worked on the client: let it end first.",
   hosted_on_prem:

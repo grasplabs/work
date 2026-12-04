@@ -10,6 +10,31 @@ import { env } from "cloudflare:workers";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  SettingsError,
+  setSealedSecret,
+} from "../../deployer/src/clients/settings.ts";
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import {
+  auditEvents,
+  clientProvisions,
+  clients,
+  clientSealedSecrets,
+} from "../../deployer/src/db/schema.ts";
+import { targetClient } from "../../deployer/src/rollout/targets.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import type { AccountState } from "../../deployer/test/cloudflare-api-kit.ts";
+import { clientScripts } from "../../deployer/test/grasp-account.ts";
+import {
+  deployPlaced,
+  livePlacedClient,
+  placedRelease,
+  scriptsOf,
+} from "../../deployer/test/placed.ts";
+import {
+  emptyStoreSecret,
+  useStoreSecrets,
+} from "../../deployer/test/secrets-store.ts";
 import { setSealedSecretFn } from "../src/admin/deployer-acts.ts";
 import {
   fetchPlatform,
@@ -27,31 +52,12 @@ import {
   fetchClientSummaries,
   fetchClientAiStatus,
 } from "../src/clients/org-functions.ts";
-import { SettingsError, setSealedSecret } from "../src/clients/settings.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import {
-  auditEvents,
-  clientProvisions,
-  clients,
-  clientSealedSecrets,
-} from "../src/db/schema.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
-import { targetClient } from "../src/rollout/targets.ts";
-import { mockAccess } from "./access.ts";
-import type { AccountState } from "./cloudflare-api-kit.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { clientScripts } from "./grasp-account.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn, documentOf } from "./pages.ts";
-import {
-  deployPlaced,
-  livePlacedClient,
-  placedRelease,
-  scriptsOf,
-} from "./placed.ts";
-import { emptyStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 
 const token = "test-deployer-token-sealed-4f81c2";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 

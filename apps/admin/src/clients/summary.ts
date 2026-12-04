@@ -28,18 +28,18 @@ import {
 } from "@grasp-os/shared/admin-summary";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import { failureCode } from "@grasp-os/shared/deployer/failure-code";
+import { eachLimited, within } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
 import type { Billing } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
-import { failureCode } from "../failure-code.ts";
-import { eachLimited, within } from "../live-reads.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { clientAdmins, defaultAdminReadOptions } from "./admin.ts";
 import type { AdminReadOptions, ClientAdmin } from "./admin.ts";
@@ -279,7 +279,7 @@ export const clientSummaries = async (
   coreOf: AdminCaller | null,
   options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientSummary[]> => {
-  const db = adminDatabase(env.DB);
+  const db = adminDatabase(env.ADMIN_DB);
   const known = rows.filter(({ status }) => status !== "offboarded");
   const [key, links] = await Promise.all([stripeKey(env), stripeLinks(db)]);
   // Each client's deadline starts inside its turn, not here.

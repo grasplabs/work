@@ -545,6 +545,7 @@ export const rpcParamNames: ParamNames = {
     "terminateRun": ["id","runId"],
   },
   "WorkflowTriggersRpc": {
+    "connectionEvents": ["workflowId","connectionId"],
     "create": ["input"],
     "delete": ["id"],
     "list": ["workflowId"],

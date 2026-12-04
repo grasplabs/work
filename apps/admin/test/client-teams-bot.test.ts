@@ -13,31 +13,34 @@ import { strFromU8, unzipSync } from "fflate";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { setTeamsBotFn } from "../src/admin/deployer-acts.ts";
 import {
-  fetchClientSetup,
-  fetchTeamsPackageFn,
-} from "../src/admin/deployer-reads.ts";
-import { setSealedSecret, setTeamsBot } from "../src/clients/settings.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clients } from "../src/db/schema.ts";
-import { targetClient } from "../src/rollout/targets.ts";
-import { mockAccess } from "./access.ts";
-import type { AccountState } from "./cloudflare-api-kit.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { clientScripts } from "./grasp-account.ts";
-import { callServerFn } from "./pages.ts";
+  setSealedSecret,
+  setTeamsBot,
+} from "../../deployer/src/clients/settings.ts";
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { auditEvents, clients } from "../../deployer/src/db/schema.ts";
+import { targetClient } from "../../deployer/src/rollout/targets.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import type { AccountState } from "../../deployer/test/cloudflare-api-kit.ts";
+import { clientScripts } from "../../deployer/test/grasp-account.ts";
 import {
   deployPlaced,
   livePlacedClient,
   placedRelease,
   scriptsOf,
-} from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
+} from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { setTeamsBotFn } from "../src/admin/deployer-acts.ts";
+import {
+  fetchClientSetup,
+  fetchTeamsPackageFn,
+} from "../src/admin/deployer-reads.ts";
+import { mockCloudflare } from "./cloudflare.ts";
+import { callServerFn } from "./pages.ts";
 import manifestSchema from "./teams-manifest-v1.19.schema.json" with { type: "json" };
 
 const token = "test-deployer-token-teams-bot-5c2e19";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
