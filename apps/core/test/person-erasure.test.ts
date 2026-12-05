@@ -48,6 +48,7 @@ import {
 import { appWith, seal } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
+  apiBeforeRotation,
   auditedDuring,
   googlePerson,
   openRpc,
@@ -957,6 +958,53 @@ describe("erasing a person", () => {
     }).toStrictEqual({
       session: undefined,
       stored: { users: 0, accounts: 0 },
+    });
+  });
+
+  it("keeps them out once staff rotated the deployment's secrets: at sign-in under their address or identity, from an invitation and from the staff list, and an admin still releases their address", async () => {
+    const { admin, person } = await removedPerson();
+    const email = String(person.person.email);
+    const { theirs, roster } = await onTheList(email);
+    const erasing = await apiBeforeRotation(idp, admin.person);
+    await erasing.api.members.erase(person.userId, String(person.person.name));
+
+    // From here on, core runs under the rotated secrets.
+    const again = await signIn(idp, "microsoft", person.person);
+    const renamed = {
+      ...person.person,
+      email: `renamed-${unique()}@acme.test`,
+    };
+    const underAnother = await signIn(idp, "microsoft", renamed);
+    const store = onboardingStore(env);
+    const by = { type: "system" } as const;
+    const without = {
+      ...roster,
+      people: roster.people.filter(({ id }) => id !== theirs),
+    };
+    await store.saveRoster(without, by);
+    const back = newEntry(roster, email);
+    await store.saveRoster(
+      { ...without, people: [...without.people, back] },
+      by
+    );
+
+    expect({
+      session: again.session,
+      underAnother: underAnother.session,
+      stored: [await storedOf(person.person), await storedOf(renamed)],
+      invited: await outcome(admin.api.members.invite(email, "user")),
+      listed: await listedAs(back.id),
+      released: await admin.api.members.releaseAddress(email),
+    }).toStrictEqual({
+      session: undefined,
+      underAnother: undefined,
+      stored: [
+        { users: 0, accounts: 0 },
+        { users: 0, accounts: 0 },
+      ],
+      invited: "member.invite_removed",
+      listed: "",
+      released: { released: true },
     });
   });
 

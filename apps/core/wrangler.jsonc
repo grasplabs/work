@@ -73,6 +73,10 @@
   // BETTER_AUTH_SECRET signs session cookies
   // and encrypts sign-in state. CAPABILITY_SIGNING_KEY is shared with
   // connect: core signs the capability every call to connect carries.
+  // ERASURE_KEY keys the hashes that keep erased people out
+  // (src/erased-people.ts): unlike the others it never rotates, so it is
+  // set once, hosted by the deployer and on-prem by the install, and never
+  // replaced.
   //
   // What the admin's calls are signed from, ADMIN_CALL_SECRET
   // (src/console-signed.ts), is not listed here either: the admin gives it
@@ -124,6 +128,7 @@
       "ROUTER_SECRET",
       "BETTER_AUTH_SECRET",
       "CAPABILITY_SIGNING_KEY",
+      "ERASURE_KEY",
     ],
   },
   "durable_objects": {

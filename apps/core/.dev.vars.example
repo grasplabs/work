@@ -20,3 +20,7 @@ ADMIN_CALL_SECRET=
 # Signs the capability each call to connect carries. The same value as in
 # apps/connect/.dev.vars; at least 32 characters, e.g. `openssl rand -base64 32`.
 CAPABILITY_SIGNING_KEY=
+# Keys the hashes that keep erased people out. Any random value of at
+# least 32 characters, e.g. `openssl rand -base64 32`; never change it once
+# someone was erased, or they can sign in again.
+ERASURE_KEY=
