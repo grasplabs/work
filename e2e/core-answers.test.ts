@@ -6,10 +6,11 @@ import { coreAnswers } from "./core-answers.ts";
 import type { WatchedPage, WatchedSocket } from "./core-answers.ts";
 
 // The wait on core's answer to a step's call (core-answers.ts), on a page
-// and its connection to core played here: answered, refused, never made,
-// never answered, cut off, an action that fails, a call matched by its
-// method alone, and the IDs Cap'n Web gives every `push`, `stream` and
-// `pipe`.
+// and its connection to core played here: answered, refused (as expected
+// or not), never made, never answered, cut off from either side, an action
+// that fails, a call matched by its method alone, the IDs Cap'n Web gives
+// every `push`, `stream` and `pipe`, and a page that opened before it was
+// watched.
 
 const publish = ["drafts", "publish"];
 
@@ -33,6 +34,7 @@ const connected = () => {
   };
   let opened: ((each: WatchedSocket) => void) | undefined;
   const page: WatchedPage = {
+    url: () => "about:blank",
     on: (_event, listener) => {
       opened = listener;
     },
@@ -58,6 +60,19 @@ const connected = () => {
 /** Whether `wait` is still waiting a moment on. */
 const stillWaiting = async (wait: Promise<string>): Promise<boolean> =>
   (await Promise.race([wait, sleep(10).then(() => "waiting")])) === "waiting";
+
+/** Core's refusal of a draft written over since it was read, as Cap'n Web writes it. */
+const conflict = [
+  "error",
+  "Error",
+  "Someone changed this draft since you read it.",
+  null,
+  { code: "draft.conflict" },
+];
+
+/** What the page is told when the connection a call went on ends first. */
+const ends =
+  "drafts.publish was sent, and the page's connection to core ended before core answered it";
 
 /** A call of `method` with `args`, as Cap'n Web pushes it. */
 const call = (method: string[], args: unknown[] = []) => [
@@ -88,48 +103,48 @@ describe(coreAnswers, () => {
     await expect(ended(wait)).resolves.toBe("answered");
   });
 
-  it("fails naming the call when core refuses it, with core's error", async () => {
+  it("fails naming the call when core refuses it, with core's error code", async () => {
     const link = connected();
 
     const wait = link.answers.answerTo(publish, async () => {
       link.sends(call(publish));
       await Promise.resolve();
     });
-    link.replies(["reject", 1, ["error", "Error", "draft.conflict"]]);
+    link.replies(["reject", 1, conflict]);
 
     await expect(ended(wait)).resolves.toBe(
-      'Core refused drafts.publish: ["error","Error","draft.conflict"]'
+      "Core refused drafts.publish: draft.conflict"
     );
   });
 
-  it("ends once core refuses a call the step expects refused, and fails when core answers it instead", async () => {
-    const refusedLink = connected();
-    const answeredLink = connected();
+  it("ends once core refuses a call with the error the step expects, and fails when core answers it or refuses it with another", async () => {
+    const links = [connected(), connected(), connected()];
+    const waits = links.map(
+      async (link) =>
+        await ended(
+          link.answers.answerTo(
+            publish,
+            async () => {
+              link.sends(call(publish));
+              await Promise.resolve();
+            },
+            { refused: "draft.conflict" }
+          )
+        )
+    );
+    const [refused, answered, other] = links;
+    refused?.replies(["reject", 1, conflict]);
+    answered?.replies(["resolve", 1, null]);
+    other?.replies([
+      "reject",
+      1,
+      ["error", "Error", "Nothing to publish", null, { code: "draft.empty" }],
+    ]);
 
-    const waits = [
-      refusedLink.answers.answerTo(
-        publish,
-        async () => {
-          refusedLink.sends(call(publish));
-          await Promise.resolve();
-        },
-        { refused: true }
-      ),
-      answeredLink.answers.answerTo(
-        publish,
-        async () => {
-          answeredLink.sends(call(publish));
-          await Promise.resolve();
-        },
-        { refused: true }
-      ),
-    ];
-    refusedLink.replies(["reject", 1, ["error", "Error", "draft.conflict"]]);
-    answeredLink.replies(["resolve", 1, null]);
-
-    await expect(Promise.all(waits.map(ended))).resolves.toStrictEqual([
+    await expect(Promise.all(waits)).resolves.toStrictEqual([
       "answered",
       "Core answered drafts.publish, which the step expects it to refuse",
+      "Core refused drafts.publish with draft.empty, where the step expects draft.conflict",
     ]);
   });
 
@@ -153,27 +168,24 @@ describe(coreAnswers, () => {
     ]);
   });
 
-  it("fails at once when the connection the call went on ends, or is aborted, before core answers", async () => {
-    const dropped = connected();
-    const aborted = connected();
+  it("fails at once when the connection the call went on ends, or either side aborts it, before core answers", async () => {
+    const links = [connected(), connected(), connected()];
+    const waits = links.map(
+      async (link) =>
+        await ended(
+          link.answers.answerTo(publish, async () => {
+            link.sends(call(publish));
+            await Promise.resolve();
+          })
+        )
+    );
+    const [dropped, aborted, left] = links;
+    dropped?.drops();
+    aborted?.replies(["abort", ["error", "Error", "gone"]]);
+    // The page's own side ends the session, as it does when it leaves.
+    left?.sends(["abort", ["error", "Error", "left"]]);
 
-    const waits = [
-      dropped.answers.answerTo(publish, async () => {
-        dropped.sends(call(publish));
-        await Promise.resolve();
-      }),
-      aborted.answers.answerTo(publish, async () => {
-        aborted.sends(call(publish));
-        await Promise.resolve();
-      }),
-    ];
-    dropped.drops();
-    aborted.replies(["abort", ["error", "Error", "gone"]]);
-
-    await expect(Promise.all(waits.map(ended))).resolves.toStrictEqual([
-      "drafts.publish was sent, and the page's connection to core ended before core answered it",
-      "drafts.publish was sent, and the page's connection to core ended before core answered it",
-    ]);
+    await expect(Promise.all(waits)).resolves.toStrictEqual([ends, ends, ends]);
   });
 
   it("lets go of the call when the action fails, so the next step takes the next call", async () => {
@@ -234,5 +246,16 @@ describe(coreAnswers, () => {
       early: true,
       after: "answered",
     });
+  });
+
+  it("refuses to watch a page that has opened already, whose connection it can't see", () => {
+    const opened: WatchedPage = {
+      url: () => "https://localhost/apps",
+      on: () => {},
+    };
+
+    expect(() => coreAnswers(opened)).toThrow(
+      "coreAnswers sees only connections a page opens after it is attached: attach it before https://localhost/apps opened"
+    );
   });
 });

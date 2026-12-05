@@ -11,7 +11,7 @@
  */
 
 /** How long a step waits for core's answer to its action's call, once the action is done. */
-export const answerWaitMs = 30_000;
+const answerWaitMs = 30_000;
 
 /** A frame on the page's connection to core. */
 interface Frame {
@@ -28,6 +28,7 @@ export interface WatchedSocket {
 
 /** A page whose connections to core are watched. */
 export interface WatchedPage {
+  url: () => string;
   on: (
     event: "websocket",
     listener: (socket: WatchedSocket) => void
@@ -61,10 +62,29 @@ const methodOf = (expression: unknown): string | undefined => {
     : undefined;
 };
 
+/**
+ * The code of the error core refused a call with, as Cap'n Web writes an
+ * error (`["error", name, message, stack, props]`, its `code` in `props`);
+ * otherwise what it sent, as JSON.
+ */
+const refusalOf = (value: unknown): string => {
+  if (Array.isArray(value) && value[0] === "error") {
+    const props: unknown = value[4];
+    const code: unknown =
+      typeof props === "object" && props !== null
+        ? Reflect.get(props, "code")
+        : undefined;
+    if (typeof code === "string") {
+      return code;
+    }
+  }
+  return JSON.stringify(value) ?? "undefined";
+};
+
 /** How a call a step waits on ended. */
 type Ended =
   | { kind: "answered" }
-  | { kind: "refused"; error: unknown }
+  | { kind: "refused"; error: string }
   | { kind: "closed" }
   | { kind: "time" };
 
@@ -83,9 +103,15 @@ interface Waiter {
  * naming the call, when core refuses it, when the connection it went on
  * closes or is aborted first, or when the wait runs out: saying whether
  * the call was never made or never answered. A step that means core to
- * refuse the call says so (`refused`): then an answer is what fails it.
+ * refuse the call names the error it expects (`refused`, its code): then
+ * an answer fails it, and so does a refusal with another error.
  */
 export const coreAnswers = (page: WatchedPage, waitMs = answerWaitMs) => {
+  if (page.url() !== "about:blank") {
+    throw new Error(
+      `coreAnswers sees only connections a page opens after it is attached: attach it before ${page.url()} opened`
+    );
+  }
   const waiting = new Set<Waiter>();
   page.on("websocket", (socket) => {
     if (!new URL(socket.url()).pathname.endsWith("/rpc")) {
@@ -128,7 +154,7 @@ export const coreAnswers = (page: WatchedPage, waitMs = answerWaitMs) => {
       } else if (typeof id === "number" && kind === "resolve") {
         endOn({ kind: "answered" }, id);
       } else if (typeof id === "number" && kind === "reject") {
-        endOn({ kind: "refused", error: value }, id);
+        endOn({ kind: "refused", error: refusalOf(value) }, id);
       }
     });
     socket.on("close", () => {
@@ -139,7 +165,7 @@ export const coreAnswers = (page: WatchedPage, waitMs = answerWaitMs) => {
     answerTo: async (
       method: readonly string[],
       action: () => Promise<void>,
-      { refused = false }: { refused?: boolean } = {}
+      { refused }: { refused?: string } = {}
     ): Promise<void> => {
       const named = method.join(".");
       const { promise, resolve } = Promise.withResolvers<Ended>();
@@ -152,12 +178,14 @@ export const coreAnswers = (page: WatchedPage, waitMs = answerWaitMs) => {
           resolve({ kind: "time" });
         }, waitMs);
         const ended = await promise;
-        if (ended.kind === "refused" && !refused) {
+        if (ended.kind === "refused" && ended.error !== refused) {
           throw new Error(
-            `Core refused ${named}: ${JSON.stringify(ended.error)}`
+            refused === undefined
+              ? `Core refused ${named}: ${ended.error}`
+              : `Core refused ${named} with ${ended.error}, where the step expects ${refused}`
           );
         }
-        if (ended.kind === "answered" && refused) {
+        if (ended.kind === "answered" && refused !== undefined) {
           throw new Error(
             `Core answered ${named}, which the step expects it to refuse`
           );

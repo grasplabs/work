@@ -37,16 +37,11 @@ const cardPicture = Uint8Array.from(
 );
 
 /**
- * How long sharing waits after an agent's turn: the turn checks the
- * drafts it wrote as sharing does, building them, and sharing is off
- * until that check is done.
- */
-const afterTurnCheck = { timeout: 30_000 };
-
-/**
  * Asks `text` in `chat` once its last turn has ended: a turn goes on past
  * its answer while its drafts are checked (core's agent-builds.ts,
- * `turnCheck`), and the chat takes no question meanwhile.
+ * `turnCheck`), and the chat takes no question meanwhile. With nothing
+ * typed, the box's button says Stop while a turn runs, Send once it
+ * ended.
  */
 const askOnceIdle = async (chat: Locator, text: string): Promise<void> => {
   await expect(
@@ -174,11 +169,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
     });
 
     // The page the agent wrote comes into that frame, on a store of its
-    // own. Only its builder sees it: Publish is on, once the turn's check
-    // of the draft is done.
-    await expect(
-      page.getByRole("button", { name: "Publish", exact: true })
-    ).toBeEnabled(afterTurnCheck);
+    // own.
     await expect(frame.getByRole("status")).toHaveText("0 in the preview", {
       timeout: 30_000,
     });

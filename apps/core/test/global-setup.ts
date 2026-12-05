@@ -1,6 +1,7 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { TestProject } from "vite-plus/test/node";
 
@@ -16,9 +17,9 @@ import { catalogOf } from "../build-connector-catalog.ts";
 import buildExtractor from "../build-extractor.ts";
 import { writeSealCode } from "../build-seal-code.ts";
 import {
+  buildTestConnectors,
   bundleConnect,
   connectBundle,
-  testConnectorEntries,
 } from "./build-connect.ts";
 import { testVersionModule } from "./compiler-version.ts";
 import { lazyImports } from "./lazy-imports.ts";
@@ -37,7 +38,9 @@ import {
  * for byte. Built in this process, Vite's own code would be the copy the
  * test runner transformed, and some of that ends up in the kit.
  */
-const buildAppCompiler = async (): Promise<void> => {
+const buildAppCompiler = async (
+  connectors: readonly ConnectorManifest[]
+): Promise<void> => {
   // Core's tests call connect's sample API-key app through an App
   // (resource-connectors-sdk.test.ts), and it isn't a release connector:
   // the test kit's catalog, which App code is type-checked against, lists
@@ -45,10 +48,7 @@ const buildAppCompiler = async (): Promise<void> => {
   // the fixtures', made as the release's is (build-connector-catalog.ts).
   const catalog = path.join(testRun, "connector-catalog.ts");
   mkdirSync(testRun, { recursive: true });
-  writeFileSync(
-    catalog,
-    connectorCatalogSource(await catalogOf(testConnectorEntries()))
-  );
+  writeFileSync(catalog, connectorCatalogSource(catalogOf(connectors)));
   await runNode(
     [
       path.join(import.meta.dirname, "../../../packages/compiler/build.ts"),
@@ -60,7 +60,9 @@ const buildAppCompiler = async (): Promise<void> => {
   );
 };
 
-const writeTestAssets = async (): Promise<void> => {
+const writeTestAssets = async (
+  connectors: readonly ConnectorManifest[]
+): Promise<void> => {
   rmSync(testAssets, { recursive: true, force: true });
   cpSync(path.join(import.meta.dirname, "fixtures/assets"), testAssets, {
     recursive: true,
@@ -68,7 +70,7 @@ const writeTestAssets = async (): Promise<void> => {
   // The compiler builds in a process of its own, so the extractor and the
   // code mode sandbox build here meanwhile.
   await Promise.all([
-    buildAppCompiler(),
+    buildAppCompiler(connectors),
     buildExtractor(testAssets),
     buildCodemodeSandbox(testAssets),
   ]);
@@ -100,10 +102,13 @@ const prepare = async (): Promise<void> => {
   if (key !== null && restorePrebuilt(key, files)) {
     return;
   }
-  // At once: the compiler's build and Wrangler's bundle of connect run in
-  // processes of their own, and each took over 10 s of a CI runner's
-  // start, one after the other.
-  await Promise.all([writeTestAssets(), writeConnectBundle()]);
+  // The connectors first, each built and read once (their reads run
+  // together): the compiler's catalog is made of their manifests, and
+  // connect's bundle carries them. Then at once: the compiler's build and
+  // Wrangler's bundle of connect run in processes of their own, and each
+  // took over 10 s of a CI runner's start, one after the other.
+  const connectors = await buildTestConnectors();
+  await Promise.all([writeTestAssets(connectors), writeConnectBundle()]);
   if (key !== null) {
     savePrebuilt(key, files);
   }
