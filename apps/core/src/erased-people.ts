@@ -1,5 +1,6 @@
 import { toHex } from "@grasp-os/shared/encoding";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { erasedSubjects, personErasures } from "./db/core/schema.ts";
@@ -93,6 +94,16 @@ export const emailHashOf = async (
   );
   return toHex(new Uint8Array(signed));
 };
+
+/**
+ * Whether an erasure keeps its address out, as SQL: it has a hash, and
+ * under the key of version `emailKeyVersion`. One released has none, and
+ * one under an older key matches no address hashed now.
+ */
+export const addressKeptOutSql = (): SQL<boolean> =>
+  sql`(${personErasures.emailHash} IS NOT NULL AND ${personErasures.emailKeyVersion} = ${emailKeyVersion})`.mapWith(
+    Boolean
+  );
 
 /** That the person who had the address hashed `hash` was erased, as SQL. */
 export const erasedAddress = (hash: string) =>

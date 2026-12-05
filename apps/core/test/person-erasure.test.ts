@@ -349,14 +349,6 @@ const toTheErasureKey = async () =>
       .map((statement) => env.DB.prepare(statement))
   );
 
-/** How the erasure areas that look for an address by its hash stand. */
-const byAddressAreas = (
-  areas: readonly { area: string; state: string }[] = []
-): string[] =>
-  areas
-    .filter(({ area }) => area === "interview" || area === "channels")
-    .map(({ area, state }) => `${area} ${state}`);
-
 /** Connects `person`'s own Microsoft account as a personal connection. */
 const connectOwnAccount = async (person: Person): Promise<string> => {
   const { url } = await person.api.connections.start({
@@ -1028,13 +1020,9 @@ describe("erasing a person", () => {
     });
   });
 
-  it("is moved to the erasure key only once no erasure still looks for the list's entries or the invitations under the address that was theirs, so nothing of theirs is left behind", async () => {
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
+  it("says so when an erasure under an older key is finished under the new one: the step that finds their invitations by address skipped, and their address not kept out", async () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
-    const { theirs } = await onTheList(email);
     await env.DB.prepare(
       "INSERT INTO invitations (id, organization_id, email, role, status, expires_at, created_at, inviter_id) VALUES (?, 'organization', ?, 'user', 'canceled', ?, ?, ?)"
     )
@@ -1046,45 +1034,43 @@ describe("erasing a person", () => {
         admin.userId
       )
       .run();
-    // The store out of reach and the invitations held as the erasure runs:
-    // `identity` done, `interview` and `channels` pending.
+    // Its invitations held as the erasure runs, so `channels` waits.
     const held = `hold_invitations_${uniqueLetters()}`;
     await env.DB.prepare(
       `CREATE TRIGGER ${held} BEFORE DELETE ON invitations
        WHEN lower(OLD.email) = lower('${email}')
        BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
     ).run();
-    vi.spyOn(Onboarding.prototype, "eraseEntries").mockImplementationOnce(
-      () => {
-        throw new Error("The store is out of reach");
-      }
-    );
-    const erasing = await admin.api.members.erase(
-      person.userId,
-      String(person.person.name)
-    );
+    await admin.api.members.erase(person.userId, String(person.person.name));
     await env.DB.prepare(`DROP TRIGGER ${held}`).run();
+    // Its hash made under the key before the erasure key, as a version
+    // before it made one after the migration ran.
+    await env.DB.prepare(
+      "UPDATE person_erasures SET email_key_version = 1 WHERE user_id = ?"
+    )
+      .bind(person.userId)
+      .run();
 
-    const refused = await outcome(toTheErasureKey());
-    // The running version's clock finishes them, under the key it has.
     await runMinuteTasks();
-    const migrated = await outcome(toTheErasureKey());
 
-    const done = await admin.api.members.erasure(person.userId);
+    const { erasure, addressKeptOut } = await admin.api.members.erasure(
+      person.userId
+    );
+    const { people } = await admin.api.members.removed();
     expect({
-      erasing: byAddressAreas(erasing.areas),
-      refused: refused.includes("finish_pending_erasures_first"),
-      migrated,
-      done: byAddressAreas(done.erasure?.areas),
-      listed: await listedAs(theirs),
+      completed: typeof erasure?.completedAt,
+      channels: erasure?.areas.find(({ area }) => area === "channels")?.state,
+      addressKeptOut,
+      listed: people.find(({ userId }) => userId === person.userId)
+        ?.addressKeptOut,
+      // Still there, as "skipped" says.
       invited: await invitedOf(email),
     }).toStrictEqual({
-      erasing: ["channels pending", "interview pending"],
-      refused: true,
-      migrated: "ok",
-      done: ["channels complete", "interview complete"],
-      listed: "",
-      invited: 0,
+      completed: "string",
+      channels: "skipped",
+      addressKeptOut: false,
+      listed: false,
+      invited: 1,
     });
   });
 
@@ -1156,9 +1142,6 @@ describe("erasing a person", () => {
       `old-${unique()}`
     );
 
-    // Nothing still looks for an address by its hash (an earlier test's
-    // erasure may), or the migration refuses.
-    await runMinuteTasks();
     await toTheErasureKey();
     await runInDurableObject(onboardingStore(env), (_instance, state) => {
       for (const statement of onboardingErasureKeyMigration.split(

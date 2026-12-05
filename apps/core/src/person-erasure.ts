@@ -88,6 +88,7 @@ import {
 } from "./durable-objects.ts";
 import {
   emailHashOf,
+  addressKeptOutSql,
   emailKeyVersion,
   erasedAddress,
   normalizedEmail,
@@ -588,7 +589,9 @@ const channels: ErasureStep = {
     }
     // Under the key their hash was made with only: one made with an older
     // key matches no address hashed now (erased-people.ts), so their
-    // invitations aren't found, and stay.
+    // invitations aren't found, and stay: the area is recorded as skipped,
+    // never as done. A released address has no hash either: an admin let
+    // it in again, so the area is done.
     // Their address is the one whose hash is theirs: each address hashed
     // once, as invitations store it in any case.
     let address: string | undefined;
@@ -655,7 +658,12 @@ const channels: ErasureStep = {
           )
         ),
       db.delete(stephenRequests).where(eq(stephenRequests.personId, userId)),
-      completed(db, userId, "channels"),
+      marked(
+        db,
+        userId,
+        "channels",
+        erasure.keyVersion === emailKeyVersion ? "complete" : "skipped"
+      ),
     ]);
   },
 };
@@ -1082,10 +1090,10 @@ const personOf = async (env: Env, userId: string) => {
 /** Whether `userId`'s old address is kept out, not released. */
 const addressKeptOut = async (env: Env, userId: string): Promise<boolean> => {
   const [row] = await drizzle(env.DB)
-    .select({ hash: personErasures.emailHash })
+    .select({ keptOut: addressKeptOutSql() })
     .from(personErasures)
     .where(eq(personErasures.userId, userId));
-  return row?.hash !== undefined && row.hash !== null;
+  return row?.keptOut === true;
 };
 
 /**
@@ -1408,7 +1416,7 @@ export const removedPeople = async (
       removedAt: sql<number>`${users.bannedAt}`,
       requestedAt: personErasures.requestedAt,
       completedAt: personErasures.completedAt,
-      emailHash: personErasures.emailHash,
+      addressKeptOut: addressKeptOutSql(),
     })
     .from(users)
     .leftJoin(personErasures, eq(personErasures.userId, users.id))
@@ -1435,7 +1443,7 @@ export const removedPeople = async (
               completedAt: row.completedAt?.toISOString() ?? null,
               areas: inStepOrder(areas.get(row.userId) ?? []),
             },
-      addressKeptOut: row.emailHash !== null,
+      addressKeptOut: row.addressKeptOut,
     })),
     more: rows.length > erasurePageSize,
   };
