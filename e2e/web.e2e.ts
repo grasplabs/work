@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 
-import { callGate, coreAnswers } from "./call-gate.ts";
+import { callGate } from "./call-gate.ts";
+import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
 import { peopleIn, signInTo } from "./people.ts";
 import { toastSaying } from "./said.ts";
@@ -16,7 +17,7 @@ test("an admin signs someone out everywhere, then removes them, and is told what
 }) => {
   const { admin, leaving } = peopleIn("memberRemoval");
   await signInTo(context, admin);
-  const core = await coreAnswers(page);
+  const core = coreAnswers(page);
   await page.goto("/settings/members");
   const who = `Person (${leaving.email})`;
   await page
@@ -27,7 +28,7 @@ test("an admin signs someone out everywhere, then removes them, and is told what
   // only repeats it for a screen reader and is not a status.
 
   await actions.click();
-  await core.answerTo('["members","revokeSessions"]', async () => {
+  await core.answerTo(["members", "revokeSessions"], async () => {
     await page.getByRole("menuitem", { name: "Sign out everywhere" }).click();
   });
   await expect(
@@ -39,7 +40,7 @@ test("an admin signs someone out everywhere, then removes them, and is told what
   await actions.click();
   await page.getByRole("menuitem", { name: "Remove" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Remove Person?" });
-  await core.answerTo('["members","remove"]', async () => {
+  await core.answerTo(["members", "remove"], async () => {
     await confirm.getByRole("button", { name: "Remove" }).click();
   });
   // They had no personal connections, so none is counted.
