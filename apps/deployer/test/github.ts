@@ -10,7 +10,7 @@ import { proofAudience } from "@grasp-os/shared/release";
 import type { ReleaseProofKind } from "@grasp-os/shared/release";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { JWTPayload } from "jose";
-import { afterEach, beforeEach, vi } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vite-plus/test";
 
 import { GITHUB_KEYS_URL } from "../src/releases/proof.ts";
 
@@ -89,13 +89,14 @@ export const githubProof = async (
 export const githubKeysAnswer = { reachable: true };
 
 /**
- * Serves GitHub's keys at their address for each test in the file. Any
- * other request goes to the stand-in for `fetch` set up before this one,
- * if there is one; without one it's refused. Set up last, after the
- * file's other stand-ins for `fetch`.
+ * Serves GitHub's keys at their address, for each test in the file and
+ * for its `beforeAll` setup, which may import releases too. Any other
+ * request goes to the stand-in for `fetch` set up before this one, if
+ * there is one; without one it's refused. Set up last, after the file's
+ * other stand-ins for `fetch`.
  */
 export const mockGitHub = (): void => {
-  beforeEach(() => {
+  const standIn = (): void => {
     githubKeysAnswer.reachable = true;
     const earlier = vi.isMockFunction(globalThis.fetch)
       ? vi.mocked(globalThis.fetch).getMockImplementation()
@@ -114,7 +115,12 @@ export const mockGitHub = (): void => {
       }
       return await earlier(input, init);
     });
+  };
+  beforeAll(standIn);
+  afterAll(() => {
+    vi.restoreAllMocks();
   });
+  beforeEach(standIn);
   afterEach(() => {
     vi.restoreAllMocks();
   });
