@@ -903,8 +903,20 @@ const kitChunking = (
     const name = id.slice(chunkEntryPrefix.length);
     const chunk = chunks.find((each) => each.name === name);
     const ids = [...new Set(chunk?.members.map((member) => member.id))];
+    // Each loaded as the `export *` below resolves it, with the package.json
+    // the resolver finds: a module is made once, by whichever asks first,
+    // and one loaded by id alone has no package.json, so no `"type":
+    // "module"`, which decides how the bundler writes its imports of
+    // CommonJS (`__toESM`'s Node flag). Another file importing it first
+    // would make it the other way, and the kit's bytes with it.
     const loaded = await Promise.all(
-      ids.map(async (member) => await this.load({ id: member }))
+      ids.map(async (member) => {
+        const resolved = await this.resolve(member, id);
+        if (resolved === null) {
+          throw new Error(`${name} holds ${member}, which doesn't resolve`);
+        }
+        return await this.load(resolved);
+      })
     );
     const defaults = loaded.filter(({ exports }) =>
       exports.includes("default")
