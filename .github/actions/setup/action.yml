@@ -71,16 +71,20 @@ runs:
     # which can be moved; the script downloaded the vp binary unchecked,
     # and the binary installed its own dependencies with no lockfile and
     # no release-age wait, in every job, the production deploys too.
-    # Each try bounded, as the installer's were after its downloads went
-    # quiet for minutes on 3 December 2026: 45 s (`-k 5`: a child that
-    # ignores the end is killed 5 s later), then another, 2 s on, three at
-    # most: 2 minutes 34 s at worst, inside the tightest job that sets up
-    # (review-tier.yml, 5 minutes).
+    # Corepack's cache is this job's own: on a cache hit it doesn't check
+    # the hash again. Each try bounded, as the installer's were after its
+    # downloads went quiet for minutes on 3 December 2026: 30 s (`-k 5`: a
+    # child that ignores the end is killed 5 s later), then another, 2 s
+    # on, three at most: 1 minute 49 s at worst. With vp's own download
+    # below (about 2 minutes at worst), inside the tightest job that sets
+    # up (review-tier.yml, 5 minutes).
     - shell: bash
       run: |
+        export COREPACK_HOME="$RUNNER_TEMP/corepack"
+        echo "COREPACK_HOME=$COREPACK_HOME" >> "$GITHUB_ENV"
         for try in 1 2 3; do
           status=0
-          timeout -k 5 45 corepack install || status=$?
+          timeout -k 5 30 corepack install || status=$?
           if [ "$status" = 0 ]; then
             break
           elif [ "$try" = 3 ]; then
@@ -149,9 +153,16 @@ runs:
     - if: steps.modules.outputs.cache-hit != 'true'
       shell: bash
       run: corepack pnpm install --frozen-lockfile
-    # The lockfile's Vite+ (`vp`) for every later step.
+    # The lockfile's Vite+ (`vp`) for every later step. It runs pnpm from
+    # its own copy, which it downloads on its first command and checks
+    # against packageManager's SHA-512 too (it can't take Corepack's):
+    # fetched here, before a job loads its secrets, each of vp's four tries
+    # bounded to 30 s (its default is 10 minutes).
     - shell: bash
-      run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+      run: |
+        echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+        echo "VP_DOWNLOAD_TIMEOUT=30" >> "$GITHUB_ENV"
+        VP_DOWNLOAD_TIMEOUT=30 node_modules/.bin/vp pm cache dir > /dev/null
     # The store first: node_modules saved without it are what broke before.
     - if: steps.modules.outputs.cache-hit != 'true' && steps.store-first.outputs.cache-hit != 'true' && steps.store-late.outputs.cache-hit != 'true' && inputs.save == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
