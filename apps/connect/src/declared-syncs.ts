@@ -87,7 +87,13 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   read again and sent again, nothing lost. Read from the same place
 //   with the same content, its events have the same IDs (`pageDigest`),
 //   so core's start key knows them and no trigger runs twice for them;
-//   one changed since is another page, with other IDs.
+//   one changed since the read before is another page, with other IDs.
+//   Not one changed back to an earlier read's content: two commits lost
+//   in a row at one place, with the whole page reverted between them,
+//   give the third read the first's IDs, core skips it as started, and
+//   the commit lands; core's last view of a record is the second read's
+//   until the record changes again. Like the reverted record the index
+//   names (sync-index.ts), it needs commits lost, and loses no record.
 // - Two syncs reading one source at once: the first holds the source's
 //   lease until it kept its page, or, for a page with no events, until
 //   its commit. Should it outlive the lease before it kept its page, it
@@ -298,11 +304,22 @@ interface ReadPage {
  * the same content, so core's start key (connection and event ID) knows a
  * page sent again: after connect stopped between core's ack and the
  * commit, or a sync read the source in between, or a commit that failed.
- * Anything core must hear of makes it another: a record's hash (any change
- * of a record), an ID deleted or left out, the checkpoint, and the place
- * it was read from, the index's page committed last (`after`) included,
- * which an erase or a listing given up moves on. Its outbox key stays the
- * index's page's own (`key`), which the ack commits by.
+ * What core is told makes it another: a record's hash (any change of a
+ * record), an ID deleted or left out, and the place it was read from, the
+ * index's page committed last (`after`) included, which an erase or a
+ * listing given up moves on. One limit: a page read again with exactly
+ * the content of an earlier read at the same place has that read's IDs,
+ * though another read came between (see the threat model above).
+ *
+ * The checkpoint it leads to and whether more follow are no part of what
+ * core is told, and core needs neither: they are a trade. On a stream of
+ * changes they narrow that limit, a page whose records reverted but whose
+ * vendor's checkpoint moved on getting other IDs. But a vendor that
+ * answers a fresh checkpoint on every call (a time watermark, a delta
+ * link) gives a page read again other IDs too, and a trigger runs twice
+ * for it, as before these IDs. Kept so: a second run is the safer
+ * failure than a change skipped. Its outbox key stays the index's page's
+ * own (`key`), which the ack commits by.
  *
  * The SHA-256 (`crypto.subtle`) of the UTF-8 of this JSON array, in this
  * order: the text `grasp.sync-page.v1`; the source's connection, type and
