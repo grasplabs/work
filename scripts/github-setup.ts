@@ -9,11 +9,11 @@
  *
  * An environment's file is GitHub's own body for it, plus its
  * `branch_policies` (the branches that may deploy to it, as GitHub lists
- * them) and `can_admins_bypass`, which GitHub reports but whose API to set
- * it isn't documented: what still differs after applying is printed, to be
- * set by hand in the environment's settings. Staging lets admins bypass its
- * rules (its one rule: main alone deploys) and production doesn't: the
- * owner's decision of 5 December 2026.
+ * them). `can_admins_bypass` is sent every time: a body without it sets it
+ * back to true. Staging lets admins bypass its rules (its one rule: main
+ * alone deploys) and production doesn't: the owner's decision of
+ * 5 December 2026. Applying ends by comparing again, and fails naming
+ * anything GitHub didn't take.
  *
  * `--check` changes nothing: it reads the environments GitHub has and fails
  * naming each difference from the folder's (CI's nightly `environments`
@@ -259,11 +259,7 @@ for (const file of readdirSync(RULESETS_DIR)) {
 
 const environments = described();
 for (const [name, environment] of environments) {
-  const {
-    branch_policies: policies,
-    can_admins_bypass: _bypass,
-    ...body
-  } = environment;
+  const { branch_policies: policies, ...body } = environment;
   gh(
     [
       "api",
@@ -324,6 +320,10 @@ for (const name of live(repo).keys()) {
     console.info(`Deleted environment ${name}, which no file describes`);
   }
 }
-for (const line of differences(repo)) {
-  console.warn(`Set by hand in the environment's settings: ${line}`);
+const left = differences(repo);
+for (const line of left) {
+  console.error(`GitHub didn't take: ${line}`);
+}
+if (left.length > 0) {
+  process.exitCode = 1;
 }

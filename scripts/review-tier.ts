@@ -55,7 +55,7 @@ const securityPaths: readonly RegExp[] = [
   /^patches\//u,
   // What builds, publishes and promotes a release, and what deploys the
   // platform or holds its secrets while it runs.
-  /^scripts\/(?:release\/|cf-deploy\.ts$|cf-worker\.ts$|store-secrets|wrangler-deploy|platform-names\.ts$|platform-artifact\.ts$|builder-smoke\.ts$|model-files\.ts$|github-setup\.ts$)/u,
+  /^scripts\/(?:release\/|cf-deploy\.ts$|cf-worker\.ts$|store-secrets|wrangler-deploy|platform-names\.ts$|platform-artifact\.ts$|optional-secrets\.ts$|jsonc\.ts$|builder-smoke\.ts$|model-files\.ts$|github-setup\.ts$)/u,
   /^\.secretlintrc\.json$/u,
   // What's installed, and what may run while installing (`allowBuilds`).
   /^(?:pnpm-workspace\.yaml|pnpm-lock\.yaml|\.npmrc)$/u,

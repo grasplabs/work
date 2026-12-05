@@ -107,6 +107,8 @@ describe("the Security floor", () => {
       "scripts/wrangler-deploy-config.ts",
       "scripts/platform-names.ts",
       "scripts/platform-artifact.ts",
+      "scripts/optional-secrets.ts",
+      "scripts/jsonc.ts",
       "scripts/builder-smoke.ts",
       "scripts/model-files.ts",
       "scripts/github-setup.ts",

@@ -8,6 +8,7 @@
 import {
   existsSync,
   mkdirSync,
+  truncateSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -16,18 +17,25 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gzipSync, zstdCompressSync } from "node:zlib";
 
-import { Header } from "tar";
+import { Header, Pax } from "tar";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { unpackPlatform } from "./platform-artifact.ts";
 
-/** An archive entry: a file with `body`, a directory, or a link to `link`. */
+/**
+ * An archive entry: a file with `body`, a directory, or a link to `link`,
+ * with `mode`; or, with `global`, a global PAX header, which sets its
+ * fields on every entry after it.
+ */
 interface Entry {
   path: string;
   type?: "File" | "Directory" | "SymbolicLink" | "Link";
   body?: string;
   link?: string;
+  mode?: number;
+  global?: Record<string, string>;
 }
 
 const dirs: string[] = [];
@@ -38,27 +46,46 @@ const tempDir = (): string => {
   return dir;
 };
 
-/** A tar file of `entries`, written header by header, as an attacker could. */
-const archiveOf = (entries: Entry[]): string => {
-  const blocks: Buffer[] = [];
-  for (const { path: entryPath, type = "File", body = "", link } of entries) {
+/** The bytes of a tar of `entries`, written header by header, as an attacker could. */
+const tarOf = (entries: Entry[]): Buffer => {
+  const blocks: Uint8Array[] = [];
+  for (const {
+    path: entryPath,
+    type = "File",
+    body = "",
+    link,
+    mode,
+    global,
+  } of entries) {
+    if (global !== undefined) {
+      blocks.push(new Pax(global, true).encode());
+      continue;
+    }
     const data = Buffer.from(type === "File" ? body : "");
     const header = Buffer.alloc(512);
     new Header({
       path: entryPath,
       type,
       size: data.length,
-      mode: type === "Directory" ? 0o755 : 0o644,
+      mode: mode ?? (type === "Directory" ? 0o755 : 0o644),
       mtime: new Date(0),
       ...(link === undefined ? {} : { linkpath: link }),
     }).encode(header, 0);
     blocks.push(header, data, Buffer.alloc((512 - (data.length % 512)) % 512));
   }
   blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+};
+
+/** A file holding `bytes`, named as the deploy downloads the archive. */
+const fileOf = (bytes: Uint8Array): string => {
   const file = path.join(tempDir(), "platform.tar");
-  writeFileSync(file, Buffer.concat(blocks));
+  writeFileSync(file, bytes);
   return file;
 };
+
+/** A tar file of `entries`. */
+const archiveOf = (entries: Entry[]): string => fileOf(tarOf(entries));
 
 /** What a production build writes: both Workers' code, configs and the admin's static files. */
 const honest: Entry[] = ["deployer", "admin"].flatMap((app) => {
@@ -248,4 +275,107 @@ describe("taking the platform build into a deploy's checkout", () => {
       });
     }
   );
+
+  it.each([
+    ["gzip", gzipSync],
+    ["zstd", zstdCompressSync],
+  ])(
+    "refuses an archive compressed with %s, whose size the reader wouldn't bound",
+    async (_name, compress) => {
+      await expect(
+        unpackPlatform(
+          fileOf(compress(tarOf(honest))),
+          "production",
+          checkout()
+        )
+      ).rejects.toThrow("not a plain tar archive");
+    }
+  );
+
+  it("refuses an archive larger than its cap, before reading it", async () => {
+    const file = fileOf(tarOf(honest));
+    // Sparse: no disk is written for it.
+    truncateSync(file, 512 * 1024 * 1024 + 1);
+    await expect(
+      unpackPlatform(file, "production", checkout())
+    ).rejects.toThrow("more than 536870912");
+  });
+
+  it("refuses an archive with more entries than its cap", async () => {
+    const bundle = "apps/deployer/.cloudflare/output/v1/workers/default/bundle";
+    await expect(
+      unpackPlatform(
+        archiveOf([
+          ...honest,
+          ...Array.from({ length: 20_000 }, (_, at) => ({
+            path: `${bundle}/chunk-${at}.js`,
+          })),
+        ]),
+        "production",
+        checkout()
+      )
+    ).rejects.toThrow("more than 20000 entries");
+  });
+
+  it("refuses a global PAX header that gives later entries a link target, without hanging", async () => {
+    await expect(
+      unpackPlatform(
+        archiveOf([{ path: "", global: { linkpath: "/etc" } }, ...honest]),
+        "production",
+        checkout()
+      )
+    ).rejects.toThrow("size or path in a global PAX header");
+  });
+
+  it("refuses a file that names a link target", async () => {
+    await expect(
+      unpackPlatform(
+        archiveOf([
+          ...honest,
+          {
+            path: "apps/deployer/.cloudflare/output/v1/workers/default/bundle/run.js",
+            link: "/etc/passwd",
+          },
+        ]),
+        "production",
+        checkout()
+      )
+    ).rejects.toThrow("bundle/run.js: not a file or a directory");
+  });
+
+  it("refuses a file with setuid, setgid or sticky bits", async () => {
+    await expect(
+      unpackPlatform(
+        archiveOf([
+          ...honest,
+          {
+            path: "apps/deployer/.cloudflare/output/v1/workers/default/bundle/run.js",
+            mode: 0o4755,
+          },
+        ]),
+        "production",
+        checkout()
+      )
+    ).rejects.toThrow("bundle/run.js: special mode bits");
+  });
+
+  it("refuses a Worker's config that isn't a file", async () => {
+    await expect(
+      unpackPlatform(
+        archiveOf([
+          ...honest.filter(
+            (entry) =>
+              entry.path !==
+              "apps/admin/.cloudflare/output/v1/workers/default/worker.config.json"
+          ),
+          {
+            path: "apps/admin/.cloudflare/output/v1/workers/default/worker.config.json/",
+            type: "Directory",
+          },
+        ]),
+        "production",
+        checkout()
+      )
+    ).rejects.toThrow("worker.config.json/: not what the build writes");
+  });
 });

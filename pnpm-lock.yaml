@@ -413,8 +413,8 @@ catalogs:
       specifier: 4.3.3
       version: 4.3.3
     tar:
-      specifier: 7.5.22
-      version: 7.5.22
+      specifier: 8.0.5
+      version: 8.0.5
     temporal-polyfill:
       specifier: 1.0.8
       version: 1.0.8
@@ -568,7 +568,7 @@ importers:
         version: 7.8.5
       tar:
         specifier: 'catalog:'
-        version: 7.5.22
+        version: 8.0.5
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -10583,6 +10583,10 @@ packages:
     resolution: {integrity: sha512-MFO/QzvtAOmJbkhOaCTvbGcFN9L9b+JunIsDwaKljSOdcLMea3NJ1k9Usz/rjdfSXTq4dfzfeS7W4p4YOAAHeA==}
     engines: {node: '>=18'}
 
+  tar@8.0.5:
+    resolution: {integrity: sha512-iYroSHv/iVs5Bfy7uXCZVTye64oecqEETP3jvxksDcJlf8E3hreHYyhT+Qu7b+JgniditLaQbk4ZujNAnPEX9w==}
+    engines: {node: '>=22'}
+
   temporal-polyfill@1.0.8:
     resolution: {integrity: sha512-RCCGa0GddT099XG49ijdD0tDf86L8vfuZun1+JyJiO4Y2NP9PACQsG0OnvNPXwVLisdvhr/zqL2nhKQmXXx08A==}
 
@@ -20526,6 +20530,8 @@ snapshots:
       minipass: 7.1.3
       minizlib: 3.1.0
       yallist: 5.0.0
+
+  tar@8.0.5: {}
 
   temporal-polyfill@1.0.8:
     dependencies:

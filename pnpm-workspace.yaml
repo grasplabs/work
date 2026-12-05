@@ -74,7 +74,7 @@ catalog:
   secretlint: 13.0.5
   # Reads the platform build's archive in the deploy, which takes it as
   # untrusted (scripts/platform-artifact.ts).
-  tar: 7.5.22
+  tar: 8.0.5
   typescript: 7.0.2
   ultracite: 7.12.0
   vite: npm:@voidzero-dev/vite-plus-core@0.3.3
