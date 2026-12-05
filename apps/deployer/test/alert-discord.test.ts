@@ -268,7 +268,7 @@ describe("the Discord alert card", () => {
     expect(read(embed(factsOf(deployFailed)))).toStrictEqual({
       title: "Deploy failed: Acme",
       description: [
-        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Its data couldn't be updated for the new version: it needs a fixed release.",
+        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. A database migration failed to apply: release a fix.",
         "Someone needs to retry it on its Setup page once what stopped it is fixed.",
         `[Open in the admin dashboard](${link})`,
       ].join("\n\n"),
@@ -411,7 +411,7 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy failed, restore refused: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and going back to the release before was refused: that release can't open what this one stored. The new version didn't come up correctly.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and going back to the release before was refused: that release can't open what this one stored. The signed health check was answered by a different release than the one just deployed, or reported no release.",
           "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
         ],
         fields: [
@@ -424,7 +424,7 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy and restore failed: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and putting the release before back failed too. The new version didn't answer after it was installed.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and putting the release before back failed too. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
           "It may serve nothing. Someone needs to look at its Setup page now.",
         ],
         fields: [
@@ -437,7 +437,7 @@ describe("the Discord alert card", () => {
       {
         title: "Set aside from its rollout: Acme",
         description: [
-          "Acme was set aside from the rollout of 26.11.7 at <t:1795851192:t>: its deploys kept failing for a reason in the platform, not in the release. Cloudflare failed on its side while updating it.",
+          "Acme was set aside from the rollout of 26.11.7 at <t:1795851192:t>: its deploys kept failing for a reason in the platform, not in the release. Cloudflare failed a request the deploy needed, on its side.",
           "The rollout goes on without it. Someone needs to retry it on its Setup page, or resume the rollout, once what stopped it is fixed.",
         ],
         fields: [
@@ -518,7 +518,7 @@ describe("the Discord alert card", () => {
       {
         title: "Setup needs a person: Acme",
         description: [
-          "Acme still isn't set up, 45 minutes after it was last started. The new version didn't answer after it was installed.",
+          "Acme still isn't set up, 45 minutes after it was last started. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
           "Grasp keeps trying by itself. Someone needs to look at its Setup page.",
         ],
         color: red,
@@ -534,7 +534,7 @@ describe("the Discord alert card", () => {
       {
         title: "Setup needs a person: Acme",
         description: [
-          "Setting up Acme stopped at <t:1795851192:t>: its release can't go there. That release lacks a Durable Object migration the organization's scripts ran, which they never go back past: pick a later release.",
+          "Setting up Acme stopped at <t:1795851192:t>: its release can't go there. That release lacks a Durable Object migration the client's scripts ran, which they never go back past: pick a later release.",
           "It resumes by itself once a release that fixes this reaches its channel.",
         ],
         color: red,
@@ -586,7 +586,7 @@ describe("the Discord alert card", () => {
       whyOf("The manifest at r2://x is broken"),
     ]).toStrictEqual([
       "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Secrets Store has no CLIENT_KEY, so nothing was started: add it (Deploy platform copies the store's secrets from 1Password), then resume.",
-      "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. It stopped on an error Grasp didn't expect. The admin Worker's logs in Cloudflare from then show what it was.",
+      "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. The deploy stopped on an error it didn't expect: the admin Worker's logs in Cloudflare from then say what it was.",
     ]);
   });
 

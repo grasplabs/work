@@ -14,8 +14,8 @@ import type {
 export const inventoryWords: Readonly<Record<InventoryErrorCode, string>> = {
   destination_unknown: "There's no such destination.",
   placement_changed:
-    "The organization is placed elsewhere already: moving it is a migration, not a placement.",
-  not_placed: "The organization isn't placed yet.",
+    "The client is placed elsewhere already: moving it is a migration, not a placement.",
+  not_placed: "The client isn't placed yet.",
   bucket_jurisdiction: "The release binds a bucket without naming it.",
   unsupported_durable_object_migration:
     "The release renames or transfers a Durable Object class, which needs a decision first.",
@@ -24,69 +24,72 @@ export const inventoryWords: Readonly<Record<InventoryErrorCode, string>> = {
   resource_conflict:
     "A resource is recorded differently from what the release needs of it.",
   resource_missing:
-    "A binding needs a resource the organization's inventory doesn't have, or hasn't observed yet.",
+    "A binding needs a resource the client's inventory doesn't have, or hasn't observed yet.",
   // One code for a database a person deleted and one that isn't the one
   // recorded (apps/deployer/src/hosting/operation.ts): the words hold for both.
   foreign_resource:
-    "A database or other resource the release needs is missing from the organization's account, or isn't the one recorded as its own (made again under its name, or another organization's): look in the account before releasing again.",
+    "A database or other resource the release needs is missing from the client's account, or isn't the one recorded as its own (made again under its name, or another client's): look in the account before releasing again.",
   unsupported_binding: "The release has a binding the admin doesn't map.",
   resource_unnamed:
-    "The release has a resource the naming scheme for organizations doesn't name: add it to the names module first.",
+    "The release has a resource the client naming scheme doesn't name: add it to the names module first.",
   unknown_placeholder:
     "The release names a placeholder the admin doesn't fill.",
   destination_unsupported:
     "The admin doesn't provision in that destination: it has no Cloudflare account or namespace recorded.",
   unowned_resource:
-    "A resource exists under one of the organization's names, but no run of this organization asked for it: find out whose it is.",
+    "A resource exists under one of the client's names, but no run of this client asked for it: find out whose it is.",
   resource_outside_jurisdiction:
     "Cloudflare reports a resource outside the jurisdiction the inventory records.",
-  runner_replaced:
-    "Something else started working on the organization, so this stopped.",
+  runner_replaced: "Another attempt took the client over.",
 };
 
 /** Why an operation stopped, by its own code. */
 export const operationWords: Readonly<
   Record<ProvisionOperationErrorCode, string>
 > = {
-  client_unknown: "There's no such organization.",
+  client_unknown: "There's no such client.",
   destination_other_stage:
-    "That destination is in the other stage's namespace for organizations: the deployer places organizations only in its own.",
+    "That destination is in the other stage's clients' namespace: the deployer places clients only in its own.",
   stage_unset:
     "The deployer's STAGE is neither staging nor production, so it runs no operation: set it in apps/deployer/wrangler.jsonc, then start again.",
   release_not_imported: "That release isn't imported.",
   operation_release_changed:
-    "It's live already, or its provisioning changed release as this started: provisioning never changes what a live organization runs.",
+    "It's live already, or its provisioning changed release as this started: provisioning never changes what a live client runs.",
   unknown_worker: "The release has a Worker other than core and connect.",
   wfp_binding_unqualified:
     "A Worker has a binding Workers for Platforms doesn't document for user Workers.",
   wfp_schedule_unqualified:
     "A Worker has cron triggers, which Workers for Platforms doesn't document for user Workers.",
-  upload_unobserved: "The new version may not have been installed.",
+  upload_unobserved:
+    "After its upload, a Worker didn't show the release's Durable Object migration, so the upload may not have taken.",
   probe_unqualified:
     "Grasp can't run its signed health check on an organization in a Workers for Platforms namespace yet, so its address stays unpublished.",
-  probe_unanswered: "The new version didn't answer after it was installed.",
+  probe_unanswered:
+    "The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
   probe_identity_mismatch:
-    "The new version answered as another organization, or didn't say which it is.",
+    "A health check was answered by another organization, or by a version that doesn't identify itself.",
   probe_version_changed:
-    "The new version was still being switched in. Trying again usually works.",
+    "A health check was answered by a different version than the one before it, which happens briefly after a deploy. This usually passes on a retry.",
   probe_binding_unanswered:
-    "Part of its storage didn't answer when the new version was checked.",
-  probe_clock_unarmed: "Its scheduled tasks didn't start with the new version.",
-  probe_release_mismatch: "The new version didn't come up correctly.",
-  probe_schema_mismatch: "Not all of its data was updated for the new version.",
+    "One of the databases, buckets or services the release uses didn't answer the signed health check.",
+  probe_clock_unarmed:
+    "Its scheduled tasks weren't set to run after the signed health check.",
+  probe_release_mismatch:
+    "The signed health check was answered by a different release than the one just deployed, or reported no release.",
+  probe_schema_mismatch:
+    "One of its databases isn't on the release's latest version: not every database change was applied.",
   probe_assets_not_ready:
-    "Its pages weren't ready yet when the new version was checked.",
+    "Its web pages weren't served yet: Cloudflare still answered with its placeholder for files that aren't deployed.",
   snapshot_unavailable:
-    "Its data couldn't be backed up before the update, so nothing was changed.",
+    "Cloudflare gave no Time Travel bookmark of a database, so nothing was migrated without a restore point.",
   phase_out_of_order:
-    "The update's steps ran out of order, so it stopped. Resuming it runs every step in order.",
+    "A step ran before the one it follows finished for this change: resume it, and every step runs in order.",
   probe_starts_open:
     "The release's core doesn't start a company closed for its onboarding, so its address stays unpublished: put it on a release that does.",
-  runner_replaced:
-    "Something else started working on the organization, so this stopped.",
-  operation_gone: "The record of this update was gone before it finished.",
+  runner_replaced: "Another attempt took the client over.",
+  operation_gone: "The operation's record was gone before it was done.",
   client_not_active:
-    "The organization isn't live: provision it first, then release it.",
+    "The client isn't live: provision it first, then release it.",
   operation_running:
     "Its operation is still running: wait for it to end, or resume it if it stopped.",
   nothing_to_roll_back:
@@ -94,11 +97,11 @@ export const operationWords: Readonly<
   rollback_past_migration:
     "The release since added Durable Object migrations, which a script never goes back past: release a fix instead.",
   release_behind_migration:
-    "That release lacks a Durable Object migration the organization's scripts ran, which they never go back past: pick a later release.",
+    "That release lacks a Durable Object migration the client's scripts ran, which they never go back past: pick a later release.",
   rollback_past_chat_storage:
-    "The release since changed how chats are stored, and the release before can't read them, so the organization stays where it is: release a fix instead.",
+    "The release since changed how chats are stored, and the release before can't read them, so the client stays where it is: release a fix instead.",
   release_behind_chat_storage:
-    "That release can't read the chats the organization's release stores, which changed how they're stored since: pick a later release.",
+    "That release can't read the chats the client's release stores, which changed how they're stored since: pick a later release.",
   release_older_than_config:
     "This organization runs an older release. Deploy a current release to it now: until then nothing else goes out to it, and a secret's rotation, a leaked secret's too, isn't done there: it still accepts the previous secret.",
   admin_older_than_release:
@@ -108,7 +111,7 @@ export const operationWords: Readonly<
   restore_failed:
     "The release failed once it started installing, and putting the release before back failed too: it may serve nothing. Look at both releases' failures in its history now.",
   attempt_lost:
-    "It stopped without saying why, most often because it ran out of time or memory. The admin Worker's logs in Cloudflare from then show what happened.",
+    "A try stopped without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.",
 };
 
 /**
@@ -117,7 +120,7 @@ export const operationWords: Readonly<
  */
 const startWords: Readonly<Record<string, string>> = {
   client_domain_unset:
-    "The deployer has no CLIENT_DOMAIN set, so it deploys no organization: set it in apps/deployer/wrangler.jsonc, then resume.",
+    "The deployer has no CLIENT_DOMAIN set, so it deploys no client: set it in apps/deployer/wrangler.jsonc, then resume.",
   run_errored:
     "Its attempt failed without recording why (it may have crashed or run out of retries): resume it, and look at the attempt's run if it fails again.",
   run_terminated: "Its attempt was stopped before it finished: resume it.",
@@ -139,8 +142,7 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
     "A D1 database the release uses is outside the EU: make it again in the EU, then retry.",
   bucket_outside_eu:
     "An R2 bucket the release uses is outside the EU: make it again in the EU, then retry.",
-  d1_migration_failed:
-    "Its data couldn't be updated for the new version: it needs a fixed release.",
+  d1_migration_failed: "A database migration failed to apply: release a fix.",
   model_files_unbound:
     "The release names model files but binds no bucket for them: release a fix.",
   model_files_unreadable:
@@ -160,9 +162,9 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
   service_binding_cycle:
     "The release's Workers bind each other in a cycle: release a fix.",
   smoke_check_failed:
-    "The new version didn't answer when it was checked. Trying again usually works.",
+    "Core didn't answer its health check as the release just made live. This usually passes on a retry.",
   hostname_taken:
-    "Its address belongs to another organization, so nothing was changed there. Look at the router's map before trying again.",
+    "The router gives this organization's hostname to another organization: look at the router's map before retrying.",
   generation_behind:
     "The router's map is at a later secrets generation than this deploy. This usually passes on a retry.",
   router_entry_invalid:
@@ -177,7 +179,7 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
 
 /** What an error the deploy didn't expect (`unexpected`) is said as. */
 const unexpectedWords =
-  "It stopped on an error Grasp didn't expect. The admin Worker's logs in Cloudflare from then show what it was.";
+  "The deploy stopped on an error it didn't expect: the admin Worker's logs in Cloudflare from then say what it was.";
 
 const knownWords: Readonly<Record<string, string>> = {
   ...inventoryWords,
@@ -198,11 +200,11 @@ const cloudflareStatus = /^cloudflare_(?<status>\d{3})/u;
 /** What Cloudflare answering a request the deploy needed with `status` means, in plain words. */
 const cloudflareWords = (status: number): string => {
   if (status === 429) {
-    return "Cloudflare was too busy to take the update. Trying again later usually works.";
+    return "Cloudflare refused a request the deploy needed: too many requests at once.";
   }
   return status >= 500
-    ? "Cloudflare failed on its side while updating it."
-    : "Cloudflare refused part of the update.";
+    ? "Cloudflare failed a request the deploy needed, on its side."
+    : "Cloudflare refused a request the deploy needed.";
 };
 
 /**
@@ -218,8 +220,9 @@ export const operationErrorWords = (code: string): string => {
   if (secret !== undefined) {
     return `Secrets Store has no ${secret}, so nothing was started: add it (Deploy platform copies the store's secrets from 1Password), then resume.`;
   }
-  if (attemptLost.test(code)) {
-    return operationWords.attempt_lost;
+  const step = attemptLost.exec(code)?.groups?.step;
+  if (step !== undefined) {
+    return `A try stopped in its ${step} step without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.`;
   }
   const status = cloudflareStatus.exec(code)?.groups?.status;
   if (status !== undefined) {

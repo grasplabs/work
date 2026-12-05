@@ -640,7 +640,7 @@ CREATE TABLE t (id TEXT);`,
       ],
       [
         `Urgent: deploy and restore failed: ${broken}`,
-        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC, and putting the release before back failed too. The new version answered as another organization, or didn't say which it is.`,
+        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC, and putting the release before back failed too. A health check was answered by another organization, or by a version that doesn't identify itself.`,
         "It may serve nothing. Someone needs to look at its Setup page now.",
       ],
     ]);

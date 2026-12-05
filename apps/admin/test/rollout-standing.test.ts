@@ -403,7 +403,7 @@ describe("where an organization stands", () => {
           "Deploying: putting the release before back, since 09:59 UTC",
         done: "Up to date",
         failedNeedingStaff:
-          "Failed: The new version didn't answer after it was installed.",
+          "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
         // The pass tries these again for this rollout.
         failedForAnEarlierRollout:
           "Waiting for its window: opens 16:00 UTC · trying again: its last deploy failed outside this rollout",
@@ -412,7 +412,7 @@ describe("where an organization stands", () => {
         retryingAfterAPlatformFault:
           "Waiting for its window: opens 16:00 UTC · trying again after a platform fault",
         setAside:
-          "Set aside after platform faults: its deploy failed 3 times in a row. Cloudflare was too busy to take the update. Trying again later usually works. Press Retry on its Setup to try it again.",
+          "Set aside after platform faults: its deploy failed 3 times in a row. Cloudflare refused a request the deploy needed: too many requests at once. Press Retry on its Setup to try it again.",
         pinned: "Pinned to 26.11.39",
         pinnedBehind: "Waiting for its window: opens 16:00 UTC",
         secretsBehind: "Waiting for its window: opens 16:00 UTC",
@@ -427,17 +427,17 @@ describe("where an organization stands", () => {
           "Deploying: putting the release before back, since 09:59 UTC",
         done: "Up to date",
         failedNeedingStaff:
-          "Failed: The new version didn't answer after it was installed.",
+          "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
         failedForAnEarlierRollout:
-          "Failed: The new version didn't answer after it was installed.",
+          "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
         failedOutsideARollout:
-          "Failed: The new version didn't answer after it was installed.",
+          "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
         // Never the release's: it waits for the resume with the rest, not
         // for staff, and Resume's count of failed ones leaves it out.
         retryingAfterAPlatformFault:
           "Waiting for the rollout to resume · trying again after a platform fault",
         setAside:
-          "Set aside after platform faults: its deploy failed 3 times in a row. Cloudflare was too busy to take the update. Trying again later usually works. Press Retry on its Setup to try it again.",
+          "Set aside after platform faults: its deploy failed 3 times in a row. Cloudflare refused a request the deploy needed: too many requests at once. Press Retry on its Setup to try it again.",
         pinned: "Pinned to 26.11.39",
         // Outside any rollout: a halt holds neither up.
         pinnedBehind: "Waiting for its window: opens 16:00 UTC",

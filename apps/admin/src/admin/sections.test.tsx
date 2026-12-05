@@ -457,6 +457,7 @@ describe("an organization's sections without its core", () => {
     deletable: false,
     remaining: 9,
     deleted: 0,
+    wasLive: true,
     emptying: [],
   };
 

@@ -235,7 +235,7 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("migrates a client once when its attempt times out mid-migration and its retry runs, saying on Setup that the lost attempt stopped", async () => {
+  it("migrates a client once when its attempt times out mid-migration and its retry runs, saying on Setup where the lost attempt stopped", async () => {
     const manifest = await importRelease();
     const account = graspAccount(cloudflare);
     const destinationId = await destination({ accountId: account.id });
@@ -285,13 +285,13 @@ describe("provisioning a placed client", () => {
         applies: applies.length,
         provisioned: await provisioned(account, clientId),
         // What Setup says while it's tried again: where the lost one stopped.
-        noticeSaysStopped: whileRetrying?.notice?.startsWith(
-          "It stopped without saying why, most often because it ran out of time or memory."
+        noticeNamesStep: whileRetrying?.notice?.startsWith(
+          "A try stopped in its migrations step without recording why"
         ),
       }).toMatchObject({
         applies: 2,
         provisioned: once(clientId),
-        noticeSaysStopped: true,
+        noticeNamesStep: true,
       });
     } finally {
       first.release();

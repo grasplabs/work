@@ -456,7 +456,17 @@ const bot = {
 describe("an organization being taken back", () => {
   /** Acme provisioning again after it was live (`returning`), its steps at `state`. */
   const takenBack = async (state: "working" | "needs_attention") => {
-    const setup = setupOf();
+    const setup = setupOf({
+      workers: [
+        {
+          worker: "core",
+          scriptName: "grasp-acme-core",
+          releaseId: "26.11.38",
+          versionId: null,
+          deployedAt: null,
+        },
+      ],
+    });
     return await openSetup(
       {
         ...setup,
@@ -506,6 +516,25 @@ describe("an organization being taken back", () => {
     }).toStrictEqual({
       going: { standing: true, headline: true, setUp: false },
       stopped: { headline: true, setUp: false },
+    });
+  });
+
+  it("states nothing of what ran before: no release, last deploy, setting up or Workers of it", async () => {
+    await takenBack("needs_attention");
+    const stands = partOf("stands") ?? "";
+
+    expect({
+      release: stands.includes("Release"),
+      lastDeploy: stands.includes("Last deploy"),
+      setUp: stands.includes("Set up"),
+      workers: partOf("workers"),
+      address: stands.includes("Address"),
+    }).toStrictEqual({
+      release: false,
+      lastDeploy: false,
+      setUp: false,
+      workers: null,
+      address: true,
     });
   });
 });

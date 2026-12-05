@@ -544,6 +544,12 @@ export const provisionOf = async (db: AdminDatabase, clientId: string) =>
  * What tells a client that has served people, and keeps their data, from
  * a new one, whatever its status says: a client taken back from
  * offboarded is provisioning again (src/hosting/offboarding.ts).
+ *
+ * One narrow window it reads as never live: a first provisioning whose
+ * route step published its address, and that died before `complete`
+ * recorded it done. Its people could have reached it for that moment;
+ * its resume completes it as a first provisioning, without a restore
+ * point, as it would have.
  */
 export const hasBeenLive = (
   operation: { change: number; status: string } | undefined
@@ -1014,6 +1020,35 @@ export const startClientRelease = async (
 };
 
 /**
+ * `operation`, not done, resumed by runner `held`, the one that holds its
+ * client: running from `now`, so how long it goes without a step recorded
+ * is this run's (src/hosting/reconcile.ts), and what it records is its
+ * own, its last error gone. Never over a newer runner's: only while this
+ * one holds the client. One this runner runs already, or done, is left.
+ */
+const resumedBy = async (
+  db: AdminDatabase,
+  actor: Actor,
+  held: HeldClient,
+  operation: Operation,
+  now: Date
+): Promise<void> => {
+  if (operation.runId === held.runId || operation.status === "done") {
+    return;
+  }
+  await db
+    .update(clientProvisions)
+    .set({
+      status: "running",
+      error: null,
+      runId: held.runId,
+      startedBy: actorName(actor),
+      updatedAt: now,
+    })
+    .where(and(eq(clientProvisions.id, operation.id), stillHolds(held)));
+};
+
+/**
  * Records the operation that provisions client `held.clientId` with
  * release `releaseId`, as `actor`, and returns its id: the one it has
  * already when it has one, so starting again resumes it (spec 40.1). One
@@ -1076,26 +1111,15 @@ export const startClientProvision = async (
       releaseId,
       again: releaseId === operation.releaseId,
     });
+    // Its change already started, as one that stopped part way: resumed.
+    if (started.change === operation.change) {
+      await resumedBy(db, actor, held, operation, now);
+    }
     return started.operationId;
   }
-  if (operation.releaseId !== releaseId) {
-    await switchProvisionRelease(db, store, actor, held, operation, releaseId);
-  } else if (operation.runId !== held.runId && operation.status !== "done") {
-    // Resumed by this runner, the one that holds it: running from now,
-    // so how long it goes without a step recorded is this run's
-    // (src/hosting/reconcile.ts), and what it records is its own. Never
-    // over a newer runner's: only while this one holds the client.
-    await db
-      .update(clientProvisions)
-      .set({
-        status: "running",
-        error: null,
-        runId: held.runId,
-        startedBy: actorName(actor),
-        updatedAt: now,
-      })
-      .where(and(eq(clientProvisions.id, operation.id), stillHolds(held)));
-  }
+  await (operation.releaseId === releaseId
+    ? resumedBy(db, actor, held, operation, now)
+    : switchProvisionRelease(db, store, actor, held, operation, releaseId));
   return operation.id;
 };
 
@@ -1767,7 +1791,7 @@ const load = async (
   // none puts its hostname back (src/hosting/offboarding.ts).
   const { status, ...settings } = row;
   // One that has never been live has served nobody: nothing of it to keep
-  // or tell (`hasBeenLive`), whatever its status.
+  // (`hasBeenLive`), whatever its status.
   const client = { ...settings, unpublished: !hasBeenLive(operation) };
   if (status === "offboarded") {
     throw new ProvisionOperationError(
@@ -3270,19 +3294,18 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
       // Only while this attempt holds the client: one that timed out and
       // finishes late leaves its retry's claim be.
       releaseRun(db, held.clientId, held.runId, held.attempt, held.attemptKey),
-      // Set up, told in the same batch once it's active: only if its setup
-      // was told as needing a person (src/alerts/alert.ts).
-      ...(loaded.client.unpublished
-        ? alertStatements(
-            db,
-            { kind: "set_up", clientId: held.clientId },
-            {
-              channels: new Set(),
-              now,
-              when: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${clients.id} = ${held.clientId} AND ${clients.status} = 'active')`,
-            }
-          )
-        : []),
+      // Set up, told in the same batch once it's active: only if its setup,
+      // or its take-back, was told as needing a person (src/alerts/alert.ts);
+      // nothing otherwise.
+      ...alertStatements(
+        db,
+        { kind: "set_up", clientId: held.clientId },
+        {
+          channels: new Set(),
+          now,
+          when: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${clients.id} = ${held.clientId} AND ${clients.status} = 'active')`,
+        }
+      ),
     ]
   );
   if (!finished) {

@@ -157,8 +157,8 @@ export interface ProvisioningProgress {
   /** `<id>.<domain>`; null while the admin has no domain. */
   hostname: string | null;
   /**
-   * Whether it was live before (apps/deployer/src/hosting/operation.ts,
-   * `hasBeenLive`): provisioned again, it's being taken back, not set up.
+   * Whether it's provisioned again after it was live (taken back;
+   * apps/deployer/src/hosting/operation.ts, `hasBeenLive`), not set up.
    */
   returning: boolean;
   lines: ProgressLine[];
@@ -203,6 +203,8 @@ export interface OffboardedClient {
   remaining: number;
   /** Its resources deleted from its destination: more than none once deleting it began. */
   deleted: number;
+  /** Whether it was live before it was offboarded: only then is there anything to take back. */
+  wasLive: boolean;
   /**
    * Its buckets a deletion found holding objects and emptied, still
    * recorded in its destination: read from what was audited
@@ -317,8 +319,8 @@ export interface ProvisioningView {
     pinnedReleaseId: string | null;
   };
   /**
-   * Whether it was live before (apps/deployer/src/hosting/operation.ts,
-   * `hasBeenLive`): provisioned again, it's being taken back, not set up.
+   * Whether it's provisioned again after it was live (taken back;
+   * apps/deployer/src/hosting/operation.ts, `hasBeenLive`), not set up.
    */
   returning: boolean;
   /**

@@ -234,11 +234,12 @@ const discardable = (view: ClientHostingView): boolean =>
   !view.active &&
   view.offboardedAt === null;
 
-/** Whether it's still to provision: not live, done, or offboarded. */
+/**
+ * Whether it's still to provision: not live or offboarded. Its operation
+ * may be done from before, should it be provisioned again (taken back).
+ */
 const provisionable = (view: ClientHostingView): boolean =>
-  view.operation?.status !== "done" &&
-  !view.active &&
-  view.offboardedAt === null;
+  !view.active && view.offboardedAt === null;
 
 /**
  * Its hosting for staff, read-only: where it runs, where it is placed or
@@ -266,8 +267,7 @@ export const ClientHosting = ({ view }: { view: ClientHostingView }) => {
   const stopped =
     provisionable(view) &&
     view.hosting.hosting === "grasp_cloud" &&
-    !view.going &&
-    view.operation?.status !== "done";
+    !view.going;
   return (
     <>
       <Facts

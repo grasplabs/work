@@ -224,10 +224,12 @@ export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
   if (provisioning.phase === "placing") {
     needs.push({ kind: "not_started", why: provisioning.notStarted });
   }
-  if (deploy !== null && deployNeedsStaff(setup)) {
+  const active = provisioning.client?.status === "active";
+  // A rollout's deploy is a live client's: one being provisioned again
+  // (taken back) answers its setting up, not a deploy from before.
+  if (active && deploy !== null && deployNeedsStaff(setup)) {
     needs.push({ kind: "deploy", deploy });
   }
-  const active = provisioning.client?.status === "active";
   if (active && secretsWaiting(setup.account)) {
     needs.push({ kind: "secrets" });
   }
@@ -585,6 +587,9 @@ const statusFacts = (
         ? `Nothing live yet, on ${channelWords[client.channel]}`
         : `${runs} on ${channelWords[client.channel]}${pinned === null ? "" : ", pinned"}`;
   }
+  // Being taken back, what ran before is stopped and its setting up
+  // is below: no release, deploy or setting up to state of it here.
+  const { returning } = provisioning;
   return [
     standing === "waiting"
       ? { id: "health", label: "Health", value: "", loading: true }
@@ -604,10 +609,18 @@ const statusFacts = (
       mono: true,
       copyable: provisioning.hostname ?? undefined,
     },
-    { id: "release", label: "Release", value: release },
-    { id: "deploy", label: "Last deploy", value: lastDeployWords(deploy) },
-    // Left out while its steps couldn't be read: their part says so.
-    ...(progress === undefined ? [] : [setUpFact(client, progress)]),
+    ...(returning
+      ? []
+      : [
+          { id: "release", label: "Release", value: release },
+          {
+            id: "deploy",
+            label: "Last deploy",
+            value: lastDeployWords(deploy),
+          },
+          // Left out while its steps couldn't be read: their part says so.
+          ...(progress === undefined ? [] : [setUpFact(client, progress)]),
+        ]),
   ];
 };
 
@@ -907,7 +920,8 @@ const WorkersPart = ({
   setup: ClientSetup;
 }) => {
   const { workers, resources } = setup;
-  if (workers.length === 0) {
+  // Being taken back, the Workers on record are stopped: none is live.
+  if (workers.length === 0 || setup.provisioning.returning) {
     return null;
   }
   const kept: KeyValueItem[] =

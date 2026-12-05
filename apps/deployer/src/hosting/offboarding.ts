@@ -95,6 +95,7 @@ import type { AdminDatabase } from "../db/act.ts";
 import {
   auditEvents,
   clientPlacements,
+  clientProvisions,
   clientResources,
   clients,
 } from "../db/schema.ts";
@@ -303,9 +304,30 @@ const resolveDatabases = async (
 };
 
 /**
- * Stops placed client `clientId` in its destination, everything checked
- * against its own inventory first. Each of its scripts gets the stopped
- * version (src/hosting/stopped.ts) with every
+ * Throws `client_busy` unless runner `held` still holds its client: what
+ * stopping it checks before each thing it changes. Offboarding's claim has
+ * no run behind it, so after a while it reads as gone and another runner
+ * may take the client (src/runners.ts, `startingMs`), as it may while
+ * offboarding waits for uploads to settle: from then this one changes
+ * nothing more, and offboarding again finishes.
+ */
+const assertHeld = async (
+  db: AdminDatabase,
+  held: { clientId: string; runId: string }
+): Promise<void> => {
+  if (!(await holdsClient(db, held.clientId, held.runId))) {
+    throw new OffboardingError(
+      "client_busy",
+      `${held.clientId} was claimed by another runner as it was stopped`
+    );
+  }
+};
+
+/**
+ * Stops placed client `held.clientId` in its destination while runner
+ * `held` holds it, checked before each change (`assertHeld`), and
+ * everything checked against its own inventory first. Each of its scripts
+ * gets the stopped version (src/hosting/stopped.ts) with every
  * Durable Object class its inventory records of it, tombstoned ones too,
  * so no class its objects depend on goes missing; then the secrets an
  * upload into a namespace carries over are taken off it. A script that
@@ -319,9 +341,10 @@ const resolveDatabases = async (
 const stopClient = async (
   where: Where,
   db: AdminDatabase,
-  clientId: string,
+  held: { clientId: string; runId: string },
   placement: ClientPlacement
 ): Promise<void> => {
+  const { clientId } = held;
   const { api, accountId, namespace } = where;
   const recorded = await clientInventory(db, clientId);
   const inventory = recorded.filter(({ deletedAt }) => deletedAt === null);
@@ -348,10 +371,14 @@ const stopClient = async (
         physicalName.slice(script.physicalName.length + 1)
       );
     // oxlint-disable-next-line no-await-in-loop -- one after the other
+    await assertHeld(db, held);
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
     await uploadTargetScript(api, target, stoppedUpload(classes));
     // oxlint-disable-next-line no-await-in-loop -- one after the other
     const secrets = secretNamesOf(await targetSettings(api, target));
     if (secrets.size > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await assertHeld(db, held);
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await removeTargetSecrets(api, target, [...secrets]);
     }
@@ -371,7 +398,9 @@ const stopClient = async (
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sessions';"
   );
   if (tables.length > 0) {
-    await queryD1(api, accountId, uuid, "DELETE FROM sessions;");
+    await queryD1(api, accountId, uuid, "DELETE FROM sessions;", async () => {
+      await assertHeld(db, held);
+    });
   }
 };
 
@@ -449,7 +478,7 @@ export const offboardPlacedClient = async (
     await stopClient(
       await whereOf(env, db, client.placement),
       db,
-      clientId,
+      held,
       client.placement
     );
     if (client.status !== "offboarded") {
@@ -995,7 +1024,19 @@ export const offboardedClients = async (
       counted.map(({ clientId, resources }) => [clientId, resources])
     );
   };
-  const [left, gone] = await Promise.all([countBy(false), countBy(true)]);
+  const [left, gone, operations] = await Promise.all([
+    countBy(false),
+    countBy(true),
+    db
+      .select({
+        clientId: clientProvisions.clientId,
+        change: clientProvisions.change,
+        status: clientProvisions.status,
+      })
+      .from(clientProvisions)
+      .innerJoin(clients, eq(clients.id, clientProvisions.clientId))
+      .where(eq(clients.status, "offboarded")),
+  ]);
   const emptying = await emptyingBuckets(db);
   return rows.flatMap(({ offboardedAt, ...row }) => {
     if (offboardedAt === null) {
@@ -1010,6 +1051,9 @@ export const offboardedClients = async (
         deletable: now >= deletableFrom,
         remaining: left.get(row.clientId) ?? 0,
         deleted: gone.get(row.clientId) ?? 0,
+        wasLive: hasBeenLive(
+          operations.find(({ clientId }) => clientId === row.clientId)
+        ),
         emptying: emptying.get(row.clientId) ?? [],
       },
     ];

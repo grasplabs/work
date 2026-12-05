@@ -140,7 +140,9 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
         title={name}
         variant="group"
       />
-      {client.deletable || begun ? null : <TakeBack client={client} />}
+      {client.deletable || begun || !client.wasLive ? null : (
+        <TakeBack client={client} />
+      )}
       {more ? (
         <FormStack>
           {client.remaining === 0 ? null : (

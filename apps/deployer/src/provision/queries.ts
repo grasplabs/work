@@ -63,7 +63,8 @@ export const getProvisioning = async (
     clientId,
     hostname: domain === null ? null : `${clientId}.${domain}`,
     client,
-    returning: hasBeenLive(operation),
+    // Provisioned again after it was live: being taken back.
+    returning: client.status === "provisioning" && hasBeenLive(operation),
   };
   if (client.status !== "provisioning") {
     return {
@@ -97,7 +98,9 @@ export const getProvisioning = async (
   }
   const run = await currentRun(env, clientId);
   const gone = run === null || isReplaceable(run.status);
-  if (!gone || operation.status === "done") {
+  // An operation done before, of a client provisioning again (taken back),
+  // is no run going: one that never started is resumed as one gone.
+  if (!gone) {
     return {
       ...view,
       stopped: null,

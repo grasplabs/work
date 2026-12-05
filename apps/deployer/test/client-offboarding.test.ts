@@ -17,6 +17,7 @@ import {
   clientRuns,
   clients,
 } from "../src/db/schema.ts";
+import { episodeOf } from "../src/hosting/attention.ts";
 import { clientInventory } from "../src/hosting/inventory.ts";
 import {
   deletePlacedClient,
@@ -26,6 +27,7 @@ import {
   takeBackPlacedClient,
 } from "../src/hosting/offboarding.ts";
 import { hasBeenLive, provisionOf } from "../src/hosting/operation.ts";
+import { provisioningProgress } from "../src/hosting/progress.ts";
 import { reconcileClient } from "../src/hosting/reconcile.ts";
 import { stoppedWords } from "../src/hosting/stopped.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
@@ -41,7 +43,7 @@ import {
   placedRelease,
   scriptsOf,
 } from "./placed.ts";
-import { ended } from "./runs.ts";
+import { ended, followAdminRuns } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 
 // Offboarding stops a client, and taking it back provisions it again
@@ -411,7 +413,8 @@ describe("offboarding an organization", () => {
       },
       connect: {
         ...stopped,
-        classes: runsNow(client.account, scripts.connect).classes,
+        // The test release's connect has no Durable Object class.
+        classes: [],
       },
       page: refused,
       mail: refused,
@@ -529,6 +532,46 @@ describe("offboarding an organization", () => {
       waiting: withSessions,
       core: "stopped",
       standing: { status: "offboarded", offboarded: true },
+    });
+  });
+
+  it("changes nothing more once another runner took the client as it waited for uploads to settle", async () => {
+    const client = await livePlacedClient(cloudflare, withSessions);
+    const scripts = await scriptsOf(client.clientId);
+    await db
+      .update(clientProvisions)
+      .set({
+        sending: JSON.stringify({
+          "timed-out#1": { change: 1, at: Date.now(), script: scripts.core },
+        }),
+      })
+      .where(eq(clientProvisions.clientId, client.clientId));
+    const offboarding = codeOf(
+      offboardPlacedClient(env, staff, client.clientId)
+    );
+    await vi.waitFor(async () => {
+      await expect(routedTo(client.clientId)).resolves.toBeNull();
+    });
+    // Its claim read as gone meanwhile, and another runner took it.
+    await db
+      .update(clientRuns)
+      .set({ runId: "another-runner" })
+      .where(eq(clientRuns.clientId, client.clientId));
+    await db
+      .update(clientProvisions)
+      .set({ sending: "{}" })
+      .where(eq(clientProvisions.clientId, client.clientId));
+
+    expect({
+      offboarding: await offboarding,
+      core: runsNow(client.account, scripts.core).tag,
+      connect: runsNow(client.account, scripts.connect).tag,
+      standing: await standing(client.clientId),
+    }).toStrictEqual({
+      offboarding: "client_busy",
+      core: withSessions,
+      connect: withSessions,
+      standing: { status: "active", offboarded: false },
     });
   });
 });
@@ -761,6 +804,109 @@ describe("taking an organization back", () => {
     });
   });
 
+  it("resumes one whose run never started after its claim, its operation still done from before: Setup says it stopped, and the reconciler completes it", async () => {
+    const { client, scripts } = await offboardedClient();
+    // What the take-back's batch writes, its run then never started: an
+    // isolate that died right after it.
+    await db
+      .update(clients)
+      .set({ status: "provisioning", offboardedAt: null })
+      .where(eq(clients.id, client.clientId));
+    const shown = await getProvisioning(env, client.clientId);
+    const progress = await provisioningProgress(env, client.clientId);
+
+    const reconciled = await reconcileClient(env, client.clientId);
+    const [claim] = await db
+      .select({ runId: clientRuns.runId })
+      .from(clientRuns)
+      .where(eq(clientRuns.clientId, client.clientId));
+    const run = await ended(
+      adminWorkflows.provisionPlacedClient,
+      claim?.runId ?? ""
+    );
+
+    const live = await provisioningProgress(env, client.clientId);
+
+    expect({
+      phase: shown?.phase,
+      stopped: progress?.state,
+      returning: [shown?.returning, progress?.returning, live?.returning],
+      reconciled,
+      run: run.status,
+      core: runsNow(client.account, scripts.core).tag,
+      standing: await standing(client.clientId),
+      // Live again, its steps read as its setup's.
+      lines: live?.lines.map(({ label }) => label).slice(1, 2),
+      admins: live?.lines.at(-1)?.id,
+    }).toStrictEqual({
+      phase: "failed",
+      stopped: "needs_attention",
+      returning: [true, true, false],
+      reconciled: "resumed",
+      run: "complete",
+      core: withSessions,
+      standing: { status: "active", offboarded: false },
+      lines: ["Creating its databases and file storage"],
+      admins: "admins",
+    });
+  });
+
+  it("starts the episode its automatic retries count from at its take-back, not at its first setup", async () => {
+    const { client } = await offboardedClient();
+    client.core.coreProbe = "absent";
+    const runId = await takeBackPlacedClient(env, staff, client.clientId);
+    await ended(adminWorkflows.provisionPlacedClient, runId);
+    const [takenBack] = await db
+      .select({ at: auditEvents.at })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.clientId, client.clientId),
+          eq(auditEvents.action, "client.take_back")
+        )
+      );
+    const episode = await episodeOf(db, client.clientId);
+
+    expect({
+      startedAt: episode.startedAt.getTime(),
+      attempts: episode.attempts,
+    }).toStrictEqual({
+      startedAt: takenBack?.at.getTime(),
+      attempts: 0,
+    });
+  });
+
+  it("resumes a failed take-back onto the same release as its own: running, its error cleared, as soon as it starts", async () => {
+    const { client, scripts } = await offboardedClient();
+    cloudflare.failNext(isUploadOf(scripts.core), "400-uncoded");
+    const first = await takeBackPlacedClient(env, staff, client.clientId);
+    await ended(adminWorkflows.provisionPlacedClient, first);
+    let atStart: unknown = "not started";
+    await using _runs = followAdminRuns(async () => {
+      const operation = await provisionOf(db, client.clientId);
+      atStart = {
+        status: operation?.status,
+        error: operation?.error,
+        runId: operation?.runId,
+      };
+    });
+
+    const retried = await actors.retryProvisioning(env, staff, {
+      kind: "retryProvisioning",
+      clientId: client.clientId,
+    });
+    if (retried.runId === null) {
+      throw new Error(`Retry refused: ${retried.refused}`);
+    }
+    await ended(adminWorkflows.provisionPlacedClient, retried.runId);
+
+    expect(atStart).toStrictEqual({
+      status: "running",
+      error: null,
+      runId: retried.runId,
+    });
+  });
+
   it("refuses one that isn't offboarded, was never live, whose retention is over or deletion began, or whose release can't go, recording nothing", async () => {
     const { client } = await offboardedClient();
     const live = await livePlacedClient(cloudflare, withSessions);
@@ -794,6 +940,12 @@ describe("taking an organization back", () => {
     });
     await onChannel(older);
     const cannotGo = await takeBackAct(client.clientId);
+    const refusals = {
+      live: await takeBackAct(live.clientId),
+      neverLive: await takeBackAct(neverLive.clientId),
+      begun: await takeBackAct(deleting.client.clientId),
+    };
+    // Counted once every refusal was made.
     const recorded = await Promise.all(
       [
         client.clientId,
@@ -804,10 +956,8 @@ describe("taking an organization back", () => {
     );
 
     expect({
-      live: await takeBackAct(live.clientId),
-      neverLive: await takeBackAct(neverLive.clientId),
+      ...refusals,
       over,
-      begun: await takeBackAct(deleting.client.clientId),
       cannotGo,
       recorded,
       standing: await standing(client.clientId),

@@ -98,6 +98,7 @@ const offboarded = (
     deletable: false,
     remaining: 3,
     deleted: 0,
+    wasLive: true,
     emptying: [],
     ...overrides,
   };
@@ -556,7 +557,7 @@ describe("Platform's Offboarded and Releases", () => {
     }).toStrictEqual({ confirm: false, waits: false, emptying: true });
   });
 
-  it("offers taking an organization back while its retention runs, asks the deployer for it, and opens its Setup; not once its retention is over, nor once deleting it began", async () => {
+  it("offers taking an organization back while its retention runs, asks the deployer for it, and opens its Setup; not once its retention is over, nor once deleting it began, nor for one never live", async () => {
     const page = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [offboarded()],
       takeBackPlacedClientFn: { runId: "gone-p1", refused: null },
@@ -576,23 +577,30 @@ describe("Platform's Offboarded and Releases", () => {
     const begun = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [offboarded({ deleted: 2 })],
     });
+    const begunShows = {
+      offer: begun.main().includes("Take it back"),
+      says: offboardedItem(begun.container, "gone").text.includes(
+        "Deleting its Grasp and its data has begun."
+      ),
+    };
+    const neverLive = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded({ wasLive: false })],
+    });
+    const neverLiveOffer = neverLive.main().includes("Take it back");
 
     expect({
       offer,
       asked,
       opened,
       due: dueOffer,
-      begun: {
-        offer: begun.main().includes("Take it back"),
-        says: offboardedItem(begun.container, "gone").text.includes(
-          "Deleting its Grasp and its data has begun."
-        ),
-      },
+      neverLive: neverLiveOffer,
+      begun: begunShows,
     }).toStrictEqual({
       offer: true,
       asked: [{ clientId: "gone" }],
       opened: "/organizations/gone/setup",
       due: false,
+      neverLive: false,
       begun: { offer: false, says: true },
     });
   });
