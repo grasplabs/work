@@ -19,6 +19,8 @@ import { z } from "zod";
 // send a Request to fits: a Composio server over the internet, or a native
 // connector in its own isolate. One client makes one call: it starts a
 // fresh session and leaves nothing behind for the next call to trip over.
+// A vendor's server is told when the call is done with its session
+// (`close`), after the answer: no session outlives its call there.
 
 /**
  * Largest response connect reads from an MCP server, by default, in bytes;
@@ -28,6 +30,12 @@ const maxResponseBytes = 1024 * 1024;
 
 /** How long one call may take, all its MCP requests together. */
 export const callTimeoutMs = 30_000;
+
+/**
+ * How long the request ending a session may take: it holds up no answer,
+ * and a session it doesn't end, its server expires.
+ */
+const closeTimeoutMs = 5000;
 
 /** Most `tools/list` pages read while looking for a tool. */
 const maxToolPages = 20;
@@ -474,6 +482,11 @@ export interface NativeMcpServer extends McpServer {
    * unchecked. Throws {@link McpError} if it didn't answer.
    */
   send: (method: string, params: Record<string, Json>) => Promise<unknown>;
+  /**
+   * Ends the session the server gave, if it gave one, once nothing more
+   * is sent in it (`modernMcpServer`'s `close`). Never throws.
+   */
+  close: () => Promise<void>;
 }
 
 /** `response`'s body as text, read up to `maxBytes`. */
@@ -820,6 +833,44 @@ export const mcpServer = (
       await started();
       return await request(method, params);
     },
+    close: async () => {
+      // A client that no longer needs its session sends a DELETE to the
+      // MCP endpoint with its ID (basic/transports, "Session Management",
+      // 2025-03-26 to 2025-11-25), and the version agreed, as every
+      // request after `initialize` names it. Sent once, and never again:
+      // however it ends (a 405, the server not ending sessions on a
+      // client's word; a 404, the session gone already; any other answer,
+      // a timeout or a dropped connection), the server expires the
+      // session itself, and nothing of the call depends on it.
+      const id = sessionId;
+      if (id === null) {
+        return;
+      }
+      sessionId = null;
+      const timeout = new AbortController();
+      const timer = setTimeout(() => {
+        timeout.abort(tookTooLong());
+      }, closeTimeoutMs);
+      try {
+        const headers = new Headers({ "mcp-session-id": id });
+        if (version !== undefined) {
+          headers.set("mcp-protocol-version", version);
+        }
+        const response = await send(
+          new Request(endpoint, {
+            method: "DELETE",
+            headers,
+            redirect: "manual",
+            signal: timeout.signal,
+          })
+        );
+        await response.body?.cancel();
+      } catch {
+        // Nothing to do: the server expires the session.
+      } finally {
+        clearTimeout(timer);
+      }
+    },
   };
 };
 
@@ -1020,6 +1071,13 @@ export interface ModernMcpServer {
     input: Record<string, Json>,
     headers: Readonly<Record<string, string>>
   ) => Promise<McpToolResult>;
+  /**
+   * Ends the session of the older revisions' handshake, if the server
+   * gave one: called once the client's last request settled, answered or
+   * failed. Never throws, and holds up nothing, so it is never awaited
+   * before an answer. A 2026-07-28 server keeps no session.
+   */
+  close: () => Promise<void>;
 }
 
 /**
@@ -1224,5 +1282,8 @@ export const modernMcpServer = (
       resultOf(
         await request("tools/call", { name, arguments: input }, headers)
       ),
+    close: async () => {
+      await older?.close();
+    },
   };
 };

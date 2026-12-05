@@ -28,6 +28,7 @@ import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { waitUntil } from "cloudflare:workers";
 import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -468,15 +469,20 @@ const serverFor = async (
   return modernMcpServer(
     row.url,
     async (request) => {
+      // The end of a session (`ModernMcpServer.close`): a DELETE with no
+      // body, so no method and no tool, which the server takes as the
+      // session's end alone.
+      const ending = request.method === "DELETE" && request.body === null;
       if (
-        request.method !== "POST" ||
         request.url !== row.url ||
         !(
-          handshakeMethods.has(request.headers.get("mcp-method") ?? "") ||
-          allows(
-            request.headers.get("mcp-method") ?? "",
-            request.headers.get("mcp-name")
-          )
+          ending ||
+          (request.method === "POST" &&
+            (handshakeMethods.has(request.headers.get("mcp-method") ?? "") ||
+              allows(
+                request.headers.get("mcp-method") ?? "",
+                request.headers.get("mcp-name")
+              )))
         )
       ) {
         throw new McpError("Connect doesn't send that request");
@@ -487,10 +493,13 @@ const serverFor = async (
         new Request(request, { headers, redirect: "manual" })
       );
       // A server that asks every caller to wait pauses the connection, as a
-      // native connector's provider does at the egress.
-      await pauseAsked(env.DB, connection.id, response, {
-        connector: connection.server,
-      });
+      // native connector's provider does at the egress; but for its answer
+      // to a session's end, which nothing waits for: the call is answered.
+      if (!ending) {
+        await pauseAsked(env.DB, connection.id, response, {
+          connector: connection.server,
+        });
+      }
       return response;
     },
     speaks
@@ -632,7 +641,13 @@ const currentList = async (
       connection,
       (method) => method === "tools/list"
     );
-    listed = await server.list(maxListedTools);
+    try {
+      listed = await server.list(maxListedTools);
+    } finally {
+      // After the answer, whether the list was read or not: nothing more
+      // goes in its session.
+      waitUntil(server.close());
+    }
   } catch (error) {
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
@@ -1157,6 +1172,10 @@ export const connectorAction = async <Choice>(
               throw error;
             }
             throw connectErrors.create("connect.server_changed");
+          } finally {
+            // After the answer: nothing more goes in its session, whether
+            // the call was answered or failed.
+            waitUntil(server.close());
           }
           // What a server says of its own call is not taken: no items it
           // claims to have read, no word that it did nothing.
