@@ -1,5 +1,4 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatCodeDescriptionMax } from "@grasp-os/shared/chat";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -342,52 +341,35 @@ describe("chat agent sandbox", () => {
     );
   });
 
-  it.each([
-    [
-      "a field besides its description and code",
+  it("refuses input with fields besides code, without running it or repeating it back", async () => {
+    const { stub, chat, ask } = await newChat(
       {
-        description: "Run it",
-        code: "export default async () => 'ran';",
-        timeoutMs: 1,
-      },
-    ],
-    ["no description", { code: "export default async () => 'ran';" }],
-    [
-      "a description past its length",
-      {
-        description: "x".repeat(chatCodeDescriptionMax + 1),
-        code: "export default async () => 'ran';",
-      },
-    ],
-  ])(
-    "refuses input with %s, without running it or repeating it back",
-    async (_, input) => {
-      const { stub, chat, ask } = await newChat(
-        {
-          text: "",
-          toolCalls: [
-            {
-              id: `call_${crypto.randomUUID()}`,
-              name: "executeCode",
-              arguments: input,
+        text: "",
+        toolCalls: [
+          {
+            id: `call_${crypto.randomUUID()}`,
+            name: "executeCode",
+            arguments: {
+              code: "export default async () => 'ran';",
+              timeoutMs: 1,
             },
-          ],
-          inputTokens: 200,
-          outputTokens: 40,
-        },
-        says("Done.")
-      );
+          },
+        ],
+        inputTokens: 200,
+        outputTokens: 40,
+      },
+      says("Done.")
+    );
 
-      await ask("Run it.");
+    await ask("Run it.");
 
-      await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
-        {
-          isError: true,
-          text: `executeCode takes two fields: \`description\`, what the step is for in a few plain words for the person (1 to ${chatCodeDescriptionMax} characters), and \`code\`, the module as a string. Nothing else is accepted.`,
-        },
-      ]);
-    }
-  );
+    await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
+      {
+        isError: true,
+        text: "executeCode takes one field, `code`: the module as a string. Nothing else is accepted.",
+      },
+    ]);
+  });
 
   it("keeps what the code logs and returns to what the model can read", async () => {
     const result = await runStep(

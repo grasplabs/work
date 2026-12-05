@@ -82,16 +82,13 @@ export const callTool = async <P extends Schema, D extends JsonValue>(
   );
 };
 
-/** What a test's code step is for, as the model says it for the person. */
-export const codeStepDescription = "Work it out";
-
 /** The model calls `executeCode` with `code`, `times` times at once. */
 export const codeStep = (code: string, times = 1): Answer => ({
   text: "",
   toolCalls: Array.from({ length: times }, () => ({
     id: `call_${crypto.randomUUID()}`,
     name: "executeCode",
-    arguments: { description: codeStepDescription, code },
+    arguments: { code },
   })),
   inputTokens: 200,
   outputTokens: 40,

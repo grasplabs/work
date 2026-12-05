@@ -16,9 +16,7 @@ const answer = (id: number, at: string, code = false): ChatMessage => ({
   id,
   role: "assistant",
   text: code ? "" : "Twelve.",
-  code: code
-    ? [{ callId: `call-${id}`, description: "Work it out", code: "return 12;" }]
-    : [],
+  code: code ? [{ callId: `call-${id}`, code: "return 12;" }] : [],
   tools: [],
   end: "done",
   at,
