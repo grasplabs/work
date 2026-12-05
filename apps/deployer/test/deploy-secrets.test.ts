@@ -94,6 +94,8 @@ describe("a Worker's secrets", () => {
         "hex",
         "admin-key"
       ),
+      // The one key a rotation leaves as it was: erased people stay out.
+      ERASURE_KEY: await derived("person-erasure", 1),
     });
   });
 
@@ -124,6 +126,7 @@ describe("a Worker's secrets", () => {
       "ROUTER_SECRET",
       "ROUTER_SECRET_PREVIOUS",
       "BETTER_AUTH_SECRET",
+      "ERASURE_KEY",
       "ADMIN_CALL_SECRET",
       "ADMIN_CALL_SECRET_PREVIOUS",
       "CAPABILITY_SIGNING_KEY",

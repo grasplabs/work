@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { auditedBatch, keepEvent, outboxedEvent } from "./audit-outbox.ts";
+import type { Swept } from "./cleanup.ts";
 import { chatTurns, modelUsage, providerHealth } from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
 import { spendKeysOf, spendMonth } from "./model-spend.ts";
@@ -255,10 +256,10 @@ const usageSweptAtMost = 1000;
 export const sweepModelUsage = async (
   env: Pick<Env, "DB">,
   now: Date
-): Promise<void> => {
+): Promise<Swept> => {
   const before = new Date(now.getTime() - usageKeptDays * 24 * 60 * 60 * 1000);
   const db = drizzle(env.DB);
-  await db.batch([
+  const [usage, turns] = await db.batch([
     db
       .delete(modelUsage)
       .where(
@@ -286,4 +287,10 @@ export const sweepModelUsage = async (
         )
       ),
   ]);
+  return {
+    done: usage.meta.changes + turns.meta.changes,
+    full:
+      usage.meta.changes === usageSweptAtMost ||
+      turns.meta.changes === usageSweptAtMost,
+  };
 };

@@ -19,6 +19,7 @@ import {
   holdAlarm,
   onLink,
 } from "./interview-link.ts";
+import { objectIn } from "./loaded-object.ts";
 import { keyChanger } from "./model-provider.ts";
 import {
   agree,
@@ -622,7 +623,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     await drawAllDue(ids);
     await intake(ids, anew);
     await runInDurableObject(store, async (instance) => {
-      await Onboarding.prototype.alarm.call(instance);
+      await Onboarding.prototype.alarm.call(objectIn(instance));
     });
     await holdAlarm();
     const member = await signedInApi(idp, "user");

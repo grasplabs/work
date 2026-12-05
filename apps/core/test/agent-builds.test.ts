@@ -36,7 +36,7 @@ import { mockIdpWith } from "./idp.ts";
 import { revisionOf } from "./live-version.ts";
 import { defineNotes, notesCode, notesFiles } from "./notes-client-app.ts";
 
-// `env.build` in a chat's code: the chat's agent building Apps for its
+// the `build` API in a chat's code: the chat's agent building Apps for its
 // person in a draft of its own, and repairing what its checks report.
 // These tests start from the ways it can fail: the agent builds past what
 // its person may do (an App they don't build, or any App for someone who
@@ -56,17 +56,17 @@ const mistypedAt = (attempt: number) =>
 
 describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("keeps the draft apart from what a builder commits meanwhile, both ways", async () => {
-    const ledger = `const [app] = (await env.apps.list()).filter(({ name }) => name === "Ledger");`;
+    const ledger = `const [app] = (await env.appsList()).filter(({ name }) => name === "Ledger");`;
     const { builder, person, existing, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         ${ledger}
-        await env.build.write(app.id, { "notes.md": "the agent's" }, { revision: (await env.build.files(app.id)).revision });
-        return await env.build.files(app.id);
+        await env.buildWrite({ app: app.id, changes: { "notes.md": "the agent's" }, revision: (await env.buildFiles({ app: app.id })).revision });
+        return await env.buildFiles({ app: app.id });
       };`),
       says("Written."),
       codeStep(`export default async (self, env) => {
         ${ledger}
-        const draft = await env.build.files(app.id);
+        const draft = await env.buildFiles({ app: app.id });
         return { notes: draft.files["notes.md"], builder: draft.files["builder.md"] ?? null };
       };`),
       says("Still mine."),
@@ -127,7 +127,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         ${findApp}
         const errors = [];
         for (let attempt = 0; attempt < 8; attempt += 1) {
-          const written = await env.build.write(app.id, { "src/routes/index.tsx": ${JSON.stringify(unclosed)} + "// " + attempt + "\\n" }, { revision: (await env.build.files(app.id)).revision });
+          const written = await env.buildWrite({ app: app.id, changes: { "src/routes/index.tsx": ${JSON.stringify(unclosed)} + "// " + attempt + "\\n" }, revision: (await env.buildFiles({ app: app.id })).revision });
           errors.push(written.errors);
         }
         return errors;
@@ -137,8 +137,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         says("I'm stuck on it."),
         codeStep(`export default async (self, env) => {
         ${findApp}
-        const written = await env.build.write(app.id, ${JSON.stringify({ "src/routes/index.tsx": fixed })}, { revision: (await env.build.files(app.id)).revision });
-        const checked = await env.build.check(app.id);
+        const written = await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": fixed })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const checked = await env.buildCheck({ app: app.id });
         return { errors: written.errors, passed: checked.passed };
       };`),
         says("Fixed: it's ready to publish."),
@@ -392,12 +392,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         codeStep(`export default async (self, env) => {
         ${findApp}
         ${defineNotes}
-        await env.build.write(app.id, ${JSON.stringify({ ...notesCode, "server/notes.ts": throwing })}, { revision: (await env.build.files(app.id)).revision });
-        const checked = await env.build.check(app.id);
+        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ ...notesCode, "server/notes.ts": throwing })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const checked = await env.buildCheck({ app: app.id });
         const errorsOf = (check) => [check.pages, check.server].flatMap(({ diagnostics }) => diagnostics).filter(({ severity }) => severity === "error");
         // Then an serverCode file that doesn't parse, the throw gone.
-        await env.build.write(app.id, ${JSON.stringify({ "server/notes.ts": `${serverCode}\nexport const broken = query({ args: {` })}, { revision: (await env.build.files(app.id)).revision });
-        const unparsed = errorsOf(await env.build.check(app.id));
+        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "server/notes.ts": `${serverCode}\nexport const broken = query({ args: {` })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const unparsed = errorsOf(await env.buildCheck({ app: app.id }));
         return {
           errors: errorsOf(checked).length,
           diagnostics: errorsOf(checked).map(({ file, line, rule, severity, message }) => ({ file, line, rule, severity, says: message.includes("No notes today") })),
@@ -446,8 +446,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         codeStep(`export default async (self, env) => {
         ${findApp}
         ${defineNotes}
-        await env.build.write(app.id, ${JSON.stringify({ ...notesCode, "server/notes.ts": replacing })}, { revision: (await env.build.files(app.id)).revision });
-        const checked = await env.build.check(app.id);
+        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ ...notesCode, "server/notes.ts": replacing })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const checked = await env.buildCheck({ app: app.id });
         const errors = [checked.pages, checked.server].flatMap(({ diagnostics }) => diagnostics).filter(({ severity }) => severity === "error");
         return {
           passed: checked.passed,
@@ -480,7 +480,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const { person, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         ${findApp}
-        const checked = await env.build.check(app.id);
+        const checked = await env.buildCheck({ app: app.id });
         return {
           passed: checked.passed,
           server: checked.server.status,
@@ -563,8 +563,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       [
         codeStep(`export default async (self, env) => {
         ${findApp}
-        const written = await env.build.write(app.id, ${JSON.stringify({ "src/routes/index.tsx": unbuilt })}, { revision: (await env.build.files(app.id)).revision });
-        const checked = await env.build.check(app.id);
+        const written = await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": unbuilt })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const checked = await env.buildCheck({ app: app.id });
         return { errors: written.errors, notChecked: written.notChecked, passed: checked.passed };
       };`),
         says("It couldn't be built now."),
@@ -617,10 +617,10 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       [
         codeStep(`export default async (self, env) => {
         ${findApp}
-        const written = await env.build.write(app.id, ${JSON.stringify({ "src/routes/index.tsx": fixed })}, { revision: (await env.build.files(app.id)).revision });
+        const written = await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": fixed })}, revision: (await env.buildFiles({ app: app.id })).revision });
         let checked;
         try {
-          checked = await env.build.check(app.id);
+          checked = await env.buildCheck({ app: app.id });
         } catch (error) {
           checked = error.message;
         }

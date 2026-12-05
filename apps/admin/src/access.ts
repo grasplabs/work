@@ -60,11 +60,7 @@ const isForgeable = (request: Request): boolean => {
   );
 };
 
-const forbidden = (): Response =>
-  new Response("Forbidden", {
-    status: 403,
-    headers: { "cache-control": "no-store" },
-  });
+const forbidden = (): Response => new Response("Forbidden", { status: 403 });
 
 /**
  * Wraps the admin's handler so it runs only for a verified staff member,

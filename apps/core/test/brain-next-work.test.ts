@@ -43,6 +43,7 @@ import type { PlannedReply } from "./ai-providers-fake.ts";
 import { soleReadersOf } from "./brain-next-sole-readers.ts";
 import { platformAnthropicKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
@@ -506,7 +507,7 @@ const holdingDeletes = async (never: readonly string[] = []) => {
   };
   const real = env.BRAIN_OBJECTS;
   const restore = await runInDurableObject(store(), (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
@@ -531,9 +532,12 @@ const holdingDeletes = async (never: readonly string[] = []) => {
         held.landed += 1;
       },
     };
-    Reflect.set(instance, "env", { ...objectEnv, BRAIN_OBJECTS: bucket });
+    Reflect.set(objectIn(instance), "env", {
+      ...objectEnv,
+      BRAIN_OBJECTS: bucket,
+    });
     return () => {
-      Reflect.set(instance, "env", objectEnv);
+      Reflect.set(objectIn(instance), "env", objectEnv);
     };
   });
   return { held, restore };

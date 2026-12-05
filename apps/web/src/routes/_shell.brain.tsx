@@ -194,8 +194,8 @@ export const Route = createFileRoute("/_shell/brain")({
     };
   },
   // No `shouldReload`: going from note to note keeps what was read (each
-  // read is a page of the brain's records per type, every one in the audit
-  // log), as the router reads a layout again only when it is entered; so
+  // read is a page of the brain's records per type), as the router reads a
+  // layout again only when it is entered; so
   // coming back to the Brain shows what the chat saved meanwhile.
   // Every page of the brain waits for this read on the way in: the
   // skeleton is the page the address names, under its bar.

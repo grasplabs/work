@@ -79,9 +79,9 @@ const sharedWorkflow = async (
 /** The agent's code: offers the first workflow it may, for Ada. */
 const offersFirst = codeStep(
   `export default async (self, env) => {
-  const [first] = await env.workflows.askable();
+  const [first] = await env.workflowsAskable();
   if (first === undefined) return "none";
-  return await env.workflows.offer(first.id, { who: "Ada" });
+  return await env.workflowsOffer({ workflow: first.id, args: { who: "Ada" } });
 };`
 );
 
@@ -142,9 +142,9 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
       idp,
       codeStep(
         `export default async (self, env) => {
-  const [first] = await env.workflows.askable();
+  const [first] = await env.workflowsAskable();
   if (first === undefined) return "none";
-  return await env.workflows.offer(first.id, { who: ${JSON.stringify(who)} });
+  return await env.workflowsOffer({ workflow: first.id, args: { who: ${JSON.stringify(who)} } });
 };`
       ),
       says("There's a card for it.")
@@ -176,10 +176,10 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
       idp,
       codeStep(
         `export default async (self, env) => {
-  const [first] = await env.workflows.askable();
+  const [first] = await env.workflowsAskable();
   if (first === undefined) return "none";
-  await env.workflows.offer(first.id, { ${JSON.stringify(cut)}: "Ada" });
-  return await env.workflows.offer(first.id, { ${JSON.stringify(fits)}: "Ada" });
+  await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
+  return await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });
 };`
       ),
       says("There are cards for it.")
@@ -322,9 +322,9 @@ describe("a workflow its owner didn't open to asking", setUpTime, () => {
     replies.push(
       codeStep(
         `export default async (self, env) => {
-  const listed = await env.workflows.askable();
+  const listed = await env.workflowsAskable();
   try {
-    await env.workflows.offer(${JSON.stringify(workflow.id)}, { who: "Ada" });
+    await env.workflowsOffer({ workflow: ${JSON.stringify(workflow.id)}, args: { who: "Ada" } });
     return { listed, offered: true };
   } catch {
     return { listed, offered: false };

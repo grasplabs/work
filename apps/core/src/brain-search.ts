@@ -1,3 +1,13 @@
+import {
+  arr,
+  bool,
+  int,
+  nullable,
+  obj,
+  oneOf,
+  opt,
+  str,
+} from "@earendil-works/pi-schema";
 import type { TurnRecallReads } from "@grasp-os/shared/audit";
 
 import {
@@ -12,6 +22,7 @@ import type { AgentScope } from "./agent-scope.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import {
   memoryKeyOf,
+  memoryTypes,
   recallOwnedAs,
   recallQuestionMaxLength,
 } from "./brain-next.ts";
@@ -93,6 +104,53 @@ export const forModel = (pack: RecalledPack, elsewhere?: string[]) => ({
     memories,
   })),
 });
+
+/**
+ * What {@link forModel} answers, as \`searchBrain\` declares it: the
+ * answer check (agent-capabilities.ts \`answered\`) holds every search to it.
+ */
+export const searchAnswer = obj(
+  {
+    notFound: arr(str()),
+    truncated: bool(),
+    evidence: arr(
+      obj({
+        source: str({ description: "`producer:id`." }),
+        version: int(),
+        place: int(),
+        read: opt(
+          str({
+            description:
+              "When a connection's item was last read there (ISO 8601).",
+          })
+        ),
+        text: str(),
+      })
+    ),
+    memories: arr(
+      obj({
+        memory: str(),
+        type: oneOf(memoryTypes),
+        statement: str(),
+        quote: nullable(str()),
+        passage: nullable(obj({ place: int(), text: str() })),
+        source: nullable(str({ description: "`producer:id`." })),
+        version: nullable(int()),
+        said: oneOf(["you", "person", "outside", "agent", "system"]),
+        confirmed: bool(),
+        contested: bool(),
+        validFrom: nullable(str()),
+        validUntil: nullable(str()),
+        learnedAt: str(),
+      })
+    ),
+    contested: arr(obj({ attribute: str(), memories: arr(str()) })),
+  },
+  {
+    description:
+      "What the brain holds for it, in the shape the recall before a question has (brain-search.ts `forModel`).",
+  }
+);
 
 /** Whom a turn's recall reads as: its person, or the company alone. */
 export type Reads = { personal: true } | { personal: false; company: true };

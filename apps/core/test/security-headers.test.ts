@@ -80,11 +80,9 @@ describe("security headers on the frontend", () => {
       const policy = policyOf(response);
       expect(policy.get("default-src")).toStrictEqual(["'self'"]);
       // The deployment's origin as people reach it, not core's address:
-      // only the build's directory and the theme script, so nothing under
-      // /page-modules/.
+      // only the build's directory, so nothing under /page-modules/.
       expect(policy.get("script-src")).toStrictEqual([
         `${clientOrigin}/assets/`,
-        `${clientOrigin}/theme.js`,
         // WebAssembly compiles (the Code view's highlighter); eval stays off.
         "'wasm-unsafe-eval'",
       ]);
@@ -278,11 +276,7 @@ describe("security headers on the page frame", () => {
       )
     );
     expect(others).toStrictEqual(
-      others.map(() => [
-        `${clientOrigin}/assets/`,
-        `${clientOrigin}/theme.js`,
-        "'wasm-unsafe-eval'",
-      ])
+      others.map(() => [`${clientOrigin}/assets/`, "'wasm-unsafe-eval'"])
     );
   });
 });

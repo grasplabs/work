@@ -397,11 +397,15 @@ export const fakeGoogle = (holderOf: (token: string) => string | undefined) => {
     madeFiles: () => [...madeFiles],
     /** The writes Google carried out. */
     writesDone,
-    /** Makes Google refuse the next request as Drive and Calendar rate limit. */
-    rateLimit403: () => {
+    /**
+     * Makes Google refuse the next request as Drive and Calendar rate
+     * limit, or with another reason of a limit used up for now (Drive's
+     * `dailyLimitExceeded`).
+     */
+    rateLimit403: (reason = "userRateLimitExceeded") => {
       fail({
         status: 403,
-        body: googleError(403, "PERMISSION_DENIED", "userRateLimitExceeded"),
+        body: googleError(403, "PERMISSION_DENIED", reason),
       });
     },
     /** Makes Google answer the next write with `status` and `body`. */

@@ -68,6 +68,8 @@ export const agentErrors = defineErrorFamily({
     "Too much is open on this page at once. Reload the page.",
   "agent.chat_full":
     "This chat has become too long. Start a new chat to continue.",
+  "agent.input_invalid":
+    "That call's input isn't what it takes: read its declaration again.",
   "agent.run_ended":
     "This code run has ended, so its APIs don't answer any more.",
   "agent.file_unsupported":

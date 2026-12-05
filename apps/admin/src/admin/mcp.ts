@@ -267,7 +267,6 @@ const plain = (
     status,
     headers: {
       "content-type": "text/plain; charset=utf-8",
-      "cache-control": "no-store",
       ...headers,
     },
   });
@@ -324,7 +323,7 @@ export const adminMcp = async (
         id: null,
         error: { code: -32_600, message: "Send one message a request." },
       },
-      { status: 400, headers: { "cache-control": "no-store" } }
+      { status: 400 }
     );
   }
   if (callsTool(read.body)) {

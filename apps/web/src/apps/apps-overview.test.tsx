@@ -18,6 +18,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { navigation, readAheadFor } from "../navigation.ts";
 import { Route } from "../routes/_shell.apps.index.tsx";
 import { AppsOverview } from "./apps-overview.tsx";
 
@@ -157,7 +158,11 @@ const shown = async (
     routeTree: rootRoute.addChildren([appRoute]),
     history: createMemoryHistory(),
     context: { core },
+    // The app's own: a touched card's App is read (navigation.ts), once
+    // the shell knows a member is signed in.
+    ...navigation,
   });
+  readAheadFor(router, { staff: false });
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {

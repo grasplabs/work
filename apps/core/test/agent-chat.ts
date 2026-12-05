@@ -51,6 +51,7 @@ import {
 } from "../src/personal-workspace.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
+import { objectIn } from "./loaded-object.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
 
@@ -184,10 +185,10 @@ const objectOf = async (stub: WorkspaceStub, chatId: string) => {
 };
 
 /** The conversation a conversation's object composes (agent-conversation.ts). */
-export const conversationIn = (instance: unknown): AgentConversation =>
+export const conversationIn = (instance: object): AgentConversation =>
   // SAFETY: both conversation objects compose theirs as `conversation`.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  (instance as { conversation: AgentConversation }).conversation;
+  (objectIn(instance) as { conversation: AgentConversation }).conversation;
 
 /**
  * The code step of the chat on `object` that waits on `personId`'s
@@ -973,7 +974,7 @@ export const setObjectEnv = async <O extends Rpc.DurableObjectBranded>(
   vars: Record<string, unknown>
 ): Promise<() => Promise<void>> => {
   const before = await runInDurableObject(stub, (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The object has no env");
     }
@@ -987,7 +988,7 @@ export const setObjectEnv = async <O extends Rpc.DurableObjectBranded>(
   });
   return async () => {
     await runInDurableObject(stub, (instance) => {
-      const objectEnv: unknown = Reflect.get(instance, "env");
+      const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
       if (typeof objectEnv !== "object" || objectEnv === null) {
         throw new TypeError("The object has no env");
       }
