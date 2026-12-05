@@ -1405,9 +1405,13 @@ export const deleteExpired = async (
  * `frameKeepMs` before `now`, from the clock: in code, not a bucket rule,
  * so it runs wherever core does. One page of one prefix a run, at most
  * `sweepBatch` objects, from where the last run stopped; once a prefix is
- * done, the next run starts the other.
+ * done, the next run starts the other. Whether a page is left before
+ * every prefix was read through once more.
  */
-export const sweepPageFrames = async (env: Env, now: Date): Promise<void> => {
+export const sweepPageFrames = async (
+  env: Env,
+  now: Date
+): Promise<boolean> => {
   const stored = await env.FILES.get(sweepKey);
   const parsed = sweepStateSchema.safeParse(
     stored === null ? undefined : await stored.json()
@@ -1424,6 +1428,7 @@ export const sweepPageFrames = async (env: Env, now: Date): Promise<void> => {
     ? { prefix: state.prefix, cursor: listed.cursor }
     : { prefix: (state.prefix + 1) % sweptPrefixes.length };
   await env.FILES.put(sweepKey, JSON.stringify(next));
+  return next.prefix !== 0 || listed.truncated;
 };
 
 /**

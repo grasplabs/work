@@ -82,19 +82,21 @@ export const snapshotOf = async (
 /**
  * Removes up to `snapshotsPerSweep` snapshots that no start's receipt and
  * no test run names any more (their details removed, or their rows
- * swept), checked as the statement runs.
+ * swept), checked as the statement runs: whether that many went, so more
+ * may be left.
  */
 export const orphanedSnapshotsRemoved = async (
   db: DrizzleD1Database
-): Promise<void> => {
+): Promise<boolean> => {
   const snapshots = workflowStateSnapshots;
   const unnamed = sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
       WHERE ${workflowStartReceipts.stateHash} = ${snapshots.hash})
     AND NOT EXISTS (SELECT 1 FROM ${workflowCandidateRuns}
       WHERE ${workflowCandidateRuns.stateHash} = ${snapshots.hash})`;
-  await db.delete(snapshots).where(
+  const removed = await db.delete(snapshots).where(
     sql`${snapshots.hash} IN (SELECT ${snapshots.hash} FROM ${snapshots}
         WHERE ${unnamed} LIMIT ${snapshotsPerSweep})
       AND ${unnamed}`
   );
+  return removed.meta.changes === snapshotsPerSweep;
 };

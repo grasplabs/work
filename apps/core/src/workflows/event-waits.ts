@@ -847,15 +847,15 @@ const sweptBatch = async (env: Env, now: Date): Promise<number> => {
  * On the clock: deletes the kept events past their day or of a deleted
  * source, with their data, keys and takes, and the waits past their
  * deadline, in bounded batches until none is left or `budgetMs` is
- * spent, so the sweep keeps up with what sources send. Kept events no
- * run took are audited by source with how many
- * (`workflow.webhook.kept_expired`).
+ * spent. Kept events no run took are audited by source with how many
+ * (`workflow.webhook.kept_expired`). Whether it left some: the clock then
+ * runs it again soon, so the sweep keeps up with what sources send.
  */
 export const sweepEventWaits = async (
   env: Env,
   now = new Date(),
   budgetMs = sweepBudgetMs
-): Promise<void> => {
+): Promise<boolean> => {
   const db = drizzle(env.DB);
   const until = Date.now() + budgetMs;
   for (;;) {
@@ -864,15 +864,19 @@ export const sweepEventWaits = async (
       sql`DELETE FROM ${eventWaits} WHERE rowid IN (SELECT rowid FROM ${eventWaits}
         WHERE ${eventWaits.expiresAt} <= ${now.getTime()} LIMIT ${waitsPerBatch})`
     );
-    if (waits.meta.changes < waitsPerBatch || Date.now() >= until) {
+    if (waits.meta.changes < waitsPerBatch) {
       break;
+    }
+    if (Date.now() >= until) {
+      return true;
     }
   }
   while (Date.now() < until) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
     const swept = await sweptBatch(env, now);
     if (swept < sweptPerBatch) {
-      return;
+      return false;
     }
   }
+  return true;
 };

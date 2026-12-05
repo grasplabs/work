@@ -522,13 +522,13 @@ const sweepBudgetMs = 5000;
 /**
  * On the clock: clears the payloads past their day and deletes the
  * deliveries and counts past their seven, in bounded batches until none
- * is left or `budgetMs` is spent.
+ * is left or `budgetMs` is spent. Whether it left some.
  */
 export const sweepSourceDeliveries = async (
   env: Env,
   now = new Date(),
   budgetMs = sweepBudgetMs
-): Promise<void> => {
+): Promise<boolean> => {
   const db = drizzle(env.DB);
   const until = Date.now() + budgetMs;
   const payloadsBefore = now.getTime() - eventSourceRetention.payloadMs;
@@ -548,13 +548,19 @@ export const sweepSourceDeliveries = async (
         WHERE ${eventSourceCounts.hour} <= ${rowsBefore}
         LIMIT ${sweptPerBatch})`,
   ];
+  let left = false;
   for (const batch of batches) {
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- one batch after another
       const swept = await db.run(batch);
-      if (swept.meta.changes < sweptPerBatch || Date.now() >= until) {
+      if (swept.meta.changes < sweptPerBatch) {
+        break;
+      }
+      if (Date.now() >= until) {
+        left = true;
         break;
       }
     }
   }
+  return left;
 };

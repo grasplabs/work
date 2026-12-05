@@ -150,8 +150,14 @@ export const offerChannelLink = async (
   return { path: `${channelLinkPath}#${secret}`, expiresAt };
 };
 
-/** Deletes links that stopped working a while ago, used or not. */
-export const sweepChannelLinks = async (env: Env, now: Date): Promise<void> => {
+/**
+ * Deletes links that stopped working a while ago, used or not, at most
+ * `sweptPerRun` of them: whether that many went, so more may be left.
+ */
+export const sweepChannelLinks = async (
+  env: Env,
+  now: Date
+): Promise<boolean> => {
   const db = drizzle(env.DB);
   // Through a subquery: D1 binds at most 100 values to a statement.
   const stale = db
@@ -165,9 +171,10 @@ export const sweepChannelLinks = async (env: Env, now: Date): Promise<void> => {
     .where(inArray(channelLinks.secretHash, stale))
     .returning({ secretHash: channelLinks.secretHash });
   if (gone.length === 0) {
-    return;
+    return false;
   }
   log.info("channel.links_deleted", { links: gone.length });
+  return gone.length === sweptPerRun;
 };
 
 type LinkRow = typeof channelLinks.$inferSelect;

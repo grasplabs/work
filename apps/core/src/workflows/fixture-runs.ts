@@ -63,7 +63,7 @@ import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
 // - It outlives its test: it is recorded before the engine is asked for
 //   it, and its test's session removes it from the engine, then the
 //   record, as it closes (`discardFixtureRuns`); a record left behind (a
-//   run that died between the two) the quarter-hour sweep removes
+//   run that died between the two) the clock's daily cleanup removes
 //   (`sweepFixtureRuns`). The engine keeps an ended one a day at most.
 //   An activation finds its record first, so a run whose test has ended
 //   runs nothing more.
@@ -590,9 +590,12 @@ const sweepPage = 50;
 /**
  * Removes the test runs whose test's time was up before `now`, longest
  * recorded first, a page at a time: runs whose test died before its
- * session removed them.
+ * session removed them. Whether it found a full page, so more may be left.
  */
-export const sweepFixtureRuns = async (env: Env, now: Date): Promise<void> => {
+export const sweepFixtureRuns = async (
+  env: Env,
+  now: Date
+): Promise<boolean> => {
   const left = await drizzle(env.DB)
     .select({ runId: appTestRuns.runId })
     .from(appTestRuns)
@@ -603,4 +606,5 @@ export const sweepFixtureRuns = async (env: Env, now: Date): Promise<void> => {
     env,
     left.map(({ runId }) => runId)
   );
+  return left.length === sweepPage;
 };

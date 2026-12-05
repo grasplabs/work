@@ -650,15 +650,17 @@ export const withdrawHeldStarts = async (
 export const heldInputsPerSweep = 500;
 
 /**
- * Empties the input of every held start lapsed by `now`, as the clock
- * does: it can no longer be confirmed (`openSql`), so nothing needs it.
+ * Empties the input of the held starts lapsed by `now`, as the clock
+ * does, at most {@link heldInputsPerSweep} of them: one can no longer be
+ * confirmed (`openSql`), so nothing needs it. Whether it emptied that
+ * many, so more may be left.
  */
 export const sweepHeldStartInputs = async (
   env: Env,
   now: Date
-): Promise<void> => {
+): Promise<boolean> => {
   const db = drizzle(env.DB);
-  await db
+  const emptied = await db
     .update(agentHeldStarts)
     .set({ input: null })
     .where(
@@ -676,6 +678,7 @@ export const sweepHeldStartInputs = async (
           .limit(heldInputsPerSweep)
       )
     );
+  return emptied.meta.changes === heldInputsPerSweep;
 };
 
 /**

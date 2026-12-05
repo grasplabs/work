@@ -714,13 +714,13 @@ const sweepBudgetMs = 5000;
  * places in their hourly rooms past their hour, which count for nothing
  * more. {@link sweptPerStatement} rows of each at a time, until none are
  * left or `budgetMs` has passed: what a clock run leaves, the next
- * deletes.
+ * deletes. Whether it left some.
  */
 export const sweepConnectorTriggerHolds = async (
   env: Env,
   now: Date,
   budgetMs = sweepBudgetMs
-): Promise<void> => {
+): Promise<boolean> => {
   const holdsBefore = now.getTime() - holdsKeptMs;
   const placesBefore = now.getTime() - hourMs;
   const ends = Date.now() + budgetMs;
@@ -737,8 +737,11 @@ export const sweepConnectorTriggerHolds = async (
     const full =
       (holds?.meta.changes ?? 0) === sweptPerStatement ||
       (places?.meta.changes ?? 0) === sweptPerStatement;
-    if (!full || Date.now() >= ends) {
-      return;
+    if (!full) {
+      return false;
+    }
+    if (Date.now() >= ends) {
+      return true;
     }
   }
 };

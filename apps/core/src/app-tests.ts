@@ -133,7 +133,7 @@ import type { FixtureRunStarted } from "./workflows/fixture-runs.ts";
 //   systems aren't the tests' to touch.
 // - A test run dies half-way and leaves its stores: each is recorded
 //   (`app_test_fixtures`) before its object is first touched, and the row
-//   goes only once the object is discarded, so the quarter-hour sweep
+//   goes only once the object is discarded, so the clock's daily cleanup
 //   discards what a run left (`sweepTestFixtures`).
 // - Test code spins, hangs or answers nonsense: its isolate has a CPU
 //   limit; each test, each suite and the whole run a deadline (`limitsOf`),
@@ -2276,12 +2276,16 @@ export const requireAppTestsPass = async (
 
 /**
  * Discards the fixture stores test runs left: recorded longer ago than
- * any run takes, at most a page at a time. Run every quarter hour.
+ * any run takes, at most a page at a time. From the clock's daily
+ * cleanup: whether either page was full, so more may be left.
  */
-export const sweepTestFixtures = async (env: Env, now: Date): Promise<void> => {
+export const sweepTestFixtures = async (
+  env: Env,
+  now: Date
+): Promise<boolean> => {
   // The runs dead tests left first, past their tests' deadlines: nothing of
   // them runs on against a store discarded below, nor waits behind it.
-  await sweepFixtureRuns(env, now);
+  const runs = await sweepFixtureRuns(env, now);
   const left = await drizzle(env.DB)
     .select({ storeId: appTestFixtures.storeId })
     .from(appTestFixtures)
@@ -2298,4 +2302,5 @@ export const sweepTestFixtures = async (env: Env, now: Date): Promise<void> => {
     // oxlint-disable-next-line no-await-in-loop -- see above
     await discardFixture(env, storeIdSchema.parse(storeId));
   }
+  return runs || left.length === sweepPage;
 };

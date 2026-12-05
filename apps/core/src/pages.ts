@@ -684,9 +684,9 @@ const buildSweepSchema = z.strictObject({
  * does. An entry in use is written again as it is read, once a week at
  * most (build-cache.ts), so only those nothing read go. One page of the
  * cache a run, at most `buildSweepBatch` entries, from where the last run
- * stopped.
+ * stopped: whether a page is left.
  */
-export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
+export const sweepBuilds = async (env: Env, now: Date): Promise<boolean> => {
   const stored = await env.FILES.get(buildSweepKey);
   const parsed = buildSweepSchema.safeParse(
     stored === null ? undefined : await stored.json()
@@ -715,6 +715,7 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
       ...(listed.truncated ? { cursor: listed.cursor } : {}),
     })
   );
+  return listed.truncated;
 };
 
 /** How long the compiler's and the type checker's calls may take, one after the other. */

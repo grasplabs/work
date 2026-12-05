@@ -250,15 +250,16 @@ const usageSweptAtMost = 1000;
  * Deletes usage rows, and chat turns' records (turn-records.ts), older
  * than {@link usageKeptDays}, at most {@link usageSweptAtMost} of each a
  * run, oldest first, from the clock: the spend overview reads months,
- * never older than a year back.
+ * never older than a year back. Whether either stopped at its most, so
+ * more may be left.
  */
 export const sweepModelUsage = async (
   env: Pick<Env, "DB">,
   now: Date
-): Promise<void> => {
+): Promise<boolean> => {
   const before = new Date(now.getTime() - usageKeptDays * 24 * 60 * 60 * 1000);
   const db = drizzle(env.DB);
-  await db.batch([
+  const [usage, turns] = await db.batch([
     db
       .delete(modelUsage)
       .where(
@@ -286,4 +287,8 @@ export const sweepModelUsage = async (
         )
       ),
   ]);
+  return (
+    usage.meta.changes === usageSweptAtMost ||
+    turns.meta.changes === usageSweptAtMost
+  );
 };
