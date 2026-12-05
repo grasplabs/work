@@ -6,7 +6,24 @@
 -- record and its name, without a hash that matches nothing, as a released
 -- address has none.
 --
--- Applied again after a partial run, it changes nothing more.
+-- First, it refuses to run while an erasure's `interview` or `channels`
+-- area is still pending: those find the staff list's entries and the
+-- invitations under the address that was theirs by its hash, which this
+-- clears, so they would leave both behind. The deploy fails before core
+-- changes; the running version's clock finishes them, and the next deploy
+-- goes on. Its check is a table of its own, gone once it passed.
+--
+-- Applied again after a partial run, it checks again and changes nothing
+-- more.
+CREATE TABLE IF NOT EXISTS `erasure_key_cutover` (
+	`pending` integer NOT NULL,
+	CONSTRAINT `finish_pending_erasures_first` CHECK(`pending` = 0)
+);
+--> statement-breakpoint
+INSERT INTO `erasure_key_cutover` SELECT count(*) FROM `person_erasure_areas` WHERE `area` IN ('interview', 'channels') AND `state` = 'pending';
+--> statement-breakpoint
+DROP TABLE `erasure_key_cutover`;
+--> statement-breakpoint
 UPDATE `person_erasures` SET `email_hash` = NULL WHERE `email_key_version` = 1;
 --> statement-breakpoint
 DELETE FROM `erased_subjects` WHERE `key_version` = 1;

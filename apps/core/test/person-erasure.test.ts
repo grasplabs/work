@@ -341,6 +341,22 @@ const invitedOf = async (address: string): Promise<number> => {
   return row?.count ?? 0;
 };
 
+/** Core's database moved to the erasure key (migration 0323), in one batch. */
+const toTheErasureKey = async () =>
+  await env.DB.batch(
+    erasureKeyMigration
+      .split("--> statement-breakpoint")
+      .map((statement) => env.DB.prepare(statement))
+  );
+
+/** How the erasure areas that look for an address by its hash stand. */
+const byAddressAreas = (
+  areas: readonly { area: string; state: string }[] = []
+): string[] =>
+  areas
+    .filter(({ area }) => area === "interview" || area === "channels")
+    .map(({ area, state }) => `${area} ${state}`);
+
 /** Connects `person`'s own Microsoft account as a personal connection. */
 const connectOwnAccount = async (person: Person): Promise<string> => {
   const { url } = await person.api.connections.start({
@@ -1012,6 +1028,66 @@ describe("erasing a person", () => {
     });
   });
 
+  it("is moved to the erasure key only once no erasure still looks for the list's entries or the invitations under the address that was theirs, so nothing of theirs is left behind", async () => {
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const { admin, person } = await removedPerson();
+    const email = String(person.person.email);
+    const { theirs } = await onTheList(email);
+    await env.DB.prepare(
+      "INSERT INTO invitations (id, organization_id, email, role, status, expires_at, created_at, inviter_id) VALUES (?, 'organization', ?, 'user', 'canceled', ?, ?, ?)"
+    )
+      .bind(
+        crypto.randomUUID(),
+        email,
+        Date.now() + 60_000,
+        Date.now() - 1000,
+        admin.userId
+      )
+      .run();
+    // The store out of reach and the invitations held as the erasure runs:
+    // `identity` done, `interview` and `channels` pending.
+    const held = `hold_invitations_${uniqueLetters()}`;
+    await env.DB.prepare(
+      `CREATE TRIGGER ${held} BEFORE DELETE ON invitations
+       WHEN lower(OLD.email) = lower('${email}')
+       BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
+    ).run();
+    vi.spyOn(Onboarding.prototype, "eraseEntries").mockImplementationOnce(
+      () => {
+        throw new Error("The store is out of reach");
+      }
+    );
+    const erasing = await admin.api.members.erase(
+      person.userId,
+      String(person.person.name)
+    );
+    await env.DB.prepare(`DROP TRIGGER ${held}`).run();
+
+    const refused = await outcome(toTheErasureKey());
+    // The running version's clock finishes them, under the key it has.
+    await runMinuteTasks();
+    const migrated = await outcome(toTheErasureKey());
+
+    const done = await admin.api.members.erasure(person.userId);
+    expect({
+      erasing: byAddressAreas(erasing.areas),
+      refused: refused.includes("finish_pending_erasures_first"),
+      migrated,
+      done: byAddressAreas(done.erasure?.areas),
+      listed: await listedAs(theirs),
+      invited: await invitedOf(email),
+    }).toStrictEqual({
+      erasing: ["channels pending", "interview pending"],
+      refused: true,
+      migrated: "ok",
+      done: ["channels complete", "interview complete"],
+      listed: "",
+      invited: 0,
+    });
+  });
+
   it("lets nobody in while core has no erasure key, or one too short: no session, no user or account, and no member from the directory", async () => {
     const outcomes = [];
     for (const key of ["", "k".repeat(31)]) {
@@ -1080,11 +1156,10 @@ describe("erasing a person", () => {
       `old-${unique()}`
     );
 
-    await env.DB.batch(
-      erasureKeyMigration
-        .split("--> statement-breakpoint")
-        .map((statement) => env.DB.prepare(statement))
-    );
+    // Nothing still looks for an address by its hash (an earlier test's
+    // erasure may), or the migration refuses.
+    await runMinuteTasks();
+    await toTheErasureKey();
     await runInDurableObject(onboardingStore(env), (_instance, state) => {
       for (const statement of onboardingErasureKeyMigration.split(
         "--> statement-breakpoint"
