@@ -501,6 +501,7 @@ export type PressLine = Extract<
   | "stoppedUnavailable"
   | "stoppedConnection"
   | "stoppedNotAllowed"
+  | "stoppedUnsupported"
   | "stoppedApp"
   | "unknownOutcome"
   | "expired"

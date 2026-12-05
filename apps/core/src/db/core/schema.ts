@@ -3344,12 +3344,15 @@ export const notifications = sqliteTable(
      * part of it (a mailbox, a drive; null for the account's own), and,
      * for a stop, why
      * (`refused`: the provider refused access; `failed`: its reads kept
-     * failing).
+     * failing; `service_off`: they did, as the service isn't switched on
+     * for Grasp).
      */
     connectionId: text("connection_id"),
     eventType: text("event_type"),
     eventResource: text("event_resource"),
-    stopReason: text("stop_reason", { enum: ["refused", "failed"] }),
+    stopReason: text("stop_reason", {
+      enum: ["refused", "failed", "service_off"],
+    }),
     /**
      * What an `app_message` row's App told the person
      * (app-notifications.ts): its title and its body (null for none); its
