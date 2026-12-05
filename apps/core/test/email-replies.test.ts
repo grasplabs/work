@@ -498,6 +498,13 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
         from: "Ben <ben@bücher.test>",
         headers: judged("xn--bcher-kva.test"),
       },
+      // In U-labels with a trailing dot: no verdict, though its A-labels
+      // passed. The grammar reads no From, and with no SPF pass there is
+      // no envelope sender to give instead.
+      uLabelTrailingDot: {
+        from: "Ben <ben@bücher.test.>",
+        headers: judged("xn--bcher-kva.test"),
+      },
       uLabelJudged: {
         from: "Ben <ben@bücher.test>",
         headers: judged("bücher.test"),
@@ -595,6 +602,7 @@ describe("replies to a run's mail", { timeout: 120_000 }, () => {
       trailingDot: ["bounces@acme.test", null],
       aLabel: ["ben@xn--bcher-kva.test", idnPass],
       uLabel: ["ben@bücher.test", idnPass],
+      uLabelTrailingDot: ["", null],
       uLabelJudged: ["ben@bücher.test", idnPass],
       aLabelULabelJudged: ["ben@xn--bcher-kva.test", idnPass],
       fullWidth: ["ben@\uFF41\uFF43\uFF4D\uFF45.test", null],

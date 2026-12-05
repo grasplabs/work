@@ -417,6 +417,11 @@ describe("a reply's authentication", () => {
         `${trustedAuthservId}; dkim=pass header.d=sender.test; dkim=pass header.d=xn--bcher-kva.test`,
         "ben@mail.bücher.test"
       ).dkim,
+      // The signature's domain written in U-labels: its A-labels.
+      internationalULabels: reportOf(
+        `${trustedAuthservId}; dkim=pass header.d=sender.test; dkim=pass header.d=bücher.test`,
+        "ben@mail.xn--bcher-kva.test"
+      ).dkim,
       internationalLookalike: reportOf(
         `${trustedAuthservId}; dkim=pass header.d=sender.test; dkim=pass header.d=acme.test`,
         "ben@mail.\uFF41cme.test"
@@ -427,6 +432,7 @@ describe("a reply's authentication", () => {
       unaligned: { result: "pass", domain: "sender.test" },
       lookalike: { result: "pass", domain: "notacme.test" },
       international: { result: "pass", domain: "xn--bcher-kva.test" },
+      internationalULabels: { result: "pass", domain: "xn--bcher-kva.test" },
       internationalLookalike: { result: "pass", domain: "sender.test" },
     });
   });
