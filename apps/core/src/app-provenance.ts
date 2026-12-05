@@ -195,10 +195,12 @@ const isAppNode = (node: string): boolean =>
   !(node.startsWith(workflowPrefix) || node.startsWith(triggerPrefix));
 /** An App's ID as a node: one that looks like a workflow's or a trigger's is no App. */
 const appNode = (id: string): string => (isAppNode(id) ? id : `invalid:${id}`);
-/** A permission's subject as a node, by its type: an App's for any other. */
-const nodeOf: Partial<Record<string, (id: string) => string>> = {
-  workflow: workflowNode,
-  trigger: triggerNode,
+/** A node of the graph from a permission side's type and ID: an App's for any other type. */
+const nodeFrom = (kind: string, id: string): string => {
+  if (kind === "workflow") {
+    return workflowNode(id);
+  }
+  return kind === "trigger" ? triggerNode(id) : appNode(id);
 };
 /** The IDs of the nodes of `nodes` that start with `prefix`. */
 const idsAfter = (prefix: string, nodes: Iterable<string>): string[] =>
@@ -243,165 +245,110 @@ interface Walked {
   known: Map<string, boolean>;
 }
 
-/**
- * One side of a permission `held`, as a node of the graph: its type is
- * the node's kind (`app`, `workflow` or `trigger`), its ID the node's.
- */
-type Side = "subject" | "object";
+/** Whether `held` lists one of `actions`. */
+const allows = (...actions: string[]): string =>
+  `EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value IN (${actions.map((action) => `'${action}'`).join(", ")}))`;
 
-/** A side's kind and ID, as SQL on `held`. */
-const sideOf = (side: Side) =>
-  side === "subject"
-    ? { kind: sql.raw("held.subject_type"), id: sql.raw("held.subject_id") }
-    : { kind: sql.raw("held.object_type"), id: sql.raw("held.object_id") };
-
-/**
- * The edges a kind of grant makes, once given: the node on side `from`
- * may hold the data of the node on side `to`, for each permission `held`
- * that `where` holds of. `where` names the sides' types unindexed (`+`),
- * so a query seeks each node by the side it is on (`endsAt`).
- */
-interface EdgeBranch {
-  where: SQL;
-  from: Side;
-  to: Side;
-}
-
-/** Whether `held` has `action` among its actions. */
-const allows = (...actions: string[]) =>
-  sql.raw(
-    `EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value IN (${actions.map((action) => `'${action}'`).join(", ")}))`
-  );
-
-/** A workflow's grant on one of an App's functions. */
-const callGrant = sql.raw(
-  "+held.subject_type = 'workflow' AND +held.object_type = 'app'"
-);
-
-/** A grant of an App or a workflow on a workflow. */
-const onWorkflow = sql.raw(
-  "+held.subject_type IN ('app', 'workflow') AND +held.object_type = 'workflow'"
-);
+// The graph, as SQL on a permission `held`, ever granted, revoked since or
+// not: its one definition, followed forwards by the walk (`edgesOf`) and
+// backwards from a grant's subject, in the grant's batch (`holdersSql`).
+// Its nodes are a permission's sides, `(type, id)`: an App, a workflow or a
+// trigger. The types are named unindexed (`+`), so a query seeks each node
+// by the side it is on.
 
 /**
- * The graph, as SQL on `permissions`: the edges each grant ever given
- * makes, revoked since or not. Its one definition, followed forwards by
- * the walk (`edgesOf`) and backwards from a grant's subject, in the
- * grant's batch (`holdersSql`).
+ * The grants whose subject may hold what their object holds:
  *
- * - `call`, a workflow's grant on one of an App's functions: what the
- *   workflow sends lands in the App's data (the App holds the
- *   workflow's), and the function's answer comes back (the workflow
- *   holds the App's).
- * - `start`, a trigger's on a workflow: what started the run goes into
- *   it. A trigger holds nothing of the workflow's.
- * - Any grant of an App or a workflow on a workflow: the holder holds the
+ * - a workflow's `call` of an App's function: the App's answer comes back;
+ * - any grant of an App or a workflow on a workflow: the holder holds the
  *   workflow's data, as main always counted it (a grant of `send` alone
  *   brings nothing back, but loosening an existing sharing protection is
  *   not this rule's to do); `read` brings its runs' output in.
- * - `start` and `send` of an App or a workflow on a workflow: the
- *   arguments, or an event, go into its runs (the workflow holds the
- *   starter's or the sender's data).
  */
-const edgeBranches: readonly EdgeBranch[] = [
-  { where: callGrant, from: "object", to: "subject" },
-  { where: callGrant, from: "subject", to: "object" },
-  {
-    where: sql`+held.subject_type = 'trigger' AND +held.object_type = 'workflow' AND ${allows("start")}`,
-    from: "object",
-    to: "subject",
-  },
-  {
-    where: sql`${onWorkflow} AND json_array_length(held.actions) > 0`,
-    from: "subject",
-    to: "object",
-  },
-  {
-    where: sql`${onWorkflow} AND ${allows("start", "send")}`,
-    from: "object",
-    to: "subject",
-  },
-];
+const subjectHoldsObject = sql.raw(`(
+  (+held.subject_type = 'workflow' AND +held.object_type = 'app')
+  OR (+held.subject_type IN ('app', 'workflow') AND +held.object_type = 'workflow'
+    AND json_array_length(held.actions) > 0)
+)`);
 
 /**
- * That a permission `held` makes an edge of `branch` whose `side` is a
- * node of `nodes` (a table of `kind` and `id`): a seek of the index on
- * that side's columns, for each node.
+ * The grants whose object may hold what their subject holds:
+ *
+ * - a workflow's `call` of an App's function: what it sends lands in the
+ *   App's data;
+ * - a trigger's `start` of a workflow: what started a run goes into it;
+ * - `start` and `send` of an App or a workflow on a workflow: the
+ *   arguments, or an event, go into its runs.
  */
-const endsAt = (branch: EdgeBranch, side: Side, nodes: SQL): SQL => {
-  const { kind, id } = sideOf(side);
-  return sql`(${kind} = ${nodes}.kind AND ${id} = ${nodes}.id AND ${branch.where})`;
-};
+const objectHoldsSubject = sql.raw(`(
+  (+held.subject_type = 'workflow' AND +held.object_type = 'app')
+  OR (+held.subject_type = 'trigger' AND +held.object_type = 'workflow'
+    AND ${allows("start")})
+  OR (+held.subject_type IN ('app', 'workflow') AND +held.object_type = 'workflow'
+    AND ${allows("start", "send")})
+)`);
+
+/** A side of `held`, as SQL: its type, a node's kind, and its ID. */
+const side = (of: "subject" | "object") => ({
+  kind: sql.raw(`held.${of}_type`),
+  id: sql.raw(`held.${of}_id`),
+});
+
+/** That `of`'s side of `held` is a node of `nodes` (a table of `kind` and `id`). */
+const sideIn = (of: "subject" | "object", nodes: string): string =>
+  `(held.${of}_type = ${nodes}.kind AND held.${of}_id = ${nodes}.id)`;
 
 /**
  * Every node that may hold what `subject` holds, as recursive SQL ending
- * in `holding(kind, id)`, `subject` among them: the graph (`edgeBranches`)
- * followed back from it, however many steps, at once. In a grant's batch
- * after the grant itself, so its own edges count.
- *
- * One recursive step for every branch: D1 takes at most five terms in a
- * compound SELECT, the seed one of them. A permission makes an edge of at
- * most one branch into any one node, so the step names, for each one it
- * finds, the node that branch's edge comes from.
+ * in `holding(kind, id)`, `subject` among them: the graph followed back
+ * from it, however many steps, at once. In a grant's batch after the
+ * grant itself, so its own edges count.
  */
 export const holdersSql = (subject: { kind: string; id: string }): SQL => {
-  const holding = sql.raw("holding");
-  const fromSide = (part: "kind" | "id") =>
-    sql`CASE ${sql.join(
-      edgeBranches.map(
-        (branch) =>
-          sql`WHEN ${endsAt(branch, branch.to, holding)} THEN ${sideOf(branch.from)[part]}`
-      ),
-      sql` `
-    )} END`;
+  const [subjectSide, objectSide] = [side("subject"), side("object")];
   return sql`holding(kind, id) AS (
     SELECT ${subject.kind}, ${subject.id}
     UNION
-    SELECT ${fromSide("kind")}, ${fromSide("id")}
+    SELECT ${subjectSide.kind}, ${subjectSide.id}
     FROM holding CROSS JOIN ${permissions} AS held
-    WHERE held.granted_at IS NOT NULL AND (${sql.join(
-      edgeBranches.map((branch) => endsAt(branch, branch.to, holding)),
-      sql` OR `
-    )})
+    WHERE ${sql.raw(sideIn("object", "holding"))} AND held.granted_at IS NOT NULL
+      AND ${subjectHoldsObject}
+    UNION
+    SELECT ${objectSide.kind}, ${objectSide.id}
+    FROM holding CROSS JOIN ${permissions} AS held
+    WHERE ${sql.raw(sideIn("subject", "holding"))} AND held.granted_at IS NOT NULL
+      AND ${objectHoldsSubject}
   )`;
-};
-
-/** A node of the graph from its kind and ID, as the walk names it. */
-const nodeFrom = (kind: string, id: string): string => {
-  if (kind === "workflow") {
-    return workflowNode(id);
-  }
-  return kind === "trigger" ? triggerNode(id) : appNode(id);
 };
 
 /**
  * The edges with either end among `nodes` (`[kind, id]`), as SQL rows of
- * `fromKind`, `fromId`, `toKind` and `toId`: a term for each branch.
+ * `fromKind`, `fromId`, `toKind` and `toId`.
  */
 const edgesSql = (nodes: readonly (readonly [string, string])[]): SQL => {
-  const frontierTable = sql.raw("frontier");
+  const either = sql.raw(
+    `(${sideIn("subject", "frontier")} OR ${sideIn("object", "frontier")})`
+  );
+  const edge = (from: "subject" | "object", to: "subject" | "object") =>
+    sql`SELECT ${side(from).kind} AS fromKind, ${side(from).id} AS fromId,
+      ${side(to).kind} AS toKind, ${side(to).id} AS toId
+    FROM frontier CROSS JOIN ${permissions} AS held
+    WHERE ${either} AND held.granted_at IS NOT NULL`;
   return sql`WITH frontier(kind, id) AS (
       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
       FROM json_each(${JSON.stringify(nodes)})
     )
-    ${sql.join(
-      edgeBranches.map((branch) => {
-        const [from, to] = [sideOf(branch.from), sideOf(branch.to)];
-        return sql`SELECT ${from.kind} AS fromKind, ${from.id} AS fromId,
-            ${to.kind} AS toKind, ${to.id} AS toId
-          FROM frontier CROSS JOIN ${permissions} AS held
-          WHERE held.granted_at IS NOT NULL
-            AND (${endsAt(branch, branch.from, frontierTable)} OR ${endsAt(branch, branch.to, frontierTable)})`;
-      }),
-      sql` UNION ALL `
-    )}`;
+    ${edge("subject", "object")} AND ${subjectHoldsObject}
+    UNION ALL
+    ${edge("object", "subject")} AND ${objectHoldsSubject}`;
 };
 
 /**
  * The edges of one level of the graph, from and to `frontier` (its Apps
- * and workflows), every grant ever given (`edgeBranches`): each `from`
- * may hold the data of `to`. By node of the frontier: each node's are
- * those it alone would have found. One query, a term for each branch.
+ * and workflows), every grant ever given (`subjectHoldsObject`,
+ * `objectHoldsSubject`): each `from` may hold the data of `to`. By node
+ * of the frontier: each node's are those it alone would have found. One
+ * query; none for a frontier with nothing to look up.
  */
 const edgesOf = async (
   env: Env,
@@ -412,6 +359,9 @@ const edgesOf = async (
     ...frontierApps.map((id) => ["app", id] as const),
     ...workflows.map((id) => ["workflow", id] as const),
   ];
+  if (nodes.length === 0) {
+    return new Map();
+  }
   const rows = await drizzle(env.DB).all<{
     fromKind: string;
     fromId: string;
@@ -771,7 +721,7 @@ export const sourcesOfApps = async (
   };
   for (const row of rows) {
     const { type, app } = row;
-    add(own.get(nodeOf[type]?.(app) ?? appNode(app)), row);
+    add(own.get(nodeFrom(type, app)), row);
   }
   const granted = new Map(
     apps.map((app) => {

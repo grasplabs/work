@@ -2574,10 +2574,10 @@ describe("an App's data policy through workflows", () => {
       rolesOf(ada)
     );
     await classifiedOrdinary(admin, app);
-    // The read is granted with what reaches the second workflow read
-    // before the link lands: nothing. Then, before its batch, the link is
-    // granted (the App is sensitive again), and an admin, seeing that the
-    // second workflow holds nothing yet, classifies the App ordinary.
+    // Just before the read's batch, the link is granted (the App is
+    // sensitive again), and an admin, seeing that the second workflow
+    // holds nothing yet, classifies the App ordinary. The read's batch
+    // reads the graph as it lands, the link in it.
     const raced = racingDb(async () => {
       await grantPermission(env, admin, link.id, { version: null });
       await classifiedOrdinary(admin, app);
@@ -2605,13 +2605,77 @@ describe("an App's data policy through workflows", () => {
     });
   });
 
+  it("classifies an App sensitive again once a link reaches a workflow granted more before it", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const [first, second] = [await workflowOf(ada), await workflowOf(ada)];
+    const app = await appOf(ada);
+    await granted(ada, admin, startOn(app, first.id));
+    await classifiedOrdinary(admin, app);
+    // The second workflow reads more while nothing links it to the App.
+    await granted(ada, admin, mailFor(second.id));
+    const beforeLink = await outputOf(app);
+    // Then the first may start it, carrying what it reads back to the App.
+    await granted(ada, admin, {
+      subject: { type: "workflow", workflowId: first.id },
+      object: { type: "workflow", workflowId: second.id },
+      actions: ["start"],
+      binding: `START_${unique().toUpperCase()}`,
+    });
+
+    expect({ beforeLink, afterLink: await outputOf(app) }).toStrictEqual({
+      beforeLink: "ordinary",
+      afterLink: "sensitive",
+    });
+  });
+
+  it("leaves no App ordinary that an admin classifies as a grant reaching it lands", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    const app = await appOf(ada);
+    await granted(ada, admin, startOn(app, workflow.id));
+    // Classified just before the grant's batch: the grant takes it back.
+    const before = await requestPermission(
+      env,
+      ada,
+      mailFor(workflow.id),
+      rolesOf(ada)
+    );
+    const raced = racingDb(async () => {
+      await classifiedOrdinary(admin, app);
+    }, /^update "permissions" set "status"/iu);
+    await grantPermission({ ...env, DB: raced }, admin, before.id, {
+      version: null,
+    });
+    const afterRace = await outputOf(app);
+    // Classified under the policy read before a grant lands: refused.
+    const { generation } = await policyOf(env, appIdSchema.parse(app));
+    await granted(ada, admin, mailFor(workflow.id));
+    const stale = await outcome(
+      classifyOutput(env, admin, app, "ordinary", generation)
+    );
+
+    expect({
+      afterRace,
+      stale,
+      output: await outputOf(app),
+    }).toStrictEqual({
+      afterRace: "sensitive",
+      stale: "page.review_outdated",
+      output: "sensitive",
+    });
+  });
+
   it("lands grants given at once, an agent's among them, and classifies each App they reach", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
     const [starter, joining] = [await appOf(ada), await appOf(ada)];
     await granted(ada, admin, startOn(starter, workflow.id));
+    // `joining` starts it only through one of the grants given at once.
     await classifiedOrdinary(admin, starter);
+    await classifiedOrdinary(admin, joining);
     const trigger = await createTriggerResource(env, ada, {
       kind: "webhook",
       workflowId: workflow.id,
