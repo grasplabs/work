@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { callGate } from "./call-gate.ts";
+import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -138,17 +139,29 @@ const publishIn = (page: Page) =>
     .getByRole("button", { name: "Publish", exact: true })
     .filter({ visible: true });
 
-/** Publishes the draft on `page` to the team, from its bar's Publish. */
-const publish = async (page: Page): Promise<void> => {
+/**
+ * Publishes the draft on `page` to the team, from its bar's Publish, once
+ * core answered the publish (`core`, the page's, from before it opened).
+ */
+const publish = async (
+  page: Page,
+  core: ReturnType<typeof coreAnswers>
+): Promise<void> => {
+  const live = toastSaying(page, / is live/u);
+  // An earlier publish's toast gone first (it shows for a few seconds):
+  // the one after this publish is then its own.
+  await expect(live).toHaveCount(0, pageRead);
   await publishIn(page).click();
   const dialog = page.getByRole("dialog", { name: /^Publish /u });
-  await dialog.getByRole("button", { name: "Publish", exact: true }).click();
-  const live = toastSaying(page, / is live/u);
+  await core.answerTo(["drafts", "publish"], async () => {
+    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+  });
+  // Then the dialog closes, and the page reads its data again before it
+  // says it is live.
+  await expect(dialog).toHaveCount(0, pageRead);
   await expect(live).toBeVisible(pageRead);
   // Nothing but a publish changes what is live: no Undo.
   await expect(live.getByRole("button", { name: "Undo" })).toHaveCount(0);
-  // Closed once published, before the bar's next action.
-  await expect(dialog).toHaveCount(0);
 };
 
 /** A workflow's version as History names it, `vN`. */
@@ -162,6 +175,7 @@ test("a builder writes a workflow's definition, fixes what core finds, shares it
 }) => {
   const { builder } = peopleIn("workflowEditor");
   const page = await pageOf(builder);
+  const core = coreAnswers(page);
   const reads = await callGate(page, '["workflowResources","draft"]');
   await create(page, builder);
   // Where it stands, in its bar: beside the docked chat it gives way to the
@@ -189,7 +203,7 @@ test("a builder writes a workflow's definition, fixes what core finds, shares it
   await save(page, definition("done"));
   await expect(page.getByText(passes)).toBeVisible();
   await expect(problems).toHaveCount(0);
-  await publish(page);
+  await publish(page, core);
   // Its History names the version its team has.
   await section(page, "History");
   await expect(page.getByText("Your team has this one")).toBeVisible(pageRead);
@@ -208,7 +222,14 @@ test("a builder writes a workflow's definition, fixes what core finds, shares it
   // of it, which may come after the conflict below shows.
   reads.hold();
   await save(other, definition("theirs"));
-  await page.getByRole("button", { name: "Check and save" }).click();
+  // Core refuses it: theirs landed first.
+  await core.answerTo(
+    ["workflowResources", "edit"],
+    async () => {
+      await page.getByRole("button", { name: "Check and save" }).click();
+    },
+    { refused: "draft.conflict" }
+  );
   await expect(
     page.getByText("Someone changed this draft since you read it.", {
       exact: false,
@@ -232,6 +253,7 @@ test("a builder sees every declared branch of the checked definition, a test run
 }) => {
   const { builder } = peopleIn("workflowDiagram");
   const page = await pageOf(builder);
+  const core = coreAnswers(page);
   const name = await create(page, builder);
 
   await save(page, routing());
@@ -246,7 +268,7 @@ test("a builder sees every declared branch of the checked definition, a test run
     await expect(diagram.getByRole("listitem", { name: task })).toBeVisible();
   }
 
-  await publish(page);
+  await publish(page, core);
 
   // A run of the live version, started with Run in the bar.
   await page.getByRole("button", { name: "Run", exact: true }).click();
@@ -262,7 +284,7 @@ test("a builder sees every declared branch of the checked definition, a test run
   // A second version, published as the first was.
   await save(page, definition("done"));
   await expect(page.getByText(passes)).toBeVisible();
-  await publish(page);
+  await publish(page, core);
 
   // Runs: the run of version 1, on its own page, with what it returned to
   // whoever started it, and in its Workshop each step its journal recorded
@@ -329,10 +351,17 @@ test("a builder sees every declared branch of the checked definition, a test run
     .getByRole("alertdialog")
     .getByRole("button", { name: "Restore", exact: true })
     .click();
-  await publish(page);
+  const listed = await versions.getByRole("listitem").count();
+  await publish(page, core);
+  // The new version listed first, as the team's: the version before it
+  // said so too, until History read the list again.
+  await expect(versions.getByRole("listitem")).toHaveCount(
+    listed + 1,
+    pageRead
+  );
   await expect(
     versions.getByRole("listitem").first().getByText("Your team has this one")
-  ).toBeVisible(pageRead);
+  ).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name })).toBeAttached();
 });
 
@@ -341,6 +370,7 @@ test("a builder changes one step on the Flow, saved as the draft's next change, 
 }) => {
   const { builder } = peopleIn("workflowDiagram");
   const page = await pageOf(builder);
+  const core = coreAnswers(page);
   await create(page, builder);
   await save(page, routing());
   await expect(page.getByText(passes)).toBeVisible();
@@ -354,7 +384,11 @@ test("a builder changes one step on the Flow, saved as the draft's next change, 
   await step
     .getByLabel("The step, as JSON")
     .fill(JSON.stringify({ type: "wait", for: "1 second", title: "hi ada" }));
-  await step.getByRole("button", { name: "Check and save" }).click();
+  // Core checks and saves it as the draft's next change; then the step
+  // closes.
+  await core.answerTo(["workflowResources", "define"], async () => {
+    await step.getByRole("button", { name: "Check and save" }).click();
+  });
   await expect(step).toBeHidden();
 
   await definitionOf(page);

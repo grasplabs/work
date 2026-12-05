@@ -37,6 +37,7 @@ import { deploySecrets } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
+import { operationStateOf } from "../hosting/operation.ts";
 import { notStartedOf } from "../provision/queries.ts";
 import { targetOf } from "../rollout/desired.ts";
 import type { ChannelReleases } from "../rollout/desired.ts";
@@ -61,9 +62,11 @@ const recordedClients = async (db: AdminDatabase, only?: string) => {
       status: clients.status,
       channel: clients.channel,
       pinnedReleaseId: clients.pinnedReleaseId,
-      lastDeploy: {
+      operation: {
         releaseId: clientProvisions.releaseId,
+        change: clientProvisions.change,
         status: clientProvisions.status,
+        step: clientProvisions.step,
         at: clientProvisions.updatedAt,
       },
     })
@@ -86,11 +89,26 @@ const recordedClients = async (db: AdminDatabase, only?: string) => {
     runs.add(releaseId);
     releasesOf.set(clientId, runs);
   }
-  return rows.map((row) => {
-    const runs = releasesOf.get(row.id) ?? new Set();
+  return rows.map(({ operation, ...row }) => {
+    const state = operationStateOf(row.status, operation ?? undefined);
+    // Taken back, what's on record of its Workers is stopped: it runs
+    // nothing until its release is up again.
+    const runs =
+      state.setup === "returning"
+        ? new Set<string | null>()
+        : (releasesOf.get(row.id) ?? new Set());
     const [one = null] = runs.size === 1 ? runs : [];
     return {
       ...row,
+      state,
+      lastDeploy:
+        operation === null || state.last === null
+          ? null
+          : {
+              releaseId: operation.releaseId,
+              status: state.last.state,
+              at: operation.at,
+            },
       release: one,
       running: [...runs].filter((id) => id !== null),
     };
@@ -218,9 +236,23 @@ const stoppedChannels = async (
   );
 };
 
-/** Where client `row`'s rollout stands (`GridRow["rollout"]`). */
+/** A rollout with nothing of it: no failure, nothing behind, nothing stopped. */
+const noRollout: GridRow["rollout"] = {
+  failed: null,
+  retried: null,
+  behind: 0,
+  channelStopped: null,
+};
+
+/**
+ * Where client `row`'s rollout stands (`GridRow["rollout"]`): nowhere
+ * while it's taken back, as no rollout reaches it until it's live again.
+ */
 const rolloutOf = (
-  row: Pick<GridRow, "id" | "channel" | "pinnedReleaseId" | "release"> & {
+  row: Pick<
+    GridRow,
+    "id" | "channel" | "pinnedReleaseId" | "release" | "state"
+  > & {
     running: readonly string[];
   },
   {
@@ -236,11 +268,14 @@ const rolloutOf = (
     stopped: ReadonlyMap<Channel, string>;
     built: ReadonlyMap<string, number>;
   }
-): GridRow["rollout"] => ({
-  ...failedOf(row, row.release, failed.get(row.id), targets, current),
-  behind: releasesBehind(built, row.running, targetOf(row, targets)),
-  channelStopped: stopped.get(row.channel) ?? null,
-});
+): GridRow["rollout"] =>
+  row.state.setup === "returning"
+    ? noRollout
+    : {
+        ...failedOf(row, row.release, failed.get(row.id), targets, current),
+        behind: releasesBehind(built, row.running, targetOf(row, targets)),
+        channelStopped: stopped.get(row.channel) ?? null,
+      };
 
 /** What `task` answers, or `fallback` when it throws, logged as `event`. */
 const orElse = async <T>(
@@ -263,23 +298,22 @@ const runReadMs = 2000;
 /**
  * What waits for staff in a client's provisioning (`GridRow["setup"]`):
  * read only for a client being provisioned, its run only while its
- * operation says running, so a grid of live clients reads nothing more.
+ * change goes (`OperationState`), so a grid of live clients reads
+ * nothing more.
  */
 const setupOf = async (
   env: Env,
   db: AdminDatabase,
-  row: Pick<GridRow, "id" | "status" | "lastDeploy">
+  row: Pick<GridRow, "id" | "state">
 ): Promise<GridRow["setup"]> => {
-  if (row.status !== "provisioning") {
+  const { setup, last } = row.state;
+  if (setup === null) {
     return null;
   }
-  if (row.lastDeploy === null) {
+  if (last === null) {
     return { state: "not_started", why: await notStartedOf(env, db, row.id) };
   }
-  if (row.lastDeploy.status === "done") {
-    return null;
-  }
-  if (row.lastDeploy.status !== "failed") {
+  if (last.state !== "failed") {
     // Its run read within a short deadline, a failure this row's alone: a
     // slow or failing read never stalls or breaks the grid (`unread`).
     const read = await within(

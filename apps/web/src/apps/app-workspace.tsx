@@ -275,7 +275,6 @@ const MoreMenu = ({
                 replace
                 search={(held) => ({
                   view: held.view,
-                  project: held.project,
                   width: held.width,
                   env: "live",
                 })}
@@ -624,7 +623,6 @@ const TeamViewBar = ({ app }: { app: string }) => {
             replace
             search={(held) => ({
               view: held.view,
-              project: held.project,
               width: held.width,
               env: undefined,
             })}
@@ -1423,7 +1421,7 @@ const Archived = ({
 /** Where the workspace is, as its address says (`/apps/$app`'s search). */
 interface WorkspaceAt {
   app: ViewedApp;
-  /** The way back: the Apps, or the project it was opened from. */
+  /** The way back: the Apps. */
   back: Crumb;
   view: WorkspaceView;
   /** Draft or Live (`?env=live`): what Preview, Code and Data show. */
@@ -1450,7 +1448,7 @@ const Workspace = ({
   const navigate = useNavigate();
   const core = useCore();
   // Its current version's card picture, taken in the background while it
-  // has none (card-picture.ts); dropped on leaving before it starts.
+  // has none (card-picture.ts); stopped on leaving, started or not.
   useEffect(
     () =>
       app.currentVersion === null

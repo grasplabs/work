@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import type { ProjectSummary } from "@grasp-os/shared/projects";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
@@ -25,9 +24,9 @@ import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { CoreConnection } from "./core-connection.ts";
 import { loadFromCore } from "./load-from-core.tsx";
 import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
+import { Route as appsRoute } from "./routes/_shell.apps.index.tsx";
 import { Route as connectMicrosoftRoute } from "./routes/_shell.connect-microsoft.tsx";
 import { Route as inboxRoute } from "./routes/_shell.inbox.tsx";
-import { Route as projectsRoute } from "./routes/_shell.projects.index.tsx";
 import { Route as auditRoute } from "./routes/_shell.settings.audit.tsx";
 import { Route as shellRoute } from "./routes/_shell.tsx";
 import { Route as signInRoute } from "./routes/sign-in.tsx";
@@ -65,15 +64,6 @@ const admin: Identity = {
 
 /** One of Grasp's staff, in a client's Grasp. */
 const staff: Identity = { ...admin, userId: "staff-1", staff: true };
-
-const launch: ProjectSummary = {
-  id: "project-1",
-  name: "Spring launch",
-  description: "Ship the spring range",
-  icon: "folder",
-  role: "builder",
-  counts: { apps: 0, workflows: 0, connections: 0 },
-};
 
 /** An unread question in the inbox, which showing it marks read. */
 const feed: WaitingFeed = {
@@ -119,7 +109,7 @@ const Frame = () => (
       <Link to="/inbox">Inbox</Link>
       <Link to="/settings/audit">Audit trail</Link>
       <Link to="/connect-microsoft">Connect Microsoft 365</Link>
-      <Link to="/projects">Projects</Link>
+      <Link to="/apps">Apps</Link>
     </nav>
     <Outlet />
   </>
@@ -139,15 +129,15 @@ const placed = <Page extends { update: (options: never) => unknown }>(
     getParentRoute: () => parent,
   } as never) as ReturnType<Page["update"]>;
 
-/** What core says of a project it doesn't have. */
-const noSuchProject = (): Error =>
-  Object.assign(new Error("No such project"), { code: "project.not_found" });
+/** What core says of an App it doesn't have. */
+const noSuchApp = (): Error =>
+  Object.assign(new Error("No such App"), { code: "app.not_found" });
 
 /**
  * The app's pages under a frame of links to them, from an empty start
  * page, for `who` signed in, over the tab's connection to a fake core:
  * every call the pages make, by name, in order, from the start page on;
- * each of `failing` refused once, as a project core doesn't have; each of
+ * each of `failing` refused once, as an App core doesn't have; each of
  * `held` answered only once let go (`letGo`). `expire` ends the session
  * under the page, as one that ran out meanwhile.
  */
@@ -162,7 +152,7 @@ const shown = async ({
     held.map((name) => [name, Promise.withResolvers<boolean>()])
   );
   const answers: Record<string, () => unknown> = {
-    "projects.list": () => [launch],
+    "apps.overview": () => [],
     "waiting.list": () => feed,
     "notifications.markRead": () => null,
     "unknownOutcomes.listAll": () => [],
@@ -189,7 +179,7 @@ const shown = async ({
                   await gates.get(name)?.promise;
                   const answer = answers[name];
                   if (toFail.delete(name)) {
-                    throw noSuchProject();
+                    throw noSuchApp();
                   }
                   if (answer === undefined) {
                     throw new Error("Not in this test");
@@ -256,7 +246,7 @@ const shown = async ({
     component: () => <p>Log</p>,
   });
   const pages = [
-    placed(projectsRoute, "/projects/", shell),
+    placed(appsRoute, "/apps/", shell),
     placed(inboxRoute, "/inbox", shell),
     placed(auditRoute, "/settings/audit", shell),
     placed(connectMicrosoftRoute, "/connect-microsoft", shell),
@@ -381,29 +371,29 @@ describe("going from page to page", () => {
   it("reads a page as its link is pointed at, and shows it on the click without reading again", async () => {
     const { asked } = await shown();
     expect(asked).toStrictEqual([]);
-    pointAt("Projects");
+    pointAt("Apps");
     await vi.waitFor(() => {
-      expect(asked).toStrictEqual(["projects.list"]);
+      expect(asked).toStrictEqual(["apps.overview"]);
     });
-    await open("Projects");
+    await open("Apps");
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("Spring launch");
+      expect(document.body.textContent).toContain("No Apps yet");
     });
-    expect(asked).toStrictEqual(["projects.list"]);
+    expect(asked).toStrictEqual(["apps.overview"]);
   });
 
   it("reads a page again on the click when its read didn't load as its link was pointed at", async () => {
-    const { asked } = await shown({ failing: ["projects.list"] });
-    pointAt("Projects");
+    const { asked } = await shown({ failing: ["apps.overview"] });
+    pointAt("Apps");
     await vi.waitFor(() => {
-      expect(asked).toStrictEqual(["projects.list"]);
+      expect(asked).toStrictEqual(["apps.overview"]);
     });
     await settled();
-    await open("Projects");
+    await open("Apps");
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("Spring launch");
+      expect(document.body.textContent).toContain("No Apps yet");
     });
-    expect(asked).toStrictEqual(["projects.list", "projects.list"]);
+    expect(asked).toStrictEqual(["apps.overview", "apps.overview"]);
   });
 
   it("shows a page whose unawaited read loaded as its link was pointed at without reading again", async () => {
@@ -455,16 +445,16 @@ describe("going from page to page", () => {
 
   it("shows the page's own state when the click comes while a read that then fails is still under way", async () => {
     const { asked, letGo } = await shown({
-      failing: ["projects.list"],
-      held: ["projects.list"],
+      failing: ["apps.overview"],
+      held: ["apps.overview"],
     });
-    pointAt("Projects");
+    pointAt("Apps");
     await vi.waitFor(() => {
-      expect(asked).toStrictEqual(["projects.list"]);
+      expect(asked).toStrictEqual(["apps.overview"]);
     });
-    await open("Projects");
+    await open("Apps");
     act(() => {
-      letGo("projects.list");
+      letGo("apps.overview");
     });
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("This page is not here");
@@ -472,7 +462,7 @@ describe("going from page to page", () => {
     expect({
       asked,
       routeError: document.body.textContent.includes("This page didn't load"),
-    }).toStrictEqual({ asked: ["projects.list"], routeError: false });
+    }).toStrictEqual({ asked: ["apps.overview"], routeError: false });
   });
 
   it("asks core nothing for a page whose read does more than read until it is opened", async () => {
@@ -481,12 +471,12 @@ describe("going from page to page", () => {
     pointAt("Audit trail");
     pointAt("Connect Microsoft 365");
     // Pointed at last, so read last: by then the others' turns have come.
-    pointAt("Projects");
+    pointAt("Apps");
     await vi.waitFor(() => {
-      expect(asked).toContain("projects.list");
+      expect(asked).toContain("apps.overview");
     });
     await settled();
-    expect(asked).toStrictEqual(["projects.list"]);
+    expect(asked).toStrictEqual(["apps.overview"]);
     // Opened, the Inbox reads what waits, and marks what it shows read.
     await open("Inbox");
     await vi.waitFor(() => {
@@ -502,7 +492,7 @@ describe("going from page to page", () => {
     setActiveChat("chat-1");
     expire();
     // The shell sends a link's read to sign in again, which isn't read ahead.
-    pointAt("Projects");
+    pointAt("Apps");
     await pastReadAhead();
     expect({
       asked,
@@ -513,14 +503,14 @@ describe("going from page to page", () => {
 
   it("reads nothing ahead for Grasp's staff, whose every read core audits", async () => {
     const { asked } = await shown({ who: staff });
-    pointAt("Projects");
+    pointAt("Apps");
     await pastReadAhead();
     expect(asked).toStrictEqual([]);
     // Opened, the page is read as it is for anyone.
-    await open("Projects");
+    await open("Apps");
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("Spring launch");
+      expect(document.body.textContent).toContain("No Apps yet");
     });
-    expect(asked).toStrictEqual(["projects.list"]);
+    expect(asked).toStrictEqual(["apps.overview"]);
   });
 });

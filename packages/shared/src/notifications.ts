@@ -77,7 +77,10 @@ export interface TriggerWorkflowChangedNotification {
  * mailbox, a drive): the provider refused access (`refused`: connect then
  * asks only daily, until the connection is signed in to again or its
  * access is given back), or its reads kept failing (`failed`: connect
- * goes on trying). Their triggers there start nothing new meanwhile.
+ * goes on trying), as the service isn't switched on for Grasp
+ * (`service_off`: no change to the connection helps, only Grasp's
+ * support) or for another cause. Their triggers there start nothing new
+ * meanwhile.
  */
 export interface EventsStoppedNotification {
   id: string;
@@ -88,11 +91,29 @@ export interface EventsStoppedNotification {
   event: string;
   /** The part of the connection (a mailbox, a drive); null for the account's own. */
   resource: string | null;
-  reason: "refused" | "failed";
+  reason: "refused" | "failed" | "service_off";
   /** When connect stopped hearing it (ISO 8601). */
   at: string;
   read: boolean;
 }
+
+/**
+ * What connect's audit events of a source say of it (connect's events.ts
+ * `sourceEntry`), as core reads them to tell the owners of the triggers
+ * listening there (core's connector-source-notices.ts): its event type
+ * and part (none for the account's own); on a poll's record, since when
+ * the source has been leaving records out (`droppingSince`); and on a
+ * stop for failures in a row, that the last of them was the service not
+ * switched on for Grasp (`serviceOff`). Its other members are the
+ * record's own.
+ */
+export const sourceEventDetailSchema = z.object({
+  type: z.string(),
+  resource: z.string().optional(),
+  droppingSince: z.number().optional(),
+  serviceOff: z.literal(true).optional(),
+});
+export type SourceEventDetail = z.infer<typeof sourceEventDetailSchema>;
 
 /**
  * Connect began leaving out records where the person's triggers listen,

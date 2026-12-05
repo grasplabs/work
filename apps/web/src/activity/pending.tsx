@@ -10,6 +10,7 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, ph, plural, select } from "@lingui/core/macro";
 
+import { eventNameOf } from "../connections/event-names.ts";
 import type { Session } from "../core.ts";
 import {
   appName,
@@ -326,7 +327,7 @@ const scheduleOf = (
 /**
  * A trigger asking to start its workflow: what kind it is, the workflow
  * by its name, what it listens to, and a connection's trigger's event in
- * its connector's words (what it listens to otherwise). Undefined for any
+ * words (`eventNameOf`; what it listens to otherwise). Undefined for any
  * other request.
  */
 export const triggerStartOf = ({
@@ -345,19 +346,25 @@ export const triggerStartOf = ({
     return undefined;
   }
   const what = triggerDescription(trigger);
+  // A connection's trigger's event by its type, as the trigger kept it
+  // otherwise (`eventNameOf`); a webhook's type is the source's own word.
+  const event =
+    trigger.kind === "connector"
+      ? eventNameOf(trigger.event, trigger.eventDescription)
+      : null;
   return {
     kind: trigger.kind,
     workflow: workflowNames?.[object.workflowId] ?? object.workflowId,
     what,
-    event: trigger.eventDescription ?? what,
+    event: event ?? what,
   };
 };
 
 /**
  * A trigger asking to start its workflow, by its kind and the workflow; a
  * webhook trigger by its source too (`triggerDescription`), as an admin
- * may have several, and a connection's trigger by its event, in its
- * connector's words. The others say no more: a connection trigger's own
+ * may have several, and a connection's trigger by its event, in words
+ * (`eventNameOf`). The others say no more: a connection trigger's own
  * request to hear its connection says where it listens.
  */
 const startAskers = {

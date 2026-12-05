@@ -6,7 +6,9 @@
  * Core's `typegen` runs it, and CI refuses the file when it is stale.
  *
  * It reads what the release serves, the way it serves it: the connectors
- * connect's build bundles (`connectorEntries`), grouped into contracts as
+ * connect's build bundles (`connectorEntries`), each manifest as its
+ * bundled code answers it in an isolate that reaches nothing, never run
+ * in Node (`connectorManifests`), grouped into contracts as
  * connect groups them (`generatedContracts`), and each action's JSON
  * Schemas read as core reads them for a binding (`readContractSchema`). An
  * action core can't read can't be bound, so it isn't in the catalog
@@ -18,19 +20,15 @@
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
-import {
-  connectorManifestSchema,
-  generatedContracts,
-} from "@grasp-os/runtime/connector";
+import { generatedContracts } from "@grasp-os/runtime/connector";
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { CatalogAction } from "@grasp-os/runtime/host";
 import { toolClassOf } from "@grasp-os/shared/connect";
 import type { ToolClass } from "@grasp-os/shared/connect";
-import { z } from "zod";
 
-import { connectorEntries } from "../connect/build.ts";
+import { connectorEntries, connectorManifests } from "../connect/build.ts";
 import { readContractSchema } from "./src/connector-contracts.ts";
 
 const catalogFile = path.join(
@@ -47,25 +45,15 @@ const classesFile = path.join(
   "src/native-tool-classes.gen.ts"
 );
 
-/** A connector's module, as connect's build reads it. */
-const moduleSchema = z.object({
-  default: z.object({ manifest: z.unknown() }),
-});
-
 /**
- * Every generated contract of the connectors at `entries`, by its actions:
- * the release's here, and core's tests' (test/global-setup.ts).
+ * Every generated contract of the connectors of `manifests`, by its
+ * actions: the release's here, and core's tests' (test/global-setup.ts).
  */
-export const catalogOf = async (
-  entries: readonly string[]
-): Promise<Map<string, Map<string, CatalogAction>>> => {
+export const catalogOf = (
+  manifests: readonly ConnectorManifest[]
+): Map<string, Map<string, CatalogAction>> => {
   const catalog = new Map<string, Map<string, CatalogAction>>();
-  for (const entry of entries) {
-    const loaded = moduleSchema.parse(
-      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      await import(pathToFileURL(entry).href)
-    );
-    const manifest = connectorManifestSchema.parse(loaded.default.manifest);
+  for (const manifest of manifests) {
     for (const [contract, served] of generatedContracts(manifest)) {
       const actions = new Map<string, CatalogAction>();
       for (const [action, { declared }] of served) {
@@ -87,26 +75,13 @@ export const catalogOf = async (
   return catalog;
 };
 
-/** The manifests of the connectors at `entries`, one at a time. */
-const manifestsOf = async (entries: readonly string[]) => {
-  const manifests = [];
-  for (const entry of entries) {
-    const loaded = moduleSchema.parse(
-      // oxlint-disable-next-line no-await-in-loop -- one connector at a time
-      await import(pathToFileURL(entry).href)
-    );
-    manifests.push(connectorManifestSchema.parse(loaded.default.manifest));
-  }
-  return manifests;
-};
-
 /**
  * Each native tool's class, by its connector's provider, then its name, as
  * its manifest declares it (`toolClassOf`). Two connectors of one provider
  * declaring the same tool would leave its class ambiguous: refused.
  */
 export const toolClassesOf = (
-  manifests: readonly z.infer<typeof connectorManifestSchema>[]
+  manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, ToolClass>> => {
   const classes = new Map<string, Map<string, ToolClass>>();
   // A connector serving its vendor's MCP server isn't native: connect
@@ -137,7 +112,7 @@ export type ItemRead = "item" | "file";
  * file's (`answersFile`), read as text only when asked.
  */
 export const itemReadsOf = (
-  manifests: readonly z.infer<typeof connectorManifestSchema>[]
+  manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, ItemRead>> => {
   const reads = new Map<string, Map<string, ItemRead>>();
   for (const { provider, actions } of manifests) {
@@ -160,7 +135,7 @@ export const itemReadsOf = (
  * provider with none is in none.
  */
 export const syncsOf = (
-  manifests: readonly z.infer<typeof connectorManifestSchema>[]
+  manifests: readonly ConnectorManifest[]
 ): Map<string, Set<string>> => {
   const syncs = new Map<string, Set<string>>();
   for (const { provider, syncs: feeds = {} } of manifests) {
@@ -188,7 +163,7 @@ export interface MailTool {
  * holding the addresses it mails, none for one that mails no one.
  */
 export const mailToolsOf = (
-  manifests: readonly z.infer<typeof connectorManifestSchema>[]
+  manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, MailTool>> => {
   const mailTools = new Map<string, Map<string, MailTool>>();
   for (const { provider, actions } of manifests) {
@@ -215,7 +190,7 @@ export const mailToolsOf = (
  * none.
  */
 export const tenantsOf = (
-  manifests: readonly z.infer<typeof connectorManifestSchema>[]
+  manifests: readonly ConnectorManifest[]
 ): Map<string, string> =>
   new Map(
     manifests.flatMap(({ provider, signIn }) =>
@@ -357,9 +332,8 @@ ${byKey(tenants)
 `;
 
 if (import.meta.main) {
-  const entries = connectorEntries();
-  writeFileSync(catalogFile, connectorCatalogSource(await catalogOf(entries)));
-  const manifests = await manifestsOf(entries);
+  const manifests = await connectorManifests(connectorEntries());
+  writeFileSync(catalogFile, connectorCatalogSource(catalogOf(manifests)));
   writeFileSync(
     classesFile,
     toolClassesSource(

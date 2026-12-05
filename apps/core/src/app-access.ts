@@ -27,7 +27,6 @@ import { memberFrom, memberReads } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
 import { apps, appMembers, teamMembers } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { viaProjectSql } from "./project-sql.ts";
 import {
   ceilingOf,
   roleFromMembers,
@@ -39,11 +38,9 @@ import type { SharedRole } from "./sharing.ts";
 //
 // - the organization's admins, who manage every App, as builders;
 // - its owner, the person who created it, as a builder;
-// - the people, teams and projects it is shared with (`app_members`), in
-//   the role it is shared with them in; someone in several (as a person,
-//   through a team or through a project they are in) has the highest.
-//   Being in a project reaches only what is shared with it, never what is
-//   merely filed in it (projects.ts).
+// - the people and teams it is shared with (`app_members`), in the role
+//   it is shared with them in; someone in several (as a person and
+//   through a team) has the highest.
 //
 // The person's role in the organization caps their role in an App: only
 // admins and builders build, so someone whose role there is `user` works
@@ -167,9 +164,8 @@ export const decidedAppRole = (
 
 /**
  * The shares of App `app` that may be `userId`'s, as a statement to batch
- * with others: theirs as a person, those of a project they are in, and
- * every team's, of which `theirShares` keeps those of the teams they are
- * in. Each with whether `userId` is a guest when it runs.
+ * with others: theirs as a person, and every team's, of which
+ * `theirShares` keeps those of the teams they are in. Each with whether `userId` is a guest when it runs.
  */
 export const appSharesRead = (
   db: DrizzleD1Database,
@@ -194,7 +190,6 @@ export const appSharesRead = (
             eq(appMembers.memberType, "person"),
             eq(appMembers.memberId, userId)
           ),
-          viaProjectSql(appMembers.memberType, appMembers.memberId, userId),
           eq(appMembers.memberType, "team")
         )
       )
@@ -204,9 +199,9 @@ export const appSharesRead = (
 type ShareRow = Awaited<ReturnType<typeof appSharesRead>>[number];
 
 /**
- * Of `rows`, the shares that are `by`'s (`rowsOf`): as a person, through
- * a project they are in, or through one of their teams (`by.teams`); a
- * guest's, only a share with them as a person.
+ * Of `rows`, the shares that are `by`'s (`rowsOf`): as a person, or
+ * through one of their teams (`by.teams`); a guest's, only a share with
+ * them as a person.
  */
 const theirShares = (
   rows: readonly ShareRow[],
@@ -214,10 +209,15 @@ const theirShares = (
   guest: boolean
 ): ShareRow[] =>
   rows.filter(({ memberType, memberId }) => {
-    if (guest) {
-      return memberType === "person" && memberId === by.userId;
+    if (memberType === "person") {
+      return memberId === by.userId;
     }
-    return memberType !== "team" || by.teams.some(({ id }) => id === memberId);
+    // A guest's only as a person; any other kind of row is nobody's.
+    return (
+      !guest &&
+      memberType === "team" &&
+      by.teams.some(({ id }) => id === memberId)
+    );
   });
 
 /**
@@ -508,14 +508,14 @@ export const appsFoundBy = (env: Env, by: Person): SQL | undefined => {
  * away yet.
  */
 export const appsOwnedOrSharedNow = (userId: string): SQL =>
-  sql`(${apps.ownerId} = ${userId} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${apps.id} AND ((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${userId}) OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (SELECT ${teamMembers.teamId} FROM ${teamMembers} WHERE ${teamMembers.userId} = ${userId})) OR ${viaProjectSql(appMembers.memberType, appMembers.memberId, userId)})))`;
+  sql`(${apps.ownerId} = ${userId} OR EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${apps.id} AND ((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${userId}) OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (SELECT ${teamMembers.teamId} FROM ${teamMembers} WHERE ${teamMembers.userId} = ${userId})))))`;
 
 /**
  * That an `app_members` row is `by`'s when the statement runs: their own,
- * a team's they are in then, or a project's (`viaProjectSql`).
+ * or a team's they are in then.
  */
 const theirRows = (by: Pick<Person, "userId">): SQL =>
-  sql`((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${by.userId}) OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (SELECT ${teamMembers.teamId} FROM ${teamMembers} WHERE ${teamMembers.userId} = ${by.userId})) OR ${viaProjectSql(appMembers.memberType, appMembers.memberId, by.userId)})`;
+  sql`((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${by.userId}) OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (SELECT ${teamMembers.teamId} FROM ${teamMembers} WHERE ${teamMembers.userId} = ${by.userId})))`;
 
 /** That `by` owns App `app` when the statement runs. */
 const ownedBy = (by: Pick<Person, "userId">, app: AppId): SQL =>

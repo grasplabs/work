@@ -167,7 +167,7 @@ type Stephen = StephenSignals | "waiting" | "unread" | null;
 /** How a live company's Stephen fares, as its core answers its page now (`useOrgReadNow`). */
 const useStephen = (setup: ClientSetup): Stephen => {
   const read = useOrgReadNow();
-  if (setup.provisioning.client?.status !== "active") {
+  if (!setup.provisioning.state.live) {
     return null;
   }
   if (read === null) {
@@ -224,10 +224,11 @@ export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
   if (provisioning.phase === "placing") {
     needs.push({ kind: "not_started", why: provisioning.notStarted });
   }
-  if (deploy !== null && deployNeedsStaff(setup)) {
+  const active = provisioning.state.live;
+  // A rollout's deploy is a live client's.
+  if (active && deploy !== null && deployNeedsStaff(setup)) {
     needs.push({ kind: "deploy", deploy });
   }
-  const active = provisioning.client?.status === "active";
   if (active && secretsWaiting(setup.account)) {
     needs.push({ kind: "secrets" });
   }
@@ -296,7 +297,7 @@ const needWords = (need: PlatformNeed): ReactNode => {
 };
 
 /** How a company's platform stands, as one word. */
-type Standing = "setup" | "healthy" | "attention" | "offboarded";
+type Standing = "setup" | "returning" | "healthy" | "attention" | "offboarded";
 
 const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
   if (setup.provisioning.client?.status === "offboarded") {
@@ -305,19 +306,30 @@ const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
   if (needs.length > 0) {
     return "attention";
   }
-  return setup.provisioning.client?.status === "active" ? "healthy" : "setup";
+  if (setup.provisioning.state.live) {
+    return "healthy";
+  }
+  // Live before, it's set up again: being taken back, not brand new.
+  return setup.provisioning.state.setup === "returning" ? "returning" : "setup";
 };
 
 const standingWords: Record<Standing, string> = {
   setup: "Being set up",
+  returning: "Being taken back",
   healthy: "Healthy",
   attention: "Needs a look",
   offboarded: "Offboarded",
 };
 
-/** The release its core runs: the one its people meet. */
+/**
+ * The release its core runs: the one its people meet. None while it's
+ * taken back: what's on record is stopped, until its release is up again.
+ */
 export const releaseOf = (setup: ClientSetup): string | null =>
-  setup.workers.find(({ worker }) => worker === "core")?.releaseId ?? null;
+  setup.provisioning.state.setup === "returning"
+    ? null
+    : (setup.workers.find(({ worker }) => worker === "core")?.releaseId ??
+      null);
 
 /**
  * Retry now: resumes its provisioning as the staff member
@@ -435,9 +447,9 @@ const StoppedAction = ({
   if (needs.some(({ kind }) => kind === "deploy")) {
     return <RetryDeploy clientId={clientId} />;
   }
-  return setup.provisioning.client?.status === "provisioning" ? (
+  return setup.provisioning.state.setup === null ? null : (
     <RetryNow clientId={clientId} />
-  ) : null;
+  );
 };
 
 /** How long a company's progress stays on its Setup once it is ready. */
@@ -518,6 +530,7 @@ const styles = stylex.create({
 
 const standingTones: Readonly<Record<Standing, BadgeVariant>> = {
   setup: "default",
+  returning: "default",
   healthy: "success",
   attention: "warning",
   offboarded: "default",
@@ -538,7 +551,7 @@ const lastDeployWords = (deploy: ClientSetup["deploy"]): ReactNode => {
 
 /** Whether it is set up, in a few words: done (when), going (its steps below), or not started. */
 const setUpFact = (
-  client: ProvisioningView["client"],
+  state: ProvisioningView["state"],
   progress: ProvisioningProgress | null
 ): KeyValueItem => {
   if (progress?.state === "ready" && progress.readyAt !== null) {
@@ -551,7 +564,7 @@ const setUpFact = (
   let value = "Every step done";
   if (progress !== null) {
     value = "Going: its steps are below";
-  } else if (client === null || client.status === "provisioning") {
+  } else if (state.setup !== null) {
     value = "Not started";
   }
   return { id: "setup", label: "Set up", value };
@@ -579,6 +592,9 @@ const statusFacts = (
         ? `Nothing live yet, on ${channelWords[client.channel]}`
         : `${runs} on ${channelWords[client.channel]}${pinned === null ? "" : ", pinned"}`;
   }
+  // Being taken back, what ran before is stopped and its setting up
+  // is below: no release, deploy or setting up to state of it here.
+  const returning = provisioning.state.setup === "returning";
   return [
     standing === "waiting"
       ? { id: "health", label: "Health", value: "", loading: true }
@@ -598,10 +614,20 @@ const statusFacts = (
       mono: true,
       copyable: provisioning.hostname ?? undefined,
     },
-    { id: "release", label: "Release", value: release },
-    { id: "deploy", label: "Last deploy", value: lastDeployWords(deploy) },
-    // Left out while its steps couldn't be read: their part says so.
-    ...(progress === undefined ? [] : [setUpFact(client, progress)]),
+    ...(returning
+      ? []
+      : [
+          { id: "release", label: "Release", value: release },
+          {
+            id: "deploy",
+            label: "Last deploy",
+            value: lastDeployWords(deploy),
+          },
+          // Left out while its steps couldn't be read: their part says so.
+          ...(progress === undefined
+            ? []
+            : [setUpFact(provisioning.state, progress)]),
+        ]),
   ];
 };
 
@@ -901,7 +927,8 @@ const WorkersPart = ({
   setup: ClientSetup;
 }) => {
   const { workers, resources } = setup;
-  if (workers.length === 0) {
+  // Being taken back, the Workers on record are stopped: none is live.
+  if (workers.length === 0 || setup.provisioning.state.setup === "returning") {
     return null;
   }
   const kept: KeyValueItem[] =
@@ -1048,7 +1075,7 @@ export const Status = ({
   progress: Part<ProvisioningProgress | null>;
 }) => {
   const { provisioning } = setup;
-  const active = provisioning.client?.status === "active";
+  const active = provisioning.state.live;
   const { hostname } = provisioning;
   const lines = partValue(progress);
   const shown = lines !== undefined && lines !== null && showsProgress(lines);

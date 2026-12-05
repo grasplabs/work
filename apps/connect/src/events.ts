@@ -9,10 +9,12 @@ import type {
   ConnectionEvent,
   EventListener,
   OutboxedConnectorEvent,
+  OwnEventType,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import {
   and,
   eq,
@@ -42,7 +44,6 @@ import {
   declaredEventOf,
   declaredSyncOf,
   declaredSyncTypes,
-  declaredTypeSeparator,
   declaredTypesOf,
   pollDeclared,
   pollTimeoutMs,
@@ -51,6 +52,7 @@ import {
 import type { DeclaredEvent } from "./declared-events.ts";
 import { pagePartsMax, readSyncPage } from "./declared-syncs.ts";
 import type { SyncRead } from "./declared-syncs.ts";
+import { declaredTypeSeparator } from "./declared-types.ts";
 import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,
@@ -140,11 +142,17 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // of each sync: once its polls have taken that, its other sources wait
 // for the next (`connectorShareMs`).
 
-/** Every event type connect reports, by type. */
+/**
+ * Every event type connect reports itself, by type: exactly the release's
+ * own types (`ownEventTypes`) but any a connector declares, each of which
+ * the web words in the page's language.
+ */
 const kinds: Readonly<Record<string, EventKind>> = {
   ...microsoftEventKinds,
   ...googleEventKinds,
-};
+} satisfies Readonly<
+  Record<Exclude<OwnEventType, `${string}/${string}`>, EventKind>
+>;
 
 /** That a source's type is a declared sync's, as SQL. */
 const isSyncSql = (): SQL =>
@@ -515,7 +523,14 @@ const sourceEntry = (
   actor: { type: "system" },
   action,
   target: { type: "connection", id: connectionId },
-  detail: { type, ...(resource === "" ? {} : { resource }), ...detail },
+  // As core reads it (`SourceEventDetail`), with the record's own members.
+  detail: {
+    ...({
+      type,
+      ...(resource === "" ? {} : { resource }),
+    } satisfies SourceEventDetail),
+    ...detail,
+  },
 });
 
 /**
@@ -994,6 +1009,25 @@ const failuresAfter = (
     : source.failures + 1;
 
 /**
+ * What the audit log records of a source's failures in a row, beside its
+ * type and part (`sourceEntry`): the status it last failed with, and that
+ * the service isn't switched on for Grasp, so the inbox says no change to
+ * the connection helps (core's connector-source-notices.ts reads it as
+ * `SourceEventDetail`). Never so of a refusal (`failRead`).
+ */
+const failedDetail = (
+  sourceError: SourceError | undefined,
+  failures: number
+): Pick<SourceEventDetail, "serviceOff"> & {
+  status?: number;
+  failures: number;
+} => ({
+  ...(sourceError?.status === undefined ? {} : { status: sourceError.status }),
+  failures,
+  ...(sourceError?.serviceOff === true ? { serviceOff: true } : {}),
+});
+
+/**
  * A read that failed, or whose result couldn't be kept: the source waits
  * longer, or as long as the provider asked, and starts over when its
  * cursor is gone (from its last read, where the provider can). Its
@@ -1056,12 +1090,8 @@ const failRead = async (
       sourceEntry(
         refused ? "connection.events.refused" : "connection.events.failed",
         source,
-        {
-          ...(sourceError?.status === undefined
-            ? {}
-            : { status: sourceError.status }),
-          failures,
-        }
+        // The cause of this, the last of the failures, is what it carries.
+        failedDetail(sourceError, failures)
       ),
       { from: eventSources, where: held },
       [update]

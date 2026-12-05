@@ -145,9 +145,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.app_integrations": { company: "integrations they added" },
   "core.access_revocations": { kept: "revocations still to tell a host" },
   "core.app_members": { company: "who has a role in an App" },
-  "core.projects": { company: "projects they made" },
-  "core.project_members": { company: "who is in a project" },
-  "core.project_items": { company: "what they filed in a project" },
   "core.blueprints": { company: "blueprints they marked" },
   // A version's picture (app-pictures.ts) is the company's, as its code is:
   // a screenshot of what the preview showed, which can hold people's names.
@@ -839,9 +836,6 @@ export const reviewedPersonColumns: Readonly<
     "requested_by",
     "user_id",
   ],
-  "core.project_items": ["added_by"],
-  "core.project_members": ["added_by", "member_id", "member_type"],
-  "core.projects": ["owner_id"],
   "core.resource_run_mail_calls": ["recipients", "senders"],
   "core.run_chat_sources": ["person_id"],
   // `impersonated_by`: Better Auth's admin plugin's, never set here.

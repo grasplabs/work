@@ -1,7 +1,7 @@
 import { canonicalJson, isPlainObject } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import { generationsOf, readAnswer } from "./call-answers.ts";
+import { readAnswer } from "./call-answers.ts";
 import type { Settled } from "./call-answers.ts";
 import { clientError } from "./client-error.ts";
 import type { GraspError } from "./client-error.ts";
@@ -52,11 +52,6 @@ export interface QueryEntry {
   /** Core's latest result of it. */
   snapshot: QuerySnapshot;
   /**
-   * The generation of each table the read behind `snapshot` saw, when
-   * core pushed it (`QuerySnapshotPush.generations`).
-   */
-  generations: Readonly<Record<string, number>> | undefined;
-  /**
    * What its readers see: `snapshot`, with the optimistic updates still
    * held run on top (client-optimistic.ts).
    */
@@ -88,31 +83,13 @@ export interface QueryEntry {
 }
 
 /**
- * Tells `entry`'s readers of its new snapshot, read at `generations` if
- * core pushed it, with the optimistic updates still held on top.
+ * Tells `entry`'s readers of its new snapshot, with the optimistic
+ * updates still held on top.
  */
-export const show = (
-  entry: QueryEntry,
-  snapshot: QuerySnapshot,
-  generations?: Readonly<Record<string, number>>
-): void => {
+export const show = (entry: QueryEntry, snapshot: QuerySnapshot): void => {
   entry.snapshot = snapshot;
-  entry.generations = generations;
   entry.settled += 1;
   entry.layers.shown(entry);
-};
-
-/**
- * The read behind `entry`'s snapshot was made again at `generations` and
- * found the same, after the person's own write: what an optimistic update
- * waits for, and nothing for its readers to show again.
- */
-export const confirm = (
-  entry: QueryEntry,
-  generations: Readonly<Record<string, number>>
-): void => {
-  entry.generations = generations;
-  entry.layers.confirmed();
 };
 
 /** The key of the query `name` names with `input`, in the client's cache. */
@@ -128,21 +105,10 @@ export const worthRetrying = (settled: Settled): boolean =>
   settled.kind === "lost" ||
   (settled.kind === "failed" && nothingRanCodes.has(settled.error.code));
 
-/**
- * A push of core's, read: its revision, its result and the generations
- * its read saw, or none if malformed. One without a result (`settled`
- * undefined) only says its query was read again at `generations` and
- * found what the page has, after the person's own write.
- */
+/** A push of core's, read: its revision and its result, or none if malformed. */
 export const readPush = (
   push: unknown
-):
-  | {
-      revision: number;
-      settled: Settled | undefined;
-      generations: Readonly<Record<string, number>> | undefined;
-    }
-  | undefined => {
+): { revision: number; settled: Settled } | undefined => {
   if (
     !isPlainObject(push) ||
     typeof push.revision !== "number" ||
@@ -151,16 +117,10 @@ export const readPush = (
   ) {
     return undefined;
   }
-  const generations = generationsOf(push.generations);
-  if (!("result" in push)) {
-    return generations === undefined
-      ? undefined
-      : { revision: push.revision, settled: undefined, generations };
-  }
   const settled = readAnswer({ result: push.result });
   return settled.kind === "lost"
     ? undefined
-    : { revision: push.revision, settled, generations };
+    : { revision: push.revision, settled };
 };
 
 /**

@@ -154,14 +154,11 @@ describe("a chat a page starts", () => {
     await until(() => {
       expect(said(follower.messages()).at(-1)?.text).toBe("Once.");
     });
-    // What a repeat names isn't checked again: gone since, it would refuse
-    // only a new chat.
+    // What a repeat names isn't checked again: what Make something makes,
+    // which her role doesn't build, it would refuse only for a new chat.
     await ann.api.chats.send(chatId, {
       ...question,
-      start: {
-        ...question.start,
-        make: { kind: "app", project: crypto.randomUUID() },
-      },
+      start: { ...question.start, make: { kind: "app" } },
     });
     expect({
       said: said(follower.messages()),

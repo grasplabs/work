@@ -5,6 +5,8 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+
 import { buildConnectors, connectorEntries } from "../../connect/build.ts";
 import { runNode } from "./run-node.ts";
 import { testRun } from "./test-run.ts";
@@ -20,15 +22,17 @@ const wrangler = path.join(connect, "node_modules/wrangler/bin/wrangler.js");
 export const connectBundle = path.join(testRun, "connect");
 
 /**
- * The native connectors core's tests bundle: the release's, and four of
+ * The native connectors core's tests bundle: the release's, and six of
  * connect's sample connectors (its test/fixtures): the one that syncs,
  * whose items name what they are part of, as a mailbox's attachments do
  * (brain-sync.test.ts); an app that signs in with an API key, written on
  * `@grasp-os/sdk/connector`, which an App calls
  * (resource-connectors-sdk.test.ts); Pipedrive, generated from its
  * OpenAPI spec, which an App calls too (resource-connectors-openapi.test.ts);
- * and a CRM that declares events, which workflows' triggers start on
- * (declared-event-triggers.test.ts).
+ * a CRM that declares events, which workflows' triggers start on
+ * (declared-event-triggers.test.ts); and two apps that sign in with a
+ * login, one the catalog lists and one on a host set per connection,
+ * which it leaves out (login-apps.test.ts).
  */
 export const testConnectorEntries = (): string[] => [
   ...connectorEntries(),
@@ -36,18 +40,28 @@ export const testConnectorEntries = (): string[] => [
   path.join(connect, "test/fixtures/sample-key/connector.ts"),
   path.join(connect, "test/fixtures/pipedrive/connector.ts"),
   path.join(connect, "test/fixtures/sample-deals/connector.ts"),
+  path.join(connect, "test/fixtures/sample-login-connector.ts"),
+  path.join(connect, "test/fixtures/sample-login-host-connector.ts"),
 ];
 
 /** Their bundle, beside connect's, never over connect's own build output. */
 const testConnectors = path.join(testRun, "connectors.js");
 
 /**
- * Bundles the connect Worker, its connectors in it, into `out`: its
- * index.js and the modules Wrangler writes beside it (its Durable
- * Objects' migrations, as text), as its release does.
+ * Builds the native connectors core's tests bundle (`testConnectorEntries`),
+ * for `bundleConnect`, and returns their manifests: the test kit's catalog
+ * is made of them, so each connector is built and read once.
+ */
+export const buildTestConnectors = async (): Promise<ConnectorManifest[]> =>
+  await buildConnectors(testConnectorEntries(), testConnectors);
+
+/**
+ * Bundles the connect Worker into `out`, the connectors
+ * `buildTestConnectors` built in it: its index.js and the modules Wrangler
+ * writes beside it (its Durable Objects' migrations, as text), as its
+ * release does.
  */
 export const bundleConnect = async (out: string): Promise<void> => {
-  await buildConnectors(testConnectorEntries(), testConnectors);
   rmSync(out, { recursive: true, force: true });
   // Its output is only shown if bundling fails, in the error. Not
   // blocking: the global setup builds the App compiler meanwhile.

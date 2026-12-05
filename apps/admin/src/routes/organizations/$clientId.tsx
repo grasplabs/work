@@ -1,6 +1,9 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 
-import { fetchClientGrid } from "../../admin/deployer-reads.ts";
+import {
+  fetchClientGrid,
+  fetchOffboardedClients,
+} from "../../admin/deployer-reads.ts";
 import { readOrganization } from "../../admin/org-loads.ts";
 import { freshMs } from "../../admin/org-reads.ts";
 import { OffboardedPage, OrganizationPage } from "../../admin/organization.tsx";
@@ -8,7 +11,7 @@ import { OffboardedPage, OrganizationPage } from "../../admin/organization.tsx";
 const Organization = () => {
   const loaded = Route.useLoaderData();
   if (loaded.state === "offboarded") {
-    return <OffboardedPage client={loaded.client} />;
+    return <OffboardedPage client={loaded.client} kept={loaded.kept} />;
   }
   // Keyed by the organization: another's answer never shows in its place.
   return (
@@ -30,7 +33,8 @@ const Organization = () => {
  * it, read once and reused while fresh: moving between its sections asks
  * its core nothing (src/admin/org-loads.ts). One the admin doesn't know
  * is a page that isn't there: a client is recorded as it's added, before
- * anything runs. One offboarded says so, and its core isn't asked. Under
+ * anything runs. One offboarded says so, and where its data stands, and
+ * its core isn't asked. Under
  * organizations/, not beside the admin's sections: a client may be named
  * `platform`.
  *
@@ -53,7 +57,9 @@ export const Route = createFileRoute("/organizations/$clientId")({
     }
     if (client.status === "offboarded") {
       context.reads.forget(client.id);
-      return { state: "offboarded" as const, client };
+      const offboarded = await fetchOffboardedClients();
+      const kept = offboarded.find(({ clientId }) => clientId === client.id);
+      return { state: "offboarded" as const, client, kept: kept ?? null };
     }
     const { read } = await readOrganization({
       reads: context.reads,
