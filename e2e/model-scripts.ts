@@ -340,7 +340,7 @@ const all = await tools.connectionsAvailable();
       says(reviewAsked),
       {
         ...calls("addreview", "codemode", {
-          code: `// Looking it up
+          code: `// Putting the review in your calendar
 const office = (await tools.connectionsList()).find((each) => each.name === "OFFICE");
   const event = await tools.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox: office.account, ...${JSON.stringify(reviewEvent)} } });
   return event.pending?.id ?? null;`,
@@ -349,7 +349,7 @@ const office = (await tools.connectionsList()).find((each) => each.name === "OFF
       },
       {
         ...calls("addtask", "codemode", {
-          code: `// Adding the task
+          code: `// Adding the task to your To Do
 const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
   return task.pending?.id ?? null;`,
         }),

@@ -22,8 +22,8 @@ import { e2eModel } from "./stack.ts";
 // The Chat page: a person asks in a new chat, which opens Grasp's chat full
 // screen over the page, and follows the answer as it comes in, finds it in
 // the ⌘K window by what was said in it, renames it there, grants the
-// agent their Microsoft 365 and declines the event and the task one step
-// of its code holds for their OK, and reads the agent's answer to a chat a script opens,
+// agent their Microsoft 365 and declines the event and then the task its
+// code holds for their OK, one at a time, and reads the agent's answer to a chat a script opens,
 // which the sidebar then shows by the title the chat was named with. The
 // stack's provider answers only a scripted chat (e2e/model-scripts.ts) and
 // refuses the key of any other, so that answer is the gateway's failure;
