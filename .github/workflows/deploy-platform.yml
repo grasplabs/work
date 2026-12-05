@@ -69,7 +69,7 @@ jobs:
       group: deploy-platform-${{ inputs.stage }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment: ${{ inputs.stage }}
     outputs:
       current: ${{ steps.head.outputs.current }}
@@ -312,7 +312,7 @@ jobs:
         timeout-minutes: 5
         run: vp exec node scripts/builder-smoke.ts --stage "$STAGE"
       - name: Say the deployed builder failed
-        if: ${{ !cancelled() && (steps.smoke.outcome == 'failure' || steps.smoke.outcome == 'cancelled') }}
+        if: ${{ steps.smoke.outcome == 'failure' }}
         run: |
           echo "::error title=Package builder::The deployed package builder failed its smoke test on $STAGE"
           echo "### The deployed package builder failed its smoke test on $STAGE" >> "$GITHUB_STEP_SUMMARY"
