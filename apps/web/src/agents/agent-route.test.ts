@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.agents.$agent.tsx";
 import { Route as AgentsRoute } from "../routes/_shell.agents.index.tsx";
+import { saveFirstInstructions } from "./unsaved-instructions.ts";
 
 // One agent's page and the Agents page as their routes read them from
 // core, at the session the pages read over RPC (faked: each call answered
@@ -248,6 +249,35 @@ describe("an agent's page's read", () => {
       claire.id
     );
     expect(page).toBe("/agents");
+  });
+
+  it("keeps what a New agent page couldn't save through a read of the agent's page that failed, and offers it on the next", async () => {
+    const owned = { ...claire, ownerId: "user-ann", settings: null };
+    const typed = "Chase every invoice a week overdue.";
+    const { core } = fakeCore({
+      "instructions.save": () => {
+        throw new Error("The Brain can't be reached. Try again.");
+      },
+    });
+    await core.withSession(
+      async (session) => await saveFirstInstructions(session, claire.id, typed)
+    );
+    const failed = await opened(
+      answers(() => {
+        throw new Error("Grasp can't be reached. Try again.");
+      }),
+      person("user"),
+      claire.id
+    );
+    const again = await opened(
+      answers(() => owned),
+      person("user"),
+      claire.id
+    );
+    expect({ failed: failed.page, again: again.page }).toMatchObject({
+      failed: { state: "offline" },
+      again: { state: "ready", data: { unsaved: { text: typed } } },
+    });
   });
 
   it("says an agent the company doesn't have isn't there", async () => {
