@@ -88,6 +88,7 @@ import {
   pageModuleResponse,
 } from "./page-frame.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
+import { recordPlatformUpdateOnce } from "./platform-updates.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
@@ -543,6 +544,7 @@ const respond = async (
     if (checked.ok) {
       installBuiltinsOnce(env, ctx);
       ensureClockOnce(env, ctx);
+      recordPlatformUpdateOnce(env, ctx);
       const response = await route(checked.request, env, requestId, ctx);
       return { response, level: "info" };
     }

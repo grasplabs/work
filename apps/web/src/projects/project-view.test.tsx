@@ -286,6 +286,7 @@ const workflowRow = (id: string, name: string): OverviewRow => ({
   phase: "running",
   paused: false,
   blocked: null,
+  triggers: null,
   role: "builder",
   process: null,
   owner: "Olga",
@@ -1010,6 +1011,7 @@ describe("A project's page", () => {
       },
       contents: { version: 1, pages: true },
       picture: null,
+      reach: "company",
     };
     await shown(
       session,

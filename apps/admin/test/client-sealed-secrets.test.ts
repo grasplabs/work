@@ -628,7 +628,15 @@ describe("a client's Slack app", () => {
     }).toStrictEqual({
       name: "Stephen for Acme",
       // No user scopes, channel history, files or admin.
-      scopes: { bot: ["chat:write", "im:history", "im:read", "users:read"] },
+      scopes: {
+        bot: [
+          "chat:write",
+          "im:history",
+          "im:read",
+          "users:read",
+          "users:read.email",
+        ],
+      },
       events: {
         request_url: "https://acme.grasp.test/api/channels/slack",
         bot_events: ["message.im"],

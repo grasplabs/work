@@ -1,4 +1,5 @@
 import type { Project } from "@grasp-os/shared/projects";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
@@ -123,7 +124,7 @@ export const Route = createFileRoute("/_shell/projects/$projectId")({
     const tab = projectTabOf(search.tab);
     return tab === undefined ? {} : { tab };
   },
-  loader: async ({ context: { core }, params: { projectId } }) => {
+  loader: async ({ context: { core, identity }, params: { projectId } }) => {
     // How its workflows stand comes from the Workflows page's own read; a
     // project shows its workflows without it when that read fails.
     const [loaded, workflows] = await Promise.all([
@@ -145,7 +146,7 @@ export const Route = createFileRoute("/_shell/projects/$projectId")({
         ]);
         return { project, chats, connections, apps };
       }),
-      readOverview(core),
+      readOverview(core, { admin: isAdmin(identity.role) }),
     ]);
     if (loaded.state !== "ready") {
       return loaded;

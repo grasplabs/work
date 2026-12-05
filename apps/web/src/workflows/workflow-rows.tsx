@@ -35,12 +35,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { stateOf } from "./overview.ts";
-import type {
-  OverviewRow,
-  RowTrigger,
-  TriggersByWorkflow,
-  WorkflowState,
-} from "./overview.ts";
+import type { OverviewRow, RowTrigger, WorkflowState } from "./overview.ts";
 import { triggerBlockText } from "./trigger-block.ts";
 
 // The Workflows page (direction C, Ruben's pick of 23 November): one
@@ -153,17 +148,17 @@ const triggerWords = (trigger: RowTrigger, i18n: I18n): string => {
  */
 const nextOf = (
   row: OverviewRow,
-  triggers: readonly RowTrigger[] | undefined,
   admin: boolean,
   i18n: I18n
 ): string | undefined => {
+  const { triggers } = row;
   if (row.blocked?.why === "refused") {
     return undefined;
   }
   if (row.paused) {
     return i18n._(msg`When resumed`);
   }
-  if (row.version === null || triggers === undefined) {
+  if (row.version === null || triggers === null) {
     return undefined;
   }
   if (row.blocked?.why === "waiting") {
@@ -206,11 +201,7 @@ interface Facts {
   next: string | undefined;
 }
 
-const useFacts = (
-  row: OverviewRow,
-  triggers: readonly RowTrigger[] | undefined,
-  admin: boolean
-): Facts => {
+const useFacts = (row: OverviewRow, admin: boolean): Facts => {
   const { t, i18n } = useLingui();
   const state = stateOf(row);
   let now = i18n._(nowWords[state]);
@@ -248,7 +239,7 @@ const useFacts = (
         ? plural(failed, { one: "# failed", other: "# failed" })
         : undefined,
     last,
-    next: nextOf(row, triggers, admin, i18n),
+    next: nextOf(row, admin, i18n),
   };
 };
 
@@ -323,13 +314,12 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
 
 interface RowProps {
   row: OverviewRow;
-  triggers: readonly RowTrigger[] | undefined;
   admin: boolean;
 }
 
 /** One workflow as a row of the table. */
-const WorkflowRow = ({ row, triggers, admin }: RowProps) => {
-  const facts = useFacts(row, triggers, admin);
+const WorkflowRow = ({ row, admin }: RowProps) => {
+  const facts = useFacts(row, admin);
   return (
     <TableRow interactive>
       <TableCell rowHeader wrap>
@@ -356,9 +346,9 @@ const WorkflowRow = ({ row, triggers, admin }: RowProps) => {
 };
 
 /** One workflow as a card, below 1344 px: its name, how it stands, then its facts. */
-const WorkflowCard = ({ row, triggers, admin }: RowProps) => {
+const WorkflowCard = ({ row, admin }: RowProps) => {
   const { t } = useLingui();
-  const facts = useFacts(row, triggers, admin);
+  const facts = useFacts(row, admin);
   return (
     <Item asChild>
       <Link params={{ workflow: row.id }} to="/workflows/$workflow">
@@ -401,11 +391,11 @@ const WorkflowCard = ({ row, triggers, admin }: RowProps) => {
 
 /**
  * Every workflow the person can open, what needs them first, each with
- * what starts it (`triggers`): a workflow absent from it shows nothing next.
+ * what starts it (`OverviewRow.triggers`): a workflow whose triggers
+ * weren't read shows nothing next.
  */
 export const WorkflowRows = ({
   rows,
-  triggers,
   builds,
   admin,
 }: {
@@ -415,7 +405,6 @@ export const WorkflowRows = ({
   admin: boolean;
   /** In the order of their phases (overview.ts). */
   rows: readonly OverviewRow[];
-  triggers: TriggersByWorkflow;
 }) => {
   const { t } = useLingui();
   if (rows.length === 0) {
@@ -465,12 +454,7 @@ export const WorkflowRows = ({
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <WorkflowRow
-                admin={admin}
-                key={row.id}
-                row={row}
-                triggers={triggers.get(row.id)}
-              />
+              <WorkflowRow admin={admin} key={row.id} row={row} />
             ))}
           </TableBody>
         </Table>
@@ -478,12 +462,7 @@ export const WorkflowRows = ({
       <div {...stylex.props(styles.cards)}>
         <ItemGroup separated aria-label={label}>
           {rows.map((row) => (
-            <WorkflowCard
-              key={row.id}
-              admin={admin}
-              row={row}
-              triggers={triggers.get(row.id)}
-            />
+            <WorkflowCard key={row.id} admin={admin} row={row} />
           ))}
         </ItemGroup>
       </div>

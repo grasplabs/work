@@ -1,4 +1,5 @@
 import { personalBrainOf } from "@grasp-os/brain-next/contract";
+import { durableObjectState } from "@grasp-os/chat/state";
 import {
   createExecutionContext,
   waitOnExecutionContext,
@@ -12,6 +13,7 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { addSource, rememberAs } from "../src/brain-next.ts";
+import { personOnChannel } from "../src/channels/accounts.ts";
 import {
   confirmAction,
   pressOf,
@@ -37,7 +39,12 @@ import {
 import { codeStep, keptAnswersOf, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
-import { slackApp, slackPostedUrl } from "./connect-providers.ts";
+import {
+  slackApp,
+  slackPeopleUrl,
+  slackPerson,
+  slackPostedUrl,
+} from "./connect-providers.ts";
 import { pause } from "./connection-pause.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
@@ -54,7 +61,15 @@ import {
   ownSource,
   writesNote,
 } from "./notes-app.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { acmeTenant } from "./sign-in-config.ts";
+import {
+  entraPerson,
+  openRpc,
+  outcome,
+  signedIn,
+  signedInApi,
+  unique,
+} from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 import {
   memberAnsweredBy,
@@ -137,6 +152,14 @@ const callSchema = z.array(
     authorized: z.boolean(),
   })
 );
+
+/** Has the fake Slack answer `users.info` for `slackUser` with `user`, or with an error for `null`. */
+const toldSlack = async (slackUser: string, user: object | null) => {
+  await providers().fetch(slackPeopleUrl, {
+    method: "POST",
+    body: JSON.stringify({ id: slackUser, user }),
+  });
+};
 
 /** Every call Slack was sent. */
 const slackSawAll = async () => {
@@ -454,6 +477,133 @@ describe("who gets in from Slack", () => {
       echoed: false,
       kept: [message.event.text, undefined],
     });
+  });
+
+  it("links a Slack account only to the person signed in with the address Slack confirmed for it, someone signing in for the first time included: a link forwarded to a colleague is one that doesn't exist for them", async () => {
+    const slackUser = `U${unique()}`;
+    const channel = `D${unique().toUpperCase()}`;
+    // Someone Grasp hasn't seen yet, whose Slack address is their sign-in's.
+    const newcomer = entraPerson(acmeTenant);
+    await toldSlack(slackUser, {
+      ...slackPerson(slackUser),
+      profile: {
+        ...slackPerson(slackUser).profile,
+        email: String(newcomer.email).toUpperCase(),
+      },
+    });
+    await post(messageFrom(slackUser, { channel }));
+    const [sent] = await slackSawIn(channel);
+    const [, secret = ""] =
+      /chat-link#(?<secret>[\w-]{43})/u.exec(JSON.stringify(sent?.fields)) ??
+      [];
+    // They forward it to a colleague, who opens it and presses Link.
+    const colleague = await signedInApi(idp, "admin");
+    const forwarded = await Promise.all([
+      colleague.api.channelAccounts.preview(secret),
+      colleague.api.channelAccounts.link(secret),
+    ]);
+    // Then open it themselves, signing in to Grasp for the first time.
+    const { core } = await openRpc(await signedIn(idp, "microsoft", newcomer));
+    const own = core.authenticate();
+    const preview = await own.channelAccounts.preview(secret);
+    const linked = await own.channelAccounts.link(secret);
+    const { userId } = await own.whoami();
+
+    expect({
+      forwarded,
+      name: preview.state === "open" ? preview.offer.name : preview.reason,
+      linked: linked.state,
+      sender: await personOnChannel(env, "slack", slackUser),
+    }).toStrictEqual({
+      forwarded: [
+        { state: "refused", reason: "not_found" },
+        { state: "refused", reason: "not_found" },
+      ],
+      name: `Ada ${slackUser}`,
+      linked: "linked",
+      sender: userId,
+    });
+  });
+
+  it("sends a link to none but the company's own people with an address Slack confirmed, and says why to those it can", async () => {
+    const cases = {
+      guest: { is_restricted: true },
+      singleChannelGuest: { is_ultra_restricted: true },
+      stranger: { is_stranger: true },
+      external: { is_external: true },
+      bot: { is_bot: true },
+      deactivated: { deleted: true },
+      unconfirmed: { is_email_confirmed: false },
+      noAddress: { profile: { real_name: "Ada", display_name: "Ada" } },
+      failed: null,
+    } as const;
+    const said = Object.fromEntries(
+      await Promise.all(
+        Object.entries(cases).map(
+          async ([kind, user]): Promise<
+            [string, { links: number; said: unknown[] }]
+          > => {
+            const slackUser = `U${unique()}`;
+            const channel = `D${unique().toUpperCase()}`;
+            await toldSlack(
+              slackUser,
+              user === null ? null : { ...slackPerson(slackUser), ...user }
+            );
+            await post(messageFrom(slackUser, { channel }));
+            const links = await drizzle(env.DB)
+              .select({ platform: channelLinks.platform })
+              .from(channelLinks)
+              .where(eq(channelLinks.platformUserId, slackUser));
+            const sent = await slackSawIn(channel);
+            return [
+              kind,
+              {
+                links: links.length,
+                said: sent.map(({ fields }) => fields.text),
+              },
+            ];
+          }
+        )
+      )
+    );
+
+    const cantLink = { links: 0, said: [say("cantLinkYet", "en")] };
+    expect(said).toStrictEqual({
+      guest: { links: 0, said: [say("guest", "en")] },
+      singleChannelGuest: { links: 0, said: [say("guest", "en")] },
+      stranger: { links: 0, said: [say("otherCompany", "en")] },
+      external: { links: 0, said: [say("otherCompany", "en")] },
+      bot: { links: 0, said: [] },
+      deactivated: { links: 0, said: [] },
+      unconfirmed: cantLink,
+      noAddress: cantLink,
+      failed: cantLink,
+    });
+  });
+
+  it("leaves no one's address where the Slack adapter keeps who it read: the sender's, nor that of someone they mention", async () => {
+    const { slackUser } = await linkedPerson();
+    const mentioned = `U${unique().toUpperCase()}`;
+    const message = messageFrom(slackUser);
+    message.event.text = `Ask <@${mentioned}> about it`;
+
+    await post(message);
+
+    const state = durableObjectState(inJurisdiction(env, env.CHAT_STATE));
+    const kept = await Promise.all(
+      [slackUser, mentioned].map(
+        async (id) =>
+          await state.get<Record<string, unknown>>(`slack:user:${id}`)
+      )
+    );
+    expect(
+      kept.map((each) =>
+        each === null ? null : { name: each.realName, address: "email" in each }
+      )
+    ).toStrictEqual([
+      { name: `Ada ${slackUser}`, address: false },
+      { name: `Ada ${mentioned}`, address: false },
+    ]);
   });
 
   it("asks what someone first asked once only, though they send two messages at once once linked, the second waiting behind the first", async () => {

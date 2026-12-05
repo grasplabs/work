@@ -4,11 +4,14 @@
  * binds (apps/admin/wrangler.jsonc, `DEPLOYER`). This Worker has no
  * route and no workers.dev address, so nothing else reaches it. Each read
  * and act verifies the staff member's forwarded Access token here, where
- * it happens (src/access-token.ts `staffOfToken`), then reads the query
- * or command by its kind's schema in the contract, relying on no check
- * its caller made: a token that doesn't verify, or a query or command of
- * no kind or not as its kind's are, is refused as a value, before
- * anything is read or done. An act is done as the staff member the token
+ * it happens (`staffOfToken`, @grasp-os/shared/deployer/access-token): a
+ * read takes a token of the admin's pages, or of its MCP for the grid
+ * alone, an act only one of its pages, so an outside MCP client's sign-in
+ * reads what the MCP shows and never acts. It
+ * then reads the query or command by its kind's schema in the contract,
+ * relying on no check its caller made: a token that doesn't verify, or a
+ * query or command of no kind or not as its kind's are, is refused as a
+ * value, before anything is read or done. An act is done as the staff member the token
  * names (src/actors.ts). `directory` takes no token and only reads;
  * `notify` takes none and only tells staff's open pages a topic
  * (src/live.ts). `fetch` serves a page's live socket alone, for a
@@ -27,6 +30,7 @@ import type {
   ReadRefused,
 } from "@grasp-os/shared/deployer";
 import { staffOfToken } from "@grasp-os/shared/deployer/access-token";
+import type { AccessApplication } from "@grasp-os/shared/deployer/access-token";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { clientIdSchema } from "@grasp-os/shared/deployer/client-id";
 import { ifStored } from "@grasp-os/shared/deployer/secrets-store";
@@ -209,6 +213,21 @@ const checkedOf = <Schemas extends Record<string, z.ZodObject>>(
   return parsed?.success === true ? { kind, fields: parsed.data } : null;
 };
 
+/**
+ * The admin's Access applications whose tokens may ask `query`: the
+ * pages' for any read, and the MCP's, from an outside MCP client's
+ * sign-in, for the grid alone, the one read the MCP makes (apps/admin's
+ * src/admin/mcp.ts). Read before the query is checked, so a token is
+ * refused before a query's shape is.
+ */
+const readersOf = (query: unknown): AccessApplication[] =>
+  typeof query === "object" &&
+  query !== null &&
+  "kind" in query &&
+  query.kind === "grid"
+    ? ["pages", "mcp"]
+    : ["pages"];
+
 /** The deployer's pipeline, as the admin's binding reaches it. */
 export class Deployer
   extends WorkerEntrypoint<Env>
@@ -219,7 +238,7 @@ export class Deployer
     query: Query
   ): Promise<{ answer: ReadAnswer<Query> } | ReadRefused> {
     const { env } = this;
-    if ((await staffOfToken(token, env)) === null) {
+    if ((await staffOfToken(token, env, readersOf(query))) === null) {
       return { refused: "unverified_token" };
     }
     const checked = checkedOf(readQuerySchemas, query);
@@ -244,7 +263,7 @@ export class Deployer
     command: Command
   ): Promise<{ answer: ActAnswer<Command> } | ActRefused> {
     const { env } = this;
-    const staff = await staffOfToken(token, env);
+    const staff = await staffOfToken(token, env, ["pages"]);
     if (staff === null) {
       return { refused: "unverified_token" };
     }
