@@ -372,7 +372,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     let before: unknown;
     const answer = await askHolding(
       person,
-      { id: chats.id, stub: chats.stub, chat },
+      { id: chats.id, stub: chats.stub, chat, provider: chats.provider },
       ask("Go on."),
       async ({ step, held: [held] }) => {
         before = { sent: await mail.did(), held: held?.input };

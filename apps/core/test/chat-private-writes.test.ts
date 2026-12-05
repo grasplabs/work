@@ -1012,7 +1012,7 @@ describe("what a chat writes for others once it used something only its person m
       let markedWhileHeld: boolean | undefined;
       const answer = await askHolding(
         person,
-        { id: chats.id, stub: chats.stub, chat },
+        { id: chats.id, stub: chats.stub, chat, provider: chats.provider },
         ask("Send ben@acme.test the invoice."),
         async ({ step, held: [sent] }) => {
           markedWhileHeld = await chatObjectOf(
