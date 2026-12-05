@@ -25,20 +25,25 @@ import { memberRoles, newRecordId } from "./store-schemas.ts";
 // own: a release revoked while a read runs (its telling lost, as core
 // must never rely on it) refuses the push, whether or not the session was
 // read again meanwhile and another query of the App was let in under the
-// newer reading; and a look the gate kept for another query never admits
-// a read.
+// newer reading; a look the gate kept for another query never admits a
+// read; and a write a page's queries all read again has them share their
+// looks at the person's access.
 
 mockSessionIdp();
 
-/** The opened App's page connection, its session's readings the test's. */
-const connectionOf = async (opened: Opened) => {
+/**
+ * The opened App's page connection, its session's readings the test's, on
+ * core's database or `db`.
+ */
+const connectionOf = async (opened: Opened, db: D1Database = env.DB) => {
   const reading = { who: await opened.builder.api.whoami() };
   const check = async (): Promise<Identity> =>
     await Promise.resolve(reading.who);
-  const frame = await new PagesRpc(env, check, () => check).frame(
-    opened.app,
-    opened.lease
-  );
+  const frame = await new PagesRpc(
+    { ...env, DB: db },
+    check,
+    () => check
+  ).frame(opened.app, opened.lease);
   const followed: { release: () => Promise<void> }[] = [];
   const follow = async (pageSize: number) => {
     const pushes: Push[] = [];
@@ -71,6 +76,29 @@ const connectionOf = async (opened: Opened) => {
       reading.who = { ...reading.who };
     },
   };
+};
+
+/**
+ * Core's database for a connection of its own, counting its batches: a
+ * look at someone's access to an App is one (call-admission.ts).
+ */
+const countedBatches = () => {
+  const seen = { batches: 0 };
+  const db = new Proxy(env.DB, {
+    get: (target, property): unknown => {
+      if (property === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          seen.batches += 1;
+          return await target.batch(statements);
+        };
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+  return { db, seen };
 };
 
 /** `holdPageReads`, undone once the test ends, however. */
@@ -187,5 +215,25 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
     });
     // Refused on its own look, before it read anything.
     expect(reads.count()).toBe(0);
+  });
+
+  it("lets a page's queries share their looks at access for a write they all read again", async () => {
+    const opened = await openedApp();
+    const counted = countedBatches();
+    const connection = await connectionOf(opened, counted.db);
+    const sizes = [5, 6, 7, 8, 9];
+    const followed = await Promise.all(
+      sizes.map(async (size) => await connection.follow(size))
+    );
+    counted.seen.batches = 0;
+    await committedNote(opened, "Seen by every query");
+    await eventually(() => {
+      expect(followed.map((pushes) => titlesOf(pushes.at(-1)))).toStrictEqual(
+        sizes.map(() => ["Seen by every query"])
+      );
+    });
+    // Each query's read is let in by a look and its push by another: two
+    // a query, were nothing shared.
+    expect(counted.seen.batches).toBeLessThan(2 * sizes.length);
   });
 });
