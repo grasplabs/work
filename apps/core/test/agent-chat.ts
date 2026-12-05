@@ -833,7 +833,6 @@ export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
 /** A result as the model reads it, by field (code-mode.ts `describeRun`). */
 const resultSchema = z.strictObject({
   readFrom: z.array(z.string()).optional(),
-  logs: z.array(z.string()).optional(),
   returned: z.unknown().optional(),
   status: z.string().optional(),
   error: z.string().optional(),
@@ -857,18 +856,6 @@ export const decidedHeld = (provider: FakeProvider): unknown => {
 /** What a code step or a tool call returned, as the model read it. */
 export const returnedOf = (text: string | undefined): unknown =>
   readResult(text).returned;
-
-/**
- * The text the model reads of a code step or a tool call that ended as
- * `status` with `error`, after logging `logs`, and read nothing from
- * outside.
- */
-export const failedText = (
-  status: string,
-  error: string,
-  logs: readonly string[] = []
-): string =>
-  JSON.stringify({ ...(logs.length === 0 ? {} : { logs }), status, error });
 
 /**
  * A result's text as the model read it, without what it says it was read
