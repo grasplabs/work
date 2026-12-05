@@ -23761,10 +23761,6 @@ msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la A
 msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
 msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la App. Lo que ve tu equipo, en Más, funciona con los datos reales de la App."
 
-#: src/apps/test-data.tsx
-msgid "Your version runs on test data, and there is none yet."
-msgstr "Tu versión funciona con datos de prueba, y aún no hay ninguno."
-
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."
 msgstr "Tu voz no se guarda, solo el texto."
