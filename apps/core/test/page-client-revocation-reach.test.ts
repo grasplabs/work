@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { newTeam } from "./admin-teams.ts";
 import { testApp, withoutDefinition } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
-import { outlook, requestGranted } from "./apps.ts";
+import { grantReviewed, outlook, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { heldClock } from "./held-clock.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -33,6 +33,7 @@ import {
 } from "./page-revocation.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, openRpc, outcome, routed, unique } from "./sign-in.ts";
+import { storedGrant, storedTrigger } from "./stored-grants.ts";
 
 // Revocation (spec 11.4) of what reaches an App otherwise than by whom it
 // is shared with, each with the page idle (no write after the change) and
@@ -132,19 +133,28 @@ const recalledTeam = async (opened: Opened, team: string) => {
 };
 
 /** A shared connection `audience` may use, granted to the opened App. */
+/** A shared connection only team `team` may use. */
+const teamsConnection = async (team: string): Promise<string> => {
+  const { id } = await mailConnection([], ["mail.send"], {
+    audience: "nobody",
+  });
+  const admin = await personApi("admin");
+  await chooseAudience(admin.api, id, { kind: "team", teamId: team });
+  return id;
+};
+
+/** A shared connection `audience` may use, granted to the opened App. */
 const grantedConnection = async (
   opened: Opened,
   audience: "everyone" | { team: string }
 ): Promise<string> => {
-  const { id } = await mailConnection([], ["mail.send"], {
-    audience: audience === "everyone" ? "everyone" : "nobody",
-  });
-  if (audience !== "everyone") {
-    const admin = await personApi("admin");
-    await chooseAudience(admin.api, id, {
-      kind: "team",
-      teamId: audience.team,
-    });
+  let id: string;
+  if (audience === "everyone") {
+    ({ id } = await mailConnection([], ["mail.send"], {
+      audience: "everyone",
+    }));
+  } else {
+    id = await teamsConnection(audience.team);
   }
   await requestGranted(idp, opened.builder, {
     ...outlook(opened.app, `MAIL_${unique().toUpperCase()}`),
@@ -152,6 +162,22 @@ const grantedConnection = async (
   });
   return id;
 };
+
+/** `subject`'s grant of `actions` on workflow `workflow`, active. */
+const linked = async (
+  subject: { type: "app" | "workflow" | "trigger"; id: string },
+  workflow: string,
+  actions: string[]
+) =>
+  await storedGrant(
+    subject,
+    { type: "workflow", id: workflow },
+    actions,
+    `RUNS_${unique().toUpperCase().replaceAll("-", "_")}`
+  );
+
+/** A workflow's ID, of no workflow: what a grant names is all the walk reads. */
+const workflowId = (): string => `workflow_${unique().replaceAll("-", "")}`;
 
 /** The notes list followed by someone new the opened App is shared with. */
 const memberFollows = async (opened: Opened) => {
@@ -212,6 +238,43 @@ const beatenTo = (writing: RegExp, change: D1PreparedStatement): D1Database => {
     },
   });
 };
+
+/**
+ * The App hosts' namespace as a connection sees it that runs `meanwhile`
+ * as it tells a host of a revocation, before telling it.
+ */
+const duringTelling = (
+  namespace: Env["APPS"],
+  meanwhile: () => Promise<void>
+): Env["APPS"] =>
+  new Proxy(namespace, {
+    get: (target, property): unknown => {
+      if (property === "getByName") {
+        return (name: string) =>
+          new Proxy(target.getByName(name), {
+            get: (stub, method): unknown => {
+              const value: unknown = Reflect.get(stub, method);
+              if (typeof value !== "function") {
+                return value;
+              }
+              // Called through, never bound (page-revocation.ts).
+              return async (...args: unknown[]): Promise<unknown> => {
+                if (method === "accessRevoked") {
+                  await meanwhile();
+                }
+                return await Reflect.apply(value, stub, args);
+              };
+            },
+          });
+      }
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      const bound: unknown = value.bind(target);
+      return bound;
+    },
+  });
 
 describe(
   "live queries when what reaches an App is taken away",
@@ -419,6 +482,117 @@ describe(
       await expect(
         Promise.all([whenCleared(outside), whenCleared(guest)])
       ).resolves.toStrictEqual([refusedAndLetGo, refusedAndLetGo]);
+    });
+
+    it("keeps another admin's audience change made while its own narrowing is told, and answers its own as done", async () => {
+      const opened = await openedApp();
+      const admin = await personApi("admin");
+      const mail = await grantedConnection(opened, "everyone");
+      const team = await newTeam(admin, []);
+      // Another admin opens it to a team while this change's revocation is
+      // told, once.
+      let raced = false;
+      const { core } = await openRpc(admin.session, {
+        coreEnv: {
+          ...env,
+          APPS: duringTelling(env.APPS, async () => {
+            if (!raced) {
+              raced = true;
+              await env.DB.prepare(
+                "insert into connection_brain_audiences (connection_id, team_id, changed_by, changed_at) values (?, ?, 'another-admin', ?)"
+              )
+                .bind(mail, team, Date.now())
+                .run();
+            }
+          }),
+        },
+      });
+
+      const answered = await outcome(
+        core
+          .authenticate()
+          .connections.setAudience(
+            mail,
+            { kind: "nobody" },
+            { kind: "everyone" },
+            { kind: "nobody" }
+          )
+      );
+      const now = await env.DB.prepare(
+        "select team_id as teamId from connection_brain_audiences where connection_id = ?"
+      )
+        .bind(mail)
+        .first<string | null>("teamId");
+
+      expect({ raced, answered, now }).toStrictEqual({
+        raced: true,
+        answered: "ok",
+        now: team,
+      });
+    });
+
+    it("clears the idle pages of those an App is shared with once a grant reaches it through workflows, whatever their link: read, a link revoked since, another App starting the same workflow, or a trigger", async () => {
+      const team = await newTeam(await personApi("admin"), []);
+      const admin = await personApi("admin");
+      /** Grants `subject` the team's connection, as an admin grants a request. */
+      const granted = async (subject: {
+        type: "app" | "workflow" | "trigger";
+        id: string;
+      }) => {
+        const id = await storedGrant(
+          subject,
+          { type: "connection", id: await teamsConnection(team) },
+          ["mail.list"],
+          `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
+          "requested"
+        );
+        await grantReviewed(admin.api, id);
+      };
+      const [readsIt, linkedOnce, startsIt, triggered] = [
+        await openedApp(),
+        await openedApp(),
+        await openedApp(),
+        await openedApp(),
+      ];
+      // The App follows a workflow's runs, the workflow is granted.
+      const read = workflowId();
+      await linked({ type: "app", id: readsIt.app }, read, ["read"]);
+      // The App once started a workflow, its link revoked since.
+      const once = workflowId();
+      const revoked = await linked({ type: "app", id: linkedOnce.app }, once, [
+        "start",
+      ]);
+      await env.DB.prepare(
+        "update permissions set status = 'revoked', revoked_at = ? where id = ?"
+      )
+        .bind(Date.now(), revoked)
+        .run();
+      // Another App starts the workflow this one starts, and is granted.
+      const shared = workflowId();
+      const other = await openedApp();
+      await linked({ type: "app", id: startsIt.app }, shared, ["start"]);
+      await linked({ type: "app", id: other.app }, shared, ["start"]);
+      // A trigger starts the workflow whose runs the App follows.
+      const started = workflowId();
+      const trigger = await storedTrigger("connector");
+      await linked({ type: "trigger", id: trigger }, started, ["start"]);
+      await linked({ type: "app", id: triggered.app }, started, ["read"]);
+      const pages = [
+        await memberFollows(readsIt),
+        await memberFollows(linkedOnce),
+        await memberFollows(startsIt),
+        await memberFollows(triggered),
+      ];
+      using _clock = heldClock();
+
+      await granted({ type: "workflow", id: read });
+      await granted({ type: "workflow", id: once });
+      await granted({ type: "app", id: other.app });
+      await granted({ type: "trigger", id: trigger });
+
+      await expect(Promise.all(pages.map(whenCleared))).resolves.toStrictEqual(
+        pages.map(() => refusedAndLetGo)
+      );
     });
   }
 );

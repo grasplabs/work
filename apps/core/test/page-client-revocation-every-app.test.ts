@@ -8,6 +8,7 @@ import {
   keptForPerson,
   manyApps,
   organizationRoleOf,
+  quickRevocations,
   revocationsClock,
   unreachableRevocations,
 } from "./page-revocation.ts";
@@ -171,6 +172,62 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       left: 0,
       counted: { rows: allApps, apps: allApps },
     });
+  });
+
+  it("drops the revocations of a page of Apps whose hosts took them in one statement, so one run tells many pages", async () => {
+    const admin = await personApi("admin");
+    const removed = await personApi("admin");
+    await manyApps(admin.userId, 450, [removed.userId]);
+    const { core } = await openRpc(admin.session, {
+      coreEnv: {
+        ...env,
+        DB: awayAfterTheChange(),
+        APPS: unreachableRevocations(env.APPS),
+      },
+    });
+    await outcome(core.authenticate().members.remove(removed.userId));
+    // Each host takes its revocation at once; each statement that drops
+    // kept revocations is counted.
+    const told = { others: 0 };
+    let drops = 0;
+    const counting = new Proxy(env.DB, {
+      get: (target, property): unknown => {
+        if (property === "prepare") {
+          return (query: string) => {
+            if (query.startsWith('delete from "access_revocations"')) {
+              drops += 1;
+            }
+            return target.prepare(query);
+          };
+        }
+        const value: unknown = Reflect.get(target, property);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+
+    await revocationsClock({
+      DB: counting,
+      APPS: quickRevocations(env.APPS, "", told),
+    });
+
+    const allApps = await env.DB.prepare(
+      "select count(*) as apps from apps"
+    ).first<number>("apps");
+    const left = await env.DB.prepare(
+      "select count(*) as left from access_revocations where user_ids = ?"
+    )
+      .bind(JSON.stringify([removed.userId]))
+      .first<number>("left");
+    const pages = Math.ceil((allApps ?? 0) / 200);
+    expect({
+      toldEach: told.others >= (allApps ?? 0),
+      left,
+      // One for each page's revocations, one for the every-App row, and
+      // the clock's of what is a day old.
+      fewDrops: drops <= pages + 2,
+    }).toStrictEqual({ toldEach: true, left: 0, fewDrops: true });
   });
 
   it("keeps expanding a revocation for every App past a day, and drops it, logged, past a week or ten failed expansions", async () => {

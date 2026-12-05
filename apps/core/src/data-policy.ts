@@ -9,8 +9,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { revocationsOf } from "./access-revocations.ts";
-import { apps, auditOutbox, pagePolicies } from "./db/core/schema.ts";
+import { auditOutbox, pagePolicies } from "./db/core/schema.ts";
 import { uuidSql } from "./db/d1.ts";
 
 // What an App's data is to code Grasp didn't serve (@grasp-os/shared/
@@ -31,7 +30,7 @@ export const generationSql = (app: AppId): SQL =>
   sql`coalesce((SELECT ${pagePolicies.generation} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app}), 0)`;
 
 /** Who a grant widening Apps' reach was given to: an App or a workflow. */
-export type Grantee =
+type Grantee =
   | { type: "app"; appId: AppId }
   | { type: "workflow"; workflowId: string };
 
@@ -145,31 +144,6 @@ export const widenedByGrant = (
       }),
   ];
 };
-
-/**
- * The statement, for a grant's batch, that keeps a revocation for everyone
- * of each App the grant to `grantee` (none, for an agent's) widens the
- * reach of (`reachingSql`), when `condition` holds: its data `sensitive`
- * again (`widenedByGrant`), and, `sensitive` or not, refused from then on
- * to anyone it is shared with who can't read what it was granted
- * (app-provenance.ts) and to its guests (guest-access.ts); their open
- * connections are told to look again (access-revocations.ts), so a live
- * query ends now. Returns the rows kept, for `tellKept`.
- */
-export const reachedByGrant = (
-  db: DrizzleD1Database,
-  grantee: Grantee | undefined,
-  condition: SQL
-) =>
-  revocationsOf(
-    db,
-    grantee === undefined
-      ? undefined
-      : sql`${apps.id} IN (WITH RECURSIVE ${reachingSql(grantee)}
-          SELECT app_id FROM reaching)`,
-    null,
-    grantee === undefined ? sql`0` : condition
-  );
 
 /** What the App's data is now, and the policy generation it was read under. */
 export const policyOf = async (

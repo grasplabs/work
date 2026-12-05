@@ -525,7 +525,11 @@ export const setConnectionAudience = async (
       outboxedEventWhere(db, event, sql`changes() > 0`),
       audienceRevocations(db, takenFrom(held, wanted, event.id)),
     ]);
-    // oxlint-disable-next-line no-await-in-loop -- told as each write lands
-    await tellKept(env, changed[2]);
+    // Landed: told, and done, whatever another change does meanwhile.
+    if (changed[0].meta.changes > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- once, then out
+      await tellKept(env, changed[2]);
+      return;
+    }
   }
 };

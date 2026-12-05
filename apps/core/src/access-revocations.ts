@@ -271,50 +271,61 @@ const expandPage = async (
 };
 
 /**
- * Tells the host of one revocation a change kept (`revocationsOf`), and
- * drops the row once it took it. A host that still can't be reached after
- * `retryDelaysMs`, or a row the database won't drop, is left to the clock
- * trigger, which tells it (again): a second word changes nothing.
+ * Tells the host of one revocation a change kept (`revocationsOf`), trying
+ * again after `retryDelaysMs`: whether it took it. One that still can't be
+ * reached is logged, and its row left to the clock trigger, which tells it
+ * again: a second word changes nothing.
  */
-const tellKeptOne = async (env: Env, row: KeptRevocation): Promise<void> => {
+const toldOne = async (env: Env, row: KeptRevocation): Promise<boolean> => {
   try {
     await withRetries(async () => {
       await appHost(env, appIdSchema.parse(row.appId)).accessRevoked(
         row.userIds
       );
     });
+    return true;
   } catch (error) {
     log.warn("app.access_revocation_failed", {
       appId: row.appId ?? undefined,
       ...errorFields(error),
     });
-    return;
-  }
-  try {
-    await drizzle(env.DB)
-      .delete(accessRevocations)
-      .where(eq(accessRevocations.id, row.id));
-  } catch (error) {
-    log.warn("app.access_revocation_keep_failed", {
-      appId: row.appId ?? undefined,
-      ...errorFields(error),
-    });
+    return false;
   }
 };
 
-/** Tells the hosts of `rows`, each one App's, `atOnce` at a time. */
+/**
+ * Tells the hosts of `rows`, each one App's, `atOnce` at a time, then
+ * drops the rows their hosts took in one statement, however many: a page
+ * of an every-App revocation costs one query to drop, not one per App. A
+ * row the database won't drop is left to the clock trigger, which tells
+ * it again.
+ */
 const tellEach = async (
   env: Env,
   rows: readonly KeptRevocation[],
   atOnce = toldAtOnce
 ): Promise<void> => {
+  const taken: string[] = [];
   for (let at = 0; at < rows.length; at += atOnce) {
+    const told = rows.slice(at, at + atOnce);
     // oxlint-disable-next-line no-await-in-loop -- a few hosts at a time
-    await Promise.all(
-      rows.slice(at, at + atOnce).map(async (row) => {
-        await tellKeptOne(env, row);
-      })
+    const took = await Promise.all(
+      told.map(async (row) => ((await toldOne(env, row)) ? [row.id] : []))
     );
+    taken.push(...took.flat());
+  }
+  if (taken.length === 0) {
+    return;
+  }
+  try {
+    await drizzle(env.DB)
+      .delete(accessRevocations)
+      .where(inList(accessRevocations.id, taken));
+  } catch (error) {
+    log.warn("app.access_revocation_keep_failed", {
+      revocations: taken.length,
+      ...errorFields(error),
+    });
   }
 };
 
@@ -544,7 +555,7 @@ export const teamLeftRevocations = (
 ) => revocationsOf(db, undefined, userIds, left);
 
 /**
- * `teamLeftRevocations` once `userIds` left team `teamId` through Better
+ * `teamLeftRevocations` once `userId` left team `teamId` through Better
  * Auth's endpoint (everyone, `null`, once the team is deleted: who was in
  * it can't be read now, and a snapshot read before could miss someone who
  * joined meanwhile), kept only while the membership, or the team, is gone
@@ -562,16 +573,17 @@ export const teamLeftRevocations = (
 export const teamAccessMayHaveDropped = async (
   env: Env,
   teamId: string,
-  userIds: readonly string[] | null
+  userId: string | null
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const left =
-    userIds === null
+    userId === null
       ? sql`NOT EXISTS (SELECT 1 FROM ${teams} WHERE ${teams.id} = ${teamId})`
-      : sql`NOT EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${teamMembers.teamId} = ${teamId} AND ${inList(teamMembers.userId, userIds)})`;
+      : sql`NOT EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${teamMembers.teamId} = ${teamId} AND ${teamMembers.userId} = ${userId})`;
   try {
     const kept = await withRetries(
-      async () => await teamLeftRevocations(db, userIds, left)
+      async () =>
+        await teamLeftRevocations(db, userId === null ? null : [userId], left)
     );
     await tellKept(env, kept);
   } catch (error) {
