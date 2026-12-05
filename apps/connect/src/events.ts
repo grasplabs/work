@@ -13,6 +13,7 @@ import type {
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import {
   and,
   eq,
@@ -515,7 +516,14 @@ const sourceEntry = (
   actor: { type: "system" },
   action,
   target: { type: "connection", id: connectionId },
-  detail: { type, ...(resource === "" ? {} : { resource }), ...detail },
+  // As core reads it (`SourceEventDetail`), with the record's own members.
+  detail: {
+    ...({
+      type,
+      ...(resource === "" ? {} : { resource }),
+    } satisfies SourceEventDetail),
+    ...detail,
+  },
 });
 
 /**
@@ -672,7 +680,16 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
 
 /** What a sync's page tells `keepRead`. */
-type KeptPage = Pick<SyncRead, "provenance" | "changed" | "deleted" | "relist">;
+type KeptPage = Pick<
+  SyncRead,
+  "provenance" | "changed" | "deleted" | "relist"
+> & {
+  /**
+   * The read's hold on its source, as SQL: its lease, as the read took it.
+   * A sync's source keeps no cursor to tell a read another overtook.
+   */
+  held: SQL;
+};
 
 /**
  * What a read's audit event counts: its events, or the records a sync's
@@ -710,10 +727,17 @@ const nextPollOf = (
     : {};
 
 /**
- * That a read is still to be kept, as SQL: its cursor as it was read; and
- * for a sync's page, which is committed only if this is so, its
- * connection's owner's erasure not begun, as its events' own condition
- * says too.
+ * That a read still holds its source, as SQL: its cursor as it was read,
+ * or for a sync's page its lease (`KeptPage.held`).
+ */
+const holdOf = (source: EventSource, sync: KeptPage | undefined): SQL =>
+  sync === undefined ? (sameCursor(source) ?? sql`0`) : sync.held;
+
+/**
+ * That a read is still to be kept, as SQL: it still holds its source
+ * (`holdOf`); and for a sync's page, which is committed only if this is
+ * so, its connection's owner's erasure not begun, as its events' own
+ * condition says too.
  */
 const keptWhere = (
   source: EventSource,
@@ -721,8 +745,8 @@ const keptWhere = (
   sync: KeptPage | undefined
 ): SQL =>
   (sync === undefined
-    ? sameCursor(source)
-    : and(sameCursor(source), not(ownerErased(connection.id)))) ?? sql`0`;
+    ? holdOf(source, sync)
+    : and(holdOf(source, sync), not(ownerErased(connection.id)))) ?? sql`0`;
 
 /**
  * What a read that left `dropped` records out and kept `kept` events sets
@@ -820,9 +844,10 @@ const keepRead = async (
     .returning({ id: eventSources.id });
   // Never for a connection whose owner's erasure began: a read that was
   // out as it began keeps nothing of theirs after it (person-erasure.ts).
-  // Only while the read's cursor is kept, read before the update that
-  // moves it: a read another sync overtook keeps nothing, and the sync
-  // that keeps the cursor reads its events again.
+  // Only while the read still holds its source (its cursor, read before
+  // the update that moves it, or a sync's lease): a read another sync
+  // overtook keeps nothing, and the sync that holds it reads its events
+  // again.
   const inserts: BatchItem<"sqlite">[] = events.map((event) =>
     db
       .insert(connectorEvents)
@@ -841,7 +866,7 @@ const keepRead = async (
           })},
           0, ${done.getTime()}, ${done.getTime()}
           WHERE NOT ${ownerErased(connection.id)}
-            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${sameCursor(source) ?? sql`0`})`
+            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${holdOf(source, sync)})`
       )
       .onConflictDoNothing()
   );
@@ -977,6 +1002,25 @@ const failuresAfter = (
     : source.failures + 1;
 
 /**
+ * What the audit log records of a source's failures in a row, beside its
+ * type and part (`sourceEntry`): the status it last failed with, and that
+ * the service isn't switched on for Grasp, so the inbox says no change to
+ * the connection helps (core's connector-source-notices.ts reads it as
+ * `SourceEventDetail`). Never so of a refusal (`failRead`).
+ */
+const failedDetail = (
+  sourceError: SourceError | undefined,
+  failures: number
+): Pick<SourceEventDetail, "serviceOff"> & {
+  status?: number;
+  failures: number;
+} => ({
+  ...(sourceError?.status === undefined ? {} : { status: sourceError.status }),
+  failures,
+  ...(sourceError?.serviceOff === true ? { serviceOff: true } : {}),
+});
+
+/**
  * A read that failed, or whose result couldn't be kept: the source waits
  * longer, or as long as the provider asked, and starts over when its
  * cursor is gone (from its last read, where the provider can). Its
@@ -1039,12 +1083,8 @@ const failRead = async (
       sourceEntry(
         refused ? "connection.events.refused" : "connection.events.failed",
         source,
-        {
-          ...(sourceError?.status === undefined
-            ? {}
-            : { status: sourceError.status }),
-          failures,
-        }
+        // The cause of this, the last of the failures, is what it carries.
+        failedDetail(sourceError, failures)
       ),
       { from: eventSources, where: held },
       [update]
@@ -1156,7 +1196,8 @@ const readSyncSource = async (
       listened.sync,
       source,
       connection,
-      budget
+      budget,
+      now + readLeaseMs
     );
     if ("restart" in read) {
       // The restart mark moves only once the failure is counted. A mark
@@ -1194,7 +1235,7 @@ const readSyncSource = async (
         dropped: read.dropped,
       },
       new Date(now),
-      read
+      { ...read, held: leased }
     );
     if (!wrote) {
       return 0;

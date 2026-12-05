@@ -39,12 +39,7 @@ import {
 } from "../drafts/share-with-team.tsx";
 import { memberNames, useMembers } from "../drafts/sharing.tsx";
 import { useDraft } from "../drafts/use-draft.ts";
-import {
-  backCrumb,
-  ItemBar,
-  ItemShell,
-  readItemProject,
-} from "../frame/item-shell.tsx";
+import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import {
   NotLoadedState,
   PageLoading,
@@ -355,10 +350,7 @@ const WorkflowBar = ({
             <Button asChild size="sm" variant="ghost">
               <Link
                 params={{ workflow: resource.id }}
-                search={(held) => ({
-                  project: held.project,
-                  view: "settings",
-                })}
+                search={{ view: "settings" }}
                 to="/workflows/$workflow"
               >
                 {t({ message: "Settings", context: "a workflow's view" })}
@@ -636,7 +628,7 @@ const WorkflowResourceView = ({
     void navigate({
       to: "/workflows/$workflow",
       params: { workflow: resource.id },
-      search: (held) => ({ project: held.project, ...to }),
+      search: to,
     });
   };
   const setUp = useSetUp(resource, latest, chat);
@@ -768,17 +760,12 @@ const usePeople = (read: Promise<Loaded<People>>): People => {
 };
 
 const WorkflowResourcePage = () => {
-  const {
-    resource,
-    people: peopleRead,
-    project,
-    ...read
-  } = Route.useLoaderData();
+  const { resource, people: peopleRead, ...read } = Route.useLoaderData();
   const people = usePeople(peopleRead);
   const { identity } = Route.useRouteContext();
   const { view, section, chat } = Route.useSearch();
   const { t } = useLingui();
-  const back = backCrumb({ label: t`Workflows`, to: "/workflows" }, project);
+  const back: Crumb = { label: t`Workflows`, to: "/workflows" };
   if (resource.state !== "ready") {
     return (
       <PageNotLoaded
@@ -816,12 +803,7 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
   staticData: { chat: chatPresence.hidden },
   validateSearch: workflowSearchOf,
   pendingComponent: PageLoading,
-  loaderDeps: ({ search: { project } }) => ({ project }),
-  loader: async ({
-    context: { core, identity },
-    params: { workflow },
-    deps: { project },
-  }) => {
+  loader: async ({ context: { core, identity }, params: { workflow } }) => {
     // Names only, and not waited for: "Someone else" stands in until they come.
     const people = loadFromCore(
       core,
@@ -879,7 +861,6 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       runs,
       askable,
       activity,
-      inProject,
       triggers,
       waiting,
     ] = await Promise.all([
@@ -906,11 +887,6 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) => await session.workflowResources.activity(workflow)
       ),
-      // The project it was started or opened from, for the way back.
-      loadFromCore(
-        core,
-        async (session) => await readItemProject(session, project)
-      ),
       triggersRead(),
       // The answers its runs wait for that the reader may give.
       loadFromCore(core, async (session) => await session.decisions.waiting()),
@@ -934,7 +910,6 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       blocked:
         triggers?.state === "ready" ? workflowBlock(triggers.data) : null,
       people,
-      project: inProject.state === "ready" ? inProject.data : undefined,
     };
   },
   component: WorkflowResourcePage,

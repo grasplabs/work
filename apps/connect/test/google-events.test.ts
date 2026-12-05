@@ -706,7 +706,12 @@ describe("Google Workspace connector events", () => {
             action
           )
         )
-        .map(({ action, detail }) => [action, detail.type, detail.status])
+        .map(({ action, detail }) => [
+          action,
+          detail.type,
+          detail.status,
+          detail.serviceOff,
+        ])
         .toSorted((a, b) => a.join(",").localeCompare(b.join(","))),
       after: after.map(({ cursor, failures }) => [cursor !== null, failures]),
     }).toStrictEqual({
@@ -719,11 +724,13 @@ describe("Google Workspace connector events", () => {
         ["google.mail.received", "primed", failedLimit + 1, 24 * 60 * 60_000],
         ["google.file.created", "unprimed", failedLimit + 1, 60 * 60_000],
       ],
+      // Each one not switched on says so, for the inbox to say what to
+      // do (core's connector-source-notices.ts).
       recorded: [
-        ["connection.events.failed", "google.file.created", 403],
-        ["connection.events.failed", "google.file.created", 403],
-        ["connection.events.failed", "google.mail.received", 403],
-        ["connection.events.refused", "google.mail.received", 403],
+        ["connection.events.failed", "google.file.created", 403, true],
+        ["connection.events.failed", "google.file.created", 403, true],
+        ["connection.events.failed", "google.mail.received", 403, true],
+        ["connection.events.refused", "google.mail.received", 403, undefined],
       ],
       // The refused one still waits out its day.
       after: [

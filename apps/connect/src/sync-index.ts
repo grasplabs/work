@@ -75,12 +75,13 @@ const erasedTables = Object.values(schema).filter(
 //   Both give up nothing and answer `stale` for a read the index moved
 //   on from since it began (`standsAt`), so a read that outlived its
 //   lease never undoes a newer one's listing.
-// - Bound a listing's retries; past the bound, `abandonListing(at)` and
-//   alert. On `empty`, decide at once: commit it as real once the source
-//   is known to be reachable, otherwise abandon the listing and list again
-//   later. A listing of one page, read from none, that answered `empty`
-//   stored no checkpoint: `abandonListing()` answers `none` for it, as
-//   expected, and nothing more is needed (the next stage replaces the page).
+// - Nothing bounds a listing's retries yet: a page that fails counts as a
+//   failed read of its source (connect's events.ts), which alerts once at
+//   its limit, and the listing stays under way. On `empty`, nothing is
+//   decided yet either: connect counts it a failed read, and the next
+//   reads the listing's last page again, from the same checkpoint; a
+//   listing of one page, read from none, stored no checkpoint, and the
+//   next stage replaces its page.
 // - On a disconnect, a place removed and a person's erasure: stop the
 //   source first, then `erase()` the index of each of its (connection,
 //   feed, place), keeping the sources somewhere they can be listed, with
@@ -116,8 +117,11 @@ const erasedTables = Object.values(schema).filter(
 // - A listing that never finishes (a page that fails the same way each
 //   time, an `empty` nobody decides), which would hold the changes back
 //   for good; erasing is no way out, as it forgets what core has without
-//   telling core. `abandonListing()` drops the listing's checkpoint and
-//   moves the page committed last on, so its late pages are stale. What
+//   telling core. `abandonListing(at)` drops the listing's checkpoint and
+//   moves the page committed last on, so its late pages are stale; only a
+//   listing refused as `cycle` takes it so far (a `restart` gives the
+//   listing up the same way), and a listing that keeps failing holds the
+//   changes back meanwhile. What
 //   it saw stays at its generation, as do the changes read after it; the
 //   next listing opens a newer one and, finished, tombstones exactly what
 //   it didn't see, whichever listing or change saw it before.
@@ -204,6 +208,14 @@ const indexPageSchema = z
     kept: z.array(z.string().min(1)).default([]),
     checkpoint: z.string().min(1).nullable(),
     hasMore: z.boolean(),
+    // When the lease of the read that read the page ends, in milliseconds
+    // since the epoch, from the clock of the Worker that took the source.
+    // A read that takes the source once this lease ran out has a lease
+    // that ends later. One that takes it sooner, because connect handed
+    // the source back early (a failed read, a pause waited out, a source
+    // due again), may on another Worker's clock end sooner: its page is
+    // refused as `stale` and read again.
+    leaseEnds: z.int().nonnegative(),
   })
   .refine((page) => !page.hasMore || page.checkpoint !== null, {
     message: "A page with more after it names the checkpoint to read on from",
@@ -534,7 +546,10 @@ export class SyncIndex extends DurableObject<Env> {
    * staged before: the index changes only when it is committed. A page
    * that doesn't fit where the index is (`Refusal`), or a listing's that
    * leads back to a checkpoint the listing already reached (`cycle`),
-   * stages nothing.
+   * stages nothing. Nor does a page of a read older than the one that
+   * staged the page staged now, its lease ending sooner (`stale`): a read
+   * that outlived its lease never replaces a newer read's page, whose
+   * events that read may have kept already.
    */
   async stage(page: IndexPage): Promise<StageOutcome> {
     const parsed = indexPageSchema.safeParse(page);
@@ -549,6 +564,13 @@ export class SyncIndex extends DurableObject<Env> {
       const refusal = refusalOf(tx, valid);
       if (refusal !== null) {
         return { outcome: refusal };
+      }
+      const current = tx
+        .select({ leaseEnds: staged.leaseEnds })
+        .from(staged)
+        .get();
+      if ((current?.leaseEnds ?? 0) > valid.leaseEnds) {
+        return { outcome: "stale" };
       }
       // A listing's first page starts a new one: what the last reached is
       // no longer its own.
@@ -572,6 +594,7 @@ export class SyncIndex extends DurableObject<Env> {
         checkpoint: valid.checkpoint,
         checkpointDigest: digest,
         hasMore: valid.hasMore,
+        leaseEnds: valid.leaseEnds,
       });
       // The last of an id the page names twice counts; a deletion over
       // all.
@@ -636,6 +659,7 @@ export class SyncIndex extends DurableObject<Env> {
         checkpoint: null,
         checkpointDigest: null,
         hasMore: false,
+        leaseEnds: null,
       });
       tx.run(sql`
         INSERT INTO ${stagedRecords} (id, hash)

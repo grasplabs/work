@@ -54,8 +54,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Node.js, node_modules and oxc.wasm (.github/actions/setup).
+      # Node.js, node_modules and oxc.wasm (.github/actions/setup), not from
+      # main's cache: the job holds the eval's model key. It runs core's
+      # tests, so it installs with their build scripts and Vite+.
       - uses: ./.github/actions/setup
+        with:
+          cache: false
       # The model's provider key and the eval's settings, from the
       # stephen-eval 1Password Environment; a setting left out takes its
       # default.

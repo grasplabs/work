@@ -16,15 +16,13 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { teams, users, workflowResourceMembers } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
-import { namedProjectsFor, requireStillBuilt } from "./project-access.ts";
-import { projectStillBuiltSql } from "./project-sql.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import {
   memberEntry,
+  organizationPeopleAndTeams,
   requireSharable,
-  shareCandidates,
   stillMembers,
 } from "./sharing.ts";
 import {
@@ -35,8 +33,8 @@ import {
 
 // Sharing a workflow, as an App is shared (app-members.ts): whom it is
 // open to besides its owner and the admins, and in which role. Its
-// builders share it with people, teams and projects of the organization,
-// change their role and unshare it; everyone with a role in it sees whom
+// builders share it with people and teams of the organization, change
+// their role and unshare it; everyone with a role in it sees whom
 // it is shared with. Every change is audited, in the same batch as the
 // change, with who made it, and moves the workflow's generation on, so a
 // start decided before it is decided again.
@@ -44,9 +42,8 @@ import {
 /**
  * Whom workflow `id` is shared with, for anyone with a role in it, each
  * by name, as an App's members are (app-members.ts): the people still in
- * the organization, the teams that still exist and the projects, in the
- * order they were shared. A project's name only for someone in it: to
- * anyone else it stays unnamed.
+ * the organization and the teams that still exist, in the order they
+ * were shared.
  */
 export const workflowMembers = async (
   env: Env,
@@ -86,20 +83,10 @@ export const workflowMembers = async (
       asc(workflowResourceMembers.memberType),
       asc(workflowResourceMembers.memberId)
     );
-  const projectNames = await namedProjectsFor(
-    env,
-    by,
-    rows
-      .filter(({ row }) => row.memberType === "project")
-      .map(({ row }) => row.memberId)
-  );
   return rows.map(({ row, person, team }) => ({
     type: row.memberType,
     id: row.memberId,
-    name:
-      row.memberType === "project"
-        ? (projectNames.get(row.memberId) ?? null)
-        : (person ?? team),
+    name: person ?? team,
     role: row.role,
     addedBy: row.addedBy,
     addedAt: row.addedAt.toISOString(),
@@ -124,27 +111,17 @@ export const shareWorkflowResource = async (
     newSubjectMemberSchema,
     input
   );
-  await requireSharable(
-    env,
-    member,
-    {
-      owner: workflow.owner,
-      builds: role === "builder",
-      invalid: (issue) =>
-        workflowResourceErrors.create("workflow.resource_invalid", {
-          issues: [issue],
-        }),
-      ownerIssue: "id: The workflow's owner always has it.",
-      buildsIssue:
-        "role: Only the organization's admins and builders build workflows.",
-    },
-    by
-  );
-  // A share with a project: the project, while `by` still builds it.
-  const toProject =
-    member.type === "project"
-      ? projectStillBuiltSql(env, member.id, by.userId)
-      : undefined;
+  await requireSharable(env, member, {
+    owner: workflow.owner,
+    builds: role === "builder",
+    invalid: (issue) =>
+      workflowResourceErrors.create("workflow.resource_invalid", {
+        issues: [issue],
+      }),
+    ownerIssue: "id: The workflow's owner always has it.",
+    buildsIssue:
+      "role: Only the organization's admins and builders build workflows.",
+  });
   const addedAt = new Date();
   const db = drizzle(env.DB);
   const batch = auditedBatch(env, db, [
@@ -153,12 +130,8 @@ export const shareWorkflowResource = async (
       .values({
         // Only while the workflow is live: otherwise NULL, which fails the
         // batch, so a share racing a deletion writes nothing.
-        // A share with a project, also only while it is there and `by`
-        // builds it, read here: a builder taken out meanwhile shares
-        // nothing.
         workflowResourceId: sql`(SELECT id FROM workflow_resources
-          WHERE id = ${workflow.id} AND deleted_at IS NULL
-            AND ${toProject === undefined ? sql`1` : sql`${toProject} IS NOT NULL`})`,
+          WHERE id = ${workflow.id} AND deleted_at IS NULL)`,
         memberType: member.type,
         memberId: member.id,
         role,
@@ -195,10 +168,6 @@ export const shareWorkflowResource = async (
     if (
       notNullFailed(error, "workflow_resource_members.workflow_resource_id")
     ) {
-      // The project's guard, if that was what held it back, says why.
-      if (toProject !== undefined) {
-        await requireStillBuilt(env, member.id, by.userId);
-      }
       throw workflowResourceErrors.create("workflow.resource_unavailable");
     }
     throw error;
@@ -299,7 +268,7 @@ export class WorkflowMembersRpc
   async candidates(id: string): Promise<ShareCandidates> {
     return await withPerson(this.#check, async (person) => {
       await requireWorkflowRole(this.#env, person, id, "builder");
-      return await shareCandidates(this.#env, person);
+      return await organizationPeopleAndTeams(this.#env);
     });
   }
 }

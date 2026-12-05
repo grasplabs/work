@@ -345,6 +345,7 @@ const moveTo = async (
     deleted: [],
     checkpoint,
     hasMore: stream === "listing",
+    leaseEnds: Date.now(),
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -691,6 +692,138 @@ describe("a sync connect reads where a listener names it", () => {
       meanwhile: 0,
       next: [{ records: ids(101, 150), deleted: [] }],
     });
+  });
+
+  it("keeps nothing of a read that outlived its lease before staging, and the newer read's page reaches core once", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    await delivered();
+    const staging = gate();
+    const stageHeld = gate();
+    // The first sync's read of the second page, held before it stages.
+    const old = steeredIndexes({
+      stage: async (own, args) => {
+        staging.open();
+        await stageHeld.passed;
+        return await own(...args);
+      },
+    });
+    const first = sync([listener], old);
+    await staging.passed;
+    later(leaseOutrun);
+    const committing = gate();
+    const commitHeld = gate();
+    // The second reads the same page, stages it and keeps its events,
+    // and is held before it commits.
+    const newer = steeredIndexes({
+      commit: async (own, args) => {
+        committing.open();
+        await commitHeld.passed;
+        return await own(...args);
+      },
+    });
+    const second = sync([listener], newer);
+    await committing.passed;
+    stageHeld.open();
+    await first;
+    commitHeld.open();
+    await second;
+    const taken = told(await delivered());
+    const events = await audited();
+    const reads = events.filter(
+      ([action]) => action === "connection.events.read"
+    );
+    later();
+    await sync([listener]);
+    const changes = await indexOf(id).checkpoint("changes");
+    const source = await theSource(id);
+    const next = told(await delivered());
+    expect({
+      taken,
+      reads: reads.length,
+      failures: source.failures,
+      listed: changes.checkpoint !== null,
+      next,
+    }).toStrictEqual({
+      taken: [{ records: ids(101, 150), deleted: [] }],
+      // The first page's and the second's, each once.
+      reads: 2,
+      failures: 0,
+      listed: true,
+      next: [],
+    });
+  });
+
+  it("keeps nothing of a read that outlived its lease after staging, and the newer read's page reaches core once", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    await delivered();
+    const staged = gate();
+    const keepHeld = gate();
+    // The first sync's read of the second page, held after it staged,
+    // before it keeps its events.
+    const old = steeredIndexes({
+      stage: async (own, args) => {
+        const answer = await own(...args);
+        staged.open();
+        await keepHeld.passed;
+        return answer;
+      },
+    });
+    const first = sync([listener], old);
+    await staged.passed;
+    later(leaseOutrun);
+    // The second reads the same page, stages it over the first's, keeps
+    // its events and commits it, all before the first goes on.
+    await sync([listener]);
+    keepHeld.open();
+    await first;
+    const taken = told(await delivered());
+    const events = await audited();
+    const reads = events.filter(
+      ([action]) => action === "connection.events.read"
+    );
+    later();
+    await sync([listener]);
+    const changes = await indexOf(id).checkpoint("changes");
+    const next = told(await delivered());
+    expect({
+      taken,
+      reads: reads.length,
+      listed: changes.checkpoint !== null,
+      next,
+    }).toStrictEqual({
+      taken: [{ records: ids(101, 150), deleted: [] }],
+      // The first page's and the second's, each once.
+      reads: 2,
+      listed: true,
+      next: [],
+    });
+  });
+
+  it("keeps a page read within its lease, however long it took", async () => {
+    const { listener } = await connected();
+    putEach(1, 3);
+    const staging = gate();
+    const held = gate();
+    const slow = steeredIndexes({
+      stage: async (own, args) => {
+        staging.open();
+        await held.passed;
+        return await own(...args);
+      },
+    });
+    const first = sync([listener], slow);
+    await staging.passed;
+    // A minute: inside the read's two-minute lease.
+    later(60_000);
+    held.open();
+    await first;
+    expect(told(await delivered())).toStrictEqual([
+      { records: ids(1, 3), deleted: [] },
+    ]);
   });
 
   it("sends a page twice, losing nothing, when two syncs read one source at once, the first outliving its lease", async () => {

@@ -16,8 +16,13 @@
     "since": "2026-11-26"
   },
   {
+    "path": "src/components/data-table-skeleton.tsx",
+    "reason": "DataTable's loading state (its placeholder rows, and for a page its head's names over them) as a part with no table library under it: a route's pending state comes with the app's first code, which must not carry TanStack Table, and draws the table's own placeholders rather than a copy (Settings › Members).",
+    "since": "2026-12-05"
+  },
+  {
     "path": "src/components/data-table/data-table.tsx",
-    "reason": "A row with no actions shows no actions button: its menu would open empty (Settings › Interviews lists people whose link isn't out yet, with nothing to do on them).",
+    "reason": "A row with no actions shows no actions button: its menu would open empty (Settings › Interviews lists people whose link isn't out yet, with nothing to do on them). And its placeholder rows and its box come from data-table-skeleton.tsx, so a page waiting for the table's own code draws the table's loading state without the table library.",
     "since": "2026-11-29"
   },
   {
