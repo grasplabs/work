@@ -11,7 +11,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { definitionRefusal } from "../src/app-definition.ts";
@@ -640,7 +640,7 @@ export const Route = createFileRoute("/")({ component: Page });
     ]);
   });
 
-  it("names the pages of the version that runs, and only those", async () => {
+  it("names the pages of the version that runs, and only those, reading none of its files", async () => {
     const { api, apps } = await appsApi("builder");
     const app = await newApp(apps);
     const none = await apps.contents(app.id);
@@ -657,14 +657,22 @@ export const Route = createFileRoute("/archive")({ component: Page });
       "src/components/row.tsx": "export const Row = () => null;\n",
     });
 
-    expect({
-      none,
-      one,
-      two: await apps.contents(app.id),
-    }).toStrictEqual({
+    // What an App's page asks as it opens: from the version's row alone.
+    const reads = vi.spyOn(env.FILES, "get");
+    let two: unknown;
+    let filesRead: number;
+    try {
+      two = await apps.contents(app.id);
+      filesRead = reads.mock.calls.length;
+    } finally {
+      reads.mockRestore();
+    }
+
+    expect({ none, one, two, filesRead }).toStrictEqual({
       none: { version: null, pages: false },
       one: { version: 1, pages: true },
       two: { version: 2, pages: true },
+      filesRead: 0,
     });
     await expect(outcome(apps.contents("no-such-app"))).resolves.toBe(
       "app.not_found"
