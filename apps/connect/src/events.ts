@@ -9,6 +9,7 @@ import type {
   ConnectionEvent,
   EventListener,
   OutboxedConnectorEvent,
+  OwnEventType,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -43,7 +44,6 @@ import {
   declaredEventOf,
   declaredSyncOf,
   declaredSyncTypes,
-  declaredTypeSeparator,
   declaredTypesOf,
   pollDeclared,
   pollTimeoutMs,
@@ -52,6 +52,7 @@ import {
 import type { DeclaredEvent } from "./declared-events.ts";
 import { pagePartsMax, readSyncPage } from "./declared-syncs.ts";
 import type { SyncRead } from "./declared-syncs.ts";
+import { declaredTypeSeparator } from "./declared-types.ts";
 import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,
@@ -141,11 +142,17 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // of each sync: once its polls have taken that, its other sources wait
 // for the next (`connectorShareMs`).
 
-/** Every event type connect reports, by type. */
+/**
+ * Every event type connect reports itself, by type: exactly the release's
+ * own types (`ownEventTypes`) but any a connector declares, each of which
+ * the web words in the page's language.
+ */
 const kinds: Readonly<Record<string, EventKind>> = {
   ...microsoftEventKinds,
   ...googleEventKinds,
-};
+} satisfies Readonly<
+  Record<Exclude<OwnEventType, `${string}/${string}`>, EventKind>
+>;
 
 /** That a source's type is a declared sync's, as SQL. */
 const isSyncSql = (): SQL =>

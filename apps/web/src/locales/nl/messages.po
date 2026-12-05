@@ -2011,6 +2011,14 @@ msgstr "Een modelaanroep is geweigerd"
 msgid "A new advisory affects the packages of {name}"
 msgstr "Een nieuw beveiligingsadvies betreft de pakketten van {name}"
 
+#: src/connections/event-names.ts
+msgid "A new file is created in a drive"
+msgstr "Er wordt een nieuw bestand gemaakt op een schijf"
+
+#: src/connections/event-names.ts
+msgid "A new file is created in a shared drive"
+msgstr "Er wordt een nieuw bestand gemaakt op een gedeelde schijf"
+
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Een nieuw record begint als"
@@ -11408,6 +11416,14 @@ msgstr "Naam"
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Geef onder Modellen een model op dat hij aanbiedt om hem te testen."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Geef als JSON elk invoerveld van de workflow op en de plek in de gebeurtenis waar de waarde vandaan komt, zoals {example}. Elke plek is een pad (een JSON Pointer)."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Geef als JSON elk invoerveld van de workflow op en de plek in het bericht waar de waarde vandaan komt, zoals {example}. Elke plek is een pad (een JSON Pointer)."
+
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
@@ -11572,6 +11588,10 @@ msgstr "Nieuw veld"
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Nieuwe sleutel"
+
+#: src/connections/event-names.ts
+msgid "New mail arrives in a mailbox"
+msgstr "Er komt nieuwe e-mail binnen in een postvak"
 
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
@@ -18718,14 +18738,6 @@ msgstr "De run is niet gestart omdat Grasp niet kon controleren wat de workflow 
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "De run is gestart. Hij staat bij de runs van de workflow."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the event as a JSON Pointer, as JSON"
-msgstr "De invoervelden van de run, elk uit de gebeurtenis als JSON Pointer, als JSON"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the message as a JSON Pointer, as JSON"
-msgstr "De invoervelden van de run, elk uit het bericht als JSON Pointer, als JSON"
-
 #: src/workflows/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "De eigen bestanden van de run"
@@ -21645,6 +21657,14 @@ msgstr "Wat wil je gedaan krijgen?"
 #: src/brain/goals-editor.tsx
 msgid "What does the board want to reach?"
 msgstr "Wat wil de directie bereiken?"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the event"
+msgstr "Wat elke run uit de gebeurtenis krijgt"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the message"
+msgstr "Wat elke run uit het bericht krijgt"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."

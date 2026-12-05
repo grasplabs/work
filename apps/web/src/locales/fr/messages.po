@@ -2011,6 +2011,14 @@ msgstr "Un appel de modèle a été refusé"
 msgid "A new advisory affects the packages of {name}"
 msgstr "Un nouvel avis de sécurité concerne les paquets de {name}"
 
+#: src/connections/event-names.ts
+msgid "A new file is created in a drive"
+msgstr "Un nouveau fichier est créé dans un espace de stockage"
+
+#: src/connections/event-names.ts
+msgid "A new file is created in a shared drive"
+msgstr "Un nouveau fichier est créé dans un espace de stockage partagé"
+
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Un nouvel enregistrement commence par"
@@ -11408,6 +11416,14 @@ msgstr "Nom"
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Indiquez sous Modèles un modèle qu’il propose pour le tester."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Indiquez en JSON chaque champ d’entrée du workflow et l’endroit de l’événement d’où vient sa valeur, par exemple {example}. Chaque endroit est un chemin (un JSON Pointer)."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Indiquez en JSON chaque champ d’entrée du workflow et l’endroit du message d’où vient sa valeur, par exemple {example}. Chaque endroit est un chemin (un JSON Pointer)."
+
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
@@ -11572,6 +11588,10 @@ msgstr "Nouveau champ"
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Nouvelle clé"
+
+#: src/connections/event-names.ts
+msgid "New mail arrives in a mailbox"
+msgstr "Un nouvel e-mail arrive dans une boîte aux lettres"
 
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
@@ -18718,14 +18738,6 @@ msgstr "L’exécution n’a pas démarré car Grasp n’a pas pu vérifier ce q
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "L’exécution a démarré. Elle figure parmi les exécutions du workflow."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the event as a JSON Pointer, as JSON"
-msgstr "Les champs d’entrée de l’exécution, chacun tiré de l’événement en JSON Pointer, en JSON"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the message as a JSON Pointer, as JSON"
-msgstr "Les champs d’entrée de l’exécution, chacun tiré du message en JSON Pointer, en JSON"
-
 #: src/workflows/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "Les fichiers propres à l'exécution"
@@ -21645,6 +21657,14 @@ msgstr "Que voulez-vous accomplir ?"
 #: src/brain/goals-editor.tsx
 msgid "What does the board want to reach?"
 msgstr "Que veut atteindre le conseil ?"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the event"
+msgstr "Ce que chaque exécution reçoit de l’événement"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the message"
+msgstr "Ce que chaque exécution reçoit du message"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."
