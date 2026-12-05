@@ -24,7 +24,7 @@ const certsUrl = `${accessTeam.issuer}/cdn-cgi/access/certs`;
 interface Signing {
   /**
    * The admin's application it is for: its pages' (the default), or its
-   * MCP's, as an outside MCP client signs in to.
+   * MCP's, as Access forwards it for an outside MCP client's sign-in.
    */
   application?: "pages" | "mcp";
   /** Claims to add or override (`aud`, `iss` and `email` included). */

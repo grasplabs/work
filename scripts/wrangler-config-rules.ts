@@ -490,7 +490,7 @@ const boundWorkers = (config: unknown): string[] =>
  * stage whose deployer doesn't name the admin's Access application (its
  * `CF_ACCESS_AUD` and `CF_ACCESS_ISS`), or either names none, or names
  * another MCP application (`CF_ACCESS_MCP_AUD`) than the admin's, or the
- * admin's MCP application is its pages' (whose tokens act). The tags are
+ * admin names one that is no tag or is its pages' (whose tokens act). The tags are
  * written per stage in the admin's wrangler.jsonc, once the stage's
  * Access applications exist.
  */
@@ -534,6 +534,11 @@ export const deployerErrors = (
     const mcp = field(own, "CF_ACCESS_MCP_AUD");
     const forwardedMcp = field(forwarded, "CF_ACCESS_MCP_AUD");
     const mcpErrors = [
+      ...(mcp !== undefined && (typeof mcp !== "string" || mcp === "")
+        ? [
+            `${adminConfig} (${stage}): set vars.CF_ACCESS_MCP_AUD to the ${stage} admin MCP's Access application's tag.`,
+          ]
+        : []),
       ...(forwardedMcp === mcp
         ? []
         : [

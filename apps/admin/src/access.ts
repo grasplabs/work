@@ -5,8 +5,8 @@
  * the team's keys, for the admin's application at its path, or it is
  * refused. `/mcp` has an application of its own, which outside MCP
  * clients sign in to: its tokens are taken there alone, and every other
- * path takes only the pages' application's, so a token an MCP client
- * holds can't call a server function, open a page or a live socket.
+ * path takes only the pages' application's, so an outside MCP client's
+ * sign-in can't call a server function, open a page or a live socket.
  */
 import "@tanstack/react-start/server-only";
 import { devStaff, staffOfToken } from "@grasp-os/shared/deployer/access-token";

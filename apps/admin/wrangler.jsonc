@@ -41,7 +41,7 @@
   // CF_ACCESS_MCP_AUD is the tag of the MCP's own self-hosted Access
   // application, on the stage's admin host's `/mcp` alone, which outside
   // MCP clients sign in to: its tokens reach the MCP and the deployer's
-  // reads, nothing else (src/access.ts). The deployer repeats it too, and
+  // grid read, nothing else (src/access.ts). The deployer repeats it too, and
   // check:wrangler-configs holds the two equal and apart from
   // CF_ACCESS_AUD. A stage that doesn't name it serves its pages, and its
   // MCP refuses everyone.

@@ -113,7 +113,8 @@ export interface Caller {
   email?: string | null;
   /**
    * The admin's Access application the JWT is for: its pages' (the
-   * default), or its MCP's, as an outside MCP client holds one.
+   * default), or its MCP's, as Access forwards it for an outside MCP
+   * client's sign-in.
    */
   application?: "pages" | "mcp";
   /** The page's origin, as the browser sends it: the admin's own unless given; null for none. */

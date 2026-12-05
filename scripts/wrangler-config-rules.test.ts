@@ -802,9 +802,23 @@ describe("the deployer's callers", () => {
           text: deployerBinding(adminAud, { production: "admin-aud" }),
         },
       ]),
+      empty: deployerErrors([
+        {
+          file: adminFile,
+          text: adminBinding(adminAud, { production: "", staging: "" }),
+        },
+        {
+          file: deployerFile,
+          text: deployerBinding(adminAud, { production: "", staging: "" }),
+        },
+      ]),
     }).toStrictEqual({
       same: [],
       neither: [],
+      empty: [
+        `${adminFile} (production): set vars.CF_ACCESS_MCP_AUD to the production admin MCP's Access application's tag.`,
+        `${adminFile} (staging): set vars.CF_ACCESS_MCP_AUD to the staging admin MCP's Access application's tag.`,
+      ],
       wrong: [
         `${adminFile} (production): vars.CF_ACCESS_MCP_AUD is the pages' application's: the MCP needs its own.`,
         `${deployerFile} (staging): vars.CF_ACCESS_MCP_AUD is undefined, not the admin's mcp-staging-aud.`,

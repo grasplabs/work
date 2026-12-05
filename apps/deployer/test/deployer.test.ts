@@ -10,9 +10,9 @@
  *   naming no person, or none at all, answered anyway, or reading an
  *   account before it is refused;
  * - an act for such a token done anyway, or for a token of the admin's
- *   MCP application, which an outside MCP client holds and which only
- *   reads, or one done as someone else than the token names, whatever
- *   the command says;
+ *   MCP application, which Access forwards for an outside MCP client's
+ *   sign-in and which only reads the grid, or one done as someone else
+ *   than the token names, whatever the command says;
  * - a query or command of no kind, or a smuggled one (`__proto__`),
  *   reaching a reader or actor;
  * - the token-free directory changing something, or telling more than who
@@ -99,23 +99,47 @@ describe("the deployer's interface", () => {
       .where(eq(clients.status, "active"));
   });
 
-  it("reads for a token Access signed for a staff member, of the admin's pages or its MCP, as the account says now", async () => {
+  it("reads for a token Access signed for a staff member, as the account says now", async () => {
     const acme = await liveClient();
 
-    const reads = await Promise.all(
+    const read = await deployer.read(await accessJwt(email), {
+      kind: "drift",
+      clientId: acme.clientId,
+    });
+
+    expect(read).toMatchObject({ answer: { state: "in_sync" } });
+  });
+
+  it("reads the grid alone for a token of the admin's MCP, from an outside MCP client's sign-in, refusing every other read before reading anything", async () => {
+    const acme = await liveClient();
+    const token = await accessJwt(email, { application: "mcp" });
+    const askedBefore = cloudflare.coreRequests().length;
+
+    const grid = await deployer.read(token, {
+      kind: "grid",
+      clientId: acme.clientId,
+    });
+    const others = await Promise.all(
       [
-        await accessJwt(email),
-        await accessJwt(email, { application: "mcp" }),
-      ].map(
-        async (token) =>
-          await deployer.read(token, { kind: "drift", clientId: acme.clientId })
-      )
+        { kind: "drift", clientId: acme.clientId },
+        { kind: "setup", clientId: acme.clientId },
+        { kind: "mail", clientId: acme.clientId },
+        { kind: "teamsPackage", clientId: acme.clientId },
+        { kind: "offboarded" },
+        // A query of no shape is refused for the token first, as any.
+        { kind: "nope" },
+      ].map(async (query) => await deployer.read(token, sent(query)))
     );
 
-    expect(reads).toMatchObject([
-      { answer: { state: "in_sync" } },
-      { answer: { state: "in_sync" } },
-    ]);
+    expect({
+      grid,
+      others,
+      asked: cloudflare.coreRequests().length - askedBefore,
+    }).toMatchObject({
+      grid: { answer: [{ id: acme.clientId }] },
+      others: others.map(() => ({ refused: "unverified_token" })),
+      asked: 0,
+    });
   });
 
   it("refuses a read for a token another team signed, for another application, expired, naming no person, or none, reading nothing first", async () => {

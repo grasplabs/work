@@ -103,9 +103,10 @@ describe("the Access JWT", () => {
 
 describe("the MCP's own Access application", () => {
   // An outside MCP client (Claude, ChatGPT, a bot) signs in to the MCP's
-  // application, on /mcp alone, and holds its token: a host outside Grasp,
-  // its logs or a staff member's bot can then ask what the admin shows,
-  // and nothing more.
+  // application, on /mcp alone, and holds an opaque access token, which
+  // Access turns into that application's JWT on each request: a host
+  // outside Grasp, its logs or a staff member's bot can then ask what the
+  // MCP answers, and nothing more.
   const mcpCall = (jwt: string) =>
     asStaff("/mcp", jwt, {
       method: "POST",
@@ -153,6 +154,16 @@ describe("the MCP's own Access application", () => {
   it("takes no token of the pages' application at /mcp", async () => {
     const pages = await accessJwt(staffEmail);
     await expect(statusOf(mcpCall(pages))).resolves.toBe(403);
+  });
+
+  it("refuses every MCP call while the stage names the pages' application as the MCP's, so neither token reaches the other's paths", async () => {
+    const same = { CF_ACCESS_MCP_AUD: accessTeam.audience };
+    const pages = await accessJwt(staffEmail);
+    const statuses = await Promise.all([
+      statusOf(mcpCall(pages), same),
+      statusOf(asStaff("/", pages), same),
+    ]);
+    expect(statuses).toStrictEqual([403, 200]);
   });
 
   it("refuses every MCP call while the stage names no MCP application, the pages still served", async () => {

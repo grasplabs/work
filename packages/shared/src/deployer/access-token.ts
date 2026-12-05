@@ -10,10 +10,12 @@
  *
  * The admin has two applications, each with its own tag (`aud`): its
  * pages', on its whole hostname, and its MCP's, on `/mcp` alone, which
- * outside MCP clients sign in to. A token is taken only where its
- * application is: an MCP client's token, held by a host outside Grasp,
- * reaches the MCP and the deployer's reads, never a server function, a
- * page, an act or a live socket.
+ * outside MCP clients sign in to through Access's Managed OAuth. Such a
+ * client, a host outside Grasp, holds an opaque OAuth access token, which
+ * Access turns into a JWT for the MCP's application on each request. A
+ * JWT is taken only where its application is: the MCP's reaches the MCP
+ * and the deployer's grid read, never a server function, a page, an act,
+ * another read or a live socket.
  */
 import { createLocalJWKSet, errors, jwtVerify } from "jose";
 import type { JSONWebKeySet } from "jose";
@@ -172,9 +174,19 @@ export const devStaff = (env: AccessEnv): Staff | null => {
  */
 export type AccessApplication = "pages" | "mcp";
 
-/** The AUD tag of `application`, or "" when its stage names none. */
-const audienceOf = (env: AccessEnv, application: AccessApplication): string =>
-  (application === "pages" ? env.CF_ACCESS_AUD : env.CF_ACCESS_MCP_AUD) ?? "";
+/**
+ * The AUD tag of `application`, or "" when its stage names none. An MCP
+ * tag that is the pages' one names none: the two applications' tokens
+ * would then be one, and an MCP client's could act.
+ */
+const audienceOf = (env: AccessEnv, application: AccessApplication): string => {
+  const pages = env.CF_ACCESS_AUD ?? "";
+  if (application === "pages") {
+    return pages;
+  }
+  const mcp = env.CF_ACCESS_MCP_AUD ?? "";
+  return mcp === pages ? "" : mcp;
+};
 
 /**
  * The staff member Access JWT `token` names, verified here, wherever it
