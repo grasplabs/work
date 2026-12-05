@@ -69,7 +69,7 @@ const read = ({ title, description, fields, color, url }: DiscordEmbed) => ({
 const importFailed = (
   releaseId: string,
   given: {
-    code?: "manifest_too_large" | "storage_read_failed";
+    code?: "manifest_too_large" | "storage_read_failed" | "proof_invalid";
     message?: string;
     retryAt?: number;
   } = {}
@@ -165,6 +165,25 @@ describe("the Discord alert card", () => {
     expect(card.description.split("\n\n")[1]).toBe(
       "It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it."
     );
+  });
+
+  it("says which claim of a release's proof failed, so staff need no log to act", () => {
+    const card = read(
+      embed(
+        factsOf(
+          importFailed("26.11.954", {
+            code: "proof_invalid",
+            message:
+              'The ci proof names environment "stephen-eval"; expected "staging"',
+          })
+        )
+      )
+    );
+
+    expect(card.description.split("\n\n")[0]).toBe(
+      "26.11.954 didn't import at <t:1795851192:t>. Its proof from GitHub doesn't hold: it isn't signed by GitHub, or it vouches for another release, repository, branch or workflow. It may not be Grasp's. What failed: The ci proof names environment \"stephen-eval\"; expected \"staging\"."
+    );
+    expect(card.fields).toContain("Code: `proof_invalid`");
   });
 
   it("says a failure the import didn't name by its message, with no code", () => {

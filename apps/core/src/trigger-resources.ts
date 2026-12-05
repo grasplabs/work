@@ -1176,9 +1176,10 @@ export const triggerSummaries = async (
 };
 
 /**
- * The live webhook triggers on event source `sourceId`, oldest first, each
- * with the workflow it starts: every one, as only an admin sees them,
- * so whoever calls decides who asks (workflows/source-deliveries.ts).
+ * The live webhook triggers of live workflows on event source `sourceId`,
+ * oldest first, each with the workflow it starts: every one, as only an
+ * admin sees them, so whoever calls decides who asks
+ * (`sendTestEvent`, workflows/source-events.ts).
  */
 export const triggersOnSource = async (
   env: Env,
@@ -1194,7 +1195,9 @@ export const triggersOnSource = async (
       workflowName: workflowResources.name,
     })
     .from(triggerResources)
-    // A workflow a live trigger starts is live: it can't be deleted first.
+    // A trigger that can't start its workflow (disabled, or not yet
+    // granted) doesn't keep it from being deleted, and stays: it names a
+    // deleted workflow nowhere.
     .innerJoin(
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
@@ -1203,7 +1206,8 @@ export const triggersOnSource = async (
       and(
         eq(triggerResources.kind, "webhook"),
         eq(triggerResources.eventSourceId, sourceId),
-        isNull(triggerResources.deletedAt)
+        isNull(triggerResources.deletedAt),
+        isNull(workflowResources.deletedAt)
       )
     )
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))

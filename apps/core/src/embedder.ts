@@ -45,8 +45,6 @@ import { inJurisdiction } from "./durable-objects.ts";
 // once in each new isolate (`warmQuestionEmbedder`): within a minute of a
 // deploy, never in a question's way.
 
-export { Embedder } from "@grasp-os/embed/embedder";
-
 /** The question embedder, in core's jurisdiction. */
 export const questionEmbedderOf = (
   env: Pick<Env, "EMBEDDER" | "DURABLE_OBJECT_JURISDICTION">

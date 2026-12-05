@@ -5,7 +5,6 @@ import type {
   EventSourceRefusals,
   EventSourcesApi,
   EventSourceTestResult,
-  EventSourceTrigger,
   EventSourceWithSecret,
 } from "@grasp-os/shared/event-sources";
 
@@ -23,7 +22,6 @@ import {
   listDeliveries,
   readDelivery,
   sourceRefusals,
-  sourceTriggers,
 } from "./workflows/source-deliveries.ts";
 import { sendTestEvent } from "./workflows/source-events.ts";
 
@@ -100,13 +98,6 @@ export class EventSourcesRpc extends CoreRpcTarget implements EventSourcesApi {
     return await withPerson(
       this.#check,
       async (person) => await sourceRefusals(this.#env, person, id)
-    );
-  }
-
-  async triggers(id: string): Promise<EventSourceTrigger[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await sourceTriggers(this.#env, person, id)
     );
   }
 

@@ -25,6 +25,7 @@ import {
   workedOf,
 } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
@@ -91,7 +92,7 @@ const ink = (text: string): string => text.replaceAll(/\s/gu, "");
 
 /** A conversation's object's env, as the test reaches into it. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The conversation's object has no env");
   }

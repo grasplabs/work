@@ -1,0 +1,394 @@
+import {
+  droppedEventsMetaKey,
+  droppedIdsMetaKey,
+  isWhole,
+} from "@grasp-os/runtime/connector";
+import type { SyncMode, SyncPollResult } from "@grasp-os/runtime/connector";
+import type { Json } from "@grasp-os/shared/json";
+import {
+  maxEventDataBytes,
+  maxEventIdLength,
+  maxEventPayloadLength,
+  maxPollEvents,
+} from "@grasp-os/shared/poll-limits";
+import { recordsChangedSchema } from "@grasp-os/shared/workflows";
+import type { RecordsChanged } from "@grasp-os/shared/workflows";
+import { and, eq, not } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+
+import type { Connection } from "./connections.ts";
+import { connections } from "./db/schema.ts";
+import { pollDeclaredSync } from "./declared-events.ts";
+import type { DeclaredEvent } from "./declared-events.ts";
+import { ownerErased } from "./erased-people.ts";
+import { SourceError, maxWaitMs } from "./event-kinds.ts";
+import type { EventSource, ReadEvent, RequestBudget } from "./event-kinds.ts";
+import { recordHash, syncIndex } from "./sync-index.ts";
+import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
+
+// A sync a release's connector declares (runtime/connector's event.ts
+// `sync`), read where a listener names it, as declared events are
+// (events.ts): one page a poll, from where the source's index says
+// (sync-index.ts), staged there, told to core as `records.changed` in
+// connect's outbox (`recordsChangedSchema`), and committed. Offered as no
+// trigger's event yet (declared-events.ts `declaredSyncOf`): until a page
+// can reach a run (GRA-2311's step 6), production polls nothing here.
+//
+// One poll of a source, in order:
+//
+// 1. Where it reads on from. A listing under way goes on; a source that
+//    lost its place (`lost_at`: a `restart`, or changes that left a
+//    record out) lists from the start; one whose changes have a
+//    checkpoint reads them; any other lists from the start.
+// 2. The page, read in a fresh isolate of the connector, checked as
+//    outside input (declared-events.ts `pollDeclaredSync`). A page that
+//    failed stages nothing and sends nothing; the next poll reads it
+//    again. A `restart` gives up the listing under way (`restart(at)`); a
+//    second one before a page of changes committed since, one on the
+//    checkpoint the restart's own listing ended with included, fails the
+//    source, once; each after it until changes are read waits an hour.
+// 3. Staged in the index, each record by its hash, which answers what
+//    changed: an unchanged record is never sent again. Each record the
+//    page left out is kept as the index has it, never deleted. Not for a
+//    connection whose owner's erasure began.
+// 4. Kept by events.ts in one batch with its audit event: the page's
+//    changed records and deleted IDs as `records.changed`, in as many
+//    parts as keep each within what core takes of an event
+//    (`maxEventPayloadLength`), and where the source stands.
+// 5. Committed (`commit`), only if that batch wrote. The source stays
+//    leased until then (events.ts), and reads its next page only once
+//    core took every event of the one before, so its pages reach core in
+//    order, one at a time.
+//
+// The ways it can go wrong, and how each is closed:
+//
+// - A crash between staging and the outbox: the staged page is replaced
+//   by the next stage, read from the same place. Nothing was sent.
+// - A crash between the outbox and the commit: the page reached the
+//   outbox and the index didn't move. Once core took it, the same page is
+//   read again from the same place, staged again with a higher sequence,
+//   and its changes sent again: records twice, nothing lost.
+// - Two syncs reading one source at once: the first holds the source's
+//   lease until its commit. Should it outlive the lease, the second stages
+//   from the same place, replacing the first's page, whose commit is then
+//   `stale`: core gets the page twice, nothing lost.
+// - The source dropped, or its owner's erasure begun, while its page was
+//   read: the batch writes nothing, so the index commits nothing, and a
+//   page read after the erasure began is never staged.
+// - A page over what an event may carry: a valid page is up to some
+//   1.7 MB of records and IDs, an event's payload at most 64 Ki
+//   characters. Its changes go as parts, each within that by
+//   construction (a record is at most 16 KiB), in the page's order, in
+//   one batch, and the index commits the page once.
+// - A listing that goes round, its checkpoints coming back: the index
+//   refuses the page (`cycle`), and the source fails at once.
+// - A listing that saw nothing while the index holds records: its commit
+//   answers `empty` and changes nothing; this poll counts it a failed
+//   read, and the next reads the listing's last page again, from the same
+//   checkpoint, never deleting everything (GRA-2471 decides more).
+
+/**
+ * The most characters of a part's JSON around its records and IDs: the
+ * widest sequence, and part numbers no wider than a page's records and
+ * IDs, as each part holds one at least.
+ */
+const partBaseLength = JSON.stringify({
+  sequence: Number.MAX_SAFE_INTEGER,
+  part: 2 * maxPollEvents,
+  parts: 2 * maxPollEvents,
+  records: [],
+  deleted: [],
+}).length;
+
+/**
+ * The most characters a record takes in a part, with its comma: its JSON
+ * is at most `maxEventDataBytes` of UTF-8 (the runtime's check), and no
+ * character of JSON takes fewer bytes than the UTF-16 units it counts.
+ */
+const recordLengthMax = maxEventDataBytes + 1;
+
+/**
+ * The most characters a deleted ID takes in a part: at most
+ * `maxEventIdLength` UTF-16 units, each escaped at worst as six (a
+ * control character's `\u` and four digits), its quotes and its comma.
+ */
+const idLengthMax = 6 * maxEventIdLength + 3;
+
+/**
+ * The most parts a page is written as (`partsOf`): 40 at these limits. A
+ * part is closed only when the next record or ID wouldn't fit, so each but
+ * the last holds more than the cap less its base and the largest item, of
+ * a page's `maxPollEvents` records and as many IDs at most. Events.ts
+ * reads a source only with room for this many in the outbox.
+ */
+export const pagePartsMax =
+  1 +
+  Math.floor(
+    (maxPollEvents * (recordLengthMax + idLengthMax)) /
+      (maxEventPayloadLength -
+        partBaseLength -
+        Math.max(recordLengthMax, idLengthMax))
+  );
+
+/** A page's record's `id`, a string as `syncPollResultSchemaOf` checked. */
+const idOf = (record: Record<string, Json>): string => {
+  const { id } = record;
+  if (typeof id !== "string") {
+    throw new TypeError("A checked record has a string id");
+  }
+  return id;
+};
+
+/** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
+export interface SyncRead {
+  /** The page's `records.changed` events: none when nothing changed. */
+  events: ReadEvent[];
+  /** The IDs of the records it changed and deleted, for the audit log. */
+  provenance: string[];
+  changed: number;
+  deleted: number;
+  hasMore: boolean;
+  /** Records its connector's server left out. */
+  dropped: number;
+  /** Whether its changes left out a record, so the source lists again. */
+  relist: boolean;
+  /** Whether it ends a listing, so the source has its place again. */
+  ends: boolean;
+  /** Commits the page, once its events are kept. */
+  commit: () => Promise<CommitOutcome>;
+}
+
+/**
+ * A poll whose sync answered `restart`: the failure to count, and, but
+ * for one after the source failed (`stillFailed`), the restart mark to
+ * move once it is counted. Never before: a failure not counted (another
+ * read took the source's lease, or connect stopped in between) leaves the
+ * mark as it was, and the next read gets the same answer. Connect
+ * stopping after the count but before the mark has the next restart
+ * counted with the same answer again, so a source failed by restarting
+ * may be recorded failed twice: at least once, as the outbox delivers.
+ */
+export interface SyncRestart {
+  restart: SourceError;
+  mark?: () => Promise<boolean>;
+}
+
+/**
+ * Why a poll staged nothing: the index refused the page (`Refusal`), or
+ * the connection's owner's erasure began, or the connection is gone.
+ */
+export type NotStaged = Refusal | "erased";
+
+/**
+ * Where `source` reads on from, as its index and its `lost_at` say:
+ * the stream, the checkpoint (null for its start) and the page committed
+ * last.
+ */
+const positionOf = async (
+  index: ReturnType<typeof syncIndex>,
+  source: EventSource
+): Promise<{
+  stream: IndexStream;
+  checkpoint: string | null;
+  after: string | null;
+}> => {
+  const listing = await index.checkpoint("listing");
+  if (listing.checkpoint !== null || source.lostAt !== null) {
+    return { stream: "listing", ...listing };
+  }
+  const changes = await index.checkpoint("changes");
+  return changes.checkpoint === null
+    ? { stream: "listing", ...listing }
+    : { stream: "changes", ...changes };
+};
+
+/**
+ * `changes` as the payloads of one page, `sequence`: as many parts as keep
+ * each within `maxEventPayloadLength` as JSON, each record and ID in one
+ * of them, in order, each checked as core reads it.
+ */
+const partsOf = (
+  sequence: number,
+  changes: Pick<RecordsChanged, "records" | "deleted">
+): RecordsChanged[] => {
+  // Each part is at most its base and its records' and IDs' JSON, a
+  // comma each.
+  let current: Pick<RecordsChanged, "records" | "deleted"> = {
+    records: [],
+    deleted: [],
+  };
+  const parts = [current];
+  let length = partBaseLength;
+  /** The part `item` goes in: the last, or a new one where it wouldn't fit. */
+  const partFor = (item: Json): typeof current => {
+    const size = JSON.stringify(item).length + 1;
+    if (
+      length + size > maxEventPayloadLength &&
+      current.records.length + current.deleted.length > 0
+    ) {
+      current = { records: [], deleted: [] };
+      parts.push(current);
+      length = partBaseLength;
+    }
+    length += size;
+    return current;
+  };
+  for (const record of changes.records) {
+    partFor(record).records.push(record);
+  }
+  for (const id of changes.deleted) {
+    partFor(id).deleted.push(id);
+  }
+  return parts.map((part, at) =>
+    recordsChangedSchema.parse({
+      sequence,
+      part: at + 1,
+      parts: parts.length,
+      ...part,
+    })
+  );
+};
+
+/**
+ * Whether `connection` is still there to read for: not removed, nor its
+ * owner's erasure begun.
+ */
+const stillReadFor = async (
+  env: Env,
+  connection: Connection
+): Promise<boolean> =>
+  (await drizzle(env.DB)
+    .select({ id: connections.id })
+    .from(connections)
+    .where(
+      and(eq(connections.id, connection.id), not(ownerErased(connection.id)))
+    )
+    .get()) !== undefined;
+
+/**
+ * Reads the next page of `sync` at `source` on `connection`, counted
+ * against the sync's budget, and stages it in the source's index: what
+ * events.ts is to keep of it and how to commit it, or why nothing was
+ * staged (`NotStaged`), the source then read again by a later sync. A
+ * listing that comes back to a checkpoint it already reached is given up
+ * and fails the source (`failsSource`). A `restart` gives up the listing
+ * under way, so the source lists from the start, and is answered as a
+ * `SyncRestart` to count: a second one before a page of changes
+ * committed since fails the source, and each after it waits an hour,
+ * failing nothing more. Neither is taken for a read another overtook
+ * since it began: the index gives up nothing of the newer read's listing,
+ * and the read is `stale`, counting nothing.
+ */
+export const readSyncPage = async (
+  env: Env,
+  sync: DeclaredEvent,
+  source: EventSource,
+  connection: Connection,
+  budget: RequestBudget
+): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
+  const index = syncIndex(env, {
+    connectionId: source.connectionId,
+    feed: source.type,
+    place: source.resource,
+  });
+  const at = await positionOf(index, source);
+  const mode: SyncMode = at.stream;
+  // Where this read began, for the index to change nothing for a read
+  // another has overtaken since.
+  const began = { stream: at.stream, from: at.checkpoint, after: at.after };
+  let page: SyncPollResult;
+  try {
+    page = await pollDeclaredSync(
+      env,
+      sync,
+      { mode, cursor: at.checkpoint, resource: source.resource },
+      connection,
+      budget
+    );
+  } catch (error) {
+    if (!(error instanceof SourceError && error.resync)) {
+      throw error;
+    }
+    const answer = await index.restart(began);
+    if (answer === "stale") {
+      return { notStaged: "stale" };
+    }
+    if (answer === "first") {
+      return {
+        restart: error,
+        mark: async () => await index.markRestart("none"),
+      };
+    }
+    // Failed once, on the second; any after it is an hour's wait more.
+    const again = new SourceError(
+      "The sync restarted again before it read any changes since its last restart",
+      { resync: true, retryAfterMs: maxWaitMs, failsSource: answer === "again" }
+    );
+    return answer === "again"
+      ? {
+          restart: again,
+          mark: async () => await index.markRestart("restarted"),
+        }
+      : { restart: again };
+  }
+  if (!(await stillReadFor(env, connection))) {
+    return { notStaged: "erased" };
+  }
+  const hashed = await Promise.all(
+    page.records.map(async (record) => ({
+      id: idOf(record),
+      hash: await recordHash(record),
+    }))
+  );
+  const staged = await index.stage({
+    ...began,
+    records: hashed,
+    deleted: page.deleted,
+    kept: page._meta[droppedIdsMetaKey],
+    checkpoint: page.cursor,
+    hasMore: page.hasMore,
+  });
+  if (staged.outcome === "cycle") {
+    if ((await index.abandonListing(began)) === "stale") {
+      return { notStaged: "stale" };
+    }
+    throw new SourceError(
+      "The listing came back to a checkpoint it already reached",
+      { retryAfterMs: maxWaitMs, failsSource: true }
+    );
+  }
+  if (staged.outcome !== "staged") {
+    return { notStaged: staged.outcome };
+  }
+  // What changed and went, in the page's order.
+  const changed = new Set(staged.changed);
+  const records = page.records.filter((record) => changed.has(idOf(record)));
+  const gone = new Set(staged.deleted);
+  const deleted = page.deleted.filter((id) => gone.has(id));
+  const told = records.length + deleted.length > 0;
+  const events = told
+    ? partsOf(staged.sequence, { records, deleted }).map((payload) => ({
+        id: `${staged.pageId}.${payload.part}`,
+        payload,
+      }))
+    : [];
+  return {
+    events,
+    provenance: [...staged.changed, ...staged.deleted],
+    changed: staged.changed.length,
+    deleted: staged.deleted.length,
+    hasMore: page.hasMore,
+    dropped: page._meta[droppedEventsMetaKey],
+    // A listing that left out a record it couldn't name deletes nothing
+    // at its end: GRA-2471, with the deletions a listing's end reports.
+    // Until then nothing sends them.
+    relist: mode === "changes" && !isWhole(page, mode),
+    ends: mode === "listing" && !page.hasMore,
+    // Committed as soon as its events are in the outbox, durably: a page
+    // core never takes (48 failed deliveries, rejected, its connection
+    // disconnected) is lost to core while the index moved on, so a changed
+    // record waits until it changes again and a deletion is lost.
+    // GRA-2471 commits only once core took every event of the page.
+    commit: async () => await index.commit(staged.pageId),
+  };
+};

@@ -11,6 +11,7 @@ import { vi } from "vite-plus/test";
 
 import { brainWorkOverview, workBrain } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 
 /** The Brain's one store, as core reaches it. */
@@ -136,7 +137,7 @@ export const nextBucketPut = async (
 ): Promise<void> => {
   const stub = inJurisdiction(env, env.BRAIN_STORE).getByName(name);
   await runInDurableObject(stub, (instance, state) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
@@ -153,14 +154,17 @@ export const nextBucketPut = async (
         value: ArrayBufferView,
         options?: R2PutOptions
       ) => {
-        Reflect.set(instance, "env", objectEnv);
+        Reflect.set(objectIn(instance), "env", objectEnv);
         return await put(
           state,
           async () => await bucket.put(key, value, options)
         );
       },
     };
-    Reflect.set(instance, "env", { ...objectEnv, BRAIN_OBJECTS: once });
+    Reflect.set(objectIn(instance), "env", {
+      ...objectEnv,
+      BRAIN_OBJECTS: once,
+    });
   });
 };
 

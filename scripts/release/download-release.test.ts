@@ -3,7 +3,8 @@
  * staging's bucket by upload-release.ts, fetched back by
  * download-release.ts, then published to production's by upload-release.ts
  * again. Against a stand-in for R2's S3 API (the outside system) holding
- * each bucket's objects in memory.
+ * each bucket's objects in memory, and one for GitHub's OIDC token
+ * service, which gives the job a token naming the audience it asks for.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -22,13 +23,24 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buffer, text } from "node:stream/consumers";
 
-import { manifestKey, modelBlobKey } from "@grasp-os/shared/release";
+import {
+  manifestKey,
+  modelBlobKey,
+  proofAudience,
+  proofKey,
+} from "@grasp-os/shared/release";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { builds, fixtureModelFiles, info } from "./fixture-release.ts";
 import { generateManifest, writeRelease } from "./manifest-lib.ts";
 
 const STAGING = "grasp-releases-staging";
+/** Where the stand-in serves GitHub's token service. */
+const TOKEN_PATH = "/_github/token";
+/** What GitHub's token service gives a job that asks for `audience`. */
+const tokenFor = (audience: string): string => `token for ${audience}`;
+/** CI's proof of the release, as staging's bucket holds it. */
+const CI_PROOF = "ci proof";
 const PRODUCTION = "grasp-releases";
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
@@ -80,7 +92,13 @@ describe("promoting a release from staging's bucket to production's", () => {
     R2_BUCKET: bucket,
     R2_ACCESS_KEY_ID: "test-key-id",
     R2_SECRET_ACCESS_KEY: "test-secret",
+    ACTIONS_ID_TOKEN_REQUEST_URL: `${endpoint}${TOKEN_PATH}?api-version=2.0`,
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: "test-request-token",
   });
+
+  /** SHA-256 (hex) of the release's manifest as published: what its proofs are kept by. */
+  const manifestSha256 = (): string =>
+    sha256(buckets.get(STAGING)?.get(manifestKey(manifest.releaseId))) ?? "";
 
   const upload = async (bucket: string, release: string): Promise<string> =>
     await run(
@@ -92,6 +110,16 @@ describe("promoting a release from staging's bucket to production's", () => {
     dir = mkdtempSync(path.join(tmpdir(), "grasp-os-promote-test-"));
     const built = path.join(dir, "built");
     writeRelease(built, manifest, fixture);
+    // As staging's bucket holds it: published with CI's proof.
+    const proof = path.join(
+      built,
+      proofKey(
+        sha256(readFileSync(path.join(built, "manifest.json"))) ?? "",
+        "ci"
+      )
+    );
+    mkdirSync(path.dirname(proof), { recursive: true });
+    writeFileSync(proof, CI_PROOF);
     // Staging's bucket holds the model files, put there once
     // (upload-model-files.ts) with their SHA-256; production's doesn't yet.
     checksums = new Map(
@@ -116,6 +144,15 @@ describe("promoting a release from staging's bucket to production's", () => {
     const kept = checksums;
     server = createServer((request, response) => {
       void (async () => {
+        const asked = new URL(request.url ?? "", "http://stand-in");
+        if (asked.pathname === TOKEN_PATH) {
+          response.writeHead(HTTP_OK).end(
+            JSON.stringify({
+              value: tokenFor(asked.searchParams.get("audience") ?? ""),
+            })
+          );
+          return;
+        }
         const [, bucketName = "", ...rest] = (request.url ?? "").split("/");
         const objects = current.get(bucketName);
         const key = rest.join("/");
@@ -205,6 +242,27 @@ describe("promoting a release from staging's bucket to production's", () => {
         ...manifest.modelFiles.map(({ r2Key }) => r2Key),
       ])
     );
+  });
+
+  it("carries CI's proof to production, beside the approved promotion's own, both for the manifest's bytes", async () => {
+    await promote();
+    const production = buckets.get(PRODUCTION);
+    const sha = manifestSha256();
+    expect({
+      ci: production?.get(proofKey(sha, "ci"))?.toString(),
+      promotion: production?.get(proofKey(sha, "promotion"))?.toString(),
+    }).toStrictEqual({
+      ci: buckets.get(STAGING)?.get(proofKey(sha, "ci"))?.toString(),
+      promotion: tokenFor(proofAudience(sha)),
+    });
+  });
+
+  it("publishes nothing for a release staging holds without CI's proof", async () => {
+    buckets.get(STAGING)?.delete(proofKey(manifestSha256(), "ci"));
+    await expect(promote()).rejects.toThrow(
+      /has no proof that CI published it/u
+    );
+    expect(buckets.get(PRODUCTION)?.size).toBe(0);
   });
 
   it("puts a model file production holds without its SHA-256 again with it, so the release imports", async () => {
