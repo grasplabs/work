@@ -163,6 +163,10 @@ msgstr "{allTaking} de {all} participan"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} de {questions} preguntas"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} didn't accept these sign-in details. Check them and try again."
+msgstr "{app} no ha aceptado estos datos de inicio de sesión. Revísalos y vuelve a intentarlo."
+
 #: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} está conectado"
@@ -5310,6 +5314,10 @@ msgstr "Conectores que necesita"
 msgid "Connects with a key"
 msgstr "Se conecta con una clave"
 
+#: src/connections/integration-item.tsx
+msgid "Connects with sign-in details"
+msgstr "Se conecta con datos de inicio de sesión"
+
 #: src/connections/connection-list.tsx
 msgid "Consent"
 msgstr "Consentimiento"
@@ -8611,6 +8619,10 @@ msgstr "Grasp lo guarda sellado y no vuelve a mostrarlo."
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp no guarda ninguna copia, así que escríbela completa."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."
+msgstr "Grasp guarda estos datos de inicio de sesión sellados, los usa solo para iniciar sesión en {app} y no vuelve a mostrarlos."
 
 #: src/settings/chat-accounts.tsx
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
@@ -16675,6 +16687,10 @@ msgstr "Iniciar sesión con {label}"
 #: src/routes/sign-in.tsx
 msgid "Sign in with a code"
 msgstr "Inicia sesión con un código"
+
+#: src/connections/connect-dialog.tsx
+msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Inicia sesión con la cuenta de {app} que debe usar Grasp. Se conecta una sola vez, para todos: tu organización la usa mediante los permisos que concedes."
 
 #: src/sign-in-errors.ts
 msgid "Sign in with your company's account."

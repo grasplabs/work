@@ -487,6 +487,13 @@ describe("the catalog", () => {
         group: "Email and calendar",
         auth: "managed",
       },
+      // Connect's sample app that signs in with a login (login-apps.test.ts).
+      {
+        entry: "native:sample-login",
+        description: null,
+        group: "Other",
+        auth: "key",
+      },
       {
         entry: "connector:linear",
         description: null,
@@ -877,6 +884,7 @@ describe("offering catalog entries", () => {
       admin: [
         "microsoft:true",
         "google:false",
+        "sample-login:true",
         "linear:true",
         "notion:true",
         "sentry:true",
@@ -891,6 +899,7 @@ describe("offering catalog entries", () => {
       ],
       anna: [
         "native:microsoft",
+        "native:sample-login",
         "connector:linear",
         "connector:notion",
         "connector:sentry",
@@ -993,6 +1002,7 @@ describe("offering catalog entries", () => {
     await expect(listed(anna.connections)).resolves.toStrictEqual([
       "native:microsoft",
       "native:google",
+      "native:sample-login",
       "connector:linear",
       "connector:notion",
       "connector:sentry",
