@@ -664,7 +664,7 @@ describe("a step's held calls", () => {
     vi.useRealTimers();
   });
 
-  it("show a change as one row, its sentence, its connection and the value that says most, with no input until Details is opened, which says how many values only the exact input shows", async () => {
+  it("show a change as one row, its sentence, its connection and the value that says most, its exact input shown from the start under Details, which says how many values only the exact input shows and closes it", async () => {
     await shown([issue]);
 
     const before = { text: pageText(), exact: exactShown() };
@@ -673,7 +673,9 @@ describe("a step's held calls", () => {
       .querySelector("[data-slot=item-media] [role=img]")
       ?.getAttribute("aria-label");
     const details = button("Details: Create issue, 2 more");
-    const closed = details.getAttribute("aria-expanded");
+    const open = details.getAttribute("aria-expanded");
+    // An ID and an empty value aren't spelled out in words.
+    const values = pageText().includes("Team");
     await press("Details: Create issue, 2 more");
 
     expect({
@@ -681,13 +683,12 @@ describe("a step's held calls", () => {
       where,
       line: before.text.includes("Send the invoice"),
       exactBefore: before.exact,
-      closed,
-      open: details.getAttribute("aria-expanded"),
-      // The ID and the empty value, said on the control that opens them.
+      open,
+      closed: details.getAttribute("aria-expanded"),
+      // The ID and the empty value, said on the control that shows them.
       control: details.textContent,
       exact: exactShown(),
-      // An ID and an empty value aren't spelled out in words.
-      values: pageText().includes("Team"),
+      values,
       answers: [
         button("Decline: Create issue").textContent,
         button("Approve: Create issue").textContent,
@@ -696,11 +697,11 @@ describe("a step's held calls", () => {
       sentence: true,
       where: "Linear",
       line: true,
-      exactBefore: undefined,
-      closed: "false",
+      exactBefore: JSON.stringify(JSON.parse(issue.input), null, 2),
       open: "true",
+      closed: "false",
       control: "2 more",
-      exact: JSON.stringify(JSON.parse(issue.input), null, 2),
+      exact: undefined,
       values: false,
       answers: ["Decline", "Approve"],
     });
@@ -727,7 +728,6 @@ describe("a step's held calls", () => {
       cut: isCut(each),
     }));
     const expiry = document.querySelector("time");
-    await press("Details: Open web pages on example.com and example.org");
 
     const text = pageText();
     expect({
@@ -829,8 +829,6 @@ describe("a step's held calls", () => {
       event("pending-7", "2027-01-08T14:00:00Z"),
       event("pending-8", "2027-01-08T14:00:30"),
     ]);
-    await press(/^Details: Add a task/u);
-    await press(/^Details: Put an event in your calendar, 2 of 3/u);
 
     const values = new Set(
       [...document.querySelectorAll("dd")].map((each) => each.textContent)
@@ -1018,7 +1016,6 @@ describe("a step's held calls", () => {
         input: JSON.stringify({ title: "Invoice", description: long }),
       }),
     ]);
-    await press(/^Details: /u);
 
     const cut = {
       whole: pageText()
@@ -1833,10 +1830,10 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("open a lone call's Details closed, whatever the one before it had open", async () => {
+  it("open a lone call's Details, whatever the one before it had closed", async () => {
     const page = await shown([issue]);
     await press("Details: Create issue, 2 more");
-    const before = exactShown() !== undefined;
+    const before = exactShown();
     const next = action({ id: "pending-8", inputHash: "a".repeat(64) });
     page.step.step = "call-2";
     page.step.calls = [{ id: next.id, state: "waiting", reason: null }];
@@ -1844,8 +1841,8 @@ describe("a step's held calls", () => {
     await page.changed();
 
     expect({ before, after: exactShown() }).toStrictEqual({
-      before: true,
-      after: undefined,
+      before: undefined,
+      after: JSON.stringify(JSON.parse(next.input), null, 2),
     });
   });
 
@@ -1887,7 +1884,6 @@ describe("a step's held calls", () => {
       }
     );
     await shown([issue]);
-    await press("Details: Create issue, 2 more");
     const block = document.querySelector("pre");
 
     expect({
