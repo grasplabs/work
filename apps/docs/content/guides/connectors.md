@@ -752,7 +752,7 @@ It goes into the connector's `events` under its name, lowercase words such as `i
 
 ## Syncs
 
-A sync keeps the records of one kind in step with the vendor's, such as a board's items or a CRM's deals, a page at a time from a checkpoint. A connector declares it with `sync`, in its `events` beside its events, and serves it as it serves them: `events/list` lists it, marked as a sync (`_meta["grasp-os/sync"]: true`), and `events/poll` reads one page of it. Connect doesn't read a sync's records yet, and never offers a sync as an event a workflow's trigger can start on.
+A sync keeps the records of one kind in step with the vendor's, such as a board's items or a CRM's deals, a page at a time from a checkpoint. A connector declares it with `sync`, in its `events` beside its events, and serves it as it serves them: `events/list` lists it, marked as a sync (`_meta["grasp-os/sync"]: true`), and `events/poll` reads one page of it. Connect reads a sync a page at a time, as it polls an event, and tells apart what changed by each record's hash: a record it read before, unchanged, isn't passed on again. A page's changed records and deleted IDs are passed on together, and its next page is read only once they were taken. A workflow's trigger can't start on a sync yet.
 
 `sync` declares one sync:
 

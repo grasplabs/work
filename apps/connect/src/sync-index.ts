@@ -43,15 +43,14 @@ const erasedTables = Object.values(schema).filter(
 // - Read a listing as a consistent snapshot or in the order of a stable
 //   key; otherwise a record that moves past the listing is deleted until
 //   the changes read after it bring it back.
-// - For a source with a changes stream, anchor the changes before a
-//   listing begins: on its first sync,
-//   after an erase, and when the vendor's changes cursor expired, stage
-//   and commit an empty page of changes from where the changes stream is
-//   (none, or the expired cursor) to the vendor's current cursor, then
-//   list. Changes made while the listing runs are read from that cursor
-//   after it; anchored only afterwards, they would be missed.
-// - Recover from an expired changes cursor in that order: anchor, list in
-//   full, then read the changes on from the anchor.
+// - Read a listing's last page with the checkpoint its changes go on
+//   from, taken from when the listing began, as a sync answers it
+//   (runtime/connector's event.ts `sync`): committing that page moves the
+//   changes stream there, in the same transaction. So a source's first
+//   sync, one after an erase, and one whose changes checkpoint the vendor
+//   can no longer read each list from none, and read their changes on
+//   from where that listing ends, missing nothing changed while it went
+//   on.
 // - Bound a listing's retries; past the bound, `abandonListing()` and
 //   alert. On `empty`, decide at once: commit it as real once the source
 //   is known to be reachable, otherwise abandon the listing and list again
@@ -61,8 +60,9 @@ const erasedTables = Object.values(schema).filter(
 // - On a disconnect, a place removed and a person's erasure: stop the
 //   source first, then `erase()` the index of each of its (connection,
 //   feed, place), keeping the sources somewhere they can be listed, with
-//   one audit event per erase. Whoever first writes an index classifies
-//   its tables as `erased: "connect"` in person-erasure-inventory.ts.
+//   one audit event per erase (GRA-2472, which must merge before a sync
+//   is offered as a trigger), and then classify the index's tables as
+//   `erased: "connect"` in person-erasure-inventory.ts.
 //
 // The ways it can fail, and how each is closed:
 //
@@ -283,6 +283,14 @@ const refusalOf = (
     : null;
 };
 
+/** Has `stream` read on from `checkpoint`. */
+const setCheckpoint = (tx: Tx, stream: IndexStream, checkpoint: string) => {
+  tx.insert(checkpoints)
+    .values({ stream, checkpoint })
+    .onConflictDoUpdate({ target: checkpoints.stream, set: { checkpoint } })
+    .run();
+};
+
 /** Takes the next page sequence. */
 const nextSequence = (tx: Tx): number => {
   const sequence = stateOf(tx).sequence + 1;
@@ -374,14 +382,12 @@ const commitRecords = (
   }
   if (finishes || page.checkpoint === null) {
     tx.delete(checkpoints).where(eq(checkpoints.stream, page.stream)).run();
-  } else {
-    tx.insert(checkpoints)
-      .values({ stream: page.stream, checkpoint: page.checkpoint })
-      .onConflictDoUpdate({
-        target: checkpoints.stream,
-        set: { checkpoint: page.checkpoint },
-      })
-      .run();
+  }
+  // A listing's last checkpoint is where its changes go on from: a sync
+  // takes it from when the listing began (runtime/connector's event.ts
+  // `sync`), so nothing changed while it went on is missed.
+  if (page.checkpoint !== null) {
+    setCheckpoint(tx, finishes ? "changes" : page.stream, page.checkpoint);
   }
   tx.update(state).set({ generation, seen }).where(eq(state.id, 1)).run();
   return "committed";
@@ -513,7 +519,7 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Commits the staged page `pageId`: moves the index and the stream's
    * checkpoint, and, for a listing's last page, tombstones what the
-   * listing didn't see. The same page again changes nothing; a page that
+   * listing didn't see and moves the changes on to its checkpoint. The same page again changes nothing; a page that
    * isn't staged, or no longer fits where the index is, is refused; a
    * listing that saw nothing is left unfinished (`empty`) unless
    * `options.emptyListing` says it is real.

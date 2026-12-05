@@ -168,6 +168,29 @@ export interface ReadEvent {
 }
 
 /**
+ * `event`, read at `source` on `connection` with the data of `action`, as
+ * connect's outbox keeps it for core (core's
+ * `deliveredConnectorEventSchema`), its ID the one it is delivered under
+ * (events.ts `eventIdOf`).
+ */
+export const outboxedEventJson = (
+  source: EventSource,
+  connection: Connection,
+  action: string,
+  event: ReadEvent
+): string =>
+  JSON.stringify({
+    id: event.id,
+    connection: connection.id,
+    owner: connection.ownerUserId,
+    ...(source.resource === "" ? {} : { resource: source.resource }),
+    action,
+    type: source.type,
+    payload: event.payload,
+    ...(event.stamp === undefined ? {} : { stamp: event.stamp }),
+  });
+
+/**
  * The stamp of a message whose headers are `headers` (`stampHeader`): the
  * first such header that is a stamp (`stampPattern`); none otherwise.
  */
@@ -244,6 +267,13 @@ export class SourceError extends Error {
    * tried again hourly, primed or not (events.ts).
    */
   readonly serviceOff: boolean;
+  /**
+   * The source failed outright, not once more in a row: the audit log
+   * says it is failing at once, as after `failedLimit` failures
+   * (events.ts), unless it said so already. A sync's `restart` during a
+   * listing that itself began from one (declared-syncs.ts).
+   */
+  readonly failsSource: boolean;
 
   constructor(
     message: string,
@@ -255,6 +285,7 @@ export class SourceError extends Error {
       throttled?: boolean;
       spent?: boolean;
       serviceOff?: boolean;
+      failsSource?: boolean;
     } = {}
   ) {
     super(message);
@@ -266,6 +297,7 @@ export class SourceError extends Error {
       options.throttled ?? (options.status === 429 || options.status === 503);
     this.spent = options.spent ?? false;
     this.serviceOff = options.serviceOff ?? false;
+    this.failsSource = options.failsSource ?? false;
   }
 }
 
