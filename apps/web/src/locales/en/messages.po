@@ -9500,7 +9500,7 @@ msgstr "Interviews finished on each day, in the teams whose numbers show."
 msgid "Interviews finished, day by day"
 msgstr "Interviews finished, day by day"
 
-#: src/settings/invitations.tsx
+#: src/settings/invite-trigger.tsx
 msgid "Invite"
 msgstr "Invite"
 

@@ -9500,7 +9500,7 @@ msgstr "Afgeronde interviews per dag, in de teams waarvan de cijfers zichtbaar z
 msgid "Interviews finished, day by day"
 msgstr "Afgeronde interviews, dag voor dag"
 
-#: src/settings/invitations.tsx
+#: src/settings/invite-trigger.tsx
 msgid "Invite"
 msgstr "Uitnodigen"
 

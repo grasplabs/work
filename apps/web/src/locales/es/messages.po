@@ -9500,7 +9500,7 @@ msgstr "Entrevistas terminadas cada día, en los equipos cuyas cifras se muestra
 msgid "Interviews finished, day by day"
 msgstr "Entrevistas terminadas, día a día"
 
-#: src/settings/invitations.tsx
+#: src/settings/invite-trigger.tsx
 msgid "Invite"
 msgstr "Invitar"
 
