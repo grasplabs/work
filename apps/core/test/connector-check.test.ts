@@ -25,25 +25,29 @@ import { testBinding } from "./test-env.ts";
 // so where it does; and what the sandbox stops for the load is no verdict.
 // Pipedrive's fixture is the connector of record, its spec beside it.
 
-/** Pipedrive's fixture, as its files. */
+const fixtureFolder = "../../connect/test/fixtures/pipedrive/";
+
+/** Pipedrive's fixture, as its files: its code and its spec. */
 const fixture = import.meta.glob<string>(
-  "../../connect/test/fixtures/pipedrive/*.{ts,yaml}",
+  "../../connect/test/fixtures/pipedrive/**/*.{ts,yaml}",
   { query: "?raw", import: "default", eager: true }
 );
 
 /** The fixture's file `name`. */
 const fixtureFile = (name: string): string => {
-  const text = fixture[`../../connect/test/fixtures/pipedrive/${name}`];
+  const text = fixture[`${fixtureFolder}${name}`];
   if (text === undefined) {
     throw new Error(`No ${name} in Pipedrive's fixture.`);
   }
   return text;
 };
 
-const files = {
-  "connector.ts": fixtureFile("connector.ts"),
-  "tools.gen.ts": fixtureFile("tools.gen.ts"),
-};
+/** Pipedrive's source: every TypeScript file of its folder, by its path there. */
+const files: Record<string, string> = Object.fromEntries(
+  Object.entries(fixture).flatMap(([at, text]) =>
+    at.endsWith(".ts") ? [[at.slice(fixtureFolder.length), text]] : []
+  )
+);
 
 const spec = new TextEncoder().encode(fixtureFile("openapi.yaml"));
 
@@ -252,7 +256,7 @@ describe("a connector's source, checked in the sandbox", () => {
       saysTheImport: checked.diagnostics
         .find(({ rule }) => rule === "build")
         ?.message.includes(
-          'connector.ts imports "node:fs": a connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.'
+          '"connector.ts" imports "node:fs": a connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.'
         ),
       code: checked.code,
     }).toStrictEqual({

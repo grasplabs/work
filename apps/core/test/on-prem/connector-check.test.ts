@@ -10,18 +10,27 @@ import { onPrem } from "./builds-harness.ts";
 // the sandbox host (src/connector-check.ts): never in core's own process,
 // whose Loader here throws if either reaches for it.
 
+const fixtureFolder = "../../../connect/test/fixtures/pipedrive/";
+
 const fixture = import.meta.glob<string>(
-  "../../../connect/test/fixtures/pipedrive/*.{ts,yaml}",
+  "../../../connect/test/fixtures/pipedrive/**/*.{ts,yaml}",
   { query: "?raw", import: "default", eager: true }
 );
 
 const fixtureFile = (name: string): string => {
-  const text = fixture[`../../../connect/test/fixtures/pipedrive/${name}`];
+  const text = fixture[`${fixtureFolder}${name}`];
   if (text === undefined) {
     throw new Error(`No ${name} in Pipedrive's fixture.`);
   }
   return text;
 };
+
+/** Pipedrive's source: every TypeScript file of its folder, by its path there. */
+const files: Record<string, string> = Object.fromEntries(
+  Object.entries(fixture).flatMap(([at, text]) =>
+    at.endsWith(".ts") ? [[at.slice(fixtureFolder.length), text]] : []
+  )
+);
 
 describe("a connector on-prem", () => {
   it("is checked and generated on the sandbox host", async () => {
@@ -34,7 +43,7 @@ describe("a connector on-prem", () => {
     );
     const checked = await checkConnector(onPrem, "connector:test", {
       files: {
-        "connector.ts": fixtureFile("connector.ts"),
+        ...files,
         "tools.gen.ts": generated.ok ? generated.source : "",
       },
       entry: "connector.ts",
