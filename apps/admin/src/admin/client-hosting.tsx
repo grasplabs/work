@@ -6,6 +6,7 @@
  * Which release it runs once live is its channel's or its pin's, which the
  * reconciler deploys (apps/deployer/src/rollout/scheduler.ts): nothing here changes it.
  */
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import type {
   ClientHostingView,
   OffboardResult,
@@ -106,9 +107,10 @@ const operationFacts = (
 ];
 
 /**
- * Offboarding it: its address out of the router at once, nothing deleted
- * (apps/deployer/src/hosting/offboarding.ts). Deleting its resources is a second step,
- * once their retention is over, on Platform's Offboarded page.
+ * Offboarding it: stopped and out of the router at once, nothing deleted
+ * (apps/deployer/src/hosting/offboarding.ts). Taking it back, or deleting
+ * its resources once their retention is over, is on Platform's Offboarded
+ * page.
  */
 const Offboarding = ({ view }: { view: ClientHostingView }) => {
   const router = useRouter();
@@ -127,8 +129,7 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
     return (
       <FormStack>
         <Text>
-          Offboarding takes its address out of the router at once: its people
-          reach it no more. Nothing is deleted.
+          {`Offboarding stops its Grasp at once: its people can't reach it, and it runs, sends and costs nothing. A page someone already has open can go on working until it's closed. Its data is kept for ${retentionDays} days, then deleted; until then, it can be taken back.`}
         </Text>
         <Field orientation="horizontal">
           <Checkbox
@@ -162,7 +163,7 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
   }
   return (
     <Text>
-      {`Offboarded on ${formatTime(offboardedAt)} UTC: its resources are deleted, after their retention, from Platform's Offboarded page.`}
+      {`Offboarded on ${formatTime(offboardedAt)} UTC: its Grasp is stopped. Platform's Offboarded page takes it back, or deletes its data once its ${retentionDays} days are over.`}
     </Text>
   );
 };

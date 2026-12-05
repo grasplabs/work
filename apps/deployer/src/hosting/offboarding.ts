@@ -2,8 +2,14 @@
  * Offboarding a placed client, then deleting its resources (spec 40.1,
  * GRA-384; decided on 2026-10-28 by the coordinator on Nick's delegation):
  *
- * - Offboarding takes its hostname out of the router's map at once and
- *   records it offboarded. Nothing is deleted.
+ * - Offboarding stops it at once: each of its scripts runs a stopped
+ *   version that binds nothing and does nothing (src/hosting/stopped.ts),
+ *   its hostname leaves the router's map, and it's recorded offboarded.
+ *   Nothing is deleted.
+ * - Taking it back, while its retention runs, records it active again and
+ *   runs its release again (src/clients/apply.ts), which uploads its
+ *   scripts whole and routes its hostname: everything it stored is as it
+ *   was.
  * - Deleting its resources is a second, explicit staff action, allowed only
  *   once `retentionMs` has passed since it was offboarded. Until the export
  *   of a client exists (GRA-413), staff confirm that none was made; once it
@@ -15,7 +21,13 @@
  * - Each resource deleted is audited as it's recorded deleted, so a
  *   deletion that stops part way leaves a record of what it did.
  *
- * Threat model, each tried in test/client-provision-releases.test.ts:
+ * Threat model, each tried in test/client-offboarding.test.ts:
+ * - An offboarded client acting or costing: its scripts bind nothing, its
+ *   clock's alarm arms nothing, and every request is refused.
+ * - Taken back as it's deleted: refused once its retention is over, the
+ *   time from which deleting it is allowed.
+ *
+ * And each tried in test/client-provision-releases.test.ts:
  * - Deleting a live client's data: refused unless offboarded, and the
  *   retention window over.
  * - Deleting what isn't the client's: only inventory rows its deployment
@@ -31,6 +43,7 @@
  */
 import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import type {
   Deletion,
   EmptyingBucket,
@@ -38,9 +51,11 @@ import type {
   OffboardingErrorCode,
 } from "@grasp-os/shared/deployer/hosting";
 import { deploymentPrefix } from "@grasp-os/shared/names";
-import { and, asc, count, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, count, eq, gt, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 
+import { applySettings } from "../clients/apply.ts";
+import { SettingsError } from "../clients/settings.ts";
 import {
   deleteD1Database,
   deleteR2Bucket,
@@ -48,7 +63,11 @@ import {
   findD1Database,
 } from "../cloudflare/accounts.ts";
 import type { CloudflareApi } from "../cloudflare/api.ts";
-import { deleteTargetScript } from "../cloudflare/workers.ts";
+import {
+  deleteTargetScript,
+  targetMigrationState,
+  uploadTargetScript,
+} from "../cloudflare/workers.ts";
 import { actIfChanged, adminDatabase, audit } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
@@ -60,6 +79,7 @@ import {
 import { deployerApi } from "../deploy/context.ts";
 import { DeployError } from "../deploy/errors.ts";
 import { unregisterHostname } from "../deploy/router.ts";
+import { runningRelease, targetClient } from "../rollout/targets.ts";
 import {
   claimRun,
   currentRun,
@@ -70,9 +90,10 @@ import {
 } from "../runners.ts";
 import { clientInventory, destinationOf, placementOf } from "./inventory.ts";
 import type { ClientPlacement, ClientResource } from "./inventory.ts";
+import { stoppedUpload } from "./stopped.ts";
 
-/** How long an offboarded client's resources are kept before they may be deleted. */
-export const retentionMs = 30 * 24 * 60 * 60 * 1000;
+/** How long an offboarded client's resources are kept before they may be deleted (`retentionDays`). */
+export const retentionMs = retentionDays * 24 * 60 * 60 * 1000;
 
 /** Why offboarding or deleting was refused: a fixed code and identifiers only. */
 export class OffboardingError extends Error {
@@ -167,17 +188,112 @@ const unrouted = async (
   }
 };
 
+/** Where the destination's resources are: its account, and its namespace for scripts. */
+interface Where {
+  api: CloudflareApi;
+  accountId: string;
+  namespace: string;
+}
+
+/**
+ * Where placed client `placement`'s resources are; refused
+ * (`destination_unsupported`) for a destination with no Cloudflare account
+ * and namespace recorded.
+ */
+const whereOf = async (
+  env: Env,
+  db: AdminDatabase,
+  placement: ClientPlacement
+): Promise<Where> => {
+  const destination = await destinationOf(db, placement.destinationId);
+  if (destination.accountId === null || destination.namespace === null) {
+    throw new OffboardingError(
+      "destination_unsupported",
+      `${destination.id} has no Cloudflare account and namespace recorded`
+    );
+  }
+  return {
+    api: await deployerApi(env),
+    accountId: destination.accountId,
+    namespace: destination.namespace,
+  };
+};
+
+/**
+ * Throws `resource_not_owned` unless `row` is a resource of `placement`'s
+ * own: its deployment's, in its destination, and named for its deployment
+ * (src/hosting/inventory.ts `physicalName`; a Durable Object class within
+ * its script's name).
+ */
+const assertOwned = (row: ClientResource, placement: ClientPlacement): void => {
+  if (
+    row.owner !== placement.deploymentId ||
+    row.destinationId !== placement.destinationId ||
+    !row.physicalName.startsWith(deploymentPrefix(placement.deploymentId))
+  ) {
+    throw new OffboardingError(
+      "resource_not_owned",
+      `${row.role} isn't ${placement.clientId}'s own in ${placement.destinationId}`
+    );
+  }
+};
+
+/**
+ * Uploads the stopped version (src/hosting/stopped.ts) over each script
+ * placed client `clientId` has in its destination, with every Durable
+ * Object class its inventory records of that script, tombstoned ones too,
+ * so no class its objects depend on goes missing. A script that isn't
+ * there runs nothing already, and is left so. Uploading it again uploads
+ * the same version.
+ */
+const stopScripts = async (
+  env: Env,
+  db: AdminDatabase,
+  clientId: string,
+  placement: ClientPlacement
+): Promise<void> => {
+  const { api, accountId, namespace } = await whereOf(env, db, placement);
+  const recorded = await clientInventory(db, clientId);
+  const inventory = recorded.filter(({ deletedAt }) => deletedAt === null);
+  for (const row of inventory) {
+    assertOwned(row, placement);
+  }
+  for (const script of inventory.filter(
+    ({ kind }) => kind === "worker_script"
+  )) {
+    const target = { accountId, namespace, scriptName: script.physicalName };
+    // oxlint-disable-next-line no-await-in-loop -- a couple, one after the other
+    const state = await targetMigrationState(api, target);
+    if (!state.exists) {
+      continue;
+    }
+    const classes = inventory
+      .filter(
+        ({ kind, physicalName }) =>
+          kind === "durable_object_class" &&
+          physicalName.startsWith(`${script.physicalName}:`)
+      )
+      .map(({ physicalName }) =>
+        physicalName.slice(script.physicalName.length + 1)
+      );
+    // oxlint-disable-next-line no-await-in-loop -- a couple, one after the other
+    await uploadTargetScript(api, target, stoppedUpload(classes));
+  }
+};
+
 /**
  * Offboards placed client `clientId`, as `staff`, claim-first, as a
  * release starts: it claims the client in place of a runner that ended
  * (refused, `client_busy`, while one still goes), so no release starts or
  * writes while it works, and a runner that ended holds nothing after.
- * Holding it, it takes the client's hostname out of the router's map
- * first; only once that delete went through does it record the client
- * offboarded, conditional on its claim. A delete that fails leaves the
- * client as it was, and offboarding it again tries again. It gives the
- * claim back either way. Offboarding one that is offboarded already
- * takes its hostname out again, as a first try that stopped may leave it.
+ * Holding it, it stops the client's scripts (`stopScripts`), then takes
+ * its hostname out of the router's map; only once both went through does
+ * it record the client offboarded, conditional on its claim. One that
+ * fails leaves the client recorded as it was, so its next release or
+ * Apply settings now runs it again, and offboarding it again tries again.
+ * It gives the claim back either way. Offboarding one that is offboarded
+ * already stops it and takes its hostname out again, as a first try that
+ * stopped may leave either.
  */
 export const offboardPlacedClient = async (
   env: Env,
@@ -211,9 +327,10 @@ export const offboardPlacedClient = async (
     // than that, between its last check of the claim and the route's
     // delete (KV can't make the delete conditional), can lose the client
     // to a release that claims it then, and delete the route that release
-    // writes. Availability only, and recoverable: the client stays active
-    // (the offboarded write is conditional on this claim), and releasing
-    // it again routes it.
+    // writes, or stop the scripts that release uploads. Availability only,
+    // and recoverable: the client stays active (the offboarded write is
+    // conditional on this claim), and releasing it again, or applying its
+    // settings, runs and routes it.
     {
       kind: "provision_placed",
       runId: `${clientId}-offboard-${crypto.randomUUID().slice(0, 8)}`,
@@ -227,6 +344,7 @@ export const offboardPlacedClient = async (
   }
   const held = { clientId, runId };
   try {
+    await stopScripts(env, db, clientId, client.placement);
     await unrouted(env, db, held, `${clientId}.${domain}`);
     if (client.status !== "offboarded") {
       const now = new Date();
@@ -261,31 +379,91 @@ export const offboardPlacedClient = async (
   }
 };
 
+/**
+ * Takes offboarded placed client `clientId` back, as `staff`, and answers
+ * the run that applies it: records it active again, then applies its
+ * settings, which runs the release it ran again (src/clients/apply.ts):
+ * its scripts uploaded whole over the stopped ones and its hostname
+ * routed, on everything it stored. Refused unless it's offboarded
+ * (`not_offboarded`), when its Workers ran no one release
+ * (`nothing_deployed`), and once its retention is over (`retention_over`,
+ * as of `now`), from when its resources may be deleted. Applying refused
+ * leaves it active and stopped, as safe as offboarded
+ * (`release_not_started`): its Setup's Apply settings now says why, and
+ * its next release runs it.
+ */
+export const takeBackPlacedClient = async (
+  env: Env,
+  staff: Staff,
+  clientId: string,
+  now = new Date()
+): Promise<string> => {
+  const db = adminDatabase(env.DB);
+  const client = await placedClientOf(db, clientId);
+  if (client.status !== "offboarded" || client.offboardedAt === null) {
+    throw new OffboardingError(
+      "not_offboarded",
+      `${clientId} isn't offboarded`
+    );
+  }
+  const workers = await targetClient(db, clientId);
+  if (workers === undefined || runningRelease(workers) === null) {
+    throw new OffboardingError(
+      "nothing_deployed",
+      `${clientId}'s Workers ran no one release`
+    );
+  }
+  const keptSince = new Date(now.getTime() - retentionMs);
+  if (client.offboardedAt <= keptSince) {
+    throw new OffboardingError(
+      "retention_over",
+      `${clientId}'s retention is over: its resources may be deleted`
+    );
+  }
+  const active = await actIfChanged(
+    db,
+    staff,
+    db
+      .update(clients)
+      .set({ status: "active", offboardedAt: null, updatedAt: now })
+      .where(
+        and(
+          eq(clients.id, clientId),
+          eq(clients.status, "offboarded"),
+          gt(clients.offboardedAt, keptSince)
+        )
+      ),
+    {
+      action: "client.take_back",
+      clientId,
+      target: client.placement.destinationId,
+    }
+  );
+  if (!active) {
+    throw new OffboardingError(
+      "client_busy",
+      `${clientId} changed as it was taken back`
+    );
+  }
+  try {
+    return await applySettings(env, staff, clientId);
+  } catch (error) {
+    if (error instanceof SettingsError) {
+      throw new OffboardingError(
+        "release_not_started",
+        `${clientId} is active again, but its release didn't start: ${error.code}`
+      );
+    }
+    throw error;
+  }
+};
+
 /** The order resources go in: scripts (and their objects) first, then databases, then buckets. */
 const kindOrder: Readonly<Record<ClientResource["kind"], number>> = {
   worker_script: 0,
   durable_object_class: 1,
   d1_database: 2,
   r2_bucket: 3,
-};
-
-/**
- * Throws `resource_not_owned` unless `row` is a resource of `placement`'s
- * own: its deployment's, in its destination, and named for its deployment
- * (src/hosting/inventory.ts `physicalName`; a Durable Object class within
- * its script's name).
- */
-const assertOwned = (row: ClientResource, placement: ClientPlacement): void => {
-  if (
-    row.owner !== placement.deploymentId ||
-    row.destinationId !== placement.destinationId ||
-    !row.physicalName.startsWith(deploymentPrefix(placement.deploymentId))
-  ) {
-    throw new OffboardingError(
-      "resource_not_owned",
-      `${row.role} isn't ${placement.clientId}'s own in ${placement.destinationId}`
-    );
-  }
 };
 
 /**
@@ -349,13 +527,6 @@ const resolveDatabases = async (
   }
   return resolved;
 };
-
-/** Where the destination's resources are: its account, and its namespace for scripts. */
-interface Where {
-  api: CloudflareApi;
-  accountId: string;
-  namespace: string;
-}
 
 /**
  * Deletes `row` from its destination: `deleted`, or `emptying` for a
@@ -451,18 +622,7 @@ export const deletePlacedClient = async (
   }
   await assertIdle(env, clientId);
   const { placement } = client;
-  const destination = await destinationOf(db, placement.destinationId);
-  if (destination.accountId === null || destination.namespace === null) {
-    throw new OffboardingError(
-      "destination_unsupported",
-      `${destination.id} has no Cloudflare account and namespace recorded`
-    );
-  }
-  const where: Where = {
-    api: await deployerApi(env),
-    accountId: destination.accountId,
-    namespace: destination.namespace,
-  };
+  const where = await whereOf(env, db, placement);
   const recorded = await clientInventory(db, clientId);
   const inventory = recorded
     .filter((row) => row.deletedAt === null)

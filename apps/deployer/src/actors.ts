@@ -30,6 +30,7 @@ import {
   deletePlacedClient,
   OffboardingError,
   offboardPlacedClient,
+  takeBackPlacedClient,
 } from "./hosting/offboarding.ts";
 import { ProvisionOperationError } from "./hosting/operation.ts";
 import {
@@ -162,6 +163,11 @@ export const actors: {
   offboard: async (env, staff, { clientId }) =>
     await offboarding(async () => {
       await offboardPlacedClient(env, staff, clientId);
+      return null;
+    }),
+  takeBack: async (env, staff, { clientId }) =>
+    await offboarding(async () => {
+      await takeBackPlacedClient(env, staff, clientId);
       return null;
     }),
   deleteResources: async (env, staff, { clientId, exportConfirmed }) =>

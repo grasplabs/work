@@ -21,6 +21,7 @@ import {
   allocateClientResources,
   placeClient,
 } from "../../deployer/src/hosting/inventory.ts";
+import { retentionMs } from "../../deployer/src/hosting/offboarding.ts";
 import { getClientHosting } from "../../deployer/src/hosting/placement.ts";
 import { claimRun } from "../../deployer/src/runners.ts";
 import { adminWorkflows } from "../../deployer/src/workflow-runs.ts";
@@ -56,7 +57,7 @@ import { callServerFn } from "./pages.ts";
 import { setupPage } from "./setup-page.ts";
 
 const token = "test-deployer-token-hosting-3c81d2";
-mockCloudflare(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -600,7 +601,10 @@ describe("placing a client and provisioning it, through the admin's entry", () =
   });
 
   it("offers to offboard a placed client, then to delete its resources with no export confirmed, and refuses both to anyone Access doesn't vouch for", async () => {
-    const destinationId = await destination();
+    // An account the fake knows, which offboarding stops the client's scripts in.
+    const destinationId = await destination({
+      accountId: cloudflare.addAccount().id,
+    });
     const clientId = await client();
     await placeClient(db, staff, { clientId, destinationId });
     // Its resources, as provisioning records them before it makes them.
@@ -698,7 +702,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       manifest: await release(),
       operationId: "op",
     });
-    const offboardedAt = new Date(Date.now() - 31 * 86_400_000);
+    const offboardedAt = new Date(Date.now() - retentionMs - 86_400_000);
     await db
       .update(clients)
       .set({ status: "offboarded", offboardedAt })

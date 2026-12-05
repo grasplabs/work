@@ -196,8 +196,10 @@ export const actCommandSchemas = {
   placeAndProvision: organizationSchema,
   /** Resumes its provisioning at once, its automatic retries counting again. */
   retryProvisioning: organizationSchema,
-  /** Unroutes a placed organization at once, deleting nothing. */
+  /** Stops a placed organization and unroutes it at once, deleting nothing. */
   offboard: organizationSchema,
+  /** Takes an offboarded organization back, while its retention runs: its release runs again. */
+  takeBack: organizationSchema,
   /** Deletes an offboarded organization's resources, once its retention is over. */
   deleteResources: organizationSchema.extend({ exportConfirmed: z.boolean() }),
   /** Discards an organization that was never placed and has nothing anywhere: its id is free. */
@@ -240,6 +242,7 @@ export interface ActAnswers {
   placeAndProvision: PlaceResult;
   retryProvisioning: PlaceResult;
   offboard: OffboardResult;
+  takeBack: OffboardResult;
   deleteResources: OffboardResult;
   discard: DiscardResult;
   applySettings: SettingsChange;

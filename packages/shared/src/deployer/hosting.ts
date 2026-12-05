@@ -176,13 +176,21 @@ export interface EmptyingBucket {
   emptyBy: Date;
 }
 
+/**
+ * How many days an offboarded client is kept, stopped, before its
+ * resources may be deleted, and until when it may be taken back
+ * (apps/deployer/src/hosting/offboarding.ts): what both the deployer
+ * counts and the admin says.
+ */
+export const retentionDays = 90;
+
 /** An offboarded placed client, as Platform's Offboarded page lists it. */
 export interface OffboardedClient {
   clientId: string;
   name: string;
   destinationId: string;
   offboardedAt: Date;
-  /** When its resources may be deleted: `retentionMs` after it was offboarded. */
+  /** When its resources may be deleted, and it can no longer be taken back: `retentionDays` after it was offboarded. */
   deletableFrom: Date;
   /** Whether that time has come, as of the read. */
   deletable: boolean;
@@ -217,6 +225,12 @@ export const offboardingErrorCodes = [
   "routing_unconfigured",
   /** The router's map gives its hostname another client: left as it is. */
   "hostname_not_ours",
+  /** Taking back a client whose Workers ran no one release: there's nothing to run again. */
+  "nothing_deployed",
+  /** Taking back a client whose retention is over: its resources may be deleted. */
+  "retention_over",
+  /** Taken back, active again, but applying its settings was refused: it stays stopped. */
+  "release_not_started",
 ] as const;
 
 export type OffboardingErrorCode = (typeof offboardingErrorCodes)[number];
@@ -357,7 +371,7 @@ export interface Deletion {
   emptying: string[];
 }
 
-/** What offboarding or deleting answers: what it did, or why it was refused. */
+/** What offboarding, taking back or deleting answers: what it did, or why it was refused. */
 export type OffboardResult =
   | { refused: null; deletion: Deletion | null }
   | { refused: OffboardingErrorCode; deletion: null };

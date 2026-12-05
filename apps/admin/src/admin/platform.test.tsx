@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import type { Readiness } from "@grasp-os/shared/deployer/platform";
 import type {
@@ -81,7 +82,7 @@ const never = async (): Promise<never> =>
   // oxlint-disable-next-line promise/avoid-new -- a read that never answers
   await new Promise(() => {});
 
-/** An offboarded client, `days` days ago, its 30 days kept. */
+/** An offboarded client, a day ago, its days kept (`retentionDays`). */
 const offboarded = (
   overrides: Partial<OffboardedClient> = {}
 ): OffboardedClient => {
@@ -91,7 +92,9 @@ const offboarded = (
     name: "Gone",
     destinationId: "grasp-cloud-eu",
     offboardedAt,
-    deletableFrom: new Date(offboardedAt.getTime() + 30 * 86_400_000),
+    deletableFrom: new Date(
+      offboardedAt.getTime() + retentionDays * 86_400_000
+    ),
     deletable: false,
     remaining: 3,
     emptying: [],
@@ -540,6 +543,44 @@ describe("Platform's Offboarded and Releases", () => {
       waits: item.text.includes("It can be deleted from"),
       emptying: item.text.includes("grasp-gone-files still held objects"),
     }).toStrictEqual({ confirm: false, waits: false, emptying: true });
+  });
+
+  it("offers taking an offboarded client back while its retention runs, asks the deployer for it, and shows the list as it is after; not once its retention is over", async () => {
+    let listed = [offboarded()];
+    const page = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: () => listed,
+      takeBackPlacedClientFn: () => {
+        listed = [];
+        return { refused: null, deletion: null };
+      },
+    });
+    const offer = page.main().includes("Taking it back runs its Grasp again");
+    await act(() => {
+      [...page.container.querySelectorAll<HTMLButtonElement>("main button")]
+        .find((button) => button.textContent === "Take it back")
+        ?.click();
+    });
+    await settle();
+    // Read before another page opens in its place.
+    const after = page.main().includes("No client is offboarded");
+    const asked = page.calls
+      .filter(({ fn }) => fn === "takeBackPlacedClientFn")
+      .map(({ data }) => data);
+    const due = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded({ deletable: true })],
+    });
+
+    expect({
+      offer,
+      asked,
+      after,
+      due: due.main().includes("Take it back"),
+    }).toStrictEqual({
+      offer: true,
+      asked: [{ clientId: "gone" }],
+      after: true,
+      due: false,
+    });
   });
 
   it("says so when no client is offboarded", async () => {

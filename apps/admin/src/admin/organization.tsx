@@ -71,6 +71,7 @@ import {
 import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
+import { formatTime } from "./format.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { standingTime } from "./org-status.ts";
 import { AdminHeader } from "./page.tsx";
@@ -587,10 +588,18 @@ export const OrganizationPage = ({
 };
 
 /**
- * An organization the admin offboarded: its core is gone, so nothing of
- * it is read, on any of its sections. Platform keeps what is left of it.
+ * An organization the admin offboarded: its core is stopped, so nothing of
+ * it is read, on any of its sections. Platform keeps its data until
+ * `keptUntil` (null when the admin no longer lists it), takes it back, or
+ * deletes it.
  */
-export const OffboardedPage = ({ client }: { client: GridRow }) => (
+export const OffboardedPage = ({
+  client,
+  keptUntil,
+}: {
+  client: GridRow;
+  keptUntil: Date | null;
+}) => (
   <>
     <AdminHeader page={client.name} />
     <AppShellPage>
@@ -599,8 +608,9 @@ export const OffboardedPage = ({ client }: { client: GridRow }) => (
         <EmptyHeader>
           <EmptyTitle level={2}>{`${client.name} was offboarded`}</EmptyTitle>
           <EmptyDescription>
-            Its own Grasp is gone, so there is nothing of it to read. Platform
-            keeps what is left of it.
+            {keptUntil === null
+              ? "Its Grasp is stopped: nothing of it runs, and its people can't reach it."
+              : `Its Grasp is stopped: nothing of it runs, and its people can't reach it. Its data is kept until ${formatTime(keptUntil)} UTC, then deleted. Until then, it can be taken back.`}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

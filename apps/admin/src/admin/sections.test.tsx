@@ -1,5 +1,6 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 // @vitest-environment happy-dom
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -447,21 +448,47 @@ describe("an organization's sections without its core", () => {
   });
 
   const gone = gridRow({ id: "gone", name: "Gone", status: "offboarded" });
+  const goneKept: OffboardedClient = {
+    clientId: gone.id,
+    name: gone.name,
+    destinationId: "eu",
+    offboardedAt: new Date("2026-12-01T09:30:00Z"),
+    deletableFrom: new Date("2027-03-01T09:30:00Z"),
+    deletable: false,
+    remaining: 9,
+    emptying: [],
+  };
 
   it.each(["", "/details", "/setup"])(
-    "says an offboarded organization was offboarded on its page at '%s', and leaves it out of the sidebar",
+    "says an offboarded organization was offboarded and is stopped on its page at '%s', with until when its data is kept, and leaves it out of the sidebar",
     async (path) => {
-      const { container, main } = await openAt(gone, null, path);
+      const { container, main } = await openAdmin(
+        `/organizations/${gone.id}${path}`,
+        {
+          fetchClientGrid: [gone],
+          fetchClientAdmin: null,
+          fetchOffboardedClients: [goneKept],
+          ...sectionAnswers,
+        }
+      );
       const sidebar =
         container.querySelector('[data-slot="sidebar"]')?.textContent ?? "";
 
       expect({
         said: main().includes(`${gone.name} was offboarded`),
+        stopped: main().includes(
+          "Its Grasp is stopped: nothing of it runs, and its people can't reach it. Its data is kept until 1 Mar 2027, 09:30 UTC, then deleted."
+        ),
         toOffboarded:
           container.querySelector('main a[href="/platform/offboarded"]') !==
           null,
         inSidebar: sidebar.includes(gone.name),
-      }).toStrictEqual({ said: true, toOffboarded: true, inSidebar: false });
+      }).toStrictEqual({
+        said: true,
+        stopped: true,
+        toOffboarded: true,
+        inSidebar: false,
+      });
     }
   );
 
