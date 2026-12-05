@@ -1487,7 +1487,7 @@ describe("a personal connection's consent", () => {
       mail(mailing.connectionId, "conv-1", { owner: owner.userId })
     );
     const kept = await keptCount(mailing.connectionId);
-    const runId = await runAtWait(mailing, "conv-1", owner);
+    const runId = await started(mailing, "conv-1", owner);
     await vi.waitFor(async () => {
       await expect(inboxOf(runId)).resolves.toStrictEqual(["conv-1"]);
     }, settles);
@@ -1965,7 +1965,8 @@ describe("what one delivery hands, past its bound and its refusals", () => {
     const sweeping = interleaving(
       {
         pattern: /^delete from "kept_event_takes"/iu,
-        bound: await keptIdOf(connectionId, event.id),
+        // The batch binds the IDs it deletes as one list (`inList`).
+        bound: JSON.stringify([await keptIdOf(connectionId, event.id)]),
       },
       async () => {
         await approveWorkflowBinding(env, owner, staying.workflow.id, {
@@ -1977,7 +1978,7 @@ describe("what one delivery hands, past its bound and its refusals", () => {
     );
     await sweepEventWaits(sweeping);
     const kept = await keptCount(connectionId);
-    const runId = await runAtWait(staying, "conv-1", owner);
+    const runId = await started(staying, "conv-1", owner);
     await vi.waitFor(async () => {
       await expect(inboxOf(runId)).resolves.toStrictEqual(["conv-1"]);
     }, settles);
@@ -2011,7 +2012,7 @@ describe("a reply to its owner's own mailbox, end to end", () => {
       conversationId: "conv-reply",
     });
     const kept = await keptCount(connectionId);
-    const runId = await runAtWait(mailing, "conv-reply", owner.acting);
+    const runId = await started(mailing, "conv-reply", owner.acting);
     await vi.waitFor(async () => {
       await expect(inboxOf(runId)).resolves.toStrictEqual(["conv-reply"]);
     }, settles);

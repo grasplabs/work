@@ -87,10 +87,11 @@ export const unusedKeptDeleted = (db: DrizzleD1Database, connections: SQL) => {
 
 /**
  * Deletes the payloads of the personal connections' events among `events`
- * from their owners' Workspace objects (`keptPayloadIn`), before D1
- * deletes the events, so no payload outlives its event: the IDs of those
- * whose owner's object couldn't be asked now, which D1 keeps until it
- * can.
+ * from their owners' Workspace objects (`keptPayloadIn`): the IDs of
+ * those whose owner's object couldn't be asked now. A disconnect asks
+ * before D1 deletes the events, keeping in D1 those it couldn't until it
+ * can; an act that ends a use, and the sweep, after, for only what D1
+ * deleted (`unusedPayloadsDeleted`).
  */
 export const payloadsDeleted = async (
   env: Env,

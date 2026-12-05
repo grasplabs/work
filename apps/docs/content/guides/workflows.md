@@ -181,7 +181,7 @@ A run can wait the same way for an event a connection reports, such as the reply
   "eventType": "m365.mail.received",
   "match": {
     "field": "/conversationId",
-    "equals": { "$expr": "sent.conversationId" }
+    "equals": { "$expr": "send.conversationId" }
   },
   "timeout": "5 days"
 }

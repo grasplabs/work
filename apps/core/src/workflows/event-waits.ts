@@ -39,7 +39,12 @@ import { personalWorkspaceId } from "../personal-workspace.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import { isMatchKey, matchHashOf } from "./event-matches.ts";
 import type { MatchKey } from "./event-matches.ts";
-import { connectionPrefix, payloadsDeleted, unusedSql } from "./kept-events.ts";
+import {
+  connectionPrefix,
+  payloadsDeleted,
+  unusedPayloadsDeleted,
+  unusedSql,
+} from "./kept-events.ts";
 import { callingRunOf } from "./resource-authority.ts";
 import type { CallingRun, FrozenCatalogBinding } from "./resource-authority.ts";
 import { admitRunEvent, notStartedYet } from "./run-events.ts";
@@ -238,11 +243,13 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   may yet wait for it, then deleted on the clock with its data, keys and
 //   takes (`sweepEventWaits`, audited by origin and count), in bounded
 //   batches until none is left past its day or its source, within a time
-//   budget a run, an owner's object that can't be asked now left for the
-//   next run rather than holding up the rest; every row not yet deleted
-//   counts toward its origin's cap, so a backlog never lets one keep more.
-//   A payload in an owner's object goes at its day by the object's own
-//   alarm, whether or not the sweep came. A personal connection's counts
+//   budget a run; every row not yet deleted counts toward its origin's
+//   cap, so a backlog never lets one keep more. Each row is read again in
+//   the statement that deletes it, and its payload goes from its owner's
+//   object only once the row went: an approval that lands as the sweep
+//   reads keeps both. A payload in an owner's object goes at its day by
+//   the object's own alarm, whether or not the sweep came or its object
+//   could be asked, and one whose row went is never handed. A personal connection's counts
 //   are never audited, as they would tell of its mail, and a refusal on
 //   one is audited once a wait step and reason, naming no event; its
 //   owner learning that their events go unkept is GRA-2474's. A shared
@@ -2127,15 +2134,14 @@ const sweepBudgetMs = 5000;
  * takes and refusals, each read again in the statement that deletes it,
  * audited in the same batch by origin, those no run took counted (a
  * personal connection's never: its counts would tell others of its
- * owner's mail). Those whose owner's object couldn't be asked
- * (`payloadsDeleted`) are added to `skipped`, which no batch of this run
- * selects again. How many were due.
+ * owner's mail). A personal connection's payloads go after, from its
+ * owner's object, only for the events the batch deleted
+ * (`unusedPayloadsDeleted`): one whose use came back as the sweep read it
+ * (its owner approved again) keeps its payload as it keeps its row. One
+ * the object couldn't be asked for goes at its day all the same, and is
+ * never handed: D1 has no event of it. How many were due.
  */
-const sweptBatch = async (
-  env: Env,
-  now: Date,
-  skipped: Set<string>
-): Promise<number> => {
+const sweptBatch = async (env: Env, now: Date): Promise<number> => {
   const db = drizzle(env.DB);
   const dueSql = or(
     lte(keptEvents.expiresAt, now),
@@ -2151,24 +2157,17 @@ const sweptBatch = async (
         WHERE ${keptEventTakes.eventId} = ${keptEvents.id})`,
     })
     .from(keptEvents)
-    .where(and(dueSql, not(inList(keptEvents.id, [...skipped]))))
+    .where(dueSql)
     .orderBy(asc(keptEvents.expiresAt))
     .limit(sweptPerBatch);
-  // A personal connection's payload goes first; one whose owner's object
-  // couldn't be asked stays, with its event, for the next sweep.
-  const undeleted = await payloadsDeleted(env, due);
-  for (const id of undeleted) {
-    skipped.add(id);
+  if (due.length === 0) {
+    return 0;
   }
-  const expired = due.filter(({ id }) => !undeleted.has(id));
-  if (expired.length === 0) {
-    return due.length;
-  }
-  const ids = expired.map(({ id }) => id);
+  const ids = due.map(({ id }) => id);
   // Untaken events, by what the audit log names their origin by (a
   // connection's parts together); a personal connection's never.
   const untaken = new Map<string, { origin: string; events: number }>();
-  for (const { origin, taken, ownerId } of expired) {
+  for (const { origin, taken, ownerId } of due) {
     if (taken === 0 && ownerId === null) {
       const { target } = auditedAs(origin);
       const key = `${target.type}:${target.id}`;
@@ -2191,6 +2190,7 @@ const sweptBatch = async (
     ...keptDeleted(db, ids, dueSql ?? sql`0`),
     ...audits.map((event) => onceIn(db, event)),
   ]);
+  await unusedPayloadsDeleted(env, due);
   return due.length;
 };
 
@@ -2243,10 +2243,9 @@ export const sweepEventWaits = async (
       break;
     }
   }
-  const skipped = new Set<string>();
   while (Date.now() < until) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
-    const due = await sweptBatch(env, now, skipped);
+    const due = await sweptBatch(env, now);
     if (due < sweptPerBatch) {
       return;
     }
