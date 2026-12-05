@@ -23,20 +23,19 @@ import { loadFromCore, orNull } from "../load-from-core.tsx";
 // its schedule.
 
 /**
- * The rest of the first agent's access, as Settings › Stephen reads it
- * beside its reach: the company's classes, with how it is doing and the
- * workflows people start by asking it, each of those two read on its own
- * so the rest shows when either can't be.
+ * The first agent's access, as Settings › Stephen reads it: its reach and
+ * the company's classes, with how it is doing and the workflows people
+ * start by asking it, each of those two read on its own so the rest
+ * shows when either can't be.
  */
-const readFirstAccess = async (
-  session: Session
-): Promise<Omit<FirstAgentAccess, "reach">> => {
-  const [classes, week, workflows] = await Promise.all([
+const readFirstAccess = async (session: Session): Promise<FirstAgentAccess> => {
+  const [reach, classes, week, workflows] = await Promise.all([
+    session.connections.stephenReach(),
     session.connections.toolClasses(),
     orNull(async () => await session.stephenRequests.week()),
     orNull(async () => await session.workflowResources.askableWorkflows()),
   ]);
-  return { classes, week, workflows };
+  return { reach, classes, week, workflows };
 };
 
 /**
@@ -141,20 +140,22 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
   loader: async ({ context: { core, identity }, params: { agent: id } }) => {
     // Every read at once, none waiting on another. The company's agents
     // are its admins' to read, and anyone else has only their own: core
-    // refuses them the rest. Settings › Stephen is its admins' too: its
-    // teams name an agent's audience, and all of it is the first agent's
-    // access.
+    // refuses them the rest. Settings › Stephen is its admins' too, and
+    // all of it is the first agent's page.
     const admin = isAdmin(identity.role);
+    const first = admin && id === firstAgentId;
     const page = await loadFromCore(core, async (session) => {
-      const [[agent, reach, first], read] = await Promise.all([
+      const [[agent, firstAccess], read] = await Promise.all([
         Promise.all([
           readAgent(session, id),
-          admin ? session.connections.stephenReach() : undefined,
-          admin && id === firstAgentId ? readFirstAccess(session) : undefined,
+          first ? readFirstAccess(session) : undefined,
         ]),
         // Each of these not shown when core won't say it, and the page
         // still shows the agent.
         Promise.allSettled([
+          // Settings › Stephen's teams, which name an agent's audience:
+          // none for a person's own agent, which has no audience.
+          admin && !first ? session.connections.stephenReach() : undefined,
           // The models an agent can be given: none, and an agent then
           // keeps the one it has.
           session.chats.models(),
@@ -175,10 +176,13 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
       if (agent === null) {
         return null;
       }
-      const [chosen, listed, kept, apps, catalog, told, linked] = read;
+      const [reached, chosen, listed, kept, apps, catalog, told, linked] = read;
       return {
         agent,
-        teams: reach?.teams ?? [],
+        teams:
+          firstAccess?.reach.teams ??
+          (reached.status === "fulfilled" ? reached.value?.teams : undefined) ??
+          [],
         people: listed.status === "fulfilled" ? listed.value : [],
         models: chosen.status === "fulfilled" ? chosen.value : [],
         instructions:
@@ -198,10 +202,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
                   .map(({ provider }) => provider)
               : [],
         },
-        firstAccess:
-          reach === undefined || first === undefined
-            ? undefined
-            : { reach, ...first },
+        firstAccess,
       };
     });
     if (page.state === "ready" && page.data === null) {

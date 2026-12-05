@@ -1,3 +1,4 @@
+import { firstAgentId } from "@grasp-os/shared/agents";
 import type {
   Agent,
   AgentDetails,
@@ -111,23 +112,21 @@ const ownShownOf = (own: readonly Agent[]): Shown[] =>
   }));
 
 /** The cards of the company's agents, every one, for an admin. */
-const shownOf = (managed: ManagedAgents): Shown[] => {
-  const [first] = managed.agents;
-  return managed.agents.map((agent) => ({
+const shownOf = (managed: ManagedAgents): Shown[] =>
+  managed.agents.map((agent) => ({
     id: agent.id,
     name: agent.name,
     job: agent.job,
     face: agent.face,
     managed: {
       state: agent.state,
-      first: agent.id === first?.id,
+      first: agent.id === firstAgentId,
       model: agent.model,
       settings: agent.settings ?? undefined,
       wakes: agent.wakes,
       usage: managed.usage[agent.id],
     },
   }));
-};
 
 /** The wake-up that ran last, if any did. */
 const lastRunOf = (wakes: readonly AgentWake[]): AgentWake | undefined =>

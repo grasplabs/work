@@ -9,13 +9,15 @@ import { isRedirect } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.agents.$agent.tsx";
+import { Route as AgentsRoute } from "../routes/_shell.agents.index.tsx";
 
-// One agent's page as its route reads it from core, at the session the
-// page reads over RPC (faked: each call answered a round trip later). These
-// start from the ways it can fail: a page that waits on one read before it
-// sends the next, or reads every agent of the company to show one; someone
-// shown an agent that isn't theirs; an agent that isn't there shown as
-// something else.
+// One agent's page and the Agents page as their routes read them from
+// core, at the session the pages read over RPC (faked: each call answered
+// a round trip later). These start from the ways they can fail: a page
+// that waits on one read before it sends the next, or reads once per
+// agent, or every agent of the company to show one; someone shown an
+// agent that isn't theirs; an agent that isn't there shown as something
+// else; a page that fails for a read it doesn't need.
 
 const claire: AgentDetails = {
   id: "agent-claire",
@@ -57,7 +59,10 @@ const person = (role: Identity["role"]): Identity => ({
 /** What core answers each call with, by its path; what it refuses throws. */
 type Answers = Record<string, (...args: unknown[]) => unknown>;
 
-const answers = (agent: (agentId: unknown) => AgentDetails): Answers => ({
+const answers = (
+  agent: (agentId: unknown) => AgentDetails,
+  over: Answers = {}
+): Answers => ({
   "connections.agent": agent,
   "connections.stephenReach": () => reach,
   "connections.toolClasses": () => [],
@@ -70,7 +75,22 @@ const answers = (agent: (agentId: unknown) => AgentDetails): Answers => ({
   "instructions.read": () => null,
   "stephenRequests.week": () => null,
   "workflowResources.askableWorkflows": () => [],
+  "connections.ownAgents": () => [],
+  "orgSettings.ownAgents": () => ({ on: true }),
+  "connections.agents": () => [
+    { ...claire, id: firstAgentId, settings: null },
+    claire,
+    { ...claire, id: "agent-milan", name: "Milan" },
+  ],
+  "connections.agentsUsage": () => [],
+  "connections.offeredAgents": () => [],
+  ...over,
 });
+
+/** What core refuses someone who may not read it. */
+const forbidden = () => {
+  throw roleErrors.create("role.forbidden");
+};
 
 /**
  * Core's session, each call answered a round trip after it is sent: the
@@ -123,23 +143,23 @@ const fakeCore = (answered: Answers) => {
   return { core, rounds };
 };
 
-/** What the route reads of the agent `agentId` for `identity`, or where it leads. */
-const opened = async (
+/** What `loader` reads for `identity` with `params`, or where it leads. */
+const read = async (
+  loader: typeof Route.options.loader | typeof AgentsRoute.options.loader,
   answered: Answers,
   identity: Identity,
-  agentId: string
+  params: Record<string, string>
 ) => {
   const { core, rounds } = fakeCore(answered);
-  const { loader } = Route.options;
   if (typeof loader !== "function") {
-    throw new TypeError("The agent's route reads nothing.");
+    throw new TypeError("The route reads nothing.");
   }
   try {
     const page: unknown = await loader(
-      // SAFETY: the parts of a loader's context the route reads: core,
-      // the person and the agent's ID.
+      // SAFETY: the parts of a loader's context the routes read: core,
+      // the person and the address's parameters.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      { context: { core, identity }, params: { agent: agentId } } as never
+      { context: { core, identity }, params } as never
     );
     return { page, rounds };
   } catch (error) {
@@ -147,6 +167,10 @@ const opened = async (
     return { page: to, rounds };
   }
 };
+
+/** What the agent's route reads of the agent `agentId` for `identity`, or where it leads. */
+const opened = async (answered: Answers, identity: Identity, agentId: string) =>
+  await read(Route.options.loader, answered, identity, { agent: agentId });
 
 describe("an agent's page's read", () => {
   it("asks core for everything it shows at once: one round trip, for an admin, the agent's owner and the first agent alike", async () => {
@@ -190,10 +214,37 @@ describe("an agent's page's read", () => {
 
   it("sends someone who isn't the agent's owner or the company's admin to the Agents page", async () => {
     const { page } = await opened(
-      answers(() => {
-        throw roleErrors.create("role.forbidden");
-      }),
+      answers(forbidden),
       person("user"),
+      claire.id
+    );
+    expect(page).toBe("/agents");
+  });
+
+  it("shows an admin their own agent when Settings › Stephen can't be read, which it doesn't need", async () => {
+    const { page } = await opened(
+      answers(() => ({ ...claire, ownerId: "user-ann", settings: null }), {
+        "connections.stephenReach": () => {
+          throw new Error("Grasp can't be reached. Try again.");
+        },
+      }),
+      person("admin"),
+      claire.id
+    );
+    expect(page).toMatchObject({
+      state: "ready",
+      data: { agent: { id: claire.id }, teams: [] },
+    });
+  });
+
+  it("sends an admin who no longer is one to the Agents page, as core now refuses them", async () => {
+    const { page } = await opened(
+      answers(forbidden, {
+        "connections.stephenReach": forbidden,
+        "connections.agentDocuments": forbidden,
+        "connections.agentApps": forbidden,
+      }),
+      person("admin"),
       claire.id
     );
     expect(page).toBe("/agents");
@@ -208,5 +259,49 @@ describe("an agent's page's read", () => {
       "agent-gone"
     );
     expect(page).toStrictEqual({ state: "missing" });
+  });
+});
+
+describe("the Agents page's read", () => {
+  it("asks core for every agent with all its cards show at once: one round trip, never a call per agent", async () => {
+    const admin = await read(
+      AgentsRoute.options.loader,
+      answers(() => claire),
+      person("admin"),
+      {}
+    );
+    const member = await read(
+      AgentsRoute.options.loader,
+      answers(() => claire),
+      person("user"),
+      {}
+    );
+    expect({
+      admin: admin.rounds.map((round) => round.toSorted()),
+      member: member.rounds.map((round) => round.toSorted()),
+      shown: admin.page,
+    }).toMatchObject({
+      admin: [
+        [
+          "connections.agents",
+          "connections.agentsUsage",
+          "connections.offeredAgents",
+          "connections.ownAgents",
+          "connections.stephenReach",
+          "members.list",
+          "orgSettings.ownAgents",
+        ],
+      ],
+      member: [["connections.ownAgents", "orgSettings.ownAgents"]],
+      shown: {
+        state: "ready",
+        data: {
+          managed: {
+            agents: [{ id: firstAgentId }, claire, { id: "agent-milan" }],
+            teams: reach.teams,
+          },
+        },
+      },
+    });
   });
 });

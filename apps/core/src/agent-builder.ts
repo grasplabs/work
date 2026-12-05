@@ -668,8 +668,9 @@ const oldestFirst = [asc(agentWakes.madeAt), asc(agentWakes.id)];
 /**
  * Every agent of the company, as `listAgents` has them, each with whom it
  * reaches and its wake-ups, for its admins: each table read once for all
- * of them, never once an agent. Only the company's agents have such rows;
- * a deleted one's left are passed over.
+ * of them, never once an agent. Only the company's agents have such rows:
+ * a deleted agent's reach and classes stay (`deleteAgent`), so those two
+ * are read for the agents still there; its wake-ups are deleted with it.
  */
 export const listAgentDetails = async (
   env: Env,
@@ -677,10 +678,17 @@ export const listAgentDetails = async (
 ): Promise<AgentDetails[]> => {
   requireAdmin(identity);
   const db = drizzle(env.DB);
+  const kept = db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(isNull(agents.ownerId), ne(agents.state, "deleted")));
   const [listed, reach, classes, wakes] = await Promise.all([
     listAgents(env),
-    db.select().from(agentReach),
-    db.select().from(agentToolClasses),
+    db.select().from(agentReach).where(inArray(agentReach.agentId, kept)),
+    db
+      .select()
+      .from(agentToolClasses)
+      .where(inArray(agentToolClasses.agentId, kept)),
     db
       .select()
       .from(agentWakes)
@@ -714,12 +722,22 @@ export const readAgentDetails = async (
     return detailsOf(agent, undefined, [], []);
   }
   const db = drizzle(env.DB);
+  // The first agent's settings are Settings › Stephen's: none to read here.
+  const settled = agent.id !== firstAgentId;
   const [reach, classes, wakes] = await Promise.all([
-    db.select().from(agentReach).where(eq(agentReach.agentId, agent.id)).get(),
-    db
-      .select()
-      .from(agentToolClasses)
-      .where(eq(agentToolClasses.agentId, agent.id)),
+    settled
+      ? db
+          .select()
+          .from(agentReach)
+          .where(eq(agentReach.agentId, agent.id))
+          .get()
+      : undefined,
+    settled
+      ? db
+          .select()
+          .from(agentToolClasses)
+          .where(eq(agentToolClasses.agentId, agent.id))
+      : [],
     db
       .select()
       .from(agentWakes)
