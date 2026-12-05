@@ -837,6 +837,15 @@ const resultSchema = z.strictObject({
 export const readResult = (text: string | undefined) =>
   resultSchema.parse(JSON.parse(text ?? "{}"));
 
+/**
+ * How each held call went, as the chat's agent heard it once its person
+ * decided: the first note its next turn read (`<decided>`), none before.
+ */
+export const decidedHeld = (provider: FakeProvider): unknown => {
+  const [note] = decidedNotes(provider);
+  return note === undefined ? undefined : readResult(note).held;
+};
+
 /** What a code step or a tool call returned, as the model read it. */
 export const returnedOf = (text: string | undefined): unknown =>
   readResult(text).returned;

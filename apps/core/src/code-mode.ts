@@ -499,10 +499,10 @@ export const describeRun = (
 
 /**
  * pi's block of what a script logged, after the rest of what it output
- * (`formatResult`): its `console` lines.
+ * and before why it failed (`formatResult`): its `console` lines.
  */
 const consoleBlock =
-  /\n?<console_output>\n(?<lines>[\s\S]*)\n<\/console_output>$/u;
+  /\n?<console_output>\n(?<lines>[\s\S]*?)\n<\/console_output>\n?/u;
 
 /**
  * A script's result as the model reads it, as every result is
@@ -521,7 +521,7 @@ export const describeScript = (
 ): string => {
   const logged = consoleBlock.exec(text);
   const logs = logged?.groups?.lines?.split("\n") ?? [];
-  const rest = (logged === null ? text : text.slice(0, logged.index)).trim();
+  const rest = (logged === null ? text : text.replace(logged[0], "\n")).trim();
   return describeRun(
     status === "completed"
       ? { status, logs, ...(rest === "" ? {} : { result: rest }) }

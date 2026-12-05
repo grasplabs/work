@@ -702,11 +702,15 @@ export type TurnModel = Pick<
   "model" | "effort" | "key"
 >;
 
-const WaitingDoc = defineDoc<{ waiting: JsonValue }>({
+/**
+ * The chat's waiting step, and the calls of the last one that went on
+ * (`ended`): a second press on one of those is the same decision again.
+ */
+const WaitingDoc = defineDoc<{ waiting: JsonValue; ended?: string[] }>({
   kind: "grasp.waiting-step",
   version: 1,
   scope: "session",
-  initial: () => ({ waiting: null }),
+  initial: () => ({ waiting: null, ended: [] }),
   checkpointWhen: () => true,
 });
 
@@ -1523,6 +1527,8 @@ export class ChatHarness {
   #running = false;
   /** The code step that waits on its person, as `WaitingDoc` keeps it. */
   #waitingStep: WaitingStep | null = null;
+  /** The calls of the last waiting step that went on, as `WaitingDoc` keeps them. */
+  #endedCalls: readonly string[] = [];
   /** Whether its decided calls are being carried out now (`#goOn`). */
   #carrying = false;
   /**
@@ -1691,6 +1697,7 @@ export class ChatHarness {
     const waiting = await harness.snapshot(WaitingDoc, context);
     const kept = waitingStepSchema.safeParse(waiting?.waiting);
     opened.#waitingStep = kept.success ? kept.data : null;
+    opened.#endedCalls = waiting?.ended ?? [];
     // Decided before a restart cut its carrying out off: taken up again.
     if (opened.#waitingStep !== null && allDecided(opened.#waitingStep)) {
       host.waitUntil(opened.#goOn());
@@ -1929,13 +1936,25 @@ export class ChatHarness {
     });
   }
 
-  /** Keeps `waiting` as the chat's waiting step (`WaitingDoc`), and shows it. */
-  async #keepStep(waiting: WaitingStep | null): Promise<void> {
+  /**
+   * Keeps `waiting` as the chat's waiting step (`WaitingDoc`), and shows
+   * it; with `ended`, the calls of the step that went on before it.
+   */
+  async #keepStep(
+    waiting: WaitingStep | null,
+    ended?: readonly string[]
+  ): Promise<void> {
     await this.#conversation.commit(async (tx) => {
       const doc = await tx.doc(WaitingDoc);
       doc.waiting = waiting === null ? null : z.json().parse(waiting);
+      if (ended !== undefined) {
+        doc.ended = [...ended];
+      }
     }, context);
     this.#waitingStep = waiting;
+    if (ended !== undefined) {
+      this.#endedCalls = ended;
+    }
     this.#showParked();
   }
 
@@ -2995,6 +3014,11 @@ export class ChatHarness {
     const taken: Record<string, HeldDecisionValue> = {};
     for (const { id, ...decision } of decisions) {
       const call = waiting?.calls.find((held) => held.id === id);
+      // Decided already, and gone on since: a second press or tab.
+      if (call === undefined && this.#endedCalls.includes(id)) {
+        decided.push(decidedOf(id, "duplicate"));
+        continue;
+      }
       if (waiting === null || waiting.step !== step || call === undefined) {
         if (waiting === null) {
           unheld.push(id);
@@ -3174,7 +3198,10 @@ export class ChatHarness {
       ),
       `decided:${waiting.step}:${runId}`
     );
-    await this.#keepStep(null);
+    await this.#keepStep(
+      null,
+      waiting.calls.map(({ id }) => id)
+    );
     const { model, effort, key } = request.question;
     return {
       model,

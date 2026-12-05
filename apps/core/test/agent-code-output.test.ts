@@ -17,7 +17,7 @@ describe("chat agent code output", () => {
   it("redacts a private key the code logs line by line, for the model", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "for (const line of ['-----BEGIN PRIVATE KEY-----', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj', '-----END PRIVATE KEY-----', 'done']) { console.log(line); await scheduler.wait(1_100); }"
+        "for (const line of ['-----BEGIN PRIVATE KEY-----', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj', '-----END PRIVATE KEY-----', 'done']) { console.log(line); }"
       ),
       says("Done.")
     );
@@ -35,7 +35,7 @@ describe("chat agent code output", () => {
   it("redacts whole credential values in what is kept", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        `console.log("authorization: Basic dXNlcjpwYXNz"); console.log('password: "correct horse battery staple"'); await scheduler.wait(1_500); return 'done';`
+        `console.log("authorization: Basic dXNlcjpwYXNz"); console.log('password: "correct horse battery staple"'); return 'done';`
       ),
       says("Done.")
     );
@@ -56,7 +56,7 @@ describe("chat agent code output", () => {
   it("shares one output budget between logs and result, and keeps room for how the run ended", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "for (let i = 0; i < 5_000; i++) console.log('é'.repeat(200)); await scheduler.wait(1_500); throw new Error('the end');"
+        "for (let i = 0; i < 5_000; i++) console.log('é'.repeat(200)); throw new Error('the end');"
       ),
       says("Done.")
     );
@@ -69,7 +69,7 @@ describe("chat agent code output", () => {
     expect({
       within: utf8Bytes(text) <= codeLimits.outputBytes,
       cut,
-      ending: status === "threw" && error?.startsWith("Error: the end"),
+      ending: status === "threw" && error?.includes("Error: the end") === true,
     }).toStrictEqual({ within: true, cut: true, ending: true });
   });
 

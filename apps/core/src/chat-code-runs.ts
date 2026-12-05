@@ -291,9 +291,15 @@ export class ChatCodeRuns {
   /**
    * The run of tool call `toolCallId` not yet closed, if it has one: its
    * calls are its run's, refused by its lease once that closed (a change
-   * that waits, a revocation).
+   * that waits, a revocation). One a restart cut off is taken up again,
+   * as pi resumes its script (`#reopened`).
    */
   openOf(toolCallId: string): string | undefined {
+    return this.#running(toolCallId) ?? this.#reopened(toolCallId);
+  }
+
+  /** The run of tool call `toolCallId` its record says is running. */
+  #running(toolCallId: string): string | undefined {
     return this.#db
       .select({ id: codeRuns.id })
       .from(codeRuns)
