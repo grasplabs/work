@@ -577,7 +577,7 @@ describe("a chat's ChatSession", () => {
     const asking = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { for (const mail of ${JSON.stringify(mails)}) { await env.connections.call("MAIL", "mail.send", mail); } };`
+        `export default async (self, env) => { for (const mail of ${JSON.stringify(mails)}) { await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: mail }); } };`
       ),
       says("Both sent.")
     );
@@ -1465,7 +1465,7 @@ describe("a turn a restart cuts off", () => {
     const provider = await fakeProviderFor(
       [model],
       codeStep(
-        "export default async (self, env) => { await env.chat.info(); await scheduler.wait(5_000); return 1; };"
+        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(5_000); return 1; };"
       ),
       says("Done.")
     );
@@ -1785,7 +1785,7 @@ describe("what a question's entry keeps", () => {
       unknownRecall: questionDataOf({
         files: ["file-1", "file-2"],
         built,
-        recall: { code: "await env.brain.recall({ query })" },
+        recall: { code: "await env.brainRecall({ query })" },
       }),
       unknownBuilt: questionDataOf({
         files: ["file-1"],

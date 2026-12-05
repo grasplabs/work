@@ -2,7 +2,7 @@ import type { ToolClass } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import { create, insertMultiple, search } from "@orama/orama";
 
-// Tool search for the chat's agent (`env.connections.search` and
+// Tool search for the chat's agent (`env.connectionsSearch` and
 // `describe`): one connector can bring hundreds of tools, too many to list.
 // The tools are filtered first, then ranked: the index holds only the tools
 // the agent may call for its person now, or ask for, each with its class on
@@ -15,7 +15,7 @@ import { create, insertMultiple, search } from "@orama/orama";
 // built for each search because it holds only the tools that person may
 // reach then; a connector of many thousands of tools may need it kept.
 // Search only decides what the model is shown: every call still names
-// the real tool through `env.connections.call`, checked as any.
+// the real tool through `env.connectionsCall`, checked as any.
 
 /** A tool as search ranks and describes it. */
 export interface SearchableTool {
@@ -356,7 +356,7 @@ export const declarationOf = (tool: SearchableTool): string => {
     `Class: ${tool.toolClass}.`,
     ...(tool.ask
       ? [
-          `This chat can't call it yet: ask for connection ${JSON.stringify(tool.connection)} with \`request\` first, then call it by the binding you asked for.`,
+          `This chat can't call it yet: ask for connection ${JSON.stringify(tool.connection)} with \`requestConnection\` first, then call it by the binding you asked for.`,
         ]
       : []),
   ];
@@ -366,7 +366,7 @@ export const declarationOf = (tool: SearchableTool): string => {
     "/**",
     ...lines.map((line) => (line === "" ? " *" : ` * ${line}`)),
     " */",
-    `call(name: ${name}, action: ${JSON.stringify(tool.action)}, input: ${declaredTypeOf(parsed(tool.input))}): Promise<{ output: ${declaredTypeOf(parsed(tool.output))} | null; pending: { id: string } | null }>;`,
+    `connectionsCall(args: { connection: ${name}; action: ${JSON.stringify(tool.action)}; input: ${declaredTypeOf(parsed(tool.input))} }): Promise<{ output: ${declaredTypeOf(parsed(tool.output))} | null; pending: { id: string } | null }>;`,
   ].join("\n");
 };
 

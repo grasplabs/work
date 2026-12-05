@@ -85,12 +85,12 @@ const line = ({ at: _at, ...event }: ChatToolEvent) => event;
 
 /** The code step whose calls these tests follow. */
 const stepCode = `export default async (self, env) => {
-  const files = await env.chat.files();
-  const workflows = await env.workflows.independent();
-  const found = await env.skills.select({ task: "the secret parental leave policy" });
+  const files = await env.chatFiles();
+  const workflows = await env.workflowsIndependent();
+  const found = await env.skillsSelect({ task: "the secret parental leave policy" });
   let refused = false;
   try {
-    await env.skills.read({ skill: { scope: "company", name: "not-there", version: 1 } });
+    await env.skillsRead({ skill: { scope: "company", name: "not-there", version: 1 } });
   } catch {
     refused = true;
   }
@@ -174,11 +174,11 @@ describe("a chat's tool lines", () => {
     await answering(
       ann,
       codeStep(
-        "export default async (self, env) => (await env.chat.files()).length;"
+        "export default async (self, env) => (await env.chatFiles()).length;"
       ),
       says("None."),
       codeStep(
-        "export default async (self, env) => (await env.workflows.independent()).length;"
+        "export default async (self, env) => (await env.workflowsIndependent()).length;"
       ),
       says("None either.")
     );

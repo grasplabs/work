@@ -52,7 +52,7 @@ const mails = ["One", "Two", "Three"].map((subject) => ({
 /** The model sends `sent` in one code step, each call's pending ID returned. */
 const sendStep = (sent: readonly { to: string; subject: string }[] = mails) =>
   codeStep(
-    `export default async (self, env) => { const ids = []; for (const mail of ${JSON.stringify(sent)}) { ids.push((await env.connections.call("MAIL", "mail.send", mail)).pending?.id ?? null); } return ids; };`
+    `export default async (self, env) => { const ids = []; for (const mail of ${JSON.stringify(sent)}) { ids.push((await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: mail })).pending?.id ?? null); } return ids; };`
   );
 
 /** A web address the model wrote, which the person never typed. */
@@ -63,7 +63,7 @@ const visited = "https://invoices.example/INV-7";
  * visit, as its input names a web address the person didn't type.
  */
 const visitStep = codeStep(
-  `export default async (self, env) => (await env.connections.call("MAIL", "mail.search", { query: ${JSON.stringify(visited)} })).pending?.id ?? null;`
+  `export default async (self, env) => (await env.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: ${JSON.stringify(visited)} } })).pending?.id ?? null;`
 );
 
 /**
@@ -732,7 +732,7 @@ describe("a step that held calls", setUpTime, () => {
   it("declines what its code held once a restart cut the code off, and runs none of it again", async () => {
     const { person, mail, chat } = await setUp(
       codeStep(
-        `export default async (self, env) => { const { pending } = await env.connections.call("MAIL", "mail.send", ${JSON.stringify(mails[0])}); await env.connections.call("MAIL", "mail.search", { query: "hold-reply" }); return pending?.id ?? null; };`
+        `export default async (self, env) => { const { pending } = await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(mails[0])} }); await env.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }); return pending?.id ?? null; };`
       ),
       says("It was cut off.")
     );

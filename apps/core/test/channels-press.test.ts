@@ -105,7 +105,7 @@ const heldMails = async (
     bindings.set(id, binding);
   }
   const call = (on: { id: string }, action: string, input: unknown) =>
-    `await env.connections.call(${JSON.stringify(bindings.get(on.id))}, ${JSON.stringify(action)}, ${JSON.stringify(input)});`;
+    `await env.connectionsCall({ connection: ${JSON.stringify(bindings.get(on.id))}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
   const code = [
     call(reader, read, { query: "invoice" }),
     call(mail, "MAIL_SEND", { to: "ben@acme.test", subject: "Invoice INV-7" }),
