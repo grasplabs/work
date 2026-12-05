@@ -6,7 +6,7 @@ import {
 import type { Turns } from "@grasp-os/shared/shared-runs";
 
 // The sandbox session each Code Mode run holds on-prem, by the run's ID,
-// while it's open: an App function the run calls (env.apps.call) runs in
+// while it's open: an App function the run calls (env.appsCall) runs in
 // a child of it, which the supervisor gives a process of the run's own
 // reserve, so the call never waits for a process the run holds while the
 // run waits for it (scripts/workerd-sandbox.ts). Core's APIs are loopback

@@ -61,7 +61,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // The Brain's skills for code (GRA-1830; the threat model is on the
 // issue): an App's action (`ctx.brain.skills.select` / `.read`) and a
 // workflow's step (`ctx.brain.<alias>.skills.select` / `.read`) select and
-// read the skills a chat's code does (`env.skills`), through the
+// read the skills a chat's code does (the `skills` API), through the
 // grant to read the Brain recall uses. How it can fail, and what each
 // test holds it to:
 // 1. The surfaces drift apart: an App, a workflow and a chat get the same
@@ -447,7 +447,7 @@ const companySkill = async (word: string): Promise<string> => {
 /** Code that selects the skills for `asked` and reads the first. */
 const chatCode = (asked: string) =>
   codeStep(
-    `export default async (self, env) => { const { skills } = await env.skills.select({ task: ${JSON.stringify(asked)} }); return { skills, read: skills[0] === undefined ? null : await env.skills.read({ skill: skills[0] }) }; };`
+    `export default async (self, env) => { const { skills } = await env.skillsSelect({ task: ${JSON.stringify(asked)} }); return { skills, read: skills[0] === undefined ? null : await env.skillsRead({ skill: skills[0] }) }; };`
   );
 
 const refusal = z.object({ failed: z.string() });

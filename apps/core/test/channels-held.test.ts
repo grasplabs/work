@@ -185,7 +185,7 @@ const mailing = async (
     binding,
   });
   const send = (input: { to: string; subject: string }, before = "") =>
-    `export default async (self, env) => { ${before} await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify(input)}); return "held"; };`;
+    `export default async (self, env) => { ${before} await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} }); return "held"; };`;
   const person = await memberAnsweredBy(idp, await answered(replies(send)));
   return { person, mail };
 };
@@ -297,7 +297,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       binding,
     });
     const send = (to: string, subject: string) =>
-      `await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify({ to, subject })});`;
+      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
     const person = await member(
       idp,
       saying(
@@ -421,7 +421,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       subject: `SECOND-CARD ${"Reminder line. ".repeat(530)}`,
     };
     const send = (input: typeof first) =>
-      `await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify(input)});`;
+      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} });`;
     const person = await member(
       idp,
       saying(
@@ -481,7 +481,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       idp,
       saying(
         answer,
-        `export default async (self, env) => { await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify({ to: "ben@acme.test", subject: "Invoice INV-7" })}); return "held"; };`
+        `export default async (self, env) => { await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Invoice INV-7" })} }); return "held"; };`
       ),
       says("Not sent.")
     );

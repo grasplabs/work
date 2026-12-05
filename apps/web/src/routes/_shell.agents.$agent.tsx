@@ -158,7 +158,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
           admin && !first ? session.connections.stephenReach() : undefined,
           // The models an agent can be given: none, and an agent then
           // keeps the one it has.
-          session.chats.models(),
+          session.chats.offered(),
           // The people a wake-up can work for.
           session.members.list(),
           session.connections.agentDocuments(id),
@@ -184,7 +184,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
           (reached.status === "fulfilled" ? reached.value?.teams : undefined) ??
           [],
         people: listed.status === "fulfilled" ? listed.value : [],
-        models: chosen.status === "fulfilled" ? chosen.value : [],
+        models: chosen.status === "fulfilled" ? chosen.value.models : [],
         instructions:
           told.status === "fulfilled" ? told.value.instructions : undefined,
         unsaved: told.status === "fulfilled" ? told.value.unsaved : undefined,

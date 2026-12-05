@@ -19220,10 +19220,6 @@ msgstr "Der Workflow-Lauf, der dies gefragt hat, ist beendet, daher ist diese En
 msgid "The workflow stopped with an error of its own."
 msgstr "Der Workflow wurde mit einem eigenen Fehler gestoppt."
 
-#: src/settings/event-sources.tsx
-msgid "The workflows couldn't be loaded. Reload the page to try again."
-msgstr "Die Workflows konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen."
-
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Ihre Daten werden noch gelöscht. Versuchen Sie es in einer Minute erneut."

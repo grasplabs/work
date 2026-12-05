@@ -49,7 +49,7 @@ import {
 } from "../src/workflows/candidate-runs.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
-import { runQuarterHourTasks } from "./maintenance.ts";
+import { runDailyTasks } from "./maintenance.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
@@ -712,7 +712,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     await ended(ada, workflow.id, runId);
     const read = await evidenceOf(runId);
     const past = new Date(Date.now() + 31 * day);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
     const keptPast = await evidenceOf(runId);
     // The workflow's grant to read the Brain revoked: what its run read is
     // the company's still, so is the copy.
@@ -726,7 +726,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     });
     const afterErasure = await keptFor(ada, workflow.id);
     await resetWorkflowState(env, ada, workflow.id);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
 
     expect({
       read: read > 0,
@@ -845,7 +845,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     );
     // Its run past its details, its evidence kept for the key.
     const past = new Date(Date.now() + 31 * day);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
     await eraseSource(env, {
       source,
       readers: { kind: "none" },
@@ -858,7 +858,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
         ...env,
         DB: evidenceHeld(env.DB, async () => {
           await resetWorkflowState(env, ada, workflow.id);
-          await runQuarterHourTasks({}, new Date(past.getTime() + 15 * 60_000));
+          await runDailyTasks({}, new Date(past.getTime() + 15 * 60_000));
         }),
       },
       ada,
@@ -1176,7 +1176,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
       })
     );
     const past = new Date(Date.now() + 31 * day);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
     await eraseSource(env, {
       source,
       readers: { kind: "none" },
@@ -1189,8 +1189,8 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
         ...env,
         DB: evidenceHeld(env.DB, async () => {
           await resetWorkflowState(env, ada, workflow.id);
-          await runQuarterHourTasks({}, new Date(past.getTime() + 15 * 60_000));
-          await runQuarterHourTasks({}, new Date(past.getTime() + 30 * 60_000));
+          await runDailyTasks({}, new Date(past.getTime() + 15 * 60_000));
+          await runDailyTasks({}, new Date(past.getTime() + 30 * 60_000));
         }),
       },
       ada,
@@ -1225,7 +1225,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     await ended(ada, workflow.id, carrier);
     const read = await evidenceOf(reader);
     const past = new Date(Date.now() + 31 * day);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
     const keptPast = await evidenceOf(reader);
     await eraseSource(env, {
       source,
@@ -1243,8 +1243,8 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     );
     await resetWorkflowState(env, ada, workflow.id);
     // The later run's release first, then its writer's, a sweep each.
-    await runQuarterHourTasks({}, past);
-    await runQuarterHourTasks({}, new Date(past.getTime() + 15 * 60 * 1000));
+    await runDailyTasks({}, past);
+    await runDailyTasks({}, new Date(past.getTime() + 15 * 60 * 1000));
 
     expect({
       read: read > 0,
@@ -1327,8 +1327,8 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
 
     // The test run goes after its week, then the reader past its 30 days.
     await sweepCandidateRuns(env, past);
-    await runQuarterHourTasks({}, past);
-    await runQuarterHourTasks({}, new Date(past.getTime() + 15 * 60 * 1000));
+    await runDailyTasks({}, past);
+    await runDailyTasks({}, new Date(past.getTime() + 15 * 60 * 1000));
 
     expect({
       read: read > 0,
@@ -1370,7 +1370,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     const past = Date.now() + 31 * day;
     for (let sweep = 0; sweep < 3; sweep += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one sweep after another
-      await runQuarterHourTasks({}, new Date(past + sweep * 15 * 60_000));
+      await runDailyTasks({}, new Date(past + sweep * 15 * 60_000));
     }
     const ids = [first, ...carriers];
     const kept = await env.DB.prepare(

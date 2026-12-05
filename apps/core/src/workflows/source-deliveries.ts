@@ -9,7 +9,6 @@ import type {
   EventSourceDeliveryWithPayload,
   EventSourceRefusalReason,
   EventSourceRefusals,
-  EventSourceTrigger,
 } from "@grasp-os/shared/event-sources";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
@@ -33,7 +32,6 @@ import {
   sourceEntry,
   sourceUnavailable,
 } from "../event-sources.ts";
-import { triggersOnSource } from "../trigger-resources.ts";
 
 // What an event source received, for its admins to see (GRA-1997): after
 // adding a source an admin couldn't tell whether anything arrived, what it
@@ -498,20 +496,6 @@ export const sourceRefusals = async (
         ];
   });
 };
-
-/**
- * The live webhook triggers on source `id`, each with its workflow, for an
- * admin (`EventSourcesApi.triggers`): every one, as an admin sees every
- * workflow and its triggers (workflow-resources.ts, trigger-resources.ts);
- * nobody else is answered, so nobody learns of a workflow they have no
- * role in.
- */
-export const sourceTriggers = async (
-  env: Env,
-  by: Acting,
-  id: unknown
-): Promise<EventSourceTrigger[]> =>
-  await triggersOnSource(env, await adminSource(env, by, id));
 
 /** The most rows one statement of the sweep clears or deletes. */
 const sweptPerBatch = 100;

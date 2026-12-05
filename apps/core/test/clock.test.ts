@@ -15,15 +15,20 @@ import { whileLogDown } from "./maintenance.ts";
 
 // The client's clock (src/clock.ts) runs core's maintenance on its own
 // alarm: core has no cron. Tests run that alarm as Cloudflare does, and
-// move the clock past slots by setting the time.
+// move the clock on by setting the time.
 //
 // How it can fail, and the case below that shows it doesn't:
 // - Nothing ever arms it on a new deployment: a request, or the probe.
 // - A duplicate or late alarm runs a task twice for one slot, or a long
 //   outage makes it run every slot it missed.
-// - One failing task holds up the rest, or leaves the clock unarmed.
+// - A daily cleanup runs more often than once a day, or one that left
+//   more than a run may clear waits a day for the rest.
+// - One failing task holds up the rest, or leaves the clock unarmed; or
+//   a failed task waits out its whole period (a day for a cleanup).
 // - An alarm evicted or crashed part way leaves its tasks claimed forever,
 //   or runs them again while that activation might still be running them.
+// - A deployment upgraded from a clock that ran each task once a slot
+//   (its record in `clock_tasks`) runs nothing, or keeps that record.
 
 const stub = () => clock(env);
 
@@ -47,6 +52,12 @@ const alarm = async (running: readonly string[] = []): Promise<void> => {
     },
     { timeout: 20_000, interval: 50 }
   );
+};
+
+/** What the clock records of task `name`. */
+const stateOf = async (name: string): Promise<ClockTaskState | undefined> => {
+  const tasks: ClockTaskState[] = await stub().tasks();
+  return tasks.find((task) => task.name === name);
 };
 
 /** Each task's run count, by name. */
@@ -92,25 +103,59 @@ const clearAlarm = async (): Promise<void> => {
   });
 };
 
-/** The start of the next quarter hour's slot, a little into it. */
-const nextQuarterHour = (from: number): number =>
-  (Math.floor(from / clockPeriods.quarterHour) + 1) * clockPeriods.quarterHour +
-  1000;
+/** When `period`'s next slot after `from` starts: when a task of it is due. */
+const slotStart = (period: keyof typeof clockPeriods, from: number): number =>
+  (Math.floor(from / clockPeriods[period]) + 1) * clockPeriods[period];
 
-// The tests share the one clock: each starts past every slot one before
-// it reached. It starts at the next UTC midnight, so the few hours the tests
-// move it on never cross into a new day (where `signals.daily` would claim
-// that day's run), whatever time of day the suite runs.
-let reached = (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000;
-/** A time in a quarter hour's slot no earlier test reached, a little into it. */
+/** A second into `period`'s next slot after `from`: when its alarm comes. */
+const nextSlot = (period: keyof typeof clockPeriods, from: number): number =>
+  slotStart(period, from) + 1000;
+
+// The tests share the one clock: each starts past every time one before
+// it reached, a little into a slot.
+let reached = Date.now();
+/** A time in a quarter hour's slot no earlier test reached. */
 const freshTime = (): number => {
-  reached = nextQuarterHour(reached + clockLeaseMs + clockPeriods.quarterHour);
+  reached = nextSlot("quarterHour", reached + clockLeaseMs);
+  return reached;
+};
+/** A time in a day no earlier test reached, a second past its midnight. */
+const freshDay = (): number => {
+  reached = nextSlot("day", reached + clockLeaseMs);
   return reached;
 };
 
 const minutes = namesOf("minute");
 const quarterHours = namesOf("quarterHour");
-const all = [...minutes, ...quarterHours];
+const days = namesOf("day");
+const all = [...minutes, ...quarterHours, ...days];
+
+/** The cleanups due next at the start of the day after `now`. */
+const dueTomorrow = async (now: number): Promise<string[]> => {
+  const tasks: ClockTaskState[] = await stub().tasks();
+  return days.filter(
+    (name) =>
+      tasks.find((task) => task.name === name)?.dueAt === slotStart("day", now)
+  );
+};
+
+/** When task `name` is next due, how its last run ended, and its failures in a row. */
+const scheduleOf = async (
+  name: string
+): Promise<Pick<ClockTaskState, "dueAt" | "outcome" | "failures"> | null> => {
+  const state = await stateOf(name);
+  return state === undefined
+    ? null
+    : { dueAt: state.dueAt, outcome: state.outcome, failures: state.failures };
+};
+
+/** How many of the links a test made stale are left. */
+const staleLinksLeft = async (): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT count(*) AS n FROM channel_links WHERE secret_hash LIKE 'stale-%'"
+  ).first<{ n: number }>();
+  return row?.n ?? 0;
+};
 
 describe("the client's clock", () => {
   afterEach(() => {
@@ -148,17 +193,179 @@ describe("the client's clock", () => {
     });
   });
 
+  it("runs each task once a slot of its period, the cleanups once a day, however often or late its alarm comes", async () => {
+    let now = freshDay();
+    at(now);
+    await clearAlarm();
+    const before = await runsByTask();
+    await stub().ensure();
+    await alarm();
+    // A duplicate alarm at the same time, as Cloudflare may deliver one.
+    await alarm();
+    const first = await runsByTask();
+    expect(ranSince(before, first, all)).toStrictEqual(each(all, 1));
+    // Armed for the next minute's slot; the cleanups, which found nothing
+    // to clear, are due tomorrow.
+    const caughtUp = await dueTomorrow(now);
+    expect({ armed: await alarmAt(), caughtUp }).toStrictEqual({
+      armed: nextSlot("minute", now),
+      caughtUp: days,
+    });
+
+    // A late alarm, two minutes on: the minute tasks once more, the
+    // quarter hour's and the cleanups' not yet.
+    now += 2 * clockPeriods.minute;
+    at(now);
+    await alarm();
+    const late = await runsByTask();
+    expect(
+      ranSince(first, late, [...minutes, ...quarterHours, ...caughtUp])
+    ).toStrictEqual({
+      ...each(minutes, 1),
+      ...each(quarterHours, 0),
+      ...each(caughtUp, 0),
+    });
+
+    // Three hours with no alarm at all: each task of a shorter period
+    // once, not once for each slot it missed; no cleanup.
+    now += 3 * 60 * clockPeriods.minute;
+    at(now);
+    await alarm();
+    const hoursOn = await runsByTask();
+    expect(ranSince(late, hoursOn, all)).toStrictEqual({
+      ...each(minutes, 1),
+      ...each(quarterHours, 1),
+      ...each(days, 0),
+    });
+
+    // The next day's first alarm runs every one of them again.
+    now = nextSlot("day", now);
+    reached = now;
+    at(now);
+    await alarm();
+    expect(ranSince(hoursOn, await runsByTask(), all)).toStrictEqual(
+      each(all, 1)
+    );
+  });
+
+  it("runs a cleanup that left more again a minute on, and once it caught up not before the next day", async () => {
+    const now = freshDay();
+    at(now);
+    // One link more than a run deletes, each expired days ago.
+    const stale = now - 3 * 24 * 60 * clockPeriods.minute;
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
+       INSERT INTO channel_links (secret_hash, platform, platform_user_id, created_at, expires_at)
+       SELECT 'stale-' || i, 'slack', 'U' || i, ?1, ?1 FROM n`
+    )
+      .bind(stale)
+      .run();
+
+    await alarm();
+    const caughtUp = await dueTomorrow(now);
+    expect({
+      left: await staleLinksLeft(),
+      links: await scheduleOf("channels.links"),
+    }).toStrictEqual({
+      left: 1,
+      links: { dueAt: slotStart("minute", now), outcome: "ok", failures: 0 },
+    });
+
+    // A minute on, the rest: then due again only tomorrow. The cleanups
+    // that had caught up don't run.
+    const before = await runsByTask();
+    at(now + clockPeriods.minute);
+    await alarm();
+    expect({
+      left: await staleLinksLeft(),
+      links: await scheduleOf("channels.links"),
+      ran: ranSince(before, await runsByTask(), [
+        "channels.links",
+        ...caughtUp,
+      ]),
+    }).toStrictEqual({
+      left: 0,
+      links: { dueAt: slotStart("day", now), outcome: "ok", failures: 0 },
+      ran: { ...each(caughtUp, 0), "channels.links": 1 },
+    });
+  });
+
+  it("runs the rest when one task fails, keeps its alarm armed and tries the failed one again sooner and sooner, never later than its period", async () => {
+    const now = freshTime();
+    at(now);
+    // The audit log can't be reached while the alarm runs: arming its
+    // retention fails (the drain leaves its events waiting, and says so).
+    await whileLogDown(async () => {
+      await alarm();
+    });
+    const tasks = await stub().tasks();
+    const failed = tasks
+      .filter(({ outcome }) => outcome !== "ok")
+      .map(({ name }) => name)
+      .toSorted();
+    // Tried again a minute on, not at the next quarter hour.
+    expect({
+      failed,
+      armed: (await alarmAt()) !== null,
+      retention: await scheduleOf("audit.retention"),
+    }).toStrictEqual({
+      failed: ["audit.retention"],
+      armed: true,
+      retention: {
+        dueAt: now + clockPeriods.minute,
+        outcome: "failed",
+        failures: 1,
+      },
+    });
+
+    // It fails again: two minutes after that.
+    at(now + clockPeriods.minute);
+    await whileLogDown(async () => {
+      await alarm();
+    });
+    await expect(scheduleOf("audit.retention")).resolves.toStrictEqual({
+      dueAt: now + 3 * clockPeriods.minute,
+      outcome: "failed",
+      failures: 2,
+    });
+
+    // And again, and again: never later than its period's next slot.
+    for (const after of [3, 7]) {
+      at(now + after * clockPeriods.minute);
+      // oxlint-disable-next-line no-await-in-loop -- one failure after another
+      await whileLogDown(async () => {
+        await alarm();
+      });
+    }
+    await expect(scheduleOf("audit.retention")).resolves.toStrictEqual({
+      dueAt: slotStart("quarterHour", now),
+      outcome: "failed",
+      failures: 4,
+    });
+
+    // Its next run works, and it is back to its period.
+    reached = nextSlot("quarterHour", now);
+    at(reached);
+    await alarm();
+    await expect(scheduleOf("audit.retention")).resolves.toStrictEqual({
+      dueAt: slotStart("quarterHour", reached),
+      outcome: "ok",
+      failures: 0,
+    });
+  });
+
   it("waits out a still-running task's lease rather than come back every second", async () => {
     const now = freshTime();
     at(now);
-    // Every task ran this slot; one minute task is still running, started
-    // by an alarm that may still be going.
+    // Every task ran; one minute task is still running, started by an
+    // alarm that may still be going.
     await stub().ensure();
     await alarm();
     const [first = ""] = minutes;
     await runInDurableObject(stub(), (_, state) => {
       state.storage.sql.exec(
-        "UPDATE clock_tasks SET running_since = ? WHERE name = ?",
+        "UPDATE clock_schedule SET running_since = ?, due_at = ? WHERE name = ?",
+        now,
         now,
         first
       );
@@ -169,9 +376,7 @@ describe("the client's clock", () => {
     const later = now + 5 * clockPeriods.minute;
     at(later);
     await alarm([first]);
-    const next =
-      (Math.floor(later / clockPeriods.minute) + 1) * clockPeriods.minute;
-    expect((await alarmAt()) ?? 0).toBeGreaterThanOrEqual(next);
+    await expect(alarmAt()).resolves.toBe(nextSlot("minute", later));
   });
 
   it("leaves an armed alarm where it is, however often it's asked", async () => {
@@ -185,105 +390,59 @@ describe("the client's clock", () => {
     await expect(alarmAt()).resolves.toBe(armed);
   });
 
-  it("runs every task once for each slot of its period, however often or late its alarm comes", async () => {
-    let now = freshTime();
+  it("takes over a run that died with its object once the run's lease is over, not a period on", async () => {
+    const now = freshDay();
     at(now);
-    await clearAlarm();
-    const before = await runsByTask();
-    await stub().ensure();
-    await alarm();
-    // A duplicate alarm in the same slots, as Cloudflare may deliver one.
-    await alarm();
-    const first = await runsByTask();
-    expect(ranSince(before, first, all)).toStrictEqual(each(all, 1));
-    // Armed for the next minute's slot.
-    const next =
-      (Math.floor(now / clockPeriods.minute) + 1) * clockPeriods.minute;
-    expect((await alarmAt()) ?? 0).toBeGreaterThanOrEqual(next);
-    expect((await alarmAt()) ?? 0).toBeLessThanOrEqual(next + 1000);
+    // The spoken lines' cleanup hangs on reading where it stopped, until
+    // the test lets it go.
+    const name = "speech.spoken_lines";
+    const gate = Promise.withResolvers<boolean>();
+    const read = env.FILES.get.bind(env.FILES);
+    const hung = vi
+      .spyOn(env.FILES, "get")
+      .mockImplementation(async (key, options) => {
+        if (key === "spoken-lines-sweep.json") {
+          await gate.promise;
+        }
+        return await read(key, options);
+      });
+    try {
+      await alarm([name]);
+      // Its object dies with the run in flight, as an eviction or a
+      // restart ends it: nothing settles the run.
+      await runInDurableObject(stub(), (_, state) => {
+        state.abort("evicted");
+      }).catch(() => "evicted");
+    } finally {
+      hung.mockRestore();
+    }
+    const died = await runsByTask();
 
-    // A late alarm, two minutes on: the minute tasks once more, the
-    // quarter hour's not yet.
-    now += 2 * clockPeriods.minute;
-    at(now);
-    await alarm();
-    const late = await runsByTask();
-    expect(ranSince(first, late, all)).toStrictEqual({
-      ...each(minutes, 1),
-      ...each(quarterHours, 0),
-    });
-
-    // Three hours with no alarm at all: each task once, not once for each
-    // slot it missed.
-    now += 3 * 60 * clockPeriods.minute;
-    reached = now;
-    at(now);
-    await alarm();
-    expect(ranSince(late, await runsByTask(), all)).toStrictEqual(each(all, 1));
-  });
-
-  it("runs the rest when one task fails, records the failure and keeps its alarm armed", async () => {
-    at(freshTime());
-    // The audit log can't be reached while the alarm runs: arming its
-    // retention fails (the drain leaves its events waiting, and says so).
-    await whileLogDown(async () => {
-      await alarm();
-    });
-    const tasks = await stub().tasks();
-    const failed = tasks
-      .filter(({ outcome }) => outcome !== "ok")
-      .map(({ name }) => name)
-      .toSorted();
-
-    expect(failed).toStrictEqual(["audit.retention"]);
-    expect(
-      tasks.find(({ name }) => name === "audit.retention")?.failures
-    ).toBeGreaterThan(0);
-    await expect(alarmAt()).resolves.not.toBeNull();
-
-    // The next slot's alarm runs it again, and it recovers.
-    at(freshTime());
-    await alarm();
-    const settled = await stub().tasks();
-    const recovered = settled.find(({ name }) => name === "audit.retention");
-    expect([recovered?.outcome, recovered?.failures]).toStrictEqual(["ok", 0]);
-  });
-
-  it("takes over the tasks of an alarm that died part way, once its lease is over", async () => {
-    const now = freshTime();
-    at(now);
-    // An alarm evicted right after it claimed the minute's tasks: they're
-    // marked running for this slot, and only its watchdog alarm is armed.
-    await runInDurableObject(stub(), async (_, state) => {
-      for (const name of minutes) {
-        state.storage.sql.exec(
-          `INSERT INTO clock_tasks (name, last_slot, running_since) VALUES (?, ?, ?)
-           ON CONFLICT (name) DO UPDATE SET last_slot = excluded.last_slot, running_since = excluded.running_since`,
-          name,
-          Math.floor(now / clockPeriods.minute),
-          now
-        );
-      }
-      await state.storage.setAlarm(now + clockLeaseMs);
-    });
-    const claimed = await runsByTask();
-
-    // A minute on, an alarm leaves them to it while its lease holds...
+    // A minute on, an alarm leaves it to the run that died while its
+    // lease holds...
     at(now + clockPeriods.minute);
-    await alarm(minutes);
+    await alarm([name]);
     const leased = await runsByTask();
-    expect(ranSince(claimed, leased, minutes)).toStrictEqual(each(minutes, 0));
 
-    // ...and the watchdog, once it's over, runs them.
-    reached = now + clockLeaseMs;
-    at(reached);
+    // ...and once the lease is over, not tomorrow, runs it again: then
+    // it's due tomorrow.
+    at(now + clockLeaseMs);
     await alarm();
-    expect(ranSince(leased, await runsByTask(), minutes)).toStrictEqual(
-      each(minutes, 1)
-    );
+    expect({
+      leased: ranSince(died, leased, [name]),
+      after: ranSince(leased, await runsByTask(), [name]),
+      schedule: await scheduleOf(name),
+    }).toStrictEqual({
+      leased: { [name]: 0 },
+      after: { [name]: 1 },
+      schedule: { dueAt: slotStart("day", now), outcome: "ok", failures: 0 },
+    });
+    // What the dead run still waited on, let go.
+    gate.resolve(true);
+    reached = now + clockLeaseMs;
   });
 
-  it("runs the other tasks on time while one is slow, and arms the next slot without waiting for it", async () => {
+  it("runs the other tasks on time while one is slow, and arms the next without waiting for it", async () => {
     const now = freshTime();
     at(now);
     // Arming the audit log's retention hangs until the test lets it go.
@@ -309,17 +468,14 @@ describe("the client's clock", () => {
       const before = await runsByTask();
       await alarm(["audit.retention"]);
       const armed = await alarmAt();
-      const next =
-        (Math.floor(now / clockPeriods.minute) + 1) * clockPeriods.minute;
 
       // A minute on, the minute's tasks run again; the slow one still runs.
       at(now + clockPeriods.minute);
       await alarm(["audit.retention"]);
-      const states = await stub().tasks();
-      const retention = states.find(({ name }) => name === "audit.retention");
+      const retention = await stateOf("audit.retention");
 
       expect({
-        armed: (armed ?? 0) <= next + 1000,
+        armed: (armed ?? 0) <= nextSlot("minute", now),
         minutes: ranSince(before, await runsByTask(), minutes),
         stillRunning: retention?.runningSince !== null,
       }).toStrictEqual({
@@ -332,9 +488,57 @@ describe("the client's clock", () => {
       slow.mockRestore();
     }
     await vi.waitFor(async () => {
-      const states = await stub().tasks();
-      const retention = states.find(({ name }) => name === "audit.retention");
+      const retention = await stateOf("audit.retention");
       expect(retention?.runningSince).toBeNull();
+    });
+  });
+
+  it("runs every task at its first alarm after an upgrade from a clock that ran each once a slot, and drops that clock's record", async () => {
+    const now = freshTime();
+    at(now);
+    // The clock as the release before left it: each task's record by the
+    // slot it last ran for, all of them this one, and its alarm armed.
+    await runInDurableObject(stub(), (_, state) => {
+      state.storage.sql.exec("DROP TABLE clock_schedule");
+      state.storage.sql.exec(`CREATE TABLE clock_tasks (
+        name TEXT PRIMARY KEY,
+        last_slot INTEGER NOT NULL DEFAULT -1,
+        runs INTEGER NOT NULL DEFAULT 0,
+        outcome TEXT,
+        failures INTEGER NOT NULL DEFAULT 0,
+        running_since INTEGER
+      )`);
+      for (const task of clockTasks) {
+        state.storage.sql.exec(
+          "INSERT INTO clock_tasks (name, last_slot, runs, outcome) VALUES (?, ?, 1, 'ok')",
+          task.name,
+          Math.floor(now / clockPeriods[task.period])
+        );
+      }
+    });
+    // The deploy restarts the object; this release's code wakes it.
+    await runInDurableObject(stub(), (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+
+    await alarm();
+
+    const tables = await runInDurableObject(stub(), (_, state) =>
+      state.storage.sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'clock_%' ORDER BY name"
+        )
+        .toArray()
+        .map(({ name }) => name)
+    );
+    expect({
+      tables,
+      ran: await runsByTask(),
+      armed: await alarmAt(),
+    }).toStrictEqual({
+      tables: ["clock_schedule"],
+      ran: each(all, 1),
+      armed: nextSlot("minute", now),
     });
   });
 });

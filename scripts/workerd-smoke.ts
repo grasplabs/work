@@ -339,7 +339,7 @@ const sqliteBusy = 5;
  */
 const notReadYet = (error: unknown): boolean =>
   error instanceof Error &&
-  (error.message === "no such table: clock_tasks" ||
+  (error.message === "no such table: clock_schedule" ||
     Reflect.get(error, "errcode") === sqliteBusy);
 
 /**
@@ -359,7 +359,7 @@ const clockTasksIn = (objects: string): z.infer<typeof clockTaskSchema>[] => {
   try {
     return z
       .array(clockTaskSchema)
-      .parse(db.prepare("SELECT name, outcome FROM clock_tasks").all());
+      .parse(db.prepare("SELECT name, outcome FROM clock_schedule").all());
   } catch (error) {
     if (notReadYet(error)) {
       return [];

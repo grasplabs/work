@@ -1639,9 +1639,11 @@ const createAuth = (
           },
           afterRemoveTeamMember: async ({ teamMember }) => {
             identityChanged(env, [teamMember.userId]);
-            await teamAccessMayHaveDropped(env, teamMember.teamId, [
-              teamMember.userId,
-            ]);
+            await teamAccessMayHaveDropped(
+              env,
+              teamMember.teamId,
+              teamMember.userId
+            );
           },
           afterDeleteTeam: async ({ team }) => {
             identityChanged(env, leavingTeam.get(team.id) ?? []);

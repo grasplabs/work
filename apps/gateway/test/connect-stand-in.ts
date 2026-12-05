@@ -14,10 +14,14 @@ export const standInPage = {
   at: "2026-12-03T00:00:00.000Z",
 };
 
+/** The bytes the stand-in's `file` and `tarball` answer, as connect's `readPlaceFile` and `npmTarball` answer theirs. */
+export const standInBytes = [0, 1, 2, 253, 254, 255];
+
 export const connectStandInScript = `
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 const page = ${JSON.stringify(standInPage)};
+const bytes = ${JSON.stringify(standInBytes)};
 
 export default class Connect extends WorkerEntrypoint {
   async page() {
@@ -30,6 +34,12 @@ export default class Connect extends WorkerEntrypoint {
     return 2;
   }
   async nothing() {}
+  async file() {
+    return { name: "a.pdf", bytes: new Uint8Array(bytes) };
+  }
+  async tarball() {
+    return new Uint8Array(bytes);
+  }
   async channelFetch() {
     return new Response("connect's body");
   }

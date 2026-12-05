@@ -38,7 +38,7 @@ import {
 } from "./json-workflow-apps.ts";
 import type { Person } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
-import { runQuarterHourTasks } from "./maintenance.ts";
+import { runDailyTasks } from "./maintenance.ts";
 import { racingDb } from "./racing-db.ts";
 import { runObject, sleeping, stopped, woken } from "./runs.ts";
 import { unique } from "./sign-in.ts";
@@ -50,8 +50,8 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // its start receipt, in what it returned or why it failed with the engine,
 // and in what its decisions asked and were answered. Once the run has
 // ended for the run retention (30 days), the engine purges its record
-// (every run is admitted with the retention as its own), and the 15-minute
-// clock empties the receipt and the decisions and marks the receipt; the
+// (every run is admitted with the retention as its own), and the clock's
+// daily cleanup empties the receipt and the decisions and marks the receipt; the
 // run's row stays. Each case below is a way that could go wrong:
 // - details removed too early, or while the run still waits on them
 //   (paused, or asleep), or taken from a run that goes on after a sweep;
@@ -264,13 +264,13 @@ describe("JSON run retention", { timeout: 60_000 }, () => {
     });
     const before = await read();
 
-    await runQuarterHourTasks({}, daysOn(29));
+    await runDailyTasks({}, daysOn(29));
     const within = {
       read: await read(),
       receipt: await inputOf(done.runId),
     };
     const at = daysOn(31);
-    await runQuarterHourTasks({}, at);
+    await runDailyTasks({}, at);
     // Read now, well within the run's retention by its row's own time: the
     // sweep's mark alone says its details went.
     const after = await read();
@@ -326,7 +326,7 @@ describe("JSON run retention", { timeout: 60_000 }, () => {
     const started = await receiptOf(runId);
 
     // While it sleeps, long after it started.
-    await runQuarterHourTasks({}, daysOn(400));
+    await runDailyTasks({}, daysOn(400));
     const asleep = await receiptOf(runId);
     // While it is paused, as by a deploy or a crash.
     await stopped(runId);
@@ -336,7 +336,7 @@ describe("JSON run retention", { timeout: 60_000 }, () => {
       runId,
       ({ status }) => status === "paused"
     );
-    await runQuarterHourTasks({}, daysOn(400));
+    await runDailyTasks({}, daysOn(400));
     const whilePaused = await receiptOf(runId);
     // Resumed, it finishes as if no sweep had come by.
     await woken(runId, "hold:task");
@@ -430,7 +430,7 @@ describe("JSON run retention", { timeout: 60_000 }, () => {
     });
     const ended = await endedRun(owner, workflow.id, runId);
     const answered = await decisionOf(runId);
-    await runQuarterHourTasks({}, daysOn(31));
+    await runDailyTasks({}, daysOn(31));
     const after = await decisionFor(env, reviewer.acting, decision);
     const kept = await decisionOf(runId);
 
@@ -474,7 +474,7 @@ describe("JSON run retention", { timeout: 60_000 }, () => {
       sweepRunDetails(env, late),
     ]);
     const once = await receiptOf(runId);
-    await runQuarterHourTasks({}, daysOn(60));
+    await runDailyTasks({}, daysOn(60));
 
     expect({
       at: [early.getTime(), late.getTime()].includes(Number(once?.removed)),

@@ -52,7 +52,7 @@ import {
 } from "./permissions.ts";
 
 // Connections a chat's agent asks for, each granted in that chat alone.
-// The agent asks (`env.connections.request`); the chat's person grants or
+// The agent asks (`env.requestConnection`); the chat's person grants or
 // denies a request for their own personal connection (a mailbox, a drive)
 // on a card in the chat, and nobody else sees it. A shared connection is
 // never asked for: its one audience, which an admin chose, decides who
@@ -438,14 +438,14 @@ export const askInChat = async (
   if (connection?.ownerUserId === null) {
     throw permissionErrors.create("permission.invalid", {
       issues: [
-        "connectionId: A shared connection is never asked for: everyone its audience holds uses it in any chat with no request (env.connections.list()), and one not listed isn't for this chat.",
+        "connectionId: A shared connection is never asked for: everyone its audience holds uses it in any chat with no request (connectionsList), and one not listed isn't for this chat.",
       ],
     });
   }
   if (connection === undefined) {
     throw permissionErrors.create("permission.invalid", {
       issues: [
-        "connectionId: No connection you may ask for has that ID (env.connections.available()).",
+        "connectionId: No connection you may ask for has that ID (connectionsAvailable).",
       ],
     });
   }

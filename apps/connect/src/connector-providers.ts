@@ -12,6 +12,7 @@ import {
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { waitUntil } from "cloudflare:workers";
 import { and, eq, exists, inArray, isNull, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -500,6 +501,9 @@ const keyWorks = async (
       return false;
     }
     throw error;
+  } finally {
+    // After the answer: nothing more goes in its session.
+    waitUntil(server.close());
   }
 };
 
