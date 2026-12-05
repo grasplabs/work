@@ -251,11 +251,7 @@ export const driftOf = async (
   const core =
     origin === null || coreScript === undefined
       ? undefined
-      : coreAddressOf(
-          { kind: "dispatch", script: coreScript },
-          new URL(origin).hostname,
-          health?.dispatcher
-        );
+      : coreAddressOf(coreScript, new URL(origin).hostname, health?.dispatcher);
   const workers = await Promise.all(
     read.map(async ({ worker, scriptName, versionId }) => {
       try {

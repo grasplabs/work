@@ -18,7 +18,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import router from "../src/index.ts";
 import {
-  fakeCores,
+  fakeNamespace,
   mapHost,
   routerKeyAdmin,
   testRouterKey,
@@ -89,7 +89,19 @@ const signedOf = (sent: { headers: Headers } | undefined) => ({
 // The route cache lives for the isolate, across tests: each test uses
 // hostnames of its own.
 describe("the mail sorter", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace(
+    [
+      "acme",
+      "globex",
+      "tagged",
+      "known",
+      "beta",
+      "prod",
+      "bounce",
+      "large",
+      "public",
+    ].map((client) => `grasp-core-${client}`)
+  );
 
   beforeAll(async () => {
     const admin = await routerKeyAdmin();
@@ -99,12 +111,12 @@ describe("the mail sorter", () => {
   it("hands mail for a client's inbox to that client's core alone, in any case, signed for exactly its recipient", async () => {
     await mapHost("acme.joingrasp.app", {
       clientId: "acme",
-      coreUrl: "https://grasp-os-core.acme.workers.dev",
+      script: "grasp-core-acme",
       generation: 2,
     });
     await mapHost("globex.joingrasp.app", {
       clientId: "globex",
-      coreUrl: "https://grasp-os-core.globex.workers.dev",
+      script: "grasp-core-globex",
       generation: 1,
     });
     cores.answerWith(() => new Response(null, { status: 202 }));
@@ -124,7 +136,7 @@ describe("the mail sorter", () => {
       mail: { ...mail, sentAt: undefined },
       body: sent?.body,
     }).toStrictEqual({
-      url: `https://grasp-os-core.acme.workers.dev${mailIngressPath}`,
+      url: `https://acme.joingrasp.app${mailIngressPath}`,
       method: "POST",
       secret,
       mail: {
@@ -151,7 +163,7 @@ describe("the mail sorter", () => {
   it("hands mail for an inbox with a +tag to its client's core, signed for the whole recipient, tag and all", async () => {
     await mapHost("tagged.joingrasp.app", {
       clientId: "tagged",
-      coreUrl: "https://grasp-os-core.tagged.workers.dev",
+      script: "grasp-core-tagged",
       generation: 1,
     });
     cores.answerWith(() => new Response(null, { status: 202 }));
@@ -182,7 +194,7 @@ describe("the mail sorter", () => {
         };
       })
     );
-    const url = `https://grasp-os-core.tagged.workers.dev${mailIngressPath}`;
+    const url = `https://tagged.joingrasp.app${mailIngressPath}`;
     expect({ dispositions, signed }).toStrictEqual({
       dispositions: [{}, {}],
       signed: [
@@ -205,7 +217,7 @@ describe("the mail sorter", () => {
   it("bounces mail no client's inbox receives, and sends it nowhere: another domain, an unknown or reserved name, or the address form before inboxes", async () => {
     await mapHost("known.joingrasp.app", {
       clientId: "known",
-      coreUrl: "https://grasp-os-core.known.workers.dev",
+      script: "grasp-core-known",
       generation: 1,
     });
     // A reserved label no client is, whatever the map says.
@@ -213,7 +225,7 @@ describe("the mail sorter", () => {
       // oxlint-disable-next-line no-await-in-loop -- one entry at a time
       await mapHost(`${label}.joingrasp.app`, {
         clientId: "known",
-        coreUrl: "https://grasp-os-core.known.workers.dev",
+        script: "grasp-core-known",
         generation: 1,
       });
     }
@@ -261,12 +273,12 @@ describe("the mail sorter", () => {
   it("sorts staging's mail by staging's inbound domain alone, to staging's hosts", async () => {
     await mapHost("beta.staging.joingrasp.app", {
       clientId: "beta",
-      coreUrl: "https://grasp-os-core.beta.workers.dev",
+      script: "grasp-core-beta",
       generation: 1,
     });
     await mapHost("prod.joingrasp.app", {
       clientId: "prod",
-      coreUrl: "https://grasp-os-core.prod.workers.dev",
+      script: "grasp-core-prod",
       generation: 1,
     });
     cores.answerWith(() => new Response(null, { status: 202 }));
@@ -293,14 +305,14 @@ describe("the mail sorter", () => {
         productionsDomain: { rejected: "No such address." },
         productionsClient: { rejected: "No such address." },
       },
-      reached: [`https://grasp-os-core.beta.workers.dev${mailIngressPath}`],
+      reached: [`https://beta.staging.joingrasp.app${mailIngressPath}`],
     });
   });
 
   it("bounces with core's reason, and fails for now, for the sender to try again, when core doesn't take it", async () => {
     await mapHost("bounce.joingrasp.app", {
       clientId: "bounce",
-      coreUrl: "https://grasp-os-core.bounce.workers.dev",
+      script: "grasp-core-bounce",
       generation: 1,
     });
     cores.answerWith(() =>
@@ -324,7 +336,7 @@ describe("the mail sorter", () => {
   it("bounces a message too large to pass on, without reading it", async () => {
     await mapHost("large.joingrasp.app", {
       clientId: "large",
-      coreUrl: "https://grasp-os-core.large.workers.dev",
+      script: "grasp-core-large",
       generation: 1,
     });
 
@@ -339,7 +351,7 @@ describe("the mail sorter", () => {
   it("never lets a public request reach core's mail ingress, or carry its headers", async () => {
     await mapHost("public.grasp.test", {
       clientId: "public",
-      coreUrl: "https://grasp-os-core.public.workers.dev",
+      script: "grasp-core-public",
       generation: 1,
     });
 
@@ -362,7 +374,7 @@ describe("the mail sorter", () => {
 
     expect(direct.status).toBe(404);
     expect(cores.received.map(({ url }) => url)).toStrictEqual([
-      "https://grasp-os-core.public.workers.dev/api/things",
+      "https://public.grasp.test/api/things",
     ]);
     expect(
       [
