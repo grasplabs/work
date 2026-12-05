@@ -17,6 +17,7 @@ import {
   says,
   setObjectEnv,
   steeredObjects,
+  transcript,
   turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
@@ -29,10 +30,9 @@ import type { MailAnswer } from "./mail-server.ts";
 import { outcome as settledOutcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// A code step that held calls for its person waits in place for their
-// decision (src/held-steps.ts): the turn goes on in the same run once
-// every call of the step is decided, with one result that carries each
-// call's answer. These tests start from the ways it can fail: the model is
+// A code step that held calls for its person ends its turn with them
+// (src/held-steps.ts): once every call of the step is decided, they are
+// carried out and the chat's next turn is told each call's answer. These tests start from the ways it can fail: the model is
 // asked again while a call of its step is undecided; a call runs twice, or
 // runs though declined; a decision lands in another step, or is lost on a
 // second press, a second tab or a restart; a stop or a message leaves a
@@ -49,10 +49,13 @@ const mails = ["One", "Two", "Three"].map((subject) => ({
   subject,
 }));
 
-/** The model sends `sent` in one code step, each call's pending ID returned. */
+/**
+ * The model sends `sent` in one code step, all at once (a call made after
+ * one waits is refused), each call's pending ID returned.
+ */
 const sendStep = (sent: readonly { to: string; subject: string }[] = mails) =>
   codeStep(
-    `const ids = []; for (const mail of ${JSON.stringify(sent)}) { ids.push((await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: mail })).pending?.id ?? null); } return ids;`
+    `return await Promise.all(${JSON.stringify(sent)}.map(async (mail) => (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: mail })).pending?.id ?? null));`
   );
 
 /** A web address the model wrote, which the person never typed. */
@@ -130,10 +133,24 @@ const endOf = async (
   return await turnEnded(chat);
 };
 
-/** What the step's result handed the model of its held calls. */
+/**
+ * What the chat's agent was told of its held calls once its person decided
+ * them: the note its next turn read (`<decided>`).
+ */
 const heldAnswers = async (chat: Awaited<ReturnType<typeof setUp>>["chat"]) => {
-  const [result] = await codeResults(chat.stub, chat.chat.id);
-  return readResult(result?.text).held;
+  const messages = await transcript(chat.stub, chat.chat.id);
+  const note = messages.findLast(
+    (message) =>
+      message.role === "user" &&
+      typeof message.content === "string" &&
+      message.content.startsWith("<decided>")
+  );
+  const text =
+    note?.role === "user" && typeof note.content === "string"
+      ? note.content
+      : "";
+  const json = text.split("\n").find((line) => line.startsWith("{"));
+  return json === undefined ? undefined : readResult(json).held;
 };
 
 /**

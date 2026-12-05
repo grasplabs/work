@@ -320,6 +320,9 @@ export class ChatCodeRuns {
    * pending reference on.
    */
   keepHeld(runId: string, id: string): CodeRunAdmission["call"] {
+    // One change of a run waits for its person at most: another, even
+    // one under way as the first came to wait, is declined and refused,
+    // so what waits never depends on which call came first.
     const { call } = this.admit(runId);
     if (call !== "open") {
       return call;
