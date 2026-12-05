@@ -323,10 +323,10 @@ const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "
   },
   /**
    * The agent asks for the person's own Microsoft 365; once they granted
-   * it and say so, one step of its code puts an event in their calendar
-   * and adds a task to their To Do, which connect holds for them, and the
-   * step waits for their decision; once both are declined, it says
-   * neither was added.
+   * it and say so, a step of its code puts an event in their calendar,
+   * which connect holds for them, and the turn waits for their decision;
+   * once it is declined, the next turn's step adds a task to their To Do,
+   * held too; once that is declined, it says neither was added.
    */
   plansReview: {
     opener: "Put the invoice review in my calendar and on my To Do list.",
@@ -342,12 +342,18 @@ const all = await tools.connectionsAvailable();
         ...calls("addreview", "codemode", {
           code: `// Looking it up
 const office = (await tools.connectionsList()).find((each) => each.name === "OFFICE");
-  const mailbox = office.account;
-  const event = await tools.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox, ...${JSON.stringify(reviewEvent)} } });
-  const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
-  return [event.pending?.id ?? null, task.pending?.id ?? null];`,
+  const event = await tools.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox: office.account, ...${JSON.stringify(reviewEvent)} } });
+  return event.pending?.id ?? null;`,
         }),
-        text: "Both wait for your OK.",
+        text: "The event waits for your OK.",
+      },
+      {
+        ...calls("addtask", "codemode", {
+          code: `// Adding the task
+const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
+  return task.pending?.id ?? null;`,
+        }),
+        text: "The task waits for your OK.",
       },
       says(reviewDeclined),
     ],
