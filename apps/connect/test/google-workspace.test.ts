@@ -2016,7 +2016,7 @@ describe("the Google Workspace connector's Sheets tools", () => {
 });
 
 describe("the Google Workspace connector's answers", () => {
-  it("say a read Drive refused with a rate limit's reason did nothing, so it may be retried once the connection's pause ends", async () => {
+  it("say a read Drive refused with a rate limit's or a daily cap's reason did nothing, so it may be retried once the connection's pause ends, which holds back the connection's other Google calls too", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -2031,11 +2031,26 @@ describe("the Google Workspace connector's answers", () => {
     const throttled = await list();
     // The connector's `isThrottled` said so: every caller waits with it.
     const paused = await list();
-    expect({ throttled, paused, sent: google.sent.length }).toStrictEqual({
+    // Once the minute is over, the Cloud project's daily cap on Drive,
+    // with no `retry-after`: the same minute's pause, for Calendar too.
+    vi.setSystemTime(Date.now() + 60_000);
+    google.rateLimit403("dailyLimitExceeded");
+    const dailyCap = await list();
+    const calendar = await retryable(
+      call(connection, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        ...calendarInputs["calendar.calendars.events.list"],
+      })
+    );
+    const waiting = {
       throttled: { code: "connect.server_unavailable", retryAfterSeconds: 60 },
       paused: { code: "connect.rate_limited", retryAfterSeconds: 60 },
-      sent: 1,
-    });
+    };
+    expect({
+      first: { throttled, paused },
+      dailyCap: { throttled: dailyCap, paused: calendar },
+      sent: google.sent.length,
+    }).toStrictEqual({ first: waiting, dailyCap: waiting, sent: 2 });
   });
 
   it("say an email Gmail sent is of unknown outcome when its answer was lost, and never send it again", async () => {
@@ -2235,11 +2250,25 @@ describe("the Google Workspace connector, refused by Google", () => {
     const listed = await toolError(
       call(connection, "gmail.users.labels.list", { userId: invoices })
     );
+    // A write Calendar refuses for its use limit, which can hold for hours
+    // or months: a refusal with its reason, and the connection isn't
+    // paused, so its next call goes out.
+    const writer = await connected();
+    google.failNextWrite(403, refusedFor("quotaExceeded"));
+    const written = await toolError(createFocusTime(writer, "run-9:focus"));
+    const afterLimit = await retryable(
+      call(writer, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        ...calendarInputs["calendar.calendars.events.list"],
+      })
+    );
     const events = await audit.events();
     expect({
       sent: refusalOf(sent),
       read: refusalOf(read),
       listed: refusalOf(listed),
+      written: refusalOf(written),
+      afterLimit,
       status: await statusOf(connection),
       ...(await keptOf(connection)),
       marked: events.filter(
@@ -2249,6 +2278,8 @@ describe("the Google Workspace connector, refused by Google", () => {
       sent: { code: "access_denied", reason: "forbidden" },
       read: { code: "service_off", reason: "accessNotConfigured" },
       listed: { code: "service_off", reason: "SERVICE_DISABLED" },
+      written: { code: "access_denied", reason: "quotaExceeded" },
+      afterLimit: { code: "ok" },
       status: "active",
       tokens: 1,
       owed: [],
