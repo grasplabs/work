@@ -451,7 +451,7 @@ describe("the model's search of the brain", setUpTime, () => {
     await answeringProvider(async (requests) => {
       if (requests.length === 1) {
         await env.DB.prepare(
-          "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+          "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
         )
           .bind(Date.now(), person.userId)
           .run();

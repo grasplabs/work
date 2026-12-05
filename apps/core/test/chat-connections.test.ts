@@ -182,7 +182,7 @@ const statusOf = async (id: string): Promise<string | undefined> => {
 /** Whether `userId`'s removal still waits for the disconnect retry. */
 const pending = async (userId: string): Promise<boolean> => {
   const row = await env.DB.prepare(
-    "SELECT disconnected_at FROM member_removals WHERE user_id = ?"
+    "SELECT disconnected_at FROM users WHERE id = ?"
   )
     .bind(userId)
     .first<{ disconnected_at: number | null }>();
@@ -872,7 +872,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
         "UPDATE permissions SET status = 'active', revoked_by = NULL, revoked_at = NULL WHERE id = ?"
       ).bind(id),
       env.DB.prepare(
-        "UPDATE member_removals SET disconnected_at = NULL WHERE user_id = ?"
+        "UPDATE users SET disconnected_at = NULL WHERE id = ?"
       ).bind(person.userId),
     ]);
     // Someone else removed then too, whose revoke fails every time: a
@@ -884,7 +884,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
         "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, 'Removed', ?, 1, ?, ?)"
       ).bind(broken, `${broken}@acme.test`, now, now),
       env.DB.prepare(
-        "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
       ).bind(broken, now),
       env.DB.prepare(
         "INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, workspace_id, chat_id) VALUES (?, 'agent', ?, 'connection', ?, 'not json', 'BROKEN', 'active', ?, ?, ?, ?)"
@@ -914,9 +914,9 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       env.DB.prepare("DELETE FROM permissions WHERE requested_by = ?").bind(
         broken
       ),
-      env.DB.prepare("DELETE FROM member_removals WHERE user_id = ?").bind(
-        broken
-      ),
+      env.DB.prepare(
+        "UPDATE users SET banned = 0, ban_reason = NULL, banned_at = NULL WHERE id = ?"
+      ).bind(broken),
     ]);
     expect(seen).toMatchObject({
       status: "revoked",

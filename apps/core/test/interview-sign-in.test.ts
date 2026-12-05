@@ -291,7 +291,7 @@ describe("signing in for an interview while the gate is closed", () => {
     // Core's database, with an admin's removal of them landing just
     // before their membership is written.
     const removal = env.DB.prepare(
-      "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?) ON CONFLICT DO NOTHING"
+      "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
     ).bind(userId, Date.now());
     const racing = steppedDb([
       [

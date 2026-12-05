@@ -71,15 +71,53 @@ const wholeChat = (table: string) =>
   check(`${table}_whole_chat`, sql`(workspace_id IS NULL) = (chat_id IS NULL)`);
 
 /** A person. Found by their IdP account, never by email alone. */
-export const users = sqliteTable("users", {
-  id: text().primaryKey(),
-  name: text().notNull(),
-  email: text().notNull().unique(),
-  emailVerified: integer("email_verified", { mode: "boolean" }).notNull(),
-  image: text(),
-  createdAt: timestamp("created_at").notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
+export const users = sqliteTable(
+  "users",
+  {
+    id: text().primaryKey(),
+    name: text().notNull(),
+    email: text().notNull().unique(),
+    emailVerified: integer("email_verified", { mode: "boolean" }).notNull(),
+    image: text(),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+    /**
+     * Better Auth's admin plugin's own role for every user, which it stamps
+     * `user` as it makes one. Grasp reads none: a person's role is their
+     * membership's (`members.role`).
+     */
+    role: text(),
+    /**
+     * Whether they are banned (Better Auth's admin plugin): no session is
+     * made for them, and they may not act or be read as
+     * (membership-sql.ts `mayAct`). Written by core alone, with the end
+     * of their sessions and its record (auth/bans.ts).
+     */
+    banned: integer({ mode: "boolean" }).notNull().default(false),
+    /**
+     * Why, while they are banned: `removed`, by an admin, for good; or
+     * `directory`, by the directory's daily read, which alone lifts it
+     * (auth/bans.ts `BanReason`).
+     */
+    banReason: text("ban_reason"),
+    /** When the admin plugin lifts the ban by itself: never here (null). */
+    banExpires: timestamp("ban_expires"),
+    /**
+     * When they were banned (auth/bans.ts), core's own beside the admin
+     * plugin's; null while they aren't.
+     */
+    bannedAt: timestamp("banned_at"),
+    /**
+     * When connect completed disconnecting the personal connections of
+     * someone removed, core's own; until then the clock retries it
+     * (members.ts `retryDisconnects`).
+     */
+    disconnectedAt: timestamp("disconnected_at"),
+  },
+  // The removed people, newest first (person-erasure.ts), and those whose
+  // disconnect the clock retries (members.ts), without reading everyone.
+  (table) => [index("users_ban_idx").on(table.banReason, table.bannedAt)]
+);
 
 /** A signed-in browser. The cookie holds the token; revoking deletes the row. */
 export const sessions = sqliteTable(
@@ -111,6 +149,8 @@ export const sessions = sqliteTable(
      * What they reach is decided by their membership, never by this.
      */
     guest: integer({ mode: "boolean" }).notNull().default(false),
+    /** Better Auth's admin plugin's impersonation, which Grasp never starts: always null. */
+    impersonatedBy: text("impersonated_by"),
   },
   (table) => [index("sessions_user_id_idx").on(table.userId)]
 );
@@ -240,19 +280,6 @@ export const members = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
-    /**
-     * When the member was suspended: they may not act or be read as
-     * (membership-sql.ts `mayAct`), and everything of theirs stays as it
-     * is, for when it is lifted. Null while they may act. Written by the
-     * directory's daily read alone (directory-suspensions.ts); no client
-     * can (Better Auth's `input: false`, auth.ts).
-     */
-    suspendedAt: timestamp("suspended_at"),
-    /**
-     * What suspended them: `directory`, the daily read, which alone lifts
-     * the suspensions it made. Null while they may act.
-     */
-    suspendedBy: text("suspended_by"),
   },
   (table) => [
     uniqueIndex("members_organization_user_idx").on(
@@ -261,32 +288,6 @@ export const members = sqliteTable(
     ),
     index("members_user_id_idx").on(table.userId),
   ]
-);
-
-/**
- * People an admin removed from the organization. Everyone else from the
- * client's IdP gets a membership when they sign in if they have none (also
- * repairing one whose creation failed); a removal recorded here keeps them
- * out. Kept apart from `members`, whose rows the organization plugin treats
- * as live memberships. Who removed them is in the audit log.
- */
-export const memberRemovals = sqliteTable(
-  "member_removals",
-  {
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => organizations.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    removedAt: timestamp("removed_at").notNull(),
-    /**
-     * When connect completed disconnecting their personal connections;
-     * until then the clock retries it (`retryDisconnects`).
-     */
-    disconnectedAt: timestamp("disconnected_at"),
-  },
-  (table) => [primaryKey({ columns: [table.organizationId, table.userId] })]
 );
 
 /**
