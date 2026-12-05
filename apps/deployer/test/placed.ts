@@ -69,7 +69,9 @@ export const placedRelease = async (
     },
   };
   await putBlobs(release);
-  built = Math.max(built + 1000, Date.now());
+  // Built when its manifest says, as the import records it, and after
+  // every release before it: Edge takes only a release built later.
+  built = Math.max(built + 1000, Date.parse(manifest.createdAt));
   await recordImported(manifest, new Date(built));
   return manifest.releaseId;
 };
