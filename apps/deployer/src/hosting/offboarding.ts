@@ -464,43 +464,76 @@ export const offboardPlacedClient = async (
 };
 
 /**
- * The release client `clientId` is taken back onto: the one it should run
- * now (`targetReleaseOf`: its pin's, or its channel's), or, when its
- * channel has none, the one it ran; refused (`nothing_deployed`) when
- * there's neither.
+ * Throws unless client `clientId` can be taken back as of `now`, and
+ * answers the release it goes back onto and when its retention began:
+ * offboarded (`not_offboarded`), once live, with a release (its pin's or
+ * its channel's, or with neither the one it ran) to run
+ * (`nothing_deployed`), inside its retention and with none of its
+ * resources deleted (`retention_over`: from then deleting it is allowed,
+ * and once it began nothing can come back).
  */
-const takeBackRelease = async (
+const takeBackOf = async (
   db: AdminDatabase,
-  clientId: string
-): Promise<string> => {
-  const target = await targetReleaseOf(db, clientId);
-  const workers = await targetClient(db, clientId);
-  const releaseId =
-    target?.releaseId ??
-    (workers === undefined ? null : runningRelease(workers));
+  clientId: string,
+  now: Date
+): Promise<{ releaseId: string; keptSince: Date }> => {
+  const { status, offboardedAt } = await placedClientOf(db, clientId);
+  if (status !== "offboarded" || offboardedAt === null) {
+    throw new OffboardingError(
+      "not_offboarded",
+      `${clientId} isn't offboarded`
+    );
+  }
+  const [workers, target, deleted] = await Promise.all([
+    targetClient(db, clientId),
+    targetReleaseOf(db, clientId),
+    db
+      .select({ role: clientResources.role })
+      .from(clientResources)
+      .where(
+        and(
+          eq(clientResources.clientId, clientId),
+          isNotNull(clientResources.deletedAt)
+        )
+      )
+      .get(),
+  ]);
+  const ran =
+    workers === undefined || workers.workers.length === 0
+      ? null
+      : runningRelease(workers);
+  const releaseId = ran === null ? null : (target?.releaseId ?? ran);
   if (releaseId === null) {
     throw new OffboardingError(
       "nothing_deployed",
-      `${clientId} has no release to run`
+      `${clientId} never ran a release`
     );
   }
-  return releaseId;
+  const keptSince = new Date(now.getTime() - retentionMs);
+  if (offboardedAt <= keptSince || deleted !== undefined) {
+    throw new OffboardingError(
+      "retention_over",
+      `${clientId}'s retention is over, or deleting it began`
+    );
+  }
+  return { releaseId, keptSince };
 };
 
 /**
  * Takes offboarded placed client `clientId` back, as `staff`, while its
- * retention runs, and answers the provisioning attempt that does it: as
- * provisioning starts one (src/hosting/workflow.ts), it claims the client
- * first, refused (`already_running`) while anything else holds it, a
- * deletion or an offboarding included. Holding it, it checks again that
- * the client is offboarded (`not_offboarded`) and inside its retention as
- * of `now` (`retention_over`: from then deleting it is allowed), picks the
- * release it should run (`takeBackRelease`), and starts that release on
- * its operation (`startClientRelease`, which refuses one it can't take),
- * recording it active in the same batch. The attempt then runs the
- * release as any deploy does: migrations, both scripts uploaded whole
- * over the stopped ones, its core probed, its hostname routed. A refusal
- * at any point leaves it offboarded and stopped, its claim given back.
+ * retention runs, and answers the provisioning attempt that does it.
+ * Checked first (`takeBackOf`), then, as provisioning starts an attempt
+ * (src/hosting/workflow.ts), it claims the client, audited
+ * (`client.taking_back`), refused (`already_running`) while anything else
+ * holds it, a deletion or an offboarding included. Holding it, it checks
+ * again, and starts the release it should run on its operation as a
+ * take-back (`startClientRelease`, which refuses one it can't take). The
+ * attempt then runs it as any deploy does: migrations, both scripts
+ * uploaded whole over the stopped ones, its core probed, its hostname
+ * routed. The client stays offboarded throughout, and is recorded active,
+ * and taken back (`client.take_back`), only as its run completes: a run
+ * that fails part way leaves it offboarded, and taking it back again, or
+ * offboarding it again, goes on from there.
  */
 export const takeBackPlacedClient = async (
   env: Env,
@@ -510,28 +543,16 @@ export const takeBackPlacedClient = async (
 ): Promise<string> => {
   const db = adminDatabase(env.DB);
   const client = await placedClientOf(db, clientId);
+  await takeBackOf(db, clientId, now);
   return await startAttempt(
     env,
     staff,
     clientId,
-    { action: "client.take_back", target: client.placement.destinationId },
+    { action: "client.taking_back", target: client.placement.destinationId },
     async (held) => {
-      const { status, offboardedAt } = await placedClientOf(db, clientId);
-      if (status !== "offboarded" || offboardedAt === null) {
-        throw new OffboardingError(
-          "not_offboarded",
-          `${clientId} isn't offboarded`
-        );
-      }
-      const keptSince = new Date(now.getTime() - retentionMs);
-      if (offboardedAt <= keptSince) {
-        throw new OffboardingError(
-          "retention_over",
-          `${clientId}'s retention is over: its resources may be deleted`
-        );
-      }
+      const { releaseId, keptSince } = await takeBackOf(db, clientId, now);
       await startClientRelease(db, env.RELEASES, staff, held, {
-        releaseId: await takeBackRelease(db, clientId),
+        releaseId,
         takeBack: { keptSince },
       });
     }

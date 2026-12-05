@@ -66,8 +66,7 @@ export const offboardRefusals: Readonly<Record<OffboardingErrorCode, string>> =
       "The admin has no CLIENT_DOMAIN set, so it can't take the organization's address out of the router: set it first.",
     hostname_not_ours:
       "Its address goes to another organization in the router's map, so it was left: find out why before offboarding it.",
-    nothing_deployed:
-      "Its channel has no release, and it ran none, so there's nothing to run: promote a release to its channel first, from Platform.",
+    nothing_deployed: "It never went live, so there's nothing to take back.",
     retention_over: `Its ${retentionDays} days are over, so its data may be deleted now: it can't be taken back any more.`,
   };
 

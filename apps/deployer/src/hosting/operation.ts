@@ -129,9 +129,14 @@ import type {
   TargetState,
   WorkerUpload,
 } from "../cloudflare/workers.ts";
-import { actIfChanged } from "../db/act.ts";
+import { actIfChanged, auditIfChanged } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
-import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
+import {
+  clientProvisions,
+  clientResources,
+  clients,
+  clientWorkers,
+} from "../db/schema.ts";
 import { coreAddressOf } from "../deploy/core-address.ts";
 import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
@@ -836,13 +841,14 @@ export const startedAs = (started: {
 /**
  * The status a start expects of client `held.clientId`, whether it finds
  * the change started already (`hasAlready`), what else it is conditional
- * on, and what it records beside, in the same batch. One that takes the
- * client back (`takeBack`) expects it offboarded, always starts, only while
- * it's still offboarded within its retention, and records it active again
- * under the same condition; any other expects it active.
+ * on, and the kind of change it records when it says. One that takes the
+ * client back (`takeBack`) expects it offboarded, always starts, only
+ * while it's still offboarded within its retention with none of its
+ * resources deleted, and records a take-back (`take_back`): the client
+ * stays offboarded until its run completes (`complete`). Any other
+ * expects it active.
  */
 const startState = (
-  db: AdminDatabase,
   held: HeldClient,
   {
     takeBack,
@@ -852,13 +858,13 @@ const startState = (
     takeBack: { keptSince: Date } | undefined;
     rollback: boolean | undefined;
     again: boolean | undefined;
-  },
-  now: Date
+  }
 ): {
   expected: "active" | "offboarded";
   already: (operation: Operation, target: string) => boolean;
   condition: SQL | undefined;
-  records: BatchItem<"sqlite">[];
+  /** The change it records, going to `target` from `running`, `asked` what a run again takes live. */
+  what: (target: string, running: string, asked?: ChangeKind) => ChangeKind;
 } => {
   if (takeBack === undefined) {
     return {
@@ -866,24 +872,22 @@ const startState = (
       already: (operation, target) =>
         hasAlready(operation, target, { rollback, again }),
       condition: undefined,
-      records: [],
+      what: (target, running, asked) =>
+        target === running ? (asked ?? "settings") : "release",
     };
   }
-  const offboarded = and(
-    eq(clients.id, held.clientId),
-    eq(clients.status, "offboarded"),
-    gt(clients.offboardedAt, takeBack.keptSince)
-  );
   return {
     expected: "offboarded",
     already: () => false,
-    condition: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${offboarded})`,
-    records: [
-      db
-        .update(clients)
-        .set({ status: "active", offboardedAt: null, updatedAt: now })
-        .where(and(offboarded, stillHolds(held))),
-    ],
+    condition: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${and(
+      eq(clients.id, held.clientId),
+      eq(clients.status, "offboarded"),
+      gt(clients.offboardedAt, takeBack.keptSince)
+    )}) AND NOT EXISTS (SELECT 1 FROM ${clientResources} WHERE ${and(
+      eq(clientResources.clientId, held.clientId),
+      isNotNull(clientResources.deletedAt)
+    )})`,
+    what: () => "take_back",
   };
 };
 
@@ -923,8 +927,8 @@ const startState = (
  *
  * With `takeBack`, the client is offboarded rather than active, offboarded
  * after `takeBack.keptSince` (src/hosting/offboarding.ts): the start
- * always starts, and records the client active again in the same batch,
- * only while it is still so offboarded: never one without the other.
+ * always starts, as a take-back (`startState`), and the client stays
+ * offboarded until its run completes.
  */
 export const startClientRelease = async (
   db: AdminDatabase,
@@ -963,7 +967,7 @@ export const startClientRelease = async (
 ): Promise<{ operationId: string; releaseId: string; change: number }> => {
   const { clientId } = held;
   const now = new Date();
-  const state = startState(db, held, { takeBack, rollback, again }, now);
+  const state = startState(held, { takeBack, rollback, again });
   const { expected } = state;
   const client = await db
     .select({ status: clients.status })
@@ -1046,7 +1050,7 @@ export const startClientRelease = async (
         runId: held.runId,
         // A change of its own, counted.
         change: operation.change + 1,
-        what: target === operation.releaseId ? (what ?? "settings") : "release",
+        what: state.what(target, operation.releaseId, what),
         startedBy: actorName(actor),
         createdAt: now,
         updatedAt: now,
@@ -1071,13 +1075,8 @@ export const startClientRelease = async (
         ...(cause === undefined ? {} : { cause }),
       },
     },
-    [
-      ...(alongside?.({
-        operationId: operation.id,
-        change: operation.change + 1,
-      }) ?? []),
-      ...state.records,
-    ]
+    alongside?.({ operationId: operation.id, change: operation.change + 1 }) ??
+      []
   );
   if (!started) {
     throw new ProvisionOperationError(
@@ -1643,8 +1642,12 @@ const coreVarsOf = (
   return configuredCoreVars(loaded.held.clientId, derived, {
     by: loaded.operation.startedBy,
     // What started it: a release, or new settings or secrets on the
-    // release it runs, as its core records it in its Activity.
-    what: loaded.operation.what ?? "release",
+    // release it runs, as its core records it in its Activity. Taken
+    // back, its core went onto a release.
+    what:
+      loaded.operation.what === null || loaded.operation.what === "take_back"
+        ? "release"
+        : loaded.operation.what,
     release: loaded.operation.releaseId,
     // When the operation started: the same however often it's resumed.
     at: loaded.operation.createdAt.toISOString(),
@@ -1729,10 +1732,11 @@ const load = async (
     );
   }
   // An offboarded client is served no more: no attempt runs for it, so
-  // none puts its hostname back (src/hosting/offboarding.ts).
+  // none puts its hostname back (src/hosting/offboarding.ts), but the one
+  // that takes it back, which it stays offboarded through until done.
   const { status, ...settings } = row;
   const client = { ...settings, unpublished: status === "provisioning" };
-  if (status === "offboarded") {
+  if (status === "offboarded" && operation.what !== "take_back") {
     throw new ProvisionOperationError(
       "client_not_active",
       `${held.clientId} is offboarded`
@@ -3140,7 +3144,10 @@ const route = async (
         .from(clients)
         .where(eq(clients.id, held.clientId))
         .get();
-      if (now?.status === "offboarded") {
+      if (
+        now?.status === "offboarded" &&
+        loaded.operation.what !== "take_back"
+      ) {
         throw new ProvisionOperationError(
           "client_not_active",
           `${held.clientId} was offboarded`
@@ -3180,6 +3187,41 @@ const route = async (
     generation: loaded.client.generation,
   });
 };
+
+/**
+ * What completing a take-back records (`complete`): the client active
+ * again, while it's still offboarded and the run holds it, and, only
+ * then, `client.take_back` by whoever started it.
+ */
+const takenBack = (
+  db: AdminDatabase,
+  operation: Operation,
+  held: HeldClient,
+  now: Date
+): BatchItem<"sqlite">[] => [
+  db
+    .update(clients)
+    .set({ status: "active", offboardedAt: null, updatedAt: now })
+    .where(
+      and(
+        eq(clients.id, held.clientId),
+        eq(clients.status, "offboarded"),
+        stillHolds(held)
+      )
+    ),
+  auditIfChanged(
+    db,
+    operation.startedBy === "system"
+      ? "system"
+      : { email: operation.startedBy },
+    {
+      action: "client.take_back",
+      clientId: held.clientId,
+      target: operation.releaseId,
+      detail: { operation: operation.id },
+    }
+  ),
+];
 
 /**
  * Step 9: the operation done, the client active and the runner's claim
@@ -3230,6 +3272,11 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
             stillHolds(held)
           )
         ),
+      // Taken back: active again only now, its release live and routed,
+      // and audited as taken back by whoever started it.
+      ...(operation.what === "take_back"
+        ? takenBack(db, operation, held, now)
+        : []),
       // Only while this attempt holds the client: one that timed out and
       // finishes late leaves its retry's claim be.
       releaseRun(db, held.clientId, held.runId, held.attempt, held.attemptKey),

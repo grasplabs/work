@@ -567,7 +567,7 @@ describe("Platform's Offboarded and Releases", () => {
     });
     const offer = page
       .main()
-      .includes("Taking it back deploys the release it should run now");
+      .includes("Taking it back deploys its current release");
     await takeBackOn(page);
     // Read before another page opens in its place.
     const after = page.main().includes("No organization is offboarded");

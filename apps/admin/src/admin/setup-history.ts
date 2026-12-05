@@ -38,7 +38,9 @@ const plainEventWords: Readonly<Record<string, string>> = {
   "client.mail_start": "Started its mail again.",
   "client.retry": "Retried its deploy.",
   "client.offboard": "Offboarded it.",
+  "client.taking_back": "Started taking it back.",
   "client.take_back": "Took it back.",
+  "client.deleting": "Started deleting its data.",
 };
 
 /** A move to another channel, in a sentence, from what its event records. */

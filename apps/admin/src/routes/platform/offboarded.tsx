@@ -59,8 +59,8 @@ const TakeBack = ({ client }: { client: OffboardedClient }) => {
   return (
     <FormStack>
       <Text size="sm">
-        Taking it back deploys the release it should run now onto everything it
-        kept, and its people can sign in to it again.
+        Taking it back deploys its current release onto the data it kept, and
+        its people can sign in again.
       </Text>
       <Actions>
         <Button disabled={busy} onClick={takeBack} size="sm" variant="outline">
@@ -72,14 +72,20 @@ const TakeBack = ({ client }: { client: OffboardedClient }) => {
   );
 };
 
-/** Where offboarded `client` stands, in a sentence: stopped, its data kept or deletable, or being deleted. */
+/**
+ * Where offboarded `client` stands, in plain words: stopped and its data
+ * kept, or deletable; being deleted; or deleted.
+ */
 const standingOf = (client: OffboardedClient, begun: boolean): string => {
+  const left = `${client.remaining} of its resources are still there.`;
   if (begun) {
-    return "Deleting its Grasp and its data has begun.";
+    return client.remaining === 0
+      ? "Its Grasp and its data are deleted."
+      : `Deleting its Grasp and its data has begun. ${left}`;
   }
   return client.deletable
-    ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data may be deleted now.`
-    : `Its Grasp is stopped. Its data is kept until ${formatTime(client.deletableFrom)} UTC.`;
+    ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data may be deleted now. ${left}`
+    : `Its Grasp is stopped. Its data is kept until ${formatTime(client.deletableFrom)} UTC. ${left}`;
 };
 
 /**
@@ -118,7 +124,7 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
   return (
     <li aria-labelledby={heading} {...stylex.props(styles.client)}>
       <SectionHeader
-        description={`Offboarded on ${formatTime(client.offboardedAt)} UTC from ${client.destinationId}. ${standingOf(client, begun)} ${client.remaining} of its resources are still there.`}
+        description={`Offboarded on ${formatTime(client.offboardedAt)} UTC from ${client.destinationId}. ${standingOf(client, begun)}`}
         id={heading}
         size="sm"
         title={name}

@@ -601,7 +601,7 @@ const offboardedWords = (kept: OffboardedClient | null): string => {
   if (kept.deleted > 0 || kept.emptying.length > 0) {
     return kept.remaining === 0
       ? "Its Grasp and its data are deleted."
-      : "Its Grasp is stopped, and deleting its data has begun: someone at Grasp finishes it from Platform's Offboarded page.";
+      : "Deleting its Grasp and its data has begun.";
   }
   return kept.deletable
     ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page. It can't be taken back any more.`

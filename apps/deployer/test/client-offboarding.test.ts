@@ -10,10 +10,11 @@ import { z } from "zod";
 import { actors } from "../src/actors.ts";
 import { cloudflareApi } from "../src/cloudflare/api.ts";
 import { queryD1 } from "../src/cloudflare/workers.ts";
-import { clientResources, clients } from "../src/db/schema.ts";
+import { auditEvents, clientResources, clients } from "../src/db/schema.ts";
 import { clientInventory } from "../src/hosting/inventory.ts";
 import {
   deletePlacedClient,
+  offboardedClients,
   offboardPlacedClient,
   retentionMs,
   takeBackPlacedClient,
@@ -193,6 +194,33 @@ const statusOf = async (clientId: string) => {
     throw new Error(`No client ${clientId}`);
   }
   return row;
+};
+
+/** How often client `clientId`'s audit log has `action`, and the last by whom. */
+const audited = async (clientId: string, action: string) => {
+  const rows = await db
+    .select({ actor: auditEvents.actor })
+    .from(auditEvents)
+    .where(
+      and(eq(auditEvents.clientId, clientId), eq(auditEvents.action, action))
+    );
+  return { count: rows.length, by: rows.at(-1)?.actor ?? null };
+};
+
+/** How often client `clientId`'s audit log has `action`. */
+const countOf = async (clientId: string, action: string): Promise<number> => {
+  const { count } = await audited(clientId, action);
+  return count;
+};
+
+/** Takes client `clientId` back as Platform's Offboarded page asks. */
+const takeBackAct = async (clientId: string) =>
+  await actors.takeBack(env, staff, { kind: "takeBack", clientId });
+
+/** Whether Platform's Offboarded page lists client `clientId`. */
+const listed = async (clientId: string): Promise<boolean> => {
+  const offboarded = await offboardedClients(db);
+  return offboarded.some((row) => row.clientId === clientId);
 };
 
 /** Client `clientId`'s status, and whether it's recorded offboarded. */
@@ -452,6 +480,7 @@ describe("taking an organization back", () => {
     const core = runsNow(client.account, scripts.core);
 
     expect({
+      takenBack: await audited(client.clientId, "client.take_back"),
       run: run.status,
       core: { tag: core.tag, bound: core.bindings.length > 0 },
       connect: runsNow(client.account, scripts.connect).tag,
@@ -461,6 +490,7 @@ describe("taking an organization back", () => {
       holdings: holdings(client.account),
       standing: await standing(client.clientId),
     }).toStrictEqual({
+      takenBack: { count: 1, by: staff.email },
       run: "complete",
       core: { tag: later, bound: true },
       connect: later,
@@ -507,7 +537,9 @@ describe("taking an organization back", () => {
       core: runsNow(client.account, scripts.core).tag,
       route: await routedTo(client.clientId),
       standing: await standing(client.clientId),
+      takenBack: await countOf(client.clientId, "client.take_back"),
     }).toStrictEqual({
+      takenBack: 0,
       live: { runId: null, refused: "not_offboarded" },
       over: "retention_over",
       cannotGo: { runId: null, refused: "release_older_than_config" },
@@ -552,8 +584,8 @@ describe("taking an organization back", () => {
     const taking = await livePlacedClient(cloudflare, withSessions);
     await offboardPlacedClient(env, staff, taking.clientId);
     const taken = await scriptsOf(taking.clientId);
-    // Deleting it as its take-back uploads its connect: refused, whether
-    // it finds it active already or held by the attempt.
+    // Deleting it as its take-back uploads its connect: still offboarded,
+    // but held by the attempt.
     let duringTakeBack = "not reached";
     cloudflare.beforeAnswering(isUploadOf(taken.connect), async () => {
       duringTakeBack = await codeOf(
@@ -570,9 +602,7 @@ describe("taking an organization back", () => {
     expect({
       duringDeletion,
       deleting: await standing(deleting.clientId),
-      duringTakeBack: ["client_busy", "not_offboarded"].includes(
-        duringTakeBack
-      ),
+      duringTakeBack,
       run: run.status,
       takenDeleted: inventory.filter(({ deletedAt }) => deletedAt !== null)
         .length,
@@ -580,10 +610,138 @@ describe("taking an organization back", () => {
     }).toStrictEqual({
       duringDeletion: "already_running",
       deleting: { status: "offboarded", offboarded: true },
-      duringTakeBack: true,
+      duringTakeBack: "client_busy",
       run: "complete",
       takenDeleted: 0,
       taking: { status: "active", offboarded: false },
+    });
+  });
+
+  it.each(["taken back again", "offboarded again"] as const)(
+    "leaves one whose take-back fails part way offboarded, listed and unrouted, connect on the release and core stopped; %s, it ends whole",
+    async (then) => {
+      await onChannel(withSessions);
+      const client = await livePlacedClient(cloudflare, withSessions);
+      const scripts = await scriptsOf(client.clientId);
+      await offboardPlacedClient(env, staff, client.clientId);
+      cloudflare.failNext(isUploadOf(scripts.core), "400-uncoded");
+
+      const first = await takeBackPlacedClient(env, staff, client.clientId);
+      const failed = await ended(adminWorkflows.provisionPlacedClient, first);
+      const partWay = {
+        run: failed.status,
+        connect: runsNow(client.account, scripts.connect).tag,
+        core: runsNow(client.account, scripts.core).tag,
+        route: await routedTo(client.clientId),
+        standing: await standing(client.clientId),
+        listed: await listed(client.clientId),
+        takenBack: await countOf(client.clientId, "client.take_back"),
+      };
+      if (then === "taken back again") {
+        const again = await takeBackPlacedClient(env, staff, client.clientId);
+        await ended(adminWorkflows.provisionPlacedClient, again);
+      } else {
+        await offboardPlacedClient(env, staff, client.clientId);
+      }
+      const whole = then === "taken back again" ? withSessions : "stopped";
+
+      expect({
+        partWay,
+        connect: runsNow(client.account, scripts.connect).tag,
+        core: runsNow(client.account, scripts.core).tag,
+        routed: (await routedTo(client.clientId)) !== null,
+        standing: await standing(client.clientId),
+      }).toStrictEqual({
+        partWay: {
+          run: "errored",
+          connect: withSessions,
+          core: "stopped",
+          route: null,
+          standing: { status: "offboarded", offboarded: true },
+          listed: true,
+          takenBack: 0,
+        },
+        connect: whole,
+        core: whole,
+        routed: then === "taken back again",
+        standing:
+          then === "taken back again"
+            ? { status: "active", offboarded: false }
+            : { status: "offboarded", offboarded: true },
+      });
+    }
+  );
+
+  it("leaves one offboarded and free when its attempt can't be created after the start", async () => {
+    await onChannel(withSessions);
+    const client = await livePlacedClient(cloudflare, withSessions);
+    const scripts = await scriptsOf(client.clientId);
+    await offboardPlacedClient(env, staff, client.clientId);
+    const runs = env.ADMIN_RUNS;
+    // Its attempt's run can't be made: the runs' objects are out of reach.
+    const unreachable = new Proxy(runs, {
+      get: (target, key): unknown => {
+        if (key === "get") {
+          return () => {
+            throw new Error("The runs are out of reach");
+          };
+        }
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+
+    const refused = await takeBackPlacedClient(
+      { ...env, ADMIN_RUNS: unreachable },
+      staff,
+      client.clientId
+    ).then(
+      () => "started",
+      (error: unknown) => (error instanceof Error ? error.message : "thrown")
+    );
+    // Free: a take-back now goes through.
+    const runId = await takeBackPlacedClient(env, staff, client.clientId);
+    const run = await ended(adminWorkflows.provisionPlacedClient, runId);
+
+    expect({
+      refused,
+      run: run.status,
+      core: runsNow(client.account, scripts.core).tag,
+      standing: await standing(client.clientId),
+    }).toStrictEqual({
+      refused: "The runs are out of reach",
+      run: "complete",
+      core: withSessions,
+      standing: { status: "active", offboarded: false },
+    });
+  });
+
+  it("refuses one that never went live, and one whose deletion began, as nothing to take back", async () => {
+    const neverLive = await placedClientRecord(cloudflare);
+    await offboardPlacedClient(env, staff, neverLive.clientId);
+    const client = await livePlacedClient(cloudflare, withSessions);
+    await offboardPlacedClient(env, staff, client.clientId);
+    // Deleting it began: one of its resources is recorded deleted.
+    await db
+      .update(clientResources)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(
+          eq(clientResources.clientId, client.clientId),
+          eq(clientResources.role, "worker:grasp-os-connect")
+        )
+      );
+    expect({
+      neverLive: await takeBackAct(neverLive.clientId),
+      begun: await takeBackAct(client.clientId),
+      claimed: await countOf(client.clientId, "client.taking_back"),
+    }).toStrictEqual({
+      neverLive: { runId: null, refused: "nothing_deployed" },
+      begun: { runId: null, refused: "retention_over" },
+      // Checked before it's claimed: nothing recorded of it.
+      claimed: 0,
     });
   });
 });
