@@ -13,7 +13,7 @@ import {
 import { DraftFollowers, draftToldSchema } from "../src/draft-followers.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import { isolateRpcHeld } from "../src/rpc-target.ts";
-import { watchEnds } from "../src/socket-watchers.ts";
+import { keepFrame, watchEnds, watchKeep } from "../src/socket-watchers.ts";
 import { followObject, reopenJitter } from "../src/upstream.ts";
 
 // A page's watch of an object, as the Worker holds it (upstream.ts), on a
@@ -142,6 +142,57 @@ describe("a page's watch of an object", () => {
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([4, 5]);
     }, carried);
+  });
+
+  it("keeps its object awake while it follows it, on the one socket, still hearing it", async () => {
+    const { everyMs } = watchKeep;
+    watchKeep.everyMs = 10;
+    onTestFinished(() => {
+      watchKeep.everyMs = everyMs;
+    });
+    const send = vi.spyOn(WebSocket.prototype, "send");
+    onTestFinished(() => {
+      send.mockRestore();
+    });
+    const subject = newSubject();
+    const taken: number[] = [];
+    let opens = 0;
+    using watch = await followObject({
+      open: async () =>
+        await draftWatch(env, subject).fetch(
+          `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
+          { headers: { Upgrade: "websocket" } }
+        ),
+      parse: (frame) => draftToldSchema.parse(frame),
+      deliver: async ({ revision }) => {
+        taken.push(revision);
+        await Promise.resolve();
+      },
+      maxQueued: 16 * 1024,
+      opened: () => {
+        opens += 1;
+      },
+      ended: () => {
+        // Not expected.
+      },
+      logged: {},
+    });
+    void watch;
+    const keeps = () =>
+      send.mock.calls.filter(([frame]) => frame === keepFrame).length;
+    await vi.waitFor(() => {
+      expect(keeps()).toBeGreaterThanOrEqual(3);
+    }, carried);
+
+    await tell(subject, 1);
+
+    await vi.waitFor(() => {
+      expect(taken).toStrictEqual([1]);
+    }, carried);
+    // The object read each keep and let the socket be: never closed, so
+    // never opened again.
+    expect(opens).toBe(1);
+    await expect(socketsOf(subject)).resolves.toBe(1);
   });
 
   it("hears the object after it slept, and after it reset, each telling once", async () => {

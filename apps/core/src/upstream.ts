@@ -2,7 +2,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 
 import { isolateRpcHeld } from "./rpc-target.ts";
-import { watchEnds } from "./socket-watchers.ts";
+import { keepFrame, watchEnds, watchKeep } from "./socket-watchers.ts";
 
 // The Worker's side of a page's watch (socket-watchers.ts holds the
 // object's): for each thing the page follows over its connection, the
@@ -11,6 +11,10 @@ import { watchEnds } from "./socket-watchers.ts";
 // in the Worker, which is billed for no duration, and the object keeps
 // nothing of the page's. Threat model, and how each is closed:
 //
+// - The object sleeps while the page follows it, and the page's next
+//   call wakes it, in an isolate that may have to start first: the Worker
+//   sends `keepFrame` on the socket every `watchKeep.everyMs`, an event
+//   that keeps it awake (socket-watchers.ts).
 // - The object resets (a crash, a deploy's code update, a runtime update)
 //   and its sockets close: opened again at once, then less often, from
 //   where the page got to (`open` reads it each time), for as long as the
@@ -260,6 +264,19 @@ export const followObject = async <T>(
       return undefined;
     }
     socket = opened;
+    // Keeps the object awake while the page follows it (`keepFrame`):
+    // stops once this socket is no longer the watch's.
+    const keeping = setInterval(() => {
+      if (socket !== opened || stopped) {
+        clearInterval(keeping);
+        return;
+      }
+      try {
+        opened.send(keepFrame);
+      } catch {
+        // Closing under it: its close event opens it again.
+      }
+    }, watchKeep.everyMs);
     opened.addEventListener("message", ({ data }) => {
       if (socket !== opened || stopped) {
         return;

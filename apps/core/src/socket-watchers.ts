@@ -182,12 +182,35 @@ export const makeRoom = (
 };
 
 /**
+ * What the Worker sends on each watch it holds, every `watchKeep.everyMs`
+ * (upstream.ts): the object reads nothing in it, but its message is an
+ * event, so an object a page follows never sits idle long enough to sleep.
+ * One that sleeps (after 10 s with no event, on Cloudflare) is started
+ * again by the next call, and when its isolate is gone too, that start is
+ * core's whole startup, 0.5 to 0.8 s, paid by a person's click for each
+ * object the click reaches in turn. Kept awake, it is billed only for each
+ * of these messages (one request per 20), never for the time between.
+ * The runtime's automatic answer (`setWebSocketAutoResponse`) would cost
+ * less, but it doesn't keep the object awake.
+ */
+export const keepFrame = "keep";
+
+/**
+ * How often the Worker sends `keepFrame` on a watch: half the idle time
+ * after which Cloudflare puts an object to sleep. A test sends it sooner.
+ */
+export const watchKeep = { everyMs: 5000 };
+
+/**
  * The Hibernation API's handlers every object that takes watchers gives:
- * a watcher sends nothing (one that does is let go of), and a close or an
- * error is answered.
+ * a watcher sends nothing but `keepFrame` (one that sends anything else is
+ * let go of), and a close or an error is answered.
  */
 export const watcherHandlers = {
-  message: (socket: WebSocket): void => {
+  message: (socket: WebSocket, message: string | ArrayBuffer): void => {
+    if (message === keepFrame) {
+      return;
+    }
     closeWatcher(socket, 1003, "Nothing is read here");
   },
   close: (socket: WebSocket, code: number): void => {

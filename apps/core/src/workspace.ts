@@ -2332,8 +2332,11 @@ export class Workspace extends CoreObject {
   }
 
   // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
-  override webSocketMessage(socket: WebSocket): void {
-    watcherHandlers.message(socket);
+  override webSocketMessage(
+    socket: WebSocket,
+    message: string | ArrayBuffer
+  ): void {
+    watcherHandlers.message(socket, message);
   }
 
   // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
