@@ -64,6 +64,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
+  # Temporary probe (reverted before merge): the OIDC token as
+  # upload-release.ts asks for it, checked by the deployer's checkProof.
+  oidc-probe:
+    name: oidc-probe
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: node scripts/oidc-probe.ts
+
   # Format, lint and types, and on a pull request its branch name and
   # title, which becomes the commit on main and the release note. The
   # other repo checks, those that read git history among them, and that
