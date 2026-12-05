@@ -46,7 +46,12 @@ export const botConnectorFake = (bot: {
    */
   const failing: { conversation: string; holding: string; status: number }[] =
     [];
-  /** The posts Teams failed so (`failing`), in order. */
+  /**
+   * Posts Teams throttles (429) every time, by what their body holds:
+   * however often core tries one again, and whatever its clock says.
+   */
+  const throttled: { conversation: string; holding: string }[] = [];
+  /** The posts Teams failed so (`failing`, `throttled`), in order. */
   const refused: typeof failing = [];
   /**
    * Posts Teams holds back, once, by what their body holds, as a slow
@@ -110,6 +115,17 @@ export const botConnectorFake = (bot: {
   };
 
   /**
+   * Teams throttling a post, with a `retry-after` longer than connect
+   * waits out itself: passed back to core.
+   */
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- the fake runs as its own script, from this function's source alone
+  const tooMany = (): Response =>
+    Response.json(
+      { error: { code: "TooManyRequests" } },
+      { status: 429, headers: { "retry-after": "60" } }
+    );
+
+  /**
    * Takes a post in `conversation`, unless the bot was taken out of it
    * (`uninstall`).
    */
@@ -126,6 +142,14 @@ export const botConnectorFake = (bot: {
       );
     }
     const said = JSON.stringify(body);
+    const throttle = throttled.find(
+      (each) =>
+        each.conversation === conversation && said.includes(each.holding)
+    );
+    if (throttle !== undefined) {
+      refused.push({ ...throttle, status: 429 });
+      return tooMany();
+    }
     const fails = failing.findIndex(
       (each) =>
         each.conversation === conversation && said.includes(each.holding)
@@ -136,11 +160,7 @@ export const botConnectorFake = (bot: {
         refused.push(failed);
       }
       if (failed?.status === 429) {
-        // Longer than connect waits out itself: passed back to core.
-        return Response.json(
-          { error: { code: "TooManyRequests" } },
-          { status: 429, headers: { "retry-after": "60" } }
-        );
+        return tooMany();
       }
       if (failed?.status === 400) {
         // Refused for what it says, as Teams refuses a card it can't show.
@@ -278,6 +298,10 @@ export const botConnectorFake = (bot: {
     /** Teams fails, once, with `status`, the next post in `conversation` holding `holding`. */
     failOnce: (conversation: string, holding: string, status = 502) => {
       failing.push({ conversation, holding, status });
+    },
+    /** Teams throttles every post in `conversation` holding `holding` from now on. */
+    throttle: (conversation: string, holding: string) => {
+      throttled.push({ conversation, holding });
     },
     /** Adds to the roster, `<conversation> <user id>` to each member. */
     setMembers: (next: Record<string, unknown>) => {
