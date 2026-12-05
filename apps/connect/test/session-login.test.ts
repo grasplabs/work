@@ -10,7 +10,7 @@ import { z } from "zod";
 import { connections, connectionTokens } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
 import { connectorCredentialFor } from "../src/tokens.ts";
-import { companyLogin } from "./company-network-fake.ts";
+import { companyLogin, systemOfItsOwn } from "./company-network-fake.ts";
 import {
   agentFor,
   auditEvents,
@@ -54,10 +54,19 @@ import { callTool } from "./tool-calls.ts";
 
 const password = "correct horse";
 
-/** A system inside the company's network, as the tests reach it. */
-const companyAddress = z
-  .string()
-  .parse(Reflect.get(env, "COMPANY_NETWORK_TEST_ORIGIN"));
+const companyRoute = (): Fetcher => {
+  const route = env.COMPANY_NETWORK;
+  if (route === undefined) {
+    throw new Error("The tests' company network isn't bound");
+  }
+  return route;
+};
+
+/** A system inside the company's network, as the tests reach it: this file's own. */
+const companyAddress = await systemOfItsOwn(
+  companyRoute(),
+  z.string().parse(Reflect.get(env, "COMPANY_NETWORK_TEST_ORIGIN"))
+);
 
 /** The vendor, as each test sets it up. */
 interface Vendor {
@@ -251,16 +260,14 @@ const readOrders = async (
 
 /** The company's system forgets what it got. */
 const resetCompanySystem = async (): Promise<void> => {
-  await env.COMPANY_NETWORK?.fetch(`${companyAddress}/__test/reset`, {
+  await companyRoute().fetch(`${companyAddress}/__test/reset`, {
     method: "POST",
   });
 };
 
 /** What reached the company's system through the company network. */
 const companySent = async () => {
-  const sent = await env.COMPANY_NETWORK?.fetch(
-    `${companyAddress}/__test/sent`
-  );
+  const sent = await companyRoute().fetch(`${companyAddress}/__test/sent`);
   return z
     .array(
       z.object({
@@ -269,7 +276,7 @@ const companySent = async () => {
         headers: z.record(z.string(), z.string()),
       })
     )
-    .parse(await sent?.json());
+    .parse(await sent.json());
 };
 
 /** Each request's method and path that reached the company's system. */
