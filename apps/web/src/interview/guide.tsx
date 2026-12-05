@@ -463,8 +463,10 @@ const Walk = ({
         }
         onMoved(place);
         setAt(place);
-        if (spot === "ready") {
-          // His orb is what to press: no outline goes round it.
+        if (spot === "answer" || spot === "ready") {
+          // His welcome lights nothing: the spotlight starts at typing instead, the first
+          // control he names (the owner's test, 2026-12-05). His orb is what to press at the
+          // end: no outline goes round it.
           target = null;
         }
         const { spoken } = wordsNow.current[spot];
