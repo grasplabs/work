@@ -7,7 +7,8 @@
  * it in Node, and core a connector it generates from a URL in the package
  * builder's isolate (packages/worker.ts), so the two never drift.
  *
- * A connector imports the SDK's connector entries (`sdkEntries`) and its
+ * A connector imports the SDK's connector entries (`sdkEntries`,
+ * connector-imports.ts) and its
  * own files, nothing else: any other import fails its build (GRA-1374).
  * The SDK comes as modules built ahead (build-connectors.ts), under the
  * `connector-isolate` condition and without Zod, which an isolate would
@@ -17,25 +18,9 @@
 import { parse } from "es-module-lexer/js";
 import type { build, Plugin } from "esbuild-wasm";
 
+import { importRefusalOf } from "./connector-imports.ts";
 import { messagesOf, refusalsOf } from "./packages/build.ts";
 import { withinPackage } from "./packages/stored.ts";
-
-/** What a connector is written with. */
-export const sdkConnector = "@grasp-os/sdk/connector";
-
-/**
- * The readers of standard formats a connector may import too (HTML, XML,
- * zip): an entry of its own, so only a connector that imports it carries
- * their parsers.
- */
-export const sdkFormats = "@grasp-os/sdk/connector/formats";
-
-/** What a connector imports, besides its own files. */
-export const sdkEntries: readonly string[] = [sdkConnector, sdkFormats];
-
-/** Why `importer`, a connector's file, may not import `source`. */
-export const importRefusalOf = (importer: string, source: string): string =>
-  `${importer} imports "${source}": a connector imports ${sdkEntries.join(" or ")} and its own files, nothing else.`;
 
 /**
  * The SDK's modules (build-connectors.ts): each file of its build by its

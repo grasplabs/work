@@ -1,4 +1,6 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import type { DeclaredShapes } from "@grasp-os/runtime/connector/declared";
 import { isPathSegment, validateValue } from "@grasp-os/runtime/host";
 import { z } from "zod";
 
@@ -460,13 +462,10 @@ export const checkMirror = (
     ])
   );
   const skipped = new Map(
-    (spec?.skipped ?? []).map(({ operation, reason }) => {
-      const space = operation.indexOf(" ");
-      return [
-        key(operation.slice(0, space), operation.slice(space + 1)),
-        reason,
-      ];
-    })
+    (spec?.skipped ?? []).map(({ method, path, reason }) => [
+      key(method, path),
+      reason,
+    ])
   );
   /** Why a route of a tool held to the spec is none of its operations. */
   const missing = (route: DeclaredRoute): string => {
@@ -565,4 +564,106 @@ export const checkMirror = (
         "No tool is named from it, but the vendor's operation names say what it is named: derive them again from the vendor's spec.",
     }));
   return [...found, ...unused];
+};
+
+/** A route as connect enforces it: its method, host and whole path. */
+const routeKey = ({
+  method,
+  host,
+  path,
+}: {
+  method: string;
+  host: string;
+  path: string;
+}): string => `${method} ${host}${path}`;
+
+/**
+ * A connector's tools as the mirror rule reads them, from what its isolate
+ * answered: the shapes it declares (`DeclaredShapes`) and the manifest it
+ * makes. Each tool is held to its manifest action's routes, which are what
+ * connect enforces, as the connector declares them (under its `base`,
+ * naming the host where it has several); its shapes' routes must be the
+ * same, or the shapes say of one tool what another does. The manifest
+ * also says what the tool rules read of each tool besides its name
+ * (`declarationProblem`). A tool the manifest doesn't have is a problem
+ * of its own, as is one the manifest has and the shapes don't. Connect's
+ * build calls it as it is, on what a connector's isolate answered.
+ */
+export const mirrorToolsOf = (
+  declared: DeclaredShapes,
+  manifest: ConnectorManifest
+): { tools: MirrorTool[]; problems: MirrorProblem[] } => {
+  const tools: MirrorTool[] = [];
+  const problems: MirrorProblem[] = [];
+  const base = declared.base ?? "";
+  const [onlyHost] = manifest.hosts;
+  const single = manifest.hosts.length === 1 ? onlyHost : undefined;
+  for (const [name, each] of Object.entries(declared.tools)) {
+    const action = Object.hasOwn(manifest.actions, name)
+      ? manifest.actions[name]
+      : undefined;
+    if (action === undefined) {
+      problems.push({ tool: name, message: "It isn't in its manifest." });
+      continue;
+    }
+    const { routes, mail, resource } = action;
+    const off = routes.find(({ path }) => !path.startsWith(`${base}/`));
+    if (off !== undefined) {
+      problems.push({
+        tool: name,
+        message: `Its manifest's route ${routeKey(off)} isn't under the connector's base ${JSON.stringify(base)}.`,
+      });
+      continue;
+    }
+    // As the connector declares them: under its base, and naming the
+    // host only where it has several (the runtime's api.ts `routeOf`).
+    const texts = routes.map(
+      ({ method, host, path }) =>
+        `${method} ${host === single ? "" : host}${path.slice(base.length)}`
+    );
+    const enforced = routes.map(routeKey);
+    const shaped = each.routes.map((text) => {
+      const route = readRoute(text);
+      const host = route?.host ?? single;
+      return route === undefined || host === undefined
+        ? text
+        : routeKey({
+            method: route.method,
+            host,
+            path: `${base}${route.path}`,
+          });
+    });
+    if (
+      shaped.length !== enforced.length ||
+      shaped.some((route, index) => route !== enforced[index])
+    ) {
+      problems.push({
+        tool: name,
+        message: `Its shapes declare the routes ${shaped.join(", ") || "none"}, and its manifest ${enforced.join(", ") || "none"}: a tool's shapes are of the routes connect lets it call.`,
+      });
+      continue;
+    }
+    tools.push({
+      name,
+      routes: texts,
+      args: each.args,
+      returns: each.returns,
+      ruled: {
+        paths: routes.map((route) => route.path),
+        mail:
+          mail === undefined || resource === null
+            ? undefined
+            : { mailbox: resource, sortsOnly: mail === true },
+      },
+    });
+  }
+  for (const name of Object.keys(manifest.actions)) {
+    if (!Object.hasOwn(declared.tools, name)) {
+      problems.push({
+        tool: name,
+        message: "Its manifest has it, but it declares no such tool.",
+      });
+    }
+  }
+  return { tools, problems };
 };

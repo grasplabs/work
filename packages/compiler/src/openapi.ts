@@ -10,8 +10,8 @@ import {
   signInScopesSchema,
 } from "@grasp-os/runtime/connector";
 import { isRecord } from "@grasp-os/shared/json";
-import { dereference, upgrade, validate } from "@scalar/openapi-parser";
 
+import { documentOf, SpecError } from "./openapi-document.ts";
 import {
   built,
   fieldsOf,
@@ -21,6 +21,7 @@ import {
   schemaOf,
 } from "./openapi-schemas.ts";
 import type { Modifiable, Reading, Schema } from "./openapi-schemas.ts";
+import { shortened } from "./shortened.ts";
 import {
   isNamePart,
   isRouteMethod,
@@ -44,9 +45,9 @@ const specMethods = [
 ] as const;
 
 // The OpenAPI generator's reading of a spec (GRA-2319): a vendor's spec, read
-// by a conformant parser (Scalar's: validated, upgraded to 3.1 and
-// dereferenced, with nothing fetched), as the tools it becomes, one per
-// operation. The generator writes them as source (openapi-source.ts) and
+// by a conformant parser (Scalar's: upgraded to 3.1 and dereferenced,
+// with nothing fetched, each part read checked first: openapi-document.ts),
+// as the tools it becomes, one per operation. The generator writes them as source (openapi-source.ts) and
 // the mirror check holds tools to them (mirror.ts).
 //
 // A spec is a vendor's text, so it is read as hostile: every name it gives
@@ -56,9 +57,6 @@ const specMethods = [
 // can't be typed is left out and said: an optional parameter or a field of
 // an answer is dropped, which makes a narrower tool, and an operation that
 // can't be called without it is skipped with the reason.
-
-/** The largest spec read: the largest public ones are about 7 MB. */
-const specMaxBytes = 16 * 1024 * 1024;
 
 /** How long a description may be; the rest is cut. */
 const descriptionMaxLength = 1000;
@@ -132,8 +130,16 @@ export interface SpecOperation {
 }
 
 /** An operation that became no tool, and why. */
+/** A method OpenAPI names an operation by. */
+export type SpecMethod = (typeof specMethods)[number];
+
+/**
+ * An operation the spec has and no tool is made from: its method and its
+ * path as the spec keys it, in full, and why.
+ */
 export interface SkippedOperation {
-  readonly operation: string;
+  readonly method: SpecMethod;
+  readonly path: string;
   readonly reason: string;
 }
 
@@ -148,20 +154,12 @@ export interface Spec {
   readonly skipped: readonly SkippedOperation[];
 }
 
-/** A spec that can't be read at all. */
-export class SpecError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SpecError";
-  }
-}
-
 type Node = Readonly<Record<string, unknown>>;
 
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-const quoted = (value: string): string => JSON.stringify(value);
+const quoted = (value: string): string => JSON.stringify(shortened(value));
 
 const sha256 = async (input: string): Promise<string> => {
   const digest = await crypto.subtle.digest(
@@ -631,8 +629,6 @@ const descriptionOf = (operation: Node, fallback: string): string => {
 interface Candidate {
   /** Unnamed until every operation's standard name is known. */
   readonly operation: SpecOperation;
-  /** The operation as the spec keys it: its method and path. */
-  readonly label: string;
   readonly operationId: string | undefined;
   readonly family: string;
   readonly action: string | undefined;
@@ -749,7 +745,6 @@ const candidateOf = (from: Source): Candidate => {
       args: args.descriptor,
       ...answered,
     },
-    label: `${method} ${from.key}`,
     // A vendor's name that is a standard action would name the route as
     // one it isn't (a POST named `delete`): no name, as the mirror rule has it.
     operationId:
@@ -795,7 +790,8 @@ const named = (
       action === undefined ? undefined : toolName(candidate.family, action);
     if (name === undefined || taken.has(name)) {
       skipped.push({
-        operation: candidate.label,
+        method: candidate.operation.method,
+        path: candidate.operation.path,
         reason:
           name === undefined
             ? "It needs a plain operation name for its tool's name, and has none."
@@ -805,14 +801,16 @@ const named = (
     }
     if (isNeverTool(name)) {
       skipped.push({
-        operation: candidate.label,
+        method: candidate.operation.method,
+        path: candidate.operation.path,
         reason: `Its tool, ${name}, is named for what Grasp never does.`,
       });
       continue;
     }
     if (isNeverPath(`${base}${candidate.operation.path}`)) {
       skipped.push({
-        operation: candidate.label,
+        method: candidate.operation.method,
+        path: candidate.operation.path,
         reason: "Its path names what Grasp never does.",
       });
       continue;
@@ -821,23 +819,6 @@ const named = (
     operations.push({ ...candidate.operation, name });
   }
   return operations;
-};
-
-/** The spec as a document: validated, as OpenAPI 3.1, every reference resolved. */
-const documentOf = async (input: string): Promise<Node> => {
-  if (new TextEncoder().encode(input).byteLength > specMaxBytes) {
-    throw new SpecError("The spec is larger than 16 MiB.");
-  }
-  const checked = await validate(input);
-  if (!checked.valid) {
-    const message = checked.errors[0]?.message ?? "it can't be read";
-    throw new SpecError(`The spec isn't valid OpenAPI: ${message}`);
-  }
-  const { specification } = upgrade(checked.specification);
-  if (specification === null) {
-    throw new SpecError("The spec's OpenAPI version isn't one read here.");
-  }
-  return record(dereference(specification).schema);
 };
 
 /** A sign-in that asks for the scopes its tools need, and no others. */
@@ -869,14 +850,18 @@ const neededAuth = (
 /**
  * Reads a spec as tools: what both the generator and the mirror check work
  * from. `url` is where the spec was read from. Throws `SpecError` for a
- * spec that isn't valid OpenAPI or names no plain HTTPS server.
+ * spec that can't be read as OpenAPI (openapi-document.ts) or names no
+ * plain HTTPS server.
  */
 export const readSpec = async (
   input: string,
   url: string,
   scheme?: string
 ): Promise<Spec> => {
-  const document = await documentOf(input);
+  const document = documentOf(
+    input,
+    specMethods.map((method) => method.toLowerCase())
+  );
   const { host, base } = serverOf(document, url);
   const global = list(document.security);
   const skipped: SkippedOperation[] = [];
@@ -887,15 +872,19 @@ export const readSpec = async (
     operation: Node;
   }[] = [];
   for (const [key, item] of Object.entries(record(document.paths))) {
+    // An extension, not a path (OpenAPI's Paths Object).
+    if (key.startsWith("x-")) {
+      continue;
+    }
     for (const method of specMethods) {
       const operation = record(item)[method.toLowerCase()];
       if (!isRecord(operation)) {
         continue;
       }
-      const label = `${method} ${key}`;
       if (!isRouteMethod(method)) {
         skipped.push({
-          operation: label,
+          method,
+          path: key,
           reason: "Its method isn't one a connector may call.",
         });
       } else if (
@@ -904,7 +893,8 @@ export const readSpec = async (
         operations.push({ key, method, item: record(item), operation });
       } else {
         skipped.push({
-          operation: label,
+          method,
+          path: key,
           reason: "Its path isn't one a route may take.",
         });
       }
@@ -935,7 +925,7 @@ export const readSpec = async (
       if (!(error instanceof OperationError)) {
         throw error;
       }
-      skipped.push({ operation: `${method} ${key}`, reason: error.message });
+      skipped.push({ method, path: key, reason: error.message });
     }
   }
   const tools = named(candidates, base, skipped);
