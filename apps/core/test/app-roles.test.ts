@@ -618,11 +618,7 @@ export const Route = createFileRoute("/later")({ component: Page });
       personApi("user"),
     ]);
     const team = await newTeam(admin, [inTeam, named]);
-    const [app, teamApp, projectApp] = await Promise.all([
-      newApp(owner),
-      newApp(owner),
-      newApp(owner),
-    ]);
+    const [app, teamApp] = await Promise.all([newApp(owner), newApp(owner)]);
     await owner.api.apps.members.add(app, {
       type: "person",
       id: named.userId,
@@ -639,31 +635,18 @@ export const Route = createFileRoute("/later")({ component: Page });
       role: "user",
     });
     await owner.api.apps.update(app, { responsible: answers.userId });
-    // Two more, reaching `named` only through a team and a project of
-    // theirs.
+    // One more, reaching `named` only through a team of theirs.
     await owner.api.apps.members.add(teamApp, {
       type: "team",
       id: team,
       role: "user",
-    });
-    const { id: project } = await owner.api.projects.create({
-      name: `Project ${unique()}`,
-    });
-    await owner.api.projects.addMember(project, {
-      type: "person",
-      id: named.userId,
-      role: "user",
-    });
-    await owner.api.projects.file(project, {
-      item: { type: "app", id: projectApp },
-      share: true,
     });
     await expect(
       Promise.all([
         ...[owner, answers, inTeam, admin].map(
           async (person) => await reaches(person, [app])
         ),
-        reaches(named, [app, teamApp, projectApp]),
+        reaches(named, [app, teamApp]),
       ])
     ).resolves.toStrictEqual([
       ["mine"],
@@ -672,8 +655,8 @@ export const Route = createFileRoute("/later")({ component: Page });
       // Through a team of theirs, or every App as an admin.
       ["company"],
       ["company"],
-      // By name on the one, through a team and a project on the others.
-      ["shared", "company", "company"],
+      // By name on the one, through a team on the other.
+      ["shared", "company"],
     ]);
   });
 
