@@ -672,7 +672,10 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
 
 /** What a sync's page tells `keepRead`. */
-type KeptPage = Pick<SyncRead, "provenance" | "changed" | "deleted" | "relist">;
+type KeptPage = Pick<
+  SyncRead,
+  "provenance" | "changed" | "deleted" | "relist" | "changes"
+>;
 
 /**
  * What a read's audit event counts: its events, or the records a sync's
@@ -694,6 +697,21 @@ const lostOf = (sync: KeptPage | undefined, at: number) =>
   sync?.relist === true
     ? { lostAt: sql`coalesce(${eventSources.lostAt}, ${at})` }
     : {};
+
+/**
+ * What keeping a read sets `failures` to: none in a row. Not for a sync's
+ * listing page once the source reached `failedLimit`: one that failed
+ * (a restart on the checkpoint its restart's own listing ended with,
+ * say) stays failed through the listing it reads again, so failing again
+ * records nothing new and keeps the long wait, until a page of changes
+ * is kept, whose commit clears the restart (sync-index.ts). Below the
+ * limit a listing page resets it, so a long listing's scattered failures
+ * never add up to it.
+ */
+const failuresOf = (sync: KeptPage | undefined): number | SQL =>
+  sync === undefined || sync.changes
+    ? 0
+    : sql`CASE WHEN ${eventSources.failures} < ${failedLimit} THEN 0 ELSE ${eventSources.failures} END`;
 
 /**
  * When a read's source is due next, as keeping it sets: at once with more
@@ -809,7 +827,7 @@ const keepRead = async (
     .update(eventSources)
     .set({
       cursor: found.cursor,
-      failures: 0,
+      failures: failuresOf(sync),
       ...(found.hasMore ? {} : { readAt }),
       ...nextPollOf(found.hasMore, sync, done.getTime()),
       updatedAt: done,
@@ -1110,10 +1128,11 @@ const readSource = async (
  * next). The caller reads it only while the outbox has room for a read
  * (`eventsPerRead`), never less than its largest page (`pagePartsMax`).
  * The source stays leased until the commit, and is then due as the page
- * says: at once with more to read, else in a minute. A page staged for nothing (the index refused it, or
- * the connection's owner's erasure began) keeps nothing; one whose
- * keeping wrote nothing (the source dropped, the erasure begun since) is
- * never committed, the source left leased. A listing that ends having
+ * says: at once with more to read, else in a minute. A page staged for
+ * nothing (the index refused it, or the connection's owner's erasure
+ * began) keeps nothing; one whose keeping wrote nothing (the source
+ * dropped, the erasure begun since) is never committed, the source left
+ * leased. A listing that ends having
  * seen nothing while the index holds records (`empty`) is a failed read:
  * nothing is deleted, and the next read takes the listing's last page
  * again, from the same checkpoint. Its last page committed, a listing that

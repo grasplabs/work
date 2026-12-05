@@ -5,7 +5,6 @@ import {
   deliveredConnectorEventSchema,
   recordsChangedSchema,
 } from "@grasp-os/shared/workflows";
-import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import {
   afterEach,
@@ -74,6 +73,13 @@ let hidden = false;
  */
 let cycling = false;
 
+/**
+ * The time before which Pipedrive no longer answers changes, as a vendor
+ * expires its change tokens: a list of deals updated since an earlier time
+ * is refused (`since_expired`), which the sync takes as `restart`.
+ */
+let expiredBefore: string | null = null;
+
 /** The accounts Pipedrive has signed in so far: each key is another's. */
 let accounts = 0;
 
@@ -130,6 +136,12 @@ const nextCursorOf = (
 const dealsPage = (query: URLSearchParams): Response => {
   const statuses = (query.get("status") ?? "open,won,lost").split(",");
   const since = query.get("updated_since");
+  if (since !== null && expiredBefore !== null && since < expiredBefore) {
+    return Response.json(
+      { success: false, error: "since_expired" },
+      { status: 400 }
+    );
+  }
   const sortBy = query.get("sort_by") === "update_time" ? "update_time" : "id";
   const found = (hidden ? [] : deals)
     .filter(
@@ -341,18 +353,11 @@ const moveTo = async (
 };
 
 /**
- * Has the changes checkpoint of connection `id`'s index expire, as a
- * vendor expires a change token: the index keeps it, committing nothing,
- * and the sync can no longer go on from it.
+ * Has Pipedrive expire every checkpoint of changes it issued so far: one
+ * from any time up to now it no longer answers.
  */
-const expire = async (id: string): Promise<void> => {
-  await runInDurableObject(indexOf(id), (_instance, state) => {
-    state.storage.sql.exec(
-      "UPDATE checkpoints SET checkpoint = ? WHERE stream = ?",
-      "expired",
-      "changes"
-    );
-  });
+const expireChanges = (): void => {
+  expiredBefore = tick();
 };
 
 /** The audit events of reading a sync and of its failing. */
@@ -422,7 +427,10 @@ const gate = () => {
 const utf8Length = (text: string): number =>
   new TextEncoder().encode(text).length;
 
-/** Each record as near 16 KiB of UTF-8 JSON as `fill` allows, the most a record may be. */
+/**
+ * Each record as near 16 KiB of UTF-8 JSON as `fill` allows, the most a
+ * record may be.
+ */
 const fullTitle = (dealId: number, fill: string): string => {
   const record = {
     id: String(dealId),
@@ -460,6 +468,7 @@ describe("a sync connect reads where a listener names it", () => {
     instead = undefined;
     hidden = false;
     cycling = false;
+    expiredBefore = null;
     google = googleEventsFake();
     clock = clockStart;
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -875,50 +884,64 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("fails the source when the sync restarts on the first changes read after the listing a restart began", async () => {
+  it("fails the source once, however long the sync goes on restarting on the checkpoint its own listing ends with", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
     await sync([listener]);
     await delivered();
-    await moveTo(id, "changes", "not a checkpoint");
+    expireChanges();
     later();
+    // The restart: the source lists from the start.
     await sync([listener]);
     later();
-    // The listing from the start, whole in one page, ends.
+    // The listing, whole in one page, ends at the time it began, which
+    // Pipedrive expired already.
     await sync([listener]);
-    // Its checkpoint, from when it began, expired meanwhile.
-    await expire(id);
     later();
     await sync([listener]);
     const failed = await theSource(id);
+    const failedWait = failed.poll_at - Date.now();
+    for (let hour = 0; hour < 2; hour += 1) {
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- the listing again
+      await sync([listener]);
+      later();
+      // oxlint-disable-next-line no-await-in-loop -- and the restart again
+      await sync([listener]);
+    }
+    const after = await theSource(id);
     const failedEvents = await audited();
     expect({
-      wait: failed.poll_at - Date.now(),
-      failures: failed.failures,
+      failed: [failed.failures, failedWait],
+      after: [after.failures, after.poll_at - Date.now()],
       audited: failedEvents.filter(
         ([action]) => action === "connection.events.failed"
       ),
     }).toStrictEqual({
-      wait: 60 * 60_000,
-      failures: 10,
+      failed: [10, 60 * 60_000],
+      after: [12, 60 * 60_000],
       audited: [["connection.events.failed", { type, failures: 10 }]],
     });
   });
 
   it("lists from the start again, failing nothing, on a restart after changes were read since the last one", async () => {
-    const { id, listener } = await connected();
+    const { listener, id } = await connected();
     putEach(1, 3);
     await sync([listener]);
     await delivered();
-    await moveTo(id, "changes", "not a checkpoint");
+    expireChanges();
     later();
     await sync([listener]);
+    put(2, { status: "won" });
     later();
+    // The listing, ending at a time Pipedrive still answers.
     await sync([listener]);
+    await delivered();
     later();
     // A page of changes, read from the listing's checkpoint.
     await sync([listener]);
-    await expire(id);
+    await delivered();
+    expireChanges();
     later();
     await sync([listener]);
     const restarted = await theSource(id);
@@ -936,6 +959,33 @@ describe("a sync connect reads where a listener names it", () => {
       lost: true,
       failedEvents: [],
     });
+  });
+
+  it("fails nothing of a long listing whose pages fail now and then, more often in all than the limit", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 1200);
+    for (let page = 0; page < 11; page += 1) {
+      instead = () => Response.json({ error: "Broken" }, { status: 500 });
+      // oxlint-disable-next-line no-await-in-loop -- a page that fails
+      await sync([listener]);
+      later();
+      // oxlint-disable-next-line no-await-in-loop -- then reads
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    await sync([listener]);
+    await delivered();
+    const source = await theSource(id);
+    const changes = await indexOf(id).checkpoint("changes");
+    const failedEvents = await audited();
+    expect({
+      failures: source.failures,
+      listed: changes.checkpoint !== null,
+      failedEvents: failedEvents.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({ failures: 0, listed: true, failedEvents: [] });
   });
 
   it("lists from the start again, failing nothing, when the sync restarts in a listing begun because changes left a record out", async () => {

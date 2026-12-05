@@ -154,6 +154,8 @@ export interface SyncRead {
   relist: boolean;
   /** Whether it ends a listing, so the source has its place again. */
   ends: boolean;
+  /** Whether it is a page of changes, whose commit clears a restart. */
+  changes: boolean;
   /** Commits the page, once its events are kept. */
   commit: () => Promise<CommitOutcome>;
 }
@@ -256,9 +258,9 @@ const stillReadFor = async (
  * events.ts is to keep of it and how to commit it, or why nothing was
  * staged (`NotStaged`), the source then read again by a later sync. A
  * `restart` gives up the listing under way, so the source lists from the
- * start; a second one before a page of changes committed since fails the source
- * (`failsSource`), as does a listing that comes back to a checkpoint it
- * already reached, which is given up too.
+ * start; a second one before a page of changes committed since fails the
+ * source (`failsSource`), as does a listing that comes back to a
+ * checkpoint it already reached, which is given up too.
  */
 export const readSyncPage = async (
   env: Env,
@@ -348,6 +350,7 @@ export const readSyncPage = async (
     // Until then nothing sends them.
     relist: mode === "changes" && !isWhole(page, mode),
     ends: mode === "listing" && !page.hasMore,
+    changes: mode === "changes",
     // Committed as soon as its events are in the outbox, durably: a page
     // core never takes (48 failed deliveries, rejected, its connection
     // disconnected) is lost to core while the index moved on, so a changed

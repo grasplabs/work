@@ -618,9 +618,10 @@ export class SyncIndex extends DurableObject<Env> {
    * Commits the staged page `pageId`: moves the index and the stream's
    * checkpoint, and, for a listing's last page, tombstones what the
    * listing didn't see and moves the changes on to its checkpoint. The
-   * same page again changes nothing; a page that isn't staged, or no longer fits where the index is, is refused; a
-   * listing that saw nothing is left unfinished (`empty`) unless
-   * `options.emptyListing` says it is real.
+   * same page again changes nothing; a page that isn't staged, or no
+   * longer fits where the index is, is refused; a listing that saw
+   * nothing is left unfinished (`empty`) unless `options.emptyListing`
+   * says it is real.
    */
   async commit(
     pageId: string,
