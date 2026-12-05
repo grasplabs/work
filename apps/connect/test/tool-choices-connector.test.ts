@@ -759,6 +759,60 @@ describe("a connector's tool's choice, as its list changes", () => {
     });
   });
 
+  it("left for a tool its list doesn't hold, is cleared by a read that finds its tool listed again, so that tool, maybe another, starts unchosen", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    const agent = chatAgent(ada);
+    await set(ada, connectionId, "list_issues", "read");
+    await set(ada, connectionId, "save_issue", "write");
+    // As a release before this one left it: its tool dropped from the
+    // list kept, its choice kept; the server lists another by its name.
+    await env.DB.prepare(
+      "DELETE FROM connection_tools WHERE connection_id = ? AND name = 'save_issue'"
+    )
+      .bind(connectionId)
+      .run();
+    linear.tools = [
+      ...linear.tools.filter(({ name }) => name !== "save_issue"),
+      anotherSaveIssue,
+    ];
+    const before = await listChanges(connectionId);
+    await listExpires(connectionId);
+    const read = await outcome(
+      callAsIs(agent, { connectionId, action: "list_issues", input: {} })
+    );
+    const sentBefore = toolCalls();
+
+    const call = await outcome(
+      callAsIs(agent, {
+        connectionId,
+        action: "save_issue",
+        input: { team: "Engineering" },
+      })
+    );
+    const changes = await listChanges(connectionId);
+
+    expect({
+      read,
+      stored: await storedChoices(connectionId),
+      call,
+      sent: toolCalls() - sentBefore,
+      changes: changes
+        .slice(before.length)
+        .map(({ added, removed, choicesCleared }) => ({
+          added,
+          removed,
+          choicesCleared,
+        })),
+    }).toStrictEqual({
+      read: "ok",
+      stored: { list_issues: "read" },
+      call: "connect.tool_off",
+      sent: 0,
+      changes: [{ added: 1, removed: 0, choicesCleared: 1 }],
+    });
+  });
+
   it("is kept while its list can't be read, whole or in part, as a list cut off isn't one that dropped its tool", async () => {
     const ada = admin();
     const connectionId = await connectLinear(await addLinear(), ada, "shared");

@@ -709,11 +709,18 @@ const currentList = async (
         ),
       })
       .where(and(eq(connections.id, connection.id), condition));
-  // What each tool may do was chosen for the tool listed then: a tool the
-  // list no longer holds loses its choice, so one listed again by its name,
-  // which may be another tool, starts unchosen (tool-choices.ts). Only a
-  // list read whole gets here: one that failed, even in part, threw above.
-  const choicesUnlisted = sql`${connectionToolChoices.connectionId} = ${connection.id} AND ${connectionToolChoices.tool} NOT IN (SELECT "listed"."value" FROM json_each(${JSON.stringify(tools.map(({ name }) => name))}) AS "listed")`;
+  // What each tool may do was chosen for the tool listed then, and a choice
+  // names a tool of the list kept (tool-choices.ts refuses one that
+  // doesn't): a choice of a tool this list doesn't hold goes with it, and
+  // so does one of a tool the list kept until now doesn't hold, left
+  // before this rule held, even if this list holds a tool of that name
+  // again, which may be another tool; both start unchosen. A list emptied
+  // on purpose (signed in again: no read since, `tool_list_read_at` NULL),
+  // read inside the statement, holds no tool to measure by: its choices of
+  // the tools the first read lists stay. Only a connection to a connector
+  // has its list here and in `connection_tools`, and only a list read whole
+  // gets here: one that failed, even in part, threw above.
+  const choicesUnlisted = sql`${connectionToolChoices.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.serverKind} = 'connector' AND (${connectionToolChoices.tool} NOT IN (SELECT "listed"."value" FROM json_each(${JSON.stringify(tools.map(({ name }) => name))}) AS "listed") OR (${connections.toolListReadAt} IS NOT NULL AND ${connectionToolChoices.tool} NOT IN (SELECT ${connectionTools.name} FROM ${connectionTools} WHERE ${connectionTools.connectionId} = ${connection.id}))))`;
   const thisRead: ToolList = {
     tools,
     speaks: listed.speaks,
@@ -752,12 +759,14 @@ const currentList = async (
       : thisRead;
   };
   // An unchanged list is kept as it is, only its freshness moved, while no
-  // choice names a tool outside it, checked in the same statement. One that
-  // does (made before its tool was dropped, as a release before this one
-  // kept it, or left as signing in again emptied the list a server that
-  // lists nothing reads into again) is cleared, and recorded, as a changed
-  // list's are, below; so is any this statement didn't keep, which there
-  // keeps nothing either when another read kept its list first.
+  // choice names a tool outside it (`choicesUnlisted`), checked in the same
+  // statement. One that does (left from before a release that cleared
+  // them, or left as signing in again emptied the list a server that lists
+  // nothing reads into again) is cleared, and recorded, as a changed list's
+  // are, below; so is any this statement didn't keep, which there keeps
+  // nothing either when another read kept its list first. So a choice left
+  // over is cleared at its connection's next kept read, whichever way it
+  // goes, by the same rule, with no migration to find it first.
   const kept = await keptTools(env.DB, connection.id);
   if (
     kept.toSorted(byName).map(toolJson).join("\n") ===
@@ -785,14 +794,15 @@ const currentList = async (
     );
   }
   const writes = [
+    // First: it measures by the list kept until now, which the next two
+    // replace, and by `asAsked`, which keeping the read moves.
+    db
+      .delete(connectionToolChoices)
+      .where(sql`${choicesUnlisted} AND ${asAsked}`),
     db
       .delete(connectionTools)
       .where(and(eq(connectionTools.connectionId, connection.id), asAsked)),
     ...inserts,
-    // Before the read is kept, which moves what `asAsked` compares.
-    db
-      .delete(connectionToolChoices)
-      .where(sql`${choicesUnlisted} AND ${asAsked}`),
     readKept(asAsked),
   ] as const;
   // Recorded once, exactly when the list it read is kept: a first read
