@@ -148,13 +148,13 @@ const Mounted = ({
  * Tells the page when the frame's own App's address refuses its page's
  * module, `entry`, for want of the frame's cookie: the browser kept none,
  * as one set to block every cookie from other sites does, which the page
- * then says in words of its own (`pageFrameNoCookie`). Anything else that
- * stopped the page is said as it is.
+ * then says in words of its own (`pageFrameNoCookie`); whether it did.
+ * Anything else that stopped the page is said as it is.
  */
-const sayIfNoCookie = async (
+const saidNoCookie = async (
   entry: string,
   start: PageStart
-): Promise<void> => {
+): Promise<boolean> => {
   try {
     const asked = await fetch(entry, { method: "HEAD" });
     if (asked.status === 403) {
@@ -162,10 +162,12 @@ const sayIfNoCookie = async (
         { type: pageFrameNoCookie, load: start.load },
         start.host
       );
+      return true;
     }
   } catch {
     // Not reached: the page is said to have stopped as it is.
   }
+  return false;
 };
 
 /** What the router's history tells its subscribers. */
@@ -302,7 +304,10 @@ export const runPage = async (
       )
     );
   } catch (error) {
-    report({ kind: "error", ...describe(error) });
-    await sayIfNoCookie(entry, start);
+    // A browser that keeps no cookie of the App's address is no error of
+    // the App's: its builders' error log hears nothing of it.
+    if (!(await saidNoCookie(entry, start))) {
+      report({ kind: "error", ...describe(error) });
+    }
   }
 };

@@ -40,12 +40,16 @@ const reachesApps = async (origin: string): Promise<boolean> => {
   const address = origin.replace("*", "check");
   const frame = document.createElement("iframe");
   frame.hidden = true;
+  // Its script alone runs, in an origin of none (so it says so as
+  // `"null"`), and nothing of this page's address goes with it.
+  frame.sandbox.value = "allow-scripts";
+  frame.referrerPolicy = "no-referrer";
   frame.src = `${address}${pageCheckPath}`;
   const answered = Promise.withResolvers<boolean>();
   const heard = (event: MessageEvent): void => {
     if (
       event.source === frame.contentWindow &&
-      event.origin === address &&
+      event.origin === "null" &&
       event.data === reached
     ) {
       answered.resolve(true);

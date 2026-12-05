@@ -106,6 +106,9 @@ import type { FrameLink } from "./tab-link.ts";
 // contract is the same in the version current now, never on another
 // (core's app-functions.ts, `pinnedReference`).
 
+/** How long a rendered frame has to answer whether it is still the document its start loaded. */
+const stillThereMs = 2000;
+
 /** What the page shows about a page besides the page itself. */
 export type PageState =
   | { status: "loading" }
@@ -1217,6 +1220,11 @@ const runFrame = <Bundle extends FrameCode>(
   // stopped. A `load` before `ready` (an empty frame's own) is none of
   // its document's.
   let listening: { origin: string; load: string } | undefined;
+  // Once the page rendered, the frame answers at once: one that doesn't
+  // in `stillThereMs` left, and is stopped and offered again promptly.
+  // Until then the start's own time holds, as its first render may keep
+  // it busy.
+  let rendered = false;
   /** Asks the frame whether it is still the document `load` started, and stops it unless it answers. */
   const stillThere = async ({
     origin,
@@ -1229,7 +1237,8 @@ const runFrame = <Bundle extends FrameCode>(
       "mounted",
       (message) => isPong(message, () => frame.contentWindow, origin, load),
       window,
-      stopped.signal
+      stopped.signal,
+      rendered ? stillThereMs : undefined
     );
     frame.contentWindow?.postMessage({ type: pageFramePing, load }, origin);
     try {
@@ -1343,6 +1352,7 @@ const runFrame = <Bundle extends FrameCode>(
       return;
     }
     took.mountedMs = since();
+    rendered = true;
     tell("running");
     onState({ status: "running" });
     // A check that ends the page stops its frame too, as any failure

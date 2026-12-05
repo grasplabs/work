@@ -163,7 +163,7 @@ const isFrameMessage = (event: Event): event is Event & FrameMessage =>
 
 /**
  * Waits for the message `accepts` takes, among those `messages` hears,
- * for at most `pageLimits.stageMs`: then `StageTimeoutError`. However
+ * for at most `ms` (`pageLimits.stageMs`): then `StageTimeoutError`. However
  * it ends (the message, the time, or `signal` stopping it), it no longer
  * listens and its timer is gone.
  */
@@ -197,7 +197,8 @@ export const stage = async (
   name: Stage,
   accepts: (message: FrameMessage) => boolean,
   messages: Pick<EventTarget, "addEventListener">,
-  signal: AbortSignal
+  signal: AbortSignal,
+  ms = pageLimits.stageMs
 ): Promise<void> => {
   // Aborted when the stage ends, which takes every listener below along.
   const ended = new AbortController();
@@ -206,7 +207,7 @@ export const stage = async (
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         reject(new StageTimeoutError(name));
-      }, pageLimits.stageMs);
+      }, ms);
       ended.signal.addEventListener("abort", () => {
         clearTimeout(timer);
       });
