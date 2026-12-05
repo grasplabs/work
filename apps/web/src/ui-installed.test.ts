@@ -70,6 +70,8 @@ const parts: Record<string, () => Promise<unknown>> = {
     await import("@grasp-os/ui/components/data-grid"),
   "components/data-table": async () =>
     await import("@grasp-os/ui/components/data-table"),
+  "components/data-table-skeleton": async () =>
+    await import("@grasp-os/ui/components/data-table-skeleton"),
   "components/date-picker": async () =>
     await import("@grasp-os/ui/components/date-picker"),
   "components/dialog": async () =>
