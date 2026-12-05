@@ -798,6 +798,45 @@ describe("syncing a person's own Drive", () => {
     });
   });
 
+  it("never asks for reconnecting when the company's Workspace settings switched Drive apps off, and reads on once they're on again", async () => {
+    const connectionId = await connected();
+    drive.answer = () =>
+      Response.json(
+        {
+          error: {
+            code: 403,
+            message: "The domain administrators have disabled Drive apps.",
+            errors: [
+              {
+                domain: "global",
+                reason: "domainPolicy",
+                message: "The domain administrators have disabled Drive apps.",
+              },
+            ],
+          },
+        },
+        { status: 403 }
+      );
+    const blocked = await read(connectionId, null).catch(
+      (error: unknown) => error
+    );
+    drive.answer = undefined;
+    drive.owned = [ownedFile("file-0")];
+    drive.contents = { "file-0": "f" };
+    const after = await read(connectionId, null);
+
+    expect({
+      blocked,
+      readAfter: after.items.map(({ id }) => id),
+    }).toMatchObject({
+      blocked: {
+        code: "sync.org_blocked",
+        details: { reason: "domainPolicy" },
+      },
+      readAfter: ["file-0"],
+    });
+  });
+
   it("lists again when Google no longer has the cursor, or it isn't one the sync wrote", async () => {
     const connectionId = await connected();
     drive.changes = { 100: { newStartPageToken: "105", changes: [] } };

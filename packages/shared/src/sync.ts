@@ -338,6 +338,16 @@ export const syncErrors = defineErrorFamily({
    */
   "sync.service_off":
     "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.",
+  /**
+   * The provider refused the service because the company's own settings
+   * there switched it off for Grasp (Drive's `domainPolicy`, when the
+   * customer's Workspace admins switched Drive apps off): not the
+   * connection's, so never fixed by connecting again, and not Grasp's own
+   * switch (`sync.service_off`) either (runtime/connector's
+   * `isOrgBlocked`).
+   */
+  "sync.org_blocked":
+    "Your company's settings at this service don't let Grasp read it, so it couldn't be read. Connecting again won't fix it. Ask whoever manages that service at your company to allow Grasp.",
   /** Not the connection's own account or a place picked on it. */
   "sync.place_refused":
     "This isn't one of the places chosen for this connection.",

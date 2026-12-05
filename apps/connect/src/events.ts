@@ -110,8 +110,8 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // waits longer after each failure, up to an hour, or as long as the
 // provider asks; a source that failed `failedLimit` times in a row is
 // recorded in the audit log, and, when it was refused access (401, 403,
-// 404), read only daily from then on. One whose service isn't switched on
-// for Grasp (`SourceError.serviceOff`) is recorded as failed, never as
+// 404), read only daily from then on. One whose service no connection
+// fixes (`SourceError.noConnectionFixes`) is recorded as failed, never as
 // refused, and waits an hour at least between tries, also while it is
 // being primed. A source is read only while the
 // outbox has room for all a read can find, so it never holds more than
@@ -817,7 +817,7 @@ const failedWait = (
 ): number => {
   // The provider's own wait as it gave it; only a computed one is capped.
   const wait = error?.retryAfterMs ?? Math.min(backoffMs(failures), maxWait);
-  return error?.serviceOff === true ? Math.max(wait, maxWaitMs) : wait;
+  return error?.noConnectionFixes === true ? Math.max(wait, maxWaitMs) : wait;
 };
 
 /**
@@ -827,7 +827,7 @@ const failedWait = (
  * `failedLimit`th failure in a row is recorded in the audit log, once: as
  * refused when the provider refused access, and the source is read only
  * daily for as long as it is; as failed for any other reason, and it goes
- * on being tried. A service not switched on for Grasp (`serviceOff`) is
+ * on being tried. A service no connection fixes (`noConnectionFixes`) is
  * never refused, and waits an hour at least, primed or not: nothing but
  * switching it on changes it. Recorded only if the failure is counted: a
  * read that outlived its lease, its source read on by another sync since,
@@ -843,7 +843,7 @@ const failRead = async (
   const failures = source.failures + 1;
   const sourceError = error instanceof SourceError ? error : undefined;
   const refused =
-    sourceError?.serviceOff !== true &&
+    sourceError?.noConnectionFixes !== true &&
     sourceError?.status !== undefined &&
     !sourceError.throttled &&
     refusedStatuses.has(sourceError.status) &&

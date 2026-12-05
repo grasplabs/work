@@ -23554,6 +23554,10 @@ msgstr "La cuenta de IA de tu empresa ha llegado a su límite. Un administrador 
 msgid "Your company’s name"
 msgstr "El nombre de tu empresa"
 
+#: src/error-words.ts
+msgid "Your company's settings at this service don't let Grasp read it, so it couldn't be read. Connecting again won't fix it. Ask whoever manages that service at your company to allow Grasp."
+msgstr "La configuración de tu empresa en este servicio no permite que Grasp lo lea, así que no se ha podido leer. Volver a conectar no lo soluciona. Pide a quien gestione ese servicio en tu empresa que permita Grasp."
+
 #: src/sign-in-errors.ts
 msgid "Your company's sign-in asked you to sign in first. Sign in again."
 msgstr "El inicio de sesión de tu empresa te pidió que iniciaras sesión primero. Vuelve a iniciar sesión."
