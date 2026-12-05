@@ -152,7 +152,7 @@ const everyCodeCall = ({
   await ok("appsFiles", () => env.appsFiles({ app: ${q(app)} }));
   await ok("appsVersions", () => env.appsVersions({ app: ${q(app)} }));
   await ok("appsCall", () => env.appsCall({ app: ${q(app)}, request: { reference: { name: "notes.titles", kind: "query" }, args: {} } }));
-  await ok("buildBlueprints", () => env.buildBlueprints(), some);
+  await ok("buildBlueprints", () => env.buildBlueprints(), (listed) => listed.some(({ permissions }) => some(permissions)));
   const draft = await ok("buildFiles", () => env.buildFiles({ app: ${q(app)} }));
   await ok("buildWrite", () => env.buildWrite({ app: ${q(app)}, changes: { "docs/notes.md": "# Notes\\n" }, revision: draft.revision }));
   await ok("buildCall", () => env.buildCall({ app: ${q(app)}, method: "notes.titles", args: {} }));
@@ -299,10 +299,17 @@ describe("what the agent's capabilities answer", setUpTime, () => {
     const colleague = await signedInApi(idp, "user");
     const { app } = await liveNotes(builder);
     const { id: ledger } = await builder.api.apps.create({ name: "Ledger" });
-    await builder.api.apps.blueprints.mark(
-      ledger,
-      await release(builder, ledger, { "notes.md": "ledger" })
-    );
+    const ledgerVersion = await release(builder, ledger, {
+      "notes.md": "ledger",
+    });
+    // Granted before it is marked: a permission its blueprint declares.
+    await requestGranted(idp, builder, {
+      subject: { type: "app", appId: ledger },
+      object: { type: "platform" },
+      actions: ["statistics"],
+      binding: "STATS",
+    });
+    await builder.api.apps.blueprints.mark(ledger, ledgerVersion);
     const shared = await mailConnection([], mailWithSearch, {
       audience: "everyone",
     });

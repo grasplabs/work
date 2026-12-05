@@ -7,7 +7,6 @@ import {
   oneOf,
   opt,
   str,
-  unknown,
 } from "@earendil-works/pi-schema";
 import type { BrainPack } from "@grasp-os/runtime/app";
 import { delegateActorOf } from "@grasp-os/shared/audit";
@@ -35,7 +34,7 @@ import type {
   WhoKnows,
 } from "./brain-recall.ts";
 import { brainGaps } from "./brain-rpc.ts";
-import { searchBrainFor } from "./brain-search.ts";
+import { searchAnswer, searchBrainFor } from "./brain-search.ts";
 import {
   brainCompanyMemoryRead,
   brainCompanyVersionRead,
@@ -426,10 +425,7 @@ const searchBrainCapability = defineCapability({
       description: "The question, in words.",
     }),
   }),
-  returns: unknown({
-    description:
-      "What the brain holds for it, in the shape the recall before a question has: `evidence`, `memories`, `contested`, `notFound`, `truncated` and `lookElsewhere`.",
-  }),
+  returns: searchAnswer,
   run: async (call, { question }) =>
     await searchBrainFor(call.env, call.scope, question),
 });

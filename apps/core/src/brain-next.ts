@@ -550,6 +550,8 @@ const newSourceSchema = z.strictObject({
 /** The most characters of a question `recallAs` takes, as the Brain's contract says. */
 export { questionMaxLength as recallQuestionMaxLength } from "@grasp-os/brain-next/contract";
 export { removalsMax } from "@grasp-os/brain-next/contract";
+/** The kinds of memory, as a pack names each (`PackMemory.type`). */
+export { memoryTypes } from "@grasp-os/brain-next/contract";
 /** The longest group name the Brain takes: a reader whose name is longer is nobody. */
 export {
   eventsPerAddMax,

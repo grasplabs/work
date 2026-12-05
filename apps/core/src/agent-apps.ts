@@ -500,10 +500,22 @@ export const appsApi: AgentApi = {
             }),
           ]),
           provenance: nullable(
-            unknown({
-              description:
-                "Where what the call read comes from: each connection it read, with the resources its connector named.",
-            })
+            obj(
+              {
+                connections: arr(
+                  obj({ connectionId: str(), resources: arr(str()) })
+                ),
+                recalled: arr(nullable(str())),
+                truncated: bool({
+                  description:
+                    "Some resources read were left out: past the most named, only the connection is.",
+                }),
+              },
+              {
+                description:
+                  "Where what the call read comes from: each connection it read, with the resources its connector named, and what its recall read.",
+              }
+            )
           ),
           manifestHash: nullable(str()),
           generations: opt(

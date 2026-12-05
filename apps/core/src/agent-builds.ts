@@ -2712,7 +2712,17 @@ systems only through its connections.`,
           markedBy: nullable(str()),
           markedAt: str(),
           permissions: arr(
-            unknown({ description: "A permission an App from it declares." })
+            obj(
+              {
+                object: obj({
+                  type: lit("platform"),
+                  teams: opt(arr(str())),
+                }),
+                actions: arr(str()),
+                binding: str(),
+              },
+              { description: "A permission an App from it declares." }
+            )
           ),
         })
       ),
