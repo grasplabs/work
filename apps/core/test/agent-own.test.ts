@@ -109,7 +109,7 @@ describe("a person's own agents", slow, () => {
       take: await outcome(
         connections.removeAgentDocument(mine.id, document.id)
       ),
-      settings: await outcome(connections.agentSettings(mine.id)),
+      agent: await outcome(connections.agent(mine.id)),
       reach: await outcome(
         connections.setAgentReach(mine.id, true, { who: "everyone" })
       ),
@@ -149,10 +149,9 @@ describe("a person's own agents", slow, () => {
     await ann.api.connections.changeAgent(mine.id, said("Scribe two"));
     await ann.api.connections.setAgentPaused(mine.id, true);
     const paused = await ann.api.connections.ownAgents();
-    // Its owner has no audience, class or wake-up to set for it either.
-    const ownSettings = await outcome(
-      ann.api.connections.agentSettings(mine.id)
-    );
+    // Its owner reads it by its ID, with no audience, class or wake-up
+    // to set for it either.
+    const ownRead = await ann.api.connections.agent(mine.id);
     await ann.api.connections.deleteAgent(mine.id);
     const events = await allEvents();
     const recorded = events.filter(({ target }) => target?.id === mine.id);
@@ -164,7 +163,11 @@ describe("a person's own agents", slow, () => {
       untouched: untouched.map(({ name, state }) => [name, state]),
       documents: await outcome(ann.api.connections.agentDocuments(mine.id)),
       paused: paused.map(({ name, state }) => [name, state]),
-      ownSettings,
+      ownRead: {
+        name: ownRead.name,
+        settings: ownRead.settings,
+        wakes: ownRead.wakes,
+      },
       after: await ann.api.connections.ownAgents(),
       keptDocuments: await env.DB.prepare(
         "SELECT count(*) AS n FROM agent_documents WHERE agent_id = ?"
@@ -182,7 +185,7 @@ describe("a person's own agents", slow, () => {
       // Deleted, it is no agent of theirs: refused as any ID is.
       documents: "role.forbidden",
       paused: [["Scribe two", "paused"]],
-      ownSettings: "role.forbidden",
+      ownRead: { name: "Scribe two", settings: null, wakes: [] },
       after: [],
       keptDocuments: { n: 0 },
       actions: [

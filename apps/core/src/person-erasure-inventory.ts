@@ -281,6 +281,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.brain_default_reads": {
     none: "which App or workflow read the Brain by default: its subject is one of those, by id, never a person",
   },
+  "core.brain_outside_reads": {
+    none: "which App or workflow the Brain handed what it kept of a connection: its subject is one of those, by id, never a person",
+  },
   "core.run_state_writers": {
     none: "which runs a run started from the kept state of: its writer is a run, by id, never a person",
   },
@@ -789,6 +792,8 @@ export const reviewedPersonColumns: Readonly<
   "core.blueprints": ["marked_by"],
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
+  // An App or a workflow, never a person (`brain_outside_reads` above).
+  "core.brain_outside_reads": ["subject_id", "subject_type"],
   "core.brain_gap_states": ["answered_by"],
   "core.brain_run_sources": ["person_id"],
   "core.brain_uploads": ["uploaded_by"],

@@ -111,6 +111,12 @@ export abstract class ConversationObject extends CoreObject {
     return await this.conversation.isPrivateRead(...args);
   }
 
+  async mustConfirmForOthers(
+    ...args: Parameters<AgentConversation["mustConfirmForOthers"]>
+  ) {
+    return await this.conversation.mustConfirmForOthers(...args);
+  }
+
   async markPrivateRead(
     ...args: Parameters<AgentConversation["markPrivateRead"]>
   ) {

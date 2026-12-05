@@ -19391,6 +19391,10 @@ msgid "This chat has become too long. Start a new chat to continue."
 msgstr "Deze chat is te lang geworden. Begin een nieuwe chat om verder te gaan."
 
 #: src/chat/approval-parts.tsx
+msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
+msgstr "Deze chat heeft privégegevens gelezen of iets wat andere mensen schreven. Controleer elke waarde voordat je het goedkeurt."
+
+#: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Deze chat heeft privégegevens gelezen, en dit kan ze met anderen delen."
 

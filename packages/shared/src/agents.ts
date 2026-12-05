@@ -201,6 +201,18 @@ export interface AgentWake {
   lastOutcome: string | null;
 }
 
+/** An agent with what core keeps of it besides its record, as its pages show it. */
+export interface AgentDetails extends Agent {
+  /**
+   * Whom it reaches and for whom it has each class; null for the first
+   * agent, whose are Settings › Stephen's, and for a person's own, which
+   * has none.
+   */
+  settings: AgentSettings | null;
+  /** Its wake-ups, the oldest first; none for a person's own. */
+  wakes: AgentWake[];
+}
+
 /**
  * What one agent used of the organization's models in a month: how much,
  * never what was asked or by whom.
@@ -243,8 +255,18 @@ export interface OwnAgentsUsage {
  * only; every change audited.
  */
 export interface AgentsApi {
-  /** Every agent of the company, the first one first, then by name. */
-  agents: () => Promise<Agent[]>;
+  /**
+   * Every agent of the company, the first one first, then by name, each
+   * with whom it reaches and its wake-ups.
+   */
+  agents: () => Promise<AgentDetails[]>;
+  /**
+   * One agent, with whom it reaches and its wake-ups: the person's own,
+   * or one of the company's for its admins. Anyone else is refused
+   * (`role.forbidden`), whatever the ID; another person's own agent is
+   * `agent.unknown` to an admin.
+   */
+  agent: (agentId: string) => Promise<AgentDetails>;
   /**
    * Makes an agent. It starts on, reaching nobody and with every class
    * off: an admin then says whom it answers and what it may do.
@@ -299,11 +321,6 @@ export interface AgentsApi {
    */
   deleteAgent: (agentId: string) => Promise<void>;
   /**
-   * Whom an agent reaches and for whom it has each class. Not the first
-   * agent's, which Settings › Stephen has.
-   */
-  agentSettings: (agentId: string) => Promise<AgentSettings>;
-  /**
    * Turns an agent on or off for people, and says who may reach it. Its
    * maker alone (`{ who: "maker" }`) is refused for the first agent,
    * which nobody made.
@@ -342,8 +359,6 @@ export interface AgentsApi {
    * they used this month and the month before, the most spent first.
    */
   ownAgentsUsage: () => Promise<OwnAgentsUsage[]>;
-  /** An agent's wake-ups, the oldest first. */
-  agentWakes: (agentId: string) => Promise<AgentWake[]>;
   /**
    * Makes a wake-up: a schedule, the person it works for and what it is
    * asked each time. Kept as a setting: nothing fires it until agents work

@@ -33,6 +33,14 @@ const said = (personId: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** The first agent's wake-ups, as `api` reads them with the agent. */
+const kept = async (
+  api: Awaited<ReturnType<typeof signedInApi>>["api"]["connections"]
+) => {
+  const { wakes } = await api.agent(chatAgentId);
+  return wakes;
+};
+
 /** The company's own admin and a member a wake-up can work for. */
 const setUp = async () => {
   const admin = await signedInApi(idp, "admin");
@@ -69,7 +77,7 @@ describe("an agent's wake-ups", setUpTime, () => {
     const made = await wakes.makeAgentWake(chatAgentId, said(person.userId));
 
     const tried = async (api: typeof wakes) => ({
-      reads: await outcome(api.agentWakes(chatAgentId)),
+      reads: await outcome(api.agent(chatAgentId)),
       makes: await outcome(api.makeAgentWake(chatAgentId, said(admin.userId))),
       pauses: await outcome(api.setAgentWakePaused(made.id, true)),
       deletes: await outcome(api.deleteAgentWake(made.id)),
@@ -82,10 +90,15 @@ describe("an agent's wake-ups", setUpTime, () => {
       deletes: refused,
     };
     await expect(tried(person.api.connections)).resolves.toStrictEqual(all);
-    // Still there, on, as it was made.
-    await expect(wakes.agentWakes(chatAgentId)).resolves.toMatchObject([
-      { id: made.id, state: "on", personId: person.userId },
-    ]);
+    // Still there, on, as it was made: with its agent, and in the list.
+    const listed = await wakes.agents();
+    expect({
+      read: await kept(wakes),
+      listed: listed.find(({ id }) => id === chatAgentId)?.wakes,
+    }).toMatchObject({
+      read: [{ id: made.id, state: "on", personId: person.userId }],
+      listed: [{ id: made.id, state: "on", personId: person.userId }],
+    });
   });
 
   it("refuse what isn't a wake-up, and keep nothing of it", async () => {
@@ -122,7 +135,7 @@ describe("an agent's wake-ups", setUpTime, () => {
       "agent.wake_unknown",
       "agent.wake_unknown",
     ]);
-    await expect(wakes.agentWakes(chatAgentId)).resolves.toStrictEqual([]);
+    await expect(kept(wakes)).resolves.toStrictEqual([]);
   });
 
   it("give one agent no more wake-ups than it may have, however many are made at once", async () => {
@@ -138,9 +151,9 @@ describe("an agent's wake-ups", setUpTime, () => {
           await outcome(wakes.makeAgentWake(chatAgentId, said(person.userId)))
       )
     );
-    const kept = await wakes.agentWakes(chatAgentId);
+    const all = await kept(wakes);
     expect({
-      kept: kept.length,
+      kept: all.length,
       outcomes: outcomes.toSorted(),
     }).toStrictEqual({
       kept: 20,
