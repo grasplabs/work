@@ -57,7 +57,12 @@ const connectionOf = async (
   const reading = { who: who ?? (await opened.builder.api.whoami()) };
   const check = async (): Promise<Identity> =>
     await Promise.resolve(reading.who);
-  const pages = new PagesRpc({ ...env, DB: db }, check, () => check, "no-session");
+  const pages = new PagesRpc(
+    { ...env, DB: db },
+    check,
+    () => check,
+    "no-session"
+  );
   const followed: { release: () => Promise<void> }[] = [];
   const follow = async (pageSize: number, as = lease) => {
     const pushes: Push[] = [];
