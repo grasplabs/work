@@ -25,14 +25,6 @@ interface __BaseEnv_Env {
    */
   DEV_ACCESS_EMAIL?: string;
   /**
-   * The AUD tag of the admin's MCP's own Access application, as the
-   * admin's wrangler.jsonc names it (its src/env.d.ts): a token for it is
-   * taken for a read, never an act or a live socket (src/deployer.ts).
-   * Unset, the MCP's reads are refused. Typed here while no stage's
-   * wrangler.jsonc names it, as the admin's.
-   */
-  CF_ACCESS_MCP_AUD?: string;
-  /**
    * Staging only, for testing: the providers whose platform features go to
    * their usual host on every client (src/deploy/context.ts,
    * `usualHostsOf`). Ignored on production.

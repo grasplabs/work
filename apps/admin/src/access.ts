@@ -13,6 +13,8 @@ import { devStaff, staffOfToken } from "@grasp-os/shared/deployer/access-token";
 import type { AccessEnv, Staff } from "@grasp-os/shared/deployer/access-token";
 import { loopbackHosts } from "@grasp-os/shared/router";
 
+import { adminMcpPath } from "./admin/mcp.ts";
+
 const assertionHeader = "cf-access-jwt-assertion";
 
 /** Methods that change nothing, so a cross-site request can't abuse them. */
@@ -24,9 +26,6 @@ const safeMethods: ReadonlySet<string> = new Set(["GET", "HEAD"]);
  */
 const serverFunctionBase = "/_serverFn/";
 
-/** Where the admin's MCP is served (src/admin/mcp.ts). */
-const mcpPath = "/mcp";
-
 /**
  * Whether a request is an MCP client's call of the admin's MCP: a POST to
  * its path with a JSON body and no `Origin`. MCP clients send no `Origin`,
@@ -35,7 +34,7 @@ const mcpPath = "/mcp";
  * admin keeps its `Origin` and takes the rule below.
  */
 const isMcpRequest = (request: Request, url: URL): boolean =>
-  url.pathname === mcpPath &&
+  url.pathname === adminMcpPath &&
   request.method === "POST" &&
   request.headers.get("origin") === null &&
   (request.headers.get("content-type") ?? "")
@@ -100,7 +99,7 @@ export const withAccess =
     }
     const token = request.headers.get(assertionHeader) ?? "";
     const application =
-      new URL(request.url).pathname === mcpPath ? "mcp" : "pages";
+      new URL(request.url).pathname === adminMcpPath ? "mcp" : "pages";
     const staff = await staffOfToken(token, env, [application]);
     if (staff === null) {
       return forbidden();

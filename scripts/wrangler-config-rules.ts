@@ -487,10 +487,10 @@ const boundWorkers = (config: unknown): string[] =>
  * What lets anything but the admin call the deployer, which installs code
  * into every organization, or leaves it unable to verify the admin's
  * forwarded tokens: a config other than the admin's binding it, or a
- * stage whose deployer doesn't name the admin's Access application (its
- * `CF_ACCESS_AUD` and `CF_ACCESS_ISS`), or either names none, or names
- * another MCP application (`CF_ACCESS_MCP_AUD`) than the admin's, or the
- * admin names one that is no tag or is its pages' (whose tokens act). The tags are
+ * stage whose deployer doesn't name the admin's Access applications (its
+ * pages' `CF_ACCESS_AUD`, its MCP's `CF_ACCESS_MCP_AUD`, and their team's
+ * `CF_ACCESS_ISS`), or either names none, or the admin's MCP application
+ * is its pages' (whose tokens act). The tags are
  * written per stage in the admin's wrangler.jsonc, once the stage's
  * Access applications exist.
  */
@@ -518,39 +518,28 @@ export const deployerErrors = (
   const access = stages.flatMap((stage) => {
     const own = field(inStage(parseJsonc(admin.text), stage), "vars");
     const forwarded = field(inStage(parseJsonc(deployer.text), stage), "vars");
-    const pages = ["CF_ACCESS_AUD", "CF_ACCESS_ISS"].flatMap((name) => {
-      const value = field(own, name);
-      if (typeof value !== "string" || value === "") {
-        return [
-          `${adminConfig} (${stage}): set vars.${name}, the ${stage} admin's Access application's.`,
-        ];
-      }
-      return field(forwarded, name) === value
-        ? []
-        : [
-            `${deployerConfig} (${stage}): vars.${name} is ${String(field(forwarded, name))}, not the admin's ${value}.`,
+    const set = ["CF_ACCESS_AUD", "CF_ACCESS_ISS", "CF_ACCESS_MCP_AUD"].flatMap(
+      (name) => {
+        const value = field(own, name);
+        if (typeof value !== "string" || value === "") {
+          return [
+            `${adminConfig} (${stage}): set vars.${name}, the ${stage} admin's Access application's.`,
           ];
-    });
+        }
+        return field(forwarded, name) === value
+          ? []
+          : [
+              `${deployerConfig} (${stage}): vars.${name} is ${String(field(forwarded, name))}, not the admin's ${value}.`,
+            ];
+      }
+    );
     const mcp = field(own, "CF_ACCESS_MCP_AUD");
-    const forwardedMcp = field(forwarded, "CF_ACCESS_MCP_AUD");
-    const mcpErrors = [
-      ...(mcp !== undefined && (typeof mcp !== "string" || mcp === "")
-        ? [
-            `${adminConfig} (${stage}): set vars.CF_ACCESS_MCP_AUD to the ${stage} admin MCP's Access application's tag.`,
-          ]
-        : []),
-      ...(forwardedMcp === mcp
-        ? []
-        : [
-            `${deployerConfig} (${stage}): vars.CF_ACCESS_MCP_AUD is ${String(forwardedMcp)}, not the admin's ${String(mcp)}.`,
-          ]),
-      ...(mcp !== undefined && mcp === field(own, "CF_ACCESS_AUD")
-        ? [
-            `${adminConfig} (${stage}): vars.CF_ACCESS_MCP_AUD is the pages' application's: the MCP needs its own.`,
-          ]
-        : []),
-    ];
-    return [...pages, ...mcpErrors];
+    return mcp === field(own, "CF_ACCESS_AUD")
+      ? [
+          ...set,
+          `${adminConfig} (${stage}): vars.CF_ACCESS_MCP_AUD is the pages' application's: the MCP needs its own.`,
+        ]
+      : set;
   });
   return [...callers, ...access];
 };

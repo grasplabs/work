@@ -660,9 +660,9 @@ const deployerFile = "apps/deployer/wrangler.jsonc";
 
 /**
  * Access vars naming application `aud` of the tests' team, and MCP
- * application `mcp` when given.
+ * application `mcp` unless it is undefined.
  */
-const access = (aud: string, mcp?: string) => ({
+const access = (aud: string, mcp: string | undefined) => ({
   CF_ACCESS_AUD: aud,
   CF_ACCESS_ISS: "https://grasp-test.cloudflareaccess.com",
   ...(mcp === undefined ? {} : { CF_ACCESS_MCP_AUD: mcp }),
@@ -673,6 +673,9 @@ interface McpAud {
   production?: string;
   staging?: string;
 }
+
+/** The admin MCP's Access applications, in each stage. */
+const mcpAud = { production: "mcp-aud", staging: "mcp-staging-aud" };
 
 /** The admin's Access applications, in each stage. */
 const adminAud = { production: "admin-aud", staging: "admin-staging-aud" };
@@ -685,7 +688,7 @@ const binding = (
   name: string,
   services: { production: string[]; staging: string[] },
   aud: { production: string; staging: string },
-  mcp: McpAud = {}
+  mcp: McpAud = mcpAud
 ) =>
   JSON.stringify({
     name,
@@ -712,7 +715,7 @@ const binding = (
 /** The admin, binding the deployer in each stage. */
 const adminBinding = (
   aud: { production: string; staging: string },
-  mcp: McpAud = {}
+  mcp: McpAud = mcpAud
 ) =>
   binding(
     "grasp-admin",
@@ -727,7 +730,7 @@ const adminBinding = (
 /** The deployer, binding nothing it is called by. */
 const deployerBinding = (
   aud: { production: string; staging: string },
-  mcp: McpAud = {}
+  mcp: McpAud = mcpAud
 ) => binding("grasp-deployer", { production: [], staging: [] }, aud, mcp);
 
 describe("the deployer's callers", () => {
@@ -778,46 +781,27 @@ describe("the deployer's callers", () => {
     ]);
   });
 
-  it("hold the deployer to the admin's MCP application, which is never the pages' one", () => {
-    const both = { production: "mcp-aud", staging: "mcp-staging-aud" };
+  it("hold the deployer to the admin's MCP application, set in each stage and never the pages' one", () => {
+    const errorsOf = (admin: McpAud, deployer: McpAud) =>
+      deployerErrors([
+        { file: adminFile, text: adminBinding(adminAud, admin) },
+        { file: deployerFile, text: deployerBinding(adminAud, deployer) },
+      ]);
     expect({
-      same: deployerErrors([
-        { file: adminFile, text: adminBinding(adminAud, both) },
-        { file: deployerFile, text: deployerBinding(adminAud, both) },
-      ]),
-      neither: deployerErrors([
-        { file: adminFile, text: adminBinding(adminAud) },
-        { file: deployerFile, text: deployerBinding(adminAud) },
-      ]),
-      wrong: deployerErrors([
-        {
-          file: adminFile,
-          text: adminBinding(adminAud, {
-            production: "admin-aud",
-            staging: "mcp-staging-aud",
-          }),
-        },
-        {
-          file: deployerFile,
-          text: deployerBinding(adminAud, { production: "admin-aud" }),
-        },
-      ]),
-      empty: deployerErrors([
-        {
-          file: adminFile,
-          text: adminBinding(adminAud, { production: "", staging: "" }),
-        },
-        {
-          file: deployerFile,
-          text: deployerBinding(adminAud, { production: "", staging: "" }),
-        },
-      ]),
+      unset: errorsOf({}, {}),
+      empty: errorsOf({ production: "", staging: "" }, {}),
+      wrong: errorsOf(
+        { production: "admin-aud", staging: "mcp-staging-aud" },
+        { production: "admin-aud" }
+      ),
     }).toStrictEqual({
-      same: [],
-      neither: [],
+      unset: [
+        `${adminFile} (production): set vars.CF_ACCESS_MCP_AUD, the production admin's Access application's.`,
+        `${adminFile} (staging): set vars.CF_ACCESS_MCP_AUD, the staging admin's Access application's.`,
+      ],
       empty: [
-        `${adminFile} (production): set vars.CF_ACCESS_MCP_AUD to the production admin MCP's Access application's tag.`,
-        `${adminFile} (staging): set vars.CF_ACCESS_MCP_AUD to the staging admin MCP's Access application's tag.`,
+        `${adminFile} (production): set vars.CF_ACCESS_MCP_AUD, the production admin's Access application's.`,
+        `${adminFile} (staging): set vars.CF_ACCESS_MCP_AUD, the staging admin's Access application's.`,
       ],
       wrong: [
         `${adminFile} (production): vars.CF_ACCESS_MCP_AUD is the pages' application's: the MCP needs its own.`,

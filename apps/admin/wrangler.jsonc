@@ -42,11 +42,11 @@
   // application, on the stage's admin host's `/mcp` alone, which outside
   // MCP clients sign in to: its tokens reach the MCP and the deployer's
   // grid read, nothing else (src/access.ts). The deployer repeats it too, and
-  // check:wrangler-configs holds the two equal and apart from
-  // CF_ACCESS_AUD. A stage that doesn't name it serves its pages, and its
-  // MCP refuses everyone.
+  // check:wrangler-configs holds the two set, equal and apart from
+  // CF_ACCESS_AUD; without it nothing is deployed.
   "vars": {
     "CF_ACCESS_AUD": "f705b1fe8dc1f56f61dac257540c7f07cf0ae16dce5e7cd16ddc661f64cbaa0b",
+    "CF_ACCESS_MCP_AUD": "d745ebf4216142ac4c747930ce6a1993a5c83c6b0bc19aab56de30fa3b98d553",
     "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
     "CLIENT_DOMAIN": "joingrasp.app",
     "ADMIN_HOST": "admin.joingrasp.app",
@@ -168,6 +168,7 @@
       ],
       "vars": {
         "CF_ACCESS_AUD": "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",
+        "CF_ACCESS_MCP_AUD": "025e0a3c7198f77c03f0a444253675ecebd72883017b8e070d4d42c89e8008dc",
         "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
         "CLIENT_DOMAIN": "staging.joingrasp.app",
         "ADMIN_HOST": "admin.staging.joingrasp.app",
