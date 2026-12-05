@@ -199,11 +199,11 @@ describe(runtimeBoundaryViolations, () => {
     ]);
   });
 
-  it("refuses Zod a connector's module connect's Worker imports runs, and lets a type-only import of the SDK through", () => {
+  it("refuses an import() it can't follow in a connector's module connect's Worker imports", () => {
     expect(
       violationsWith({
         "packages/connectors/sample/src/errors.js":
-          'import { z } from "zod";\nexport const sampleErrors = { code: z.string() };\n',
+          "export const sampleErrors = { load: (name) => import(name) };\n",
       })
     ).toStrictEqual([
       {
@@ -211,10 +211,13 @@ describe(runtimeBoundaryViolations, () => {
         chain: [
           "apps/connect/src/reader.js",
           "packages/connectors/sample/src/errors.js",
-          "zod",
+          "import() of a computed value in packages/connectors/sample/src/errors.js",
         ],
       },
     ]);
+  });
+
+  it("lets a type-only import of the SDK through in a connector's module connect's Worker imports", () => {
     expect(
       violationsWith({
         "packages/connectors/sample/src/errors.ts":

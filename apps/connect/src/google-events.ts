@@ -190,15 +190,44 @@ const boundaryOf = (contentType: string): string | undefined => {
   return boundary === "" ? undefined : boundary;
 };
 
+/** A part's fields that describe its bytes as sent, not its answer. */
+const framingFields: ReadonlySet<string> = new Set([
+  "content-length",
+  "content-encoding",
+  "transfer-encoding",
+]);
+
 /**
- * The parts of Gmail's batch answer: each one's HTTP status and body. No
+ * A batch part's own header fields, one `name: value` a line (RFC 9112
+ * §5), as `Headers` takes them, but its framing (`framingFields`): a line
+ * that isn't one, or a name or value it refuses, is left out.
+ */
+const partHeaders = (lines: string): Headers => {
+  const headers = new Headers();
+  for (const line of lines.split("\n")) {
+    const colon = line.indexOf(":");
+    const name = line.slice(0, colon).toLowerCase();
+    if (colon > 0 && !framingFields.has(name)) {
+      try {
+        headers.append(name, line.slice(colon + 1).trim());
+      } catch {
+        // Not a field `Headers` takes: it says nothing of the part.
+      }
+    }
+  }
+  return headers;
+};
+
+/**
+ * The parts of Gmail's batch answer: each one's HTTP status, its own
+ * header fields (a rate limit's `retry-after` among them) and body. No
  * regex: the answer is split at its boundary and each part's status line
  * and body found by position.
  */
 const batchParts = (
   text: string,
   contentType: string
-): { status: number; body: string }[] => {
+): { status: number; headers: Headers; body: string }[] => {
   const boundary = boundaryOf(contentType);
   if (boundary === undefined) {
     throw new SourceError("Gmail's batch answer names no boundary");
@@ -215,7 +244,11 @@ const batchParts = (
       if (line === -1 || !Number.isInteger(status) || bodyAt === -1) {
         throw new SourceError("Gmail's batch answer has a part it can't read");
       }
-      return { status, body: part.slice(bodyAt + 2).trim() };
+      return {
+        status,
+        headers: partHeaders(part.slice(part.indexOf("\n", line), bodyAt)),
+        body: part.slice(bodyAt + 2).trim(),
+      };
     });
 };
 
@@ -250,15 +283,20 @@ const mailEventsOf = async (
       if (part.status === 404) {
         continue;
       }
-      // A part's error is read as a whole answer's is: a rate limit, by
-      // its status or its reason, pauses the connection (its part has no
-      // headers, so a minute), as its batch went to Gmail's own host.
+      // A part's error is read as a whole answer's is, by its own status,
+      // headers and body: a rate limit, by its status or its reason,
+      // pauses the connection for every caller, as its batch went to
+      // Gmail's own host, for as long as its `retry-after` says or else a
+      // minute. The read fails at it, and the source keeps its cursor.
       if (part.status >= 400 && part.status <= 599) {
         // oxlint-disable-next-line no-await-in-loop -- the read fails at its first failed part
         throw await errorFailureOf(
           googleSpec,
           access,
-          new Response(part.body, { status: part.status })
+          new Response(part.body, {
+            status: part.status,
+            headers: part.headers,
+          })
         );
       }
       if (part.status !== 200) {

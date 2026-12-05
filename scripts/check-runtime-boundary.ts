@@ -7,9 +7,16 @@
  *   from each connector package's entry, nothing reaches the runtime's App
  *   or workflow code, React, TanStack or the design system's packages.
  * - Each of the runtime's folders imports only its own files and common's.
- * - A connector's module connect's own Worker imports (the readers' error
- *   rules, `@grasp-os/connector-google-workspace/errors`) runs nothing of
- *   the SDK or Zod: connect's Worker loads neither of a connector's.
+ * - A module of a connector package that connect's own Worker imports by
+ *   value (an import in apps/connect/src whose specifier starts with
+ *   `@grasp-os/connector-`, such as the readers' error rules,
+ *   `@grasp-os/connector-google-workspace/errors`) reaches nothing of
+ *   `@grasp-os/sdk` at run time, nor an `import()` the walk can't follow.
+ *   Connect lists the SDK only as a devDependency, for its tests: what its
+ *   Worker runs of the connector's surface it imports from
+ *   `@grasp-os/runtime/connector` itself, which the SDK's connector entry
+ *   only re-exports. So this holds connect's Worker to the packages it
+ *   depends on; it saves nothing at run time.
  *
  * It walks the imports a module runs, read with oxc's parser: static
  * imports, re-exports and `import()`. Type-only ones don't count:
@@ -36,8 +43,8 @@ const notForConnectors = new Set(["app", "workflow"]);
 const forbiddenPackage =
   /^(?:react|react-dom)(?:\/|$)|^@tanstack\/|^@grasp-os\/(?:app-kit|ui)(?:\/|$)/u;
 
-/** What a connector's module connect's Worker imports never runs: the SDK and Zod. */
-const notForConnect = /^(?:@grasp-os\/sdk|zod)(?:\/|$)/u;
+/** What a connector's module connect's Worker imports never runs: the SDK. */
+const notForConnect = /^@grasp-os\/sdk(?:\/|$)/u;
 
 /** The entries of the runtime connect imports, by their export keys. */
 const connectorEntries = ["./connector", "./connector/mail-addresses"];
@@ -230,8 +237,12 @@ export const runtimeBoundaryViolations = (root: string): Violation[] => {
   };
   const ownerOf = (file: string): WorkspacePackage | undefined =>
     longest(({ dir }) => file.startsWith(`${dir}${path.sep}`));
+  // Repo-relative with `/` on every platform, as the report and its tests
+  // read it.
   const label = (reached: Reached): string =>
-    "file" in reached ? path.relative(root, reached.file) : reached.external;
+    "file" in reached
+      ? path.relative(root, reached.file).split(path.sep).join("/")
+      : reached.external;
 
   /** What `specifier`, imported by `file`, reaches. */
   const resolve = (file: string, specifier: string): Reached[] => {
@@ -381,9 +392,10 @@ export const runtimeBoundaryViolations = (root: string): Violation[] => {
     );
 
   const forbidsInConnect = (reached: Reached): boolean =>
-    notForConnect.test(
-      "file" in reached ? (ownerOf(reached.file)?.name ?? "") : reached.external
-    );
+    "file" in reached
+      ? notForConnect.test(ownerOf(reached.file)?.name ?? "")
+      : notForConnect.test(reached.external) ||
+        reached.external.startsWith(computedImport);
   const connectSource = path.join(root, "apps/connect/src");
   const fromConnect = sourcesUnder(connectSource)
     .filter((file) => !declarationFile.test(file))
@@ -415,7 +427,7 @@ const rules: Record<Violation["rule"], string> = {
   "runtime-folders":
     "A runtime folder imports only its own files and common's, and common none of the others'",
   "connect-connector-module":
-    "A connector's module connect's own Worker imports runs nothing of the SDK or Zod",
+    "A connector's module connect's own Worker imports reaches nothing of @grasp-os/sdk, which connect doesn't depend on, nor an import() of a computed value",
 };
 
 if (import.meta.main) {

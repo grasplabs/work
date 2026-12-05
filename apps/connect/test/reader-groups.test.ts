@@ -9,6 +9,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { accessTokenFor } from "../src/tokens.ts";
 import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -107,13 +108,10 @@ describe("a person's Google groups", () => {
     vi.useRealTimers();
   });
 
-  it("keep where their read stood when Google rate limits it by its reason alone, pause the connection, and read on from there once the pause is over", async () => {
+  it("take Google's rate limit by its reason alone as throttling: the connection pauses, and the read waits for its next renewal, not the next runs", async () => {
     const person = someone();
     account = ownAccount(person, "google");
     const id = await connectAccount(providers, person, account);
-    // A turn costs three requests; one is left for the first page.
-    await run(4);
-    const partial = await stored(id);
     // Google's usual rate limit: a 403 whose reason says so, and no
     // `retry-after`.
     instead = () =>
@@ -132,27 +130,35 @@ describe("a person's Google groups", () => {
     instead = undefined;
     const rateLimited = await stored(id);
     const before = asked();
-    await run(100);
-    const askedWhilePaused = asked() - before;
-    // It named no wait: the connection waits a minute.
-    vi.setSystemTime(Date.now() + 61_000);
+    // The runs of the next ten minutes, the pause over after the first.
+    for (const at of [30_000, 61_000, 120_000, 600_000]) {
+      vi.setSystemTime(limitedAt + at);
+      // oxlint-disable-next-line no-await-in-loop -- one run after another, as the clock's
+      await run(100);
+    }
+    const askedMeanwhile = asked() - before;
+    // Due again once the connection's token is renewed: read from the start.
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+    )
+      .bind(id)
+      .run();
+    await accessTokenFor(env, id);
     await run(100);
     const whole = await stored(id);
     expect({
-      partial: jsonOf(partial.reading),
-      keptReading: rateLimited.reading === partial.reading,
+      reading: rateLimited.reading,
       pausedFor:
         rateLimited.paused === null ? null : rateLimited.paused - limitedAt,
-      askedWhilePaused,
-      // From the second page on: it, then each group.
-      askedOnceOver: asked() - before,
+      askedMeanwhile,
+      // Both pages, then each group.
+      askedOnRenewal: asked() - before,
       groups: jsonOf(whole.groups),
-    }).toMatchObject({
-      partial: { found: [groups[0]], page: "2" },
-      keptReading: true,
+    }).toStrictEqual({
+      reading: null,
       pausedFor: 60_000,
-      askedWhilePaused: 0,
-      askedOnceOver: 3,
+      askedMeanwhile: 0,
+      askedOnRenewal: 4,
       groups,
     });
   });

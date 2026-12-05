@@ -189,7 +189,12 @@ export const googleEventsFake = () => {
         const answer = gmail(decodeURIComponent(target.pathname), target);
         const status =
           answer.status === 200 ? "200 OK" : `${answer.status} Not Found`;
-        return `--batch_answer\r\nContent-Type: application/http\r\nContent-ID: <response-m${index}>\r\n\r\nHTTP/1.1 ${status}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${await answer.text()}\r\n`;
+        const body = await answer.text();
+        // A part carries its own fields: its framing, and a rate limit's
+        // wait if it names one.
+        const retryAfter = answer.headers.get("retry-after");
+        const fields = `Content-Type: application/json; charset=UTF-8\r\nContent-Length: ${new TextEncoder().encode(body).length}\r\n${retryAfter === null ? "" : `Retry-After: ${retryAfter}\r\n`}`;
+        return `--batch_answer\r\nContent-Type: application/http\r\nContent-ID: <response-m${index}>\r\n\r\nHTTP/1.1 ${status}\r\n${fields}\r\n${body}\r\n`;
       })
     );
     return new Response(`${answers.join("")}--batch_answer--`, {
