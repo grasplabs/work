@@ -3429,7 +3429,7 @@ export class ChatHarness {
         api: { stream: asking, streamSimple: asking },
       })
     );
-    const extension = chatAgent({
+    const extensions = chatAgent({
       // A turn's request starts: from now, pi retries nothing (`retryPolicy`).
       asking: () => {
         this.#asked.since = true;
@@ -3486,11 +3486,13 @@ export class ChatHarness {
         this.#stop(stopOf(reason));
       },
     });
-    this.#registry.install(extension);
+    for (const extension of extensions) {
+      this.#registry.install(extension);
+    }
     await this.#conversation.configure(
       {
         model: { provider: gateway, modelId: admitted.model.id },
-        extensions: [extension],
+        extensions,
       },
       context
     );

@@ -37,6 +37,7 @@ import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
+import { callableBy } from "./agent-capabilities.ts";
 import { readDocs, searchDocs } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
@@ -880,7 +881,7 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
  * something" started), `proposePlan` there for who builds, and the guards before every
  * request and compaction.
  */
-export const chatAgent = (agent: ChatAgent): Extension => {
+export const chatAgent = (agent: ChatAgent): Extension[] => {
   const { env, apis, scope, runs, assets } = agent;
   const picture =
     agent.picture === undefined ? undefined : shown(agent.picture);
@@ -905,7 +906,12 @@ export const chatAgent = (agent: ChatAgent): Extension => {
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),
-    ...capabilityTools({ env, apis, scope, runs, known }),
+    // The capabilities the model calls itself; a script's are each API's
+    // own, in its namespace (`apiExtensions`).
+    ...capabilityTools(
+      { env, apis, scope, runs, known },
+      (each) => !callableBy(each, "code")
+    ),
     ...(agent.thinking === undefined ? [] : [agent.thinking]),
     ...(agent.remember === undefined ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
@@ -915,56 +921,78 @@ export const chatAgent = (agent: ChatAgent): Extension => {
     ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
     ...(plans ? [proposePlan()] : []),
   ];
-  return defineExtension({
-    name: chatAgentName(scope.chatId),
-    tools: roundTools(tools),
-    sections: [
-      ...sectionsOf({ apis, context: agent.context, plans }).map(
-        ({ name, text }) =>
-          section(name, () => text ?? undefined, { tag: false })
-      ),
-      ...(code.sections ?? []),
-    ],
-    hooks: [
-      codeRunHooks({ env, scope, runs, current }),
-      hook(GenerationTask, {
-        beforeRequest: async ({ messages }, api, context) => {
-          agent.asking();
-          const sent = await guarded(
-            agent,
-            questionsShown(messages),
-            api,
-            context
-          );
-          if (sent.stop !== undefined) {
-            try {
-              agent.stop(sent.stop);
-            } catch {
-              // The request still goes out withheld.
+  return [
+    defineExtension({
+      name: chatAgentName(scope.chatId),
+      tools: roundTools(tools),
+      sections: [
+        ...sectionsOf({ apis, context: agent.context, plans }).map(
+          ({ name, text }) =>
+            section(name, () => text ?? undefined, { tag: false })
+        ),
+        ...(code.sections ?? []),
+      ],
+      hooks: [
+        codeRunHooks({ env, scope, runs, current }),
+        hook(GenerationTask, {
+          beforeRequest: async ({ messages }, api, context) => {
+            agent.asking();
+            const sent = await guarded(
+              agent,
+              questionsShown(messages),
+              api,
+              context
+            );
+            if (sent.stop !== undefined) {
+              try {
+                agent.stop(sent.stop);
+              } catch {
+                // The request still goes out withheld.
+              }
+              return { messages: sent.messages };
             }
-            return { messages: sent.messages };
-          }
-          return {
-            messages:
-              picture === undefined
-                ? sent.messages
-                : await withPictures(sent.messages, picture),
-          };
+            return {
+              messages:
+                picture === undefined
+                  ? sent.messages
+                  : await withPictures(sent.messages, picture),
+            };
+          },
+        }),
+        // pi's summarizer reads the context as stored: declined while it
+        // holds what is withheld, until the host withheld it.
+        hook(CompactionTask, {
+          beforeCompact: async (_part, api, context) => {
+            try {
+              return (await mayRead(agent, api, context))
+                ? undefined
+                : { kind: "decline" as const };
+            } catch {
+              return { kind: "decline" as const };
+            }
+          },
+        }),
+      ],
+    }),
+    // Each API's capabilities a script may call, in a namespace of its
+    // own: its summary in pi's code mode section, its instructions for
+    // `describeNamespace`.
+    ...apis.map((api) =>
+      defineExtension({
+        name: `${chatAgentName(scope.chatId)}:${api.name}`,
+        namespace: {
+          name: api.name,
+          description: api.summary,
+          ...(api.instructions === undefined
+            ? {}
+            : { instructions: api.instructions }),
         },
-      }),
-      // pi's summarizer reads the context as stored: declined while it
-      // holds what is withheld, until the host withheld it.
-      hook(CompactionTask, {
-        beforeCompact: async (_part, api, context) => {
-          try {
-            return (await mayRead(agent, api, context))
-              ? undefined
-              : { kind: "decline" as const };
-          } catch {
-            return { kind: "decline" as const };
-          }
-        },
-      }),
-    ],
-  });
+        tools: roundTools(
+          capabilityTools({ env, apis: [api], scope, runs, known }, (each) =>
+            callableBy(each, "code")
+          )
+        ),
+      })
+    ),
+  ];
 };

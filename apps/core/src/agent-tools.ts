@@ -292,12 +292,18 @@ const capabilityTool = (deps: ToolDeps, of: Capability): ToolRegistration =>
   });
 
 /**
- * The turn's capabilities, as pi tools: each capability of the chat's
- * APIs, for whom it says (a shared chat has none the model calls).
+ * The turn's capabilities `which` takes, as pi tools: each of the chat's
+ * APIs', for whom it says (a shared chat has none the model calls).
  */
-export const capabilityTools = (deps: ToolDeps): ToolRegistration[] =>
+export const capabilityTools = (
+  deps: ToolDeps,
+  which: (each: Capability) => boolean
+): ToolRegistration[] =>
   deps.apis.flatMap(({ capabilities }) =>
     capabilities
-      .filter((each) => callableBy(each, "code") || callableBy(each, "model"))
+      .filter(
+        (each) =>
+          (callableBy(each, "code") || callableBy(each, "model")) && which(each)
+      )
       .map((each) => capabilityTool(deps, each))
   );

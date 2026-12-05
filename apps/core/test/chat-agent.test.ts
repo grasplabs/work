@@ -216,9 +216,11 @@ const openChat = async (
   const storage = surviving(new MemoryStorage());
   let registry = createRegistry();
   const open = async () => {
-    const extension = chatAgent(agent);
+    const extensions = chatAgent(agent);
     registry = createRegistry();
-    registry.install(extension);
+    for (const extension of extensions) {
+      registry.install(extension);
+    }
     const harness = await Harness.open(
       storage,
       { models, registry, ...(settings === undefined ? {} : { settings }) },
@@ -227,7 +229,7 @@ const openChat = async (
     const root = await harness.root(context, {
       agent: {
         model: { provider: "grasp", modelId: "chat" },
-        extensions: [extension],
+        extensions,
       },
     });
     return { harness, root };
@@ -238,7 +240,9 @@ const openChat = async (
    * installed again under the same name, as the Workspace does each turn.
    */
   const next = (turn: Partial<ChatAgent>): void => {
-    registry.install(chatAgent({ ...agent, ...turn }));
+    for (const extension of chatAgent({ ...agent, ...turn })) {
+      registry.install(extension);
+    }
   };
   /** A response the model gives, its request recorded as it got it. */
   const reply =

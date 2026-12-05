@@ -82,6 +82,22 @@ describe("a chat's script", () => {
     );
   });
 
+  it("reads an API's own instructions from its namespace, as the model is told it may", async () => {
+    const result = await runStep(
+      'return { namespace: await describeNamespace("connections") };'
+    );
+    const connections = apisFor(false, false, false).find(
+      ({ name }) => name === "connections"
+    );
+
+    expect(JSON.stringify(readResult(result?.text).returned)).toContain(
+      JSON.stringify(connections?.instructions ?? connections?.summary).slice(
+        1,
+        60
+      )
+    );
+  });
+
   it("runs in a sandbox kept for its person alone: theirs again next time, never another person's", async () => {
     const { loader, names } = namingLoader();
 
