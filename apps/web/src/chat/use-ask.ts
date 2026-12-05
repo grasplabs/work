@@ -272,7 +272,7 @@ export const useAsk = (
   chatId: string | undefined,
   /** The models a question may name, once core has said which. */
   models: readonly string[] | undefined,
-  /** The efforts each of `models` takes (`chats.efforts()`). */
+  /** The efforts each of `models` takes (`chats.offered()`). */
   efforts: Readonly<Record<string, ModelEfforts>> = noModelEfforts,
   /** Which of the tab's open chats a new chat becomes. */
   slot: ChatSlot = "chat",

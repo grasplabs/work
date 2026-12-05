@@ -36,7 +36,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { ModelEfforts } from "@grasp-os/shared/models";
+import type { OfferedModels } from "@grasp-os/shared/models";
 import { requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { subjectSchema } from "@grasp-os/shared/subject";
@@ -55,7 +55,6 @@ import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
-import { parseModelRef } from "./model-catalog.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
 import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
 import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
@@ -392,31 +391,15 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     }
   }
 
-  async models(): Promise<string[]> {
+  async offered(): Promise<OfferedModels> {
     return await withPerson(this.#check, async () => {
       const { models: allowed } = await modelSettings(this.#env);
-      return allowed;
-    });
-  }
-
-  async efforts(): Promise<Record<string, ModelEfforts>> {
-    return await withPerson(this.#check, async () => {
-      const { models: allowed } = await modelSettings(this.#env);
-      return Object.fromEntries(
-        allowed.map((model) => [model, modelEffortsOf(model)])
-      );
-    });
-  }
-
-  async names(): Promise<Record<string, string>> {
-    return await withPerson(this.#check, async () => {
-      const { models: allowed } = await modelSettings(this.#env);
-      return Object.fromEntries(
-        allowed.map((model) => [
-          model,
-          parseModelRef(model)?.catalog.name ?? model,
-        ])
-      );
+      return {
+        models: allowed,
+        efforts: Object.fromEntries(
+          allowed.map((model) => [model, modelEffortsOf(model)])
+        ),
+      };
     });
   }
 

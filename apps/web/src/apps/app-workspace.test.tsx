@@ -450,12 +450,12 @@ const opened = async (
       return await forApp();
     },
     watch,
-    models: async () => await Promise.resolve(["openai/gpt-5"]),
+    offered: async () =>
+      await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     send: async (chatId: string, question: ChatQuestion) => {
       sent.push({ chatId, question });
       await Promise.resolve();
     },
-    efforts: async () => await Promise.resolve({}),
     summary: async () => await Promise.withResolvers<never>().promise,
     history: async (_chatId: string, before: number) => await earlier(before),
   };
