@@ -144,7 +144,9 @@ const CallRow = ({
   ids: CallIds;
   pausedBy: string | undefined;
 }) => {
-  const [open, setOpen] = useState(false);
+  // Open from the start: its values are what its person checks before
+  // deciding, without a press first.
+  const [open, setOpen] = useState(true);
   const detailsId = useId();
   const waiting = isWaiting(call);
   return (
