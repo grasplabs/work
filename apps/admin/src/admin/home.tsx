@@ -56,7 +56,7 @@ import type { ClientSummary } from "../clients/summary.ts";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { LoadingFigure } from "./figures.tsx";
-import { hostingLine, ownHostingUse } from "./hosting-use.tsx";
+import { hostingLine, ownHostingUse, requestsWords } from "./hosting-use.tsx";
 import { needCount, summaryNeedsOf } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import { microsPerDollar, nearLimit } from "./platform-spend-sums.ts";
@@ -76,13 +76,7 @@ import {
   whereWords,
 } from "./standing.ts";
 import type { Phase, Standing } from "./standing.ts";
-import {
-  computeTime,
-  dollarsWhole,
-  formatDay,
-  plural,
-  shortCount,
-} from "./words.ts";
+import { computeTime, dollarsWhole, formatDay, plural } from "./words.ts";
 
 const WIDE = "@media (width >= 64rem)";
 
@@ -790,7 +784,7 @@ const Hosting = ({ row, read }: { row: Row; read: HostingUseRead | null }) => {
   }
   return (
     <span {...stylex.props(styles.cell)}>
-      <span>{`${shortCount(shown.use.requests)} requests`}</span>
+      <span>{requestsWords(shown.use.requests)}</span>
       <span
         {...stylex.props(styles.quiet)}
       >{`${computeTime(shown.use.cpuMs)} CPU`}</span>

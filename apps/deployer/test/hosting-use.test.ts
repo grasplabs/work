@@ -8,12 +8,12 @@
 import type { ReadQuery } from "@grasp-os/shared/deployer";
 import { clientsNamespace } from "@grasp-os/shared/names";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { adminDatabase } from "../src/db/act.ts";
-import { clients } from "../src/db/schema.ts";
+import { clientResources, clients } from "../src/db/schema.ts";
 import { accessJwt, mockAccess } from "./access.ts";
 import type { AccountState } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -214,6 +214,123 @@ describe("each client's hosting use", () => {
       },
     });
     expect(countedClients(use)).not.toContain("added-not-deployed");
+  });
+
+  it("asks for a span with both ends, inside the 30 days a dataset answers", async () => {
+    const acme = await livePlacedClient(
+      cloudflare,
+      await placedRelease("feat(core): count a bounded span")
+    );
+    await counts(acme, 10, 1);
+
+    const use = await readUse(acme.clientId);
+
+    const { since, until } = z
+      .object({ variables: z.object({ since: z.string(), until: z.string() }) })
+      .parse(analyticsCalls().at(-1)?.body).variables;
+    const day = 24 * 60 * 60 * 1000;
+    const span = Date.parse(until) - Date.parse(since);
+    expect(use).toMatchObject({ state: "read" });
+    expect(span < 30 * day && span > 29 * day).toBeTruthy();
+  });
+
+  it("asks the fleet's Workers by the namespace alone, and one client's by its own scripts", async () => {
+    const acme = await livePlacedClient(
+      cloudflare,
+      await placedRelease("feat(core): count by namespace")
+    );
+    await counts(acme, 10, 1);
+    const workersFilter = () =>
+      /workersInvocationsAdaptive\([^)]*\)/u.exec(
+        z.object({ query: z.string() }).parse(analyticsCalls().at(-1)?.body)
+          .query
+      )?.[0] ?? "";
+
+    await readUse();
+    const fleet = workersFilter();
+    await readUse(acme.clientId);
+    const one = workersFilter();
+
+    expect({
+      fleet: fleet.includes("scriptName_in"),
+      one: one.includes("scriptName_in"),
+      namespace: [fleet, one].every((each) =>
+        each.includes("dispatchNamespaceName")
+      ),
+    }).toStrictEqual({ fleet: false, one: true, namespace: true });
+  });
+
+  it("stops counting a client once its scripts are deleted, asking Cloudflare nothing of them, and leaves out a dataset with nothing to ask", async () => {
+    const release = await placedRelease("feat(core): count what is left");
+    const gone = await livePlacedClient(cloudflare, release);
+    const kept = await livePlacedClient(cloudflare, release);
+    await counts(gone, 10, 1);
+    await counts(kept, 10, 1);
+    await db
+      .update(clientResources)
+      .set({ deletedAt: new Date() })
+      .where(eq(clientResources.clientId, gone.clientId));
+    // Its databases deleted, its scripts not (yet).
+    await db
+      .update(clientResources)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(
+          eq(clientResources.clientId, kept.clientId),
+          eq(clientResources.kind, "d1_database")
+        )
+      );
+    const before = analyticsCalls().length;
+
+    const alone = await readUse(gone.clientId);
+    const askedAlone = analyticsCalls().length - before;
+    const fleet = await readUse();
+    const keptAlone = await readUse(kept.clientId);
+    const { query } = z
+      .object({ query: z.string() })
+      .parse(analyticsCalls().at(-1)?.body);
+
+    expect({
+      alone,
+      askedAlone,
+      fleet: countedClients(fleet).includes(gone.clientId),
+      kept: keptAlone,
+      databasesAsked: query.includes("d1AnalyticsAdaptiveGroups"),
+    }).toStrictEqual({
+      alone: { state: "read", byClient: {} },
+      askedAlone: 0,
+      fleet: false,
+      kept: {
+        state: "read",
+        byClient: {
+          [kept.clientId]: {
+            requests: 20,
+            errors: 2,
+            cpuMs: 20,
+            objectRequests: 20,
+            rowsRead: 0,
+            rowsWritten: 0,
+          },
+        },
+      },
+      databasesAsked: false,
+    });
+  });
+
+  it("says it can't be read when one dataset fails beside the others, never a zero for it", async () => {
+    const acme = await livePlacedClient(
+      cloudflare,
+      await placedRelease("feat(core): count when a dataset fails")
+    );
+    await counts(acme, 10, 1);
+    acme.account.analytics.failing.add("databases");
+    try {
+      await expect(readUse(acme.clientId)).resolves.toStrictEqual({
+        state: "unread",
+      });
+    } finally {
+      acme.account.analytics.failing.clear();
+    }
   });
 
   it("says it can't be read when Cloudflare refuses the query or the token can't read the account, never as a count of nothing", async () => {

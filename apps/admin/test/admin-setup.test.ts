@@ -435,7 +435,7 @@ describe("an organization's Setup", () => {
     cloudflare.failNext(({ path }) => path === "/graphql", 400);
     const unread = textOf((await setupPage(client.clientId)) ?? "");
     const title =
-      "Use, last 30 daysCloudflare’s estimates, a few minutes behind. Its Durable Objects’ time and storage aren’t in them.";
+      "Use, last 30 daysCloudflare’s estimates, a few minutes behind. Its files and its Durable Objects’ time and storage aren’t in them.";
 
     expect({
       counted: [

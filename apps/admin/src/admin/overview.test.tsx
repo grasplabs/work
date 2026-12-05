@@ -945,7 +945,7 @@ describe("Home", () => {
         state: "read",
         byClient: {
           busy: { ...counted, requests: 1_250_000, cpuMs: 5_400_000 },
-          quiet: counted,
+          quiet: { ...counted, requests: 1 },
         },
       } satisfies HostingUseRead,
     });
@@ -964,7 +964,7 @@ describe("Home", () => {
       busy: ["1.3 million requests", "1.5 h CPU"].every((text) =>
         shown.busy.includes(text)
       ),
-      quiet: ["0 requests", "0 s CPU"].every((text) =>
+      quiet: ["1 request", "0 s CPU"].every((text) =>
         shown.quiet.includes(text)
       ),
       added: shown.added.includes("Nothing deployed"),
@@ -973,7 +973,7 @@ describe("Home", () => {
       failed: rows.map(({ id }) =>
         rowText(failed.container, id).includes("Not read now")
       ),
-      noZero: rowText(failed.container, "quiet").includes("0 requests"),
+      noZero: rowText(failed.container, "quiet").includes("request"),
     }).toStrictEqual({
       busy: true,
       quiet: true,

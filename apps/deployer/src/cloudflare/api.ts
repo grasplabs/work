@@ -248,8 +248,9 @@ export interface CloudflareApi {
   page: <T>(call: ApiCall, schema: z.ZodType<T>) => Promise<Page<T>>;
   /**
    * The data a GraphQL Analytics API `query` answers with `variables`,
-   * checked against `schema`. Data it answers alongside errors (a field it
-   * couldn't read) is taken; errors alone throw.
+   * checked against `schema`. Any error throws, data alongside it too: a
+   * dataset it couldn't read (a span too long for it) comes back empty
+   * beside the rest, which would read as nothing counted.
    */
   graphql: <T>(
     query: string,
@@ -486,7 +487,11 @@ export const cloudflareApi = ({
     const status = response?.status ?? 0;
     if (response?.ok === true) {
       const answer = graphqlSchema.parse(await response.json());
-      if (answer.data === null || answer.data === undefined) {
+      if (
+        answer.errors.length > 0 ||
+        answer.data === null ||
+        answer.data === undefined
+      ) {
         throw new CloudflareApiError(
           call.method,
           call.path,

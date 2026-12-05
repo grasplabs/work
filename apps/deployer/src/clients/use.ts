@@ -11,7 +11,8 @@
  * Cloudflare counts a Durable Object's time, its own SQLite rows and what
  * it stores by namespace, which the deployer doesn't record, and R2 by
  * bucket: none of those is in it. Nothing is stored or kept: each read
- * asks Cloudflare again, and one that fails says so, never a zero.
+ * asks Cloudflare again, and one that fails, a dataset of it too, says
+ * so, never a zero.
  */
 import { hostingUseDays } from "@grasp-os/shared/deployer/hosting";
 import type {
@@ -35,32 +36,58 @@ import { errorCode } from "../deploy/errors.ts";
 /** How long the read may take: Cloudflare sums a month of samples. */
 const readTimeoutMs = 15_000;
 
+/**
+ * The span asked, ending now: `hostingUseDays` less a minute, so it stays
+ * inside the longest span a dataset answers even when it is measured a
+ * moment later than it was asked.
+ */
+const spanMs = hostingUseDays * 24 * 60 * 60 * 1000 - 60_000;
+
 /** The most groups a dataset answers with: two per client's Workers, well past any number of clients. */
 const groupLimit = 10_000;
 
+/** What a filter of every dataset holds: the span asked. */
+const span = "datetime_geq: $since, datetime_leq: $until";
+
 /**
- * The Workers' invocations by script in the namespace, their Durable
- * Objects' by script (that dataset names no namespace), and D1's by
- * database, each since `$since`.
+ * The query for what is asked, each dataset only when there is something
+ * to ask of it (a list of ids is never empty): the Workers' invocations
+ * by script in the stage's namespace, every script there for the fleet
+ * (matched to clients afterwards), or one client's scripts alone; their
+ * Durable Objects' by script (that dataset names no namespace, and
+ * staging and production share the account); and D1's by database.
  */
-const useQuery = `query HostingUse($account: string!, $namespace: string!, $scripts: [string!]!, $databases: [string!]!, $since: Time!) {
+const hostingQuery = ({
+  oneClient,
+  databases,
+}: {
+  oneClient: boolean;
+  databases: boolean;
+}): string => {
+  const scripts = oneClient ? "scriptName_in: $scripts, " : "";
+  return `query HostingUse($account: string!, $namespace: string!, $scripts: [string!]!, ${databases ? "$databases: [string!]!, " : ""}$since: Time!, $until: Time!) {
   viewer {
     accounts(filter: { accountTag: $account }) {
-      workers: workersInvocationsAdaptive(limit: ${groupLimit}, filter: { dispatchNamespaceName: $namespace, scriptName_in: $scripts, datetime_geq: $since }) {
+      workers: workersInvocationsAdaptive(limit: ${groupLimit}, filter: { dispatchNamespaceName: $namespace, ${scripts}${span} }) {
         dimensions { scriptName }
         sum { requests errors cpuTimeUs }
       }
-      objects: durableObjectsInvocationsAdaptiveGroups(limit: ${groupLimit}, filter: { scriptName_in: $scripts, datetime_geq: $since }) {
+      objects: durableObjectsInvocationsAdaptiveGroups(limit: ${groupLimit}, filter: { scriptName_in: $scripts, ${span} }) {
         dimensions { scriptName }
         sum { requests }
-      }
-      databases: d1AnalyticsAdaptiveGroups(limit: ${groupLimit}, filter: { databaseId_in: $databases, datetime_geq: $since }) {
+      }${
+        databases
+          ? `
+      databases: d1AnalyticsAdaptiveGroups(limit: ${groupLimit}, filter: { databaseId_in: $databases, ${span} }) {
         dimensions { databaseId }
         sum { rowsRead rowsWritten }
+      }`
+          : ""
       }
     }
   }
 }`;
+};
 
 const byScript = z.object({ scriptName: z.string() });
 
@@ -85,12 +112,15 @@ const useAnswer = z.object({
             sum: z.object({ requests: z.number() }),
           })
         ),
-        databases: z.array(
-          z.object({
-            dimensions: z.object({ databaseId: z.string() }),
-            sum: z.object({ rowsRead: z.number(), rowsWritten: z.number() }),
-          })
-        ),
+        // Left out of a query with no database to ask.
+        databases: z
+          .array(
+            z.object({
+              dimensions: z.object({ databaseId: z.string() }),
+              sum: z.object({ rowsRead: z.number(), rowsWritten: z.number() }),
+            })
+          )
+          .default([]),
       }),
     ]),
   }),
@@ -120,7 +150,9 @@ export const hostingUse = async (
     return { state: "unread" };
   }
   const db = adminDatabase(env.DB);
-  // No list of ids to bind (D1 binds at most 100): every client's, or one's.
+  // A client counts while its scripts are there: deployed, and their
+  // resources not deleted. Kept, but stopped, it still counts. No list of
+  // ids to bind (D1 binds at most 100): every client's, or one's.
   const [workers, databases] = await Promise.all([
     db
       .select({
@@ -128,6 +160,15 @@ export const hostingUse = async (
         scriptName: clientWorkers.scriptName,
       })
       .from(clientWorkers)
+      .innerJoin(
+        clientResources,
+        and(
+          eq(clientResources.clientId, clientWorkers.clientId),
+          eq(clientResources.kind, "worker_script"),
+          eq(clientResources.physicalName, clientWorkers.scriptName),
+          isNull(clientResources.deletedAt)
+        )
+      )
       .where(only === undefined ? undefined : eq(clientWorkers.clientId, only)),
     db
       .select({
@@ -150,26 +191,35 @@ export const hostingUse = async (
   const scriptOwners = new Map(
     workers.map(({ clientId, scriptName }) => [scriptName, clientId])
   );
+  const countedClients = new Set(scriptOwners.values());
+  // Only the databases of a client that counts.
   const databaseOwners = new Map(
     databases.flatMap(({ clientId, databaseId }) =>
-      databaseId === null ? [] : [[databaseId, clientId]]
+      databaseId === null || !countedClients.has(clientId)
+        ? []
+        : [[databaseId, clientId]]
     )
   );
+  const until = new Date();
   let answer: z.infer<typeof useAnswer>;
   try {
     const api = await deployerApi(env, {
       signal: AbortSignal.timeout(readTimeoutMs),
     });
     answer = await api.graphql(
-      useQuery,
+      hostingQuery({
+        oneClient: only !== undefined,
+        databases: databaseOwners.size > 0,
+      }),
       {
         account: platformAccountId,
         namespace: clientsNamespace(stage),
         scripts: [...scriptOwners.keys()],
-        databases: [...databaseOwners.keys()],
-        since: new Date(
-          Date.now() - hostingUseDays * 24 * 60 * 60 * 1000
-        ).toISOString(),
+        ...(databaseOwners.size > 0
+          ? { databases: [...databaseOwners.keys()] }
+          : {}),
+        since: new Date(until.getTime() - spanMs).toISOString(),
+        until: until.toISOString(),
       },
       useAnswer
     );
@@ -178,7 +228,7 @@ export const hostingUse = async (
     return { state: "unread" };
   }
   const byClient = new Map(
-    [...scriptOwners.values()].map((clientId) => [clientId, nothingUsed()])
+    [...countedClients].map((clientId) => [clientId, nothingUsed()])
   );
   /** The use of the client that `owners` says has `key`; undefined for one not asked for. */
   const countOf = (owners: Map<string, string>, key: string) => {

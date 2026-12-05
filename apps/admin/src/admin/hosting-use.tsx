@@ -16,7 +16,7 @@ import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { Suspense, use } from "react";
 
 import { Group, Quiet } from "./setup-parts.tsx";
-import { computeTime, shortCount } from "./words.ts";
+import { computeTime, plural, shortCount } from "./words.ts";
 
 /** What stands for a read that failed, in a line. */
 export const hostingUnreadLine = "Its use can’t be read now.";
@@ -28,9 +28,13 @@ export const ownHostingUse = (
 ): HostingUse | undefined =>
   Object.hasOwn(byClient, clientId) ? byClient[clientId] : undefined;
 
+/** Its requests, counted: "1 request", "8 thousand requests". */
+export const requestsWords = (requests: number): string =>
+  `${shortCount(requests)} ${plural(requests, "request", "requests")}`;
+
 /** Its use as Home says it in a line: its requests, then its CPU time. */
 export const hostingLine = (counted: HostingUse): string =>
-  `${shortCount(counted.requests)} requests, ${computeTime(counted.cpuMs)} CPU`;
+  `${requestsWords(counted.requests)}, ${computeTime(counted.cpuMs)} CPU`;
 
 /** Its requests in a line: how many, and how many failed. */
 const requestsLine = ({ requests, errors }: HostingUse): string =>
@@ -97,7 +101,7 @@ export const HostingUsePart = ({
   read: Promise<HostingUseRead | null>;
 }) => (
   <Group
-    description="Cloudflare’s estimates, a few minutes behind. Its Durable Objects’ time and storage aren’t in them."
+    description="Cloudflare’s estimates, a few minutes behind. Its files and its Durable Objects’ time and storage aren’t in them."
     id="use"
     title={`Use, last ${hostingUseDays} days`}
   >

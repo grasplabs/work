@@ -109,8 +109,17 @@ export interface AccountState {
     scripts: Map<string, ScriptAnalytics>;
     /** Each D1 database's, by id. */
     databases: Map<string, { rowsRead: number; rowsWritten: number }>;
+    /**
+     * The datasets it fails beside the rest, as the API answers a query
+     * one of whose datasets it can't read: that one without groups, with
+     * an error.
+     */
+    failing: Set<AnalyticsDataset>;
   };
 }
+
+/** A dataset of the hosting use query, by its alias there. */
+export type AnalyticsDataset = "workers" | "objects" | "databases";
 
 /** What the analytics count of one user Worker: its own invocations, and its Durable Objects'. */
 export interface ScriptAnalytics {
