@@ -341,27 +341,27 @@ const unapprovedOf = async (env: Env, id?: string) => {
       fingerprint: declared.schemaHash,
     })
     .from(live)
-    .innerJoin(
-      declared,
+    // Joined in this order whatever SQLite knows of the tables: a database
+    // never analysed would otherwise start from every binding of a kind.
+    .crossJoin(declared)
+    .where(
       and(
         eq(declared.resourceId, live.id),
         eq(declared.resourceVersion, live.version),
-        inArray(declared.kind, [...catalogBindingKinds])
-      )
-    )
-    .where(
-      notExists(
-        db
-          .select({ id: workflowBindingApprovals.id })
-          .from(workflowBindingApprovals)
-          .where(
-            servesBinding(live.id, {
-              alias: declared.alias,
-              kind: declared.kind,
-              contractId: contractOf(),
-              fingerprint: declared.schemaHash,
-            })
-          )
+        inArray(declared.kind, [...catalogBindingKinds]),
+        notExists(
+          db
+            .select({ served: sql`1` })
+            .from(workflowBindingApprovals)
+            .where(
+              servesBinding(live.id, {
+                alias: declared.alias,
+                kind: declared.kind,
+                contractId: contractOf(),
+                fingerprint: declared.schemaHash,
+              })
+            )
+        )
       )
     )
     .orderBy(desc(live.createdAt), desc(live.id), asc(declared.alias));

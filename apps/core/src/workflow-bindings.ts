@@ -426,6 +426,26 @@ const targetDetail = (
 };
 
 /**
+ * Whether an approval serves workflow `id`'s binding `declared`: it is
+ * active and was given for that exact declaration, whichever version
+ * declares it. Each part a value, or a column of the query it is in.
+ */
+export const servesBinding = (
+  id: string | SQLWrapper,
+  declared: { [Part in keyof PinnedBinding]: PinnedBinding[Part] | SQLWrapper }
+): SQL | undefined =>
+  and(
+    eq(workflowBindingApprovals.workflowResourceId, id),
+    eq(workflowBindingApprovals.alias, declared.alias),
+    eq(workflowBindingApprovals.kind, declared.kind),
+    eq(workflowBindingApprovals.contractId, declared.contractId),
+    eq(workflowBindingApprovals.fingerprint, declared.fingerprint),
+    // Written out, not bound: the index of active approvals is then used
+    // however SQLite plans the statement.
+    eq(workflowBindingApprovals.status, sql`'active'`)
+  );
+
+/**
  * Approves `input` for workflow `id`, for `by`, one of the organization's
  * own admins: the alias, its target and the version they reviewed, which
  * must declare the alias as a catalog binding of the target's kind. It
@@ -486,12 +506,12 @@ export const approveWorkflowBinding = async (
       })
       .where(
         and(
-          eq(workflowBindingApprovals.workflowResourceId, workflow.id),
-          eq(workflowBindingApprovals.alias, alias),
-          eq(workflowBindingApprovals.kind, row.kind),
-          eq(workflowBindingApprovals.contractId, row.contractId),
-          eq(workflowBindingApprovals.fingerprint, row.fingerprint),
-          eq(workflowBindingApprovals.status, "active"),
+          servesBinding(workflow.id, {
+            alias,
+            kind: row.kind,
+            contractId: row.contractId,
+            fingerprint: row.fingerprint,
+          }),
           holds
         )
       ),
@@ -578,24 +598,6 @@ export const revokeWorkflowBinding = async (
     nextGeneration(db, workflow.id, revoked),
   ]);
 };
-
-/**
- * Whether an approval serves workflow `id`'s binding `declared`: it is
- * active and was given for that exact declaration, whichever version
- * declares it. Each part a value, or a column of the query it is in.
- */
-export const servesBinding = (
-  id: string | SQLWrapper,
-  declared: { [Part in keyof PinnedBinding]: PinnedBinding[Part] | SQLWrapper }
-): SQL | undefined =>
-  and(
-    eq(workflowBindingApprovals.workflowResourceId, id),
-    eq(workflowBindingApprovals.alias, declared.alias),
-    eq(workflowBindingApprovals.kind, declared.kind),
-    eq(workflowBindingApprovals.contractId, declared.contractId),
-    eq(workflowBindingApprovals.fingerprint, declared.fingerprint),
-    eq(workflowBindingApprovals.status, "active")
-  );
 
 /**
  * The active approval serving `binding`, one of workflow `id`'s, if there

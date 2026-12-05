@@ -1429,6 +1429,84 @@ describe("bindings waiting on an admin", () => {
       requests: 1,
     });
   });
+
+  it("are read from the newest live workflows, each one's bindings and approvals by their keys, on a database never analysed", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const {
+      workflows: [workflow],
+    } = await seededWorkflows(ada.userId, [
+      {
+        bindings: [{ alias: "ai", kind: "model", contract: "model-a" }],
+        approvals: [
+          {
+            alias: "ai",
+            kind: "model",
+            contract: "model-a",
+            target: { kind: "model", model: allowedModel },
+          },
+        ],
+      },
+    ]);
+    // What each read sends the database, with what it binds.
+    const sent: { query: string; values: unknown[] }[] = [];
+    const db = new Proxy(env.DB, {
+      get: (target, key): unknown => {
+        if (key === "prepare") {
+          return (query: string) => {
+            const statement = target.prepare(query);
+            return new Proxy(statement, {
+              get: (inner, name): unknown => {
+                const value: unknown = Reflect.get(inner, name);
+                if (name === "bind") {
+                  return (...values: unknown[]) => {
+                    sent.push({ query, values });
+                    return inner.bind(...values);
+                  };
+                }
+                return typeof value === "function" ? value.bind(inner) : value;
+              },
+            });
+          };
+        }
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await pendingWorkflowBindings({ ...env, DB: db }, admin);
+    await workflowPendingBindings({ ...env, DB: db }, admin, workflow?.id);
+    // SQLite's plan for each, as core sends it: on the tables of the
+    // bindings and approvals, where a plan from the wrong end reads every
+    // binding of every workflow.
+    const plans = await Promise.all(
+      sent
+        .filter(({ query }) => query.includes("sdk_resource_bindings"))
+        .map(async ({ query, values }) => {
+          const { results } = await env.DB.prepare(
+            `EXPLAIN QUERY PLAN ${query}`
+          )
+            .bind(...values)
+            .all<{ detail: string }>();
+          return results
+            .map(({ detail }) => detail)
+            .filter((detail) =>
+              /sdk_resource_bindings|workflow_binding_approvals/u.test(detail)
+            );
+        })
+    );
+    const { results: statistics } = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_stat%'"
+    ).all();
+
+    const byKeys = [
+      "SEARCH sdk_resource_bindings USING INDEX sqlite_autoindex_sdk_resource_bindings_1 (resource_id=? AND resource_version=?)",
+      "SEARCH workflow_binding_approvals USING COVERING INDEX workflow_binding_approvals_binding_idx (workflow_resource_id=? AND alias=? AND kind=? AND contract_id=? AND fingerprint=?)",
+    ];
+    expect({ statistics, plans }).toStrictEqual({
+      statistics: [],
+      plans: [byKeys, byKeys],
+    });
+  });
 });
 
 describe("approving a store's operation", () => {
