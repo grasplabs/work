@@ -44,6 +44,7 @@ import {
   refusedIn,
   teamsConversationOf,
   teamsHeldTillRestart,
+  throttles,
   turnOverIn,
   uninstalledFor,
   watched,
@@ -520,7 +521,10 @@ describe("a memory whose notice the person can't see in Teams", () => {
         checked(true),
         says("Noted.")
       );
-      await failsOnce(ann.teams.conversation, failed, 429);
+      // Teams throttles that line for the rest of the test: it still waits
+      // out Teams, with the notice behind it, when the conversation is
+      // forgotten, however long the turn after it takes.
+      await throttles(ann.teams.conversation, failed);
       await handOver(messageFrom(ann.teams, { text: "What's on tomorrow?" }));
       await refusedIn(ann.teams.conversation, failed);
       await handOver(messageFrom(ann.teams, { text: said }));
@@ -568,7 +572,10 @@ describe("a memory whose notice the person can't see in Teams", () => {
         says("Noted."),
         says("Fine.")
       );
-      await failsOnce(ann.teams.conversation, down, 429);
+      // Teams throttles that line for the rest of the test: nothing after
+      // it is posted before delivery gives up, however long the turn after
+      // it takes.
+      await throttles(ann.teams.conversation, down);
       await handOver(messageFrom(ann.teams, { text: "What's on tomorrow?" }));
       await refusedIn(ann.teams.conversation, down);
       await handOver(messageFrom(ann.teams, { text: said }));
@@ -583,7 +590,6 @@ describe("a memory whose notice the person can't see in Teams", () => {
       });
       // Teams has refused its posts for ten minutes now, and refuses the
       // next try too: delivery gives up.
-      await failsOnce(ann.teams.conversation, down, 429);
       await runInDurableObject(object, (_instance, state) => {
         const now = Date.now();
         state.storage.kv.put("delivery:posts", {

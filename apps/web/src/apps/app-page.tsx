@@ -153,7 +153,7 @@ const AppPage = ({
   children,
 }: {
   app: ViewedApp;
-  /** The way back: the Apps, or the project it was opened from. */
+  /** The way back: the Apps. */
   back: Crumb;
   /** Whether its pages open: it has some, and isn't archived. */
   opens: boolean;

@@ -45,11 +45,8 @@ const platformKeySecrets = [
   "ANTHROPIC_API_KEY",
   "MISTRAL_API_KEY",
   "OPENROUTER_API_KEY",
-  "KUGELAUDIO_API_KEY",
-  // ElevenLabs's, which said Grasp's lines before KugelAudio: a client on
-  // a release from before then, pinned or rolled back to it, still reads
-  // it, and every upload carries the shared secrets as they are now. To
-  // go once no client can be on such a release.
+  // ElevenLabs's: the onboarding interview's voice agent and Grasp's
+  // timed speech (core's src/platform-ai.ts).
   "ELEVENLABS_API_KEY",
 ] as const;
 type PlatformKeySecret = (typeof platformKeySecrets)[number];
@@ -71,7 +68,6 @@ type DirectoryAppSecret = (typeof directoryAppSecrets)[number];
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
   | "ENTRA_CLIENT_SECRET"
-  | "MICROSOFT_CLIENT_SECRET"
   | "GOOGLE_CLIENT_SECRET"
   | "COMPOSIO_API_KEY"
   | "APP_OAUTH_CLIENTS"
@@ -90,11 +86,6 @@ type SharedSecret =
  * app is an entry in the store, never a change here or in connect
  * (connect's src/providers.ts).
  *
- * `MICROSOFT_CLIENT_SECRET` is Microsoft 365's secret as connect read it
- * before its connector declared its sign-in: a client on a release from
- * before then, pinned or rolled back to it, still reads it. To go once no
- * client can be on such a release.
- *
  * Grasp's AI provider keys go to connect alone, which makes every
  * provider call (connect's src/ai-providers.ts): never to core, which
  * holds no key, and never into the deployer's database. And only ever to
@@ -106,7 +97,6 @@ type SharedSecret =
 const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   core: ["ENTRA_CLIENT_SECRET", "GOOGLE_CLIENT_SECRET"],
   connect: [
-    "MICROSOFT_CLIENT_SECRET",
     "COMPOSIO_API_KEY",
     "APP_OAUTH_CLIENTS",
     ...directoryAppSecrets,

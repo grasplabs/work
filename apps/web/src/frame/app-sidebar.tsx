@@ -58,10 +58,6 @@ import type { Outside } from "./way-out.tsx";
 // navigation of its own is open (Settings, the Brain, Integrations, one
 // App, one agent), that area's level in their place; the person at the
 // foot.
-//
-// Projects has no row: a project's page is the back step of an App or a
-// workflow started from it (frame/item-shell.tsx), and its crumb leads to
-// the list of projects.
 
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
 const thingsWaiting = (waiting: number): string =>

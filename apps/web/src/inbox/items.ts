@@ -454,6 +454,18 @@ const stoppedTitle = (mail: boolean, name: string | undefined): string => {
     : t`Your triggers stopped hearing new files at ${name}`;
 };
 
+/** What to do of a stopped source, for why connect stopped hearing it. */
+const stoppedBody = (reason: EventsStoppedNotification["reason"]): string => {
+  if (reason === "refused") {
+    return t`The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day.`;
+  }
+  // No change to the connection switches it on: the sync card's words
+  // (error-words.ts `sync.service_off`), one message in the catalog.
+  return reason === "service_off"
+    ? t`This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.`
+    : t`Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.`;
+};
+
 /** A mailbox or drive the person's triggers listen to, which connect stopped hearing. */
 const stoppedEventsItems = (
   notifications: NotificationsPage,
@@ -473,11 +485,7 @@ const stoppedEventsItems = (
         kind: "stoppedEvents",
         title: stoppedTitle(mail, name),
         context: name ?? (mail ? t`Mail` : t`Files`),
-        body: [
-          reason === "refused"
-            ? t`The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day.`
-            : t`Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.`,
-        ],
+        body: [stoppedBody(reason)],
         facts: [
           ...(resource === null
             ? []

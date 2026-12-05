@@ -28,6 +28,7 @@ import {
   linearConsentUrl,
   linearOrigins,
   linearToolErrorUrl,
+  linearVersionsUrl,
 } from "./linear-service.ts";
 import { mailServerScript } from "./mail-server.ts";
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
@@ -407,6 +408,15 @@ export const botConnectorUninstallUrl =
  */
 export const botConnectorFailOnceUrl =
   "https://bot-connector-control.test/fail-once";
+
+/**
+ * Where tests make Teams throttle posts: POST `{ conversation, holding }`;
+ * the Bot Connector answers 429 to every post in that conversation whose
+ * body holds `holding` from then on, until DELETE with the same body lets
+ * them through again.
+ */
+export const botConnectorThrottleUrl =
+  "https://bot-connector-control.test/throttle";
 
 /**
  * Where tests make Teams slow on one post: POST `{ conversation, holding }`
@@ -858,7 +868,7 @@ const handler = {
   async served(request, env, url) {
     // Linear's MCP server, run in Node (test/linear-service.ts), at a
     // public address as its names resolve.
-    if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}].includes(url.href)) {
+    if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}, ${JSON.stringify(linearVersionsUrl)}].includes(url.href)) {
       return await env.LINEAR.fetch(request);
     }
     if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify(linearOrigins.map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {
@@ -1135,6 +1145,15 @@ const handler = {
     if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorFailOnceUrl)}) {
       const { conversation, holding, status } = await request.json();
       botConnector.failOnce(conversation, holding, status);
+      return new Response(null, { status: 204 });
+    }
+    if (url.href === ${JSON.stringify(botConnectorThrottleUrl)} && (request.method === "POST" || request.method === "DELETE")) {
+      const { conversation, holding } = await request.json();
+      if (request.method === "POST") {
+        botConnector.throttle(conversation, holding);
+      } else {
+        botConnector.unthrottle(conversation, holding);
+      }
       return new Response(null, { status: 204 });
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorHoldUrl)}) {

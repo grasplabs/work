@@ -476,6 +476,9 @@ export class AgentConversation {
   /** Set as `erase` begins: the object takes nothing from then on. */
   erasing = false;
 
+  /** The erase under way (`erase`), which another ask of it waits for. */
+  #erasure: Promise<void> | undefined;
+
   /** The chat's turn this object takes now, while its asker waits on it (`#turn`). */
   live: LiveTurn | undefined;
 
@@ -3198,9 +3201,24 @@ export class AgentConversation {
   /**
    * Deletes everything the chat's agent kept: the chat is being deleted,
    * or its person erased. Kept erased (`erasedKey`), so no call after
-   * opens pi again. Asking again erases again.
+   * opens pi again. Asked while it runs, it waits for that erase and
+   * answers as it does: it is marked erased only as it ends, so two at
+   * once would both get through, each telling its surface (`erasing`).
+   * Asking again after it failed erases again.
    */
   async erase(): Promise<void> {
+    this.#erasure ??= (async () => {
+      try {
+        await this.#eraseOnce();
+      } finally {
+        this.#erasure = undefined;
+      }
+    })();
+    await this.#erasure;
+  }
+
+  /** One erase (`erase`). */
+  async #eraseOnce(): Promise<void> {
     // Erased already: its tables went with it, and nothing is left to do.
     if (this.#ctx.storage.kv.get(erasedKey) === true) {
       return;

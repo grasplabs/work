@@ -194,11 +194,6 @@
       "secret_name": "ENTRA_CLIENT_SECRET",
     },
     {
-      "binding": "MICROSOFT_CLIENT_SECRET",
-      "store_id": "account-secrets-store",
-      "secret_name": "MICROSOFT_CLIENT_SECRET",
-    },
-    {
       "binding": "GOOGLE_CLIENT_SECRET",
       "store_id": "account-secrets-store",
       "secret_name": "GOOGLE_CLIENT_SECRET",
@@ -240,13 +235,6 @@
       "store_id": "account-secrets-store",
       "secret_name": "OPENROUTER_API_KEY",
     },
-    {
-      "binding": "KUGELAUDIO_API_KEY",
-      "store_id": "account-secrets-store",
-      "secret_name": "KUGELAUDIO_API_KEY",
-    },
-    // For clients still on a release from before speech moved to
-    // KugelAudio (src/deploy/context.ts).
     {
       "binding": "ELEVENLABS_API_KEY",
       "store_id": "account-secrets-store",
@@ -405,11 +393,6 @@
           "secret_name": "ENTRA_CLIENT_SECRET_STAGING",
         },
         {
-          "binding": "MICROSOFT_CLIENT_SECRET",
-          "store_id": "account-secrets-store",
-          "secret_name": "MICROSOFT_CLIENT_SECRET_STAGING",
-        },
-        {
           "binding": "GOOGLE_CLIENT_SECRET",
           "store_id": "account-secrets-store",
           "secret_name": "GOOGLE_CLIENT_SECRET_STAGING",
@@ -443,11 +426,6 @@
           "binding": "OPENROUTER_API_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "OPENROUTER_API_KEY_STAGING",
-        },
-        {
-          "binding": "KUGELAUDIO_API_KEY",
-          "store_id": "account-secrets-store",
-          "secret_name": "KUGELAUDIO_API_KEY_STAGING",
         },
         {
           "binding": "ELEVENLABS_API_KEY",

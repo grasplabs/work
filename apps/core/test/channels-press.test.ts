@@ -2,21 +2,29 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import {
   cancelAction,
   confirmAction,
   pressOf,
 } from "../src/channels/cards.tsx";
+import type { LineName } from "../src/channels/words.ts";
 import { say } from "../src/channels/words.ts";
 import { codeStep, decidedHeld, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { pause } from "./connection-pause.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import {
+  linearConsentUrl,
+  linearPressOrigin,
+  linearVersionsUrl,
+} from "./linear-service.ts";
+import { agentMayUse, mailConnection } from "./mail-connection.ts";
+import { routed, signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
   member,
@@ -36,7 +44,7 @@ import {
   waitingOf,
 } from "./teams-press.ts";
 import type { Turn } from "./teams-press.ts";
-import { connectDb } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 // A press on a Teams card of a held write (src/channels/press.ts), D2: "a
 // verified Teams press confirms exactly the held write on its card,
@@ -200,6 +208,108 @@ const dayEnded = async (id: string | undefined): Promise<void> => {
 
 /** `line` as a card's JSON holds it. */
 const inJson = (line: string): string => JSON.stringify(line).slice(1, -1);
+
+/** Linear's server at an address only these tests add, by its URL. */
+const trackerUrl = `${linearPressOrigin}/mcp`;
+
+let trackerAdded: Promise<string> | undefined;
+
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
+/** The outside systems connect reaches, as tests drive them. */
+const internet = (): Fetcher => {
+  const fetcher = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(fetcher)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  return fetcher;
+};
+
+/**
+ * A member whose Teams turn held one new issue on a server an admin added
+ * by its URL and connected for the company, open to everyone, its
+ * `save_issue` held for its person in chats; and the card that turn sent.
+ * The company's shared connection to a connector is one account, so one an
+ * earlier test left is disconnected first.
+ */
+const heldIssue = async () => {
+  const admin = await signedInApi(idp, "admin");
+  trackerAdded ??= (async () => {
+    const { id } = await admin.api.connections.addConnector({
+      name: "Tracker",
+      url: trackerUrl,
+      auth: { kind: "oauth" },
+    });
+    return id;
+  })();
+  const connector = await trackerAdded;
+  const { results: left } = await connectDb()
+    .prepare(
+      "SELECT id FROM connections WHERE provider = ? AND scope = 'shared' AND status <> 'disconnected'"
+    )
+    .bind(connector)
+    .all<{ id: string }>();
+  for (const { id } of left) {
+    // oxlint-disable-next-line no-await-in-loop -- one at most
+    await admin.api.connections.disconnect(id);
+  }
+  const { url } = await admin.api.connections.start({
+    provider: connector,
+    scope: "shared",
+    returnTo: "/connectors",
+  });
+  const consented = await internet().fetch(linearConsentUrl, {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+  const { code, state, iss } = await consented.json<Consent>();
+  const back = await routed(
+    `/api/connections/callback?${new URLSearchParams({ code, state, ...(iss === undefined ? {} : { iss }) }).toString()}`,
+    { headers: { cookie: admin.session } }
+  );
+  const connectionId =
+    new URL(back.headers.get("location") ?? "").searchParams.get(
+      "connection"
+    ) ?? "";
+  await agentMayUse(connectionId);
+  await admin.api.connections.setToolChoices({
+    connectionId,
+    choices: [{ tool: "save_issue", choice: "write" }],
+  });
+  await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+  const binding = `TRACKER${unique()}`.toUpperCase();
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId },
+    actions: ["save_issue"],
+    binding,
+  });
+  const issue = { title: "Fix the login page", team: "Engineering" };
+  const person = await member(
+    idp,
+    codeStep(
+      `export default async (self, env) => { await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "save_issue", input: ${JSON.stringify(issue)} }); return "held"; };`
+    ),
+    says(carriedOnWith)
+  );
+  await post(
+    messageFrom(person.teams, {
+      text: "Make an issue Fix the login page for the Engineering team.",
+    })
+  );
+  const { sent } = await reached(person.teams.conversation);
+  const card = sent.findLast(
+    ({ id, activity }) =>
+      id !== undefined && JSON.stringify(activity).includes(confirmAction)
+  );
+  if (card?.id === undefined) {
+    throw new Error("Expected a card of held writes");
+  }
+  const writes = await heldFor(person, "chat_app");
+  const press = writes.map(({ id, inputHash }) => ({ id, inputHash }));
+  return { person, connectionId, cardId: card.id, press };
+};
 
 const requestToolsSchema = z.array(z.object({ ok: z.boolean() }));
 
@@ -395,6 +505,59 @@ describe("a press that mustn't run anything", setUpTime, () => {
       said: edits.at(-1)?.includes(inJson(say("stoppedConnection", "en"))),
     }).toStrictEqual({ mail: { calls: 0, to: [] }, said: true });
   });
+
+  it.each<[string, (connectionId: string) => Promise<void>, LineName]>([
+    [
+      "its server moved to a version it wasn't read in, which may be tried again",
+      async (connectionId) => {
+        // Its list was read in an older version, which the server no
+        // longer speaks: connect refuses the call unsent.
+        await connectDb()
+          .prepare(
+            "UPDATE connections SET tool_list_protocol_version = '2025-11-25' WHERE id = ?"
+          )
+          .bind(connectionId)
+          .run();
+      },
+      "stoppedUnavailable",
+    ],
+    [
+      "its server speaks no version Grasp does, which only Grasp's support can help with",
+      async (connectionId) => {
+        // Its list is read again as the press checks the write's class
+        // again (core's decided-calls.ts), and refused.
+        await connectDb()
+          .prepare(
+            "UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?"
+          )
+          .bind(connectionId)
+          .run();
+        await internet().fetch(linearVersionsUrl, {
+          method: "POST",
+          body: JSON.stringify({ url: trackerUrl, supported: ["2027-01-01"] }),
+        });
+      },
+      "stoppedUnsupported",
+    ],
+  ])(
+    "says why a confirmed write failed when it can: %s",
+    async (_why, changeServer, line) => {
+      const turn = await heldIssue();
+      await changeServer(turn.connectionId);
+      await post(pressOn(turn.person.teams, turn));
+      const { sent } = await reached(turn.person.teams.conversation);
+      const lastEdit = sent
+        .filter(({ editOf }) => editOf === turn.cardId)
+        .map(({ activity }) => JSON.stringify(activity))
+        .at(-1);
+      // Which line ends the card: a cause it names, or that one change
+      // didn't work.
+      const said = (
+        ["stopped", "stoppedUnavailable", "stoppedUnsupported"] as const
+      ).find((name) => lastEdit?.includes(inJson(say(name, "en"))) === true);
+      expect(said).toBe(line);
+    }
+  );
 
   it("says on the card when a confirmed write's server took it and answered nothing usable: it may have gone out, so its outcome is unknown, never failed", async () => {
     const turn = await heldTurn(idp, ["invalid"]);

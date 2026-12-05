@@ -205,6 +205,12 @@ export class ChannelConversation extends ConversationObject {
   /** The delivery under way (`#deliverNow`), which the next waits for. */
   #delivering: Promise<void> = Promise.resolve();
 
+  /**
+   * Forgetting's steps under way (`#forgetSteps`), which any other ask of
+   * them waits for. In memory: after a restart the alarm runs them again.
+   */
+  #forgetting: Promise<void> | undefined;
+
   #typing: (() => void) | undefined;
 
   /**
@@ -386,7 +392,7 @@ export class ChannelConversation extends ConversationObject {
       this.ctx.storage.kv.put(forgetKey, { person, by });
     });
     // At once, as a chat's deletion is; again by the alarm should it fail
-    // or the object stop, never beside this call.
+    // or the object stop, never beside this call (`#forgetSteps`).
     await this.ctx.storage.setAlarm(Date.now() + retryMostMs);
     await this.#forgetSteps();
     return true;
@@ -411,6 +417,7 @@ export class ChannelConversation extends ConversationObject {
       return;
     }
     try {
+      // The steps under way, if they are: waited for, never run beside.
       await this.#forgetSteps();
     } catch {
       // Tried again by the alarm its steps set.
@@ -898,11 +905,29 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /**
+   * Forgetting's steps, one run at a time: an ask while they run (the
+   * alarm, due as `forget` marks it or after a minute of steps outside)
+   * waits for that run and answers as it does. Two at once could both
+   * decline the same held write at connect, the second recording a
+   * refusal, and would both erase (`AgentConversation.erase`).
+   */
+  async #forgetSteps(): Promise<void> {
+    this.#forgetting ??= (async () => {
+      try {
+        await this.#forgetOnce();
+      } finally {
+        this.#forgetting = undefined;
+      }
+    })();
+    await this.#forgetting;
+  }
+
+  /**
    * Forgetting's steps, each safe to repeat: what lives outside the
    * conversation (`deleteOutside`), then everything it kept. Throws what
    * failed, once the alarm is set to try again.
    */
-  async #forgetSteps(): Promise<void> {
+  async #forgetOnce(): Promise<void> {
     const kept = forgetSchema.safeParse(this.ctx.storage.kv.get(forgetKey));
     if (!kept.success) {
       return;

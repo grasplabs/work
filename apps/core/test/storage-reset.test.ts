@@ -3,11 +3,12 @@
  * earlier file left behind, and in whatever state, the next file finds
  * none of it.
  */
-import { runInDurableObject } from "cloudflare:test";
+import { listDurableObjectIds, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resetStorage, wakeTimeoutMs } from "./reset-storage.ts";
+import { restoreConfiguredEnv } from "./configured-env.ts";
+import { clearAlarms, resetStorage, wakeTimeoutMs } from "./reset-storage.ts";
 
 type Ledger = DurableObjectStub;
 
@@ -21,6 +22,12 @@ const leaveNote = async (ledger: Ledger): Promise<void> => {
   await runInDurableObject(ledger, (_object, state) => {
     state.storage.kv.put("note", "left behind");
   });
+};
+
+/** Whether the object `id` was ever made in this process: the test pool lists it. */
+const made = async (id: DurableObjectId): Promise<boolean> => {
+  const listed = await listDurableObjectIds(env.CHAT_STATE);
+  return listed.some((each) => each.equals(id));
 };
 
 /** The note `ledger` keeps, if any. */
@@ -133,5 +140,48 @@ describe("the reset between test files", () => {
     ]);
     expect(imported).toBe("imported");
     await importing;
+  });
+
+  it("makes no object a test only made a stub of, as a file ends or the next one starts", async () => {
+    const id = env.CHAT_STATE.idFromName(crypto.randomUUID());
+    // A stub, never called.
+    env.CHAT_STATE.get(id);
+
+    await clearAlarms();
+    await resetStorage();
+
+    await expect(made(id)).resolves.toBeFalsy();
+  });
+
+  it("clears the alarm of an object that keeps nothing else, as a file ends", async () => {
+    const ledger = namedLedger(crypto.randomUUID());
+    await runInDurableObject(ledger, async (_object, state) => {
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+
+    await clearAlarms();
+
+    await expect(
+      runInDurableObject(
+        ledger,
+        async (_object, state) => await state.storage.getAlarm()
+      )
+    ).resolves.toBeNull();
+  });
+
+  it("resets and ends a file whose test left a namespace replaced in the env", async () => {
+    const name = crypto.randomUUID();
+    await leaveNote(namedLedger(name));
+    await runInDurableObject(namedLedger(name), async (_object, state) => {
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+    // As a test cut off at its timeout leaves it.
+    Reflect.set(env, "CHAT_STATE", new Proxy(env.CHAT_STATE, {}));
+
+    restoreConfiguredEnv();
+    await clearAlarms();
+    await resetStorage();
+
+    await expect(noteOf(namedLedger(name))).resolves.toBeUndefined();
   });
 });

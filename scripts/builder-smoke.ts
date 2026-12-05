@@ -1,23 +1,27 @@
 /**
  * The package builder's smoke test: a small App's real npm packages (a
- * CommonJS one and an ES module one) built twice, here with the builder's
- * own code (packages/builder) fetching from the npm registry, and by the
+ * CommonJS one and an ES module one) built twice, with the builder's own
+ * code (packages/builder) fetching from the npm registry, and by the
  * builder in its container, either
  *
  * - `--url <url>`: a container run from the image on this machine (CI's
- *   builder-image job, before anything deploys), reached directly; or
- * - `--stage <stage>`: the deployed one, after the gateway's deploy
- *   (deploy-platform), through the gateway's `Builder` as a core reaches
- *   it (a service binding with props naming an organization, made for this
- *   run by Wrangler's remote bindings, so nothing gets an address of its
- *   own). Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, as the
- *   deploy job sets them.
+ *   builder-image job, before anything deploys), reached directly, against
+ *   the code here; or
+ * - `--stage <stage> --expect <file>`: the deployed one, after the
+ *   gateway's deploy (deploy-platform), through the gateway's `Builder` as
+ *   a core reaches it (a service binding with props naming an
+ *   organization, made for this run by Wrangler's remote bindings, so
+ *   nothing gets an address of its own). Needs CLOUDFLARE_API_TOKEN and
+ *   CLOUDFLARE_ACCOUNT_ID, as its job sets them. Against what the code
+ *   answered in Deploy platform's build, which holds no token
+ *   (`--answer <file>` writes it): the code, Rolldown with it, never runs
+ *   beside the account's token.
  *
  * Fails unless both answer 200 with the same bytes: the container starts,
  * fetches through its route out, and builds as the code it was built from
  * does.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -25,15 +29,23 @@ import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { platformWorkerName, stageNamed } from "@grasp-os/shared/names";
 import { getPlatformProxy } from "wrangler";
 
-import { builderServer } from "../packages/builder/src/server.ts";
-import { builderLimits } from "../packages/builder/src/settings.ts";
-
-const urlAt = process.argv.indexOf("--url");
-const stageAt = process.argv.indexOf("--stage");
-const url = urlAt === -1 ? undefined : process.argv[urlAt + 1];
-const stage = stageNamed(process.argv[stageAt + 1]);
-if (url === undefined && (stageAt === -1 || stage === undefined)) {
-  throw new Error("Name a container (--url) or a stage (--stage)");
+/** The value after argument `name`, if given. */
+const argument = (name: string): string | undefined => {
+  const at = process.argv.indexOf(name);
+  return at === -1 ? undefined : process.argv[at + 1];
+};
+const url = argument("--url");
+const answerFile = argument("--answer");
+const expectFile = argument("--expect");
+const stage = stageNamed(argument("--stage"));
+if (
+  url === undefined &&
+  answerFile === undefined &&
+  (stage === undefined || expectFile === undefined)
+) {
+  throw new Error(
+    "Name a container (--url), where to write the code's answer (--answer), or a stage and the code's answer (--stage, --expect)"
+  );
 }
 
 /** The App's packages: one CommonJS, one ES module, neither with dependencies. */
@@ -127,23 +139,48 @@ const containerAnswer = async (): Promise<Response> => {
   }
 };
 
-try {
-  const local = await builderServer({
+/**
+ * How the builder's code answers the build here, loaded only for that: a
+ * run against the deployed builder runs none of it.
+ */
+const codeAnswer = async (): Promise<Response> => {
+  const [{ builderServer }, { builderLimits }] = await Promise.all([
+    import("../packages/builder/src/server.ts"),
+    import("../packages/builder/src/settings.ts"),
+  ]);
+  return await builderServer({
     packagesUrl: npmRegistryOrigin,
     workDir: work,
     limits: builderLimits,
   })(new Request("http://builder/build", { method: "POST", body }));
-  const container = await containerAnswer();
-  const [here, there] = [await local.text(), await container.text()];
-  if (local.status !== 200 || container.status !== 200 || here !== there) {
+};
+
+try {
+  const local =
+    expectFile === undefined
+      ? await codeAnswer()
+      : new Response(readFileSync(expectFile, "utf-8"));
+  const here = await local.text();
+  if (answerFile === undefined) {
+    const container = await containerAnswer();
+    const there = await container.text();
+    if (local.status !== 200 || container.status !== 200 || here !== there) {
+      console.error(
+        `The container answered ${container.status} (${there.length} bytes), its code ${local.status} (${here.length} bytes): ${there.slice(0, 500)}`
+      );
+      process.exitCode = 1;
+    } else {
+      console.log(
+        `The container answered as its code does: ${there.length} bytes`
+      );
+    }
+  } else if (local.status === 200) {
+    writeFileSync(answerFile, here);
+  } else {
     console.error(
-      `The container answered ${container.status} (${there.length} bytes), its code here ${local.status} (${here.length} bytes): ${there.slice(0, 500)}`
+      `The builder's code answered ${local.status}: ${here.slice(0, 500)}`
     );
     process.exitCode = 1;
-  } else {
-    console.log(
-      `The container answered as its code does: ${there.length} bytes`
-    );
   }
 } finally {
   rmSync(work, { recursive: true, force: true });

@@ -686,7 +686,7 @@ export type TurnModel = Pick<
   "model" | "effort" | "key"
 >;
 
-/** What a Build it shows of what core made (`QuestionBuilt`): its project stays out. */
+/** What a Build it shows of what core made (`QuestionBuilt`), with no part left undefined. */
 const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
   plan,
   ...(app === undefined ? {} : { app }),
