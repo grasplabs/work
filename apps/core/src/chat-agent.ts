@@ -892,9 +892,11 @@ export const chatAgent = (agent: ChatAgent): Extension => {
   const plans = offersPlans(agent.context);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
+  // The run of the script under way, which its App calls nest under on-prem.
+  const current: { runId?: string } = {};
   const code = codeParts(
     new RemoteCodemodeSandbox({
-      remote: () => codemodeRemote(env, scope.personId),
+      remote: () => codemodeRemote(env, scope.personId, () => current.runId),
       timeoutMs: agent.codeTimeoutMs,
     })
   );
@@ -924,7 +926,7 @@ export const chatAgent = (agent: ChatAgent): Extension => {
       ...(code.sections ?? []),
     ],
     hooks: [
-      codeRunHooks({ env, scope, runs }),
+      codeRunHooks({ env, scope, runs, current }),
       hook(GenerationTask, {
         beforeRequest: async ({ messages }, api, context) => {
           agent.asking();

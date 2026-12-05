@@ -143,13 +143,12 @@ describe("a chat's App calls on-prem", () => {
     const others = Array.from({ length: 19 }, (_, index) =>
       callOf(notes.release, "notes.create", { title: `note ${index}` })
     );
-    // The first call held open in the App until the other 19 have arrived:
-    // it and 7 more queue, the other 12 find the queue full. Each call's
+    // The first call, which pi starts first, held open in the App until
+    // the other 19 have arrived: it and 7 more queue, the other 12 find the
+    // queue full (a script has no timers to wait with). Each call's
     // outcome: whether it ran and succeeded, or why it was refused.
     const code = `const call = (text) => tools.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(text) });
-      const first = call(${JSON.stringify(held)});
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const settled = await Promise.allSettled([first, ...${JSON.stringify(others)}.map(call)]);
+      const settled = await Promise.allSettled([call(${JSON.stringify(held)}), ...${JSON.stringify(others)}.map(call)]);
       return settled.map((one) => one.status === "fulfilled" ? { ok: one.value.result.ok } : { refused: one.reason.message });`;
     const outcomes = z
       .array(

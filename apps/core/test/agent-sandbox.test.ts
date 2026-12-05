@@ -36,7 +36,8 @@ const namingLoader = (): { loader: WorkerLoader; names: string[] } => {
 /** Runs `code` as `personId`'s script, straight through pi's own sandbox API. */
 const ranAs = async (loader: WorkerLoader, personId: string, code: string) => {
   const sandbox = new RemoteCodemodeSandbox({
-    remote: () => codemodeRemote({ ...env, LOADER: loader }, personId),
+    remote: () =>
+      codemodeRemote({ ...env, LOADER: loader }, personId, () => {}),
   });
   try {
     return await sandbox.execute(code);

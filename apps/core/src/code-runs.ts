@@ -32,6 +32,11 @@ export interface CodeRunDeps {
   env: Env;
   scope: Omit<AgentScope, "runId">;
   runs: CodeRuns;
+  /**
+   * The run of the script under way, kept as it opens and closes: a
+   * turn's scripts run one at a time (pi's code tool is sequential).
+   */
+  current: { runId?: string };
 }
 
 /**
@@ -122,13 +127,14 @@ export const codeRunHooks = ({
   env,
   scope,
   runs,
+  current,
 }: CodeRunDeps): HookRegistration =>
   hook(ToolTask, {
     beforeTool: async (call) => {
       if (call.name === CODEMODE_TOOL_NAME && call.parent === undefined) {
         const { code: given } = call.arguments;
         const code = typeof given === "string" ? given : "";
-        await runs.open({
+        current.runId = await runs.open({
           toolCallId: call.id,
           sourceHash: await sourceHash(code),
           sourceChars: code.length,
@@ -164,6 +170,9 @@ export const codeRunHooks = ({
         call.name === CODEMODE_TOOL_NAME ? await runs.of(call.id) : undefined;
       if (runId === undefined) {
         return result;
+      }
+      if (current.runId === runId) {
+        current.runId = undefined;
       }
       const end = await runs.close(runId, statusOf(result));
       // A run a revocation closed waits on nothing: what it held is

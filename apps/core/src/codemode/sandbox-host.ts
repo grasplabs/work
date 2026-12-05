@@ -129,7 +129,9 @@ export type CodemodeSandboxEnv = Pick<
  */
 export const codemodeRemote = (
   env: CodemodeSandboxEnv,
-  personId: string
+  personId: string,
+  /** The run of the script under way, if one is: its App calls nest under it on-prem. */
+  runId: () => string | undefined
 ): CodemodeRemote => ({
   execute: async (request, exchange) => {
     const code = await sandboxCode(env.ASSETS);
@@ -139,7 +141,8 @@ export const codemodeRemote = (
         host,
         code,
         `person:${personId}`,
-        codeTimeoutMs(env)
+        codeTimeoutMs(env),
+        runId
       ).execute(request, exchange);
       return;
     }
