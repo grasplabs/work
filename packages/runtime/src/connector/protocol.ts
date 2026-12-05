@@ -254,6 +254,14 @@ export const accountAddressesMethod = "grasp-os/account-addresses";
 export const manifestMethod = "grasp-os/manifest";
 
 /**
+ * The JSON-RPC method connect's build asks a connector's server by for
+ * what the mirror rule reads of it besides its manifest (define.ts
+ * `DeclaredShapes`), unchecked as the manifest is. Only a connector
+ * written on `defineConnector` answers it.
+ */
+export const declarationMethod = "grasp-os/declaration";
+
+/**
  * MCP's Events extension (SEP-3415), as a connector serves it: the
  * extension's name in a server's capabilities, and its methods. A
  * connector lists the events it declares (`events/list`) and answers one

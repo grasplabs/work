@@ -13,6 +13,7 @@ export {
   defineConnector,
   page,
   tool,
+  toolContractOf,
   withNativeSyncs,
 } from "./define.ts";
 export { event, sync } from "./event.ts";
@@ -138,11 +139,13 @@ export type {
   SyncParams,
   SyncPollResult,
 } from "./manifest.ts";
+export type { DeclaredShapes, DeclaredToolShapes } from "./declared.ts";
 export {
   accountAddressesMethod,
   attachmentsMetaKey,
   changeMetaKey,
   confirmedMetaKey,
+  declarationMethod,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   effectAbsentMetaKey,
