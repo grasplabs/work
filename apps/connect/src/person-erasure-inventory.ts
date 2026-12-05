@@ -22,12 +22,16 @@ export const noPerson = { none: "holds no person" } as const;
 
 /**
  * A sync source's index (sync-index.ts), one object per connection, feed
- * and place: it will hold ids and hashes of the records a source holds, and
- * the vendor's cursors, of a person's personal connection too. Empty today,
- * as nothing writes an index yet.
+ * and place: the ids and hashes of the records a source read, and the
+ * vendor's checkpoints, of a person's personal connection too. Connect's
+ * sync writes it (declared-syncs.ts), but nothing erases it yet: a
+ * person's erasure keeps it. No production index can exist before
+ * GRA-2472 erases them, as no listener can name a sync until a sync is
+ * offered as a trigger, which waits for GRA-2472; this becomes erased:
+ * connect then.
  */
-const syncIndexUnwritten = {
-  none: "nothing writes an index yet; once connect's sync does, a person's erasure must erase() each source's index and this becomes erased: connect",
+const syncIndexKept = {
+  kept: "a personal connection's record ids, hashes and checkpoints: nothing erases a source's index yet (GRA-2472, which must merge before a sync is offered as a trigger, so before any listener can have one written)",
 } as const;
 
 /** Every table of connect's database, and of its objects' schemas. */
@@ -92,12 +96,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   audit_outbox: { kept: "audit events on their way to the log (D2)" },
   audit_outbox_rejected: { kept: "audit events the log refused (D2)" },
-  // A sync source's index (sync-index.ts): see `syncIndexUnwritten`.
-  "sync_index.records": syncIndexUnwritten,
-  "sync_index.checkpoints": syncIndexUnwritten,
-  "sync_index.staged": syncIndexUnwritten,
-  "sync_index.staged_records": syncIndexUnwritten,
-  "sync_index.tombstones": syncIndexUnwritten,
+  // A sync source's index (sync-index.ts): see `syncIndexKept`.
+  "sync_index.records": syncIndexKept,
+  "sync_index.checkpoints": syncIndexKept,
+  // The SHA-256 of each checkpoint the listing under way reached.
+  "sync_index.listing_checkpoints": syncIndexKept,
+  "sync_index.staged": syncIndexKept,
+  "sync_index.staged_records": syncIndexKept,
+  "sync_index.tombstones": syncIndexKept,
   // Counters and random page IDs.
   "sync_index.state": noPerson,
 };
