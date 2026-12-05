@@ -130,9 +130,8 @@ export const useRecentChats = (): {
     const current = matchRoute(chatLink(chat.id)) !== false;
     return {
       id: chat.id,
+      // In the sections' weight above them: a chat is a place like they are.
       label: title,
-      // In the regular weight, as "All chats" under them is.
-      quiet: true,
       // The chat's own page (chat-link.ts), marked while it is open.
       render: <Link {...chatLink(chat.id)} />,
       current,

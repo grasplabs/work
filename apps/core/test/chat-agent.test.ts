@@ -71,7 +71,6 @@ const skill = (name: string): TurnSkill => ({
 interface Runs {
   opened: string[];
   revoked: Set<string>;
-  lines: string[];
 }
 
 const call = (name: string, args: JsonObject) =>
@@ -168,7 +167,7 @@ const openChat = async (
   // The runs whose results the chat may no longer send, as the Workspace
   // tells them.
   const revoked = new Set<string>();
-  const runs: Runs = { opened: [], revoked: new Set(), lines: [] };
+  const runs: Runs = { opened: [], revoked: new Set() };
   const agent: ChatAgent = {
     env,
     apis: [notes],
@@ -191,9 +190,6 @@ const openChat = async (
           readFrom: [],
           held: [],
         }),
-      output: (_runId, _callId, line) => {
-        runs.lines.push(line);
-      },
     },
     loader: env.LOADER,
     assets: env.ASSETS,
@@ -483,7 +479,6 @@ describe("the chat agent's tools", () => {
     ]);
     expect(settled.status).toBe("done");
     expect(chat.runs.opened).toStrictEqual(["run-1"]);
-    expect(chat.runs.lines).toStrictEqual(["adding"]);
     const [result] = resultsIn(chat.requests[1] ?? []);
     expect(result).toBe(JSON.stringify({ logs: ["adding"], returned: 2 }));
   });
@@ -1023,7 +1018,7 @@ describe("withholding around pi's compaction and queue", () => {
 
 describe("a restart", () => {
   it("sends nothing a code step it cut short logged once that run is revoked", async () => {
-    const logged = Promise.withResolvers<boolean>();
+    const opened = Promise.withResolvers<boolean>();
     const revoked = new Set<string>();
     const chat = await openChat({
       withheld: async () => await Promise.resolve(revoked),
@@ -1031,12 +1026,12 @@ describe("a restart", () => {
         // pi's retry isn't what these tests are about.
       },
       runs: {
-        open: async () => await Promise.resolve("run-1"),
+        open: async () => {
+          opened.resolve(true);
+          return await Promise.resolve("run-1");
+        },
         close: async (_runId, status) =>
           await Promise.resolve({ status, readFrom: [], held: [] }),
-        output: () => {
-          logged.resolve(true);
-        },
       },
     });
     const submitted = chat.submit("Read", [
@@ -1046,9 +1041,10 @@ describe("a restart", () => {
         })
       ),
     ]);
-    await logged.promise;
-    // Past pi's progress commits, which would store what the step logged.
-    await scheduler.wait(300);
+    await opened.promise;
+    // Time for the code to log, and past pi's progress commits, which
+    // would store what the step logged.
+    await scheduler.wait(1000);
     revoked.add("run-1");
     await chat.restart([chat.reply(says("Cut short"))]);
     await submitted;

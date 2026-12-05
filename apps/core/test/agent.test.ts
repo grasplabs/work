@@ -745,7 +745,7 @@ describe("chat agent code run retention", () => {
     });
   });
 
-  it("keeps no open lease or output after many runs, whether they complete, throw or fail to load", async () => {
+  it("keeps no open lease after many runs, whether they complete, throw or fail to load", async () => {
     const kinds = [
       "export default async (self, env) => { console.log((await env.chat.info()).chatId); return 1; };",
       "export default async (self, env) => { await env.chat.info(); throw new Error('nope'); };",
@@ -766,15 +766,14 @@ describe("chat agent code run retention", () => {
 
     const records = await runRecords(stub, chat.id);
     // No run left open, each turn's recall before the question among them:
-    // each answers a late call as ended; and no output object left over,
-    // shown or not. What the runtime holds for them can't be read.
+    // each answers a late call as ended. What the runtime holds for them
+    // can't be read.
     const object = chatObjectOf(stub, chat.id);
-    const held = await runInDurableObject(object, (instance, state) => ({
+    const held = await runInDurableObject(object, (_instance, state) => ({
       runs: state.storage.sql
         .exec<{ id: string }>("SELECT id FROM code_runs")
         .toArray()
         .map(({ id }) => id),
-      output: conversationIn(instance).runs.output,
     }));
     const late = [];
     for (const id of held.runs) {
@@ -784,8 +783,7 @@ describe("chat agent code run retention", () => {
     expect({
       runs: held.runs.length,
       open: late.filter(({ call }) => call === "open").length,
-      output: held.output,
-    }).toStrictEqual({ runs: turns * 11, open: 0, output: undefined });
+    }).toStrictEqual({ runs: turns * 11, open: 0 });
     expect(
       records.map(({ status }) => String(status)).toSorted(byText)
     ).toStrictEqual(

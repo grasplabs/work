@@ -163,6 +163,7 @@ const thread = async (
     }, []);
     return (
       <ChatThread
+        held={new Set()}
         sourceNames={new Map()}
         build={{
           model: "openai/gpt-5",
@@ -177,7 +178,6 @@ const thread = async (
         onRetry={() => {
           // Not asked again here.
         }}
-        output={null}
         partial={null}
         running={running}
         tools={tools}
@@ -240,9 +240,18 @@ const asks = (callId: string) => ({
     },
   ],
 });
-/** Whether the thread says the agent asked the person anything. */
-const askedLine = () =>
-  document.body.textContent?.includes("Asked you") ?? false;
+/** Whether the thread says the agent asked the person anything, among its answer's steps. */
+const askedLine = async () => {
+  await act(async () => {
+    for (const line of document.querySelectorAll<HTMLElement>(
+      'section[aria-label="What Grasp did"] button[aria-expanded="false"]'
+    )) {
+      line.click();
+    }
+    await Promise.resolve();
+  });
+  return document.body.textContent?.includes("Asked you") ?? false;
+};
 
 describe("making something in a chat's thread", () => {
   afterEach(() => {
@@ -332,7 +341,7 @@ describe("making something in a chat's thread", () => {
     // The steps are drawn once opened.
     await act(async () => {
       for (const steps of document.querySelectorAll<HTMLElement>(
-        '[data-slot="chain-of-thought"] button[aria-expanded="false"]'
+        'section[aria-label="What Grasp did"] button[aria-expanded="false"]'
       )) {
         steps.click();
       }
@@ -394,19 +403,19 @@ describe("making something in a chat's thread", () => {
     const goesOn = reply(4, 2, { text: "Going on with what you told me." });
     const { show } = await thread([question, refused]);
     // The reply first, as it came: its refusal not yet.
-    const before = askedLine();
+    const before = await askedLine();
     await show([question, refused, refusal, goesOn]);
-    const refusedAfter = askedLine();
+    const refusedAfter = await askedLine();
     // A page that opens at the refusal, the reply on the older page loaded after.
     await show([refusal, goesOn]);
     await show([question, refused, refusal, goesOn]);
-    const olderPage = askedLine();
+    const olderPage = await askedLine();
     await show([
       question,
       reply(2, 1, { asked: asks("call-took") }),
       result(3, 1, "call-took", false),
     ]);
-    const took = askedLine();
+    const took = await askedLine();
 
     expect({ before, refusedAfter, olderPage, took }).toStrictEqual({
       before: true,

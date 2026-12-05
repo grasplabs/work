@@ -57,6 +57,11 @@
     "since": "2026-11-24"
   },
   {
+    "path": "src/components/trace.tsx",
+    "reason": "The trigger's chevron points to the words' end while closed and down once open, as a disclosure does; and a size: sm, the small text, steps a little closer, a trigger as tall as its words and grey when open too, for the small line over an answer's words in Grasp's chat.",
+    "since": "2026-12-04"
+  },
+  {
     "path": "src/lib/i18n.tsx",
     "reason": "speechButton.unmute, the name of a voice's mute while it is off; and voice.close as Type instead, for the words button that gives the text back.",
     "since": "2026-11-26"

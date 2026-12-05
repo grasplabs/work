@@ -5,7 +5,7 @@
  * serves it on plain workerd with a Worker Loader (Wrangler only bundles;
  * no Wrangler dev server, no Miniflare), and checks every case
  * ends as it does in core: the module contract, its failures, the limits,
- * cancellation, streamed output and the output budget.
+ * cancellation, the lines it logs and the output budget.
  *
  * Plain workerd enforces no CPU limit on a loaded Worker, and its runs
  * record `cpu_limit_unsupported`. Worse than unbounded: a synchronous busy
@@ -77,7 +77,7 @@ const answerSchema = z.object({
       cut: z.boolean(),
       ending: z.string(),
       ms: z.number(),
-      streamed: z.number(),
+      logged: z.number(),
     })
   ),
 });
@@ -223,17 +223,17 @@ try {
     flood === undefined ||
     flood.bytes > 64 * 1024 ||
     !flood.cut ||
-    flood.streamed === 0 ||
+    flood.logged === 0 ||
     // Never more lines than a run may log, whatever it wrote.
-    flood.streamed > LOG_LINES ||
+    flood.logged > LOG_LINES ||
     !flood.ending.includes('"status":"threw","error":"Error: the end')
   ) {
     problems.push(`flood: ${JSON.stringify(flood)}`);
   }
   const { manyLines, waitsPastItsTime } = results;
-  // Five thousand lines written: never more streamed than a run may log.
-  if (manyLines === undefined || manyLines.streamed !== LOG_LINES) {
-    problems.push(`manyLines streamed ${manyLines?.streamed} lines`);
+  // Five thousand lines written: never more kept than a run may log.
+  if (manyLines === undefined || manyLines.logged !== LOG_LINES) {
+    problems.push(`manyLines kept ${manyLines?.logged} lines`);
   }
   // Its limit is a second: let go at it, not at its minute-long wait.
   if ((waitsPastItsTime?.ms ?? Infinity) > 5000) {
