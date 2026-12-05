@@ -2,8 +2,10 @@ import {
   canSignInAgain,
   composioConsentText,
   composioKeyConsentText,
+  connectionErrors,
 } from "@grasp-os/shared/connect";
 import type {
+  CatalogLogin,
   CatalogTool,
   ConnectionScope,
   ListedConnection,
@@ -92,9 +94,9 @@ export const goTo = (started: { url: string } | undefined): void => {
  * that isn't offered (core refuses admins too), never one that needs the
  * organization's own sign-in app (connect refuses it);
  * a native suite's (`suite`) or a connector made from a URL for anyone, a
- * Composio toolkit and a connector reached through the company network for
- * admins (connect takes only a shared connection there, which only admins
- * make).
+ * Composio toolkit, a connector reached through the company network and a
+ * native app that signs in with a login for admins (connect takes only a
+ * shared connection there, which only admins make).
  */
 export const canConnect = (
   integration: Integration,
@@ -103,7 +105,10 @@ export const canConnect = (
   if (!integration.offered || integration.auth === "own") {
     return false;
   }
-  if (integration.companyNetwork !== undefined) {
+  if (
+    integration.companyNetwork !== undefined ||
+    integration.login !== undefined
+  ) {
     return isAdmin(identity.role);
   }
   if (integration.source === "native") {
@@ -121,9 +126,9 @@ export const waitsForAdmin = (
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
   connection: ListedConnection,
-  offered: boolean,
+  integration: Pick<Integration, "offered" | "login">,
   identity: Pick<Identity, "role">
-): boolean => canSignInAgain(connection, offered, identity);
+): boolean => canSignInAgain(connection, integration, identity);
 
 /**
  * The connection an integration's page offers to sign in to again: the
@@ -138,7 +143,7 @@ export const signInAgainTarget = (
   integration.connections.find(
     (connection) =>
       connection.status === "needs_reauth" &&
-      canReconnect(connection, integration.offered, identity)
+      canReconnect(connection, integration, identity)
   );
 
 const styles = stylex.create({
@@ -167,7 +172,9 @@ const styles = stylex.create({
  * to send the browser to. "Try again" starts another attempt while one is
  * still waiting: only the newest attempt counts, so an older one that
  * answers late neither sends the browser away nor ends the wait. `attempt`
- * numbers them, so the waiting row starts over with each.
+ * numbers them, so the waiting row starts over with each. A failure is
+ * said in the page's words for its code, or in `wordsOf`'s where it has
+ * its own; `onFailed` hears the error of the newest attempt.
  */
 const useSignInStart = () => {
   const core = useCore();
@@ -186,7 +193,14 @@ const useSignInStart = () => {
     };
   }, []);
   const begin = async (
-    action: (session: Session) => Promise<{ url: string }>
+    action: (session: Session) => Promise<{ url: string }>,
+    {
+      wordsOf,
+      onFailed,
+    }: {
+      wordsOf?: (error: unknown) => string | undefined;
+      onFailed?: (error: unknown) => void;
+    } = {}
   ): Promise<void> => {
     newest.current += 1;
     const mine = newest.current;
@@ -203,9 +217,10 @@ const useSignInStart = () => {
       }
     } catch (error) {
       if (current()) {
-        setFailure(failureText(error));
+        setFailure(wordsOf?.(error) ?? failureText(error));
         setSupport(supportOfError(error));
         setBusy(false);
+        onFailed?.(error);
       }
     }
   };
@@ -445,12 +460,78 @@ const KeyEntry = ({
   );
 };
 
+/** Whether every field `login` asks for has something typed in it. */
+const filledIn = (
+  login: CatalogLogin,
+  values: Readonly<Record<string, string>>
+): boolean => login.fields.every((name) => (values[name] ?? "") !== "");
+
+/**
+ * The fields a native app's login asks for (`CatalogEntry.login`), one
+ * input each, labelled by the name its connector declares, which is not
+ * translated: the one that names the account shown as it is typed, every
+ * other a password, never filled back in. The values stay in this form
+ * until they go to core, and the form never submits itself (Enter
+ * connects, through `onSubmit`), so they never reach an address or the
+ * history.
+ */
+const LoginEntry = ({
+  login,
+  values,
+  disabled,
+  onChange,
+  onSubmit,
+}: {
+  login: CatalogLogin;
+  values: Readonly<Record<string, string>>;
+  disabled: boolean;
+  onChange: (name: string, value: string) => void;
+  onSubmit: () => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled && filledIn(login, values)) {
+          onSubmit();
+        }
+      }}
+      {...stylex.props(styles.part)}
+    >
+      {login.fields.map((label) => {
+        const secret = label !== login.account;
+        return (
+          <Field key={label}>
+            <FieldLabel>{label}</FieldLabel>
+            <Input
+              autoComplete="off"
+              disabled={disabled}
+              onValueChange={(value) => {
+                onChange(label, value);
+              }}
+              required
+              secret={secret}
+              spellCheck={false}
+              type={secret ? "password" : "text"}
+              value={values[label] ?? ""}
+            />
+            <FieldError match="valueMissing">{t`Fill in ${label}.`}</FieldError>
+          </Field>
+        );
+      })}
+    </form>
+  );
+};
+
 /**
  * Signing in to a native provider or a connector made from a URL: who uses
- * it (an admin chooses), then signing in, or typing the key a connector's
- * server takes. A connector reached through the company network is shared
- * only, and so is whatever Grasp's staff connect, so there is nothing to
- * choose.
+ * it (an admin chooses), then signing in, typing the key a connector's
+ * server takes, or typing a native app's login fields. A connector reached
+ * through the company network is shared only, and so is a login app,
+ * which only admins connect, and whatever Grasp's staff connect, so there
+ * is nothing to choose.
  */
 const NativeConnect = ({
   integration,
@@ -467,19 +548,50 @@ const NativeConnect = ({
   const { attempt, begin, busy, failure, support } = useSignInStart();
   const { t } = useLingui();
   const address = integration.companyNetwork;
+  const { login } = integration;
   // Grasp's staff make no connection of their own (connect refuses it):
-  // only one for the company, with nothing to choose.
-  const mayOwn = address === undefined && !identity.staff;
+  // only one for the company, with nothing to choose. Nor does anyone of
+  // a login app, whose account proves no person's own.
+  const mayOwn =
+    address === undefined && login === undefined && !identity.staff;
   const [scope, setScope] = useState<ConnectionScope>(
     again?.scope ?? (mayOwn ? "personal" : "shared")
   );
   const [key, setKey] = useState("");
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const withKey = integration.auth === "key";
   const app = integration.name;
   // Where its sign-in page is, as the catalog names it: any public host
   // can draw a look-alike one.
   const host = integration.signInHost;
   const start = async (): Promise<void> => {
+    if (login !== undefined) {
+      await begin(
+        async (session) =>
+          await session.connections.connectWithKey({
+            provider: integration.id,
+            scope,
+            fields: values,
+            returnTo,
+          }),
+        {
+          // The app refused what was typed: said so, and kept to be put
+          // right. Anything else clears every field.
+          wordsOf: (error) =>
+            connectionErrors.codeOf(error) === "connection.provider_refused"
+              ? t`${app} didn't accept these sign-in details. Check them and try again.`
+              : undefined,
+          onFailed: (error) => {
+            if (
+              connectionErrors.codeOf(error) !== "connection.provider_refused"
+            ) {
+              setValues({});
+            }
+          },
+        }
+      );
+      return;
+    }
     await begin(async (session) =>
       withKey
         ? await session.connections.connectWithKey({
@@ -496,7 +608,8 @@ const NativeConnect = ({
     );
   };
   // Why it is connected as it is: through the company's network, once for
-  // everyone; with the key its server takes; or by signing in.
+  // everyone; with a login's fields, once for everyone; with the key its
+  // server takes; or by signing in.
   const description = (): string => {
     if (again !== undefined) {
       return t`Its access ran out. Sign in again to keep it working.`;
@@ -508,11 +621,17 @@ const NativeConnect = ({
           "{address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.",
       });
     }
+    if (login !== undefined) {
+      return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant.`;
+    }
     return withKey
       ? t`Through ${app}'s own MCP server, which carries out what you allow. Grasp keeps the access in your deployment, and your workflows can use it once it is connected.`
       : t`Sign in at ${app} to connect it. It takes about a minute.`;
   };
   const trust = (): string => {
+    if (login !== undefined) {
+      return t`Grasp keeps these sign-in details sealed, uses them only to sign in to ${app}, and never shows them again.`;
+    }
     if (withKey) {
       return t`The key its server takes. Grasp keeps it sealed and never shows it again.`;
     }
@@ -531,7 +650,11 @@ const NativeConnect = ({
           app={app}
           attempt={attempt}
           busy={busy}
-          disabled={withKey && key === ""}
+          disabled={
+            login === undefined
+              ? withKey && key === ""
+              : !filledIn(login, values)
+          }
           onStart={() => {
             void start();
           }}
@@ -552,7 +675,7 @@ const NativeConnect = ({
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeChoice onScope={setScope} scope={scope} />
       ) : null}
-      {withKey ? (
+      {login === undefined && withKey ? (
         <KeyEntry
           disabled={busy}
           onChange={setKey}
@@ -562,6 +685,19 @@ const NativeConnect = ({
           value={key}
         />
       ) : null}
+      {login === undefined ? null : (
+        <LoginEntry
+          disabled={busy}
+          login={login}
+          onChange={(name, value) => {
+            setValues((had) => ({ ...had, [name]: value }));
+          }}
+          onSubmit={() => {
+            void start();
+          }}
+          values={values}
+        />
+      )}
     </Parts>
   );
 };

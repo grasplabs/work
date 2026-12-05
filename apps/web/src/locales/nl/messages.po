@@ -163,6 +163,10 @@ msgstr "{allTaking} van {all} doen mee"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} van {questions} vragen"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} didn't accept these sign-in details. Check them and try again."
+msgstr "{app} heeft deze inloggegevens niet geaccepteerd. Controleer ze en probeer het opnieuw."
+
 #: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} is gekoppeld"
@@ -5410,6 +5414,10 @@ msgstr "Connectoren die hij nodig heeft"
 msgid "Connects with a key"
 msgstr "Koppelt met een sleutel"
 
+#: src/connections/integration-item.tsx
+msgid "Connects with sign-in details"
+msgstr "Koppelt met inloggegevens"
+
 #: src/connections/connection-list.tsx
 msgid "Consent"
 msgstr "Toestemming"
@@ -8754,6 +8762,10 @@ msgstr "Grasp bewaart het verzegeld en toont het nooit meer."
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp bewaart er geen kopie van, dus typ het volledig."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."
+msgstr "Grasp bewaart deze inloggegevens verzegeld, gebruikt ze alleen om bij {app} in te loggen en toont ze nooit meer."
 
 #: src/settings/chat-accounts.tsx
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
@@ -16970,6 +16982,10 @@ msgstr "Inloggen met {label}"
 #: src/routes/sign-in.tsx
 msgid "Sign in with a code"
 msgstr "Inloggen met een code"
+
+#: src/connections/connect-dialog.tsx
+msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Log in met het {app}-account dat Grasp moet gebruiken. Het wordt één keer verbonden, voor iedereen: je organisatie gebruikt het via de toestemmingen die je geeft."
 
 #: src/sign-in-errors.ts
 msgid "Sign in with your company's account."

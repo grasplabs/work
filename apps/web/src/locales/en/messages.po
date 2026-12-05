@@ -163,6 +163,10 @@ msgstr "{allTaking} of {all} taking part"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} of {questions} questions"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} didn't accept these sign-in details. Check them and try again."
+msgstr "{app} didn't accept these sign-in details. Check them and try again."
+
 #: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} is connected"
@@ -5410,6 +5414,10 @@ msgstr "Connectors it needs"
 msgid "Connects with a key"
 msgstr "Connects with a key"
 
+#: src/connections/integration-item.tsx
+msgid "Connects with sign-in details"
+msgstr "Connects with sign-in details"
+
 #: src/connections/connection-list.tsx
 msgid "Consent"
 msgstr "Consent"
@@ -8754,6 +8762,10 @@ msgstr "Grasp keeps it sealed and never shows it again."
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp keeps no copy of it, so type it in full."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."
+msgstr "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."
 
 #: src/settings/chat-accounts.tsx
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
@@ -16970,6 +16982,10 @@ msgstr "Sign in with {label}"
 #: src/routes/sign-in.tsx
 msgid "Sign in with a code"
 msgstr "Sign in with a code"
+
+#: src/connections/connect-dialog.tsx
+msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 
 #: src/sign-in-errors.ts
 msgid "Sign in with your company's account."

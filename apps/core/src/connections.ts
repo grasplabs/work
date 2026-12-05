@@ -263,15 +263,19 @@ const startRequestSchema = z.strictObject({
 type StartRequest = Parameters<ConnectionsApi["start"]>[0];
 
 /**
- * What the frontend sends to connect a connector with a key; the key's
- * own form is connect's to check.
+ * What the frontend sends to connect with what the person typed, one of
+ * them: a connector's key, or a login app's fields by name. The key's own
+ * form, and which fields a login takes, are connect's to check.
  */
-const connectWithKeyRequestSchema = z.strictObject({
-  provider: connectorIdSchema,
-  scope: connectionScopeSchema,
-  key: z.string(),
-  returnTo: z.string().default("/"),
-});
+const connectWithKeyRequestSchema = z
+  .strictObject({
+    provider: connectorIdSchema,
+    scope: connectionScopeSchema,
+    key: z.string().optional(),
+    fields: z.record(z.string(), z.string()).optional(),
+    returnTo: z.string().default("/"),
+  })
+  .refine(({ key, fields }) => (key === undefined) !== (fields === undefined));
 type ConnectWithKeyRequest = Parameters<ConnectionsApi["connectWithKey"]>[0];
 
 /**
@@ -453,12 +457,11 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 
 /** One catalog entry an admin offers or hides, as it came over the wire. */
 const offerSchema = z.discriminatedUnion("source", [
+  // A native app the catalog lists (`requireListed`): a suite of this
+  // release, or an app that signs in with a login.
   z.strictObject({
     source: z.literal("native"),
-    id: appProviderSchema.refine(
-      isSuiteProvider,
-      "Not a suite of this release"
-    ),
+    id: appProviderSchema,
     offered: z.boolean(),
   }),
   z.strictObject({
@@ -595,6 +598,27 @@ const requireListed = async (
       throw connectionErrors.create("connection.invalid");
     }
     throw error;
+  }
+};
+
+/**
+ * Refuses `provider` unless connect's catalog lists it as a native app
+ * that signs in with a login (`CatalogEntry.login`), as
+ * `connection.invalid`: a login's fields go to no other app, nor to an
+ * app the catalog leaves out.
+ */
+const requireListedLogin = async (
+  env: Env,
+  provider: string
+): Promise<void> => {
+  const { entries } = await env.CONNECT.catalog();
+  if (
+    !entries.some(
+      ({ source, id, login }) =>
+        source === "native" && id === provider && login !== undefined
+    )
+  ) {
+    throw connectionErrors.create("connection.invalid");
   }
 };
 
@@ -911,10 +935,13 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   /**
-   * Connects a connector whose server takes a key, with the key the
-   * person typed: core passes it on and keeps nothing of it; connect
-   * checks the rest (who may connect it for whom, the key with the
-   * server), and audits it.
+   * Connects with what the person typed: a connector whose server takes a
+   * key, with the key; or a native app the catalog lists as signing in
+   * with a login, with its fields. Core passes them on and keeps, logs and
+   * audits nothing of them, nor says any of them in an error; connect
+   * checks the rest (who may connect it for whom, which fields the login
+   * takes, the key or the login with the app), and audits that a
+   * connection was made, not with what.
    */
   async connectWithKey(
     request: ConnectWithKeyRequest
@@ -931,18 +958,17 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (!parsed.success || back === undefined) {
       throw connectionErrors.create("connection.invalid");
     }
-    const { provider, scope, key } = parsed.data;
-    await requireListed(this.#env, "connector", provider);
-    await requireOffered(this.#env, person, {
-      source: "connector",
-      id: provider,
-      scope,
-    });
+    const { provider, scope, key, fields } = parsed.data;
+    const source = fields === undefined ? "connector" : "native";
+    await (fields === undefined
+      ? requireListed(this.#env, "connector", provider)
+      : requireListedLogin(this.#env, provider));
+    await requireOffered(this.#env, person, { source, id: provider, scope });
     const { connectionId } = await this.#env.CONNECT.connectWithKey({
       person,
       provider,
       scope,
-      key,
+      ...(fields === undefined ? { key } : { fields }),
     });
     back.searchParams.set("connection", connectionId);
     return { url: back.href };
@@ -1207,6 +1233,9 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       const entry = parsed.data;
       if (entry.source === "composio" && !entry.offered) {
         await requireListedToolkit(this.#env, entry.id);
+      }
+      if (entry.source === "native") {
+        await requireListed(this.#env, "native", entry.id);
       }
       const db = drizzle(this.#env.DB);
       // Recorded only when it changed something: offering what is offered

@@ -9,12 +9,12 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { ConnectDialog } from "./connect-dialog.tsx";
+import { canConnect, ConnectDialog } from "./connect-dialog.tsx";
 import { integrationsOf } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { toolWords } from "./tool-choices.ts";
@@ -22,8 +22,8 @@ import { toolWords } from "./tool-choices.ts";
 // The connect dialog against core's connections as the page reaches them
 // over RPC, faked: what an admin chooses for each tool of a Composio
 // toolkit is what connecting sends, a native provider says where its
-// sign-in page is, and a connector whose server takes a key sends the key
-// typed.
+// sign-in page is, a connector whose server takes a key sends the key
+// typed, and an app that signs in with a login sends its fields.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -88,6 +88,50 @@ const tools: CatalogTool[] = [
 
 let root: Root | undefined;
 
+/** Whether the dialog is open, as its host keeps it: open as each test starts. */
+const dialog = {
+  open: true,
+  listeners: new Set<() => void>(),
+  subscribe: (listener: () => void): (() => void) => {
+    dialog.listeners.add(listener);
+    return () => {
+      dialog.listeners.delete(listener);
+    };
+  },
+};
+
+/** Closes or opens the dialog, as its host would. */
+const setDialogOpen = async (open: boolean): Promise<void> => {
+  await act(async () => {
+    dialog.open = open;
+    for (const listener of dialog.listeners) {
+      listener();
+    }
+    await Promise.resolve();
+  });
+};
+
+/** The dialog on `integration` for `who`, open while its host says so. */
+const DialogUnderTest = ({
+  integration,
+  who,
+}: {
+  integration: Integration;
+  who: Identity;
+}) => {
+  const open = useSyncExternalStore(dialog.subscribe, () => dialog.open);
+  return (
+    <ConnectDialog
+      identity={who}
+      integration={integration}
+      onOpenChange={() => {
+        // The test reads what was sent, not the dialog closing.
+      }}
+      open={open}
+    />
+  );
+};
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -111,6 +155,7 @@ const opened = async (
   if (integration === undefined) {
     throw new Error("No integration");
   }
+  dialog.open = true;
   const sent: (string | ComposioToolRule)[][] = [];
   const connections = {
     catalogTools: async (): Promise<CatalogTool[]> =>
@@ -130,16 +175,7 @@ const opened = async (
     ): Promise<T> => await action({ connections }),
   };
   const rootRoute = createRootRoute({
-    component: () => (
-      <ConnectDialog
-        identity={who}
-        integration={integration}
-        onOpenChange={() => {
-          // The test reads what was sent, not the dialog closing.
-        }}
-        open
-      />
-    ),
+    component: () => <DialogUnderTest integration={integration} who={who} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -255,6 +291,156 @@ describe("connecting a connector whose server takes a key", () => {
         returnTo: `/connectors/connector:${id}`,
       },
     ]);
+  });
+});
+
+/** Each input of the form, by its label: as typed, or hidden. */
+const inputs = (): [string, string][] =>
+  [...document.querySelectorAll("form label")].map((label) => {
+    const input = label.parentElement?.querySelector("input");
+    return [label.textContent ?? "", input?.type ?? "none"];
+  });
+
+/** The input labelled `name`. */
+const field = (name: string): HTMLInputElement | null =>
+  [...document.querySelectorAll("form label")]
+    .find((label) => label.textContent === name)
+    ?.parentElement?.querySelector("input") ?? null;
+
+/** What is typed in each input, in order. */
+const typed = (): string[] =>
+  [...document.querySelectorAll("form input")].map((input) =>
+    input instanceof HTMLInputElement ? input.value : ""
+  );
+
+describe("connecting an app that signs in with a login", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  const [erp] = integrationsOf(
+    [
+      {
+        ...entry("native", "erp", "Erp"),
+        auth: "key",
+        login: {
+          fields: ["userName", "password", "tenantKey"],
+          account: "userName",
+        },
+      },
+    ],
+    []
+  );
+
+  const password = "correct horse";
+
+  /** Types each field of a login, in order. */
+  const fillIn = async (): Promise<void> => {
+    await type(field("userName"), "erp-user");
+    await type(field("password"), password);
+    await type(field("tenantKey"), "tenant-secret");
+  };
+
+  it("shows one input per field it declares, by its name, the account as typed and every other hidden, and sends each field typed, for the company, once every one is filled", async () => {
+    const asked: unknown[] = [];
+    await opened(erp, {
+      connectWithKey: async (request: unknown): Promise<{ url: string }> => {
+        asked.push(request);
+        return await Promise.reject(new Error("Not now"));
+      },
+    });
+    const shown = inputs();
+    await type(field("userName"), "erp-user");
+    await type(field("password"), password);
+    const partly = button("Connect Erp")?.disabled;
+    await type(field("tenantKey"), "tenant-secret");
+    await press(button("Connect Erp"));
+    expect({
+      shown,
+      choice: document.body.textContent.includes("Just for you"),
+      partly,
+      asked,
+    }).toStrictEqual({
+      shown: [
+        ["userName", "text"],
+        ["password", "password"],
+        ["tenantKey", "password"],
+      ],
+      choice: false,
+      partly: true,
+      asked: [
+        {
+          provider: "erp",
+          scope: "shared",
+          fields: {
+            userName: "erp-user",
+            password,
+            tenantKey: "tenant-secret",
+          },
+          returnTo: "/connectors/native:erp",
+        },
+      ],
+    });
+  });
+
+  it("says the app didn't accept what was typed and keeps it to put right; any other failure clears every field, and neither says a value", async () => {
+    const failures = ["connection.provider_refused", "connection.invalid"];
+    await opened(erp, {
+      connectWithKey: async (): Promise<{ url: string }> =>
+        await Promise.reject(
+          Object.assign(new Error("Refused"), { code: failures.shift() })
+        ),
+    });
+    await fillIn();
+    await press(button("Connect Erp"));
+    const refused = {
+      said: document.body.textContent.includes(
+        "Erp didn't accept these sign-in details. Check them and try again."
+      ),
+      typed: typed(),
+    };
+    await press(button("Connect Erp"));
+    expect({
+      refused,
+      failed: typed(),
+      shown: [password, "tenant-secret"].some((value) =>
+        document.body.textContent.includes(value)
+      ),
+    }).toStrictEqual({
+      refused: {
+        said: true,
+        typed: ["erp-user", password, "tenant-secret"],
+      },
+      failed: ["", "", ""],
+      shown: false,
+    });
+  });
+
+  it("keeps nothing typed once closed: opened again, every field is empty", async () => {
+    await opened(erp, {
+      connectWithKey: async (): Promise<{ url: string }> =>
+        await Promise.reject(new Error("Not now")),
+    });
+    await fillIn();
+    await setDialogOpen(false);
+    await settled();
+    await setDialogOpen(true);
+    await settled();
+    expect(typed()).toStrictEqual(["", "", ""]);
+  });
+
+  it("is connected by an admin alone", () => {
+    if (erp === undefined) {
+      throw new Error("No integration");
+    }
+    expect([
+      canConnect(erp, admin),
+      canConnect(erp, { ...admin, role: "user" }),
+    ]).toStrictEqual([true, false]);
   });
 });
 
