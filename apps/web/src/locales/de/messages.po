@@ -9648,7 +9648,7 @@ msgid "Interviews finished, day by day"
 msgstr "Abgeschlossene Interviews, Tag für Tag"
 
 #: src/projects/project-view.tsx
-#: src/settings/invitations.tsx
+#: src/settings/invite-trigger.tsx
 msgid "Invite"
 msgstr "Einladen"
 
@@ -19731,6 +19731,10 @@ msgstr "Dieses Chat-Konto ist mit jemand anderem verknüpft. Diese Person muss d
 #: src/error-words.ts
 msgid "This chat has become too long. Start a new chat to continue."
 msgstr "Dieser Chat ist zu lang geworden. Starten Sie einen neuen Chat, um weiterzumachen."
+
+#: src/chat/approval-parts.tsx
+msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
+msgstr "Dieser Chat hat private Informationen gelesen oder etwas, das andere geschrieben haben. Prüfen Sie jeden Wert, bevor Sie es freigeben."
 
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."

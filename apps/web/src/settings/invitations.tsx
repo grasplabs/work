@@ -38,7 +38,6 @@ import {
   CopyIcon,
   EllipsisIcon,
   Icon,
-  PlusIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -55,6 +54,7 @@ import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
+import { InviteTrigger } from "./invite-trigger.tsx";
 import { roleItems } from "./roles.ts";
 
 // Invitations: an admin names someone's address and the role they get
@@ -204,10 +204,7 @@ export const InviteButton = () => {
       open={dialog.open}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline">
-          <Icon icon={PlusIcon} />
-          {t`Invite`}
-        </Button>
+        <InviteTrigger />
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
