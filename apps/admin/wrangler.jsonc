@@ -37,6 +37,14 @@
   // deployer's wrangler.jsonc repeats it, as it verifies the same tokens,
   // and check:wrangler-configs holds the two set and equal. Secrets live in the stage's
   // 1Password Environment.
+  //
+  // CF_ACCESS_MCP_AUD is the tag of the MCP's own self-hosted Access
+  // application, on the stage's admin host's `/mcp` alone, which outside
+  // MCP clients sign in to: its tokens reach the MCP and the deployer's
+  // reads, nothing else (src/access.ts). The deployer repeats it too, and
+  // check:wrangler-configs holds the two equal and apart from
+  // CF_ACCESS_AUD. A stage that doesn't name it serves its pages, and its
+  // MCP refuses everyone.
   "vars": {
     "CF_ACCESS_AUD": "f705b1fe8dc1f56f61dac257540c7f07cf0ae16dce5e7cd16ddc661f64cbaa0b",
     "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",

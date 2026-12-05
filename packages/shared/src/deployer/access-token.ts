@@ -1,11 +1,19 @@
 /// <reference types="vite-plus/client" />
 /**
  * Who a Cloudflare Access JWT says a request comes from, verified with
- * the team's keys for the admin's application (threat model R19, CO1,
- * CO5): what the admin's gate checks every request with (apps/admin's
- * src/access.ts), and what the deployer checks every forwarded token with
- * where it reads (apps/deployer's src/deployer.ts). One check, so a fix
- * to it is made once. Only the admin and the deployer import it.
+ * the team's keys for one of the admin's Access applications (threat
+ * model R19, CO1, CO5): what the admin's gate checks every request with
+ * (apps/admin's src/access.ts), and what the deployer checks every
+ * forwarded token with where it reads and acts (apps/deployer's
+ * src/deployer.ts). One check, so a fix to it is made once. Only the
+ * admin and the deployer import it.
+ *
+ * The admin has two applications, each with its own tag (`aud`): its
+ * pages', on its whole hostname, and its MCP's, on `/mcp` alone, which
+ * outside MCP clients sign in to. A token is taken only where its
+ * application is: an MCP client's token, held by a host outside Grasp,
+ * reaches the MCP and the deployer's reads, never a server function, a
+ * page, an act or a live socket.
  */
 import { createLocalJWKSet, errors, jwtVerify } from "jose";
 import type { JSONWebKeySet } from "jose";
@@ -18,8 +26,13 @@ export interface Staff {
 
 /** What the check reads from the admin's or the deployer's env. */
 export interface AccessEnv {
-  /** The Access application's AUD tag. */
+  /** The AUD tag of the admin's pages' Access application (its hostname). */
   CF_ACCESS_AUD?: string;
+  /**
+   * The AUD tag of the admin's MCP's Access application (its `/mcp`),
+   * whose tokens only read.
+   */
+  CF_ACCESS_MCP_AUD?: string;
   /** The team's URL, i.e. `https://<team>.cloudflareaccess.com`. */
   CF_ACCESS_ISS?: string;
   /**
@@ -93,7 +106,7 @@ const fetchKeys = async (issuer: string): Promise<JSONWebKeySet> => {
 const verifyAccessToken = async (
   token: string,
   issuer: string,
-  audience: string
+  audience: string[]
 ) => {
   const options = {
     issuer,
@@ -153,28 +166,43 @@ export const devStaff = (env: AccessEnv): Staff | null => {
 };
 
 /**
+ * The admin's Access applications: `pages`, on its whole hostname, for
+ * staff's browsers, and `mcp`, on its `/mcp` alone, for outside MCP
+ * clients, whose tokens only read.
+ */
+export type AccessApplication = "pages" | "mcp";
+
+/** The AUD tag of `application`, or "" when its stage names none. */
+const audienceOf = (env: AccessEnv, application: AccessApplication): string =>
+  (application === "pages" ? env.CF_ACCESS_AUD : env.CF_ACCESS_MCP_AUD) ?? "";
+
+/**
  * The staff member Access JWT `token` names, verified here, wherever it
  * was forwarded from: the admin gate's own request (`withAccess`), or a
- * read or act of the deployer's. The development identity, in a
- * development build, whatever the token. Null when there is no JWT, it
- * doesn't verify (signature, `aud`, `iss`, expiry), or it names no
- * person (a service token has no email).
+ * read or act of the deployer's. It must be for one of `applications`.
+ * The development identity, in a development build, whatever the token.
+ * Null when there is no JWT, it doesn't verify (signature, `aud`, `iss`,
+ * expiry), it is for another application or one whose tag the stage
+ * doesn't name, or it names no person (a service token has no email).
  */
 export const staffOfToken = async (
   token: string,
-  env: AccessEnv
+  env: AccessEnv,
+  applications: readonly AccessApplication[]
 ): Promise<Staff | null> => {
   const dev = devStaff(env);
   if (dev !== null) {
     return dev;
   }
-  const audience = env.CF_ACCESS_AUD ?? "";
+  const audiences = applications
+    .map((application) => audienceOf(env, application))
+    .filter((audience) => audience !== "");
   const issuer = env.CF_ACCESS_ISS ?? "";
-  if (token === "" || audience === "" || issuer === "") {
+  if (token === "" || audiences.length === 0 || issuer === "") {
     return null;
   }
   try {
-    const { payload } = await verifyAccessToken(token, issuer, audience);
+    const { payload } = await verifyAccessToken(token, issuer, audiences);
     if (typeof payload.email !== "string" || payload.email === "") {
       return null;
     }

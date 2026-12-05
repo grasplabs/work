@@ -21,8 +21,8 @@
  *   trace-sampling module), at the top level for production and in
  *   `env.staging` for staging;
  * - across the platform's configs, binds the deployer from the admin's
- *   alone, and gives the deployer the admin's Access application, set, in
- *   each stage (`deployerErrors`);
+ *   alone, and gives the deployer the admin's Access application, set, and
+ *   its MCP's, another one, in each stage (`deployerErrors`);
  * - for the admin, binds only what its pages need, never the deploy
  *   pipeline's (`adminBindingErrors`);
  * - keeps, in every stage, main's Durable Object migrations first and
@@ -488,9 +488,11 @@ const boundWorkers = (config: unknown): string[] =>
  * into every organization, or leaves it unable to verify the admin's
  * forwarded tokens: a config other than the admin's binding it, or a
  * stage whose deployer doesn't name the admin's Access application (its
- * `CF_ACCESS_AUD` and `CF_ACCESS_ISS`), or either names none. The tag is
- * written per stage in the admin's wrangler.jsonc, once the stage's Access
- * application exists.
+ * `CF_ACCESS_AUD` and `CF_ACCESS_ISS`), or either names none, or names
+ * another MCP application (`CF_ACCESS_MCP_AUD`) than the admin's, or the
+ * admin's MCP application is its pages' (whose tokens act). The tags are
+ * written per stage in the admin's wrangler.jsonc, once the stage's
+ * Access applications exist.
  */
 export const deployerErrors = (
   configs: readonly { file: string; text: string }[]
@@ -513,28 +515,38 @@ export const deployerErrors = (
   if (admin === undefined || deployer === undefined) {
     return callers;
   }
-  const access = stages.flatMap((stage) =>
-    ["CF_ACCESS_AUD", "CF_ACCESS_ISS"].flatMap((name) => {
-      const own = field(
-        field(inStage(parseJsonc(admin.text), stage), "vars"),
-        name
-      );
-      const forwarded = field(
-        field(inStage(parseJsonc(deployer.text), stage), "vars"),
-        name
-      );
-      if (typeof own !== "string" || own === "") {
+  const access = stages.flatMap((stage) => {
+    const own = field(inStage(parseJsonc(admin.text), stage), "vars");
+    const forwarded = field(inStage(parseJsonc(deployer.text), stage), "vars");
+    const pages = ["CF_ACCESS_AUD", "CF_ACCESS_ISS"].flatMap((name) => {
+      const value = field(own, name);
+      if (typeof value !== "string" || value === "") {
         return [
           `${adminConfig} (${stage}): set vars.${name}, the ${stage} admin's Access application's.`,
         ];
       }
-      return forwarded === own
+      return field(forwarded, name) === value
         ? []
         : [
-            `${deployerConfig} (${stage}): vars.${name} is ${String(forwarded)}, not the admin's ${own}.`,
+            `${deployerConfig} (${stage}): vars.${name} is ${String(field(forwarded, name))}, not the admin's ${value}.`,
           ];
-    })
-  );
+    });
+    const mcp = field(own, "CF_ACCESS_MCP_AUD");
+    const forwardedMcp = field(forwarded, "CF_ACCESS_MCP_AUD");
+    const mcpErrors = [
+      ...(forwardedMcp === mcp
+        ? []
+        : [
+            `${deployerConfig} (${stage}): vars.CF_ACCESS_MCP_AUD is ${String(forwardedMcp)}, not the admin's ${String(mcp)}.`,
+          ]),
+      ...(mcp !== undefined && mcp === field(own, "CF_ACCESS_AUD")
+        ? [
+            `${adminConfig} (${stage}): vars.CF_ACCESS_MCP_AUD is the pages' application's: the MCP needs its own.`,
+          ]
+        : []),
+    ];
+    return [...pages, ...mcpErrors];
+  });
   return [...callers, ...access];
 };
 

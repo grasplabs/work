@@ -5,4 +5,13 @@
 interface __BaseEnv_Env {
   /** Local dev only, from .dev.vars: who requests to this machine come from (src/access.ts). */
   DEV_ACCESS_EMAIL?: string;
+  /**
+   * The AUD tag of the admin's MCP's own Access application, on `/mcp`
+   * alone (src/access.ts): until wrangler.jsonc names it for a stage, the
+   * MCP there refuses everyone. The deployer's wrangler.jsonc repeats it
+   * (check:wrangler-configs holds the two equal). Typed here while no
+   * stage's wrangler.jsonc names it; once one does, `wrangler types` types
+   * it instead.
+   */
+  CF_ACCESS_MCP_AUD?: string;
 }

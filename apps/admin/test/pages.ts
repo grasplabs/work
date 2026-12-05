@@ -111,6 +111,11 @@ const answerSchema = z.object({
 export interface Caller {
   /** The staff member Access vouches for; null for a request without its JWT. */
   email?: string | null;
+  /**
+   * The admin's Access application the JWT is for: its pages' (the
+   * default), or its MCP's, as an outside MCP client holds one.
+   */
+  application?: "pages" | "mcp";
   /** The page's origin, as the browser sends it: the admin's own unless given; null for none. */
   from?: string | null;
   /** What the browser says of where the call comes from (`Sec-Fetch-Site`); unsent unless given. */
@@ -134,7 +139,12 @@ export const callServerFn = async <Data, Result>(
   // A function that takes no data is called without it.
   ...[
     data,
-    { email = "staff@grasp.test", from = origin, fetchSite } = {},
+    {
+      email = "staff@grasp.test",
+      application = "pages",
+      from = origin,
+      fetchSite,
+    } = {},
   ]: undefined extends Data
     ? [data?: Data, caller?: Caller]
     : [data: Data, caller?: Caller]
@@ -154,7 +164,11 @@ export const callServerFn = async <Data, Result>(
       headers: {
         ...(email === null
           ? {}
-          : { "cf-access-jwt-assertion": await accessJwt(email) }),
+          : {
+              "cf-access-jwt-assertion": await accessJwt(email, {
+                application,
+              }),
+            }),
         ...(from === null ? {} : { origin: from }),
         ...(fetchSite === undefined ? {} : { "sec-fetch-site": fetchSite }),
         "x-tsr-serverFn": "true",

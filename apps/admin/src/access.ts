@@ -2,7 +2,11 @@
  * The admin's own check of Cloudflare Access (threat model R19, CO1, CO5).
  * Access stands in front of the admin, but the Worker trusts nothing it
  * hasn't verified itself: every request must carry an Access JWT signed by
- * the team's keys, for the admin's application, or it is refused.
+ * the team's keys, for the admin's application at its path, or it is
+ * refused. `/mcp` has an application of its own, which outside MCP
+ * clients sign in to: its tokens are taken there alone, and every other
+ * path takes only the pages' application's, so a token an MCP client
+ * holds can't call a server function, open a page or a live socket.
  */
 import "@tanstack/react-start/server-only";
 import { devStaff, staffOfToken } from "@grasp-os/shared/deployer/access-token";
@@ -95,7 +99,9 @@ export const withAccess =
       return forbidden();
     }
     const token = request.headers.get(assertionHeader) ?? "";
-    const staff = await staffOfToken(token, env);
+    const application =
+      new URL(request.url).pathname === mcpPath ? "mcp" : "pages";
+    const staff = await staffOfToken(token, env, [application]);
     if (staff === null) {
       return forbidden();
     }

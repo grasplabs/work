@@ -9,15 +9,17 @@
  *   Access application, one expired (a token replayed past its life), one
  *   naming no person, or none at all, answered anyway, or reading an
  *   account before it is refused;
- * - an act for such a token done anyway, or one done as someone else
- *   than the token names, whatever the command says;
+ * - an act for such a token done anyway, or for a token of the admin's
+ *   MCP application, which an outside MCP client holds and which only
+ *   reads, or one done as someone else than the token names, whatever
+ *   the command says;
  * - a query or command of no kind, or a smuggled one (`__proto__`),
  *   reaching a reader or actor;
  * - the token-free directory changing something, or telling more than who
  *   the organizations are; the token-free notice doing anything but tell
  *   pages a topic;
- * - a page's socket opened without a token that verifies, or anything
- *   else asked of its `fetch`.
+ * - a page's socket opened without a token of the admin's pages that
+ *   verifies, or anything else asked of its `fetch`.
  *
  * Nothing but the admin can call it at all: it has no route and no
  * workers.dev address, and only the admin's wrangler.jsonc binds it
@@ -97,15 +99,23 @@ describe("the deployer's interface", () => {
       .where(eq(clients.status, "active"));
   });
 
-  it("reads for a token Access signed for a staff member, as the account says now", async () => {
+  it("reads for a token Access signed for a staff member, of the admin's pages or its MCP, as the account says now", async () => {
     const acme = await liveClient();
 
-    const read = await deployer.read(await accessJwt(email), {
-      kind: "drift",
-      clientId: acme.clientId,
-    });
+    const reads = await Promise.all(
+      [
+        await accessJwt(email),
+        await accessJwt(email, { application: "mcp" }),
+      ].map(
+        async (token) =>
+          await deployer.read(token, { kind: "drift", clientId: acme.clientId })
+      )
+    );
 
-    expect(read).toMatchObject({ answer: { state: "in_sync" } });
+    expect(reads).toMatchObject([
+      { answer: { state: "in_sync" } },
+      { answer: { state: "in_sync" } },
+    ]);
   });
 
   it("refuses a read for a token another team signed, for another application, expired, naming no person, or none, reading nothing first", async () => {
@@ -165,11 +175,12 @@ describe("the deployer's interface", () => {
     });
   });
 
-  it("refuses an act for a token another team signed, for another application, expired, naming no person, or none, changing nothing", async () => {
+  it("refuses an act for a token another team signed, for another application or the admin's MCP's, expired, naming no person, or none, changing nothing", async () => {
     const added = await addedClient();
     const tokens = [
       await accessJwt(email, { stranger: true }),
       await accessJwt(email, { claims: { aud: ["another-access-app"] } }),
+      await accessJwt(email, { application: "mcp" }),
       await accessJwt(email, { expiresIn: -60 }),
       await accessJwt(email, { claims: { email: "" } }),
       "",
@@ -281,7 +292,7 @@ describe("the deployer's interface", () => {
     });
   });
 
-  it("opens a page's socket only for a WebSocket upgrade to /live whose token verifies, and refuses anything else asked of it", async () => {
+  it("opens a page's socket only for a WebSocket upgrade to /live whose token of the admin's pages verifies, and refuses anything else asked of it", async () => {
     const valid = await accessJwt(email);
     /** What the deployer's `fetch` answers `path` with `token`, as an upgrade unless `upgrade` is false. */
     const ask = async (path: string, token: string, upgrade = true) => {
@@ -304,6 +315,10 @@ describe("the deployer's interface", () => {
         "/live",
         await accessJwt(email, { claims: { aud: ["another-access-app"] } })
       ),
+      mcpApplication: await ask(
+        "/live",
+        await accessJwt(email, { application: "mcp" })
+      ),
       expired: await ask("/live", await accessJwt(email, { expiresIn: -60 })),
       none: await ask("/live", ""),
       notAnUpgrade: await ask("/live", valid, false),
@@ -314,6 +329,7 @@ describe("the deployer's interface", () => {
       verified: 101,
       forged: 403,
       anotherApplication: 403,
+      mcpApplication: 403,
       expired: 403,
       none: 403,
       notAnUpgrade: 403,

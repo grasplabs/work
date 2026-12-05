@@ -8,9 +8,16 @@
  *   (src/access.ts): the admin verifies the Access JWT itself, and
  *   without one, or with one Access never issued, for another application
  *   or naming no person (a service token), nothing here runs. An MCP
- *   client signs in through Access's Managed OAuth, which hands the
- *   admin the same Access JWT as a browser's sign-in: there is no other
+ *   client signs in through Access's Managed OAuth to the MCP's own
+ *   Access application, on `/mcp` alone (`CF_ACCESS_MCP_AUD`), which
+ *   hands the admin that application's JWT: there is no other
  *   credential, no token the admin keeps, and no key to leak.
+ * - What its token can do elsewhere. Nothing but read: the admin takes
+ *   it on `/mcp` alone, never on a page, a server function or the live
+ *   socket, and the deployer takes it for a read, never an act
+ *   (`staffOfToken`, @grasp-os/shared/deployer/access-token). So an
+ *   outside MCP host, its logs or a staff member's bot holding it can
+ *   ask what the admin shows, and change nothing.
  * - A cross-site request riding a staff member's Access cookie. Only
  *   `POST /mcp` with a JSON body and no `Origin` is let past the admin's
  *   CSRF rule (`isMcpRequest`, src/access.ts): a browser sends `Origin`

@@ -4,11 +4,13 @@
  * binds (apps/admin/wrangler.jsonc, `DEPLOYER`). This Worker has no
  * route and no workers.dev address, so nothing else reaches it. Each read
  * and act verifies the staff member's forwarded Access token here, where
- * it happens (src/access-token.ts `staffOfToken`), then reads the query
- * or command by its kind's schema in the contract, relying on no check
- * its caller made: a token that doesn't verify, or a query or command of
- * no kind or not as its kind's are, is refused as a value, before
- * anything is read or done. An act is done as the staff member the token
+ * it happens (`staffOfToken`, @grasp-os/shared/deployer/access-token): a
+ * read takes a token of the admin's pages or of its MCP, an act only one
+ * of its pages, so a token an outside MCP client holds never acts. It
+ * then reads the query or command by its kind's schema in the contract,
+ * relying on no check its caller made: a token that doesn't verify, or a
+ * query or command of no kind or not as its kind's are, is refused as a
+ * value, before anything is read or done. An act is done as the staff member the token
  * names (src/actors.ts). `directory` takes no token and only reads;
  * `notify` takes none and only tells staff's open pages a topic
  * (src/live.ts). `fetch` serves a page's live socket alone, for a
@@ -219,7 +221,7 @@ export class Deployer
     query: Query
   ): Promise<{ answer: ReadAnswer<Query> } | ReadRefused> {
     const { env } = this;
-    if ((await staffOfToken(token, env)) === null) {
+    if ((await staffOfToken(token, env, ["pages", "mcp"])) === null) {
       return { refused: "unverified_token" };
     }
     const checked = checkedOf(readQuerySchemas, query);
@@ -244,7 +246,7 @@ export class Deployer
     command: Command
   ): Promise<{ answer: ActAnswer<Command> } | ActRefused> {
     const { env } = this;
-    const staff = await staffOfToken(token, env);
+    const staff = await staffOfToken(token, env, ["pages"]);
     if (staff === null) {
       return { refused: "unverified_token" };
     }
