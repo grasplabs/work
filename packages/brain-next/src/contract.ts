@@ -114,9 +114,11 @@ export const recallLimit = 10;
  * passages; the passage that answers a question asked in other words
  * scores 0.29 at least and 0.38 at the median in the same language,
  * 0.42 at least across languages. The two overlap, so a floor trades
- * one for the other: at 0.35 recall@10 of the evaluation loses one of
- * 228 answers and about a third of off-topic questions still find a
- * passage; at 0.40 those fall to a tenth and seven answers are lost.
+ * one for the other. At 0.35 the evaluation's recall@10 goes from 221
+ * to 219 of 228 answers (in other words in the same language, 34 to 32
+ * of 39; across languages, none lost) and about a third of off-topic
+ * questions still find a passage by meaning; at 0.40 those fall to a
+ * tenth and eight answers are lost.
  */
 export const meaningFloor = 0.35;
 
