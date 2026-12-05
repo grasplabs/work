@@ -322,6 +322,14 @@ export const askIn = async (
     async () => {
       const records = await turnRecordsOf(workspaceId, chatId);
       const record = records.find(({ id }) => !before.has(id));
+      // A turn that ended with a change waiting for its person waits on
+      // them: its step says so, whatever its record says of its run.
+      if (
+        record !== undefined &&
+        (await heldStepIn(chatObjectOf(stub, chatId), personId)) !== null
+      ) {
+        return "waiting" as const;
+      }
       if (record !== undefined) {
         return record;
       }

@@ -498,23 +498,35 @@ export const describeRun = (
 };
 
 /**
+ * pi's block of what a script logged, after the rest of what it output
+ * (`formatResult`): its `console` lines.
+ */
+const consoleBlock =
+  /\n?<console_output>\n(?<lines>[\s\S]*)\n<\/console_output>$/u;
+
+/**
  * A script's result as the model reads it, as every result is
- * (`describeRun`): what pi says it output and returned (`text`, its
- * `text()` items, `console` lines and return value, in pi's words), as
- * the value it is where it is one JSON value, redacted, with what it read
- * from; or, for a script that didn't complete, how it ended and why, in
- * pi's words. `held` names the changes it made that wait for the person,
- * whose outcome the chat's next message says.
+ * (`describeRun`), from what pi says of it (`text`, after its header):
+ * what it logged (pi's `console` block) apart, then the rest of what it
+ * output and returned, as the value it is where it is one JSON value; or,
+ * for a script that didn't complete, how it ended and why, in pi's
+ * words. Redacted, with what it read from. `held` names the change it
+ * made that waits for the person, whose outcome the chat's next turn
+ * hears.
  */
 export const describeScript = (
   { status, text }: { status: CodeRunStatus; text: string },
   readFrom: readonly OutsideRead[],
   held: readonly string[]
-): string =>
-  describeRun(
+): string => {
+  const logged = consoleBlock.exec(text);
+  const logs = logged?.groups?.lines?.split("\n") ?? [];
+  const rest = (logged === null ? text : text.slice(0, logged.index)).trim();
+  return describeRun(
     status === "completed"
-      ? { status, ...(text === "" ? {} : { result: text }) }
-      : { status, error: text },
+      ? { status, logs, ...(rest === "" ? {} : { result: rest }) }
+      : { status, logs, error: rest },
     readFrom,
     held.map((id) => ({ held: id, status: "waiting" }))
   );
+};
