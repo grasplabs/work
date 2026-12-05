@@ -108,8 +108,8 @@ export const googleErrors = {
  * that reason means "the limit of concurrent requests for a certain
  * operation has been reached", to retry with exponential back-off
  * (developers.google.com/workspace/admin/directory/v1/limits). Calendar
- * gives the same reason and domain for a use limit that doesn't pass in
- * minutes, and the body doesn't tell them apart, so only connect's
+ * gives the same reason for a use limit that doesn't pass in minutes,
+ * and the body doesn't tell them apart, so only connect's
  * directory reader, which reads nothing but the Admin SDK, takes it so.
  */
 export const googleDirectoryErrors = {
