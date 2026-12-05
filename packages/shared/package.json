@@ -132,6 +132,7 @@
     "./errors": "./src/errors.ts",
     "./event-source-path": "./src/event-source-path.ts",
     "./event-sources": "./src/event-sources.ts",
+    "./interview-check-in": "./src/interview-check-in.ts",
     "./interview-hear": "./src/interview-hear.ts",
     "./interviewers/stephen": "./src/interviewers/stephen.ts",
     "./interview-links": "./src/interview-links.ts",
