@@ -649,7 +649,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
     ) {
       throw pageErrors.create("page.invalid");
     }
-    const answered = await pageCall(env, {
+    return await pageCall(env, {
       by,
       rows,
       lease,
@@ -660,13 +660,10 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
         check.forget?.();
         return await check();
       },
+      settled: async (commit) => {
+        await queries.settled(app, commit, this);
+      },
     });
-    if (!("commit" in answered) || answered.commit === undefined) {
-      return answered;
-    }
-    const { commit, ...answer } = answered;
-    await queries.settled(app, commit, this);
-    return answer;
   }
 
   async watchQuery(

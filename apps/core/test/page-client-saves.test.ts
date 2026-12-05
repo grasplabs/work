@@ -1,6 +1,7 @@
 import type { Id } from "@grasp-os/runtime/app";
 import { GraspClient } from "@grasp-os/runtime/host";
-import { storeIdSchema } from "@grasp-os/shared/ids";
+import { GraspError } from "@grasp-os/runtime/page";
+import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import { pageLimits } from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
@@ -9,7 +10,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { QuerySubscriptions } from "../src/query-subscriptions.ts";
+import { revokeRelease } from "../src/release-retention.ts";
 import { definedWith, withFiles } from "./app-definitions.ts";
+import { commitApp } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles, referenceTo } from "./notes-client-app.ts";
 import type { Opened } from "./page-client.ts";
 import {
@@ -28,6 +32,7 @@ import {
   titles,
   until,
 } from "./page-client.ts";
+import { person as actingAs } from "./sealed-apps.ts";
 import { openRpc } from "./sign-in.ts";
 
 // A page's save is done when the page shows it: core answers a mutation
@@ -429,6 +434,62 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     expect({ answeredPastTheBound, answered: answered.count }).toStrictEqual({
       answeredPastTheBound: 0,
       answered: burst,
+    });
+  });
+
+  it("refuses a save's answer once the page's version is turned off while the save waits for its list, keeping the save", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const client = new GraspClient(network.transport);
+    const list = reading(client, api.list, pageArgs);
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual([]);
+    });
+    // A newer version is current; the page still runs the first.
+    const { version } = await commitApp(
+      opened.builder.api,
+      opened.app,
+      withFiles(notesFiles, {
+        "server/notes.ts": `${notesFiles.files["server/notes.ts"] ?? ""}\n// The second.\n`,
+      })
+    );
+    await makeLive(env, await opened.builder.api.whoami(), opened.app, version);
+    // An ordinary save still answers.
+    const first = await client.mutation(api.create, { title: "First" });
+    network.holdPushes();
+
+    const saved = (async () => {
+      try {
+        return await client.mutation(api.create, { title: "Kept" });
+      } catch (error) {
+        return error;
+      }
+    })();
+    // Committed: core waits for the page to take its list.
+    await until(() => network.heldPushes() > 0);
+    await revokeRelease(
+      env,
+      await actingAs("admin"),
+      { app: appIdSchema.parse(opened.app), version: 1 },
+      "Leaks data"
+    );
+    network.releasePushes();
+    const answer = await saved;
+
+    // What the App holds, read on the version current now.
+    const { lease } = await opened.builder.api.pages.open(opened.app);
+    const reader = new GraspClient(
+      pageTransport({ ...opened, lease }, opened.pages)
+    );
+    expect({
+      first: typeof first,
+      answer: answer instanceof GraspError ? answer.code : answer,
+      stored: await titles(reader, api),
+    }).toStrictEqual({
+      first: "string",
+      answer: "page.revoked",
+      stored: ["Kept", "First"],
     });
   });
 

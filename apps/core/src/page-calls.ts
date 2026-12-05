@@ -36,7 +36,11 @@ import {
   readFunctionRequest,
   refusalOf,
 } from "./app-functions.ts";
-import type { FunctionAnswer, FunctionRequest } from "./app-functions.ts";
+import type {
+  Commit,
+  FunctionAnswer,
+  FunctionRequest,
+} from "./app-functions.ts";
 import { requireNotRevoked } from "./app-releases.ts";
 import { currentVersionOf } from "./apps.ts";
 import { readSession, sessionPerson } from "./auth/identity.ts";
@@ -538,12 +542,28 @@ interface KeyedAnswer {
   readonly manifestHash: null;
 }
 
+/** A page's call's answer, as the page gets it: never a commit's details. */
+type PageAnswer = Omit<FunctionAnswer, "commit"> | KeyedAnswer;
+
 /**
- * A page's call's answer: a mutation's names what its commit moved
- * (`FunctionAnswer.commit`), which the frame's connection waits on and
- * never hands to the page (pages-rpc.ts).
+ * Waits until the frame that called shows what a commit moved
+ * (query-subscriptions.ts `settled`).
  */
-export type PageAnswer = FunctionAnswer | KeyedAnswer;
+type Settled = (commit: Commit) => Promise<void>;
+
+/**
+ * `answer`, once the frame shows what its commit moved, if it committed
+ * anything: the commit's details stay in core.
+ */
+const shownAnswer = async (
+  { commit, ...answer }: FunctionAnswer,
+  settled: Settled
+): Promise<PageAnswer> => {
+  if (commit !== undefined) {
+    await settled(commit);
+  }
+  return answer;
+};
 
 /**
  * The answer to the plain action `call`, under `key`, for `admittedCall`:
@@ -662,7 +682,8 @@ const keyedAnswer = async (
 const admittedPageCall = async (
   env: Env,
   admittedCall: PageCall,
-  request: string
+  request: string,
+  settled: Settled
 ): Promise<PageAnswer> => {
   const {
     person,
@@ -676,14 +697,20 @@ const admittedPageCall = async (
   }
   const deadline = Date.now() + pageCallMs;
   if (lease?.kind === "draft") {
-    return withinFrame(
-      await callDraftOn(env, person, id, request, {
-        deadline,
-        origin: "page",
-        admitted: admittedCall.roles,
-      })
+    return await shownAnswer(
+      withinFrame(
+        await callDraftOn(env, person, id, request, {
+          deadline,
+          origin: "page",
+          admitted: admittedCall.roles,
+        })
+      ),
+      settled
     );
   }
+  // The wait for the frame to show the commit is part of the call, so the
+  // build's delivery read after it decides whether the answer goes out: a
+  // release revoked while the page took its lists keeps the answer here.
   const answer = await delivering(
     env,
     person,
@@ -691,11 +718,14 @@ const admittedPageCall = async (
     buildOf(lease),
     "call",
     async () =>
-      withinFrame(
-        await callPageFunction(env, person, admittedCall, request, deadline, {
-          // A page's keyed mutation commits its form with its writes.
-          tellsForm: true,
-        })
+      await shownAnswer(
+        withinFrame(
+          await callPageFunction(env, person, admittedCall, request, deadline, {
+            // A page's keyed mutation commits its form with its writes.
+            tellsForm: true,
+          })
+        ),
+        settled
       ),
     admittedCall.standing
   );
@@ -727,12 +757,15 @@ export const pageCall = async (
     lease,
     request,
     current,
+    settled,
   }: {
     readonly by: Identity;
     readonly rows: CallRows;
     readonly lease: PageLease | undefined;
     readonly request: string;
     readonly current: () => Promise<Identity | undefined>;
+    /** Waits until the frame shows what a mutation's commit moved. */
+    readonly settled: Settled;
   }
 ): Promise<PageAnswer> => {
   const person = callerNow(by, rows);
@@ -747,7 +780,8 @@ export const pageCall = async (
       lease,
       current,
     },
-    request
+    request,
+    settled
   );
 };
 
