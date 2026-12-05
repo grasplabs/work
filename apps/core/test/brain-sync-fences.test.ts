@@ -21,6 +21,8 @@ import {
   feedPage,
   finds,
   later,
+  clockAt,
+  dailyWorkAt,
   syncOn,
   overlappingRun,
   holdStatement,
@@ -37,6 +39,9 @@ import {
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
+
+/** A day: by then every source's daily relist is due. */
+const dayMs = 24 * 60 * 60 * 1000;
 
 const runs = async (count: number) => {
   for (let run = 0; run < count; run += 1) {
@@ -171,6 +176,11 @@ describe("native sync", () => {
       await set();
       later(pollMs);
       await sync();
+      // Its relists a day on, not at the time of day its random ID hashes
+      // to: a's listing names only `kept`, true only by then. A relist of
+      // a before then takes out what b is to bring back before b has it;
+      // one of b has b read before a, which the steps below rely on.
+      await dailyWorkAt(connectionId, clockAt() + dayMs);
       later(pollMs);
       await sync();
       const found = async () => ({
@@ -239,7 +249,7 @@ describe("native sync", () => {
       // A day on, a's names-only relist doesn't name `swept`; b (failing
       // until then) brings it over before a's sweep takes it out.
       await set(["b"]);
-      later(24 * 60 * 60 * 1000);
+      later(dayMs);
       await syncOn(
         interleaving(
           { pattern: leaveStatement, bound: connectionId },
