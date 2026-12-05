@@ -286,6 +286,30 @@ const cutForJson = (text: string, bytes: number): string => {
 };
 
 /**
+ * The longest end of `text`, after "…", that takes at most `bytes` UTF-8
+ * bytes written as a JSON string, never half a character: where pi says
+ * why a script failed, after whatever it output.
+ */
+const endOfForJson = (text: string, bytes: number): string => {
+  if (jsonBytes(text) <= bytes) {
+    return text;
+  }
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (jsonBytes(`…${text.slice(mid)}`) <= bytes) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  // A character past U+FFFF ending at the first unit kept is cut in two.
+  const split = (text.codePointAt(low - 1) ?? 0) > 0xff_ff;
+  return `…${text.slice(split ? low + 1 : low)}`;
+};
+
+/**
  * What a run returned, as a JSON value with every text in it shown as
  * the model reads it (unseen-shown.ts): the value its JSON text is, or
  * the text itself when it is none (a value the isolate could only
@@ -361,7 +385,8 @@ const heldWithin = (held: readonly object[]): object[] => {
  * and saying so (`cut`): what it returned (a value cut becomes the start
  * of its JSON text), within everything but its error's share, at most
  * `diagnosticBytes`, so what it output never hides how it ended; then its
- * error in what is left. Each part is measured as JSON writes it, so the result is always
+ * error in what is left, its end kept: pi says why a script failed after
+ * what it output. Each part is measured as JSON writes it, so the result is always
  * whole JSON.
  */
 const cutResult = (whole: RunResult): RunResult => {
@@ -398,7 +423,7 @@ const cutResult = (whole: RunResult): RunResult => {
     ? kept
     : {
         ...kept,
-        error: cutForJson(error, outputBytes - jsonBytes(kept) + 2),
+        error: endOfForJson(error, outputBytes - jsonBytes(kept) + 2),
       };
 };
 

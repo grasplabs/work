@@ -24,12 +24,12 @@ describe("chat agent code output", () => {
 
     await ask("Log it.");
 
-    await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
-      {
-        isError: false,
-        text: JSON.stringify({ logs: ["[redacted]", "done"] }),
-      },
-    ]);
+    const [result] = await codeResults(stub, chat.id);
+    const { returned } = readResult(result?.text);
+    expect({
+      redacted: String(returned).includes("[redacted]\ndone"),
+      key: String(returned).includes("MIIEvQ"),
+    }).toStrictEqual({ redacted: true, key: false });
   });
 
   it("redacts whole credential values in what is kept", async () => {
@@ -42,18 +42,20 @@ describe("chat agent code output", () => {
 
     await ask("Log it.");
 
-    await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
-      {
-        isError: false,
-        text: JSON.stringify({
-          logs: ["authorization: [redacted]", 'password: "[redacted]"'],
-          returned: "done",
-        }),
-      },
-    ]);
+    const [result] = await codeResults(stub, chat.id);
+    const { returned } = readResult(result?.text);
+    expect(
+      [
+        "authorization: [redacted]",
+        'password: "[redacted]"',
+        "done",
+        "dXNlcjpwYXNz",
+        "correct horse",
+      ].map((part) => String(returned).includes(part))
+    ).toStrictEqual([true, true, true, false, false]);
   });
 
-  it("shares one output budget between logs and result, and keeps room for how the run ended", async () => {
+  it("keeps a flood of output within one budget, and room for how the run ended", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
         "for (let i = 0; i < 5_000; i++) console.log('é'.repeat(200)); throw new Error('the end');"

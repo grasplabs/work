@@ -554,7 +554,6 @@ const channelSection = (channel: ChannelText | undefined): string | null =>
 
 /** What decides a turn's system prompt. */
 export interface PromptTurn {
-  apis: readonly AgentApi[];
   context: TurnContext;
   /** Whether the turn offers `proposePlan` (`offersPlans`). */
   plans: boolean;

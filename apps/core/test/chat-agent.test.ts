@@ -537,7 +537,12 @@ describe("the chat agent's tools", () => {
     expect(settled.status).toBe("done");
     expect(chat.runs.opened).toStrictEqual(["run-1"]);
     const [result] = resultsIn(chat.requests[1] ?? []);
-    expect(result).toBe(JSON.stringify({ logs: ["adding"], returned: 2 }));
+    // pi's text: what it returned, then what it logged.
+    expect(result).toBe(
+      JSON.stringify({
+        returned: "2\n<console_output>\nadding\n</console_output>",
+      })
+    );
   });
 
   it("hands on nothing of a run a revocation closed", async () => {

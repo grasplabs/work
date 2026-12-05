@@ -59,12 +59,12 @@ describe("a run's result", () => {
     });
   });
 
-  it("cuts how a run ended past its budget, never its sources, and stays whole JSON", () => {
+  it("keeps the end of how a run ended past its budget, never cuts its sources, and stays whole JSON", () => {
     // Each \u0001 is six bytes as JSON, each 😀 four, and a quote two.
     const text = describeRun(
       {
         status: "threw",
-        error: `Error: the end ${'"😀\u0001'.repeat(30_000)}`,
+        error: `${'"😀\u0001'.repeat(30_000)}Error: the end`,
       },
       read
     );
@@ -74,7 +74,11 @@ describe("a run's result", () => {
       within: utf8Bytes(text) <= codeLimits.outputBytes,
       readFrom,
       status,
-      ending: error?.startsWith("Error: the end"),
+      // Its end kept, where pi says why it failed.
+      ending:
+        error !== undefined &&
+        error.startsWith("…") &&
+        error.endsWith("Error: the end"),
       // Its share as JSON writes it, to a character.
       errorKept:
         utf8Bytes(JSON.stringify(error ?? "")) - 2 >=

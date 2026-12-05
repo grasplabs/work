@@ -930,9 +930,8 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       name: chatAgentName(scope.chatId),
       tools: roundTools(tools),
       sections: [
-        ...sectionsOf({ apis, context: agent.context, plans }).map(
-          ({ name, text }) =>
-            section(name, () => text ?? undefined, { tag: false })
+        ...sectionsOf({ context: agent.context, plans }).map(({ name, text }) =>
+          section(name, () => text ?? undefined, { tag: false })
         ),
         ...(code.sections ?? []),
       ],
