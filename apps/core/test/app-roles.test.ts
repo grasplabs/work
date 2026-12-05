@@ -140,6 +140,12 @@ const asUser = {
   share: "role.forbidden",
 };
 
+/** How `person` reaches each App of `apps`, as their overview says. */
+const reaches = async ({ api }: Person, apps: readonly string[]) => {
+  const listed = await api.apps.overview();
+  return apps.map((id) => listed.find(({ app }) => app.id === id)?.reach);
+};
+
 /** Whether `person` finds `app` among theirs. */
 const lists = async ({ api }: Person, app: string): Promise<boolean> => {
   const [apps, overview] = await Promise.all([
@@ -600,6 +606,74 @@ export const Route = createFileRoute("/later")({ component: Page });
       ["builder", "builder"],
       ["user", "user"],
       ["builder", "builder"],
+    ]);
+  });
+
+  it("list each App by how the person reaches it: their own, shared with them by name, or the company's", async () => {
+    const admin = await personApi("admin");
+    const [owner, named, answers, inTeam] = await Promise.all([
+      personApi("builder"),
+      personApi("user"),
+      personApi("user"),
+      personApi("user"),
+    ]);
+    const team = await newTeam(admin, [inTeam, named]);
+    const [app, teamApp, projectApp] = await Promise.all([
+      newApp(owner),
+      newApp(owner),
+      newApp(owner),
+    ]);
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: named.userId,
+      role: "user",
+    });
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: answers.userId,
+      role: "user",
+    });
+    await owner.api.apps.members.add(app, {
+      type: "team",
+      id: team,
+      role: "user",
+    });
+    await owner.api.apps.update(app, { responsible: answers.userId });
+    // Two more, reaching `named` only through a team and a project of
+    // theirs.
+    await owner.api.apps.members.add(teamApp, {
+      type: "team",
+      id: team,
+      role: "user",
+    });
+    const { id: project } = await owner.api.projects.create({
+      name: `Project ${unique()}`,
+    });
+    await owner.api.projects.addMember(project, {
+      type: "person",
+      id: named.userId,
+      role: "user",
+    });
+    await owner.api.projects.file(project, {
+      item: { type: "app", id: projectApp },
+      share: true,
+    });
+    await expect(
+      Promise.all([
+        ...[owner, answers, inTeam, admin].map(
+          async (person) => await reaches(person, [app])
+        ),
+        reaches(named, [app, teamApp, projectApp]),
+      ])
+    ).resolves.toStrictEqual([
+      ["mine"],
+      // Shared with them by name too, but they answer for it.
+      ["mine"],
+      // Through a team of theirs, or every App as an admin.
+      ["company"],
+      ["company"],
+      // By name on the one, through a team and a project on the others.
+      ["shared", "company", "company"],
     ]);
   });
 

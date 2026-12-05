@@ -21,8 +21,9 @@
   // says what each does): production here, staging in `env.staging`,
   // which repeats every binding under its staging name, as wrangler
   // inherits none of them. STAGE is the stage this Worker serves
-  // (@grasp-os/shared/names); CF_ACCESS_ISS is Grasp's Access team, and
-  // CF_ACCESS_AUD the admin's application's tag, as the admin's
+  // (@grasp-os/shared/names); CF_ACCESS_ISS is Grasp's Access team,
+  // CF_ACCESS_AUD the admin's application's tag and CF_ACCESS_MCP_AUD its
+  // MCP's, as the admin's
   // wrangler.jsonc has them; ENTRA_CLIENT_ID and GOOGLE_CLIENT_ID are
   // Grasp's Entra and Google OAuth apps, which each client's core and
   // connect sign in with; CLIENT_DOMAIN is where clients are served, and
@@ -34,6 +35,9 @@
     // The admin's Access application's tag, as the admin's wrangler.jsonc
     // has it: see there.
     "CF_ACCESS_AUD": "f705b1fe8dc1f56f61dac257540c7f07cf0ae16dce5e7cd16ddc661f64cbaa0b",
+    // The admin MCP's own Access application's tag, whose tokens it takes
+    // for the grid read alone: see the admin's wrangler.jsonc.
+    "CF_ACCESS_MCP_AUD": "d745ebf4216142ac4c747930ce6a1993a5c83c6b0bc19aab56de30fa3b98d553",
     "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
     "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
     "GOOGLE_CLIENT_ID": "740037143590-b2d0cpupcj0t800rth3ekr6g310unatv.apps.googleusercontent.com",
@@ -311,6 +315,7 @@
         // The admin's Access application's tag, as the admin's
         // wrangler.jsonc has it: see there.
         "CF_ACCESS_AUD": "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",
+        "CF_ACCESS_MCP_AUD": "025e0a3c7198f77c03f0a444253675ecebd72883017b8e070d4d42c89e8008dc",
         "CF_ACCESS_ISS": "https://grasp-work.cloudflareaccess.com",
         "ENTRA_CLIENT_ID": "01228906-bd5b-488e-b7c1-720f4dc12dc2",
         "GOOGLE_CLIENT_ID": "740037143590-9sb4tsn4di5lqvq5vc1ldtr2kgmm16p2.apps.googleusercontent.com",

@@ -348,6 +348,30 @@ export const slackApp = {
 } as const;
 
 /**
+ * Who a Slack member is, as the fake Slack's `users.info` answers for them
+ * unless a test said otherwise (`slackPeopleUrl`): one of the company's
+ * own people, by their name and the address Slack confirmed for them.
+ */
+export const slackPerson = (userId: string) => ({
+  id: userId,
+  name: "ada",
+  real_name: `Ada ${userId}`,
+  is_email_confirmed: true,
+  profile: {
+    real_name: `Ada ${userId}`,
+    display_name: "Ada",
+    email: `${userId.toLowerCase()}@acme.test`,
+  },
+});
+
+/**
+ * Where tests say what the fake Slack's `users.info` answers for a member:
+ * POST `{ id, user }`, Slack's user object, or `user: null` for Slack to
+ * answer it with an error.
+ */
+export const slackPeopleUrl = "https://slack-control.test/people";
+
+/**
  * Where tests read what reached Slack's Web API, in order: each call's
  * method, its form or JSON fields, and whether it carried the bot's token.
  */
@@ -654,6 +678,8 @@ const webhookAnswer = async (request, url) => {
   return new Response(null, { status: 200 });
 };
 const slackCalls = [];
+const slackPerson = ${slackPerson.toString()};
+const slackPeople = new Map();
 /** Slack's Web API, as far as the door's adapter calls it. */
 const slackAnswer = async (request, url) => {
   const method = url.pathname.slice("/api/".length);
@@ -672,6 +698,10 @@ const slackAnswer = async (request, url) => {
   }
   if (method === "chat.postMessage") {
     return Response.json({ ok: true, channel: fields.channel, ts: String(Date.now() / 1000) });
+  }
+  if (method === "users.info") {
+    const user = slackPeople.has(fields.user) ? slackPeople.get(fields.user) : slackPerson(fields.user);
+    return Response.json(user === null ? { ok: false, error: "user_not_found" } : { ok: true, user });
   }
   return Response.json({ ok: true });
 };
@@ -1077,6 +1107,11 @@ const handler = {
     }
     if (url.href === ${JSON.stringify(slackPostedUrl)}) {
       return Response.json(slackCalls);
+    }
+    if (url.href === ${JSON.stringify(slackPeopleUrl)}) {
+      const { id, user } = await request.json();
+      slackPeople.set(id, user);
+      return new Response(null, { status: 204 });
     }
     const fromMicrosoft = await botConnector.answer(request);
     if (fromMicrosoft !== undefined) {
