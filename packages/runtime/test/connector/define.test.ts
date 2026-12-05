@@ -831,6 +831,22 @@ describe("a connector's definition", () => {
     ).toThrow("chat.note: a route's path delivers to people");
   });
 
+  it("makes a write to a channel's or a thread's collection reach others, but not one to a page's history", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    expect(
+      named(
+        "notes.save",
+        declared({ ...write, routes: ["POST /v1/channels/{c}/threads"] })
+      )
+    ).toThrow("notes.save: a route's path delivers to people");
+    expect(
+      named(
+        "pages.restore",
+        declared({ ...write, routes: ["POST /v1/pages/{id}/history"] })
+      )
+    ).not.toThrow();
+  });
+
   it("refuses a read whose path changes or delivers", () => {
     const read = { readOnly: true, reach: "own", args: {} } as const;
     expect(

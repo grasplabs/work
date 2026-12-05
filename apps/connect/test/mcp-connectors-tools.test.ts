@@ -1208,6 +1208,37 @@ describe("a connector's tools", () => {
     });
   });
 
+  it("read a channel's or a thread's history as what others said, and a page's history as a read", async () => {
+    const text = { type: "string" };
+    linear.tools = [
+      ...linear.tools,
+      tool("get_channel_history", takes({ channel_id: text })),
+      tool("get_thread_replies", takes({ thread_ts: text })),
+      tool("list_channels"),
+      tool("channels_list"),
+      tool("threads_list"),
+      tool("get_page_history", takes({ page_id: text })),
+    ];
+    const { connectionId } = await connected();
+    const classes = await classesOf(connectionId);
+
+    expect({
+      get_channel_history: classes.get_channel_history,
+      get_thread_replies: classes.get_thread_replies,
+      list_channels: classes.list_channels,
+      channels_list: classes.channels_list,
+      threads_list: classes.threads_list,
+      get_page_history: classes.get_page_history,
+    }).toStrictEqual({
+      get_channel_history: "read-others",
+      get_thread_replies: "read-others",
+      list_channels: "read-others",
+      channels_list: "read-others",
+      threads_list: "read-others",
+      get_page_history: "read-own",
+    });
+  });
+
   it("never run what Grasp never does, however its name is inflected, joined or cased", async () => {
     const refused = [
       "list_deleted_items",
