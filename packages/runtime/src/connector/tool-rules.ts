@@ -365,20 +365,8 @@ const writingWords: ReadonlySet<string> = new Set([
   "write",
 ]);
 
-/**
- * Name words for what other people said: a chat, a channel's or a
- * thread's history. A name with one is read so
- * whatever else the word means there, the person's own or not: a code
- * review's threads (`get_diff_threads`), an assistant's thread with one
- * person, a shop's sales channels, a process's thread dump or thread
- * pool. That costs those reads the company's consent and holds their
- * changes, which is less than reading people's conversations unasked.
- * Not `comments`, which a tracker keeps with its issues for everyone to
- * read, nor `history`, which a page or a record has too.
- */
+/** Name words for what other people said where the person was. */
 const conversationWords: ReadonlySet<string> = new Set([
-  "channel",
-  "channels",
   "chat",
   "chats",
   "conversation",
@@ -392,8 +380,6 @@ const conversationWords: ReadonlySet<string> = new Set([
   "mails",
   "message",
   "messages",
-  "thread",
-  "threads",
   "transcript",
   "transcripts",
 ]);
