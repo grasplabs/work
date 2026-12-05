@@ -195,18 +195,18 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     );
   });
 
-  it("says in the Inbox when Stripe can't be read, beside what else needs Grasp", async () => {
+  it("never says nothing needs Grasp while Stripe can't be read, in the Inbox or on Home", async () => {
     const acme = gridRow();
-    const { container } = await openAdmin("/", {
+    const { container, main } = await openAdmin("/", {
       fetchClientGrid: [acme],
       fetchClientSummaries: [
         answeredSummary({
           client: acme,
-          needs: [{ kind: "lead", count: 1 }],
           billing: { state: "unread", error: "no_answer" },
         }),
       ],
     });
+    const home = main();
     const inbox = [
       ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
     ].find((tab) => tab.textContent?.includes("Inbox"));
@@ -218,11 +218,23 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       container.querySelector('[data-slot="sidebar"]')?.textContent ?? "";
 
     expect({
-      note: sidebar.includes(
-        "Stripe can’t be read now, so overdue invoices may be missing."
-      ),
-      listed: sidebar.includes(acme.name),
-    }).toStrictEqual({ note: true, listed: true });
+      inbox: {
+        note: sidebar.includes(
+          "Stripe can’t be read now, so overdue invoices may be missing."
+        ),
+        nothing: sidebar.includes("Nothing needs Grasp"),
+      },
+      home: {
+        unread: home.includes("Stripe can’t be read now"),
+        missing: home.includes("Overdue invoices may be missing"),
+        nothing: ["Nothing needs Grasp", "Nothing waits on Grasp"].filter(
+          (claim) => home.includes(claim)
+        ),
+      },
+    }).toStrictEqual({
+      inbox: { note: true, nothing: false },
+      home: { unread: true, missing: true, nothing: [] },
+    });
   });
 
   it("shows an overdue invoice in Billing and among what needs Grasp", async () => {

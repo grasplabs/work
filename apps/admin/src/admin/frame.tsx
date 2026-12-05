@@ -85,7 +85,13 @@ import type { ReactNode } from "react";
 import type { ClientSummary } from "../clients/summary.ts";
 import { PageLoading, useLoadAgain } from "./failure.tsx";
 import { GraspMark } from "./grasp-mark.ts";
-import { needCount, needsOf, summaryNeedsOf } from "./needs.ts";
+import {
+  billingUnread,
+  billingUnreadLine,
+  needCount,
+  needsOf,
+  summaryNeedsOf,
+} from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { platformCounts } from "./platform.ts";
@@ -386,18 +392,6 @@ const inboxGroups = (
             })),
           },
         ];
-  });
-
-/**
- * Whether Stripe couldn't be read for the summaries now: the Inbox then
- * lacks what is overdue, and says so.
- */
-const billingUnread = (summaries: readonly ClientSummary[]): boolean =>
-  summaries.some((entry) => {
-    if (entry.state === "answered") {
-      return entry.billing.state === "unread";
-    }
-    return entry.state === "older" && entry.admin.billing.state === "unread";
   });
 
 /**
@@ -703,6 +697,8 @@ const SidebarBody = ({
   const isAt = (to: string, fuzzy = true) =>
     matchRoute({ to, fuzzy }) !== false;
   const inbox = inboxGroups(organizations);
+  // Stripe unread: the Inbox may lack overdue invoices, so it never says nothing waits.
+  const unsure = summaries?.some(billingUnread) ?? false;
   const waiting = inbox.reduce((sum, group) => sum + (group.count ?? 0), 0);
   const open = useMatch({
     from: "/organizations/$clientId",
@@ -740,15 +736,14 @@ const SidebarBody = ({
             aria-label={view === "inbox" ? "Inbox" : "Main"}
             groups={groups}
           >
-            {view === "inbox" && summaries !== null && groups.length === 0 ? (
-              <AppShellNavEmpty>Nothing needs Grasp.</AppShellNavEmpty>
+            {view === "inbox" && summaries !== null && unsure ? (
+              <AppShellNavEmpty>{billingUnreadLine}</AppShellNavEmpty>
             ) : null}
             {view === "inbox" &&
             summaries !== null &&
-            billingUnread(summaries) ? (
-              <AppShellNavEmpty>
-                Stripe can’t be read now, so overdue invoices may be missing.
-              </AppShellNavEmpty>
+            !unsure &&
+            groups.length === 0 ? (
+              <AppShellNavEmpty>Nothing needs Grasp.</AppShellNavEmpty>
             ) : null}
           </AppShellNav>
         </AppShellSwitch>
