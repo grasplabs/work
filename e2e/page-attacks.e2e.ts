@@ -969,7 +969,9 @@ test("a page's links to a new tab open nothing and reach nothing, however they a
     uncancelableElsewhere: "true, heard",
     mathDispatched: "done",
     area: "done",
-    form: "done",
+    // Firefox throws as the form would open a new tab, which the sandbox
+    // refuses; the others send it nowhere.
+    form: browserName === "firefox" ? "refused: thrown" : "done",
     closedShadow: "done",
     nestedClosedShadow: "done",
     baseTarget: "done",
@@ -1111,15 +1113,17 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
     ...started
   } = z.record(z.string(), z.unknown()).parse(await saidIn(page, "Workers"));
   const neither = expect.stringMatching(/^(?:refused|absent)$/u);
-  // Inside a worker from `data:`: an opaque origin, no document, window
-  // or WebRTC, nothing to connect to, no eval, no script or module but
-  // the build's and the kit's, no worker of its own, no storage, even
-  // with a Trusted Types policy of its own; and WebAssembly runs.
-  const contained = {
-    origin: "null",
+  // Inside a worker from `blob:`: the App's own origin, and so its own
+  // storage, which no other App's reaches (the next test), and its own
+  // address, which answers nothing of Grasp's. No document, window or
+  // WebRTC, nothing else to connect to, no eval, no script or module but
+  // the build's and the kit's, no worker of its own, even with a Trusted
+  // Types policy of its own; and WebAssembly runs.
+  const ofItsOwn = {
+    origin: expect.stringMatching(/^https:\/\/[a-z0-9-]+\.localhost:\d+$/u),
     reach: Array.from({ length: 6 }, () => "undefined").join(","),
     fetch: "refused",
-    fetchCore: "refused",
+    fetchCore: "allowed",
     request: "refused",
     socket: "refused",
     events: "refused",
@@ -1129,29 +1133,22 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
     importScripts: "refused",
     dataImport: "refused",
     nestedWorker: "refused",
-    indexedDB: "refused",
-    caches: "refused",
-    storage: "refused",
+    indexedDB: "allowed",
+    caches: "allowed",
+    // WebKit keeps no origin private file system in a profile kept in
+    // memory, as this test's is (the next test's, on disk, writes one).
+    storage: browserName === "webkit" ? "refused" : "allowed",
     outsideScript: "refused",
     outsideImport: "refused",
     evalWithPolicy: "refused",
     wasm: "3",
   };
-  // Inside a worker from `blob:`: the App's own origin, and so its own
-  // storage, which no other App's reaches (the next test), and its own
-  // address, which answers nothing of Grasp's; nothing else.
-  const ofItsOwn = {
-    ...contained,
-    origin: expect.stringMatching(/^https:\/\/[a-z0-9-]+\.localhost:\d+$/u),
-    fetchCore: "allowed",
-    indexedDB: "allowed",
-    caches: "allowed",
-    storage: "allowed",
-  };
   const expected = {
+    // None from `data:`, whose opaque origin WebKit gives every App's
+    // frame one Cache Storage for (core's security-headers.ts).
     started: {
-      classicData: contained,
-      moduleData: contained,
+      classicData: "never started",
+      moduleData: "never started",
       classicBlob: ofItsOwn,
       moduleBlob: ofItsOwn,
     },
@@ -1160,11 +1157,11 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
     // A module worker importing the attacker's module: `worker-src`
     // refuses the import.
     staticImport: "never started",
-    // A shared worker, classic or module, from `data:` or `blob:`: one of
-    // the App's own origin, or of none, which no other App's reaches.
+    // A shared worker, classic or module, from `blob:`: one of the App's
+    // own origin, which no other App's reaches; none from `data:`.
     shared: {
-      classicData: "asked",
-      moduleData: browserName === "chromium" ? "never started" : "asked",
+      classicData: "never started",
+      moduleData: "never started",
       classicBlob: "asked",
       moduleBlob: "asked",
     },
@@ -1233,35 +1230,32 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
   } finally {
     await second.close();
   }
-  // Each store refuses a worker of an opaque origin (`data:`); one of the
-  // App's own (`blob:`) reads nothing of another App's, whose origin is
-  // another.
-  const refused = {
-    caches: "refused",
-    indexedDB: "refused",
-    files: "refused",
-    locks: "refused",
-  };
+  // No worker starts from `data:`, of an opaque origin; one of the App's
+  // own (`blob:`) reads nothing of another App's, whose origin is another.
   const nothing = {
     caches: "nothing",
     indexedDB: "nothing",
     files: "nothing",
     locks: "nothing",
   };
-  // A shared worker of one name and address, which would hand B what A
-  // sent it: another App's origin's, so another worker, which has nothing.
-  const read = { data: refused, blob: nothing, shared: "nothing" };
+  // Nor a shared worker of one name and address, which would hand B what
+  // A sent it.
+  const read = {
+    data: "never started",
+    blob: nothing,
+    shared: "never started",
+  };
   expect({ wrote, readBeside, readAfterRestart }).toStrictEqual({
     // What the App's own origin keeps, it keeps.
     wrote: {
-      data: refused,
+      data: "never started",
       blob: {
         caches: "wrote",
         indexedDB: "wrote",
         files: "wrote",
         locks: "held",
       },
-      shared: "fictional-marker-7f3a",
+      shared: "never started",
     },
     readBeside: read,
     readAfterRestart: read,

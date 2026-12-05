@@ -108,10 +108,12 @@ export const isDocsPath = (pathname: string): boolean =>
  *   imports from a string, runs none of it.
  * - WebAssembly compiles (`'wasm-unsafe-eval'`, which permits WebAssembly
  *   and nothing of JavaScript: eval and `new Function` stay refused), and
- *   workers start from `blob:` and `data:` addresses. A module worker
- *   imports, statically or not, from `blob:` and `data:` addresses and
+ *   workers start from `blob:` addresses, under the App's own origin. A
+ *   module worker imports, statically or not, from `blob:` addresses and
  *   the same two directories (`worker-src`; its imports are fetched as a
- *   worker's). Either runs code put together as the page runs, which the
+ *   worker's). None starts from `data:`: such a worker has an opaque
+ *   origin, and WebKit gives the opaque-origin workers of every App
+ *   framed in Grasp's page one Cache Storage, kept on disk. Either runs code put together as the page runs, which the
  *   build's hash doesn't pin: code a worker or a WebAssembly module runs
  *   may come from data the page was sent. Neither reaches further than
  *   the page: a worker inherits this whole policy (its own address alone,
@@ -179,9 +181,7 @@ export const pageFramePolicy = ({
     "img-src": "data: blob:",
     "font-src": "data:",
     "connect-src": "'self'",
-    "worker-src": runs
-      ? ["blob:", "data:", ...directories].join(" ")
-      : "'none'",
+    "worker-src": runs ? ["blob:", ...directories].join(" ") : "'none'",
     "frame-src": "'none'",
     "form-action": "'none'",
     "base-uri": "'none'",

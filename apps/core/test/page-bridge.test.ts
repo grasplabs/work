@@ -330,8 +330,9 @@ describe("pages", { timeout: 60_000 }, () => {
       // inline script or handler the page writes, no data: or blob:
       // module, no eval. WebAssembly compiles, which runs no JavaScript.
       scripts: scripts.toSorted(),
-      // Workers from blob: and data: addresses, importing from the same
-      // two directories.
+      // Workers from blob: addresses, under the App's own origin, importing
+      // from the same two directories; none from data:, whose opaque
+      // origin WebKit gives every App's frame one Cache Storage for.
       workers: frame.policy.get("worker-src")?.toSorted(),
       kit: kitAddresses.every((address) =>
         /^\/_kit\/[0-9a-f]{64}\.js$/u.test(new URL(address).pathname)
@@ -355,7 +356,6 @@ describe("pages", { timeout: 60_000 }, () => {
       ].toSorted(),
       workers: [
         "blob:",
-        "data:",
         `${origin}${pageKitPath}/`,
         `${origin}/_app/${await publishedFrame(app, bundle.artifact)}/`,
       ].toSorted(),
