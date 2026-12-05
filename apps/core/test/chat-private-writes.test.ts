@@ -5,7 +5,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -23,6 +23,7 @@ import { heldAppCallsPage } from "../src/chat-held-calls.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
+import { completeOwedErasures, eraseBrainReads } from "../src/shared-reads.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { newTeam } from "./admin-teams.ts";
@@ -737,6 +738,13 @@ describe("what a chat writes for others once it used something only its person m
       ]);
       const company = await mailConnection([], mailWithSearch, {
         audience: "everyone",
+      });
+      // What the Brain keeps of what is read through it is the whole
+      // company's: erased once the test ends, so no later test reads it.
+      const erasing = await shared.admin.api.whoami();
+      onTestFinished(async () => {
+        await eraseBrainReads(env, erasing, company.id);
+        await completeOwedErasures(env);
       });
       await requestGranted(idp, shared.admin, {
         subject: shared.chats.agent,
@@ -1665,14 +1673,6 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
       const company = await mailConnection([], mailWithSearch, {
         audience: "everyone",
       });
-      const connected = await supplierMemory(
-        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
-        { kind: "connection", connectionId: company.id }
-      );
-      const uploaded = await supplierMemory(
-        { producer: "upload", id: crypto.randomUUID() },
-        { kind: "everyone" }
-      );
       /**
        * A fresh Notes App, a workflow of the builder's that recalls
        * `supplier` from the Brain by default and writes the first passage
@@ -1783,12 +1783,22 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
           titles: await chat.titles(),
         };
       };
+      // The upload's first, before the connection's passage is kept: its
+      // run can recall nothing from outside, by words or by meaning.
+      const uploaded = await supplierMemory(
+        { producer: "upload", id: crypto.randomUUID() },
+        { kind: "everyone" }
+      );
+      const uploadTitle = `from-upload-${unique()}`;
+      const fromUpload = await copiesWritten(uploaded.supplier, uploadTitle);
+      const connected = await supplierMemory(
+        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
+        { kind: "connection", connectionId: company.id }
+      );
       const fromConnection = await copiesWritten(
         connected.supplier,
         `from-connection-${unique()}`
       );
-      const uploadTitle = `from-upload-${unique()}`;
-      const fromUpload = await copiesWritten(uploaded.supplier, uploadTitle);
       const { runId: connectionRun, ...connection } = fromConnection;
       const { runId: _uploadRun, ...upload } = fromUpload;
 
