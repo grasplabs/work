@@ -242,21 +242,29 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
     });
   });
 
-  it("signs in someone who signed in before it moved to the broker as the same person", async () => {
-    // Before, its core signed in straight at Google with Grasp's app.
-    const before = {
-      coreEnv: withSignIn({ origin: hostedOrigin("acme") }),
-      origin: hostedOrigin("acme"),
-    };
-    const person = googlePerson();
-    const earlier = await whoami(await signedIn(idp, "google", person, before));
-    const { session } = await signInThroughBroker("google", person);
+  it.each([
+    ["Google", "google", () => googlePerson()],
+    ["Entra", "microsoft", () => entraPerson(acmeTenant)],
+  ])(
+    "signs in someone who signed in with %s before it moved to the broker as the same person",
+    async (_case, providerId, newPerson) => {
+      // Before, its core signed in straight at the IdP with Grasp's app.
+      const before = {
+        coreEnv: withSignIn({ origin: hostedOrigin("acme") }),
+        origin: hostedOrigin("acme"),
+      };
+      const person = newPerson();
+      const earlier = await whoami(
+        await signedIn(idp, providerId, person, before)
+      );
+      const { session } = await signInThroughBroker(providerId, person);
 
-    await expect(whoami(session)).resolves.toMatchObject({
-      userId: earlier.userId,
-      email: person.email,
-    });
-  });
+      await expect(whoami(session)).resolves.toMatchObject({
+        userId: earlier.userId,
+        email: person.email,
+      });
+    }
+  );
 
   it.each([
     [
