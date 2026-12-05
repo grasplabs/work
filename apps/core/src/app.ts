@@ -19,7 +19,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
 import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
-import type { FrameGrant } from "./app-hosts.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { CoreObject } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
@@ -45,9 +44,6 @@ const refusalAuditMs = 10 * 60_000;
 const refusalsKept = 1000;
 /** The one bucket all of an App's reports share. */
 const appBucket = "app";
-/** Where the App's object keeps its frames' one-time codes (`keepFrameCode`). */
-const frameCodePrefix = "frame-code:";
-
 /** Where the App's object keeps `userId`'s held places of one kind. */
 const invocationHoldsKey = (userId: string, streaming: boolean): string =>
   `${streaming ? "stream" : "action"}-holds:${userId}`;
@@ -217,87 +213,6 @@ export class App extends CoreObject {
   /** The places held under `key`, by invocation name, each until when. */
   #invocationHolds(key: string): Readonly<Record<string, number>> {
     return this.ctx.storage.kv.get<Record<string, number>>(key) ?? {};
-  }
-
-  /**
-   * Keeps a frame's one-time code and key (app-hosts.ts), each by its hash
-   * and for its own use (`open`, `enter`), with what they open, until
-   * `grant.until`; the open's names its key, which it may take away
-   * (`takeFrameOpen`). Codes past theirs go as it does.
-   */
-  keepFrameCode(
-    { code, key }: { code: string; key: string },
-    grant: FrameGrant
-  ): void {
-    const now = Date.now();
-    for (const [kept, held] of this.ctx.storage.kv.list<FrameGrant>({
-      prefix: frameCodePrefix,
-    })) {
-      if (held.until <= now) {
-        this.ctx.storage.kv.delete(kept);
-      }
-    }
-    this.ctx.storage.kv.put(`${frameCodePrefix}open:${code}`, {
-      ...grant,
-      key,
-    });
-    this.ctx.storage.kv.put(`${frameCodePrefix}enter:${key}`, grant);
-  }
-
-  /**
-   * What the code whose hash is `hash` opens, once, on `host`, and whether
-   * `by` (the session the open's cookie names) entered already: then, or
-   * when it isn't this host's, its key goes in the same call, as nothing
-   * may enter with it. Undefined for a code never kept, taken already,
-   * past its time or of another host.
-   */
-  takeFrameOpen(
-    hash: string,
-    host: string,
-    by: Pick<FrameGrant, "userId" | "sessionId"> | undefined
-  ): { grant: FrameGrant & { key: string }; entered: boolean } | undefined {
-    const kept = `${frameCodePrefix}open:${hash}`;
-    const found = this.ctx.storage.kv.get<FrameGrant & { key: string }>(kept);
-    if (found === undefined) {
-      return undefined;
-    }
-    this.ctx.storage.kv.delete(kept);
-    const { key, ...grant } = found;
-    const entered =
-      by?.userId === grant.userId && by.sessionId === grant.sessionId;
-    const opens = grant.until > Date.now() && grant.host === host;
-    if (entered || !opens) {
-      this.dropFrameKey(key);
-    }
-    return opens ? { grant: { ...grant, key }, entered } : undefined;
-  }
-
-  /** Takes away the key whose hash is `key`: nothing enters with it any more. */
-  dropFrameKey(key: string): void {
-    this.ctx.storage.kv.delete(`${frameCodePrefix}enter:${key}`);
-  }
-
-  /**
-   * What the key whose hash is `hash` enters (`enter`), or the seal that
-   * finishes an entry (`seal`), once: gone as it is taken, and undefined
-   * for one never kept, taken already or past its time.
-   */
-  takeFrameKey(use: "enter" | "seal", hash: string): FrameGrant | undefined {
-    const kept = `${frameCodePrefix}${use}:${hash}`;
-    const grant = this.ctx.storage.kv.get<FrameGrant>(kept);
-    if (grant === undefined) {
-      return undefined;
-    }
-    this.ctx.storage.kv.delete(kept);
-    return grant.until > Date.now() ? grant : undefined;
-  }
-
-  /**
-   * Keeps the seal whose hash is `hash`, which finishes the entry `grant`
-   * began once its frame forgot what its address kept (app-hosts.ts).
-   */
-  keepFrameSeal(hash: string, grant: FrameGrant): void {
-    this.ctx.storage.kv.put(`${frameCodePrefix}seal:${hash}`, grant);
   }
 
   /**
