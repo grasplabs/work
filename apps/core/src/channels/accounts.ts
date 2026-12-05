@@ -4,7 +4,6 @@ import {
   channelLinkPath,
   channelLinkSecretSchema,
   linkedPlatformSchema,
-  platformEmailSchema,
   platformNameSchema,
   platformUserIdSchema,
 } from "@grasp-os/shared/channel-accounts";
@@ -17,21 +16,25 @@ import type {
   ChannelReach,
   ChannelUnlinked,
 } from "@grasp-os/shared/channel-accounts";
-import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
+import { randomToken, sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { forgetChatApps } from "../channel-threads.ts";
 import { personOf } from "../connections.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
+import { derivedHmacKey } from "../derived-keys.ts";
+import { normalizedEmail } from "../erased-people.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
+import { forgetSlackProfiles } from "./slack.ts";
 import { stephenReachFor } from "./where.ts";
 
 // A person's accounts on chat platforms whose messages carry no Entra
@@ -43,6 +46,17 @@ import { stephenReachFor } from "./where.ts";
 //   link is only ever bound to the platform's own verified sender id
 //   (Chat SDK's `message.author.userId`), which the door hands to
 //   `offerChannelLink`; nothing a person types names an account.
+// - A link someone forwards to a colleague, who signs in and confirms,
+//   would link the sender's account to the colleague: a link is bound
+//   too to the address the platform confirmed for the account, and opens
+//   and links only for the person signed in with that address, checked
+//   in the statement that takes it. For anyone else it is a link that
+//   doesn't exist, which says nothing of whose it was. Its card names the
+//   account as the platform does, but a name proves nothing: anyone can
+//   take a colleague's. So someone whose address on the platform isn't
+//   the one they sign in to Grasp with can't link.
+// - The address kept: only its keyed hash (`linkEmailHashOf`), never the
+//   address, so a link left unused holds nothing of it to read.
 // - A link lying in a chat's history, or prefetched by the chat app,
 //   links anyone who opens it: it links nothing until a signed-in person
 //   presses to confirm, it holds for 15 minutes, once, and a newer link
@@ -53,16 +67,12 @@ import { stephenReachFor } from "./where.ts";
 //   link and the account together, and the account is unique per
 //   platform id, so two confirmations can't both win.
 // - Someone removed keeps their chat accounts: removal deletes them
-//   (members.ts), and `personOnChannel` knows active members only.
+//   (members.ts), and what the Slack adapter keeps of each, their address
+//   included (`forgetSlackProfiles`), and `personOnChannel` knows active
+//   members only.
 // - The audit log, append-only, keeps the platform's id for an account:
 //   an event names the account by its own id and its platform, never the
 //   platform's id.
-// - A link someone forwards to a colleague, who signs in and confirms,
-//   would link the sender's account to the colleague: the confirm card
-//   names the account by its name and address on the platform, so they
-//   see whose it is. Anyone can take a colleague's name; an address is
-//   one the platform had its owner confirm, and no two of its accounts
-//   share one. No link is made for an account it gives no address for.
 
 /** How long a used or dead link is kept, so opening it says why it links nothing. */
 const linkKeptMs = 24 * 60 * 60 * 1000;
@@ -70,13 +80,32 @@ const linkKeptMs = 24 * 60 * 60 * 1000;
 /** Most links one sweep deletes. */
 const sweptPerRun = 500;
 
+/** What the key a link's address is hashed with is for: none other derives it. */
+const linkEmailPurpose = "channel-link.email.v1";
+
+/**
+ * The keyed hash of `email`, normalized (`normalizedEmail`), that binds a
+ * link to its account's address: what a link keeps, never the address. A
+ * rotation of the auth secret changes the key, and the links still open
+ * then link nobody: the chat sends a new one.
+ */
+const linkEmailHashOf = async (env: Env, email: string): Promise<string> => {
+  const key = await derivedHmacKey(env, linkEmailPurpose, ["sign"]);
+  const signed = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(normalizedEmail(email))
+  );
+  return toHex(new Uint8Array(signed));
+};
+
 /** The chat account a link is sent to, as the door read it from the platform. */
 export interface ChannelSender {
   platform: string;
   platformUserId: string;
   /** What the platform calls them. */
   name: string;
-  /** The address the platform has for them. */
+  /** The address the platform confirmed for them. */
   email: string;
 }
 
@@ -116,8 +145,7 @@ export const personOnChannel = async (
  * A new link for `sender`, replacing any earlier one still open for the
  * same account. Only the secret's hash is kept; the secret is in the path
  * returned, after the `#`. Throws on a platform that isn't linked by
- * account (Teams), and on a sender id, name or address that isn't one:
- * a link that couldn't say whose account it is links none.
+ * account (Teams), or a sender id, name or address that isn't one.
  */
 export const offerChannelLink = async (
   env: Env,
@@ -127,7 +155,7 @@ export const offerChannelLink = async (
   const platform = linkedPlatformSchema.parse(sender.platform);
   const platformUserId = platformUserIdSchema.parse(sender.platformUserId);
   const name = platformNameSchema.parse(sender.name);
-  const email = platformEmailSchema.parse(sender.email);
+  const emailHash = await linkEmailHashOf(env, z.email().parse(sender.email));
   const secret = randomToken();
   const expiresAt = new Date(now.getTime() + channelLinkMs);
   const db = drizzle(env.DB);
@@ -148,12 +176,46 @@ export const offerChannelLink = async (
       platform,
       platformUserId,
       name,
-      email,
+      emailHash,
       createdAt: now,
       expiresAt,
     }),
   ]);
   return { path: `${channelLinkPath}#${secret}`, expiresAt };
+};
+
+/**
+ * Forgets what the Slack adapter keeps of `userId`'s Slack accounts, their
+ * address included (`forgetSlackProfiles`): those linked to them, and
+ * those of the links they used. Before their accounts are unlinked for
+ * good, which leaves nothing to find them by.
+ */
+export const forgetChatProfilesOf = async (
+  env: Env,
+  userId: string
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const [accounts, links] = await Promise.all([
+    db
+      .select({ platformUserId: channelAccounts.platformUserId })
+      .from(channelAccounts)
+      .where(
+        and(
+          eq(channelAccounts.userId, userId),
+          eq(channelAccounts.platform, "slack")
+        )
+      ),
+    db
+      .select({ platformUserId: channelLinks.platformUserId })
+      .from(channelLinks)
+      .where(
+        and(eq(channelLinks.usedBy, userId), eq(channelLinks.platform, "slack"))
+      ),
+  ]);
+  await forgetSlackProfiles(
+    env,
+    [...accounts, ...links].map(({ platformUserId }) => platformUserId)
+  );
 };
 
 /** Deletes links that stopped working a while ago, used or not. */
@@ -253,9 +315,12 @@ export class ChannelAccountsRpc
   }
 
   async preview(secret: string): Promise<ChannelLinkPreview> {
-    return await withPerson(this.#check, async ({ userId, staff }) => {
+    return await withPerson(this.#check, async ({ userId, email, staff }) => {
       refuseStaff(staff);
-      const row = await this.#linkOf(secret);
+      const row = await this.#linkOf(
+        secret,
+        await linkEmailHashOf(this.#env, email)
+      );
       const refused = await this.#refusalOf(row, userId);
       if (refused !== null || row === undefined) {
         return { state: "refused", reason: refused ?? "not_found" };
@@ -266,7 +331,6 @@ export class ChannelAccountsRpc
           platform: row.platform,
           platformUserId: row.platformUserId,
           name: row.name,
-          email: row.email,
           expiresAt: row.expiresAt.toISOString(),
         },
       };
@@ -281,13 +345,15 @@ export class ChannelAccountsRpc
         return { state: "refused", reason: "not_found" };
       }
       const secretHash = await sha256Hex(parsed.data);
+      const emailHash = await linkEmailHashOf(this.#env, person.email);
       const now = new Date();
       const id = crypto.randomUUID();
       const db = drizzle(this.#env.DB);
       // Taking the link and linking the account are one batch: the link
       // only while it is open and the account nobody else's, the account
       // only if the link was taken just now. A second confirmation, of
-      // this link or another to the same account, finds it taken.
+      // this link or another to the same account, finds it taken. Only
+      // the person signed in with the account's address takes it.
       const [taken] = await auditedBatch(this.#env, db, [
         db
           .update(channelLinks)
@@ -295,6 +361,7 @@ export class ChannelAccountsRpc
           .where(
             and(
               eq(channelLinks.secretHash, secretHash),
+              eq(channelLinks.emailHash, emailHash),
               isNull(channelLinks.usedAt),
               isNull(channelLinks.replacedAt),
               gt(channelLinks.expiresAt, now),
@@ -326,7 +393,7 @@ export class ChannelAccountsRpc
       ]);
       const [link] = taken;
       if (link === undefined) {
-        const row = await this.#linkOf(parsed.data);
+        const row = await this.#linkOf(parsed.data, emailHash);
         const reason = await this.#refusalOf(row, person.userId);
         if (reason === null) {
           // The link would link: it is they who are no longer a member.
@@ -381,8 +448,14 @@ export class ChannelAccountsRpc
     });
   }
 
-  /** The link with `secret`, if it is one and core has it. */
-  async #linkOf(secret: string): Promise<LinkRow | undefined> {
+  /**
+   * The link with `secret`, if it is one, core has it, and it was sent to
+   * the account whose address hashes to `emailHash`.
+   */
+  async #linkOf(
+    secret: string,
+    emailHash: string
+  ): Promise<LinkRow | undefined> {
     const parsed = channelLinkSecretSchema.safeParse(secret);
     if (!parsed.success) {
       return undefined;
@@ -390,7 +463,12 @@ export class ChannelAccountsRpc
     const [row] = await drizzle(this.#env.DB)
       .select()
       .from(channelLinks)
-      .where(eq(channelLinks.secretHash, await sha256Hex(parsed.data)));
+      .where(
+        and(
+          eq(channelLinks.secretHash, await sha256Hex(parsed.data)),
+          eq(channelLinks.emailHash, emailHash)
+        )
+      );
     return row;
   }
 

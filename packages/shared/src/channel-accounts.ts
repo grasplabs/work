@@ -7,7 +7,8 @@ import { chatPlatformSchema } from "./chat.ts";
 // platform whose messages carry no Entra object id. Never by a name, an
 // email or a phone number on its own (threat model R15): only by the
 // platform's own verified sender id, and only once the person signed in
-// to Grasp and confirmed it, through a link sent to that sender alone.
+// to Grasp and confirmed it, through a link sent to that sender alone,
+// which links only for the person whose address the platform has for it.
 
 /**
  * How long a link stays good once the chat sent it: long enough to sign
@@ -59,14 +60,6 @@ export const platformNameSchema = z
   .max(100)
   .regex(printable);
 
-/**
- * The address the platform has for the sender, as its adapter read it
- * (Slack's profile email): shown beside their name to the person deciding
- * whether to link, as the part of whose account it is that nobody can
- * take from a colleague.
- */
-export const platformEmailSchema = z.email().max(254);
-
 /** A chat account linked to the signed-in person, as Settings lists it. */
 export interface ChannelAccount {
   /** Names the link for {@link ChannelAccountsApi.unlink}; opaque. */
@@ -81,22 +74,19 @@ export interface ChannelAccount {
   linkedAt: string;
 }
 
-/**
- * The chat account a link would link, shown before the person confirms:
- * by its name and address on the platform, so whoever opens a link
- * someone forwarded sees it isn't theirs.
- */
+/** The chat account a link would link, shown before the person confirms. */
 export interface ChannelLinkOffer {
   platform: string;
   platformUserId: string;
+  /** What the platform calls the account, so they see whose it is. */
   name: string;
-  email: string;
   /** When the link stops working (ISO 8601). */
   expiresAt: string;
 }
 
 /**
- * Why a link links nothing. `not_found`: no link has this secret.
+ * Why a link links nothing. `not_found`: no link has this secret, or it
+ * was sent to an account whose address isn't theirs, which says no more.
  * `used`: it linked an account already, and links nothing again.
  * `expired`: its time is up. `replaced`: the chat sent a newer link since.
  * `taken`: the account is linked to someone else, who unlinks it first.

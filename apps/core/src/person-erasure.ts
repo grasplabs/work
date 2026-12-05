@@ -43,6 +43,7 @@ import {
 } from "./brain-next.ts";
 import { endHandOversOf } from "./brain-sources.ts";
 import { channelThreadsOf } from "./channel-threads.ts";
+import { forgetChatProfilesOf } from "./channels/accounts.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
   accounts,
@@ -565,8 +566,9 @@ const interview: ErasureStep = {
  * (channel-conversation.ts) each erase what they hold first, refused
  * while a turn works there (`agent.busy`, asked again later), then their
  * rows go, with who was in each.
- * Removing them took out their chat accounts, notifications and teams
- * already; this takes them out again, in case any came back since.
+ * Removing them took out their chat accounts, what the Slack adapter
+ * kept of them, notifications and teams already; this takes them out
+ * again, in case any came back since.
  */
 const channels: ErasureStep = {
   area: "channels",
@@ -586,6 +588,9 @@ const channels: ErasureStep = {
       // oxlint-disable-next-line no-await-in-loop -- one conversation at a time
       await channelConversation(env, ref).eraseFor(userId);
     }
+    // What the Slack adapter keeps of their accounts, their address
+    // included, before the rows that name the accounts go.
+    await forgetChatProfilesOf(env, userId);
     // Under the key their hash was made with only: one made with an older
     // key matches no address hashed now (erased-people.ts), so their
     // invitations aren't found, and stay, until a rotation re-keys it.

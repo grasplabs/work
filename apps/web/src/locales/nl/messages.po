@@ -8845,8 +8845,8 @@ msgid "Grasp sends this App's events to each address, signed with its secret. Un
 msgstr "Grasp stuurt de gebeurtenissen van deze app naar elk adres, ondertekend met het geheim ervan. Tot een beheerder een adres goedkeurt, krijgt het alleen ID's en de gebeurtenis, nooit wat iemand in een formulier heeft verstuurd."
 
 #: src/settings/chat-accounts.tsx
-msgid "Grasp sent this link to {email} in {app}. Link it only if that address is yours: Grasp then answers that account as you, with what you can see."
-msgstr "Grasp stuurde deze link naar {email} in {app}. Koppel het alleen als dat adres van jou is: Grasp antwoordt dat account dan namens jou, met wat jij kunt zien."
+msgid "Grasp sent this link to that account in {app}. Link it only if it is yours: Grasp then answers it as you, with what you can see."
+msgstr "Grasp stuurde deze link naar dat account in {app}. Koppel het alleen als het van jou is: Grasp antwoordt het dan namens jou, met wat jij kunt zien."
 
 #: src/inbox/outcome-details.tsx
 msgid "Grasp sent this, but its answer was lost: nobody can tell whether it took effect. Check on {connection} before you say."
@@ -10695,10 +10695,6 @@ msgstr "Link"
 msgid "Link copied"
 msgstr "Link gekopieerd"
 
-#: src/settings/chat-accounts.tsx
-msgid "Link the {app} account of {name}?"
-msgstr "Het {app}-account van {name} koppelen?"
-
 #: src/apps/app-own-link.tsx
 msgid "Link to {name}"
 msgstr "Link naar {name}"
@@ -10711,6 +10707,10 @@ msgstr "Koppeling naar {table}"
 msgctxt "a kind of field"
 msgid "Link to a table"
 msgstr "Koppeling naar een tabel"
+
+#: src/settings/chat-accounts.tsx
+msgid "Link your {app} account {account}?"
+msgstr "Je {app}-account {account} koppelen?"
 
 #: src/brain/brain-markdown.ts
 #: src/settings/chat-accounts.tsx
