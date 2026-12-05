@@ -26,15 +26,15 @@ const file = (
   seconds: number,
   {
     group = 0,
-    workers,
+    serial = false,
     browser = false,
-  }: { group?: number; workers?: number; browser?: boolean } = {}
+  }: { group?: number; serial?: boolean; browser?: boolean } = {}
 ): ShardFile => ({
   key,
   project: key.split(" ")[0] ?? key,
   seconds,
   group,
-  workers,
+  serial,
   browser,
 });
 
@@ -45,8 +45,8 @@ const suite: ShardFile[] = [
   file("core agent", 90),
   file("pages client", 180, { group: 1 }),
   file("pages stream", 75, { group: 1 }),
-  file("on-prem runs", 95, { group: 2, workers: 1 }),
-  file("on-prem calls", 20, { group: 2, workers: 1 }),
+  file("on-prem runs", 95, { group: 2, serial: true }),
+  file("on-prem calls", 20, { group: 2, serial: true }),
   ...Array.from({ length: 120 }, (_, index) =>
     file(`small ${index}`, 1 + (index % 7))
   ),
@@ -104,7 +104,7 @@ const generatedSuite = (seed: number): ShardFile[] => {
       return file(
         `p${index} test/f${at}.test.ts`,
         untimed ? untimedSeconds : Math.round(seconds * 10) / 10,
-        { group, workers: group === 2 ? 1 : undefined }
+        { group, serial: group === 2 }
       );
     });
   });
@@ -197,8 +197,8 @@ describe("splitting the test files between shards", () => {
 
   it("gives a shard left over to a group it shortens, not to one its longest file holds up", () => {
     const files = [
-      file("compiler long-build", 400, { group: 5, workers: 1 }),
-      file("compiler short-build", 10, { group: 5, workers: 1 }),
+      file("compiler long-build", 400, { group: 5, serial: true }),
+      file("compiler short-build", 10, { group: 5, serial: true }),
       ...Array.from({ length: 40 }, (_, index) => file(`core ${index}`, 20)),
     ];
     const longestOfCompiler = (count: number): number =>
@@ -306,30 +306,17 @@ describe("splitting the test files between shards", () => {
 
   it("counts a group's files one after another where the project runs them so", () => {
     const parallel = [file("core a", 10), file("core b", 10)];
-    const serial = parallel.map((each) => ({ ...each, workers: 1 }));
+    const serial = parallel.map((each) => ({ ...each, serial: true }));
 
     expect(shardSeconds(serial)).toBe(projectStartSeconds + 20);
     expect(shardSeconds(parallel)).toBeLessThan(projectStartSeconds + 20);
   });
 
-  it("counts a project's files at most as many at once as its workers", () => {
-    const files = Array.from({ length: 8 }, (_, index) =>
-      file(`docs ${index}`, 10)
-    );
-    const two = files.map((each) => ({ ...each, workers: 2 }));
-    const many = files.map((each) => ({ ...each, workers: 16 }));
-
-    expect([shardSeconds(two), shardSeconds(many)]).toStrictEqual([
-      projectStartSeconds + 80 / 2,
-      projectStartSeconds + 80 / concurrentFiles,
-    ]);
-  });
-
   it("counts a project that runs its files one after another as such, after a group's files run at once, wherever they stand", () => {
     const builds = [
-      file("compiler build-a", 60, { workers: 1 }),
-      file("compiler build-b", 60, { workers: 1 }),
-      file("compiler build-c", 60, { workers: 1 }),
+      file("compiler build-a", 60, { serial: true }),
+      file("compiler build-b", 60, { serial: true }),
+      file("compiler build-c", 60, { serial: true }),
     ];
     const others = [file("core a", 20), file("core b", 20)];
 
@@ -347,8 +334,8 @@ describe("splitting the test files between shards", () => {
 
   it("counts the serial files after the group's longest file when that file outlasts the rest run at once", () => {
     const builds = [
-      file("compiler build-a", 90, { workers: 1 }),
-      file("compiler build-b", 90, { workers: 1 }),
+      file("compiler build-a", 90, { serial: true }),
+      file("compiler build-b", 90, { serial: true }),
     ];
 
     expect(shardSeconds([file("core long", 300), ...builds])).toBe(
@@ -358,12 +345,12 @@ describe("splitting the test files between shards", () => {
 
   it("gives a shard left over to a group of core's before one that ends a little later on paper, as core's runtime starts slower", () => {
     const brain = [
-      file("@grasp-os/core:brain a", 60, { group: 3, workers: 1 }),
-      file("@grasp-os/core:brain b", 60, { group: 3, workers: 1 }),
+      file("@grasp-os/core:brain a", 60, { group: 3, serial: true }),
+      file("@grasp-os/core:brain b", 60, { group: 3, serial: true }),
     ];
     const builds = [
-      file("compiler a", 70, { group: 5, workers: 1 }),
-      file("compiler b", 70, { group: 5, workers: 1 }),
+      file("compiler a", 70, { group: 5, serial: true }),
+      file("compiler b", 70, { group: 5, serial: true }),
     ];
     const groups = splitIntoShards([...brain, ...builds], 3).map(
       (shard) => shard[0]?.group

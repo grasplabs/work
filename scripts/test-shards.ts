@@ -20,11 +20,8 @@ export interface ShardFile {
   readonly project: string;
   /** The project's `sequence.groupOrder`: a shard runs its groups one after another. */
   readonly group: number;
-  /**
-   * At most how many of its files the project runs at once, if it says
-   * (its `maxWorkers`; one with `fileParallelism: false`).
-   */
-  readonly workers: number | undefined;
+  /** Whether the project runs its files one at a time (`fileParallelism: false`). */
+  readonly serial: boolean;
   /** Whether the project runs its files in a browser (`browser.enabled`). */
   readonly browser: boolean;
   /** How long the file's tests take, in seconds. */
@@ -37,14 +34,9 @@ export interface ShardFile {
  * step of a run's 30 shards over rather than under, by 44 s on average
  * and never more than 3 s under, once each file's time counted its setup
  * and import (November 2026). Each of the runner's 6 Vitest workers shares
- * its 4 CPUs with the workerd it drives, so fewer than 6. A project that
- * runs fewer files at once (`workers`) is counted at that many.
+ * its 4 CPUs with the workerd it drives, so fewer than 6.
  */
 export const concurrentFiles = 4;
-
-/** How many of `own`, one project's files, a runner works through at once. */
-const atOnceOf = (own: readonly ShardFile[]): number =>
-  Math.min(concurrentFiles, own[0]?.workers ?? concurrentFiles);
 
 /**
  * The least a file is taken to take: loading it and the reset before it,
@@ -90,9 +82,9 @@ const workOf = (files: readonly ShardFile[]): number =>
 /**
  * How long a shard with `files` takes, roughly: its projects one after
  * another, each its start and then as long as its files run at once
- * (their work spread over the files a runner works through together,
- * `atOnceOf`, or its longest file if that is longer), so for a project
- * that runs its files one after another, their work added up. Vitest starts a
+ * (their work spread over the files a runner works through together, or
+ * its longest file if that is longer), or, for a project that runs its
+ * files one after another (`serial`), their work added up. Vitest starts a
  * project's files once the project before it in the shard has ended: in
  * CI the scripts' longest build began after the admin's last file, and
  * core's first file 40 s after the scripts' last, its runtime starting
@@ -105,7 +97,11 @@ export const shardSeconds = (files: readonly ShardFile[]): number => {
   for (const [name, own] of Map.groupBy(files, ({ project }) => project)) {
     const work = workOf(own);
     const longest = Math.max(...own.map(costOf));
-    total += startOf(name) + Math.max(work / atOnceOf(own), longest);
+    total +=
+      startOf(name) +
+      (own[0]?.serial === true
+        ? work
+        : Math.max(work / concurrentFiles, longest));
   }
   return total;
 };
@@ -140,12 +136,12 @@ export const aloneSeconds = 120;
  * the step's timeout, workerd at 10 to 12 GiB across its 6 runtimes
  * (December 2026); shards of 72 of core's other files did not. 20 is two
  * thirds of the fewest that froze a runner. Each page file now runs in a
- * runtime of its own, four at a time (vite.pages.config.ts), so a shard's
- * memory is its four files at once, not its count. Delete the entry, and
- * this cap with it, once CI's memory logs show page shards of that split
- * well clear of the runner's memory: without it the split gives the page
- * tests eight shards, three of them of 31 or 32 files, and the run's
- * slowest shard 409 s rather than 367 s, by test-durations.json.
+ * runtime of its own (vite.pages.config.ts), so a shard's memory is the
+ * files it runs at once, not its count. Delete the entry, and this cap
+ * with it, once CI's memory logs show page shards of that split well clear
+ * of the runner's memory: without it the split gives the page tests eight
+ * shards, three of them of 31 or 32 files, and the run's slowest shard
+ * 409 s rather than 367 s, by test-durations.json.
  */
 export const filesPerShard: ReadonlyMap<string, number> = new Map([
   ["@grasp-os/core:pages", 20],
@@ -207,7 +203,8 @@ const unitsOf = (files: readonly ShardFile[]): ShardFile[][] => {
     ...long.map((file) => [file]),
     ...[...projects].flatMap(([project, own]) =>
       !filesPerShard.has(project) &&
-      workOf(own) / atOnceOf(own) <= wholeProjectSeconds
+      workOf(own) / (own[0]?.serial === true ? 1 : concurrentFiles) <=
+        wholeProjectSeconds
         ? [own]
         : own.map((file) => [file])
     ),
