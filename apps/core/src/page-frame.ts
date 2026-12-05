@@ -1524,6 +1524,10 @@ export const pageModuleResponse = async (
     await dropCorrupt(env, scope, key);
     return refused(404, "no-store");
   }
+  // Its address is its content, kept for exactly as long as its token
+  // holds, never past it: by now (its bytes read since the token was
+  // checked) less than a second may be left, and then nothing keeps it.
+  const holds = Math.floor((expires - Date.now()) / 1000);
   return new Response(withQuery(bytes, accessQuery(token ?? "")), {
     headers: {
       "content-type": "text/javascript; charset=utf-8",
@@ -1531,10 +1535,9 @@ export const pageModuleResponse = async (
       // cross-origin, without cookies: the token in the address is what
       // lets it in.
       "access-control-allow-origin": "*",
-      // Its address is its content, kept for exactly as long as its
-      // token holds (to the second, never past it): in the browser's
-      // cache alone, never a shared one.
-      "cache-control": `private, max-age=${Math.floor((expires - Date.now()) / 1000)}, immutable`,
+      // In the browser's cache alone, never a shared one.
+      "cache-control":
+        holds > 0 ? `private, max-age=${holds}, immutable` : "no-store",
       // A module's imports send its address, token and all, as their
       // Referer unless it says otherwise: a module's fetches take the
       // referrer policy of the module that imports (HTML).

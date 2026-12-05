@@ -153,6 +153,10 @@ const namedAddresses = (frame: LoadedFrame): string[] => [
     ),
 ];
 
+/** When a module's address stops holding: its token's expiry. */
+const expiresOf = ({ token }: ModuleParts): number =>
+  Number(token.split(".")[0]);
+
 /** What a test reads of an answer's headers. */
 const headersOf = (response: Response) => ({
   status: response.status,
@@ -674,20 +678,20 @@ describe(
       });
     });
 
-    it("serves a module privately and immutably for as long as its address holds, and lets neither it nor its frame send a referrer", async () => {
+    it("serves a module privately and immutably for as long as its address holds, never past it, and lets neither it nor its frame send a referrer", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);
-      const opened = await builder.api.apps.preview.open(app);
-      const frame = await framed(opened);
-      const own = modulePartsOf(pageModuleOf(frame));
-      // The App's published build, whose module addresses hold longer.
-      const published = modulePartsOf(
-        pageModuleOf(await framed(await builder.api.pages.open(app)))
-      );
-      // Asked at one instant: how long each is kept is to the second.
+      // One instant from the first open on: each token is made and read
+      // at it, so how long each module is kept is to the second.
       vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
       try {
         const now = Date.now();
+        const opened = await builder.api.apps.preview.open(app);
+        const own = modulePartsOf(pageModuleOf(await framed(opened)));
+        // The App's published build, whose module addresses hold longer.
+        const published = modulePartsOf(
+          pageModuleOf(await framed(await builder.api.pages.open(app)))
+        );
         const [document, served, publishedServed, refused, missing] =
           await Promise.all([
             frameDocument(opened),
@@ -697,9 +701,14 @@ describe(
             // A hash kept nowhere, under the frame's own valid token.
             routed(modulePath({ ...own, hash: "0".repeat(64) })),
           ]);
-        /** The seconds a module's address still holds: its token's, as asked. */
-        const holds = ({ token }: ModuleParts): number =>
-          Math.floor((Number(token.split(".")[0]) - now) / 1000);
+        /** The seconds a module's address still holds, as asked now. */
+        const holds = (parts: ModuleParts): number =>
+          Math.floor((expiresOf(parts) - now) / 1000);
+        // Asked with a whole second left, then with less.
+        vi.setSystemTime(expiresOf(own) - 1500);
+        const lastSecond = headersOf(await routed(modulePath(own)));
+        vi.setSystemTime(expiresOf(own) - 500);
+        const underASecond = headersOf(await routed(modulePath(own)));
         expect({
           document: {
             cache: headersOf(document).cache,
@@ -714,6 +723,8 @@ describe(
             published:
               holds(published) >= 180 * 60 && holds(published) <= 360 * 60,
           },
+          lastSecond,
+          underASecond,
           refused: headersOf(refused),
           missing: headersOf(missing),
         }).toStrictEqual({
@@ -729,6 +740,17 @@ describe(
             referrer: "no-referrer",
           },
           holdsLong: { preview: true, published: true },
+          lastSecond: {
+            status: 200,
+            cache: "private, max-age=1, immutable",
+            referrer: "no-referrer",
+          },
+          // Served, as its token still holds, but kept by nothing.
+          underASecond: {
+            status: 200,
+            cache: "no-store",
+            referrer: "no-referrer",
+          },
           refused: { status: 403, cache: "no-store", referrer: "no-referrer" },
           missing: { status: 404, cache: "no-store", referrer: "no-referrer" },
         });
