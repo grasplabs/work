@@ -54,12 +54,19 @@ const textOf = (result: ToolExecutionResult): string =>
 /** What pi says of a script the runtime ended for its CPU time. */
 const cpuExceeded = /exceeded CPU time limit/u;
 
+/** What pi says of a script it ended at its deadline (`timeoutMs`). */
+const timedOut = /^Script error:\nScript timed out/mu;
+
 /** How a script ended, by pi's result. */
 const statusOf = (result: ToolExecutionResult): CodeRunStatus => {
   if (result.isError !== true) {
     return "completed";
   }
-  return cpuExceeded.test(textOf(result)) ? "cpu_exceeded" : "threw";
+  const text = textOf(result);
+  if (cpuExceeded.test(text)) {
+    return "cpu_exceeded";
+  }
+  return timedOut.test(text) ? "wall_expired" : "threw";
 };
 
 /** Whether `diagnostics` say pi refused a call's arguments. */

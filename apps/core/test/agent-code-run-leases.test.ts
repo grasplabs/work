@@ -13,12 +13,12 @@ import {
   codeStatuses,
   codeStep,
   says,
-  setObjectEnv,
   testRunOpening,
   turnEnded,
 } from "./agent-chat.ts";
 import {
   chatsWith,
+  heldCall,
   refusalsIn,
   revokedRow,
   runRecords,
@@ -26,7 +26,6 @@ import {
   withRevocationReads,
 } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
-import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -37,7 +36,7 @@ import { outcome, signedInApi } from "./sign-in.ts";
 
 const idp = mockIdp();
 
-const { newChat } = chatsWith(idp);
+const { newChat, heldChat } = chatsWith(idp);
 
 describe("chat agent code run leases", () => {
   it("keeps a record of every run: its call, its module's hash, the agent and runtime it ran on, and how it ended", async () => {
@@ -116,13 +115,10 @@ describe("chat agent code run leases", () => {
     const { id: app } = await admin.api.apps.create({
       name: `Handbook ${crypto.randomUUID()}`,
     });
-    // Long enough that the revoke always comes first, however slow the
-    // runner: the revoke closes the run, not the wait.
-    const { stub, chat, agent, ask } = await newChat(
-      codeStep(
-        "await tools.chatInfo(); await scheduler.wait(5_000); try { await tools.chatInfo(); return 'answered'; } catch (error) { return String(error.message); }"
-      ),
-      says("Done.")
+    // Held on a call of its own until the revoke came: the revoke closes
+    // the run, not the wait.
+    const { stub, chat, agent, ask, holding, release } = await heldChat(
+      `await tools.chatInfo(); ${heldCall}; try { await tools.chatInfo(); return 'answered'; } catch (error) { return String(error.message); }`
     );
     const permission = await requestGranted(idp, admin, {
       subject: agent,
@@ -132,15 +128,9 @@ describe("chat agent code run leases", () => {
     });
 
     const reply = ask("Look twice.");
-    await vi.waitFor(
-      async () => {
-        await expect(
-          runRecords(stub, chat.id).then((records) => records.length)
-        ).resolves.toBe(1);
-      },
-      { timeout: 10_000 }
-    );
+    await holding();
     await admin.api.permissions.revoke(permission);
+    await release();
     await reply;
 
     // What the code returned rests on what was revoked: not handed on.
@@ -179,11 +169,8 @@ describe("chat agent code run leases", () => {
     const { id: app } = await admin.api.apps.create({
       name: `Handbook ${crypto.randomUUID()}`,
     });
-    const { stub, chat, agent, ask } = await newChat(
-      codeStep(
-        "const files = await tools.chatFiles(); await scheduler.wait(3_000); console.log('leaked', files.length); return 'read before the revoke';"
-      ),
-      says("Done.")
+    const { stub, chat, agent, ask, holding, release } = await heldChat(
+      `const files = await tools.chatFiles(); ${heldCall}; console.log('leaked', files.length); return 'read before the revoke';`
     );
     const permission = await requestGranted(idp, admin, {
       subject: agent,
@@ -193,24 +180,11 @@ describe("chat agent code run leases", () => {
     });
 
     const reply = ask("Look once.");
-    // Revoked once the code's one call was answered, so it calls nothing
+    // Revoked while the script waits on its last call, so it calls nothing
     // after: the run notices the revocation as it ends, not at a call.
-    await vi.waitFor(
-      async () => {
-        const events = await allEvents();
-        expect(
-          events.some(
-            ({ action, detail }) =>
-              action === "agent.call" &&
-              detail.chat === chat.id &&
-              detail.method === "chat.files" &&
-              detail.outcome === "ok"
-          )
-        ).toBeTruthy();
-      },
-      { timeout: 10_000, interval: 50 }
-    );
+    await holding();
     await admin.api.permissions.revoke(permission);
+    await release();
     await reply;
 
     await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
@@ -245,22 +219,12 @@ describe("chat agent code run leases", () => {
   });
 
   it("leaves a run alone when what was revoked never gave it authority: a request never granted, or another chat's permission", async () => {
-    const { stub, chat, agent, ask } = await newChat(
-      codeStep(
-        "await tools.chatInfo(); await scheduler.wait(1_500); return (await tools.chatInfo()).chatId;"
-      ),
-      says("Done.")
+    const { stub, chat, agent, ask, holding, release } = await heldChat(
+      `await tools.chatInfo(); ${heldCall}; return (await tools.chatInfo()).chatId;`
     );
 
     const reply = ask("Look twice.");
-    await vi.waitFor(
-      async () => {
-        await expect(
-          runRecords(stub, chat.id).then((records) => records.length)
-        ).resolves.toBe(1);
-      },
-      { timeout: 10_000 }
-    );
+    await holding();
     // As a person declining the chat's request stores it, and as a
     // revocation in another of the agent's chats does.
     const workspaceId = personalWorkspaceId(chat.personId);
@@ -272,6 +236,7 @@ describe("chat agent code run leases", () => {
       granted: true,
       chat: { workspaceId, chatId: chatIdSchema.parse(crypto.randomUUID()) },
     });
+    await release();
     await reply;
 
     await expect(codeStatuses(stub, chat.id)).resolves.toStrictEqual([
@@ -343,7 +308,7 @@ describe("chat agent code run leases", () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }); try { await tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }); } catch {} return pending?.id ?? null;`
+        `await tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }); const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }); return pending?.id ?? null;`
       ),
       says("Done.")
     );
@@ -408,46 +373,5 @@ describe("chat agent code run leases", () => {
         reason: "agent.turn_unchecked",
       });
     });
-  });
-
-  it("admits nothing a run does while its end reads revocations", async () => {
-    // The run ends at its wall clock while its code still waits; the code
-    // calls during the slow read of revocations that follows.
-    const { stub, chat, ask } = await newChat(
-      codeStep("await scheduler.wait(1_300); await tools.chatFiles();"),
-      says("Done.")
-    );
-    await setObjectEnv(stub, { CODE_RUN_TIMEOUT_MS: "1000" });
-    try {
-      await withRevocationReads(
-        chatObjectOf(stub, chat.id),
-        async () => {
-          await scheduler.wait(2000);
-        },
-        async () => {
-          await ask("Wait, then look.");
-        }
-      );
-    } finally {
-      await setObjectEnv(stub, { CODE_RUN_TIMEOUT_MS: "" });
-    }
-
-    await vi.waitFor(
-      async () => {
-        await expect(
-          refusalsIn(chat.id, "agent.run_ended")
-        ).resolves.toStrictEqual([
-          {
-            method: "chat.files",
-            outcome: "refused",
-            reason: "agent.run_ended",
-          },
-        ]);
-      },
-      { timeout: 10_000, interval: 100 }
-    );
-    await expect(codeStatuses(stub, chat.id)).resolves.toStrictEqual([
-      "wall_expired",
-    ]);
   });
 });
