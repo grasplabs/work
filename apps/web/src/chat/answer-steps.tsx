@@ -491,9 +491,6 @@ const StepRaw = ({
     returned === undefined || typeof returned === "string" ? null : (
       <ReturnedValue key="returned" label={gave} value={returned} />
     ),
-    result?.kind !== "text" || failedOnce(step.status) ? null : (
-      <StepOutput key="text" label={gave} text={result.text} />
-    ),
     error === undefined || error === failureWords(error) ? null : (
       <StepOutput
         failed
@@ -565,10 +562,17 @@ const StepDetail = ({
           text={failureWords(error)}
         />
       )}
+      {/* What it gave back in words: a run's returned text, or a tool's. */}
       {typeof returned === "string" ? (
         <StepOutput
           label={t({ message: "Result", context: "what a tool gave back" })}
           text={returned}
+        />
+      ) : null}
+      {result?.kind === "text" && error === undefined ? (
+        <StepOutput
+          label={t({ message: "Result", context: "what a tool gave back" })}
+          text={result.text}
         />
       ) : null}
       {children}

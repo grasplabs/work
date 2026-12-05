@@ -1167,12 +1167,56 @@ describe(ChatThread, () => {
     });
   });
 
+  it("shows the words a tool gave back as soon as its step opens, its input one press further", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "",
+        code: [],
+        tools: [
+          {
+            callId: "read",
+            tool: "readFile",
+            codeBefore: 0,
+            input: { app: "app_1", path: "notes.md" },
+          },
+        ],
+        end: "done",
+        at,
+      },
+      {
+        id: 3,
+        role: "result",
+        callId: "read",
+        text: "Pay invoice 7 by Friday.",
+        failed: false,
+        at,
+      },
+    ]);
+    await openSteps();
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
+        ?.click();
+      await Promise.resolve();
+    });
+    const step = document.querySelector('[role="listitem"]');
+
+    expect({
+      said: step?.textContent.includes("ResultPay invoice 7 by Friday."),
+      input: step?.querySelector('[aria-label="Input"]') ?? null,
+    }).toStrictEqual({ said: true, input: null });
+  });
+
   it("lists the calls a code step's code made in its detail, in order, each with how it ended", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     const call = (
       id: number,
       method: string,
-      outcome: "ok" | "refused"
+      outcome: ChatToolEvent["outcome"]
     ): ChatToolEvent => ({
       id,
       callId: "run",
@@ -1205,7 +1249,12 @@ describe(ChatThread, () => {
         },
       ],
       null,
-      [call(1, "brain.recall", "ok"), call(2, "connections.call", "refused")]
+      [
+        call(1, "brain.recall", "ok"),
+        call(2, "connections.call", "refused"),
+        // Held once, and decided since: its step holds nothing for the person now.
+        call(3, "connections.call", "pending"),
+      ]
     );
     await openSteps();
     await act(async () => {
@@ -1220,7 +1269,11 @@ describe(ChatThread, () => {
       [...(code?.querySelectorAll('[role="listitem"]') ?? [])].map(
         (each) => each.querySelector("button")?.textContent
       )
-    ).toStrictEqual(["Looked in the brain", "Used a connection, Refused"]);
+    ).toStrictEqual([
+      "Looked in the brain",
+      "Used a connection, Refused",
+      "Used a connection",
+    ]);
   });
 
   it("shows what waits for the person in the last answer, under its words", async () => {

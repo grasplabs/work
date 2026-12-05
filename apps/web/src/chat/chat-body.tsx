@@ -14,6 +14,7 @@ import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense } from "react";
+import type { ReactNode } from "react";
 
 import { failureText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
@@ -34,7 +35,7 @@ import { ChatSources } from "./sources.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useNewLine } from "./unread.ts";
-import { WaitingForYou } from "./waiting-for-you.tsx";
+import { useWaitingForYou } from "./waiting-for-you.tsx";
 
 // One chat's conversation and the box to ask in under it, as the chat
 // beside a page (chat-panel.tsx) and a chat's own page (chat-page.tsx)
@@ -156,6 +157,40 @@ const heldStepsOf = (waits: ChatWaits | undefined): ReadonlySet<string> => {
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
   showsThinking(composer);
 
+/** What waits for the chat's person (`useWaitingForYou`), as the chat's thread draws it. */
+const useForYou = ({
+  chatId,
+  view,
+  ask,
+  sourceNames,
+}: GlobalChat): ReactNode => {
+  const { t } = useLingui();
+  return useWaitingForYou({
+    // Before the chat is made nothing waits, so nothing is ever sent for it.
+    chatId: chatId ?? "",
+    // Approved, the work the agent stopped for goes on, in a turn the
+    // person's own message starts: the thread says why it did.
+    onApproved: () => {
+      if (!view.running) {
+        void ask(t`The packages are approved. Carry on.`);
+      }
+    },
+    // A held App write confirmed: the agent reads how it ended and goes
+    // on, in a turn the person's own message starts, as for approved
+    // packages: the decision itself reaches it as a note (GRA-2224). A
+    // held connection write needs none: the step that held it waits for it
+    // and goes on in the same turn.
+    onConfirmed: () => {
+      if (!view.running) {
+        void ask(t`Confirmed. Carry on.`);
+      }
+    },
+    running: view.running,
+    sourceNames,
+    waits: view.waits,
+  });
+};
+
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
@@ -178,7 +213,7 @@ export const ChatConversation = ({
    */
   seen: boolean;
 }) => {
-  const { t, i18n } = useLingui();
+  const { i18n } = useLingui();
   const {
     chatId,
     finding,
@@ -197,6 +232,9 @@ export const ChatConversation = ({
   const older = useOlder(chatId);
   // The question on its way here, drawn at once.
   const pending = shownPending(usePending(chatId), view.messages, view.queued);
+  // What waits for the person: its state here, whichever row of the thread
+  // draws it (its last answer, or after it), so a move keeps every press.
+  const forYou = useForYou(chat);
   // A subject's chat, while core finds it, or why it gave none.
   if (finding.searching || finding.failure !== undefined) {
     return finding.failure === undefined ? (
@@ -286,33 +324,7 @@ export const ChatConversation = ({
           effort: composer.effort,
           onChangePlan: focusBox,
         }}
-        forYou={
-          <WaitingForYou
-            chatId={chatId}
-            // One pause per chat: what is answered in one never holds another's.
-            key={chatId}
-            // Approved, the work the agent stopped for goes on, in a turn
-            // the person's own message starts: the thread says why it did.
-            onApproved={() => {
-              if (!view.running) {
-                void ask(t`The packages are approved. Carry on.`);
-              }
-            }}
-            // A held App write confirmed: the agent reads how it ended and
-            // goes on, in a turn the person's own message starts, as for
-            // approved packages: the decision itself reaches it as a note
-            // (GRA-2224). A held connection write needs none: the step that
-            // held it waits for it and goes on in the same turn.
-            onConfirmed={() => {
-              if (!view.running) {
-                void ask(t`Confirmed. Carry on.`);
-              }
-            }}
-            running={view.running}
-            sourceNames={sourceNames}
-            waits={view.waits}
-          />
-        }
+        forYou={forYou}
       >
         {failure === undefined && stopped === null ? null : (
           <div {...stylex.props(styles.stack)}>

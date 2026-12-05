@@ -351,12 +351,20 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   searchDocs: "search",
 };
 
-/** How each call of the chat's code ended, as its line says it. */
-const callStatuses: Readonly<Record<ChatToolEvent["outcome"], StepStatus>> = {
-  ok: "done",
-  pending: "waiting",
-  refused: "refused",
-  failed: "failed",
+/**
+ * How each call of the chat's code ended, as its line says it. A held call
+ * (`pending`) is recorded once, as it was held, and never again as it is
+ * decided: it waits only while its step still holds calls for the person
+ * (`held`), and is done with once the step no longer does.
+ */
+const callStatusOf = (
+  outcome: ChatToolEvent["outcome"],
+  held: boolean
+): StepStatus => {
+  if (outcome === "pending") {
+    return held ? "waiting" : "done";
+  }
+  return outcome === "ok" ? "done" : outcome;
 };
 
 /** What kind of step each of the code's APIs is, for its mark; any other is a tool. */
@@ -371,7 +379,10 @@ const apiKinds: Readonly<Record<string, StepKind>> = {
  * what it used, by its API, in plain words; what core recorded of it
  * (identifiers and counts, never content) as its data.
  */
-const useCallStep = (): ((call: ChatToolEvent) => AnswerStep) => {
+const useCallStep = (): ((
+  call: ChatToolEvent,
+  held: boolean
+) => AnswerStep) => {
   const { t } = useLingui();
   const wordsOf = (api: string): string => {
     switch (api) {
@@ -395,7 +406,7 @@ const useCallStep = (): ((call: ChatToolEvent) => AnswerStep) => {
       }
     }
   };
-  return ({ id, method, target, summary, outcome, reason }) => {
+  return ({ id, method, target, summary, outcome, reason }, held) => {
     const [api] = method.split(".");
     const words = wordsOf(api ?? "");
     return {
@@ -403,7 +414,7 @@ const useCallStep = (): ((call: ChatToolEvent) => AnswerStep) => {
       kind: (api === undefined ? undefined : apiKinds[api]) ?? "tool",
       label: words,
       active: words,
-      status: callStatuses[outcome],
+      status: callStatusOf(outcome, held),
       input: JSON.stringify({ method, target, summary, reason }, null, 2),
       from: "tool",
       result: undefined,
@@ -465,7 +476,7 @@ const useAnswerSteps = (): ((
           result: result?.text,
           calls: context.tools
             .filter((call) => call.callId === callId)
-            .map(callStep),
+            .map((call) => callStep(call, context.held.has(callId))),
         };
       })
     );
