@@ -1162,9 +1162,16 @@ const readSyncSource = async (
       budget
     );
     if ("restart" in read) {
-      // The restart mark moves only once the failure is counted.
+      // The restart mark moves only once the failure is counted. A mark
+      // that didn't move is the read's own trouble, not a failure to count
+      // again: the next restart is answered the same (declared-syncs.ts).
       if (await failRead(env, source, read.restart, maxWaitMs, leased)) {
-        await read.mark?.();
+        await read.mark?.().catch((error: unknown) => {
+          log.error("events.sync_restart_unmarked", {
+            type: source.type,
+            ...errorFields(error),
+          });
+        });
       }
       return 0;
     }

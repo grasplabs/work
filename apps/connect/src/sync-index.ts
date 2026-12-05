@@ -65,9 +65,9 @@ const erasedTables = Object.values(schema).filter(
 //   under way and answers where the sync stands since it last committed a
 //   page of changes: restarted for the first time, again (the source
 //   then fails, once), or again after that (`stillFailed`), which the
-//   caller bounds. It moves the mark (`markRestart`) only once it has
-//   counted the failure, so a failure never counted leaves the mark as it
-//   was. A listing that ends doesn't count: its checkpoint, from when it
+//   caller bounds. The caller moves the mark (`markRestart`) only once
+//   it has counted the failure, so a failure never counted leaves the
+//   mark as it was. A listing that ends doesn't count: its checkpoint, from when it
 //   began, may have expired by then, and a restart on it would list again
 //   for ever.
 // - On `cycle`, a listing whose page leads back to a checkpoint it
