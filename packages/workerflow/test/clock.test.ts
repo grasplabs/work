@@ -191,6 +191,35 @@ describe("a clock with daily tasks only", () => {
     });
   });
 
+  it("waits twice as long after each failure in a row, never past its period's next slot", async () => {
+    const clock = freshClock();
+    const start = morning();
+    let now = start;
+    at(now);
+    await clock.ensure();
+    const waits: number[] = [];
+    for (let failures = 1; failures <= 11; failures += 1) {
+      dailyRuns.set("first", () => {
+        throw new Error("down");
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one failure after another
+      await alarm(clock);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const first = await stateOf(clock, "first");
+      const due = first?.dueAt ?? 0;
+      waits.push((due - now) / minuteMs);
+      now = due;
+      at(now);
+    }
+
+    // 1, 2, 4, … minutes; the eleventh would pass midnight, so midnight,
+    // the period's next slot.
+    expect({ doubling: waits.slice(0, 10), last: now }).toStrictEqual({
+      doubling: [1, 2, 4, 8, 16, 32, 64, 128, 256, 512],
+      last: midnightAfter(start),
+    });
+  });
+
   it("waits for a run that goes on until its lease is over, and moves its alarm to the next day once it settles", async () => {
     const clock = freshClock();
     const now = morning();
