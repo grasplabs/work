@@ -810,17 +810,18 @@ export const heldFor = async (
 
 /**
  * Takes the held action out of waiting, with its event, in one batch: only
- * while it is there, so it is taken at most once. Refused as not found
- * when a concurrent decision took it first.
+ * while it is there, so it is taken at most once. Whether it was: one a
+ * concurrent decision took first is left as that decision left it, and
+ * nothing is recorded of this one.
  */
-export const take = async (
+const decide = async (
   env: Env,
   person: ConnectionPerson,
   row: HeldAction,
   decision: Decision,
   via?: ChatPlatform
-): Promise<void> => {
-  const taken = await deleteWith(
+): Promise<boolean> =>
+  await deleteWith(
     env,
     row,
     decisionEvent(
@@ -834,6 +835,19 @@ export const take = async (
     ),
     decision === "decline" ? "declined" : undefined
   );
+
+/**
+ * A person's decision on the held action (`decide`): refused as not found,
+ * and recorded as refused, when a concurrent decision took it first.
+ */
+export const take = async (
+  env: Env,
+  person: ConnectionPerson,
+  row: HeldAction,
+  decision: Decision,
+  via?: ChatPlatform
+): Promise<void> => {
+  const taken = await decide(env, person, row, decision, via);
   if (!taken) {
     await auditRefusedDecision(
       env,
@@ -1071,10 +1085,13 @@ const declineChunk = 100;
 
 /**
  * Declines every held action of one chat waiting for the person, as the
- * person declines one (`take`, each with its event): a chunk at a time,
+ * person declines one (`decide`, each with its event): a chunk at a time,
  * until none is left, so however many there are, none is missed and no
- * read is unbounded. One decided meanwhile is gone already, which is what
- * this wants. How many it declined.
+ * read is unbounded. One decided or dropped meanwhile (its person pressed
+ * its card, its day ended, its connection was disconnected, another sweep
+ * declined it) is gone already, which is what this wants: nobody was
+ * refused, so this records nothing of it, and doesn't count it.
+ * How many it declined.
  */
 export const declineChatActions = async (
   env: Env,
@@ -1104,14 +1121,9 @@ export const declineChatActions = async (
       return declined;
     }
     for (const row of rows) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
-        await take(env, person, row, "decline");
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
+      if (await decide(env, person, row, "decline")) {
         declined += 1;
-      } catch (error) {
-        if (connectErrors.codeOf(error) !== "connect.pending_not_found") {
-          throw error;
-        }
       }
     }
   }
