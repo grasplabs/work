@@ -204,8 +204,8 @@ const moneyOf = (amounts: readonly Money[]): string =>
 const unreadWords: Record<StripeReadError, string> = {
   refused: "Stripe turned the admin’s key away",
   not_found: "Stripe has no such customer",
-  tool_error: "Stripe answered with an error",
   invalid_answer: "what Stripe answered can’t be read",
+  too_many: "Stripe has more open invoices than the admin reads at once",
   timeout: "Stripe didn’t answer in time",
   no_answer: "the request to Stripe failed",
 };

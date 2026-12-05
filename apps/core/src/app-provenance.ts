@@ -12,14 +12,15 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { union } from "drizzle-orm/sqlite-core";
-import { z } from "zod";
 
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
+import { connectionOfSource } from "./brain-next-origins.ts";
 import { audienceOf, audiencesRead } from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import {
   apps as appsTable,
   brainDefaultReads,
+  brainOutsideReads,
   permissions,
   triggerResources,
   workflowBindingApprovals,
@@ -163,8 +164,6 @@ export const readerOf = (
   admin: isAdmin(role),
 });
 
-const actionsSchema = z.array(z.string());
-
 /** The teams a stored `teams` value names; `unreadableTeam` for one that doesn't read as IDs. */
 const teamsIn = (stored: string | null): string[] =>
   storedTeamsOf(stored) ?? [unreadableTeam];
@@ -198,16 +197,25 @@ const isAppNode = (node: string): boolean =>
   !(node.startsWith(workflowPrefix) || node.startsWith(triggerPrefix));
 /** An App's ID as a node: one that looks like a workflow's or a trigger's is no App. */
 const appNode = (id: string): string => (isAppNode(id) ? id : `invalid:${id}`);
-/** A permission's subject as a node, by its type: an App's for any other. */
-const nodeOf: Partial<Record<string, (id: string) => string>> = {
-  workflow: workflowNode,
-  trigger: triggerNode,
+/** A node of the graph from a permission side's type and ID: an App's for any other type. */
+const nodeFrom = (kind: string, id: string): string => {
+  if (kind === "workflow") {
+    return workflowNode(id);
+  }
+  return kind === "trigger" ? triggerNode(id) : appNode(id);
 };
 /** The IDs of the nodes of `nodes` that start with `prefix`. */
 const idsAfter = (prefix: string, nodes: Iterable<string>): string[] =>
   [...nodes].flatMap((node) =>
     node.startsWith(prefix) ? [node.slice(prefix.length)] : []
   );
+
+/** The Apps among `nodes`: those of an App's shape. */
+const appsAmong = (nodes: Iterable<string>): AppId[] =>
+  [...nodes].flatMap((node) => {
+    const app = appIdSchema.safeParse(node);
+    return isAppNode(node) && app.success ? [app.data] : [];
+  });
 
 /** Adds `value` to the set of `at` in `map`. */
 const note = (
@@ -239,119 +247,141 @@ interface Walked {
   known: Map<string, boolean>;
 }
 
+/** Whether `held` lists one of `actions`. */
+const allows = (...actions: string[]): string =>
+  `EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value IN (${actions.map((action) => `'${action}'`).join(", ")}))`;
+
+// The graph, as SQL on a permission `held`, ever granted, revoked since or
+// not: its one definition, followed forwards by the walk (`edgesOf`) and
+// backwards from a grant's subject, in the grant's batch (`holdersSql`).
+// Its nodes are a permission's sides, `(type, id)`: an App, a workflow or a
+// trigger. The types are named unindexed (`+`), so a query seeks each node
+// by the side it is on.
+
+/**
+ * The grants whose subject may hold what their object holds:
+ *
+ * - a workflow's `call` of an App's function: the App's answer comes back;
+ * - any grant of an App or a workflow on a workflow: the holder holds the
+ *   workflow's data, as main always counted it (a grant of `send` alone
+ *   brings nothing back, but loosening an existing sharing protection is
+ *   not this rule's to do); `read` brings its runs' output in.
+ */
+const subjectHoldsObject = sql.raw(`(
+  (+held.subject_type = 'workflow' AND +held.object_type = 'app')
+  OR (+held.subject_type IN ('app', 'workflow') AND +held.object_type = 'workflow'
+    AND json_array_length(held.actions) > 0)
+)`);
+
+/**
+ * The grants whose object may hold what their subject holds:
+ *
+ * - a workflow's `call` of an App's function: what it sends lands in the
+ *   App's data;
+ * - a trigger's `start` of a workflow: what started a run goes into it;
+ * - `start` and `send` of an App or a workflow on a workflow: the
+ *   arguments, or an event, go into its runs.
+ */
+const objectHoldsSubject = sql.raw(`(
+  (+held.subject_type = 'workflow' AND +held.object_type = 'app')
+  OR (+held.subject_type = 'trigger' AND +held.object_type = 'workflow'
+    AND ${allows("start")})
+  OR (+held.subject_type IN ('app', 'workflow') AND +held.object_type = 'workflow'
+    AND ${allows("start", "send")})
+)`);
+
+/** A side of `held`, as SQL: its type, a node's kind, and its ID. */
+const side = (of: "subject" | "object") => ({
+  kind: sql.raw(`held.${of}_type`),
+  id: sql.raw(`held.${of}_id`),
+});
+
+/** That `of`'s side of `held` is a node of `nodes` (a table of `kind` and `id`). */
+const sideIn = (of: "subject" | "object", nodes: string): string =>
+  `(held.${of}_type = ${nodes}.kind AND held.${of}_id = ${nodes}.id)`;
+
+/**
+ * Every node that may hold what `subject` holds, as recursive SQL ending
+ * in `holding(kind, id)`, `subject` among them: the graph followed back
+ * from it, however many steps, at once. In a grant's batch after the
+ * grant itself, so its own edges count.
+ */
+export const holdersSql = (subject: { kind: string; id: string }): SQL => {
+  const [subjectSide, objectSide] = [side("subject"), side("object")];
+  return sql`holding(kind, id) AS (
+    SELECT ${subject.kind}, ${subject.id}
+    UNION
+    SELECT ${subjectSide.kind}, ${subjectSide.id}
+    FROM holding CROSS JOIN ${permissions} AS held
+    WHERE ${sql.raw(sideIn("object", "holding"))} AND held.granted_at IS NOT NULL
+      AND ${subjectHoldsObject}
+    UNION
+    SELECT ${objectSide.kind}, ${objectSide.id}
+    FROM holding CROSS JOIN ${permissions} AS held
+    WHERE ${sql.raw(sideIn("subject", "holding"))} AND held.granted_at IS NOT NULL
+      AND ${objectHoldsSubject}
+  )`;
+};
+
+/**
+ * The edges with either end among `nodes` (`[kind, id]`), as SQL rows of
+ * `fromKind`, `fromId`, `toKind` and `toId`.
+ */
+const edgesSql = (nodes: readonly (readonly [string, string])[]): SQL => {
+  const either = sql.raw(
+    `(${sideIn("subject", "frontier")} OR ${sideIn("object", "frontier")})`
+  );
+  const edge = (from: "subject" | "object", to: "subject" | "object") =>
+    sql`SELECT ${side(from).kind} AS fromKind, ${side(from).id} AS fromId,
+      ${side(to).kind} AS toKind, ${side(to).id} AS toId
+    FROM frontier CROSS JOIN ${permissions} AS held
+    WHERE ${either} AND held.granted_at IS NOT NULL`;
+  return sql`WITH frontier(kind, id) AS (
+      SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+      FROM json_each(${JSON.stringify(nodes)})
+    )
+    ${edge("subject", "object")} AND ${subjectHoldsObject}
+    UNION ALL
+    ${edge("object", "subject")} AND ${objectHoldsSubject}`;
+};
+
 /**
  * The edges of one level of the graph, from and to `frontier` (its Apps
- * and its workflows), as `reachedThroughCalls` follows them: each `from`
- * may hold the data of `to`. By node of the frontier: each node's are
- * those it alone would have found.
+ * and workflows), every grant ever given (`subjectHoldsObject`,
+ * `objectHoldsSubject`): each `from` may hold the data of `to`. By node
+ * of the frontier: each node's are those it alone would have found. One
+ * query; none for a frontier with nothing to look up.
  */
 const edgesOf = async (
   env: Env,
   frontier: { apps: AppId[]; workflows: string[] }
 ): Promise<Map<string, Edges>> => {
   const { apps: frontierApps, workflows } = frontier;
-  // Grants ever given on an independent workflow, to an App or to another
-  // workflow, either end in the frontier; and to a trigger, to start a
-  // workflow of the frontier.
-  const run = await drizzle(env.DB)
-    .select({
-      type: permissions.subjectType,
-      subject: permissions.subjectId,
-      workflow: permissions.objectId,
-      actions: permissions.actions,
-    })
-    .from(permissions)
-    .where(
-      and(
-        eq(permissions.objectType, "workflow"),
-        isNotNull(permissions.grantedAt),
-        or(
-          and(
-            eq(permissions.subjectType, "app"),
-            inList(permissions.subjectId, frontierApps)
-          ),
-          and(
-            eq(permissions.subjectType, "workflow"),
-            inList(permissions.subjectId, workflows)
-          ),
-          and(
-            inArray(permissions.subjectType, ["app", "workflow", "trigger"]),
-            inList(permissions.objectId, workflows)
-          )
-        )
-      )
-    );
-  // Grants ever given to a workflow to call an App's functions, either
-  // end in the frontier.
-  const calls = await drizzle(env.DB)
-    .select({ workflow: permissions.subjectId, app: permissions.objectId })
-    .from(permissions)
-    .where(
-      and(
-        eq(permissions.subjectType, "workflow"),
-        eq(permissions.objectType, "app"),
-        isNotNull(permissions.grantedAt),
-        or(
-          inList(permissions.objectId, frontierApps),
-          inList(permissions.subjectId, workflows)
-        )
-      )
-    );
+  const nodes = [
+    ...frontierApps.map((id) => ["app", id] as const),
+    ...workflows.map((id) => ["workflow", id] as const),
+  ];
+  if (nodes.length === 0) {
+    return new Map();
+  }
+  const rows = await drizzle(env.DB).all<{
+    fromKind: string;
+    fromId: string;
+    toKind: string;
+    toId: string;
+  }>(edgesSql(nodes));
   const found = new Map<string, Edges>(
     [...frontierApps, ...workflows.map(workflowNode)].map((node) => [node, []])
   );
-  const link = (
-    of: string[],
-    ...edges: { from: string; to: string }[]
-  ): void => {
-    for (const key of of) {
-      found.get(key)?.push(...edges);
+  for (const { fromKind, fromId, toKind, toId } of rows) {
+    const edge = {
+      from: nodeFrom(fromKind, fromId),
+      to: nodeFrom(toKind, toId),
+    };
+    found.get(edge.from)?.push(edge);
+    if (edge.to !== edge.from) {
+      found.get(edge.to)?.push(edge);
     }
-  };
-  for (const { type, subject, workflow, actions } of run) {
-    const granted = actionsSchema.parse(JSON.parse(actions));
-    if (type === "trigger") {
-      // `start`: what started the run goes into it. A trigger holds
-      // nothing of the workflow's.
-      if (granted.includes("start")) {
-        link([workflowNode(workflow)], {
-          from: workflowNode(workflow),
-          to: triggerNode(subject),
-        });
-      }
-      continue;
-    }
-    const isApp = type === "app";
-    const holder = isApp ? appNode(subject) : workflowNode(subject);
-    const to = workflowNode(workflow);
-    const of = [isApp ? subject : workflowNode(subject), to];
-    // Which way each action carries data, holder `from` holding `to`'s:
-    // - any grant at all: the holder holds the workflow's data, as main
-    //   always counted it (a grant of `send` alone brings nothing back,
-    //   but loosening an existing sharing protection is not this rule's
-    //   to do);
-    // - `start`: the arguments go into the run (the workflow holds the
-    //   starter's data), and what the run returns comes back;
-    // - `read`: following its runs brings their output in;
-    // - `send`: an event goes into its runs (the workflow holds the
-    //   sender's).
-    if (granted.length > 0) {
-      link(of, { from: holder, to });
-    }
-    if (granted.includes("start") || granted.includes("send")) {
-      link(of, { from: to, to: holder });
-    }
-  }
-  for (const { workflow, app } of calls) {
-    // `call`: what the workflow sends lands in the App's data (the App
-    // holds the workflow's), and the function's answer comes back (the
-    // workflow holds the App's).
-    const [appAt, workflowAt] = [appNode(app), workflowNode(workflow)];
-    link(
-      [app, workflowAt],
-      { from: appAt, to: workflowAt },
-      { from: workflowAt, to: appAt }
-    );
   }
   return found;
 };
@@ -375,11 +405,8 @@ const edgesThrough = async (
     const found = await edgesOf(env, {
       // An ID an edge names that isn't an App's shape can't be one: it
       // doesn't resolve (`walk`), and has no edges of its own. Nor has a
-      // trigger: it only ever starts a workflow.
-      apps: missing.filter(isAppNode).flatMap((id) => {
-        const app = appIdSchema.safeParse(id);
-        return app.success ? [app.data] : [];
-      }),
+      // trigger here: it holds nothing of what it starts.
+      apps: appsAmong(missing),
       workflows: idsAfter(workflowPrefix, missing),
     });
     for (const node of missing) {
@@ -696,7 +723,7 @@ export const sourcesOfApps = async (
   };
   for (const row of rows) {
     const { type, app } = row;
-    add(own.get(nodeOf[type]?.(app) ?? appNode(app)), row);
+    add(own.get(nodeFrom(type, app)), row);
   }
   const granted = new Map(
     apps.map((app) => {
@@ -796,6 +823,11 @@ export interface Held {
   connection: boolean;
   /** A grant to read the Brain, ever, or a Brain read by default. */
   brain: boolean;
+  /**
+   * What the Brain kept of a connection, handed to it or to what it
+   * reaches, ever (`markBrainOutsideRead`).
+   */
+  brainOutside: boolean;
   /** What lets anyone outside write what it holds (`outsideIn`). */
   outside: boolean;
   /** A guest it was ever shared with (`guestsIn`). */
@@ -807,6 +839,7 @@ const unplacedHeld: Held = {
   unplaced: true,
   connection: false,
   brain: false,
+  brainOutside: false,
   outside: false,
   guest: false,
 };
@@ -835,43 +868,56 @@ export const heldBy = async (env: Env, app: AppId): Promise<Held> => {
       .from(permissions)
       .where(and(isNotNull(permissions.grantedAt), object, heldByAny(nodes)))
       .limit(1);
-  const [[connected], [brainGrant], [read], [outside], [guest]] =
-    await db.batch([
-      granted(eq(permissions.objectType, "connection")),
-      granted(
-        and(
-          eq(permissions.objectType, "platform"),
-          or(
-            isNotNull(permissions.teams),
-            sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = 'brain')`
+  /** Of `table`'s subjects, one `heldBy`'s walk reached, if any. */
+  const reachedIn = (
+    table: typeof brainDefaultReads | typeof brainOutsideReads
+  ) =>
+    db
+      .select({ id: table.subjectId })
+      .from(table)
+      .where(
+        or(
+          and(
+            eq(table.subjectType, "app"),
+            inList(table.subjectId, reachedApps)
+          ),
+          and(
+            eq(table.subjectType, "workflow"),
+            inList(table.subjectId, reachedWorkflows)
           )
         )
-      ),
-      // A Brain read by default, declaring no permission to, counts exactly
-      // as a grant (GRA-2218).
-      db
-        .select({ id: brainDefaultReads.subjectId })
-        .from(brainDefaultReads)
-        .where(
-          or(
-            and(
-              eq(brainDefaultReads.subjectType, "app"),
-              inList(brainDefaultReads.subjectId, reachedApps)
-            ),
-            and(
-              eq(brainDefaultReads.subjectType, "workflow"),
-              inList(brainDefaultReads.subjectId, reachedWorkflows)
-            )
-          )
+      )
+      .limit(1);
+  const [
+    [connected],
+    [brainGrant],
+    [read],
+    [recalledOutside],
+    [outside],
+    [guest],
+  ] = await db.batch([
+    granted(eq(permissions.objectType, "connection")),
+    granted(
+      and(
+        eq(permissions.objectType, "platform"),
+        or(
+          isNotNull(permissions.teams),
+          sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = 'brain')`
         )
-        .limit(1),
-      outsideIn(db, nodes).limit(1),
-      guestsIn(db, nodes).limit(1),
-    ]);
+      )
+    ),
+    // A Brain read by default, declaring no permission to, counts exactly
+    // as a grant (GRA-2218).
+    reachedIn(brainDefaultReads),
+    reachedIn(brainOutsideReads),
+    outsideIn(db, nodes).limit(1),
+    guestsIn(db, nodes).limit(1),
+  ]);
   return {
     unplaced: false,
     connection: connected !== undefined,
     brain: brainGrant !== undefined || read !== undefined,
+    brainOutside: recalledOutside !== undefined,
     outside: outside !== undefined,
     guest: guest !== undefined,
   };
@@ -896,12 +942,46 @@ export const guestRefusalOf = (
 
 /**
  * Whether an App that holds `held` may hold what came from outside the
- * company: a connection's data, what anyone outside writes to, what a
- * guest wrote, or what the walk can't place. What a run takes from it
- * then marks the run (run-evidence.ts `markOutsideData`).
+ * company: a connection's data, what the Brain kept of one, what anyone
+ * outside writes to, what a guest wrote, or what the walk can't place.
+ * What a run takes from it then marks the run (run-evidence.ts
+ * `markOutsideData`).
  */
 export const outsideHeld = (held: Held): boolean =>
-  held.unplaced || held.connection || held.outside || held.guest;
+  held.unplaced ||
+  held.connection ||
+  held.brainOutside ||
+  held.outside ||
+  held.guest;
+
+/**
+ * Marks App or workflow `subject`, for good (`brain_outside_reads`), when
+ * what the Brain hands it rests on what it kept of a connection
+ * (`connectionOfSource`: a passage of a connection's record, a memory
+ * drawn from one): before it is handed over, so whatever reads what the
+ * subject keeps is told it may carry a third party's words (`heldBy`).
+ * What the company wrote itself (an upload, an interview, its own notes)
+ * marks nothing. A mark that can't be written refuses the read.
+ */
+export const markBrainOutsideRead = async (
+  env: Env,
+  subject: { type: "app" | "workflow"; id: string },
+  restsOn: readonly {
+    readonly source: Parameters<typeof connectionOfSource>[0];
+  }[]
+): Promise<void> => {
+  if (!restsOn.some(({ source }) => connectionOfSource(source) !== undefined)) {
+    return;
+  }
+  await drizzle(env.DB)
+    .insert(brainOutsideReads)
+    .values({
+      subjectType: subject.type,
+      subjectId: subject.id,
+      firstReadAt: new Date(),
+    })
+    .onConflictDoNothing();
+};
 
 /**
  * What App `app` holds (`heldBy`), read once it answered a call: for

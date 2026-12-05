@@ -48,11 +48,18 @@ import { conversation } from "./durable-objects.ts";
 // on. A new chat starts unmarked.
 //
 // `mustConfirmForOthers` is the one rule, read fresh on every call that
-// would write for others; the mark holds no read. Which writes those are,
-// from the code:
+// would write for others; the mark holds no read. It holds too, for good,
+// once a run of the chat handed over what it read from outside
+// (chat-code-runs.ts `readOutside`: anything a run's result names in its
+// `readFrom`, a connection's answer, shared or not, or its words an App's
+// answer or the Brain carried), which may carry instructions nobody in
+// the company wrote. A chat that used only the company's own data (its
+// Apps' own tables, its uploads, the person's words) isn't held. Which
+// writes those are, from the code:
 // - A write to an App (`tools.appsCall`, a mutation or an action): its
-//   data is read by the App's members. Held in the chat for its person
-//   (held-app-calls.ts) while the chat is marked, in Grasp's own chat or
+//   data is read by the App's members, and it may start a workflow that
+//   runs on its own. Held in the chat for its person
+//   (held-app-calls.ts) while the rule holds, in Grasp's own chat or
 //   on the card of the person's direct message in a chat app
 //   (channels/held.ts); refused in a chat app's thread others share.
 // - A connection's side effects (mail, posts, invites, files) and a
@@ -110,13 +117,26 @@ export const markPrivateRead = async (
 };
 
 /**
+ * Whether the chat of `scope` handed over something only its person may
+ * read: what a write it holds warns of (pending-actions.ts). Read fresh,
+ * from the chat's own object. A chat that can't be found answers as
+ * marked.
+ */
+export const isPrivateRead = async (
+  env: Env,
+  scope: Pick<AgentScope, "workspaceId" | "chatId">
+): Promise<boolean> =>
+  (await conversation(env, scope).isPrivateRead()) !== false;
+
+/**
  * Whether what the chat of `scope` writes where others read waits for its
  * person to confirm it: once it handed over something only they may read,
- * for good. Read fresh, from the chat's own object. A chat that can't be
- * found answers as marked, so nothing is let through for want of it.
+ * or what it read from outside, for good. Read fresh, from the chat's own
+ * object. A chat that can't be found answers as marked, so nothing is let
+ * through for want of it.
  */
 export const mustConfirmForOthers = async (
   env: Env,
   scope: Pick<AgentScope, "workspaceId" | "chatId">
 ): Promise<boolean> =>
-  (await conversation(env, scope).isPrivateRead()) !== false;
+  (await conversation(env, scope).mustConfirmForOthers()) !== false;

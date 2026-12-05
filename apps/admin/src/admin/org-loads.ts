@@ -6,13 +6,15 @@
  *
  * - The frame reads every client's summary (`fetchClientSummaries`, in
  *   src/routes/__root.tsx): counts only, which no core audits.
- * - A page that shows what only the snapshots hold (Home, Apps asked
- *   for, Ask Grasp) reads every client's (`readEveryAdmin`),
- *   a few at a time, each core's audit log recording it.
+ * - A page that shows what only the snapshots hold (Apps asked for, Ask
+ *   Grasp) reads every client's (`readEveryAdmin`), a few at a time, each
+ *   core's audit log recording it, with only what a list shows of Stripe
+ *   and nothing of Attio.
  * - The open organization's page reads its own client alone, within a
  *   shorter deadline (`fetchClientAdmin`), so a slow client elsewhere
- *   never holds it up.
- * - An answer the page already has, from either, is reused while fresh
+ *   never holds it up, with its customer in Stripe and its company in
+ *   Attio, which no list reads.
+ * - An answer the organization's page already has is reused while fresh
  *   (src/admin/org-reads.ts): moving between sections reads nothing.
  *
  * Neither ever rejects: a read that fails is a client not answering.
@@ -20,7 +22,7 @@
 
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
-import type { ClientAdmin } from "../clients/admin.ts";
+import type { ClientAdmin, ListedAdmin } from "../clients/admin.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
@@ -52,20 +54,13 @@ const readOne = async (
   );
 
 /**
- * Every client, as its core answers now, in the grid's order, each answer
- * kept in `reads` for its organization's page to reuse while fresh; null
- * when they couldn't be read at all.
+ * Every client, as its core answers now, in the grid's order; null when
+ * they couldn't be read at all. Not kept for an organization's page: a
+ * list reads less of Stripe and Attio than the page shows.
  */
-export const readEveryAdmin = async (
-  reads: OrgReads
-): Promise<ClientAdmin[] | null> => {
-  const asked = reads.ask();
+export const readEveryAdmin = async (): Promise<ListedAdmin[] | null> => {
   try {
-    const admins = await fetchClientAdmins();
-    for (const admin of admins) {
-      reads.remember(admin, asked);
-    }
-    return admins;
+    return await fetchClientAdmins();
   } catch {
     return null;
   }
@@ -78,13 +73,11 @@ export const readEveryAdmin = async (
  * log as staff opening it.
  */
 export const loadEveryAdmin = ({
-  context,
   preload,
 }: {
-  context: { reads: OrgReads };
   preload: boolean;
-}): { admins: Promise<ClientAdmin[] | null> | undefined } => ({
-  admins: preload ? undefined : readEveryAdmin(context.reads),
+}): { admins: Promise<ListedAdmin[] | null> | undefined } => ({
+  admins: preload ? undefined : readEveryAdmin(),
 });
 
 /** A client whose read failed without an answer, as one that didn't answer. */

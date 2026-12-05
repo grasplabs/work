@@ -6,7 +6,6 @@ import { test } from "./csp.ts";
 import { writeDraft } from "./draft-writes.ts";
 import { emptyChat } from "./new-chats.ts";
 import { apiOf, peopleIn } from "./people.ts";
-import { toastSaying } from "./said.ts";
 
 // A chat's agent builds an App's draft, and a builder publishes it from
 // the App's workspace: the draft checked and live as the App's next
@@ -108,9 +107,11 @@ test("a builder publishes the draft a chat built from the App's workspace, which
       .getByRole("dialog", { name: `Publish ${name}` })
       .getByRole("button", { name: "Publish", exact: true })
       .click({ timeout: 20_000 });
-    await expect(toastSaying(page, `${name} is live`)).toBeVisible();
 
-    // Live as the App's next version; the draft starts over from it.
+    // Live as the App's next version; the draft starts over from it. Core
+    // checks and builds the draft again as it publishes, for as long as
+    // that takes: the page's toast saying so, once it has, is the
+    // workspace's own test (apps/web/src/apps/app-workspace.test.tsx).
     await expect
       .poll(
         async () => {
