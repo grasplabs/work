@@ -289,6 +289,12 @@ type FrameApi = Awaited<ReturnType<Session["pages"]["frame"]>>;
  * through it; nothing is asked for once it is closed.
  */
 interface FrameHold {
+  /**
+   * Asks core for it now, ahead of the frame's first call, which then
+   * finds it asked (`use`). One refused is asked again by that call, which
+   * hears why.
+   */
+  ask: () => void;
   use: <T>(run: (frame: FrameApi) => Promise<T>) => Promise<T>;
   /**
    * Sends one of the frame's plain requests as the link's person: `send`
@@ -374,6 +380,15 @@ const holdFrame = (
     return await run(frame);
   };
   return {
+    ask: () => {
+      void (async () => {
+        try {
+          await current();
+        } catch {
+          // The frame's first call asks again, and hears why.
+        }
+      })();
+    },
     use: inFrame,
     asPerson: async (send) => {
       if (closed) {
@@ -1065,6 +1080,12 @@ interface FrameSource<Bundle extends FrameCode> {
   /** The tab's connection, which the frame goes over (`tabLink`). */
   core: CoreConnection;
   /**
+   * Told once core opened `bundle`, as the frame's document is asked
+   * for: what the frame needs of core first is asked for beside it, never
+   * after it, and `cleanups` stop it.
+   */
+  opened?: (link: FrameLink, bundle: Bundle, cleanups: (() => void)[]) => void;
+  /**
    * What the frame's bridge reaches on the tab's `link`: `refused` stops
    * the frame (core no longer hands its build the data, or the browser's
    * session is someone else's), and `cleanups` stop what it starts.
@@ -1211,6 +1232,7 @@ const runFrame = <Bundle extends FrameCode>(
     if (stopped.signal.aborted) {
       return;
     }
+    source.opened?.(link, bundle, cleanups);
     let running: Connected["running"];
     const started = await startFrame(frame, bundle, stopped.signal, {
       ready: () => {
@@ -1318,116 +1340,136 @@ export const appPage = (
   confirm: ConfirmDecision,
   confirmLink: ConfirmLink,
   opening: PageOpening
-): Omit<FrameSource<PageBundle>, "core"> => ({
-  openMs: pageLimits.openMs,
-  open: async (session) => await session.pages.open(app),
-  connect: (link, bundle, refused, cleanups, acted = () => false) => {
-    const hold = holdFrame(link, bundle);
-    cleanups.push(() => {
-      hold.close();
-    });
-    // A request of core's own channels (files, links), as the page sends
-    // it: one refused as someone else's stops the frame, and one refused
-    // for the build has the page ask core about it.
-    const coreFetch = async (
-      path: string,
-      init: RequestInit
-    ): Promise<Response> => {
-      const response = await fetch(path, {
-        ...init,
-        credentials: "same-origin",
+): Omit<FrameSource<PageBundle>, "core"> => {
+  // The frame's way to its App, one for the frame: asked for as core
+  // opened its build (`opened`), beside the frame's document, so its first
+  // call finds it rather than wait for it.
+  let held: FrameHold | undefined;
+  const holdOf = (
+    link: FrameLink,
+    bundle: PageBundle,
+    cleanups: (() => void)[]
+  ): FrameHold => {
+    if (held === undefined) {
+      const hold = holdFrame(link, bundle);
+      cleanups.push(() => {
+        hold.close();
       });
-      const refusal = await fileRefusal(response);
-      if (refusal === "principal-changed") {
-        refused("principal-changed");
-      }
-      if (refusal === "build") {
-        void checkDeliveryNow(hold, refused);
-      }
-      return response;
-    };
-    return {
-      target: appTarget(bundle, refused, hold, confirm, opening, acted),
-      // Core's file channel, under the page's lease, with the person's
-      // session: a plain request of the page's own origin, naming the
-      // person the frame is for, refused as `coreFetch` handles it.
-      files: fileChannel({
-        app,
-        lease: bundle.lease,
-        person: async () => await link.person(),
-        fetch: coreFetch,
-      }),
-      // Core's link channel likewise; the person confirms in the page's
-      // own dialog (page-links.ts).
-      links: {
-        channel: linkChannel({
+      held = hold;
+    }
+    return held;
+  };
+  return {
+    openMs: pageLimits.openMs,
+    open: async (session) => await session.pages.open(app),
+    opened: (link, bundle, cleanups) => {
+      holdOf(link, bundle, cleanups).ask();
+    },
+    connect: (link, bundle, refused, cleanups, acted = () => false) => {
+      const hold = holdOf(link, bundle, cleanups);
+      // A request of core's own channels (files, links), as the page sends
+      // it: one refused as someone else's stops the frame, and one refused
+      // for the build has the page ask core about it.
+      const coreFetch = async (
+        path: string,
+        init: RequestInit
+      ): Promise<Response> => {
+        const response = await fetch(path, {
+          ...init,
+          credentials: "same-origin",
+        });
+        const refusal = await fileRefusal(response);
+        if (refusal === "principal-changed") {
+          refused("principal-changed");
+        }
+        if (refusal === "build") {
+          void checkDeliveryNow(hold, refused);
+        }
+        return response;
+      };
+      return {
+        target: appTarget(bundle, refused, hold, confirm, opening, acted),
+        // Core's file channel, under the page's lease, with the person's
+        // session: a plain request of the page's own origin, naming the
+        // person the frame is for, refused as `coreFetch` handles it.
+        files: fileChannel({
           app,
           lease: bundle.lease,
           person: async () => await link.person(),
           fetch: coreFetch,
         }),
-        confirm: confirmLink,
-      },
-      // The App's version, as the tab's one subscription of it pushes it
-      // (app-versions.ts, spec 11.5): no frame asks on a timer.
-      running: (setState) => {
-        const { version } = bundle;
-        let updated = false;
-        const frame = { open: true };
-        // Asked again, after a pause that grows, while core can't answer
-        // and the frame runs: no timer asks later in its place.
-        const recheck = async (): Promise<void> => {
-          for (
-            let attempt = 0;
-            frame.open && attempt < recheckTries;
-            attempt += 1
-          ) {
-            try {
-              // oxlint-disable-next-line no-await-in-loop -- one ask at a time
-              await checkDelivery(hold, refused);
+        // Core's link channel likewise; the person confirms in the page's
+        // own dialog (page-links.ts).
+        links: {
+          channel: linkChannel({
+            app,
+            lease: bundle.lease,
+            person: async () => await link.person(),
+            fetch: coreFetch,
+          }),
+          confirm: confirmLink,
+        },
+        // The App's version, as the tab's one subscription of it pushes it
+        // (app-versions.ts, spec 11.5): no frame asks on a timer.
+        running: (setState) => {
+          const { version } = bundle;
+          let updated = false;
+          const frame = { open: true };
+          // Asked again, after a pause that grows, while core can't answer
+          // and the frame runs: no timer asks later in its place.
+          const recheck = async (): Promise<void> => {
+            for (
+              let attempt = 0;
+              frame.open && attempt < recheckTries;
+              attempt += 1
+            ) {
+              try {
+                // oxlint-disable-next-line no-await-in-loop -- one ask at a time
+                await checkDelivery(hold, refused);
+                return;
+              } catch {
+                // oxlint-disable-next-line no-await-in-loop -- one ask at a time
+                await pauseFor(reconnectDelay(attempt));
+              }
+            }
+          };
+          const stop = link.followVersion(app, (push) => {
+            if (push.type === "refused") {
+              const error = Object.assign(new Error(push.error.message), {
+                code: push.error.code,
+              });
+              // The person lost the App (it was unshared, or is gone): the
+              // page stops, its frame emptied, as its calls would be
+              // refused from now on. No new version is offered then.
+              const code = refusalCode(error);
+              if (code === "auth.unauthenticated") {
+                setState({ status: "signed-out" });
+              } else if (code !== undefined && endingCodes.has(code)) {
+                setState(failedWith(error));
+              }
               return;
-            } catch {
-              // oxlint-disable-next-line no-await-in-loop -- one ask at a time
-              await pauseFor(reconnectDelay(attempt));
             }
-          }
-        };
-        const stop = link.followVersion(app, (push) => {
-          if (push.type === "refused") {
-            const error = Object.assign(new Error(push.error.message), {
-              code: push.error.code,
-            });
-            // The person lost the App (it was unshared, or is gone): the
-            // page stops, its frame emptied, as its calls would be
-            // refused from now on. No new version is offered then.
-            const code = refusalCode(error);
-            if (code === "auth.unauthenticated") {
-              setState({ status: "signed-out" });
-            } else if (code !== undefined && endingCodes.has(code)) {
-              setState(failedWith(error));
+            // Someone's access, or a build's release, may have dropped: a
+            // page that asks for nothing more still holds what it was
+            // handed, so this is when the page asks about its build.
+            if (push.recheck) {
+              void recheck();
             }
-            return;
-          }
-          // Someone's access, or a build's release, may have dropped: a
-          // page that asks for nothing more still holds what it was
-          // handed, so this is when the page asks about its build.
-          if (push.recheck) {
-            void recheck();
-          }
-          // Once: the frame keeps the version it opened until it switches.
-          if (!updated && push.version !== version) {
-            updated = true;
-            setState({ status: "updated" });
-          }
-        });
-        cleanups.push(() => {
-          frame.open = false;
-          stop();
-        });
-      },
-    };
-  },
-});
+            // Once: the frame keeps the version it opened until it switches.
+            if (!updated && push.version !== version) {
+              updated = true;
+              setState({ status: "updated" });
+            }
+          });
+          cleanups.push(() => {
+            frame.open = false;
+            stop();
+          });
+        },
+      };
+    },
+  };
+};
 
 /**
  * Runs the pages of `app` in `frame`, and follows its App's current
