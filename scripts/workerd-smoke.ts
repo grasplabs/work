@@ -94,15 +94,21 @@ const [releaseDir] = process.argv.slice(2);
 if (releaseDir === undefined) {
   throw new Error("Usage: node scripts/workerd-smoke.ts <release dir>");
 }
+
+// Core's and connect's modules as the release ships them, each checked
+// against its manifest, so what's served below is what ships. Checked
+// before anything is written, so a wrong directory leaves nothing behind.
+const built = await verifyRelease(releaseDir);
 const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
 // Connect's modules, in a directory of their own beside core's.
 const connectOut = path.join(out, "connect");
-
-// Core's and connect's modules as the release ships them, each checked
-// against its manifest, so what's served below is what ships.
-const built = await verifyRelease(releaseDir);
-writeWorkerModules(built, "core", out);
-writeWorkerModules(built, "connect", connectOut);
+// Durable Objects keep their SQLite databases on disk, as on-prem. Removed
+// with the rest of `out`.
+const storage = path.join(out, "storage");
+// And connect's, apart from core's: both have a class named `Clock`.
+const connectStorage = path.join(out, "connect-storage");
+// And the R2 service its objects' bodies, as files.
+const files = path.join(out, "files");
 
 // A port nothing listens on now, picked by the OS and closed again for
 // workerd to take, so no other server answers the health check.
@@ -118,37 +124,6 @@ const freePort = async (): Promise<number> => {
   return address.port;
 };
 const PORT = await freePort();
-
-// Core's chunks, its Durable Object migrations, the Grasp skills and
-// oxc-parse.wasm are bundled next to index.js (`bundledModules`).
-const modules = [
-  `(name = "index.js", esModule = embed "index.js")`,
-  ...bundledModules(out),
-];
-await checkMinified(out);
-
-// The on-prem profile's D1 service, and core's and connect's D1 migrations
-// for it.
-writeD1Service(out, [
-  ...d1DatabasesOf(coreWranglerConfig),
-  ...d1DatabasesOf(connectWranglerConfig),
-]);
-// And its R2 service, and its assets service (over apps/web/dist, which
-// the release build fills with the frontend and core's build adds the
-// compiler to).
-writeR2Service(out);
-writeAssetsService(out);
-
-// Durable Objects keep their SQLite databases on disk, as on-prem. Removed
-// with the rest of `out`.
-const storage = path.join(out, "storage");
-mkdirSync(storage);
-// And connect's, apart from core's: both have a class named `Clock`.
-const connectStorage = path.join(out, "connect-storage");
-mkdirSync(connectStorage);
-// And the R2 service its objects' bodies, as files.
-const files = path.join(out, "files");
-mkdirSync(files);
 
 /** A message to `to`, as Email Routing hands it over, sent now. */
 const rawMail = (to: string): RawMail => ({
@@ -405,6 +380,30 @@ const clocksRan = async (signal: AbortSignal): Promise<void> => {
 let sandbox: SandboxSupervisor | undefined;
 let server: ChildProcess | undefined;
 try {
+  writeWorkerModules(built, "core", out);
+  writeWorkerModules(built, "connect", connectOut);
+  // Core's chunks, its Durable Object migrations, the Grasp skills and
+  // oxc-parse.wasm are bundled next to index.js (`bundledModules`).
+  const modules = [
+    `(name = "index.js", esModule = embed "index.js")`,
+    ...bundledModules(out),
+  ];
+  await checkMinified(out);
+  // The on-prem profile's D1 service, and core's and connect's D1
+  // migrations for it.
+  writeD1Service(out, [
+    ...d1DatabasesOf(coreWranglerConfig),
+    ...d1DatabasesOf(connectWranglerConfig),
+  ]);
+  // And its R2 service, and its assets service (over apps/web/dist, which
+  // the release build fills with the frontend and core's build adds the
+  // compiler to).
+  writeR2Service(out);
+  writeAssetsService(out);
+  for (const dir of [storage, connectStorage, files]) {
+    mkdirSync(dir);
+  }
+
   // The sandbox supervisor core's SANDBOX_HOST reaches, with its pool of
   // workerd processes, as on-prem runs it beside core.
   sandbox = await startSandboxSupervisor({ workerd: nativeWorkerd });

@@ -42,7 +42,7 @@ import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
  * shells of its classes and handlers (2.11 on CI, 1.88 on an M5 Pro,
  * December 2026, against 3.33 on the M5 Pro when it imported all of core)
  * with about a third headroom, so a change that makes core start much
- * slower fails its pull request. Plain workerd compiles every module it is
+ * slower fails in the merge queue (release-checks in ci.yml). Plain workerd compiles every module it is
  * given, so what is left is mostly that compile. The job's log prints both
  * figures every run. Change it here, saying why in the pull request.
  */
