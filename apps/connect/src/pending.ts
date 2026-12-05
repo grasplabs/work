@@ -1087,9 +1087,10 @@ const declineChunk = 100;
  * Declines every held action of one chat waiting for the person, as the
  * person declines one (`decide`, each with its event): a chunk at a time,
  * until none is left, so however many there are, none is missed and no
- * read is unbounded. One decided meanwhile (its person pressed its card
- * as the chat was forgotten) is gone already, which is what this wants:
- * nobody was refused, so nothing is recorded of it, and it isn't counted.
+ * read is unbounded. One decided or dropped meanwhile (its person pressed
+ * its card, its day ended, its connection was disconnected, another sweep
+ * declined it) is gone already, which is what this wants: nobody was
+ * refused, so this records nothing of it, and doesn't count it.
  * How many it declined.
  */
 export const declineChatActions = async (
