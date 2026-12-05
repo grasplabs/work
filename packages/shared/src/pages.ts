@@ -422,19 +422,7 @@ export const liveReadLimitsOf = (
  */
 export interface QuerySnapshotPush {
   revision: number;
-  /**
-   * Left out when the read found what the page has already, after the
-   * person's own write: the push only says it was read again, at
-   * `generations`.
-   */
-  result?: unknown;
-  /**
-   * A result's: the generation of each table its read saw. A mutation's
-   * answer names the generations its commit moved tables to; a push read
-   * at or past them includes it (the page's optimistic updates,
-   * client-optimistic.ts).
-   */
-  generations?: Record<string, number>;
+  result: unknown;
 }
 
 /**
@@ -487,7 +475,11 @@ export interface PageFrameApi {
    * call as the page's client writes it (its reference, input and
    * idempotency key, as JSON text), run on what the frame's lease names
    * as the person. Answers core's `{ result }` whatever the function
-   * answered; rejects with core's refusal of the call itself.
+   * answered; rejects with core's refusal of the call itself. A
+   * mutation's commit is answered only once every query this connection
+   * follows that read a table it changed has had its result read again,
+   * and pushed and taken if it changed (`watchQuery`): a page that awaits
+   * the call shows the change by then.
    */
   call: (request: string) => Promise<unknown>;
   /**
@@ -538,11 +530,13 @@ export interface PageFrameApi {
    * last result; core then lets go of `onSnapshot`, as it does when it can
    * no longer keep the query fresh, which tells the page to follow
    * again. One connection follows at most 100 queries at once, and a
-   * person 500 of one App (`page.too_many_queries`).
+   * person 500 of one App (`page.too_many_queries`). Core takes a push as
+   * shown once what `onSnapshot` returned settles: the page returns once
+   * its frame holds it (apps/web page-host.ts).
    */
   watchQuery: (
     request: string,
-    onSnapshot: (snapshot: QuerySnapshotPush) => void
+    onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ) => Promise<SubscriptionApi>;
   close: () => Promise<void>;
 }

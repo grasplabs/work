@@ -79,7 +79,6 @@ export class QueryCache {
       input,
       request,
       snapshot: loading,
-      generations: undefined,
       view: loading,
       layers: this.layers,
       listeners: new Set(),

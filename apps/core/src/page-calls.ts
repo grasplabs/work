@@ -539,6 +539,13 @@ interface KeyedAnswer {
 }
 
 /**
+ * A page's call's answer: a mutation's names what its commit moved
+ * (`FunctionAnswer.commit`), which the frame's connection waits on and
+ * never hands to the page (pages-rpc.ts).
+ */
+export type PageAnswer = FunctionAnswer | KeyedAnswer;
+
+/**
  * The answer to the plain action `call`, under `key`, for `admittedCall`:
  * from the invocation its key names (action-invocation.ts), which starts
  * it, joins it or answers its receipt, read to its result, on the release
@@ -656,7 +663,7 @@ const admittedPageCall = async (
   env: Env,
   admittedCall: PageCall,
   request: string
-): Promise<unknown> => {
+): Promise<PageAnswer> => {
   const {
     person,
     app: { id },
@@ -727,7 +734,7 @@ export const pageCall = async (
     readonly request: string;
     readonly current: () => Promise<Identity | undefined>;
   }
-): Promise<unknown> => {
+): Promise<PageAnswer> => {
   const person = callerNow(by, rows);
   if (person === undefined) {
     throw authErrors.create("auth.unauthenticated");

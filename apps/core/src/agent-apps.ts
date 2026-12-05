@@ -518,12 +518,6 @@ export const appsApi: AgentApi = {
             )
           ),
           manifestHash: nullable(str()),
-          generations: opt(
-            map(int(), {
-              description:
-                "A mutation's: the generation each table it changed moved to.",
-            })
-          ),
         }),
         obj({ held: obj({ id: str(), expiresAt: str() }) }),
       ]),

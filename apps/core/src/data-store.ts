@@ -67,8 +67,8 @@ export class DataStore extends CoreObject {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.#host = new StoreHost(ctx, this.env);
-    this.#host.onTablesMoved = (moved, writers) => {
-      tellStoreWatches(ctx, moved, writers);
+    this.#host.onTablesMoved = (moved) => {
+      tellStoreWatches(ctx, moved);
     };
     // A discarded fixture store wakes to nothing: no tables made again, no
     // alarm armed (`discardFixture`).

@@ -182,7 +182,7 @@ export class Submissions {
     // hears it was never sent.
     const cancelled = (): void => {
       if (!sent && layer !== undefined) {
-        this.#layers.failed(layer);
+        this.#layers.settled(layer);
       }
     };
     if (!sent) {
@@ -216,14 +216,6 @@ export class Submissions {
         });
         if (verdict.next === "settle") {
           this.#uncertainKeys.delete(uncertainScope(reference, key));
-          if (layer !== undefined) {
-            // Held until core's results include the commit; a mutation
-            // answered without generations changed no table.
-            this.#layers.answered(
-              layer,
-              (settled.kind === "value" ? settled.generations : undefined) ?? {}
-            );
-          }
           return verdict.value;
         }
         if (verdict.next === "fail") {
@@ -249,14 +241,13 @@ export class Submissions {
     const done = (async () => {
       try {
         return await running;
-      } catch (error) {
-        // Failed, refused or left unknown: the page shows core's results
-        // again before its caller hears why.
-        if (layer !== undefined) {
-          this.#layers.failed(layer);
-        }
-        throw error;
       } finally {
+        // Settled: core answers a commit once the page shows it
+        // (client-optimistic.ts); failed, refused or left unknown, the
+        // page shows core's results again. Either before its caller hears.
+        if (layer !== undefined) {
+          this.#layers.settled(layer);
+        }
         if (this.#submissions.get(held.scoped) === submission) {
           this.#submissions.delete(held.scoped);
         }
