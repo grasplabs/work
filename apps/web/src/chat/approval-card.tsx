@@ -195,7 +195,7 @@ const WaitingCall = ({
           )}
         </Text>
       )}
-      <FailureLine pausedBy={pausedBy}>{call.failure}</FailureLine>
+      <FailureLine>{call.failure}</FailureLine>
       {open && call.exact !== undefined ? (
         <DetailsPanel call={call} id={detailsId} values />
       ) : null}
@@ -342,16 +342,26 @@ export const ApprovalCard = ({
   const prefix = useId();
   // Which calls have their Details open, by ID: kept by the card, so they
   // stay as they are while it gains or loses a call (one alone, or one of
-  // several, is drawn in another place). Each starts closed.
+  // several, is drawn in another place). Each starts closed, and a call
+  // that left the card is forgotten as it is drawn without it, so one
+  // that comes later under its ID starts closed too.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const here = new Set(given.map(({ id }) => id));
+  let open = opened;
+  if ([...opened].some((id) => !here.has(id))) {
+    open = new Set([...opened].filter((id) => here.has(id)));
+    setOpened(open);
+  }
   const detailsOf = ({ id }: CardCall) => ({
-    open: opened.has(id),
+    open: open.has(id),
     onToggle: () => {
-      const next = new Set(opened);
-      if (!next.delete(id)) {
-        next.add(id);
-      }
-      setOpened(next);
+      setOpened((was) => {
+        const next = new Set(was);
+        if (!next.delete(id)) {
+          next.add(id);
+        }
+        return next;
+      });
     },
   });
   const idsOf = ({ id }: CardCall): CallIds => ({
@@ -393,7 +403,8 @@ export const ApprovalCard = ({
         alone
         call={only}
         ids={idsOf(only)}
-        // Its own: what one call opened never stays open on the next.
+        // Its own: what one call's parts keep for themselves (a value
+        // shown whole, its controls' IDs) never carries to the next.
         key={only.id}
         {...detailsOf(only)}
         onDecide={onDecide}

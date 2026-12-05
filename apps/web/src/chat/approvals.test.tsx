@@ -1137,6 +1137,129 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ both: ["true", "false"], alone: "true" });
   });
 
+  it("open Details closed for a call that comes under the ID of one withdrawn, whether others stayed or none did", async () => {
+    const live = { ...note, expiresAt: tomorrow() };
+    const tasks: HeldAppCall = {
+      ...live,
+      id: "held-2",
+      appId: "app-2",
+      appName: "Tasks",
+      request: JSON.stringify({ args: { title: "Chase Kestrel" } }),
+    };
+    // A new write core holds under the first one's ID once it went.
+    const again: HeldAppCall = {
+      ...live,
+      request: JSON.stringify({ args: { title: "Invoice paid" } }),
+      requestHash: "c".repeat(64),
+    };
+    const withOthers = await shown([], { apps: [live, tasks] });
+    await press("Details: Make a change in this App, 1 of 2");
+    withOthers.holdApps([tasks]);
+    await withOthers.changed();
+    withOthers.holdApps([tasks, again]);
+    await withOthers.changed();
+    const reusedBeside = button(
+      "Details: Make a change in this App, 2 of 2"
+    ).getAttribute("aria-expanded");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const alone = await shown([], { apps: [live] });
+    await press("Details: Make a change in this App");
+    alone.holdApps([tasks]);
+    await alone.changed();
+    alone.holdApps([again]);
+    await alone.changed();
+
+    expect({
+      reusedBeside,
+      reusedAlone: button("Details: Make a change in this App").getAttribute(
+        "aria-expanded"
+      ),
+    }).toStrictEqual({ reusedBeside: "false", reusedAlone: "false" });
+  });
+
+  it("open an email's and a workflow start's Details closed, as a row's", async () => {
+    await shown([email]);
+    const mail = {
+      expanded: button(/^Details: Send an email/u).getAttribute(
+        "aria-expanded"
+      ),
+      exact: exactShown(),
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown([], {
+      starts: [
+        {
+          id: "start-held-1",
+          workflow: "workflow-1",
+          workflowName: "Month-end close",
+          args: { month: "November" },
+          argsHash: "a".repeat(64),
+          chatId: "chat-1",
+          requestedAt: "2026-11-15T10:00:00.000Z",
+          expiresAt: tomorrow(),
+        },
+      ],
+    });
+
+    expect({
+      mail,
+      start: {
+        expanded: button(/^Details: Start Month-end close/u).getAttribute(
+          "aria-expanded"
+        ),
+        exact: exactShown(),
+      },
+    }).toStrictEqual({
+      mail: { expanded: "false", exact: undefined },
+      start: { expanded: "false", exact: undefined },
+    });
+  });
+
+  it("keep focus on Details as it opens them, and name on it the part it opened", async () => {
+    await shown([], { apps: [{ ...note, expiresAt: tomorrow() }] });
+    const details = button("Details: Make a change in this App");
+    details.focus();
+    await press("Details: Make a change in this App");
+    const controls = details.getAttribute("aria-controls") ?? "";
+
+    expect({
+      focused: focused(),
+      opened:
+        document
+          .querySelector(`#${CSS.escape(controls)}`)
+          ?.contains(document.querySelector("pre")) ?? false,
+    }).toStrictEqual({
+      focused: "Details: Make a change in this App",
+      opened: true,
+    });
+  });
+
+  it("hold an email's Decline and Send a moment when it first comes, as a row's answers", async () => {
+    const page = await shown([email], { later: true });
+    page.begin();
+    await later(pauseMs);
+    await page.changed();
+    /** Whether each of the email's answers can be pressed. */
+    const usable = () =>
+      [/^Decline: Send an email/u, /^Send: Send an email/u].map((name) => {
+        const each = button(name);
+        return each.getAttribute("aria-disabled") !== "true" && !each.disabled;
+      });
+    const arrived = usable();
+    await later(pauseMs);
+
+    expect({ arrived, after: usable() }).toStrictEqual({
+      arrived: [false, false],
+      after: [true, true],
+    });
+  });
+
   it("say why a write to an App waits: the chat read private information or what other people wrote", async () => {
     await shown([], { apps: [note] });
 

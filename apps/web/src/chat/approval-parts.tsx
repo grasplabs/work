@@ -32,9 +32,15 @@ const styles = stylex.create({
   // A waiting call's shell (`HeldFrame`): alone, a card as wide as a
   // confirmation; in a card of several, one of its rows, as wide as it.
   card: { maxWidth: size.confirmationWidth, width: "100%" },
-  row: { listStyleType: "none" },
+  row: { listStyleType: "none", minWidth: 0 },
   // Its parts one under another, each across its whole width.
-  frame: { display: "grid", gap: space["3"], padding: space["4"] },
+  frame: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: space["3"],
+    minWidth: 0,
+    padding: space["4"],
+  },
   // Its head: a mark, and the words that say what it is beside it.
   head: {
     display: "flex",
@@ -206,9 +212,8 @@ export const nameOf = (call: CardCall): string => call.name ?? call.what;
  * A waiting call's shell, the one both a call's row (approval-card.tsx)
  * and the thing a call makes (draft-card.tsx) stand in: its head, what it
  * shows under it, each part across its whole width, and its answers on a
- * row of their own at its foot (`foot`: a `FootStart`, then what stands
- * at the end). Alone, a card of its own; else one row of a card of
- * several.
+ * row of their own at its foot (`foot`, as `Answers` lays it out).
+ * Alone, a card of its own; else one row of a card of several.
  */
 export const HeldFrame = ({
   alone,
@@ -259,11 +264,6 @@ export const HeldHead = ({
     </span>
     <span {...stylex.props(styles.headWords)}>{children}</span>
   </p>
-);
-
-/** What stands at the start of a `HeldFrame`'s foot: Decline and Details. */
-export const FootStart = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(styles.footStart)}>{children}</div>
 );
 
 /** The person's answer to one call. */
@@ -596,7 +596,7 @@ export const Answers = ({
   );
   return (
     <>
-      <FootStart>
+      <div {...stylex.props(styles.footStart)}>
         <Button
           aria-describedby={pausedBy}
           aria-label={t`Decline: ${what}`}
@@ -613,7 +613,7 @@ export const Answers = ({
           {t`Decline`}
         </Button>
         {details}
-      </FootStart>
+      </div>
       {ends === undefined ? null : (
         <Text as="span" color="muted" size="sm">
           <EndsAt at={ends} />
