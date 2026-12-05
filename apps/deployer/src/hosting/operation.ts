@@ -2877,7 +2877,7 @@ const reachableCore = (
   const core =
     target.namespace === context.router.namespace
       ? coreAddressOf(
-          { kind: "dispatch", script },
+          script,
           `${held.clientId}.${context.router.domain}`,
           context.router.dispatcher
         )

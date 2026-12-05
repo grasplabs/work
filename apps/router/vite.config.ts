@@ -10,10 +10,6 @@ export default defineProject({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
-        // The router's real `fetch` reaches this Worker instead of the
-        // internet, so tests can go through it end to end
-        // (test/core-stand-in.ts).
-        outboundService: "core-stand-in",
         // The dispatch namespace runs only on Cloudflare: tests put its
         // `get` in front of this stand-in core (test/fixtures.ts,
         // `fakeNamespace`), reached the way the namespace reaches a script.
