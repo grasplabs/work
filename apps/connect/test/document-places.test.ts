@@ -214,6 +214,13 @@ const items = async (
 const file = async (connectionId: string, place: string, item: string) =>
   await exports.default.readPlaceFile({ connectionId, place, item });
 
+/** Google's 403, for `reason`. */
+const forbidden = (reason: string) => () =>
+  Response.json(
+    { error: { code: 403, errors: [{ domain: "usageLimits", reason }] } },
+    { status: 403 }
+  );
+
 const codeOf = async (promise: Promise<unknown>): Promise<string> => {
   try {
     await promise;
@@ -459,6 +466,34 @@ describe("a read of a place", () => {
         { id: "my-drive", name: "My Drive", kind: "my-drive" },
         { id: "0AFinance", name: "Finance", kind: "shared-drive" },
       ],
+    });
+  });
+
+  it("of Google says a 403 whose reason is a rate limit is throttling, not a refusal, and the next read waits without asking", async () => {
+    const connectionId = await connectPlaces(
+      someone("admin"),
+      "google-documents"
+    );
+    const listPlaces = async () =>
+      await codeOf(exports.default.readPlaces({ connectionId }));
+    places.answer = forbidden("forbidden");
+    const refused = await listPlaces();
+    // Google's usual rate limit: its reason alone, no `retry-after`.
+    places.answer = forbidden("rateLimitExceeded");
+    const rateLimited = await listPlaces();
+    places.answer = undefined;
+    const sent = internet.sent.length;
+    const next = await listPlaces();
+    expect({
+      refused,
+      rateLimited,
+      next,
+      sentNext: internet.sent.length - sent,
+    }).toStrictEqual({
+      refused: "place.no_item",
+      rateLimited: "place.throttled",
+      next: "place.throttled",
+      sentNext: 0,
     });
   });
 
