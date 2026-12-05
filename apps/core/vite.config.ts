@@ -444,9 +444,15 @@ export const coreProject = (
 
 /**
  * Core's build (build-steps.ts): Vite+ runs the steps at once, and
- * `build` last. Not cached: the frontend's build empties what three of
- * them write.
+ * `build` last, which puts core's part of the frontend's static files
+ * into the frontend's output: after a build of the frontend, which empties
+ * it (dev:build builds the frontend first, in development mode). The
+ * release builds both at once (scripts/release/build-release.ts): its
+ * `build:with-web` runs the frontend's build beside the steps, and the
+ * same last step once all of them have ended. Not cached: a release is
+ * built from its sources every time.
  */
+const steps = Object.keys(buildSteps).map((name) => `build:${name}`);
 const build = {
   ...Object.fromEntries(
     Object.entries(buildSteps).map(([name, command]) => [
@@ -454,9 +460,10 @@ const build = {
       { command, cache: false },
     ])
   ),
-  build: {
+  build: { command: lastBuildStep, dependsOn: steps, cache: false },
+  "build:with-web": {
     command: lastBuildStep,
-    dependsOn: Object.keys(buildSteps).map((name) => `build:${name}`),
+    dependsOn: [...steps, "@grasp-os/web#build"],
     cache: false,
   },
 };
