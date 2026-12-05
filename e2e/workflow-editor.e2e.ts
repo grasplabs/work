@@ -2,7 +2,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { callGate } from "./call-gate.ts";
+import { callGate, coreAnswers } from "./call-gate.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -138,13 +138,21 @@ const publishIn = (page: Page) =>
     .getByRole("button", { name: "Publish", exact: true })
     .filter({ visible: true });
 
-/** Publishes the draft on `page` to the team, from its bar's Publish. */
-const publish = async (page: Page): Promise<void> => {
+/**
+ * Publishes the draft on `page` to the team, from its bar's Publish, once
+ * core answered the publish (`core`, the page's, from before it opened).
+ */
+const publish = async (
+  page: Page,
+  core: Awaited<ReturnType<typeof coreAnswers>>
+): Promise<void> => {
   await publishIn(page).click();
   const dialog = page.getByRole("dialog", { name: /^Publish /u });
-  await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+  await core.answerTo('["drafts","publish"]', async () => {
+    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+  });
   const live = toastSaying(page, / is live/u);
-  await expect(live).toBeVisible(pageRead);
+  await expect(live).toBeVisible();
   // Nothing but a publish changes what is live: no Undo.
   await expect(live.getByRole("button", { name: "Undo" })).toHaveCount(0);
   // Closed once published, before the bar's next action.
@@ -162,6 +170,7 @@ test("a builder writes a workflow's definition, fixes what core finds, shares it
 }) => {
   const { builder } = peopleIn("workflowEditor");
   const page = await pageOf(builder);
+  const core = await coreAnswers(page);
   const reads = await callGate(page, '["workflowResources","draft"]');
   await create(page, builder);
   // Where it stands, in its bar: beside the docked chat it gives way to the
@@ -189,7 +198,7 @@ test("a builder writes a workflow's definition, fixes what core finds, shares it
   await save(page, definition("done"));
   await expect(page.getByText(passes)).toBeVisible();
   await expect(problems).toHaveCount(0);
-  await publish(page);
+  await publish(page, core);
   // Its History names the version its team has.
   await section(page, "History");
   await expect(page.getByText("Your team has this one")).toBeVisible(pageRead);
@@ -232,6 +241,7 @@ test("a builder sees every declared branch of the checked definition, a test run
 }) => {
   const { builder } = peopleIn("workflowDiagram");
   const page = await pageOf(builder);
+  const core = await coreAnswers(page);
   const name = await create(page, builder);
 
   await save(page, routing());
@@ -246,7 +256,7 @@ test("a builder sees every declared branch of the checked definition, a test run
     await expect(diagram.getByRole("listitem", { name: task })).toBeVisible();
   }
 
-  await publish(page);
+  await publish(page, core);
 
   // A run of the live version, started with Run in the bar.
   await page.getByRole("button", { name: "Run", exact: true }).click();
@@ -262,7 +272,7 @@ test("a builder sees every declared branch of the checked definition, a test run
   // A second version, published as the first was.
   await save(page, definition("done"));
   await expect(page.getByText(passes)).toBeVisible();
-  await publish(page);
+  await publish(page, core);
 
   // Runs: the run of version 1, on its own page, with what it returned to
   // whoever started it, and in its Workshop each step its journal recorded
@@ -329,7 +339,7 @@ test("a builder sees every declared branch of the checked definition, a test run
     .getByRole("alertdialog")
     .getByRole("button", { name: "Restore", exact: true })
     .click();
-  await publish(page);
+  await publish(page, core);
   await expect(
     versions.getByRole("listitem").first().getByText("Your team has this one")
   ).toBeVisible(pageRead);
