@@ -56,8 +56,8 @@ const googleSpec = {
   resyncStatuses: [404],
   // Its rate limits, an API not switched on in the Cloud project of the
   // deployment's Google OAuth client, and a service the company's
-  // Workspace admins switched off for Grasp (Drive's `domainPolicy`), as
-  // the connector tells them.
+  // Workspace admins switched off for Grasp (Drive's or Gmail's
+  // `domainPolicy`), as the connector tells them.
   errors: googleErrors,
 };
 const google = readFromProvider(googleSpec);

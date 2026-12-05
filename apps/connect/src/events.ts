@@ -807,8 +807,8 @@ const waitedOutPause = async (
 /**
  * How long a source waits after its `failures`th failure in a row, not a
  * refusal: as long as the provider asked, or backing off to `maxWait`;
- * for a service not switched on for Grasp, an hour at least, primed or
- * not, as nothing but switching it on changes it.
+ * for a service no connection fixes (`noConnectionFixes`), an hour at
+ * least, primed or not, as nothing but switching it on changes it.
  */
 const failedWait = (
   error: SourceError | undefined,

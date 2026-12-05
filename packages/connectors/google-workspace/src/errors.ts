@@ -35,8 +35,9 @@ const serviceOffReasons: ReadonlySet<string> = new Set([
 
 /**
  * The reasons Google refuses a service because the customer's Workspace
- * admins switched it off for apps like Grasp: Drive names it
- * `domainPolicy` ("The domain administrators have disabled Drive apps").
+ * admins switched it off for apps like Grasp: Drive and Gmail name it
+ * `domainPolicy` ("The domain administrators have disabled Drive apps",
+ * "… Gmail apps").
  * Only whoever manages Google Workspace at the company switches it on: no
  * connection fixes it, and it is not Grasp's own switch
  * (`serviceOffReasons`).

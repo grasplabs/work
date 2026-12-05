@@ -386,7 +386,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "sync.not_found": msg`This connection no longer exists, or can no longer be read this way.`,
   "sync.inactive": msg`This connection stopped working and needs to be connected again.`,
   "sync.service_off": msg`This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.`,
-  "sync.org_blocked": msg`Your company's settings at this service don't let Grasp read it, so it couldn't be read. Connecting again won't fix it. Ask whoever manages that service at your company to allow Grasp.`,
+  "sync.org_blocked": msg`Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.`,
   "sync.place_refused": msg`This isn't one of the places chosen for this connection.`,
   "sync.picks_changed": msg`Someone else changed the chosen places. Look at them again.`,
   "sync.unacknowledged": msg`Confirm who will be able to read everything in these places before you save.`,
