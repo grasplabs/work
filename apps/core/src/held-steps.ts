@@ -194,6 +194,7 @@ const storedAnswer = async (
         env,
         scope,
         {
+          id,
           connectionId,
           action,
           read,
@@ -253,6 +254,7 @@ const approved = async (
       env,
       scope,
       {
+        id: held.id,
         connectionId: held.connectionId,
         action: held.action,
         read: readOf(held),

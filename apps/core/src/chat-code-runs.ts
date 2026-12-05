@@ -523,8 +523,10 @@ export class ChatCodeRuns {
    * Keeps one call of run `runId` as the chat shows it (`ChatToolEvent`),
    * under the code step that made it, from the run's own record, for its
    * turn too. Only for a run this object still knows (open, or closed
-   * lately): a run from before a restart keeps nothing. Never refuses the
-   * call it describes. The event kept; `undefined` for none.
+   * lately): a run from before a restart keeps nothing. A held call's
+   * answer (`summary.held`, its ID) is kept once under its step, however
+   * often its carrying out is tried. Never refuses the call it describes.
+   * The event kept; `undefined` for none.
    */
   recordToolCall(runId: string, call: unknown): ChatToolEvent | undefined {
     const parsed = toolCallSchema.safeParse(call);
@@ -539,6 +541,22 @@ export class ChatCodeRuns {
           .where(eq(codeRuns.id, runId))
           .get();
         if (run === undefined) {
+          return null;
+        }
+        const { held } = parsed.data.summary;
+        if (
+          typeof held === "string" &&
+          this.#db
+            .select({ id: toolEvents.id })
+            .from(toolEvents)
+            .where(
+              and(
+                eq(toolEvents.callId, run.callId),
+                sql`json_extract(${toolEvents.event}, '$.summary.held') = ${held}`
+              )
+            )
+            .get() !== undefined
+        ) {
           return null;
         }
         if (run.turnId !== null) {

@@ -885,17 +885,20 @@ export const heldReadOf = async (
 };
 
 /**
- * Keeps what a held call of the chat of `scope` answered once its person
- * decided it, as a direct call's answer is kept: the chat marked first,
- * as nothing that holds the answer runs unmarked, then its source
+ * Keeps what the held call `id` of the chat of `scope` answered once its
+ * person decided it, as a direct call's answer is kept: the chat marked
+ * first, as nothing that holds the answer runs unmarked, then its source
  * recorded with the run that hands it on (`scope.runId`), and a read of
  * what it returned kept in the Brain, when the step knows its input. A
  * run that ended since keeps nothing, and the answer must not be handed on.
+ * The chat shows the call once, by its connection, however often its
+ * answer is kept (`ChatCodeRuns.recordToolCall`, by `held`).
  */
 export const keepHeldAnswer = async (
   env: Env,
   scope: AgentScope,
   answered: {
+    id: string;
     connectionId: string;
     action: string;
     read: string;
@@ -918,7 +921,11 @@ export const keepHeldAnswer = async (
   }
   await recordToolCall(env, scope, {
     method: "connections.call",
-    detail: { action: answered.action },
+    detail: {
+      connectionId: answered.connectionId,
+      action: answered.action,
+      held: answered.id,
+    },
   });
 };
 

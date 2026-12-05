@@ -973,6 +973,68 @@ describe(
 );
 
 describe(
+  "a change held for its person, as the chat shows it",
+  setUpTime,
+  () => {
+    it("shows a change it sent once, by its connection, though its carrying out ran again after a restart", async () => {
+      const { person, mail, chat } = await setUp([], sendStep);
+      const held = await heldOnHost(person, chat);
+      const gates: HostGates = {};
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        gates,
+        async (hosted) => {
+          let restarted = false;
+          gates.endRun = async (runId) => {
+            // The run that sent it, its answer kept, ends: the object
+            // restarts before the write is done.
+            if (
+              !restarted &&
+              hosted.conversation.write.get()?.runId !== runId
+            ) {
+              restarted = true;
+              await hosted.harness().close();
+              throw new Error("The object restarted");
+            }
+          };
+          await hosted.harness().decide(chat.personId, held.step, held.approve);
+          await hosted.settled();
+          await hosted.reopen();
+          await hosted.settled();
+          return {
+            restarted,
+            write: writeOf(hosted),
+            shown: hosted.sql
+              .exec<{ method: string; connectionId: string; outcome: string }>(
+                "SELECT json_extract(event, '$.method') AS method, json_extract(event, '$.summary.connectionId') AS connectionId, json_extract(event, '$.outcome') AS outcome FROM tool_events WHERE call_id = ? ORDER BY id",
+                held.step
+              )
+              .toArray()
+              .map((row) => ({ ...row })),
+          };
+        }
+      );
+
+      expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
+        restarted: true,
+        write: { state: "closed", by: "approve", tell: "turn", answered: true },
+        // The call as the script made it, then as it was sent, once.
+        shown: [
+          {
+            method: "connections.call",
+            connectionId: mail.id,
+            outcome: "pending",
+          },
+          { method: "connections.call", connectionId: mail.id, outcome: "ok" },
+        ],
+        sent: 1,
+      });
+    });
+  }
+);
+
+describe(
   "a run that held a change, taken up again after a restart",
   setUpTime,
   () => {
