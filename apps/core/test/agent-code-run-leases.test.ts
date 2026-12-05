@@ -13,6 +13,7 @@ import {
   codeStatuses,
   codeStep,
   says,
+  stepDescription,
   testRunOpening,
   turnEnded,
 } from "./agent-chat.ts";
@@ -40,8 +41,13 @@ const { newChat, heldChat } = chatsWith(idp);
 
 describe("chat agent code run leases", () => {
   it("keeps a record of every run: its call, its module's hash, the agent and runtime it ran on, and how it ended", async () => {
-    const code = "return 6 * 7;";
-    const { stub, chat, ask } = await newChat(codeStep(code), says("42."));
+    // The script as the model wrote it, the line that says what it does
+    // first (`codeStep`).
+    const code = `// ${stepDescription}\nreturn 6 * 7;`;
+    const { stub, chat, ask } = await newChat(
+      codeStep("return 6 * 7;"),
+      says("42.")
+    );
 
     await ask("What is 6 * 7?");
 
