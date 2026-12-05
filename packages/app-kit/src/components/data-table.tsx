@@ -88,10 +88,13 @@ export type { DataTableText } from "../internal/data-table-text.ts";
 //   is said under the cell (announced, and the cell described by it),
 //   which takes no focus and opens nothing; what was typed waits for the
 //   person to open the cell again.
-// - An edit that shows as saved before Grasp has it: a cell always shows
-//   its row as the App's query does (an App's own optimistic update
-//   included), and while its edit saves it is marked busy with the kit's
-//   spinner, as a submit button is; every other cell stays editable.
+// - An edit that shows as saved before Grasp has it: while it saves, the
+//   cell keeps what the person gave as its own pending input, in the
+//   kit's muted text and marked busy, and nothing else on the page changes
+//   until Grasp answers; then the cell shows its row as the App's query
+//   does (an App's own optimistic update included). An inline value has
+//   no room for a spinner, and needs none. Every other cell stays
+//   editable.
 // - An action failing unseen: a row's or bulk action's failure is shown
 //   above the table, as an edit's is in its cell.
 // - A failed query blanking the page: the data table shows the failure in its
@@ -196,8 +199,8 @@ interface ColumnOf<Row, Name extends FieldOf<Row>> {
    * Saves a new value the person gave in the cell, with a mutation of the
    * App's: the cell becomes editable, as the query declares the field
    * (text, an enum's values, a number, a moment or a day, a yes or no).
-   * While it saves, the cell shows its row as the query does, marked as
-   * saving; its rejection is shown in the cell. Other fields stay read-only, their
+   * While it saves, the cell shows the new value muted, marked as saving;
+   * its rejection is shown in the cell. Other fields stay read-only, their
    * `edit` never called: a record's ID (typed `never`), a file, money, a
    * duration, a list or an object. Don't combine it with a `cell` that
    * renders something interactive (a link, a button): the cell is the
@@ -374,8 +377,9 @@ const EditableCell = <Row,>({
   const value = valueOf(row, column.field);
   const { descriptor } = column;
   const [draft, setDraft] = useState<string>();
-  // Whether an edit of the cell is being saved: one at a time.
-  const [saving, setSaving] = useState(false);
+  // The value an edit of the cell is saving, one at a time: the cell's
+  // own pending input, never the App's data.
+  const [saving, setSaving] = useState<{ readonly value: unknown }>();
   // Whether the editor is open for an edit not yet saved: Enter and the
   // blur that follows it are one edit.
   const open = useRef(false);
@@ -391,7 +395,7 @@ const EditableCell = <Row,>({
     if (column.edit === undefined) {
       return;
     }
-    setSaving(true);
+    setSaving({ value: next });
     setFailure(undefined);
     setKept(undefined);
     setDraft(undefined);
@@ -401,7 +405,7 @@ const EditableCell = <Row,>({
     } catch (error) {
       failed = messageOf(error, text);
     }
-    setSaving(false);
+    setSaving(undefined);
     if (failed !== undefined) {
       // Said under the cell, which takes no focus and opens nothing: the
       // person may be elsewhere by now. What was typed is kept for when
@@ -412,7 +416,7 @@ const EditableCell = <Row,>({
       }
     }
   };
-  const busy = saving ? <Spinner aria-hidden /> : null;
+  const busy = saving !== undefined;
   const describedBy = failure === undefined ? undefined : failureId;
   const failureShown =
     failure === undefined ? null : (
@@ -423,20 +427,17 @@ const EditableCell = <Row,>({
   if (kind === "boolean") {
     return (
       <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <Switch
-            aria-busy={saving}
-            aria-describedby={describedBy}
-            aria-label={name}
-            checked={value === true}
-            onCheckedChange={(checked) => {
-              if (!saving) {
-                void save(String(checked), checked);
-              }
-            }}
-          />
-          {busy}
-        </div>
+        <Switch
+          aria-busy={busy}
+          aria-describedby={describedBy}
+          aria-label={name}
+          checked={busy ? saving.value === true : value === true}
+          onCheckedChange={(checked) => {
+            if (!busy) {
+              void save(String(checked), checked);
+            }
+          }}
+        />
         {failureShown}
       </div>
     );
@@ -445,11 +446,17 @@ const EditableCell = <Row,>({
     return (
       <div className="flex flex-col gap-1">
         <Button
-          aria-busy={saving}
+          aria-busy={busy}
           aria-describedby={describedBy}
           aria-label={name}
+          // Saving: the value given, muted, even while the cell is hovered.
+          className={
+            busy
+              ? "text-muted-foreground hover:text-muted-foreground"
+              : undefined
+          }
           onClick={() => {
-            if (saving) {
+            if (busy) {
               return;
             }
             open.current = true;
@@ -466,8 +473,11 @@ const EditableCell = <Row,>({
           type="button"
           variant="ghost"
         >
-          <CellValue column={column} row={row} text={text} />
-          {busy}
+          <CellValue
+            column={column}
+            row={busy ? { ...row, [column.field]: saving.value } : row}
+            text={text}
+          />
         </Button>
         {failureShown}
       </div>
