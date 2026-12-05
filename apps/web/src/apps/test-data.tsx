@@ -152,10 +152,12 @@ export const TestDataEmptied = ({
   const [closed, setClosed] = useState<string>();
   const emptied: Emptied | null | undefined =
     read?.state === "ready" ? read.data : undefined;
-  if (emptied === undefined) {
-    return null;
-  }
-  if (emptied === null || closed === emptied.id || isClosed(app, emptied.id)) {
+  if (
+    emptied === undefined ||
+    emptied === null ||
+    closed === emptied.id ||
+    isClosed(app, emptied.id)
+  ) {
     return null;
   }
   const tables = formatList(emptied.tables);

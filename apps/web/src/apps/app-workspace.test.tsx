@@ -16,6 +16,7 @@ import type {
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { portTransport } from "@grasp-os/shared/page-port";
 import {
   pageErrors,
   pageFrameMounted,
@@ -42,7 +43,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { RpcTarget } from "capnweb";
+import { RpcSession, RpcTarget } from "capnweb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -68,6 +69,7 @@ import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreConnection } from "../core-connection.ts";
 import type { SessionEnded, Waiting } from "../core-connection.ts";
+import type { FrameTarget } from "../pages/page-bridge.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
@@ -198,7 +200,6 @@ const fakeApps = ({
       get: async (): Promise<ViewedApp> => await Promise.resolve(app),
       preview: {
         testDataEmptied: async () => await Promise.resolve(emptiedNow),
-        tables: async () => await Promise.resolve([]),
       },
       versions: {
         // A version as core answers it: labelled once it was live.
@@ -489,6 +490,7 @@ const opened = async (
       await tab.session(signal, waiting),
     person: async (signal?: AbortSignal, waiting?: Waiting) =>
       await tab.person(signal, waiting),
+    keepAlive: () => tab.keepAlive(),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   // The shell, whose context names who is signed in, with Grasp's chat
@@ -896,6 +898,26 @@ class PreviewingCore extends RpcTarget {
   /** The build of a newer revision, for an open frame: on its way, and never here. */
   async update(): Promise<never> {
     return await this.#neverBuilt;
+  }
+
+  /** The calls of the preview's page, as its frame sent them (`pages.frame`, with `pages`). */
+  readonly calls: string[] = [];
+
+  /** A frame's own way to its App: core itself here. */
+  frame(): this {
+    return this;
+  }
+
+  /** A call of the preview's page: answered with nothing. */
+  async call(request: string): Promise<unknown> {
+    this.calls.push(request);
+    return await Promise.resolve({ result: { ok: true, value: null } });
+  }
+
+  /** The frame let go of its way to its App. */
+  async close(): Promise<void> {
+    this.calls.push("closed");
+    await Promise.resolve();
   }
 }
 
@@ -2020,6 +2042,49 @@ describe(AppWorkspace, () => {
       before: true,
       after: false,
     });
+  });
+
+  it("takes the notice that the test data was emptied away once a call of the preview's page that refilled it is answered", async () => {
+    const core = new PreviewingCore(
+      undefined,
+      { ...deskOfVersion1, lease: "lease-1" },
+      undefined,
+      true
+    );
+    socketsTo(core);
+    const fake = fakeApps({
+      emptied: { id: "emptied-1", tables: ["invoices"] },
+    });
+    await opened(fake.apps);
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const bridge = await startFrame();
+    await settled();
+    if (bridge === undefined) {
+      throw new Error("The page handed the frame its bridge");
+    }
+    const before = says("Test data emptied");
+    // The person adds a record in the preview: core forgets the notice.
+    fake.refilled();
+    const page = new RpcSession<FrameTarget>(
+      portTransport(bridge)
+    ).getRemoteMain();
+    await act(async () => {
+      await page.callFunction(
+        JSON.stringify({
+          reference: { name: "invoices.add", kind: "mutation" },
+        })
+      );
+    });
+    await settled();
+
+    expect({
+      before,
+      called: core.calls.length,
+      after: says("Test data emptied"),
+    }).toStrictEqual({ before: true, called: 1, after: false });
   });
 
   it("draws the App at each width the preview offers, the whole of it, nothing over it", async () => {
