@@ -171,14 +171,30 @@ export default defineConfig(({ command }) => ({
     devServerPolicy,
   ],
   css: { lightningcss: keepLightDark },
+  html: {
+    // index.html's classic script, src/theme.js, which has to run before
+    // first paint, so it can't be a module: the build copies it into
+    // `/assets/` under its content's hash, as it names every other script,
+    // and core lets a browser keep such a file for a year
+    // (src/entry.ts). Vite bundles module scripts itself.
+    additionalAssetSources: {
+      script: {
+        srcAttributes: ["src"],
+        filter: ({ attributes }) => attributes.type !== "module",
+      },
+    },
+  },
   build: {
     // Fonts are always files of their own: Vite would inline one under
     // 4 KiB as a `data:` URL, which the page's CSP refuses (font-src is
     // default-src, 'self'; core's security-headers.ts). The ElevenLabs
-    // SDK's audio worklets too (interview/live.ts): a worklet is a script,
-    // and script-src takes none from `data:`.
+    // SDK's audio worklets and the theme script too (interview/live.ts,
+    // src/theme.js): they are scripts, and script-src takes none from
+    // `data:`.
     assetsInlineLimit: (file) =>
-      file.endsWith(".woff2") || file.includes("/@elevenlabs/client/worklets/")
+      file.endsWith(".woff2") ||
+      file.endsWith("/src/theme.js") ||
+      file.includes("/@elevenlabs/client/worklets/")
         ? false
         : undefined,
   },
