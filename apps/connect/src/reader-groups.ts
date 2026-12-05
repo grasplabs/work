@@ -416,16 +416,20 @@ const goOn = async (
  * The read a proved turn that isn't whole leaves: what it read before its
  * vendor's rate limit, due again once its wait is over; a turn a page got
  * through in, due next run; or, a turn whose budget left no page to ask,
- * the read as it was, its wait and count kept.
+ * due next run with its count kept, so the next rate limit waits its next
+ * step. That turn ran only because the read was due, so no wait of the
+ * vendor's is cut short.
  */
 const unfinished = (
   provider: GroupProvider,
   turn: Turn
 ): ReaderGroupsReading => {
   if (!turn.throttled) {
-    return turn.answered
-      ? { ...turn.reading, throttled: 0, retryAt: null }
-      : turn.reading;
+    return {
+      ...turn.reading,
+      throttled: turn.answered ? 0 : turn.reading.throttled,
+      retryAt: null,
+    };
   }
   const limited = throttledOnce(turn.reading, Date.now());
   log.info("reader_groups.rate_limited", {
@@ -597,7 +601,6 @@ export const readReaderGroups = async (
             isNotNull(connections.readerGroupsReading),
             or(
               sql`coalesce(CASE WHEN json_valid(${connections.readerGroupsReading}) THEN json_extract(${connections.readerGroupsReading}, '$.retryAt') END, 0) <= ${now}`,
-              isNull(connections.readerGroupsTriedAt),
               lte(connections.readerGroupsTriedAt, new Date(now - maxWaitMs))
             )
           ),

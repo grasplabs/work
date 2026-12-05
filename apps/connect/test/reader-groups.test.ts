@@ -352,7 +352,7 @@ describe("a person's Google groups", () => {
       throttled: waitOf(third.reading).throttled,
       waitsFor: retryAt === null ? null : retryAt - Date.now(),
     }).toStrictEqual({
-      starved: { throttled: 2, retryAt: start + 181_000 },
+      starved: { throttled: 2, retryAt: null },
       throttled: 3,
       waitsFor: 240_000,
     });
