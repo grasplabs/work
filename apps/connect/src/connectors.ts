@@ -36,14 +36,16 @@ import { connectorCredentialFor } from "./tokens.ts";
 // Whatever a connector logs stays in its isolate: connector-isolate.ts
 // loads it silenced (GRA-940).
 
+/** The build of connector `name` whose code's SHA-256 is `codeSha256`. */
+export const releaseNamed = (name: string, codeSha256: string): string =>
+  `${name}+${codeSha256.slice(0, 16)}`;
+
 /** The build a connector's code makes (`nativeRelease`). */
 export const releaseOf = async ({
   manifest,
   code,
-}: NativeConnector): Promise<string> => {
-  const hash = await sha256Hex(code);
-  return `${manifest.name}+${hash.slice(0, 16)}`;
-};
+}: NativeConnector): Promise<string> =>
+  releaseNamed(manifest.name, await sha256Hex(code));
 
 /**
  * Each connector's release, as `nativeRelease` derived it: the release

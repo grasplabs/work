@@ -332,7 +332,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "RELEASE_READ_MS",
   "ROUTER_SECRET",
   "ROUTER_SECRET_PREVIOUS",
-  // Whether Code Mode's CPU limit is enforced (core's src/code-mode.ts).
+  // The runtime a Worker runs on: whether Code Mode's CPU limit is
+  // enforced (core's src/code-mode.ts), and whether a client's own
+  // connectors may be kept and approved (connect's src/client-connectors.ts).
   "RUNTIME_PROFILE",
   // The on-prem sandbox for untrusted isolates (core's src/sandboxed.ts).
   "SANDBOX_DEADLINE_MS",
