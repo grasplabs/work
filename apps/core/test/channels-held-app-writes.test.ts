@@ -1081,16 +1081,12 @@ const mailGranted = async (): Promise<void> => {
   });
 };
 
-/**
- * A code step that reads the mail, then, when `reply`, asks to reply to
- * it, which connect holds, and writes a note titled `title`.
- */
+/** A code step that reads the mail, then writes a note titled `title`. */
 const readsMailThenWrites =
-  (title: string, reply = false): Step =>
+  (title: string): Step =>
   (app, release) =>
     codeStep(
       `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } });
-        ${reply ? 'await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: "Thanks!" } });' : ""}
         return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
           callOf(release, "notes.create", { title })
         )}) });`
@@ -1122,32 +1118,6 @@ describe("a held write to an App beside mail in Teams", () => {
         again: warnsOfMail(again),
         sameHold: again?.value === held.value,
       }).toStrictEqual({ first: true, again: true, sameHold: true });
-    }
-  );
-
-  it(
-    "is shown once in its turn when a message joins it while a connection's write held beside it waits",
-    slow,
-    async () => {
-      await mailGranted();
-      const title = `joined-${unique()}`;
-      const held = await heldInTeams(title, {
-        first: readsMailThenWrites(title, true),
-      });
-      // Written instead of deciding: it joins the turn, which declines the
-      // reply that waits and goes on to its end.
-      await post(
-        messageFrom(held.person.teams, { text: "Leave the reply, thanks." })
-      );
-      const cards = await cardsIn(held.person.teams.conversation);
-      const waiting = await held.waiting();
-
-      expect({
-        cards: cards.filter(({ shown: { facts } }) =>
-          facts.some(({ value }) => value.includes(title))
-        ).length,
-        waiting: waiting.length,
-      }).toStrictEqual({ cards: 1, waiting: 1 });
     }
   );
 

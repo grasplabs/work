@@ -652,15 +652,17 @@ describe("the recall before a chat's question", setUpTime, () => {
     const depot = word();
     const fact = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
-      codeStep("return (await tools.chatInfo()).now;"),
+      codeStep(
+        'return { brain: await describeNamespace("brain"), whoKnows: await describeTool("brainWhoKnows") };'
+      ),
       says("Seven.")
     );
     await added(fact, owner(chat.personId));
 
     await chat.ask(`When does depot ${depot} open?`);
 
-    // The system prompt, the tools, the messages and every API's
-    // declaration: everything it read.
+    // The system prompt, the tools, the messages, and the brain API's
+    // instructions and a declaration as a script reads them.
     const sent = chat.provider.requests.flatMap(({ body }) => stringsIn(body));
     expect({
       tagged: sent.some(

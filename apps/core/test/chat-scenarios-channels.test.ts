@@ -111,9 +111,10 @@ describe("a person's conversation in Teams", slow, () => {
       readOutcome: provider.requests.length > asked,
       answers: shown.filter((each) => each.includes(carriedOnWith)).length,
     }).toStrictEqual({
-      meanwhile: 2,
+      // The one change of the turn: Ben's, Cleo's refused after it.
+      meanwhile: 1,
       after: [],
-      mail: { calls: 2, to: ["ben@acme.test", "cleo@acme.test"] },
+      mail: { calls: 1, to: ["ben@acme.test"] },
       readOutcome: true,
       answers: 1,
     });

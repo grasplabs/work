@@ -55,7 +55,7 @@ const save = async (
 ) => await saveInstructions(by.api, file, text);
 
 /** A result as a request carries it: JSON text in a JSON string. */
-const sent = (value: string): string =>
+const sent = (value: unknown): string =>
   JSON.stringify(returnedText(value)).slice(1, -1);
 
 describe("in a group chat", setUpTime, () => {
@@ -90,7 +90,7 @@ describe("in a group chat", setUpTime, () => {
 
   it("gives the agent no way to act or hold a write, only to read", async () => {
     const actsWith = codeStep(
-      `return ["connectionsList", "appsList", "buildFiles", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return env[name] !== undefined; } catch { return false; } }).join(",");`
+      `return ["connectionsList", "appsList", "buildFiles", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return tools[name] !== undefined; } catch { return false; } });`
     );
     const ann = await member(
       idp,
@@ -111,9 +111,14 @@ describe("in a group chat", setUpTime, () => {
     // it: in private the agent's APIs, the Brain's with no grant, but
     // building's, as she doesn't build; in the group none of them.
     expect(told(1)).toContain(
-      sent("connectionsList,appsList,workflowsIndependent,brainRecall")
+      sent([
+        "connectionsList",
+        "appsList",
+        "workflowsIndependent",
+        "brainRecall",
+      ])
     );
-    expect(told(3)).toContain(sent(""));
+    expect(told(3)).toContain(sent([]));
     // Nor any of the tools that write, ask for a connection or read the
     // brain: each calls an API the group's chat doesn't have.
     expect([dedicated.test(told(0)), dedicated.test(told(2))]).toStrictEqual([

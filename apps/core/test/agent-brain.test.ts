@@ -185,7 +185,7 @@ describe("a chat's brain", setUpTime, () => {
       const sent = JSON.stringify(body);
       return {
         tool: sent.includes('"name":"searchBrain"'),
-        api: sent.includes("- brain: "),
+        api: sent.includes("## brain\\n"),
       };
     });
     const searched = [

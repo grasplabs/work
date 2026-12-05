@@ -84,8 +84,8 @@ const making = `Making something new (an App, a workflow, or both), in any chat:
  * themselves (`searchTools`, `describeTool`, `describeNamespace`).
  */
 const codeSection = `<code>
-Your code calls the chat's capabilities as \`await tools.<name>(input)\`, each with one object argument. Read an API's instructions with \`describeNamespace\` before you use it, and a capability's declaration with \`describeTool\` before you call one the list above doesn't declare; don't guess at calls nothing declares. Start each script with one comment line that says what it does, in a few plain words of the person's language, which the chat shows them: \`// Counting this month's invoices\`.
-A change that needs the person's OK answers \`{ status: "waiting" }\` at once, and nothing else in that script runs after it: return then, and say what waits. You hear their decision, and how the change went, in the chat's next message.
+Your code calls the chat's capabilities as \`await tools.<name>(input)\`, each with one object argument. Read an API's instructions with \`describeNamespace\` before you use it, and a capability's declaration with \`describeTool\` before you call one the \`codemode\` section doesn't declare; don't guess at calls nothing declares. Start each script with one comment line that says what it does, in a few plain words of the person's language, which the chat shows them: \`// Counting this month's invoices\`.
+A change that needs the person's OK answers at once that it waits for them: nothing in that script runs after it, and no other change can wait in the same turn, so return then, and say what waits. You hear their decision, and how the change went, in the chat's next message.
 </code>`;
 
 /**
