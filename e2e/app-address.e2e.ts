@@ -20,6 +20,9 @@ import { origin } from "./stack.ts";
 // - What an App kept stays for the next person who opens it in the same
 //   browser, a frame closed while it forgot included.
 // - An App's short link (`/<link>`) no longer opens it.
+// - What a tab kept at an App's address (its `sessionStorage`, its
+//   window's name), which an entry in another tab never reaches, shown to
+//   the next person who opens the App in that tab.
 
 /**
  * A page that says what this address kept (`kept`), keeps its own address
@@ -41,12 +44,20 @@ const Keeper = () => {
   const [kept, setKept] = useState(localStorage.getItem("kept") ?? "nothing");
   const [grasp, setGrasp] = useState("not asked");
   const [database, setDatabase] = useState("nothing");
+  const [inTab, setInTab] = useState(
+    sessionStorage.getItem("kept") ?? "nothing"
+  );
+  const [named, setNamed] = useState(
+    window.name === "" ? "nothing" : window.name
+  );
   return (
     <main className="flex flex-col gap-2 p-4">
       <h2 className="text-lg font-medium">Keeper</h2>
       <p role="status" aria-label="Kept">{kept}</p>
       <p role="status" aria-label="Grasp">{grasp}</p>
       <p role="status" aria-label="Database">{database}</p>
+      <p role="status" aria-label="In tab">{inTab}</p>
+      <p role="status" aria-label="Window name">{named}</p>
       <Button
         onClick={() => {
           localStorage.setItem("kept", location.origin);
@@ -67,6 +78,16 @@ const Keeper = () => {
         }}
       >
         Keep
+      </Button>
+      <Button
+        onClick={() => {
+          sessionStorage.setItem("kept", location.origin);
+          window.name = location.origin;
+          setInTab(location.origin);
+          setNamed(location.origin);
+        }}
+      >
+        Mark this tab
       </Button>
       <Button
         onClick={() => {
@@ -297,6 +318,67 @@ test("a frame closed before it finished forgetting what the last person kept lea
   const theirs = await publishedOn(page, app);
 
   await expect(theirs.getByRole("status", { name: "Kept" })).toHaveText(
+    "nothing"
+  );
+});
+
+test("a tab that used an App as one person shows the next one nothing it kept there, though their entry came from another tab", async ({
+  pageOf,
+}) => {
+  const { colleague, user } = peopleIn("appPage");
+  const app = await keeperOf(colleague);
+  const { core, api } = apiOf(colleague);
+  try {
+    await api.apps.members.add(app, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+  } finally {
+    core[Symbol.dispose]();
+  }
+  const page = await pageOf(colleague);
+  const published = await publishedOn(page, app);
+  await published.getByRole("button", { name: "Mark this tab" }).click();
+  // Opened again in this tab, it finds what it kept in the tab.
+  await page.reload();
+  const again = await shown(page.frameLocator('iframe[title="App"]'));
+  await expect(again.getByRole("status", { name: "In tab" })).not.toHaveText(
+    "nothing"
+  );
+
+  // Someone else in this browser, who opens the App in another tab first:
+  // their entry forgets what the address kept, all but this tab's own.
+  // Each engine here clears this tab's too with the entry's
+  // `Clear-Site-Data`, which the frame doesn't count on: left out, as a
+  // browser that doesn't would.
+  await signInTo(page.context(), user);
+  const other = await page.context().newPage();
+  await other.route("**/_grasp/enter", async (route) => {
+    // As the browser asks, which an intercepted request leaves out.
+    const response = await route.fetch({
+      headers: {
+        ...route.request().headers(),
+        "sec-fetch-dest": "empty",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    const headers = Object.fromEntries(
+      Object.entries(response.headers()).filter(
+        ([name]) => name !== "clear-site-data"
+      )
+    );
+    await route.fulfill({ response, headers });
+  });
+  await publishedOn(other, app);
+  // Then in this tab, which their cookie now enters at once.
+  await page.reload();
+  const theirs = await shown(page.frameLocator('iframe[title="App"]'));
+
+  await expect(theirs.getByRole("status", { name: "In tab" })).toHaveText(
+    "nothing"
+  );
+  await expect(theirs.getByRole("status", { name: "Window name" })).toHaveText(
     "nothing"
   );
 });
