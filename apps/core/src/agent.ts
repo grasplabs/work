@@ -627,7 +627,7 @@ const codeParameters = obj(
 /**
  * pi's lines of its code tool's description of what a chat's sandbox
  * doesn't offer: `store`/`load`, which keep nothing (`ChatSandbox`), and
- * a script's own options, which never pass the chat's bounds.
+ * a script's own options, which are refused (`optionsLine`).
  */
 const unoffered = [
   /^- `store\(key, value\)`.*$/mu,
@@ -643,40 +643,15 @@ const withoutUnoffered = (description: string): string => {
   return text.replaceAll(/\n{3,}/gu, "\n\n");
 };
 
-/** pi's default budget of a script's output, in tokens: the most a script may ask for. */
-const outputTokensMax = 10_000;
-
-/** pi's line of a script's options (pi-codemode's source.ts). */
-const optionsLine = /^(?<lead>\s*\/\/ @options:)(?<given>[^\n]*)/u;
-
 /**
- * `code` with the output budget its options line asks for held to
- * {@link outputTokensMax}; its time is held by its sandbox (`ChatSandbox`).
- * An options line pi can't read is left for pi to refuse.
+ * A line of a script's own options (pi-codemode's `// @options:`), which
+ * pi reads only as the first line: refused wherever it is.
  */
-const withinOutputBudget = (code: string): string => {
-  const line = optionsLine.exec(code);
-  if (line?.groups === undefined) {
-    return code;
-  }
-  let options: unknown;
-  try {
-    options = JSON.parse(line.groups.given ?? "");
-  } catch {
-    return code;
-  }
-  const asked = z
-    .looseObject({ max_output_tokens: z.number() })
-    .safeParse(options);
-  if (!asked.success || asked.data.max_output_tokens <= outputTokensMax) {
-    return code;
-  }
-  const held = { ...asked.data, max_output_tokens: outputTokensMax };
-  return code.replace(
-    optionsLine,
-    `${line.groups.lead ?? ""} ${JSON.stringify(held)}`
-  );
-};
+const optionsLine = /^\s*\/\/ @options:/mu;
+
+/** What the model is told of a script that sets its own options. */
+export const optionsRefused =
+  "A script can't set its own limits here: leave out the `// @options:` line and run it again.";
 
 /**
  * pi's code mode (`createCodemodeExtension`, `models: false`: model calls
@@ -699,9 +674,10 @@ export const codeParts = (
             parameters: codeParameters,
             prepareArguments: (args) => {
               const given = z.looseObject({ code: z.string() }).safeParse(args);
-              return given.success
-                ? { ...given.data, code: withinOutputBudget(given.data.code) }
-                : args;
+              if (given.success && optionsLine.test(given.data.code)) {
+                throw new Error(optionsRefused);
+              }
+              return args;
             },
             // Its sandbox finds the script's run by its call, also when pi
             // takes the script up again (codemode/sandbox-host.ts).
@@ -763,8 +739,8 @@ export interface CodeTurn {
 }
 
 /**
- * How a code step's result says it went, with its run: pi's details
- * (`CodemodeToolDetails`, the calls its script made) and our run's.
+ * How a code step's result says it went: its run, and how it ended, in
+ * place of pi's details (which list each call with its arguments).
  */
 export interface CodeStepDetails extends JsonObject {
   status: CodeRunStatus;

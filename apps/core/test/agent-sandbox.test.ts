@@ -6,7 +6,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { apisFor } from "../src/agent-apis.ts";
 import { callableBy } from "../src/agent-capabilities.ts";
-import { codeLimits } from "../src/code-mode.ts";
+import { scriptCallOf } from "../src/agent-tools.ts";
+import { optionsRefused } from "../src/agent.ts";
+import { codeLimits, sourceHash } from "../src/code-mode.ts";
 import {
   codemodeRemote,
   exchangeRefusals,
@@ -19,8 +21,14 @@ import {
   readResult,
   says,
   setObjectEnv,
+  stepDescription,
 } from "./agent-chat.ts";
-import { chatsWith, heldCall, refusalsIn } from "./agent-code-runs.ts";
+import {
+  chatsWith,
+  heldCall,
+  refusalsIn,
+  runRecords,
+} from "./agent-code-runs.ts";
 import { mockIdp } from "./idp.ts";
 
 // A chat's scripts, through the Workspace object, in pi's code mode: the
@@ -303,6 +311,49 @@ describe("a chat's script", () => {
     }).toStrictEqual({ outcome: "answered", status: ["wall_expired"] });
   });
 
+  it("refuses a script that sets its own options, saying so plainly, and records the code the model wrote", async () => {
+    const written = 'return "ran";';
+    const { stub, chat, ask } = await newChat(
+      codeStep(`// @options: {"max_output_tokens": 50000}\n${written}`),
+      codeStep(written),
+      says("Done.")
+    );
+
+    await ask("Run it.");
+
+    const [refused, ran] = await codeResults(stub, chat.id);
+    const records = await runRecords(stub, chat.id);
+    expect({
+      refused: refused?.isError,
+      told: refused?.text.includes(optionsRefused),
+      ran: readResult(ran?.text).returned,
+      hashes: records.map(({ source_hash: hash }) => hash),
+    }).toStrictEqual({
+      refused: true,
+      told: true,
+      ran: "ran",
+      hashes: [await sourceHash(`// ${stepDescription}\n${written}`)],
+    });
+  });
+
+  it("is stopped at a call whose input is longer than one may carry, before anything reads it", async () => {
+    const chat = await newChat(
+      codeStep(
+        `return await tools.chatInfo({ long: "q".repeat(${String(codeLimits.inputChars)}) + "!" });`
+      ),
+      says("Done.")
+    );
+
+    await chat.ask("Run it.");
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.input),
+      kept: await chatKeeps(chat, "q".repeat(10_000)),
+    }).toStrictEqual({ failed: true, said: true, kept: false });
+  });
+
   it("is stopped at a call whose input is past what one may carry, before anything reads it", async () => {
     const result = await runStep(
       `return await tools.chatInfo({ deep: JSON.parse("[".repeat(${String(codeLimits.inputDepth + 1)}) + "]".repeat(${String(codeLimits.inputDepth + 1)})) });`
@@ -323,5 +374,54 @@ describe("a chat's script", () => {
       failed: result?.isError,
       said: readResult(result?.text).error?.includes(exchangeRefusals.calls),
     }).toStrictEqual({ failed: true, said: true });
+  });
+});
+
+describe("the code tool the model is offered", () => {
+  it("tells of no store, no load and no options of a script's own", async () => {
+    const chat = await newChat(says("Hello."));
+
+    await chat.ask("Hi.");
+
+    const descriptions = chat.provider.requests.flatMap(({ body }) => {
+      const tools: unknown =
+        typeof body === "object" && body !== null && "tools" in body
+          ? body.tools
+          : [];
+      return Array.isArray(tools)
+        ? tools.flatMap((tool: unknown) =>
+            typeof tool === "object" &&
+            tool !== null &&
+            "name" in tool &&
+            tool.name === "codemode" &&
+            "description" in tool
+              ? [String(tool.description)]
+              : []
+          )
+        : [];
+    });
+    expect(descriptions.length).toBeGreaterThan(0);
+    for (const description of descriptions) {
+      expect(description).not.toMatch(/store\(|load\(|@options/u);
+    }
+  });
+});
+
+describe("a script's call, by its ID", () => {
+  it("is in the code tool call pi names it under, and no other ID is a script's", () => {
+    expect({
+      first: scriptCallOf("call_a/c1"),
+      tenth: scriptCallOf("call_a/c10"),
+      // Each of these as a script's call: none is.
+      taken: [
+        "a/cx",
+        "a/c",
+        "/c1",
+        "a/c1/x",
+        "a/c0",
+        "a/b/c1",
+        "call_a",
+      ].filter((id) => scriptCallOf(id) !== undefined),
+    }).toStrictEqual({ first: "call_a", tenth: "call_a", taken: [] });
   });
 });
