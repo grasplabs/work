@@ -289,7 +289,7 @@ const heldIssue = async () => {
   const person = await member(
     idp,
     codeStep(
-      `export default async (self, env) => { await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "save_issue", input: ${JSON.stringify(issue)} }); return "held"; };`
+      `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "save_issue", input: ${JSON.stringify(issue)} }); return "held";`
     ),
     says(carriedOnWith)
   );
