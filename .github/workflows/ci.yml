@@ -16,15 +16,14 @@
 # entries ahead of it), so it is the one gate that matters: only a merge
 # an admin makes outside the queue lands without it. A pull request's run,
 # draft or not, is fast feedback for review: the fast checks (static,
-# generated, wasm), the release build with its checks (core on plain
-# workerd among them), the platform's build and its dry run deploy, a few
-# minutes on nine runners. Marking a draft ready
+# generated, wasm), a minute or two on five runners. Marking a draft ready
 # runs them again, so its title and description, which become the commit
 # on main, are checked as they stood then (an edit after that isn't). The
-# test shards, the e2e stack and its parts, and the admin's journeys run
-# in the merge queue, a run by hand and the nightly run, never on a pull
-# request's head. A full run is 74 jobs, within the account's 60
-# concurrent runners because the e2e jobs start only once e2e-build is
+# builds (the release with its checks, the platform and its dry run
+# deploy, the package builder's image), the test shards, the e2e stack and
+# its parts, and the admin's journeys run in the merge queue, a run by
+# hand and the nightly run, never on a pull request's head. A full run is
+# 73 jobs, within the account's 60 concurrent runners because the e2e jobs start only once e2e-build is
 # done, when the quick jobs have ended: at 78 the most running at once was
 # 56 (run 44331739408, November 2026). The queue builds two entries at
 # once (.github/rulesets/main.json), so two full runs can share the 60
@@ -183,8 +182,9 @@ jobs:
       #     pins by hash, but for its listed changes; no network
       #     (scripts/app-kit-sync.ts).
       #   check:kit-changelog: the kit's changelog names the surface report
-      #     committed beside it (scripts/check-kit-changelog.ts); release,
-      #     below, checks that the report is the one the build writes.
+      #     committed beside it (scripts/check-kit-changelog.ts);
+      #     e2e-build, below, checks that the report is the one the build
+      #     writes.
       - run: |
           checks=(check:migrations check:secrets check:docs check:product-name
             check:wrangler-configs check:vite-plus-oxc check:runtime-boundary
@@ -535,8 +535,12 @@ jobs:
   # counts a skipped required check as passing, so this job mustn't be
   # skipped when one of them failed, was cancelled or was skipped. What it
   # requires is set by the run's event, by name: on a pull request, the
-  # fast jobs, its only ones (the full suite skipped); in the merge queue,
-  # by hand and nightly, every job. Any other event fails it.
+  # fast jobs, its only ones (the builds and the full suite skipped); in
+  # the merge queue, by hand and nightly, every job. Any other event fails
+  # it. A pull request doesn't build: in the 187 pull-request runs before
+  # 5 December 2026 (from 08:21 that day) no build job failed where static
+  # and generated passed, and check waited for the builds, three to four
+  # minutes, where the fast jobs end in one.
   check:
     name: check
     needs:
@@ -544,7 +548,6 @@ jobs:
         static,
         generated,
         test,
-        release,
         admin-build,
         platform-dry-run,
         e2e-build,
@@ -560,15 +563,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: |
-          echo "event: $EVENT; static: $STATIC, generated: $GENERATED, wasm: $WASM, admin-build: $ADMIN_BUILD, platform-dry-run: $PLATFORM_DRY_RUN, builder-image: $BUILDER_IMAGE; release: $RELEASE; test shards: $TEST, e2e-build: $E2E_BUILD, release-checks: $RELEASE_CHECKS, e2e parts: $E2E, e2e browsers: $E2E_BROWSERS, admin-e2e: $ADMIN_E2E"
+          echo "event: $EVENT; static: $STATIC, generated: $GENERATED, wasm: $WASM; admin-build: $ADMIN_BUILD, platform-dry-run: $PLATFORM_DRY_RUN, builder-image: $BUILDER_IMAGE, test shards: $TEST, e2e-build: $E2E_BUILD, release-checks: $RELEASE_CHECKS, e2e parts: $E2E, e2e browsers: $E2E_BROWSERS, admin-e2e: $ADMIN_E2E"
           # Each job by its own name: when e2e-build fails, the parts it
           # holds back show as skipped, and the build is what failed.
-          # A pull request's release is release's build; the merge queue's
-          # is e2e-build's, which release-checks checks.
-          fast=("static=$STATIC" "generated=$GENERATED" "wasm=$WASM" "admin-build=$ADMIN_BUILD" "platform-dry-run=$PLATFORM_DRY_RUN" "builder-image=$BUILDER_IMAGE")
-          full=("test shards=$TEST" "e2e-build=$E2E_BUILD" "release-checks=$RELEASE_CHECKS" "e2e parts=$E2E" "e2e browsers=$E2E_BROWSERS" "admin-e2e=$ADMIN_E2E")
+          fast=("static=$STATIC" "generated=$GENERATED" "wasm=$WASM")
+          full=("admin-build=$ADMIN_BUILD" "platform-dry-run=$PLATFORM_DRY_RUN" "builder-image=$BUILDER_IMAGE" "test shards=$TEST" "e2e-build=$E2E_BUILD" "release-checks=$RELEASE_CHECKS" "e2e parts=$E2E" "e2e browsers=$E2E_BROWSERS" "admin-e2e=$ADMIN_E2E")
           case "$EVENT" in
-            pull_request) required=("${fast[@]}" "release=$RELEASE") ;;
+            pull_request) required=("${fast[@]}") ;;
             merge_group | workflow_dispatch | schedule) required=("${fast[@]}" "${full[@]}") ;;
             *)
               echo "::error title=check::no rule for a $EVENT run; check passes only for an event it knows."
@@ -579,8 +580,9 @@ jobs:
           for job in "${required[@]}"; do
             [ "${job#*=}" = success ] || failed="$failed ${job%%=*} (${job#*=}),"
           done
-          # On a pull request the full suite is the queue's: one that ran
-          # here anyway is a condition gone wrong, not a pass.
+          # On a pull request the builds and the full suite are the
+          # queue's: one that ran here anyway is a condition gone wrong, not
+          # a pass.
           if [ "$EVENT" = pull_request ]; then
             for job in "${full[@]}"; do
               [ "${job#*=}" = skipped ] || failed="$failed ${job%%=*} (${job#*=}, not skipped),"
@@ -591,12 +593,11 @@ jobs:
             exit 1
           fi
           if [ "$EVENT" = pull_request ]; then
-            echo "A pull request runs the fast checks; the merge queue runs every test on the tree that lands." >> "$GITHUB_STEP_SUMMARY"
+            echo "A pull request runs the fast checks; the merge queue builds and runs every test on the tree that lands." >> "$GITHUB_STEP_SUMMARY"
           fi
         env:
           STATIC: ${{ needs.static.result }}
           GENERATED: ${{ needs.generated.result }}
-          RELEASE: ${{ needs.release.result }}
           RELEASE_CHECKS: ${{ needs.release-checks.result }}
           ADMIN_BUILD: ${{ needs.admin-build.result }}
           PLATFORM_DRY_RUN: ${{ needs.platform-dry-run.result }}
@@ -657,8 +658,10 @@ jobs:
       # as its name says, so a part the lists left out fails, not skips.
       - run: node e2e/build.ts && node scripts/e2e-parts.ts --all 7
       # The frontend's route tree and the App kit's surface report, which
-      # the build writes again, as committed: as release checks them for a
-      # pull request (below).
+      # the build writes again, must be committed as it wrote them. A pull
+      # request builds no release: there the type-check catches a route
+      # tree that lacks a route or names one gone, and a stale report shows
+      # here first.
       - run: git diff --exit-code -- '*routeTree.gen.ts'
       - run: |
           git diff --exit-code -- packages/app-kit/kit.api.md && test -z "$(git status --porcelain -- packages/app-kit/kit.api.md)" || {
@@ -706,9 +709,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The release checks (.github/actions/release-checks) on e2e-build's
-  # release, the one the journeys run on and the one release-as-tested
-  # holds main's to: the merge queue builds no other. Beside the parts, on
+  # What a built release must pass before it lands, on e2e-build's
+  # release: the one the journeys run on and the one release-as-tested
+  # holds main's to. The merge queue builds no other. Beside the parts, on
   # the stack they download for what the build left in the checkout (the
   # frontend's static files, core's and the compiler's dist/). Part of the
   # required `check` (above) in the merge queue.
@@ -729,9 +732,27 @@ jobs:
         with:
           name: e2e-release
           path: e2e/dist/release
-      - uses: ./.github/actions/release-checks
-        with:
-          release: e2e/dist/release
+      # Core's startup, timed on the bundle e2e-build built, against its
+      # budget (scripts/release/startup-time.ts): every request and socket
+      # that meets a new isolate waits for it, so a change that makes core
+      # start much slower fails here. First and alone: nothing else on the
+      # runner takes its CPU.
+      - run: vp run release:startup e2e/dist/release
+      # And the JavaScript core imports as it starts, by its size against
+      # its budget (scripts/release/startup-size.ts): what Cloudflare
+      # compiles and runs at startup, the same figure on every runner.
+      - run: vp run release:startup-size e2e/dist/release
+      # Core bundled again, into another directory, must come out byte for
+      # byte as the release built it (scripts/release/core-bundle-repeat.ts):
+      # main publishes only what the merge queue's build of the commit
+      # shipped.
+      - run: vp run release:core-repeat e2e/dist/release
+      # The release's core and connect on plain workerd, the on-prem
+      # profile (scripts/workerd-smoke.ts), with the static files and the
+      # compiler's version from the stack.
+      - run: vp run smoke:workerd e2e/dist/release
+      # Code Mode's executor, with a Worker Loader, on plain workerd.
+      - run: vp run smoke:code-mode
 
   # The journeys (playwright.config.ts) in parts, a runner and a stack
   # each, every part on the stack e2e-build built. Playwright runs a
@@ -1033,11 +1054,11 @@ jobs:
   # packages built by the container and by the builder's code here, the
   # same bytes or red (scripts/builder-smoke.ts --url). So the Dockerfile,
   # the Linux binding, its unprivileged user and the output are proven
-  # before any deploy builds the image. Part of the required `check`
-  # (above).
+  # before any deploy builds the image. In the merge queue (and a run by
+  # hand and the nightly run), part of the required `check` (above).
   builder-image:
     name: builder-image
-    if: github.event_name != 'push'
+    if: contains(fromJSON('["merge_group", "workflow_dispatch", "schedule"]'), github.event_name)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1067,11 +1088,9 @@ jobs:
 
   # Builds a release bundle as main will publish it (core, connect, the
   # frontend's static files and D1 migrations, with its manifest) and checks
-  # every blob against the manifest. For a pull request, then the release
-  # checks (.github/actions/release-checks, core and connect on plain
-  # workerd among them): part of the required `check` (above). The merge
-  # queue builds no release of its own here: release-checks (below) checks
-  # e2e-build's, the one its journeys run on. On a push to main
+  # every blob against the manifest, on a push to main only: the merge
+  # queue's release is e2e-build's, which release-checks (above) checks,
+  # and a pull request builds none. On a push to main
   # it's the commit's only build: the bundle is the run's `release` artifact, which publish-release publishes as
   # it is, once release-as-tested (below) found it to ship what the merge
   # queue's build of the commit shipped: the release its e2e stack ran on,
@@ -1080,7 +1099,7 @@ jobs:
   # other job's.
   release:
     name: release
-    if: contains(fromJSON('["pull_request", "push"]'), github.event_name)
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -1092,42 +1111,22 @@ jobs:
           # The commits the release names (MAX_RELEASE_COMMITS in
           # @grasp-os/shared/release): its own and the merges before it.
           fetch-depth: 50
-      # On a push to main, saves node_modules when its cache missed, for
-      # every pull request after.
+      # Saves node_modules when its cache missed, for every pull request
+      # after.
       - uses: ./.github/actions/setup
         with:
-          save: ${{ github.event_name == 'push' }}
+          save: true
       - run: vp run release:build --out release-out
-      # The build above regenerates the frontend's route tree, which must be
-      # committed (generated, above, checks the other generated files
-      # without building; admin-build, below, checks the admin's).
-      - if: github.event_name != 'push'
-        run: git diff --exit-code -- '*routeTree.gen.ts'
-      # And the App kit's surface report, which needs an entry in the kit's
-      # changelog when it changes (generated, above, checks that): one the
-      # branch deleted, the build writes again, untracked.
-      - if: github.event_name != 'push'
-        run: |
-          git diff --exit-code -- packages/app-kit/kit.api.md && test -z "$(git status --porcelain -- packages/app-kit/kit.api.md)" || {
-            echo "::error::What App pages can import from the kit changed: commit packages/app-kit/kit.api.md as the build wrote it (node packages/compiler/build.ts), and add an entry to packages/app-kit/CHANGELOG.md (vp run check:kit-changelog names its hash)."
-            exit 1
-          }
-      - if: github.event_name != 'push'
-        uses: ./.github/actions/release-checks
-        with:
-          release: release-out
-      # On a push to main, where this is the commit's only build, only core
-      # bundled again, byte for byte as the release built it
-      # (scripts/release/core-bundle-repeat.ts): a push's build is the one
-      # main publishes. The rest passed on the same tree in the merge
-      # queue, and a slow runner here would hold the release back.
-      - if: github.event_name == 'push'
-        run: vp run release:core-repeat release-out
+      # Core bundled again, into another directory, must come out byte for
+      # byte as the release built it (scripts/release/core-bundle-repeat.ts):
+      # this build is the one main publishes. The other release checks
+      # passed on the same tree in the merge queue (release-checks), and a
+      # slow runner here would hold the release back.
+      - run: vp run release:core-repeat release-out
       # Every file but the build's `.grasp-release` marker, which only
       # release:build reads. The download checks the artifact's digest, and
       # each job that uses it checks every file against the manifest again.
-      - if: github.event_name == 'push'
-        id: upload
+      - id: upload
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release
@@ -1144,11 +1143,12 @@ jobs:
   # the frontend's and core's builds, and release:build ran a median 107 s
   # on pull requests against 85.5 s on pushes to main, which skip the admin
   # (November 2026). On a push to main, Deploy platform builds it for real.
-  # Part of the required `check` (above), with platform-dry-run, which
-  # deploys what it built as far as that goes without the account.
+  # In the merge queue (and a run by hand and the nightly run), part of the
+  # required `check` (above), with platform-dry-run, which deploys what it
+  # built as far as that goes without the account.
   admin-build:
     name: admin-build
-    if: github.event_name != 'push'
+    if: contains(fromJSON('["merge_group", "workflow_dispatch", "schedule"]'), github.event_name)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -1180,11 +1180,12 @@ jobs:
   # config isn't the one it should be: a changed Vite plugin shows here)
   # with stand-ins for what the deploy looks up, and cf's dry run of each;
   # wrangler's of the router and the gateway (production's, which builds no
-  # container image). Part of the required `check` (above).
+  # container image). In the merge queue, part of the required `check`
+  # (above).
   platform-dry-run:
     name: platform-dry-run
     needs: admin-build
-    if: github.event_name != 'push'
+    if: contains(fromJSON('["merge_group", "workflow_dispatch", "schedule"]'), github.event_name)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

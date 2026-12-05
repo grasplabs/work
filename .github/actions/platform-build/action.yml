@@ -8,7 +8,7 @@
 # builder's image layers the same), uploaded as it is, not zipped.
 #
 # For a job that holds no secret and can't ask for an OIDC token (Deploy
-# platform's build, and CI's admin-build for every pull request): what the
+# platform's build, and CI's admin-build in the merge queue): what the
 # build runs reaches nothing but this artifact. The deploy takes it by its
 # id, as untrusted input (scripts/platform-artifact.ts): only these outputs,
 # and of each Worker's only its code and static files; the Worker's config
