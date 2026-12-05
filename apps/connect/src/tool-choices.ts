@@ -66,7 +66,10 @@ import type { McpTool } from "./mcp.ts";
 // its server lists again by that name, which may be another tool: every
 // read of its connection's list that is kept, changed or not, clears each
 // choice of a tool it doesn't hold, or the list kept until then didn't
-// (but one emptied by signing in again), in the batch that keeps the list
+// (but one emptied by signing in again, which keeps choices by name: one
+// left from before this rule whose tool the first read after lists again
+// stays, held as any Write or checked as any Read is at every call), in
+// the batch that keeps the list
 // and counted in its one `connector.tools.changed` (mcp-connectors.ts
 // `currentList`; an unchanged list is kept alone only while no choice
 // names a tool outside it, checked in that statement), and one

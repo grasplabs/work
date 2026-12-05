@@ -765,8 +765,13 @@ const currentList = async (
   // nothing reads into again) is cleared, and recorded, as a changed list's
   // are, below; so is any this statement didn't keep, which there keeps
   // nothing either when another read kept its list first. So a choice left
-  // over is cleared at its connection's next kept read, whichever way it
-  // goes, by the same rule, with no migration to find it first.
+  // over is cleared at its connection's next kept read, by the same rule,
+  // with no migration to find it first; but for a connection signed in
+  // again before any such read: that empties the list kept on purpose and
+  // keeps choices by name, so one whose tool the first read lists again
+  // stays. Accepted, as it needs a choice left from before this rule, a
+  // Write is always held for its person, and a Read is checked against
+  // the tool as listed now at every call.
   const kept = await keptTools(env.DB, connection.id);
   if (
     kept.toSorted(byName).map(toolJson).join("\n") ===
