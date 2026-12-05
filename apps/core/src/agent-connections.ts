@@ -186,10 +186,10 @@ export interface AgentCallResult {
 /**
  * `error` as the chat's code gets it: a tool's own error
  * (`connect.action_failed`) with what its server said in it, as one
- * string (a structured error as its JSON), cut, as one string literal:
- * in its `output`, for code that reads it, and in its message, so the
- * model can act on the reason and the person reads it where the step
- * failed; the literal is one line, so where the words end is plain even
+ * string (a structured error as its JSON), cut, as one string literal
+ * in its message, which is all a script hears of an error (pi's code
+ * mode), so the model can act on the reason and the person reads it
+ * where the step failed; the literal is one line, so where the words end is plain even
  * with the run's stack after them. The run read them from outside (`call`
  * records the error's output as read), so the model reads them as
  * outside data, a value in the run's result whose `readFrom` names the

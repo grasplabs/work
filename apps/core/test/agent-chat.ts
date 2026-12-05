@@ -741,14 +741,16 @@ export const decidedNotes = (provider: FakeProvider): string[] => [
 /**
  * What the turn in which the chat's agent heard how its person's decided
  * changes went (`<decided>`) answered, once it ended: started by the
- * chat's object once the changes ran, so waited for first.
+ * chat's object once the changes ran, so waited for first, past the
+ * `heard` notes its provider was sent before.
  */
 export const decidedTurnEnded = async (
-  chat: AskedChat & { provider: FakeProvider }
+  chat: AskedChat & { provider: FakeProvider },
+  heard = 0
 ): Promise<string> => {
   await vi.waitFor(
     () => {
-      expect(decidedNotes(chat.provider)).not.toHaveLength(0);
+      expect(decidedNotes(chat.provider).length).toBeGreaterThan(heard);
     },
     { timeout: 20_000, interval: 50 }
   );
@@ -773,8 +775,9 @@ export const askHolding = async (
 ): Promise<string> => {
   const asked = await asking;
   expect(asked.outcome).toBe("waiting");
+  const heard = decidedNotes(chat.provider).length;
   await decide(await waitingStep(person, chat.chat.id, count));
-  return await decidedTurnEnded(chat);
+  return await decidedTurnEnded(chat, heard);
 };
 
 /**

@@ -505,12 +505,21 @@ const consoleBlock =
   /\n?<console_output>\n(?<lines>[\s\S]*?)\n<\/console_output>\n?/u;
 
 /**
+ * What pi puts around a script's output it cut to its token budget
+ * (`formatResult`): how much there was before it, and where the whole of
+ * it would be kept after it, which a sandbox here has nowhere to keep.
+ */
+const piCut =
+  /^Warning: truncated output \(original token count: \d+\)\nTotal output lines: \d+\n\n(?<kept>[\s\S]*?)\n\n\[(?:Full output: |Could not save the full output: )[^\n]*\]$/u;
+
+/**
  * A script's result as the model reads it, as every result is
  * (`describeRun`), from what pi says of it (`text`, after its header):
  * what it logged (pi's `console` block) apart, then the rest of what it
  * output and returned, as the value it is where it is one JSON value; or,
  * for a script that didn't complete, how it ended and why, in pi's
- * words. Redacted, with what it read from. `held` names the change it
+ * words; marked cut where pi cut it to its budget. Redacted, with what
+ * it read from. `held` names the change it
  * made that waits for the person, whose outcome the chat's next turn
  * hears.
  */
@@ -519,13 +528,18 @@ export const describeScript = (
   readFrom: readonly OutsideRead[],
   held: readonly string[]
 ): string => {
-  const logged = consoleBlock.exec(text);
+  const cut = piCut.exec(text);
+  const output = cut?.groups?.kept ?? text;
+  const logged = consoleBlock.exec(output);
   const logs = logged?.groups?.lines?.split("\n") ?? [];
-  const rest = (logged === null ? text : text.replace(logged[0], "\n")).trim();
+  const rest = (
+    logged === null ? output : output.replace(logged[0], "\n")
+  ).trim();
+  const ended = cut === null ? {} : { cut: true };
   return describeRun(
     status === "completed"
-      ? { status, logs, ...(rest === "" ? {} : { result: rest }) }
-      : { status, logs, error: rest },
+      ? { status, logs, ...ended, ...(rest === "" ? {} : { result: rest }) }
+      : { status, logs, ...ended, error: rest },
     readFrom,
     held.map((id) => ({ held: id, status: "waiting" }))
   );
