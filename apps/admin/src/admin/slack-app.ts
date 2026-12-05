@@ -7,8 +7,9 @@
  * It asks for no more than connect lets core send (connect's
  * src/channels.ts, `slackMethods`) and the door reads: writing its own
  * messages, reading the direct messages people send it and their
- * conversations' kind, and who someone is. No channel history, no
- * files, no user scopes, no admin, and nothing in channels it isn't in.
+ * conversations' kind, and who someone is, with their address. No
+ * channel history, no files, no user scopes, no admin, and nothing in
+ * channels it isn't in.
  * Its bot token (`xoxb-`) and signing secret are then set as the
  * client's sealed secrets (apps/deployer/src/deploy/sealed-secrets.ts).
  */
@@ -22,6 +23,9 @@ export const slackBotScopes = [
   "im:history",
   "im:read",
   "users:read",
+  // Their address: a link to sign in by links their account only for the
+  // person signed in to Grasp with it.
+  "users:read.email",
 ] as const;
 
 /** Where Slack posts to the client's core, with `hostname` its host. */
