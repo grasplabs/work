@@ -288,7 +288,7 @@ describe("sharing an App that recalled a team's Brain", () => {
     const before = await shareWithTeam();
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
       ).bind(removed, now),
       env.DB.prepare(
         "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"

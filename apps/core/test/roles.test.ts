@@ -107,7 +107,7 @@ describe("a removed member", () => {
     const admin = await signedInAs("admin");
     // As if deleting the membership failed after the removal was recorded.
     await env.DB.prepare(
-      "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+      "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
     )
       .bind(admin.userId, Date.now())
       .run();

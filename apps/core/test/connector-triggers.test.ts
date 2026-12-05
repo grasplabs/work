@@ -1346,7 +1346,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     };
     const suspended = async (at: number | null) => {
       await env.DB.prepare(
-        "UPDATE members SET suspended_at = ?, suspended_by = ? WHERE user_id = ?"
+        "UPDATE users SET banned = ?1 IS NOT NULL, ban_reason = ?2, banned_at = ?1 WHERE id = ?3"
       )
         .bind(at, at === null ? null : "directory", admin.userId)
         .run();
