@@ -25,12 +25,16 @@ import { generatedModule } from "../src/workflow-builds.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import { matchHashOf } from "../src/workflows/event-matches.ts";
 import {
+  enterMatchWait,
   keptPerSource,
   sweepEventWaits,
+  waitsPerDelivery,
 } from "../src/workflows/event-waits.ts";
 import { RunHost } from "../src/workflows/host.ts";
 import type { HostHooks, RunStep } from "../src/workflows/host.ts";
+import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
 import {
   attemptHostMethods,
@@ -1058,6 +1062,40 @@ describe(
         status: 202,
         full: keptPerSource,
       });
+    });
+
+    it("hands an event to every run waiting on its match in its one delivery, more than a connection's event reaches in one", async () => {
+      const paying = await paymentWorkflow();
+      const matchHash = await matchHashOf("/invoice", "INV-1");
+      const runs: string[] = [];
+      for (let at = 0; at < waitsPerDelivery + 3; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another
+        const runId = await waitingRun(paying, "INV-1");
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const run = await callingRunOf(env, paying.workflow.id, runId);
+        if (run === undefined) {
+          throw new Error(`Run ${runId} isn't live`);
+        }
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await enterMatchWait(
+          env,
+          {
+            run,
+            step: "awaitPaid",
+            binding: "payments",
+            types: [paid],
+            matchHash,
+          },
+          Date.now() + 3_600_000
+        );
+        runs.push(runId);
+      }
+      const status = await send(paying.source, invoice("INV-1"));
+
+      expect({
+        status,
+        inboxes: await Promise.all(runs.map(inboxOf)),
+      }).toStrictEqual({ status: 202, inboxes: runs.map(() => ["INV-1"]) });
     });
 
     it("hands the kept event it took once, when core was killed before it said so, and takes no other", async () => {

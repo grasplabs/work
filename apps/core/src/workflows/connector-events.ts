@@ -12,16 +12,19 @@ import {
 
 import {
   startConnectorTriggers,
+  triggerListenerCount,
   triggerListeners,
 } from "./connector-triggers.ts";
 import {
+  deliveryCost,
   deliveryQueries,
-  queriesPerEvent,
-  queriesPerHandOff,
+  eventsPerMinute,
+  newTally,
   routeConnectorEvent,
+  waitListenerCount,
   waitListeners,
 } from "./event-waits.ts";
-import type { HandOffs } from "./event-waits.ts";
+import type { DeliveryTally } from "./event-waits.ts";
 import { stampedEventRun } from "./mail-stamps.ts";
 
 // Events connections report, to independent workflows' connector
@@ -50,7 +53,7 @@ import { stampedEventRun } from "./mail-stamps.ts";
 export const deliverConnectorEvent = async (
   env: Env,
   input: unknown,
-  tally?: HandOffs
+  tally: DeliveryTally = newTally()
 ): Promise<{ runs: number }> => {
   const delivered = workflowErrors.parse(
     "workflow.invalid",
@@ -64,6 +67,7 @@ export const deliverConnectorEvent = async (
   // nothing of the event.
   const same = await sha256Hex(JSON.stringify([event.connection, event.id]));
   const stamped = await stampedEventRun(env, delivered);
+  tally.stamped = delivered.stamp !== undefined;
   // Triggers first: they never wait on a waiting run's owner's object
   // (event-waits.ts `keyedIn`), nor on how many runs wait.
   const triggered = await startConnectorTriggers(
@@ -75,12 +79,7 @@ export const deliverConnectorEvent = async (
     (started) => ({ started }),
     (error: unknown) => ({ error })
   );
-  const routed = await routeConnectorEvent(
-    env,
-    event,
-    stamped?.runId,
-    tally ?? { count: 0 }
-  );
+  const routed = await routeConnectorEvent(env, event, stamped?.runId, tally);
   if ("error" in triggered) {
     throw triggered.error;
   }
@@ -148,27 +147,37 @@ export const listenersOf = async (env: Env): Promise<EventListener[]> => {
  * won't wake (event-waits.ts `enterMatchWait`). A read, not part of the
  * wait's write: what connect is told of is the triggers' and approvals'
  * rows, which the wait's own row doesn't change, and any of them may
- * change a minute later all the same.
+ * change a minute later all the same. Two counts while there are no more
+ * listeners than connect is told of, as nearly always; past that, the
+ * listing connect is told.
  */
 export const listened = async (
   env: Env,
   wanted: readonly EventListener[]
 ): Promise<boolean> => {
+  const [triggers, waits] = await Promise.all([
+    triggerListenerCount(env),
+    waitListenerCount(env),
+  ]);
+  if (triggers + waits <= eventListenersMax) {
+    // Each once in both lists, so none of them is left out.
+    return true;
+  }
   const all = await listenersUpToCap(env);
   const told = new Set(all.slice(0, eventListenersMax).map(listenerKey));
   return wanted.every((listener) => told.has(listenerKey(listener)));
 };
 
 /**
- * Events one clock run delivers, at most: as many as its share of D1
- * queries (event-waits.ts `deliveryQueries`) allows, fewer in tests
- * (`CONNECTOR_EVENTS_PER_RUN`).
+ * Events one clock run delivers, at most: `eventsPerMinute`, fewer in
+ * tests (`CONNECTOR_EVENTS_PER_RUN`), and fewer still when those reaching
+ * waits spend its share of D1 queries first (`pumpConnectorEvents`).
  */
 const eventsPerRun = (env: Env): number => {
   const configured = Number(env.CONNECTOR_EVENTS_PER_RUN);
   return Number.isInteger(configured) && configured > 0
     ? configured
-    : Number.POSITIVE_INFINITY;
+    : eventsPerMinute;
 };
 
 /**
@@ -179,7 +188,7 @@ const eventsPerRun = (env: Env): number => {
 const deliverOne = async (
   env: Env,
   { event }: OutboxedConnectorEvent,
-  tally: HandOffs
+  tally: DeliveryTally
 ): Promise<"done" | "failed" | "rejected"> => {
   let parsed: unknown;
   try {
@@ -203,8 +212,9 @@ const deliverOne = async (
 /**
  * Every minute, from the clock: tells connect who listens for
  * events where, then delivers the events it read, in order, until it
- * spent its share of D1 queries (event-waits.ts `deliveryQueries`, by
- * what each delivery made) or delivered `eventsPerRun`, and settles
+ * delivered `eventsPerRun` or spent its share of D1 queries
+ * (event-waits.ts `deliveryQueries`), each charged what its delivery made
+ * (`deliveryCost`: one read for an event no wait may take), and settles
  * them; the rest wait for the next run, neither tried nor dropped. Those
  * read before are delivered even when telling connect fails.
  */
@@ -227,10 +237,10 @@ export const pumpConnectorEvents = async (env: Env): Promise<void> => {
     if (spent >= deliveryQueries || delivered >= most) {
       break;
     }
-    const tally: HandOffs = { count: 0 };
+    const tally = newTally();
     // oxlint-disable-next-line no-await-in-loop -- one event at a time
     settled[await deliverOne(env, outboxed, tally)].push(outboxed.id);
-    spent += queriesPerEvent + tally.count * queriesPerHandOff;
+    spent += deliveryCost(tally);
     delivered += 1;
   }
   if (taken.length > 0) {

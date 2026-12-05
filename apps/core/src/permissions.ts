@@ -84,9 +84,8 @@ import {
 } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
-  personalKeptOf,
+  deletedPayloadsGone,
   unusedKeptDeleted,
-  unusedPayloadsDeleted,
 } from "./workflows/kept-events.ts";
 
 // Permission records and the one check every server path runs. A person
@@ -1462,8 +1461,7 @@ const endPermission = async (
   const onConnection =
     found.objectType === "connection" && found.subjectType === "workflow";
   const connections = sql`(${found.objectId})`;
-  const kept = onConnection ? await personalKeptOf(env, connections) : [];
-  const [[revoked]] = await auditedBatch(env, db, [
+  const results = await auditedBatch(env, db, [
     db
       .update(permissions)
       .set({ status: "revoked", revokedBy: by.userId, revokedAt })
@@ -1491,9 +1489,13 @@ const endPermission = async (
           ),
         ]
       : []),
+    // Last, so the batch's last results are the events it deleted.
     ...(onConnection ? unusedKeptDeleted(db, connections) : []),
   ]);
-  await unusedPayloadsDeleted(env, kept);
+  const [[revoked]] = results;
+  if (onConnection) {
+    await deletedPayloadsGone(env, results);
+  }
   if (!revoked) {
     await requireStillAdmin(env, by);
     const now = (await findRow(env, found.id)) ?? found;

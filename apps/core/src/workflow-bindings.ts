@@ -42,9 +42,8 @@ import { envelopedSchemaText } from "./workflows/connector-schemas.ts";
 import { eventListenSchema, outsideTypesOf } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import {
-  personalKeptOf,
+  deletedPayloadsGone,
   unusedKeptDeleted,
-  unusedPayloadsDeleted,
 } from "./workflows/kept-events.ts";
 
 // Approved bindings of independent workflows (platform specification 13.2):
@@ -653,7 +652,6 @@ export const approveWorkflowBinding = async (
   const connections = bindingConnectionsSql(
     sql`approval.workflow_resource_id = ${workflow.id} AND approval.alias = ${alias}`
   );
-  const kept = await personalKeptOf(env, connections);
   const consentedGrant =
     consentedBy === null ||
     !("permissionId" in target) ||
@@ -662,7 +660,7 @@ export const approveWorkflowBinding = async (
       : await workflowPermission(env, workflow.id, target.permissionId);
   const consentedOn = consentedGrant?.objectId;
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const results = await auditedBatch(env, db, [
     db
       .update(workflowBindingApprovals)
       .set({
@@ -712,10 +710,11 @@ export const approveWorkflowBinding = async (
       workflow.id,
       sql`EXISTS (SELECT 1 FROM workflow_binding_approvals WHERE id = ${row.id})`
     ),
-    // The earlier approval's personal kept events with no use left.
+    // The earlier approval's personal kept events with no use left; last,
+    // so the batch's last results are the events it deleted.
     ...unusedKeptDeleted(db, connections),
   ]);
-  await unusedPayloadsDeleted(env, kept);
+  await deletedPayloadsGone(env, results);
   const stored = await drizzle(env.DB)
     .select()
     .from(workflowBindingApprovals)
@@ -755,8 +754,7 @@ export const revokeWorkflowBinding = async (
   const connections = bindingConnectionsSql(
     sql`approval.id = ${parsed.data} AND approval.workflow_resource_id = ${workflow.id}`
   );
-  const kept = await personalKeptOf(env, connections);
-  await auditedBatch(env, db, [
+  const results = await auditedBatch(env, db, [
     db
       .update(workflowBindingApprovals)
       .set({ status: "revoked", revokedBy: by.userId, revokedAt })
@@ -775,10 +773,11 @@ export const revokeWorkflowBinding = async (
       detail: { approval: parsed.data },
     }),
     nextGeneration(db, workflow.id, revoked),
-    // Its personal kept events with no use left.
+    // Its personal kept events with no use left; last, so the batch's
+    // last results are the events it deleted.
     ...unusedKeptDeleted(db, connections),
   ]);
-  await unusedPayloadsDeleted(env, kept);
+  await deletedPayloadsGone(env, results);
 };
 
 /**
