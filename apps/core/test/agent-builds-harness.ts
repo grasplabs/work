@@ -253,11 +253,11 @@ export const createdApp = async (
 export const writing = (changes: Record<string, string>): string =>
   `await tools.buildWrite({ app: app.id, changes: ${JSON.stringify(changes)}, revision: (await tools.buildFiles({ app: app.id })).revision })`;
 
-/** A write or a create refused for the workflows it would add, naming them. */
-export const noWorkflows = (issues: string[]) => ({
-  message: appErrors.create("app.no_workflows").message,
-  issues,
-});
+/**
+ * A write or a create refused for the workflows it would add, as a script
+ * hears it: the refusal's text alone.
+ */
+export const noWorkflows = appErrors.create("app.no_workflows").message;
 
 /** The model renames the Ledger in its AGENTS.md, with `editFile`. */
 export const editing = (app: string) =>

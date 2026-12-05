@@ -2,6 +2,7 @@ import { brainOf } from "@grasp-os/brain-next/contract";
 import { v } from "@grasp-os/runtime/app";
 import { readDefinition } from "@grasp-os/runtime/definition";
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { functionErrors } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import {
   appIdSchema,
@@ -588,10 +589,13 @@ const ranOf = async (
 
 // A chat.
 
-/** Code that returns what `tools.brainRecall(request)` answered, or its code. */
+/**
+ * Code that returns what `tools.brainRecall(request)` answered, or the
+ * refusal's text: all a script hears of a refused call.
+ */
 const recallCode = (request: unknown) =>
   codeStep(
-    `try { return await tools.brainRecall(${JSON.stringify(request)}); } catch (error) { return { failed: error.code ?? "no code", message: String(error.message) }; }`
+    `try { return await tools.brainRecall(${JSON.stringify(request)}); } catch (error) { return { failed: String(error.message) }; }`
   );
 
 /** The `brain.recall` audit events of `onBehalfOf`, once `count` are kept. */
@@ -920,7 +924,9 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     }).toStrictEqual({
       app: [refused, refused, refused, refused],
       run: refused,
-      chat: asked.map(() => refused.failed),
+      chat: asked.map(
+        () => functionErrors.create("permission.invalid_args").message
+      ),
       said: false,
     });
   });

@@ -1,5 +1,8 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import { appErrors } from "@grasp-os/shared/apps";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
+import { functionErrors } from "@grasp-os/shared/functions";
+import { permissionErrors } from "@grasp-os/shared/permissions";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -100,9 +103,12 @@ const callOf = (release: Release, path: string, input: unknown): string =>
     args: input,
   });
 
-/** Code that makes each call in turn: its result, or the error's code. */
+/**
+ * Code that makes each call in turn: its result, or the refusal's text,
+ * all a script hears of a refused call.
+ */
 const tryEach = (calls: Record<string, string>): string =>
-  `const tried = async (call) => { try { return (await call()).result; } catch (error) { return error.code ?? error.message; } };
+  `const tried = async (call) => { try { return (await call()).result; } catch (error) { return error.message; } };
     const parsed = (text) => JSON.parse(text);
     const results = {};
     ${Object.entries(calls)
@@ -112,6 +118,9 @@ const tryEach = (calls: Record<string, string>): string =>
       )
       .join("\n    ")}
     return results;`;
+
+/** How a script hears the agent refused for want of a permission. */
+const deniedText = permissionErrors.create("permission.denied").message;
 
 /** A builder's Notes App, activated, and the release that runs. */
 const notesApp = async (existing?: Awaited<ReturnType<typeof signedInApi>>) => {
@@ -339,7 +348,7 @@ describe(
         ["read"]
       );
       expect(reading.titles).toStrictEqual({ ok: true, value: [] });
-      expect(reading.create).toBe("permission.denied");
+      expect(reading.create).toBe(deniedText);
       expect(
         z
           .object({ error: z.object({ code: z.string() }) })
@@ -371,7 +380,7 @@ describe(
         }),
         []
       );
-      expect(result.titles).toBe("permission.denied");
+      expect(result.titles).toBe(deniedText);
     });
 
     it("stops a running call's commit once its write grant is revoked", async () => {
@@ -460,7 +469,7 @@ describe(
         { personId: stranger.userId }
       );
       await expect(result()).resolves.toMatchObject({
-        create: "app.not_found",
+        create: appErrors.create("app.not_found").message,
       });
       await expect(titlesOf(notes)).resolves.toStrictEqual({
         ok: true,
@@ -500,7 +509,7 @@ describe(
         []
       );
       await expect(denied.returned()).resolves.toMatchObject({
-        titles: "permission.denied",
+        titles: deniedText,
       });
       await expect(appCalls(denied.chat)).resolves.toStrictEqual([
         { outcome: "refused", reason: "permission.denied" },
@@ -526,7 +535,7 @@ describe(
       );
       expect(result).toStrictEqual({
         text: "appsCall refused its input:\n- /request: expected object, got string",
-        padded: "contract.input_too_large",
+        padded: functionErrors.create("contract.input_too_large").message,
       });
     });
 

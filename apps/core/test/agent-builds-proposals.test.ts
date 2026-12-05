@@ -285,7 +285,7 @@ export const shout = action({
             await call();
             return "done";
           } catch (error) {
-            return { message: error.message, issues: error.details?.issues ?? null };
+            return error.message;
           }
         };
         const results = {};
@@ -304,11 +304,11 @@ export const shout = action({
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     expect(returned(result?.text)).toStrictEqual({
-      added: noWorkflows(["workflows/outtake.ts"]),
-      imported: noWorkflows(["workflows/lib/take.ts"]),
-      // Refused as a whole, naming only the workflow's file: the page
-      // beside it didn't land either.
-      alongside: noWorkflows(["workflows/intake.json"]),
+      added: noWorkflows,
+      imported: noWorkflows,
+      // Refused as a whole: the page beside the workflow's file didn't
+      // land either.
+      alongside: noWorkflows,
       unchanged: [],
     });
   });
