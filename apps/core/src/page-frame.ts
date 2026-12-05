@@ -40,6 +40,7 @@ import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
 import { heldMark, isHeld } from "./build-cache.ts";
+import type { Swept } from "./cleanup.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
@@ -1405,13 +1406,10 @@ export const deleteExpired = async (
  * `frameKeepMs` before `now`, from the clock: in code, not a bucket rule,
  * so it runs wherever core does. One page of one prefix a run, at most
  * `sweepBatch` objects, from where the last run stopped; once a prefix is
- * done, the next run starts the other. Whether a page is left before
- * every prefix was read through once more.
+ * done, the next run starts the other. Full while a page is left before
+ * both prefixes were read through once more.
  */
-export const sweepPageFrames = async (
-  env: Env,
-  now: Date
-): Promise<boolean> => {
+export const sweepPageFrames = async (env: Env, now: Date): Promise<Swept> => {
   const stored = await env.FILES.get(sweepKey);
   const parsed = sweepStateSchema.safeParse(
     stored === null ? undefined : await stored.json()
@@ -1428,7 +1426,10 @@ export const sweepPageFrames = async (
     ? { prefix: state.prefix, cursor: listed.cursor }
     : { prefix: (state.prefix + 1) % sweptPrefixes.length };
   await env.FILES.put(sweepKey, JSON.stringify(next));
-  return next.prefix !== 0 || listed.truncated;
+  return {
+    done: listed.objects.length,
+    full: listed.truncated || next.prefix !== 0,
+  };
 };
 
 /**

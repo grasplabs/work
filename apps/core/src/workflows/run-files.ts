@@ -1218,13 +1218,12 @@ export const runFilesRemoved = (db: ReturnType<typeof drizzle>, runIds: SQL) =>
  * `sweepGraceMs` go from R2, then their rows. What
  * R2 refuses stays, for the next clock run to try again. `now` is the
  * real time as the sweep runs, never the clock's slot, which a late
- * alarm would make shorten the grace. Whether its deletes of chunks
- * stopped at their most, so more may be left.
+ * alarm would make shorten the grace.
  */
 export const sweepRunFiles = async (
   env: Env,
   now: Date = new Date()
-): Promise<boolean> => {
+): Promise<void> => {
   const db = drizzle(env.DB);
   await db
     .update(workflowRunFiles)
@@ -1253,7 +1252,6 @@ export const sweepRunFiles = async (
     eq(workflowRunFiles.state, "deleted"),
     lt(workflowRunFiles.deletedAt, graceEnded)
   );
-  let left = false;
   for (let round = 0; round < deletesPerSweep; round += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one bounded delete after another
     const chunks = await db
@@ -1265,7 +1263,6 @@ export const sweepRunFiles = async (
       )
       .where(due)
       .limit(chunksPerDelete);
-    left = chunks.length === chunksPerDelete;
     if (chunks.length === 0) {
       break;
     }
@@ -1285,5 +1282,4 @@ export const sweepRunFiles = async (
           WHERE chunk.file_id = ${workflowRunFiles.id})`
     )
   );
-  return left;
 };

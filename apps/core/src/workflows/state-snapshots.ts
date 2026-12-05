@@ -6,6 +6,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import type { Swept } from "../cleanup.ts";
 import {
   workflowCandidateRuns,
   workflowStartReceipts,
@@ -82,12 +83,11 @@ export const snapshotOf = async (
 /**
  * Removes up to `snapshotsPerSweep` snapshots that no start's receipt and
  * no test run names any more (their details removed, or their rows
- * swept), checked as the statement runs: whether that many went, so more
- * may be left.
+ * swept), checked as the statement runs.
  */
 export const orphanedSnapshotsRemoved = async (
   db: DrizzleD1Database
-): Promise<boolean> => {
+): Promise<Swept> => {
   const snapshots = workflowStateSnapshots;
   const unnamed = sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
       WHERE ${workflowStartReceipts.stateHash} = ${snapshots.hash})
@@ -98,5 +98,8 @@ export const orphanedSnapshotsRemoved = async (
         WHERE ${unnamed} LIMIT ${snapshotsPerSweep})
       AND ${unnamed}`
   );
-  return removed.meta.changes === snapshotsPerSweep;
+  return {
+    done: removed.meta.changes,
+    full: removed.meta.changes === snapshotsPerSweep,
+  };
 };

@@ -103,9 +103,13 @@ const clearAlarm = async (): Promise<void> => {
   });
 };
 
-/** The start of `period`'s next slot after `from`, a second into it. */
+/** When `period`'s next slot after `from` starts: when a task of it is due. */
+const slotStart = (period: keyof typeof clockPeriods, from: number): number =>
+  (Math.floor(from / clockPeriods[period]) + 1) * clockPeriods[period];
+
+/** A second into `period`'s next slot after `from`: when its alarm comes. */
 const nextSlot = (period: keyof typeof clockPeriods, from: number): number =>
-  (Math.floor(from / clockPeriods[period]) + 1) * clockPeriods[period] + 1000;
+  slotStart(period, from) + 1000;
 
 // The tests share the one clock: each starts past every time one before
 // it reached, a little into a slot.
@@ -131,7 +135,7 @@ const dueTomorrow = async (now: number): Promise<string[]> => {
   const tasks: ClockTaskState[] = await stub().tasks();
   return days.filter(
     (name) =>
-      tasks.find((task) => task.name === name)?.dueAt === nextSlot("day", now)
+      tasks.find((task) => task.name === name)?.dueAt === slotStart("day", now)
   );
 };
 
@@ -200,13 +204,12 @@ describe("the client's clock", () => {
     await alarm();
     const first = await runsByTask();
     expect(ranSince(before, first, all)).toStrictEqual(each(all, 1));
-    // Armed for the next minute's slot; the cleanups that cleared all
-    // they found (here, all but the frames' one, which has its second
-    // prefix to read) are due tomorrow.
+    // Armed for the next minute's slot; the cleanups, which found nothing
+    // to clear, are due tomorrow.
     const caughtUp = await dueTomorrow(now);
     expect({ armed: await alarmAt(), caughtUp }).toStrictEqual({
       armed: nextSlot("minute", now),
-      caughtUp: days.filter((name) => name !== "pages.frames"),
+      caughtUp: days,
     });
 
     // A late alarm, two minutes on: the minute tasks once more, the
@@ -265,7 +268,7 @@ describe("the client's clock", () => {
       links: await scheduleOf("channels.links"),
     }).toStrictEqual({
       left: 1,
-      links: { dueAt: now + clockPeriods.minute, outcome: "ok", failures: 0 },
+      links: { dueAt: slotStart("minute", now), outcome: "ok", failures: 0 },
     });
 
     // A minute on, the rest: then due again only tomorrow. The cleanups
@@ -282,7 +285,7 @@ describe("the client's clock", () => {
       ]),
     }).toStrictEqual({
       left: 0,
-      links: { dueAt: nextSlot("day", now), outcome: "ok", failures: 0 },
+      links: { dueAt: slotStart("day", now), outcome: "ok", failures: 0 },
       ran: { ...each(caughtUp, 0), "channels.links": 1 },
     });
   });
@@ -335,7 +338,7 @@ describe("the client's clock", () => {
       });
     }
     await expect(scheduleOf("audit.retention")).resolves.toStrictEqual({
-      dueAt: nextSlot("quarterHour", now),
+      dueAt: slotStart("quarterHour", now),
       outcome: "failed",
       failures: 4,
     });
@@ -345,7 +348,7 @@ describe("the client's clock", () => {
     at(reached);
     await alarm();
     await expect(scheduleOf("audit.retention")).resolves.toStrictEqual({
-      dueAt: nextSlot("quarterHour", reached),
+      dueAt: slotStart("quarterHour", reached),
       outcome: "ok",
       failures: 0,
     });
@@ -432,7 +435,7 @@ describe("the client's clock", () => {
     }).toStrictEqual({
       leased: { [name]: 0 },
       after: { [name]: 1 },
-      schedule: { dueAt: nextSlot("day", now), outcome: "ok", failures: 0 },
+      schedule: { dueAt: slotStart("day", now), outcome: "ok", failures: 0 },
     });
     // What the dead run still waited on, let go.
     gate.resolve(true);

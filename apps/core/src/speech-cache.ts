@@ -1,6 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { z } from "zod";
 
+import type { Swept } from "./cleanup.ts";
 import { jsonOf } from "./request-body.ts";
 
 // Lines said before, kept in the deployment's file bucket (`FILES`), so a
@@ -144,14 +145,13 @@ export const forgetStored = async (
 /**
  * Deletes lines kept longer than a month, and any kept flat, from the
  * clock: in code, not a bucket rule, so it runs wherever core does. One page of the prefix a
- * run, from where the last run stopped: whether a page is left. A line
- * said again after it was kept a month is said anew and kept again, so
- * nothing is ever older.
+ * run, from where the last run stopped. A line said again after it was
+ * kept a month is said anew and kept again, so nothing is ever older.
  */
 export const sweepSpokenLines = async (
   env: Pick<Env, "FILES">,
   now: Date
-): Promise<boolean> => {
+): Promise<Swept> => {
   const stored = await env.FILES.get(sweepKey);
   const parsed = sweepSchema.safeParse(
     stored === null ? undefined : jsonOf(await stored.text())
@@ -175,5 +175,5 @@ export const sweepSpokenLines = async (
   await (listed.truncated
     ? env.FILES.put(sweepKey, JSON.stringify({ cursor: listed.cursor }))
     : env.FILES.delete(sweepKey));
-  return listed.truncated;
+  return { done: listed.objects.length, full: listed.truncated };
 };

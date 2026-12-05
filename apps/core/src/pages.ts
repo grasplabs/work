@@ -54,6 +54,7 @@ import {
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
+import type { Swept } from "./cleanup.ts";
 import { appPackageModules, packageTypesOf } from "./packages/build.ts";
 import type { PackageBuildEnv, PackageTypesNow } from "./packages/build.ts";
 import type { FrameCode, SealedCode } from "./page-frame.ts";
@@ -684,9 +685,9 @@ const buildSweepSchema = z.strictObject({
  * does. An entry in use is written again as it is read, once a week at
  * most (build-cache.ts), so only those nothing read go. One page of the
  * cache a run, at most `buildSweepBatch` entries, from where the last run
- * stopped: whether a page is left.
+ * stopped.
  */
-export const sweepBuilds = async (env: Env, now: Date): Promise<boolean> => {
+export const sweepBuilds = async (env: Env, now: Date): Promise<Swept> => {
   const stored = await env.FILES.get(buildSweepKey);
   const parsed = buildSweepSchema.safeParse(
     stored === null ? undefined : await stored.json()
@@ -715,7 +716,7 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<boolean> => {
       ...(listed.truncated ? { cursor: listed.cursor } : {}),
     })
   );
-  return listed.truncated;
+  return { done: listed.objects.length, full: listed.truncated };
 };
 
 /** How long the compiler's and the type checker's calls may take, one after the other. */

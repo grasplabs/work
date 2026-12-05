@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { auditedBatch, keepEvent, outboxedEvent } from "./audit-outbox.ts";
+import type { Swept } from "./cleanup.ts";
 import { chatTurns, modelUsage, providerHealth } from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
 import { spendKeysOf, spendMonth } from "./model-spend.ts";
@@ -250,13 +251,12 @@ const usageSweptAtMost = 1000;
  * Deletes usage rows, and chat turns' records (turn-records.ts), older
  * than {@link usageKeptDays}, at most {@link usageSweptAtMost} of each a
  * run, oldest first, from the clock: the spend overview reads months,
- * never older than a year back. Whether either stopped at its most, so
- * more may be left.
+ * never older than a year back.
  */
 export const sweepModelUsage = async (
   env: Pick<Env, "DB">,
   now: Date
-): Promise<boolean> => {
+): Promise<Swept> => {
   const before = new Date(now.getTime() - usageKeptDays * 24 * 60 * 60 * 1000);
   const db = drizzle(env.DB);
   const [usage, turns] = await db.batch([
@@ -287,8 +287,10 @@ export const sweepModelUsage = async (
         )
       ),
   ]);
-  return (
-    usage.meta.changes === usageSweptAtMost ||
-    turns.meta.changes === usageSweptAtMost
-  );
+  return {
+    done: usage.meta.changes + turns.meta.changes,
+    full:
+      usage.meta.changes === usageSweptAtMost ||
+      turns.meta.changes === usageSweptAtMost,
+  };
 };

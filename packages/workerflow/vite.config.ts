@@ -38,6 +38,7 @@ export default defineProject({
           MISWAITED: { className: "MiswaitedRuns", useSQLite: true },
 
           MISTIMED: { className: "MistimedRuns", useSQLite: true },
+          DAILY_CLOCK: { className: "DailyClock", useSQLite: true },
         },
       },
     }),

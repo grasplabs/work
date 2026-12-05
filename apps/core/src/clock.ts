@@ -1,7 +1,6 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   ClockObject,
-  clockPeriods,
   clockStarter as starter,
 } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
@@ -19,6 +18,7 @@ import { completeOwedRemovals } from "./brain-uploads.ts";
 import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
+import { cleanup } from "./cleanup.ts";
 import { drainAuditOutboxesNoticing } from "./connector-source-notices.ts";
 import { refreshDailySignals } from "./daily-signals.ts";
 import { readDirectories } from "./directory-people.ts";
@@ -64,25 +64,6 @@ import { repairWakes } from "./workflows/wakes.ts";
 // least once per slot of its period with its own durable state, on the
 // clock's alarm. Core has no cron: a Workers for Platforms user Worker
 // can't.
-
-/**
- * A cleanup of what is kept past its time: run once a day, a second past
- * midnight UTC, and a minute on again while `clear` says a run left more
- * than it may clear at once, until it has caught up. What it clears is
- * judged by its time wherever it is read, so whether it goes within a
- * quarter hour, as it did, or within a day changes nothing for anyone.
- */
-const cleanup = (
-  name: string,
-  clear: (env: Env, at: Date) => Promise<boolean>
-): ClockTask<Env> => ({
-  name,
-  period: "day",
-  run: async (env, at) =>
-    (await clear(env, at))
-      ? new Date(at.getTime() + clockPeriods.minute)
-      : undefined,
-});
 
 /**
  * Every task, in the order each alarm starts the ones due. Each runs
@@ -294,18 +275,39 @@ export const clockTasks: readonly ClockTask<Env>[] = [
       await auditLog(env).armRetention();
     },
   },
-  // What is kept past its time, cleared once a day (`cleanup`).
+  // Event sources' events kept past their day, and waits past their
+  // deadline (src/workflows/event-waits.ts): every quarter hour, as a
+  // source's expired events count against what it may keep until they
+  // go, and they are promised gone within a day.
+  {
+    name: "workflows.kept_events",
+    period: "quarterHour",
+    run: sweepEventWaits,
+  },
+  // What event sources kept of their deliveries: payloads past their day,
+  // deliveries and counts past their seven
+  // (src/workflows/source-deliveries.ts): every quarter hour, as a
+  // payload is promised gone within a day.
+  {
+    name: "workflows.source_deliveries",
+    period: "quarterHour",
+    run: sweepSourceDeliveries,
+  },
+  // Every quarter hour, as a start's copy never admitted counts against
+  // the run files' limit until it goes; its grace counts from real time,
+  // not the alarm's.
+  {
+    name: "workflows.run_files",
+    period: "quarterHour",
+    run: async (env) => {
+      await sweepRunFiles(env);
+    },
+  },
+  // What is kept past its time, cleared once a day (src/cleanup.ts).
   cleanup("email.kept", deleteExpiredEmail),
   // Connector triggers' holds and tombstones of events long settled or no
   // longer coming (src/workflows/connector-triggers.ts).
   cleanup("workflows.connector_holds", sweepConnectorTriggerHolds),
-  // Event sources' events kept past their day, and waits past their
-  // deadline (src/workflows/event-waits.ts).
-  cleanup("workflows.kept_events", sweepEventWaits),
-  // What event sources kept of their deliveries: payloads past their day,
-  // deliveries and counts past their seven
-  // (src/workflows/source-deliveries.ts).
-  cleanup("workflows.source_deliveries", sweepSourceDeliveries),
   cleanup("channels.links", sweepChannelLinks),
   // Stephen's counts past their week (src/channels/signals.ts): all of
   // them each run.
@@ -317,8 +319,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   cleanup("workflows.run_details", sweepRunDetails),
   // What a lapsed held start was asked to run with (held-starts.ts).
   cleanup("workflows.held_start_inputs", sweepHeldStartInputs),
-  // Its grace counts from real time, not the alarm's.
-  cleanup("workflows.run_files", async (env) => await sweepRunFiles(env)),
   cleanup("pages.frames", sweepPageFrames),
   cleanup("pages.builds", sweepBuilds),
   cleanup("speech.spoken_lines", sweepSpokenLines),

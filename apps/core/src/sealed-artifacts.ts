@@ -3,6 +3,8 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { sweptBoth, sweptNothing } from "./cleanup.ts";
+import type { Swept } from "./cleanup.ts";
 import { sdkArtifactRefs, sdkArtifacts } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
@@ -314,10 +316,9 @@ const strayKeyPattern =
  * generation of a row its reference keeps, so no such key is one a
  * reference names or comes to name. One bounded page a sweep, after the
  * last key the previous sweep listed (`strayCursorKey`), and from the start
- * once the listing ended, so the whole prefix is covered in turn. Whether
- * a page is left.
+ * once the listing ended, so the whole prefix is covered in turn.
  */
-export const sweepStrayKeys = async (env: Env): Promise<boolean> => {
+export const sweepStrayKeys = async (env: Env): Promise<Swept> => {
   const saved = await env.FILES.get(strayCursorKey);
   const startAfter = saved === null ? undefined : await saved.text();
   const page = await env.FILES.list({
@@ -336,9 +337,12 @@ export const sweepStrayKeys = async (env: Env): Promise<boolean> => {
       ? []
       : [{ key, sha256, generation }];
   });
-  const left = page.truncated && last !== undefined;
+  const read: Swept = {
+    done: page.objects.length,
+    full: page.truncated && last !== undefined,
+  };
   if (keys.length === 0) {
-    return left;
+    return read;
   }
   const live = await generationsOf(
     env,
@@ -357,7 +361,7 @@ export const sweepStrayKeys = async (env: Env): Promise<boolean> => {
       });
     }
   }
-  return left;
+  return read;
 };
 
 /** The most unreferenced artifact rows one statement of the sweep deletes. */
@@ -371,10 +375,9 @@ const collectBatches = 20;
  * of seals no row names a day after they were made, then deletes the
  * artifact rows nothing references, `collectBatch` a statement, each
  * checking in the statement that deletes, and their bytes; then one page
- * of stray keys (`sweepStrayKeys`). Whether either stopped at its most,
- * so more may be left.
+ * of stray keys (`sweepStrayKeys`).
  */
-export const sweepArtifacts = async (env: Env, now: Date): Promise<boolean> => {
+export const sweepArtifacts = async (env: Env, now: Date): Promise<Swept> => {
   const db = drizzle(env.DB);
   await db
     .delete(sdkArtifactRefs)
@@ -384,7 +387,7 @@ export const sweepArtifacts = async (env: Env, now: Date): Promise<boolean> => {
         unnamedSql
       )
     );
-  let collected = false;
+  let collected = sweptNothing;
   for (let batch = 0; batch < collectBatches; batch += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
     const gone = await db
@@ -402,11 +405,13 @@ export const sweepArtifacts = async (env: Env, now: Date): Promise<boolean> => {
       });
     // oxlint-disable-next-line no-await-in-loop -- as above
     await deleteKeys(env, gone);
-    collected = gone.length === collectBatch;
-    if (!collected) {
+    collected = {
+      done: collected.done + gone.length,
+      full: gone.length === collectBatch,
+    };
+    if (!collected.full) {
       break;
     }
   }
-  const strays = await sweepStrayKeys(env);
-  return collected || strays;
+  return sweptBoth(collected, await sweepStrayKeys(env));
 };

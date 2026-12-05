@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
+import type { Swept } from "../cleanup.ts";
 import {
   connectorTriggerHolds,
   permissions,
@@ -714,16 +715,17 @@ const sweepBudgetMs = 5000;
  * places in their hourly rooms past their hour, which count for nothing
  * more. {@link sweptPerStatement} rows of each at a time, until none are
  * left or `budgetMs` has passed: what a clock run leaves, the next
- * deletes. Whether it left some.
+ * deletes.
  */
 export const sweepConnectorTriggerHolds = async (
   env: Env,
   now: Date,
   budgetMs = sweepBudgetMs
-): Promise<boolean> => {
+): Promise<Swept> => {
   const holdsBefore = now.getTime() - holdsKeptMs;
   const placesBefore = now.getTime() - hourMs;
   const ends = Date.now() + budgetMs;
+  let done = 0;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- one bounded batch after another
     const [holds, places] = await env.DB.batch([
@@ -734,14 +736,13 @@ export const sweepConnectorTriggerHolds = async (
         "DELETE FROM trigger_hour_slots WHERE rowid IN (SELECT rowid FROM trigger_hour_slots WHERE taken_at <= ? LIMIT ?)"
       ).bind(placesBefore, sweptPerStatement),
     ]);
+    const deleted = (holds?.meta.changes ?? 0) + (places?.meta.changes ?? 0);
+    done += deleted;
     const full =
       (holds?.meta.changes ?? 0) === sweptPerStatement ||
       (places?.meta.changes ?? 0) === sweptPerStatement;
-    if (!full) {
-      return false;
-    }
-    if (Date.now() >= ends) {
-      return true;
+    if (!full || Date.now() >= ends) {
+      return { done, full };
     }
   }
 };

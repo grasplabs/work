@@ -17,6 +17,8 @@ import {
   outboxedIfChanged,
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { sweptBoth } from "./cleanup.ts";
+import type { Swept } from "./cleanup.ts";
 import {
   apps,
   sdkArtifactRefs,
@@ -499,11 +501,9 @@ const deleteRelease = async (
  * The retention sweep (see the header), from the clock: deletes lapsed
  * leases, then the releases nothing keeps, each checked again as it is
  * deleted, with their artifacts, and then the artifacts nothing
- * references. Whether a step stopped at its most, so more may be left: a
- * full batch of releases counts only if one of them went, so a batch that
- * keeps failing is tried again tomorrow, not every minute.
+ * references.
  */
-export const sweepReleases = async (env: Env, now: Date): Promise<boolean> => {
+export const sweepReleases = async (env: Env, now: Date): Promise<Swept> => {
   const db = drizzle(env.DB);
   await db
     .delete(sdkReleasePins)
@@ -521,7 +521,7 @@ export const sweepReleases = async (env: Env, now: Date): Promise<boolean> => {
     .from(sdkReleaseManifests)
     .where(sql`NOT ${referenced(now)}`)
     .limit(sweepBatch);
-  let went = false;
+  let went = 0;
   for (const { app, version } of due) {
     try {
       // One after the other, each checked again as it is deleted.
@@ -534,7 +534,7 @@ export const sweepReleases = async (env: Env, now: Date): Promise<boolean> => {
         now
       );
       if (deleted) {
-        went = true;
+        went += 1;
         log.info("release.deleted", { app, version });
       }
     } catch (error) {
@@ -545,6 +545,8 @@ export const sweepReleases = async (env: Env, now: Date): Promise<boolean> => {
       });
     }
   }
-  const artifacts = await sweepArtifacts(env, now);
-  return (due.length === sweepBatch && went) || artifacts;
+  return sweptBoth(
+    { done: went, full: due.length === sweepBatch },
+    await sweepArtifacts(env, now)
+  );
 };
