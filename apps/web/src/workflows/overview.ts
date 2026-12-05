@@ -1,23 +1,24 @@
 import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
-import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
+import type { ListedWorkflowResource } from "@grasp-os/shared/workflow-resources";
 import type {
+  ListedTrigger,
   TriggerKind,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
 import type { WorkflowSummary } from "@grasp-os/shared/workflows";
 
 import type { CoreConnection } from "../core-connection.ts";
-import { timeoutMs, withTimeout } from "../core.ts";
 import { loadFromCore, orNull } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { listWorkflows } from "./reads.ts";
+import { triggerLabel } from "./trigger-description.ts";
 
 // What the Workflows page shows (workflow-rows.tsx): every workflow the
 // person has a role in, each in the phase it stands in. What is published is what runs, so a workflow runs once a
-// version of it is live (`version`); whether it is paused is on its own
-// record.
+// version of it is live (`version`); whether it is paused, and what starts
+// it, is on its own record.
 
 /**
  * The phases a workflow stands in, in the order the page reads them: what
@@ -76,6 +77,12 @@ export interface OverviewRow {
    * can start it; null otherwise, and while they aren't read.
    */
   blocked: TriggerBlock | null;
+  /**
+   * What starts it: its enabled triggers, oldest first, where the reader
+   * manages them; null where they aren't read (core lists anyone else only
+   * their own, which would read as nothing starting it).
+   */
+  triggers: readonly RowTrigger[] | null;
   /** The reader's role in it: a user sees only their own runs. Null where its record wasn't read. */
   role: MemberRole | null;
   /** The business process it serves, if a builder set one. */
@@ -134,70 +141,11 @@ export const stateOf = (
   return row.blocked === null ? "live" : "blocked";
 };
 
-/**
- * The page's rows, by phase and within one as core listed them (by name):
- * every workflow the person has a role in, each by the name people see
- * (`workflowLabel`).
- */
-const overviewRows = ({
-  listed,
-  resources,
-}: {
-  listed: readonly WorkflowSummary[];
-  /** The workflows' own records, for the process each serves and whether it is paused; none read without them. */
-  resources: readonly WorkflowResource[];
-}): OverviewRow[] => {
-  const records = new Map(resources.map((each) => [each.id, each]));
-  return listed
-    .map((summary): OverviewRow => {
-      const record = records.get(summary.workflowId);
-      return {
-        id: summary.workflowId,
-        name: workflowLabel(summary),
-        phase: phaseOf({
-          live: summary.version !== null,
-          waiting: summary.waiting,
-          failed: summary.failed,
-          paused: record?.paused ?? false,
-        }),
-        paused: record?.paused ?? false,
-        blocked: null,
-        role: record?.role ?? null,
-        process: record?.process ?? null,
-        owner: summary.owner.name,
-        runs: summary.lastRun === null ? null : summary.handled,
-        version: summary.version,
-        waiting: summary.waiting,
-        failed: summary.failed,
-        lastRun: summary.lastRun?.createdAt ?? null,
-      };
-    })
-    .toSorted(
-      (one, other) => phases.indexOf(one.phase) - phases.indexOf(other.phase)
-    );
-};
-
-/**
- * Reads the page's rows: the workflows core lists for the person, and
- * their records beside them, for the process each serves and whether it
- * is paused, left out if they can't be read.
- */
-export const readOverview = async (
-  core: Pick<CoreConnection, "withSession">
-): Promise<Loaded<OverviewRow[]>> =>
-  await loadFromCore(core, async (session) => {
-    const [listed, resources] = await Promise.all([
-      listWorkflows(session),
-      orNull(async () => await session.workflowResources.list()),
-    ]);
-    return overviewRows({ listed, resources: resources ?? [] });
-  });
-
 /** What starts a workflow's runs, as its row's route begins. */
 export interface RowTrigger {
   kind: TriggerKind;
-  /** An email trigger's address, the part before the `@`; null for any other kind. */
-  address: string | null;
+  /** An email trigger's name, its label (never its address); null for none, and for any other kind. */
+  name: string | null;
   /** When a schedule trigger next starts a run; null for any other kind. */
   nextAt: string | null;
   /**
@@ -206,9 +154,6 @@ export interface RowTrigger {
    */
   blocked: TriggerBlock["why"] | null;
 }
-
-/** What starts each workflow, by the workflow's ID: its enabled triggers, oldest first. */
-export type TriggersByWorkflow = ReadonlyMap<string, readonly RowTrigger[]>;
 
 /**
  * Why a trigger starts nothing (`RowTrigger.blocked`): a permission it
@@ -223,7 +168,7 @@ const blockOf = ({
   events,
   stopped,
   source,
-}: WorkflowTrigger): TriggerBlock["why"] | null => {
+}: ListedTrigger): TriggerBlock["why"] | null => {
   const needs = events === null ? [start] : [start, events];
   if (stopped || source?.deleted === true || start === null) {
     return "refused";
@@ -234,9 +179,9 @@ const blockOf = ({
   return needs.every((status) => status === "active") ? null : "waiting";
 };
 
-const rowTrigger = (trigger: WorkflowTrigger): RowTrigger => ({
+const rowTrigger = (trigger: ListedTrigger): RowTrigger => ({
   kind: trigger.kind,
-  address: trigger.address,
+  name: triggerLabel(trigger),
   nextAt: trigger.nextAt,
   blocked: blockOf(trigger),
 });
@@ -257,83 +202,80 @@ const blockOfRows = (own: readonly RowTrigger[]): TriggerBlock | null => {
     : { kind: named.kind, why: named.blocked };
 };
 
-/** Why a workflow with `triggers` (all it has) starts nothing (`blockOfRows`). */
-export const workflowBlock = (
-  triggers: readonly WorkflowTrigger[]
-): TriggerBlock | null =>
-  blockOfRows(triggers.filter(({ enabled }) => enabled).map(rowTrigger));
-
 /**
- * `rows` as their triggers leave them: a live workflow with triggers none
- * of which can start it is blocked (by the first, as its row names it),
- * and stands in the phase that says so (`phaseOf`), needing an admin
- * reading it. Rows whose triggers weren't read stand as they were.
+ * The page's rows, by phase and within one as core listed them (by name):
+ * every workflow the person has a role in, each by the name people see
+ * (`workflowLabel`). A live workflow with triggers none of which can start
+ * it is blocked (by the first, as its row names it), and stands in the
+ * phase that says so (`phaseOf`), needing an admin reading it.
  */
-export const withTriggers = (
-  rows: readonly OverviewRow[],
-  triggers: TriggersByWorkflow,
-  admin: boolean
-): OverviewRow[] =>
-  rows
-    .map((row): OverviewRow => {
-      const blocked = blockOfRows(triggers.get(row.id) ?? []);
+const overviewRows = ({
+  listed,
+  resources,
+  admin,
+}: {
+  listed: readonly WorkflowSummary[];
+  /** The workflows' own records, for the process each serves, whether it is paused and what starts it; none read without them. */
+  resources: readonly ListedWorkflowResource[];
+  /** Whether the reader is an admin, who allows a trigger. */
+  admin: boolean;
+}): OverviewRow[] => {
+  const records = new Map(resources.map((each) => [each.id, each]));
+  return listed
+    .map((summary): OverviewRow => {
+      const record = records.get(summary.workflowId);
+      const paused = record?.paused ?? false;
+      const triggers = record?.triggers?.map(rowTrigger) ?? null;
+      const blocked = blockOfRows(triggers ?? []);
       return {
-        ...row,
-        blocked,
+        id: summary.workflowId,
+        name: workflowLabel(summary),
         phase: phaseOf({
-          live: row.version !== null,
-          waiting: row.waiting,
-          failed: row.failed,
-          paused: row.paused,
+          live: summary.version !== null,
+          waiting: summary.waiting,
+          failed: summary.failed,
+          paused,
           blocked: blocked?.why ?? null,
           admin,
         }),
+        paused,
+        blocked,
+        triggers,
+        role: record?.role ?? null,
+        process: record?.process ?? null,
+        owner: summary.owner.name,
+        runs: summary.lastRun === null ? null : summary.handled,
+        version: summary.version,
+        waiting: summary.waiting,
+        failed: summary.failed,
+        lastRun: summary.lastRun?.createdAt ?? null,
       };
     })
     .toSorted(
       (one, other) => phases.indexOf(one.phase) - phases.indexOf(other.phase)
     );
+};
 
 /**
- * Reads what starts each of `workflows`. Core lists a workflow's triggers
- * one workflow at a time, so this is a read each, side by side; one that
- * can't be read leaves its row without them.
+ * Reads the page's rows, for a reader who is an admin or not: the
+ * workflows core lists for the person, and their records beside them, for
+ * the process each serves, whether it is paused and what starts it, left
+ * out if they can't be read.
  */
-export const readTriggers = async (
+export const readOverview = async (
   core: Pick<CoreConnection, "withSession">,
-  workflows: readonly string[]
-): Promise<TriggersByWorkflow> => {
-  const read = await loadFromCore(
-    core,
-    async (session) =>
-      await Promise.all(
-        workflows.map(
-          async (id) =>
-            [
-              id,
-              // Half a page's limit each: one slow read leaves its row
-              // unread rather than holding the page.
-              await orNull(
-                async () =>
-                  await withTimeout(
-                    session.workflowResources.triggers.list(id),
-                    timeoutMs / 2
-                  )
-              ),
-            ] as const
-        )
-      )
-  );
-  if (read.state !== "ready") {
-    return new Map();
-  }
-  // A workflow whose triggers core didn't list to the reader has no entry:
-  // what starts it is unknown, never "by hand".
-  return new Map(
-    read.data.flatMap(([id, triggers]) =>
-      triggers === null
-        ? []
-        : [[id, triggers.filter(({ enabled }) => enabled).map(rowTrigger)]]
-    )
-  );
-};
+  { admin }: { admin: boolean }
+): Promise<Loaded<OverviewRow[]>> =>
+  await loadFromCore(core, async (session) => {
+    const [listed, resources] = await Promise.all([
+      listWorkflows(session),
+      orNull(async () => await session.workflowResources.list()),
+    ]);
+    return overviewRows({ listed, resources: resources ?? [], admin });
+  });
+
+/** Why a workflow with `triggers` (all it has) starts nothing (`blockOfRows`). */
+export const workflowBlock = (
+  triggers: readonly WorkflowTrigger[]
+): TriggerBlock | null =>
+  blockOfRows(triggers.filter(({ enabled }) => enabled).map(rowTrigger));

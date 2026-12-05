@@ -5,7 +5,7 @@
  */
 import type { AskedApp as ToolApp } from "@grasp-os/shared/admin/admin-integrations";
 
-import type { ClientAdmin } from "../clients/admin.ts";
+import type { ListedAdmin } from "../clients/admin.ts";
 
 /** One company's request for an app. */
 export interface AppAsk {
@@ -40,7 +40,7 @@ export const appKey = (name: string): string =>
  * (`sortAsked`). A company whose core
  * didn't answer says nothing here.
  */
-export const askedApps = (admins: readonly ClientAdmin[]): AskedApp[] => {
+export const askedApps = (admins: readonly ListedAdmin[]): AskedApp[] => {
   const apps = new Map<string, AskedApp>();
   const ordered = admins
     .flatMap((admin) =>
@@ -80,7 +80,7 @@ export const askedApps = (admins: readonly ClientAdmin[]): AskedApp[] => {
  * different things. An app is known by an id that says nothing a company
  * wrote, `asked-<n>`; its name, as a company wrote it, is data beside it.
  */
-export const appsAsked = (admins: readonly ClientAdmin[]): ToolApp[] =>
+export const appsAsked = (admins: readonly ListedAdmin[]): ToolApp[] =>
   askedApps(admins).map((app, index) => ({
     id: `asked-${index + 1}`,
     app: app.name,

@@ -6,7 +6,8 @@ import type { ValueDescriptor } from "../common/value-descriptor.ts";
 // routes as declared with the descriptors of its arguments and its answer.
 // Only running the connector's code says it, so it is read from the
 // connector's isolate, which reaches nothing, and is untrusted: whoever
-// reads it checks it first (the compiler's connector-spec.ts).
+// reads it checks it first, and holds each tool to its manifest's routes
+// and contract (the compiler's `declaredShapesSchema` and `mirrorToolsOf`).
 
 /** A tool as the mirror rule reads it: its routes as declared, and its shapes. */
 export interface DeclaredToolShapes {

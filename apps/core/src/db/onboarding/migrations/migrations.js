@@ -54,6 +54,7 @@ import m0051 from './0051_onboarding_redesign.sql';
 import m0052 from './0052_own_counts_checked.sql';
 import m0053 from './0053_release_leftovers_dropped.sql';
 import m0054 from './0054_no_sender_mail_dropped.sql';
+import m0055 from './0055_erasure_key.sql';
 
   export default {
     journal,
@@ -112,7 +113,8 @@ m0050,
 m0051,
 m0052,
 m0053,
-m0054
+m0054,
+m0055
     }
   }
   

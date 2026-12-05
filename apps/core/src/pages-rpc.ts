@@ -34,10 +34,12 @@ import { z } from "zod";
 
 import { sealedPages } from "./app-releases.ts";
 import { appFor, findVersion, getApp, listApps, usableApp } from "./apps.ts";
+import { readCall } from "./call-admission.ts";
 import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
 import { isStub } from "./page-callbacks.ts";
 import type { PageCallback } from "./page-callbacks.ts";
+import { buildOf, pageCall } from "./page-calls.ts";
 import {
   deliveryOf,
   delivering,
@@ -56,6 +58,7 @@ import {
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { auditStaffRoute } from "./staff-audit.ts";
 import { Subscription } from "./subscription.ts";
 import {
   confirmPageDecision,
@@ -137,10 +140,12 @@ export const admitted = async (
 };
 
 /**
- * Counts a call of a draft's preview as a request of the person's
- * (`admitted`), for an App whose role core has checked already.
+ * Counts one request of the person's of App `app`'s pages (`admitted`),
+ * for an App whose role core checks already, or checks beside it: a
+ * page's call (`PageFrameRpc.call`), a call of a draft's preview.
+ * `page.rate_limited` past what one person's pages of an App may ask.
  */
-export const admitPreviewCall = async (
+export const countedRequest = async (
   env: Env,
   by: Pick<Identity, "userId">,
   app: AppId
@@ -616,9 +621,54 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
     );
   }
 
+  /**
+   * One call of the App's functions (page-calls.ts): `request` as the
+   * page's client wrote it. The connection's session (read again once its
+   * reading is a few seconds old), what the call is admitted on
+   * (call-admission.ts) and its count against the person's requests of
+   * the App's pages (`countedRequest`) are read together, and nothing of
+   * the call runs until all three pass. A staff member's call is in the
+   * client's audit log by its App, as each is made (staff-audit.ts). A
+   * mutation's commit is answered once the frame shows it in every query
+   * it follows that the commit changed (`QuerySubscriptions.settled`): a
+   * page that awaits it never shows what was there before.
+   */
+  async call(request: string): Promise<unknown> {
+    this.#open();
+    const { env, app, lease, check, userId, queries } = this.#connection;
+    const [by, rows] = await Promise.all([
+      this.#person(),
+      readCall(env, userId, app, buildOf(lease)),
+      countedRequest(env, { userId }, app),
+    ]);
+    await auditStaffRoute(env, by, "app.functions", { app });
+    // Counted and audited, as a request that can't be read always was.
+    if (
+      typeof request !== "string" ||
+      request.length > functionRequestMaxBytes
+    ) {
+      throw pageErrors.create("page.invalid");
+    }
+    return await pageCall(env, {
+      by,
+      rows,
+      lease,
+      request,
+      // Read anew, its membership with it, never the reading the call
+      // began on: what a keyed action's answer is checked against.
+      current: async () => {
+        check.forget?.();
+        return await check();
+      },
+      settled: async (commit) => {
+        await queries.settled(app, commit, this);
+      },
+    });
+  }
+
   async watchQuery(
     request: string,
-    onSnapshot: (snapshot: QuerySnapshotPush) => void
+    onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ): Promise<Subscription> {
     const by = await this.#person();
     const { env, app, lease, queries } = this.#connection;
@@ -640,7 +690,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
       });
     }
     return await this.#hold((ended) =>
-      queries.subscribe(by, id, lease, request, onSnapshot, ended)
+      queries.subscribe(by, id, lease, request, onSnapshot, ended, this)
     );
   }
 

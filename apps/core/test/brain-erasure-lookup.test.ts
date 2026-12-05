@@ -41,6 +41,7 @@ import {
 } from "./brain-next-store-copy.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 import {
   auditedDuring,
@@ -207,12 +208,12 @@ const bucketPutsFailingDuring = async (
   run: () => Promise<void>
 ): Promise<void> => {
   const objectEnv = await runInDurableObject(storeObject(), (instance) => {
-    const own: unknown = Reflect.get(instance, "env");
+    const own: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof own !== "object" || own === null) {
       throw new TypeError("The store has no env");
     }
     const bucket = env.BRAIN_OBJECTS;
-    Reflect.set(instance, "env", {
+    Reflect.set(objectIn(instance), "env", {
       ...own,
       BRAIN_OBJECTS: {
         get: async (key: string) => await bucket.get(key),
@@ -229,7 +230,7 @@ const bucketPutsFailingDuring = async (
     await run();
   } finally {
     await runInDurableObject(storeObject(), (instance) => {
-      Reflect.set(instance, "env", objectEnv);
+      Reflect.set(objectIn(instance), "env", objectEnv);
     });
   }
 };

@@ -244,13 +244,10 @@ describe("a streaming action", { timeout: 120_000 }, () => {
       failureOf(client.stream(api.echo, {}, { onProgress: ignoreProgress }))
     ).resolves.toMatchObject({ code: "function.mode_mismatch" });
     const reference = { name: api.draft.name, kind: "action" };
-    const single = await post(
-      opened.app,
-      opened.builder,
-      "",
-      JSON.stringify({ reference, args: { topic: "x" } })
-    );
-    await expect(single.json()).resolves.toMatchObject({
+    const single = opened.builder.pages
+      .frame(opened.app, opened.builder.lease)
+      .call(JSON.stringify({ reference, args: { topic: "x" } }));
+    await expect(single).resolves.toMatchObject({
       result: { ok: false, error: { code: "function.mode_mismatch" } },
     });
     const echo = { ...reference, name: api.echo.name };

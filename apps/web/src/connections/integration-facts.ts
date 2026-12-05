@@ -17,7 +17,7 @@ export const aboutOf = (integration: Integration): string | undefined =>
 /**
  * Why this person can't connect it, where they can't: an entry not
  * offered, one that needs the organization's own sign-in app, or a toolkit
- * only admins connect.
+ * or a login app only admins connect.
  */
 export const useWhyNoConnect = () => {
   const { t } = useLingui();
@@ -37,7 +37,8 @@ export const useWhyNoConnect = () => {
       }
       return t`It isn't offered any more, so no one can connect it again.`;
     }
-    return integration.source === "composio" &&
+    return (integration.source === "composio" ||
+      integration.login !== undefined) &&
       integration.connections.length === 0
       ? t`An admin connects this for everyone.`
       : undefined;

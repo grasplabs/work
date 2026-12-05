@@ -1,7 +1,14 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
+import { toolContractOf } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { DeclaredShapes } from "@grasp-os/runtime/connector/declared";
-import { isPathSegment, validateValue } from "@grasp-os/runtime/host";
+import {
+  descriptorFromText,
+  isPathSegment,
+  validateValue,
+} from "@grasp-os/runtime/host";
+import { canonicalText } from "@grasp-os/shared/json";
+import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
 import { servedElsewhere } from "./openapi.ts";
@@ -56,6 +63,60 @@ export interface MirrorTool {
   /** What the tool rules read of it besides its name (tool-names.ts). */
   readonly ruled: RuledShape;
 }
+
+/**
+ * A descriptor as code of unknown origin answered it, checked as one read
+ * from text is (`descriptorFromText`): refused unless it is one.
+ */
+const descriptorSchema = z.unknown().transform((value, context) => {
+  try {
+    return descriptorFromText(JSON.stringify(value));
+  } catch (error) {
+    context.addIssue({
+      code: "custom",
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return z.NEVER;
+  }
+});
+
+/**
+ * Printable ASCII and no space: what a route's target, a base and a
+ * scheme are written in. Nothing a connector says of itself can then start
+ * a line of what the build prints.
+ */
+const unspaced = /^[!-~]+$/u;
+
+/** A route as a connector declares it: `GET /items/{id}`, its host first where it has several. */
+const routeTextSchema = z
+  .string()
+  .max(2048)
+  .regex(/^[A-Z]+ [!-~]+$/u);
+
+/**
+ * {@link DeclaredShapes} as a connector's isolate answered it (connect's
+ * build): anything else is refused, a tool named as no manifest's action
+ * may be (`permissionActionSchema`) and text that isn't a route, a path or
+ * a digest too.
+ */
+export const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
+  base: z.string().max(2048).regex(unspaced).optional(),
+  openapi: z
+    .strictObject({
+      url: z.url().max(2048),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+      scheme: z.string().max(256).regex(unspaced).optional(),
+    })
+    .optional(),
+  tools: z.record(
+    permissionActionSchema,
+    z.strictObject({
+      routes: z.array(routeTextSchema),
+      args: z.record(z.string(), descriptorSchema),
+      returns: descriptorSchema,
+    })
+  ),
+});
 
 /** What breaks the rule: of a tool, or of a route the vendor's names name. */
 export type MirrorProblem =
@@ -583,11 +644,14 @@ const routeKey = ({
  * makes. Each tool is held to its manifest action's routes, which are what
  * connect enforces, as the connector declares them (under its `base`,
  * naming the host where it has several); its shapes' routes must be the
- * same, or the shapes say of one tool what another does. The manifest
+ * same, or the shapes say of one tool what another does. Its shapes must
+ * make its manifest's contract (`toolContractOf`), the JSON Schemas of
+ * its arguments and answer that connect and core check calls by, so the
+ * rule reads what is served; what JSON Schema doesn't say (a trim, a
+ * default, the table an ID names) stays the code's word. The manifest
  * also says what the tool rules read of each tool besides its name
  * (`declarationProblem`). A tool the manifest doesn't have is a problem
- * of its own, as is one the manifest has and the shapes don't. Connect's
- * build calls it as it is, on what a connector's isolate answered.
+ * of its own, as is one the manifest has and the shapes don't.
  */
 export const mirrorToolsOf = (
   declared: DeclaredShapes,
@@ -616,7 +680,7 @@ export const mirrorToolsOf = (
       continue;
     }
     // As the connector declares them: under its base, and naming the
-    // host only where it has several (the runtime's api.ts `routeOf`).
+    // host only where it has several (define.ts `routeOf`).
     const texts = routes.map(
       ({ method, host, path }) =>
         `${method} ${host === single ? "" : host}${path.slice(base.length)}`
@@ -640,6 +704,19 @@ export const mirrorToolsOf = (
       problems.push({
         tool: name,
         message: `Its shapes declare the routes ${shaped.join(", ") || "none"}, and its manifest ${enforced.join(", ") || "none"}: a tool's shapes are of the routes connect lets it call.`,
+      });
+      continue;
+    }
+    const contract = toolContractOf(
+      each.args,
+      each.returns,
+      action.takesFiles === true
+    );
+    if (canonicalText(contract) !== canonicalText(action.contract)) {
+      problems.push({
+        tool: name,
+        message:
+          "Its shapes make other JSON Schemas than its manifest's contract: a tool's shapes are of the arguments and the answer it serves.",
       });
       continue;
     }

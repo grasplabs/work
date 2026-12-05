@@ -8,6 +8,8 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, select } from "@lingui/core/macro";
 
+import { eventNameOf } from "../connections/event-names.ts";
+
 // What starts a trigger's runs, in words: one wording for the workflow's
 // Triggers tab and for an admin deciding what a trigger asked for
 // (activity/pending.tsx), from what the trigger is (`TriggerSummary`).
@@ -28,6 +30,13 @@ const textAt = (config: unknown, ...path: string[]): string | undefined => {
   }
   return typeof node === "string" ? node : undefined;
 };
+
+/** An email trigger's name, its label in the app, as its configuration keeps it; null for none. */
+export const triggerLabel = ({
+  kind,
+  config,
+}: Pick<WorkflowTrigger, "kind" | "config">): string | null =>
+  kind === "email" ? (textAt(config, "name") ?? null) : null;
 
 /** What `trigger` is, from its configuration as its listing has it. */
 export const summaryOf = ({
@@ -86,15 +95,12 @@ export const placeValues = (
 
 /**
  * What starts a run of the trigger `summary` says, in words: `connection`
- * is where a connection trigger listens (`unknown` otherwise), and
- * `address` an email trigger's address, for whoever may see it.
+ * is where a connection trigger listens (`unknown` otherwise). An email
+ * trigger's address is shown on its own, to copy (workflow-triggers.tsx).
  */
 export const triggerDescription = (
   summary: TriggerSummary,
-  {
-    connection = { where: "unknown" },
-    address,
-  }: { connection?: ConnectionPlace; address?: string | null } = {}
+  { connection = { where: "unknown" } }: { connection?: ConnectionPlace } = {}
 ): string => {
   const { kind, schedule } = summary;
   if (kind === "schedule") {
@@ -104,9 +110,10 @@ export const triggerDescription = (
   }
   if (kind === "connector") {
     const { where, account, person } = placeValues(connection);
-    // What its connector says happened, in the connector's own words
-    // (English), as the trigger kept it when it was made.
-    const event = summary.eventDescription;
+    // What its connector says happened: one of the release's own events in
+    // the page's language, any other in the connector's own words as the
+    // trigger kept them when it was made.
+    const event = eventNameOf(summary.event, summary.eventDescription);
     if (event === null) {
       return i18n._(
         msg`When ${select(where, {
@@ -129,11 +136,7 @@ export const triggerDescription = (
     );
   }
   if (kind === "email") {
-    if (address === undefined || address === null) {
-      return i18n._(msg`When an email arrives at its own address`);
-    }
-    const localPart = address;
-    return i18n._(msg`When an email arrives for ${localPart}`);
+    return i18n._(msg`When an email arrives at its own address`);
   }
   const type = summary.event ?? "";
   if (summary.source === null || summary.source.deleted) {

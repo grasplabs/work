@@ -105,9 +105,10 @@ export const archiveRetentionDays = 7 * 365;
 // shorten it.
 //
 // The log runs retention itself, daily, on its alarm (`AuditLog.alarm`),
-// which it arms when it appends an event while none is set (and core's
-// 15-minute clock arms it too, for a deployment that appends
-// nothing). Daily, not at each event's exact deadline: that would archive
+// which sets the next one before anything else, and which an append arms
+// while none is set: a log with nothing in it has nothing to retain, and
+// the first event appended starts retention. Daily, not at each event's
+// exact deadline: that would archive
 // a stretch per event, and each `audit.archived` event would bring an
 // alarm of its own. An event is archived at most a day past retention.
 
@@ -475,15 +476,6 @@ export class AuditLog extends CoreObject {
   }
 
   /**
-   * Arms the retention alarm if none is set (see `#armRetentionIfUnset`):
-   * core's 15-minute clock calls it, so a deployment that appends
-   * nothing after a release still starts retention.
-   */
-  async armRetention(): Promise<void> {
-    await this.#armRetentionIfUnset();
-  }
-
-  /**
    * A retention pass ({@link retainAuditLog}). The next alarm is set a day
    * out first, which also makes it the recovery alarm: a pass cut short
    * (the object evicted, a limit hit) or one that throws (logged) runs
@@ -512,9 +504,9 @@ export class AuditLog extends CoreObject {
 
   /**
    * Sets the alarm from within the alarm. If that fails, the alarm may be
-   * left unset, so this instance forgets it was armed: the next append or
-   * 15-minute clock run arms it again. The error is thrown, so the platform
-   * also retries the alarm, with backoff.
+   * left unset, so this instance forgets it was armed: the next append
+   * arms it again. The error is thrown, so the platform also retries the
+   * alarm, with backoff.
    */
   async #rearm(time: number): Promise<void> {
     try {

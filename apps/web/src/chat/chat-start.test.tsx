@@ -156,11 +156,13 @@ const shown = async (
   const reached = { reach: "reachable", watchers: new Set<() => void>() };
   let modelReads = 0;
   const chats = {
-    models: async () => {
+    offered: async () => {
       modelReads += 1;
-      return await (modelReads === 1 ? models : modelsAgain);
+      return {
+        models: await (modelReads === 1 ? models : modelsAgain),
+        efforts: {},
+      };
     },
-    efforts: async () => await Promise.resolve({}),
     list: async () => await Promise.resolve([]),
     send: async (chatId: string, question: ChatQuestion) => {
       keys.push(`send ${question.key}`);
@@ -286,7 +288,9 @@ const shown = async (
   const goOffline = () => {
     offline = true;
   };
-  return { asked, keys, reach, kept, nameOf, path, goOffline };
+  /** How often the page asked core which models there are. */
+  const modelsRead = () => modelReads;
+  return { asked, keys, reach, kept, nameOf, path, goOffline, modelsRead };
 };
 
 const box = (): HTMLElement => {
@@ -374,7 +378,7 @@ describe("Chat's page from Make something", () => {
 
   it("offers an App's blueprints, each filling the box with a sentence naming it, and makes nothing", async () => {
     const { asked } = await shown(
-      { kind: "app", project: "project-1" },
+      { kind: "app" },
       { kind: "app", blueprints: [blueprint] }
     );
     const offered = ideas();
@@ -512,10 +516,7 @@ describe("Chat's page from Make something", () => {
   });
 
   it("makes the chat with what to make, which it keeps, on the first question", async () => {
-    const { asked, nameOf } = await shown({
-      kind: "app",
-      project: "project-1",
-    });
+    const { asked, nameOf } = await shown({ kind: "app" });
 
     await act(async () => {
       typeInPrompt(box(), "Track the month-end close");
@@ -529,7 +530,7 @@ describe("Chat's page from Make something", () => {
 
     expect({ asked, open: nameOf(activeChat() ?? "") }).toStrictEqual({
       asked: [
-        'create Track the month-end close {"kind":"app","project":"project-1"}',
+        'create Track the month-end close {"kind":"app"}',
         "send chat-1 Track the month-end close",
       ],
       // The chat it made opens, over the page.
@@ -977,7 +978,7 @@ describe("Chat's page from Make something", () => {
 
   it("takes away why a held question didn't go once Try again reads the models", async () => {
     const models = Promise.withResolvers<string[]>();
-    await shown(undefined, undefined, {
+    const { modelsRead } = await shown(undefined, undefined, {
       models: models.promise,
       modelsAgain: Promise.resolve(["openai/gpt-5"]),
     });
@@ -994,7 +995,7 @@ describe("Chat's page from Make something", () => {
       await models.promise.catch(() => {});
     });
     await settled();
-    const before = notes().length;
+    const before = { notes: notes().length, reads: modelsRead() };
 
     await act(async () => {
       buttonNamed("Try again")?.click();
@@ -1002,10 +1003,18 @@ describe("Chat's page from Make something", () => {
     });
     await settled();
 
-    expect({ before, notes: notes(), box: box().textContent }).toStrictEqual({
-      before: 2,
+    expect({
+      before,
+      notes: notes(),
+      box: box().textContent,
+      reads: modelsRead(),
+    }).toStrictEqual({
+      // One read of the models and their efforts as the page loads, and
+      // one more on Try again.
+      before: { notes: 2, reads: 1 },
       notes: [],
       box: "What waits on me today?",
+      reads: 2,
     });
   });
 

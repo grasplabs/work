@@ -22,6 +22,7 @@ import type {
   App,
   AppContents,
   AppOverview,
+  AppReach,
   AppFiles,
   AppVersion,
   ViewedApp,
@@ -41,7 +42,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { dataErrors } from "@grasp-os/shared/stores";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { waitUntil } from "cloudflare:workers";
-import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, isNull, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
@@ -78,6 +79,7 @@ import {
 } from "./audit-outbox.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import {
+  appMembers,
   appVersions,
   apps,
   auditOutbox,
@@ -954,6 +956,7 @@ export const createApp = async (
     draftMadeLiveBy: null,
     draftErasedAt: null,
     draftEraseTriedAt: null,
+    guestSharedAt: null,
   };
   const app = toApp(row);
   const db = drizzle(env.DB);
@@ -1007,7 +1010,10 @@ export const getApp = async (
 export const hasPages = (files: ReadonlyMap<string, string>): boolean =>
   [...files.keys()].some((path) => isPageFile(path));
 
-/** The pages of an App's current version. */
+/**
+ * Whether an App's current version has pages, from its row
+ * (`app_versions.pages`), as `listAppOverviews` reads it: no files are read.
+ */
 export const appContents = async (
   env: Env,
   by: Person,
@@ -1017,30 +1023,53 @@ export const appContents = async (
   if (currentVersion === null) {
     return { version: null, pages: false };
   }
-  const files = new Map(
-    Object.entries(await versionFiles(env, id, currentVersion))
-  );
-  return {
-    version: currentVersion,
-    pages: hasPages(files),
-  };
+  const [row] = await drizzle(env.DB)
+    .select({ pages: appVersions.pages })
+    .from(appVersions)
+    .where(
+      and(eq(appVersions.appId, id), eq(appVersions.version, currentVersion))
+    );
+  return { version: currentVersion, pages: row?.pages ?? false };
+};
+
+/** How `by` reaches `app`, given whether it is shared with them by name. */
+const reachOf = (app: App, by: Person, named: boolean): AppReach => {
+  if (app.owner === by.userId || app.responsible === by.userId) {
+    return "mine";
+  }
+  return named ? "shared" : "company";
 };
 
 /**
  * The Apps `by` has a role in, as `listApps` gives them, each with what
- * `appContents` says of it and where its current version's picture is
- * read: one query, from its current version's row (`app_versions.pages`,
- * `app_versions.picture`), so no files are read.
+ * `appContents` says of it, how `by` reaches it and where its current
+ * version's picture is read: one query, from its current version's row
+ * (`app_versions.pages`, `app_versions.picture`), so no files are read.
  */
 export const listAppOverviews = async (
   env: Env,
   by: Member
 ): Promise<AppOverview[]> => {
-  const rows = await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  const rows = await db
     .select({
       app: apps,
       pages: appVersions.pages,
       picture: appVersions.picture,
+      // Shared with them by name: a row of their own, not a team's they
+      // are in.
+      named: exists(
+        db
+          .select({ one: sql`1` })
+          .from(appMembers)
+          .where(
+            and(
+              eq(appMembers.appId, apps.id),
+              eq(appMembers.memberType, "person"),
+              eq(appMembers.memberId, by.userId)
+            )
+          )
+      ).mapWith(Boolean),
     })
     .from(apps)
     .leftJoin(
@@ -1065,17 +1094,18 @@ export const listAppOverviews = async (
     by,
     found.filter(({ picture }) => picture !== null).map(({ app }) => app.id)
   );
-  return found.map(({ app, pages, picture }) => ({
+  return found.map(({ app, pages, picture, named }) => ({
     app: { ...app, role: builds.has(app.id) ? "builder" : "user" },
     // None without a current version, whose row the join doesn't find.
     contents: {
       version: app.currentVersion,
       pages: pages ?? false,
     },
+    reach: reachOf(app, by, named),
     picture:
       picture === null || app.currentVersion === null || !readable.has(app.id)
         ? null
-        : appPicturePath(app.id, app.currentVersion),
+        : appPicturePath(app.id, app.currentVersion, picture),
   }));
 };
 

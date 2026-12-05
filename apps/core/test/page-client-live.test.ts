@@ -39,7 +39,7 @@ import { openRpc, outcome } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11): what a page's `useQuery` does through the same
-// client, over core's real connection, function route and store. A query
+// client, over core's real connection and store. A query
 // is followed once however many components read it; a change saved
 // elsewhere reaches it without the page asking; pushes stay in order,
 // never cross people, stop with access, survive a store restart, and
@@ -390,7 +390,6 @@ describe("live queries", { timeout: 120_000 }, () => {
     await opened.pages.frame(opened.app, opened.lease).watchQuery(
       requestOf(api.list, { pagination: { pageSize: 50 } }),
       // Core waits for what a page's callback answers: that is the point.
-      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
       callback
     );
     await eventually(() => {

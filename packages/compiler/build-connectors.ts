@@ -4,7 +4,6 @@
  * the package builder's build (build-package-builder.ts), which carries
  * the SDK modules it builds connectors with in core.
  */
-import { build as esbuild } from "esbuild-wasm";
 import { build, defaultClientConditions } from "vite-plus";
 import type { Rolldown } from "vite-plus";
 
@@ -15,6 +14,7 @@ import type {
   ConnectorFiles,
   SdkModules,
 } from "./src/connector.ts";
+import { esbuildInNode } from "./src/esbuild-node.ts";
 
 const root = import.meta.dirname;
 
@@ -119,5 +119,6 @@ export const connectorBuilder = async (): Promise<
   (files: ConnectorFiles) => Promise<ConnectorBuild>
 > => {
   const sdkModules = await buildConnectorSdk();
-  return async (files) => await buildConnector(files, sdkModules, esbuild);
+  return async (files) =>
+    await buildConnector(files, sdkModules, esbuildInNode);
 };

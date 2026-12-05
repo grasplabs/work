@@ -27,9 +27,9 @@ import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { policyOf } from "./data-policy.ts";
 import { errorResponse } from "./errors.ts";
 import { identifyAppUser } from "./guest-access.ts";
+import { isOwnOrigin } from "./own-origin.ts";
 import { delivering, leasedBuild, personRefusal } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
-import { isOwnOrigin } from "./rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Core's link channel (spec 10.7.7, 32.3): whether a running App's page,

@@ -9,8 +9,12 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { revocationsOf } from "./access-revocations.ts";
-import { apps, auditOutbox, pagePolicies } from "./db/core/schema.ts";
+import { holdersSql } from "./app-provenance.ts";
+import {
+  apps as appsTable,
+  auditOutbox,
+  pagePolicies,
+} from "./db/core/schema.ts";
 import { uuidSql } from "./db/d1.ts";
 
 // What an App's data is to code Grasp didn't serve (@grasp-os/shared/
@@ -21,72 +25,26 @@ import { uuidSql } from "./db/d1.ts";
 // this says.
 //
 // An admin classifies the App as it is: a permission granted to it later,
-// or to a workflow it reaches, makes its data `sensitive` again in the
-// grant's batch (`widenedByGrant`), and every classification and grant
-// moves the App's policy generation on, so a classification read before
-// either lands after neither.
+// or to a workflow, App or trigger whose data it may hold, makes its data
+// `sensitive` again in the grant's batch (`widenedByGrant`), and every
+// classification and grant moves the App's policy generation on, so a
+// classification read before either lands after neither.
 
 /** The App's policy generation now, as SQL: 0 until anything changed it. */
 export const generationSql = (app: AppId): SQL =>
   sql`coalesce((SELECT ${pagePolicies.generation} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app}), 0)`;
 
-/** Who a grant widening Apps' reach was given to: an App or a workflow. */
-export type Grantee =
-  | { type: "app"; appId: AppId }
-  | { type: "workflow"; workflowId: string };
+/** Whom a grant widening Apps' reach was given to: an App, a workflow or a trigger. */
+interface Grantee {
+  kind: "app" | "workflow" | "trigger";
+  id: string;
+}
 
 /**
- * The Apps whose reach a grant to `grantee` widens, as recursive SQL
- * tables ending in `reaching(app_id)`: everything that reaches the
- * grantee, however many steps away, through what lets it use another's
- * reach (`reached(kind, id)`, Apps and workflows alike):
- *
- * - an App or a workflow holding an active `start` grant on a workflow
- *   reaches that workflow: what it reads comes back to what started it;
- * - a workflow holding an active grant to `call` one of an App's
- *   functions (workflows/app-calls.ts) and that App reach each other:
- *   what the App reads comes back to the workflow, and on to what starts
- *   it, and what the workflow sends it the App keeps.
- *
- * So more for a workflow reaches the Apps starting it, or starting one
- * that runs it, and the Apps it calls; more for an App, the workflows
- * calling it too.
- */
-const reachingSql = (grantee: Grantee): SQL => {
-  const seed =
-    grantee.type === "app"
-      ? sql`SELECT 'app', ${grantee.appId}`
-      : sql`SELECT 'workflow', ${grantee.workflowId}`;
-  return sql`reached(kind, id) AS (
-  ${seed}
-  UNION
-  SELECT held.subject_type, held.subject_id FROM permissions AS held
-    JOIN reached ON reached.kind = 'workflow' AND held.object_type = 'workflow'
-      AND held.object_id = reached.id
-  WHERE held.status = 'active' AND held.subject_type IN ('app', 'workflow')
-    AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'start')
-  UNION
-  SELECT 'workflow', held.subject_id FROM permissions AS held
-    JOIN reached ON reached.kind = 'app' AND held.object_type = 'app'
-      AND held.object_id = reached.id
-  WHERE held.status = 'active' AND held.subject_type = 'workflow'
-    AND held.resource IS NOT NULL
-    AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'call')
-  UNION
-  SELECT 'app', held.object_id FROM permissions AS held
-    JOIN reached ON reached.kind = 'workflow' AND held.subject_type = 'workflow'
-      AND held.subject_id = reached.id
-  WHERE held.status = 'active' AND held.object_type = 'app'
-    AND held.resource IS NOT NULL
-    AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'call')
-),
-reaching(app_id) AS (SELECT id FROM reached WHERE kind = 'app')`;
-};
-
-/**
- * What a grant to `grantee` changes for the data policy of every App whose
- * reach it widens (`reachingSql`), when `condition` (that the grant
- * landed) holds as the statements run, for the grant's batch:
+ * What a grant to `grantee` changes for the data policy of every App that
+ * may hold what it holds (`holdersSql` in app-provenance.ts), when
+ * `condition` (that the grant landed) holds as the statements run, for
+ * the grant's batch, after the grant itself:
  *
  * - Data an admin had classified `ordinary` is `sensitive` again: they
  *   judged the data of an App with the access it had then. Recorded per
@@ -94,6 +52,9 @@ reaching(app_id) AS (SELECT id FROM reached WHERE kind = 'app')`;
  * - The policy generation of each of those Apps moves on, `sensitive` or
  *   not, so no classification an admin read before the grant lands after
  *   it.
+ *
+ * Read in the batch, the reach is the graph as the grant lands: no grant
+ * landing beside it is missed.
  */
 export const widenedByGrant = (
   db: DrizzleD1Database,
@@ -103,20 +64,25 @@ export const widenedByGrant = (
   because: Record<string, AuditDetailValue>
 ): BatchItem<"sqlite">[] => {
   const now = new Date();
-  const reaching = sql`WITH RECURSIVE ${reachingSql(grantee)}`;
-  const reached = sql`(${reaching} SELECT app_id FROM reaching)`;
+  const holding = sql`WITH RECURSIVE ${holdersSql(grantee)}`;
+  // Those not removed: a removed App still carries reach through its
+  // links, but takes nothing new (migration 0170's triggers) and has no
+  // data to classify.
+  const live = sql`SELECT ${appsTable.id} FROM holding
+    JOIN ${appsTable} ON ${appsTable.id} = holding.id
+    WHERE holding.kind = 'app' AND ${appsTable.removedAt} IS NULL`;
   const ordinary = sql`${pagePolicies.output} = 'ordinary'
-    AND ${pagePolicies.appId} IN ${reached}
+    AND ${pagePolicies.appId} IN (${holding} ${live})
     AND ${condition}`;
   const detail = JSON.stringify({
     output: "sensitive",
     previous: "ordinary",
-    grantedTo: grantee.type === "app" ? grantee.appId : grantee.workflowId,
+    grantedTo: grantee.id,
     ...because,
   });
   return [
     // Each event's ID is made once, then read twice.
-    db.insert(auditOutbox).select(sql`${reaching},
+    db.insert(auditOutbox).select(sql`WITH
       flipped AS MATERIALIZED (
         SELECT ${uuidSql} AS id, ${pagePolicies.appId} AS app_id
         FROM ${pagePolicies} WHERE ${ordinary}
@@ -137,7 +103,7 @@ export const widenedByGrant = (
       .insert(pagePolicies)
       // The table's columns, in its order.
       .select(
-        sql`${reaching} SELECT app_id, 'sensitive', 1 FROM reaching WHERE ${condition}`
+        sql`${holding} SELECT id, 'sensitive', 1 FROM (${live}) WHERE ${condition}`
       )
       .onConflictDoUpdate({
         target: pagePolicies.appId,
@@ -145,32 +111,6 @@ export const widenedByGrant = (
       }),
   ];
 };
-
-/**
- * The statement, for a grant's batch, that keeps a revocation for everyone
- * of each App whose data the grant to `grantee` (none, for an agent's)
- * makes `sensitive` again (`widenedByGrant`), when `condition` holds:
- * their open connections are told to look again (access-revocations.ts),
- * so a live query ends now. Put it before
- * `widenedByGrant`'s statements, which take away the `ordinary` that
- * finds them. Returns the rows kept, for `tellKept`.
- */
-export const madeSensitiveByGrant = (
-  db: DrizzleD1Database,
-  grantee: Grantee | undefined,
-  condition: SQL
-) =>
-  revocationsOf(
-    db,
-    grantee === undefined
-      ? undefined
-      : sql`${apps.id} IN (WITH RECURSIVE ${reachingSql(grantee)}
-          SELECT app_id FROM reaching WHERE app_id IN (
-            SELECT ${pagePolicies.appId} FROM ${pagePolicies}
-            WHERE ${pagePolicies.output} = 'ordinary'))`,
-    null,
-    grantee === undefined ? sql`0` : condition
-  );
 
 /** What the App's data is now, and the policy generation it was read under. */
 export const policyOf = async (

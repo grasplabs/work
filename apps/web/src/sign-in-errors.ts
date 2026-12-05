@@ -21,6 +21,8 @@ const messages: Readonly<Record<SignInErrorCode, MessageDescriptor>> = {
   state_mismatch: msg`Sign-in took too long or was started in another browser. Sign in again.`,
   state_not_found: msg`Sign-in took too long or was started in another browser. Sign in again.`,
   "unable to create session": msg`You don't have access to Grasp at this company. Ask an admin.`,
+  // Someone removed or suspended: told as anyone else without access.
+  BANNED_USER: msg`You don't have access to Grasp at this company. Ask an admin.`,
   access_denied: msg`Sign-in was cancelled or turned down. Sign in again, or ask an admin if it keeps happening.`,
   consent_required: msg`Your company's sign-in needs your consent first. Sign in again and accept the request.`,
   login_required: msg`Your company's sign-in asked you to sign in first. Sign in again.`,

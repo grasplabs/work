@@ -64,6 +64,7 @@ import {
   clientDeploys,
   clients,
   clientWorkers,
+  releases,
   rollouts,
 } from "../db/schema.ts";
 import { importedManifest, isImported } from "../deploy/release.ts";
@@ -420,13 +421,21 @@ export const promoteRelease = async (
 const releaseOrderSql = (id: SQLWrapper | string): SQL =>
   sql`CASE WHEN ${id} LIKE 'dev-%' THEN '0' || ${id} ELSE '1' || substr(${id}, 1, 6) || printf('%09d', CAST(substr(${id}, 7) AS INTEGER)) END`;
 
+/** When release `id` was built, as SQL: its manifest's own time, which its proof covers. */
+const builtAtSql = (id: SQLWrapper | string): SQL =>
+  sql`(SELECT ${releases.builtAt} FROM ${releases} WHERE ${releases.id} = ${id})`;
+
 /**
  * Takes Edge to release `releaseId`, as the deployer itself, audited, and
  * starts Edge's rollout of it (by `system`): only when it's newer than
- * Edge's release, or Edge has none. As statements, for the batch that
- * saves the release (src/releases/import.ts), so a saved release never
- * misses Edge. A release imported late stays where it is, and so does an
- * Edge staff set back, until a newer release comes.
+ * Edge's release, by id and by when it was built, or Edge has none. As
+ * statements, for the batch that saves the release (src/releases/
+ * import.ts), so a saved release never misses Edge. A release imported
+ * late stays where it is, and so does an Edge staff set back, until a
+ * newer release comes. Built before Edge's release, a release with a
+ * higher id stays off Edge too: someone who could write the bucket while
+ * it was published could have pushed its id up and held it back, to put
+ * older code on Edge later under a proof that still holds.
  */
 export const toEdge = (
   db: AdminDatabase,
@@ -435,7 +444,9 @@ export const toEdge = (
   const now = new Date();
   const rolloutId = crypto.randomUUID();
   const edge = sql`${channels.id} = 'edge'`;
-  const older = sql`NOT EXISTS (SELECT 1 FROM ${channels} WHERE ${edge} AND ${releaseOrderSql(channels.releaseId)} >= ${releaseOrderSql(releaseId)})`;
+  // Edge's release is older, by id and by build: the new one may take it.
+  const newer = sql`${releaseOrderSql(channels.releaseId)} < ${releaseOrderSql(releaseId)} AND ${builtAtSql(channels.releaseId)} < ${builtAtSql(releaseId)}`;
+  const older = sql`NOT EXISTS (SELECT 1 FROM ${channels} WHERE ${edge} AND NOT (${newer}))`;
   // The event and the rollout first, while Edge still has the release it had.
   const event = db
     .insert(auditEvents)
@@ -448,7 +459,7 @@ export const toEdge = (
     .onConflictDoUpdate({
       target: channels.id,
       set: { releaseId, updatedAt: now },
-      setWhere: sql`${releaseOrderSql(channels.releaseId)} < ${releaseOrderSql(releaseId)}`,
+      setWhere: newer,
     });
   return [
     event,

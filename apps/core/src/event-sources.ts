@@ -13,8 +13,9 @@ import type {
 } from "@grasp-os/shared/event-sources";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { isAdmin, requireAdmin, requireBuilder } from "@grasp-os/shared/roles";
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
@@ -22,6 +23,8 @@ import {
   eventSourceCounts,
   eventSourceDeliveries,
   eventSources,
+  triggerResources,
+  workflowResources,
 } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 
@@ -59,6 +62,9 @@ import { derivedHmacKey } from "./derived-keys.ts";
 //   its deliveries (workflows/source-deliveries.ts, whose threat model
 //   covers them) is an admin's alone, as its URL is: a builder's listing
 //   says nothing of it. Deleting a source deletes it all, in one batch.
+// - Someone learning of a workflow they have no role in. A source's
+//   listing names the workflows its triggers start for an admin alone,
+//   who sees every workflow and its triggers; a builder's names none.
 
 const secretPurpose = "grasp-os event source secret";
 
@@ -120,14 +126,23 @@ const quiet: EventSourceActivity = {
   refusedLastDay: 0,
 };
 
+/** What an admin's listing adds to a source: what it received lately, the workflows it starts. */
+interface Listed {
+  activity: EventSourceActivity;
+  workflows: { id: string; name: string }[];
+}
+
+/** What a source that received nothing and starts nothing adds. */
+const unlisted = (): Listed => ({ activity: quiet, workflows: [] });
+
 /**
- * Source `row` as `by` sees it: its URL's token, and what it received
- * lately (`activity`), for an admin alone.
+ * Source `row` as `by` sees it: its URL's token, what it received lately
+ * and the workflows it starts (`listed`), for an admin alone.
  */
 const viewOf = (
   row: SourceRow,
   admin: boolean,
-  activity: EventSourceActivity = quiet
+  listed = unlisted()
 ): EventSource => ({
   id: row.id,
   name: row.name,
@@ -140,22 +155,21 @@ const viewOf = (
           secret: row.secretRevokedAt === null ? "active" : "revoked",
         }
       : null,
-  activity: admin ? activity : null,
+  activity: admin ? listed.activity : null,
+  workflows: admin ? listed.workflows : null,
 });
 
 const dayMs = 24 * 60 * 60 * 1000;
 
 /**
- * What each source received lately, by its ID, from its counts by the
- * hour (workflows/source-deliveries.ts): one read, however many sources.
+ * What each source received lately, from its counts by the hour
+ * (workflows/source-deliveries.ts): one statement, however many sources.
  */
-const activityBySource = async (
-  env: Env
-): Promise<Map<string, EventSourceActivity>> => {
+const activityRead = (db: DrizzleD1Database) => {
   const now = Date.now();
   const accepted = sql`${eventSourceCounts.outcome} = 'accepted'`;
   const lastDay = sql`${eventSourceCounts.hour} > ${now - dayMs}`;
-  const rows = await drizzle(env.DB)
+  return db
     .select({
       source: eventSourceCounts.sourceId,
       lastEventAt: sql<
@@ -174,18 +188,35 @@ const activityBySource = async (
       )
     )
     .groupBy(eventSourceCounts.sourceId);
-  return new Map(
-    rows.map(({ source, lastEventAt, acceptedLastDay, refusedLastDay }) => [
-      source,
-      {
-        lastEventAt:
-          lastEventAt === null ? null : new Date(lastEventAt).toISOString(),
-        acceptedLastDay,
-        refusedLastDay,
-      },
-    ])
-  );
 };
+
+/**
+ * The live workflows the live webhook triggers start, by source, oldest
+ * trigger first: one statement, however many sources. A trigger that
+ * can't start its workflow (disabled, or not yet granted) doesn't keep it
+ * from being deleted, and stays: it names a deleted workflow nowhere.
+ */
+const startedRead = (db: DrizzleD1Database) =>
+  db
+    .select({
+      source: triggerResources.eventSourceId,
+      id: workflowResources.id,
+      name: workflowResources.name,
+    })
+    .from(triggerResources)
+    .innerJoin(
+      workflowResources,
+      eq(workflowResources.id, triggerResources.workflowResourceId)
+    )
+    .where(
+      and(
+        eq(triggerResources.kind, "webhook"),
+        isNotNull(triggerResources.eventSourceId),
+        isNull(triggerResources.deletedAt),
+        isNull(workflowResources.deletedAt)
+      )
+    )
+    .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id));
 
 /** The live source `id`, if there is one. */
 export const liveSource = async (
@@ -211,17 +242,44 @@ export const listEventSources = async (
   by: Acting
 ): Promise<EventSource[]> => {
   requireBuilder(by);
-  const rows = await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  const live = db
     .select()
     .from(eventSources)
     .where(isNull(eventSources.deletedAt))
-    .orderBy(asc(eventSources.createdAt), asc(eventSources.id))
-    .all();
-  const admin = isAdmin(by.role);
-  const activity = admin
-    ? await activityBySource(env)
-    : new Map<string, EventSourceActivity>();
-  return rows.map((row) => viewOf(row, admin, activity.get(row.id)));
+    .orderBy(asc(eventSources.createdAt), asc(eventSources.id));
+  if (!isAdmin(by.role)) {
+    const rows = await live;
+    return rows.map((row) => viewOf(row, false));
+  }
+  const [rows, counts, started] = await db.batch([
+    live,
+    activityRead(db),
+    startedRead(db),
+  ]);
+  const listed = new Map<string, Listed>(
+    rows.map((row) => [row.id, unlisted()])
+  );
+  for (const { source, ...activity } of counts) {
+    const of = listed.get(source);
+    if (of !== undefined) {
+      of.activity = {
+        ...activity,
+        lastEventAt:
+          activity.lastEventAt === null
+            ? null
+            : new Date(activity.lastEventAt).toISOString(),
+      };
+    }
+  }
+  for (const { source, id, name } of started) {
+    const of = listed.get(source ?? "");
+    // Each workflow once, where its first trigger on the source puts it.
+    if (of !== undefined && !of.workflows.some((each) => each.id === id)) {
+      of.workflows.push({ id, name });
+    }
+  }
+  return rows.map((row) => viewOf(row, true, listed.get(row.id)));
 };
 
 /** Creates a source for an admin, its secret answered this once (`EventSourcesApi.create`). */

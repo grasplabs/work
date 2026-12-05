@@ -85,7 +85,7 @@ export const standingOf = (
   if (needsOf(row, live).length > 0) {
     return "attention";
   }
-  if (row.status === "provisioning") {
+  if (row.state.setup !== null) {
     return "setup";
   }
   return wasRead(live) ? "healthy" : "unread";

@@ -3,11 +3,18 @@
 // sync, the egress's own answers, and how a route's path template matches
 // a request. Plain values, with no schema: every connector bundles this
 // and evaluates it each time an isolate loads, once per call, so it
-// imports nothing but the path segment rule `v` shares, which imports
-// nothing either. The manifest's schemas, which only connect and its build
-// read, are in manifest.ts.
+// imports nothing but the path segment rule `v` shares and how much a
+// poll may answer (@grasp-os/shared/poll-limits, which core reads too),
+// neither of which imports anything. The manifest's schemas, which only
+// connect and its build read, are in manifest.ts.
 
 import { isPathSegment, segmentValuePattern } from "../common/value-formats.ts";
+
+export {
+  maxEventDataBytes,
+  maxEventIdLength,
+  maxPollEvents,
+} from "@grasp-os/shared/poll-limits";
 
 /**
  * Tool `_meta` key: the name of the one input property that selects the
@@ -145,8 +152,10 @@ export const stampHeader = "X-Grasp-Stamp";
 
 /**
  * Response header on the answers connect's egress gives itself: `refused`
- * (the request never left) or `failed` (it left, but its answer is
- * withheld: a redirect, or unreachable). A response past the size limit
+ * (the request never left, and never will), `held` (it never left, held
+ * back for now: the call did nothing by it, and may be tried again) or
+ * `failed` (it left, but its answer is withheld: a redirect, or
+ * unreachable). A response past the size limit
  * isn't one of these: its body fails once the limit is passed. Never on a
  * provider's: the egress drops it from theirs.
  */
@@ -162,6 +171,7 @@ export const egressTooLargeMessage = "The provider's response is too large";
 /** The kinds of answer connect's egress gives itself, as `egressHeader` says. */
 export const egressKind = {
   refused: "refused",
+  held: "held",
   failed: "failed",
 } as const;
 export type EgressKind = (typeof egressKind)[keyof typeof egressKind];
@@ -220,10 +230,24 @@ export const httpMethods = ["GET", "HEAD", "POST", "PUT", "PATCH"] as const;
 export const parameterSegment =
   /^(?<prefix>[\w.~$@()'=-]*:?)\{(?<name>[A-Za-z_]\w*)\}(?<suffix>[\w.~$:@()'=-]*)$/u;
 
-/** The JSON-RPC method connect asks a connector for a sync page by. */
+/** The names of a path template's parameters (`parameterSegment`), in order. */
+export const pathParameters = (template: string): string[] =>
+  template
+    .split("/")
+    .flatMap((segment) => parameterSegment.exec(segment)?.groups?.name ?? []);
+
+/**
+ * The JSON-RPC method connect asks a connector for a native sync's page
+ * by (sync.ts `defineSync`), which GRA-2311 removes. Not the `_meta` key
+ * that marks a declared sync in `events/list` (`syncEventMetaKey`),
+ * whose string is the same: one names a method, the other a key.
+ */
 export const syncMethod = "grasp-os/sync";
 
-/** The JSON-RPC method connect asks a sync's places by. */
+/**
+ * The JSON-RPC method connect asks a native sync's places by (sync.ts),
+ * which GRA-2311 removes.
+ */
 export const syncPlacesMethod = "grasp-os/sync-places";
 
 /**
@@ -238,6 +262,14 @@ export const accountAddressesMethod = "grasp-os/account-addresses";
  * by nothing else of what the code says of itself.
  */
 export const manifestMethod = "grasp-os/manifest";
+
+/**
+ * The JSON-RPC method connect's build asks a connector's server by for
+ * what the mirror rule reads of it besides its manifest (define.ts
+ * `DeclaredShapes`), unchecked as the manifest is. Only a connector
+ * written on `defineConnector` answers it.
+ */
+export const declarationMethod = "grasp-os/declaration";
 
 /**
  * MCP's Events extension (SEP-3415), as a connector serves it: the
@@ -283,28 +315,51 @@ export const eventActionMetaKey = "grasp-os/action";
 export const droppedEventsMetaKey = "grasp-os/dropped";
 
 /**
- * Most bytes (UTF-8) of an event's cursor: room for a serialised
- * checkpoint, the same bound a sync's will have (GRA-2311). Opaque to
+ * Poll result `_meta` key (`events/poll` of a sync): the IDs of the
+ * records the connector's server left out of a page (`droppedEventsMetaKey`
+ * counts them all) whose ID it could read, each once, at most
+ * `maxPollEvents`. Whoever reads the sync keeps each of those records as
+ * it has it, never deleting it: the page said something of it that
+ * couldn't be passed on. A record left out whose ID couldn't be read is
+ * counted alone, so a page that left out more than it names left out one
+ * nobody can tell. Of a listing, the reader then keeps "this listing left
+ * out a record it couldn't name" beside its checkpoint until the listing
+ * ends, and that end deletes nothing. Of changes, any record left out,
+ * named or not, and any deleted entry that wasn't an ID, may leave the
+ * reader's records stale past the new checkpoint: it schedules a new
+ * listing. `isWhole` (manifest.ts) says which a page needs.
+ */
+export const droppedIdsMetaKey = "grasp-os/dropped-ids";
+
+/**
+ * Event `_meta` key (`events/list`): `true` says the event is a declared
+ * sync (event.ts `sync`), whose poll answers a page of records from a
+ * checkpoint rather than what happened. Its own server says it; connect
+ * decides by the manifest's copy alone (`sync`). Not the JSON-RPC method
+ * of a native sync's page (`syncMethod`), whose string is the same: one
+ * names a key, the other a method.
+ */
+export const syncEventMetaKey = "grasp-os/sync";
+
+/**
+ * Poll `_meta` key (`events/poll` params): which way a sync's poll reads,
+ * one of `syncModes`, which its caller chooses. A sync's poll without it
+ * is refused; an event's ignores it.
+ */
+export const syncModeMetaKey = "grasp-os/sync-mode";
+
+/**
+ * How a sync reads: a `listing` of every record, from a null checkpoint
+ * on, or the `changes` since a checkpoint a listing or changes answered.
+ */
+export const syncModes = ["listing", "changes"] as const;
+
+/**
+ * Most bytes (UTF-8) of an event's cursor, and of a sync's checkpoint,
+ * which goes as its cursor: room for a serialised position. Opaque to
  * everyone but its connector, which reads it back on the next poll.
  */
 export const maxEventCursorBytes = 4 * 1024;
-
-/**
- * Most bytes of one event's `data`, as JSON: an event says what happened
- * and names the record, and a run reads the rest with its tools (SEP-3415
- * on payload minimality). Well inside the 64 Ki characters core takes of
- * an event's payload.
- */
-export const maxEventDataBytes = 16 * 1024;
-
-/**
- * Most events one poll answers: as many as core takes at once. A
- * connector with more says `hasMore` and answers the rest on the next.
- */
-export const maxPollEvents = 100;
-
-/** Longest event ID a poll answers, its record's version included. */
-export const maxEventIdLength = 512;
 
 const rfc3339DateTime =
   /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u;

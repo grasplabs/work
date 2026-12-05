@@ -1,7 +1,5 @@
 import type {
   ChatMessage,
-  ChatOutput,
-  ChatOutputUpdate,
   ChatPartial,
   ChatPartialUpdate,
   ChatProvenance,
@@ -21,8 +19,6 @@ import type { ModelWait } from "@grasp-os/shared/models";
 export interface ChatState {
   /** The response being written, whole; `null` between responses. */
   partial: ChatPartial | null;
-  /** The running code step's output so far; `null` while none runs. */
-  output: ChatOutput | null;
   running: boolean;
   /** The questions sent meanwhile that its turn hasn't taken yet. */
   queued: ChatQueued[];
@@ -91,46 +87,6 @@ export const partialUpdate = (
 };
 
 /**
- * What `now` adds to the running step's output the watcher has (`shown`):
- * `undefined` when nothing changed.
- */
-export const outputUpdate = (
-  shown: ChatOutput | null,
-  now: ChatOutput | null
-): ChatOutputUpdate | null | undefined => {
-  if (shown?.callId === now?.callId && shown?.text === now?.text) {
-    return undefined;
-  }
-  if (now === null) {
-    return null;
-  }
-  const { from, added } = gained(
-    shown?.callId === now.callId ? shown.text : "",
-    now.text
-  );
-  return { callId: now.callId, from, text: added };
-};
-
-/**
- * The update's `output` field: the whole output (`null` too) in a watch's
- * first update, which the page may apply over what an earlier watch left
- * it (after a reconnect, say); after that, there only when it changed.
- */
-const outputChange = (
-  shown: ChatOutput | null | undefined,
-  now: ChatOutput | null
-): Pick<ChatUpdate, "output"> => {
-  if (shown === undefined) {
-    return {
-      output:
-        now === null ? null : { callId: now.callId, from: 0, text: now.text },
-    };
-  }
-  const change = outputUpdate(shown, now);
-  return change === undefined ? {} : { output: change };
-};
-
-/**
  * What a follower is sent once, with a window of the chat (chat-transcript.ts
  * `window`), which it takes in place of the messages it had.
  */
@@ -152,15 +108,13 @@ export interface FirstUpdate {
  * provenance only when it changed. So a response streaming in token by
  * token costs a slow connection a few small updates. A new one (a
  * follower the object lost track of in memory, as it hibernated) sends
- * the response, output and provenance whole.
+ * the response and provenance whole.
  */
 export class ChatUpdates {
   /** Calls of the chat's code this follower hasn't had yet, oldest first. */
   readonly #unsentTools: ChatToolEvent[] = [];
   /** The response being written, as this follower has it. */
   #shown: ChatPartial | null = null;
-  /** The running step's output, as this follower has it; `undefined` before its first update. */
-  #shownOutput: ChatOutput | null | undefined = undefined;
   /** What the chat worked on, as this follower has it, as JSON; none at first. */
   #workedSent: string | undefined;
   /** The chat's provenance, as this follower has it, as JSON; none at first. */
@@ -200,7 +154,6 @@ export class ChatUpdates {
   ): ChatUpdate {
     const {
       partial,
-      output,
       running,
       queued,
       stopped,
@@ -225,7 +178,6 @@ export class ChatUpdates {
       ...(unreadBefore === true ? { unreadBefore: true as const } : {}),
       ...(older === undefined ? {} : { older }),
       partial: partialUpdate(this.#shown, partial),
-      ...outputChange(this.#shownOutput, output),
       ...(tools.length === 0 ? {} : { tools }),
       running,
       ...(queued.length === 0 ? {} : { queued }),
@@ -238,7 +190,6 @@ export class ChatUpdates {
       ...(waitsNow === this.#waitsSent ? {} : { waits }),
     };
     this.#shown = partial;
-    this.#shownOutput = output;
     this.#workedSent = workedNow;
     this.#provenanceSent = provenanceNow;
     this.#waitsSent = waitsNow;

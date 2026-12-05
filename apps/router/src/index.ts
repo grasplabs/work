@@ -7,6 +7,7 @@ import {
   requestIdHeader,
   strictTransportSecurity,
 } from "@grasp-os/shared/http";
+import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewApiPath } from "@grasp-os/shared/interview-links";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
@@ -21,6 +22,7 @@ import {
 import {
   authRelayHost,
   clientDomain,
+  inboundMailDomain,
   stageNamed,
   stageOfHost,
 } from "@grasp-os/shared/names";
@@ -33,13 +35,12 @@ import {
 } from "@grasp-os/shared/oauth-relay";
 import {
   deriveRouterSecret,
+  reservedClientIds,
   routerHostKey,
   routerClientIpHeader,
   routerHostSchema,
   routerSecretHeader,
-  routerTargetOf,
 } from "@grasp-os/shared/router";
-import type { RouterTarget } from "@grasp-os/shared/router";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
 import { clientAddress } from "./client-address.ts";
@@ -48,9 +49,9 @@ import { routeCache } from "./route-cache.ts";
 import { answerBroker, brokerEndpointOf } from "./sign-in-broker.ts";
 import type { SignInBroker } from "./sign-in-broker.ts";
 
-/** Where one hostname goes, and the secret its core expects. */
+/** Where one hostname goes: its core's script, and the secret it expects. */
 interface Route {
-  target: RouterTarget;
+  script: string;
   secret: string;
 }
 
@@ -70,10 +71,9 @@ const routes = routeCache<Route | null>(maxCachedHosts, routeCacheMs);
 
 /**
  * Reads a host's entry from the map and derives its secret. An entry that
- * doesn't parse (a script that isn't a script's name, an origin that isn't
- * https `*.workers.dev`, both or neither) routes nowhere. Throws when the
- * router key can't be read, so nothing is forwarded (and nothing cached)
- * without the right secret.
+ * doesn't parse (no script, a script that isn't a script's name, or
+ * anything more) routes nowhere. Throws when the router key can't be read,
+ * so nothing is forwarded (and nothing cached) without the right secret.
  */
 const loadRoute = async (host: string, env: Env): Promise<Route | null> => {
   const stored = await env.HOSTS.get(host, "json");
@@ -85,10 +85,10 @@ const loadRoute = async (host: string, env: Env): Promise<Route | null> => {
     log.error("router.host_refused", { host });
     return null;
   }
-  const { clientId, generation } = parsed.data;
+  const { clientId, script, generation } = parsed.data;
   const routerKey = await env.ROUTER_KEY.get();
   return {
-    target: routerTargetOf(parsed.data),
+    script,
     secret: await deriveRouterSecret(routerKey, clientId, generation),
   };
 };
@@ -114,30 +114,50 @@ const routeFor = async (host: string, env: Env): Promise<Route | null> => {
   return route;
 };
 
+/** A client id as its hostname's one label: a lowercase DNS label. */
+const clientLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+
+/**
+ * The host of the client whose inbox `to` is for in `stage`: an address
+ * at the stage's inbound mail domain whose inbox's local part
+ * (@grasp-os/shared/inbound-mail: before any `+`, in lower case) is a
+ * client id, `<id>.<clientDomain>`, which the hostname map is then asked
+ * for. Undefined for any other domain, a local part that is no client's
+ * label, or a reserved one (`reservedClientIds`), which no client is, so
+ * no mail reaches the admin's, the auth relay's or another platform host
+ * whatever the map holds; and for a router whose STAGE names no stage.
+ * Only the recipient is read, and only its inbox chooses the client.
+ */
+const clientHostOfMail = (
+  to: string,
+  stage: Stage | undefined
+): string | undefined => {
+  const recipient = inboundRecipientOf(to);
+  if (stage === undefined || recipient === undefined) {
+    return undefined;
+  }
+  const at = recipient.inbox.lastIndexOf("@");
+  const id = recipient.inbox.slice(0, at);
+  return recipient.inbox.slice(at + 1) === inboundMailDomain(stage) &&
+    clientLabel.test(id) &&
+    !reservedClientIds.has(id)
+    ? `${id}.${clientDomain(stage)}`
+    : undefined;
+};
+
 /**
  * Sends `request` to `route`'s core and answers what core answers: into its
- * user Worker through the dispatch namespace (`DISPATCHER`) for a script,
- * never over the internet; over the internet only to an https
- * `*.workers.dev` origin. Either way to that one core alone: a script the
- * namespace doesn't have throws, as a failed fetch does, and nothing is
- * tried in its place (GRA-283).
+ * user Worker through the dispatch namespace (`DISPATCHER`), never over the
+ * internet, and to that one core alone: a script the namespace doesn't
+ * have throws, and nothing is tried in its place (GRA-283). The request
+ * names the client's hostname, so its core sees the address it was asked
+ * at.
  */
 const toCore = async (
   route: Route,
   request: Request,
   env: Env
-): Promise<Response> =>
-  route.target.kind === "dispatch"
-    ? await env.DISPATCHER.get(route.target.script).fetch(request)
-    : await fetch(request);
-
-/**
- * The URL a request for `host` goes to: on its hostname for a script, so
- * its core sees the address it was asked at; on its core's own origin for
- * an origin.
- */
-const coreUrlFor = (route: Route, host: string, path: string): string =>
-  `${route.target.kind === "dispatch" ? `https://${host}` : route.target.origin}${path}`;
+): Promise<Response> => await env.DISPATCHER.get(route.script).fetch(request);
 
 /** The most of core's reason for a bounce the sender is told. */
 const maxBounceReason = 500;
@@ -442,9 +462,8 @@ const oauthRelay = async (
 
 /**
  * Forwards each request on a client's hostname to that client's core (its
- * user Worker through the dispatch namespace, or its workers.dev origin:
- * `toCore`), with the router secret so a core is reached through the
- * router alone.
+ * user Worker through the dispatch namespace: `toCore`), with the router
+ * secret so a core is reached through the router alone.
  * Pass-through only: the method, path, query, headers and body go as they
  * came (but for Host, the router secret and the client-IP header),
  * WebSocket upgrades included, and core's response comes back as it
@@ -510,7 +529,7 @@ export default {
     try {
       return await toCore(
         route,
-        new Request(coreUrlFor(route, host, `${url.pathname}${url.search}`), {
+        new Request(`https://${host}${url.pathname}${url.search}`, {
           method: request.method,
           headers,
           body: request.body,
@@ -519,9 +538,9 @@ export default {
         env
       );
     } catch (error) {
-      // The error's kind only: a failed fetch's message or stack can carry
-      // the target URL, and with it an OAuth callback's code and state; a
-      // dispatch's names the client's script.
+      // The error's kind only: its message or stack can name the client's
+      // script, or carry the URL, and with it an OAuth callback's code and
+      // state.
       log.error("router.forward_failed", {
         host,
         errorName: error instanceof Error ? error.name : typeof error,
@@ -531,24 +550,25 @@ export default {
   },
 
   /**
-   * Sorts the mail Email Routing hands the router (one catch-all for every
-   * client's domain) to the client whose hostname is the recipient's
-   * domain, and to no other: unknown, the message bounces. Passes the
-   * raw message on to that client's core, signed for exactly its
-   * recipient, sender and bytes (@grasp-os/shared/mail-ingress), and
-   * keeps nothing of it. Core's answer is the message's: taken, bounced
-   * with core's reason, or anything else failed for now (thrown), so
-   * Email Routing tells the sender to try again. Logs the domain, the
-   * message's hash and size, never an address or what it says.
+   * Sorts the mail Email Routing hands the router (one catch-all on the
+   * stage's inbound mail domain, `inboundMailDomain`) to the client whose
+   * inbox it is for, and to no other: unknown, the message bounces
+   * (`clientHostOfMail`). Passes the raw message on to that client's core,
+   * signed for exactly its whole recipient, tag and all, its sender and
+   * bytes (@grasp-os/shared/mail-ingress), and keeps nothing of it. Core's
+   * answer is the message's: taken, bounced with core's reason, or
+   * anything else failed for now (thrown), so Email Routing tells the
+   * sender to try again. Logs the client's host, the message's hash and
+   * size, never an address or what it says; nothing of a message it
+   * bounces as unknown.
    */
   async email(message, env) {
-    const at = message.to.lastIndexOf("@");
-    const host = routerHostKey(message.to.slice(at + 1));
+    const host = clientHostOfMail(message.to, stageNamed(env.STAGE));
     // Thrown when the map or the key can't be read: failed for now, never
     // sent anywhere else.
-    const route = at > 0 ? await routeFor(host, env) : null;
-    if (route === null) {
-      log.info("router.mail_unrouted", { host });
+    const route = host === undefined ? null : await routeFor(host, env);
+    if (host === undefined || route === null) {
+      log.info("router.mail_unrouted", {});
       message.setReject("No such address.");
       return;
     }
@@ -562,7 +582,7 @@ export default {
       return;
     }
     const { mail, request } = await mailIngressRequest(
-      coreUrlFor(route, host, ""),
+      `https://${host}`,
       route.secret,
       {
         to: message.to,

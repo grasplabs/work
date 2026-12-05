@@ -16,6 +16,14 @@ export const sdkFormats = "@grasp-os/sdk/connector/formats";
 /** What a connector imports, besides its own files. */
 export const sdkEntries: readonly string[] = [sdkConnector, sdkFormats];
 
+/**
+ * Text a connector supplies (an import's specifier, a file's name, a
+ * recorded value, a name it gives), as a build's message holds it: one
+ * JSON string, so none of it starts a line of CI's log, where a runner
+ * reads a line that starts with `::` as a workflow command.
+ */
+export const quoted = (text: string): string => JSON.stringify(text);
+
 /** Why `importer`, a connector's file, may not import `source`. */
 export const importRefusalOf = (importer: string, source: string): string =>
-  `${importer} imports "${source}": a connector imports ${sdkEntries.join(" or ")} and its own files, nothing else.`;
+  `${quoted(importer)} imports ${quoted(source)}: a connector imports ${sdkEntries.join(" or ")} and its own files, nothing else.`;

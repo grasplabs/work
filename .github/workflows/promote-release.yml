@@ -13,9 +13,18 @@
 # production's bucket stays as it is.
 #
 # It runs in the production GitHub environment, whose required reviewers
-# are the gate: a second person approves every promotion. Its R2 key, from
-# the production 1Password Environment, reads staging's bucket and writes
-# production's; staging's own key can't reach production's.
+# are the gate: a second person approves every promotion. Production's
+# deployer checks that gate itself: it imports a release only with
+# GitHub's proof that CI published that manifest from main, which this
+# carries from staging's bucket, and GitHub's proof that this workflow, on
+# main, in the production environment, published it, which GitHub gives
+# this job (`id-token: write`) only once the run is approved
+# (apps/deployer/src/releases/proof.ts). Its R2 key, from the production
+# 1Password Environment, reads staging's bucket and writes production's;
+# staging's own key can't reach production's, and neither key alone can
+# ship a release. With that key and that token in reach, it runs no
+# dependency's code but what the release scripts import: it sets up with
+# no install script run and no cache (.github/actions/setup, `secrets`).
 name: Promote release
 
 on:
@@ -40,14 +49,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     env:
       RELEASE: ${{ inputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Node.js, node_modules and oxc.wasm (.github/actions/setup).
+      # Node.js and node_modules, with no install script run.
       - uses: ./.github/actions/setup
+        with:
+          secrets: true
       - uses: ./.github/actions/load-1password
         with:
           environment: production
@@ -55,16 +69,16 @@ jobs:
           secrets: R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
           required: R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
       # The account's R2 endpoint, and each bucket, by the names module.
-      - run: echo "R2_ENDPOINT=$(vp exec node scripts/platform-names.ts production r2Endpoint)" >> "$GITHUB_ENV"
+      - run: echo "R2_ENDPOINT=$(node scripts/platform-names.ts production r2Endpoint)" >> "$GITHUB_ENV"
       - name: Fetch the release from staging's bucket
         run: |
           set -euo pipefail
-          R2_BUCKET=$(vp exec node scripts/platform-names.ts staging releasesBucket)
+          R2_BUCKET=$(node scripts/platform-names.ts staging releasesBucket)
           export R2_BUCKET
-          vp run release:download --release "$RELEASE" --out release-out
+          node scripts/release/download-release.ts --release "$RELEASE" --out release-out
       - name: Publish it to production's bucket
         run: |
           set -euo pipefail
-          R2_BUCKET=$(vp exec node scripts/platform-names.ts production releasesBucket)
+          R2_BUCKET=$(node scripts/platform-names.ts production releasesBucket)
           export R2_BUCKET
-          vp run release:upload --release release-out
+          node scripts/release/upload-release.ts --release release-out

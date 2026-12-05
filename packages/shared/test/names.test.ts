@@ -11,6 +11,7 @@ import {
   clientDomain,
   clientsNamespace,
   isResourceName,
+  packageBuilderContainerName,
   platformDatabaseName,
   platformRoutes,
   platformWorkerName,
@@ -52,6 +53,7 @@ describe("the platform's names", () => {
             releases: releasesBucketName(stage),
             hosts: routerHostsName(stage),
             namespace: clientsNamespace(stage),
+            packageBuilder: packageBuilderContainerName(stage),
           },
         ])
       )
@@ -61,24 +63,26 @@ describe("the platform's names", () => {
           "grasp-admin",
           "grasp-deployer",
           "grasp-router",
-          "grasp-connect-gateway",
+          "grasp-gateway",
         ],
         databases: ["grasp-admin-db", "grasp-deployer-db"],
         releases: "grasp-releases",
         hosts: "grasp-router-hosts",
         namespace: "grasp-clients",
+        packageBuilder: "grasp-package-builder",
       },
       staging: {
         workers: [
           "grasp-admin-staging",
           "grasp-deployer-staging",
           "grasp-router-staging",
-          "grasp-connect-gateway-staging",
+          "grasp-gateway-staging",
         ],
         databases: ["grasp-admin-db-staging", "grasp-deployer-db-staging"],
         releases: "grasp-releases-staging",
         hosts: "grasp-router-hosts-staging",
         namespace: "grasp-clients-staging",
+        packageBuilder: "grasp-package-builder-staging",
       },
     });
   });
@@ -210,7 +214,7 @@ describe("a placed client's names", () => {
     });
   });
 
-  it("let the connect gateway reach a client's connect, and nothing else", () => {
+  it("let the gateway reach a client's connect, and nothing else", () => {
     const connect =
       clientResourceName(longest, "worker:grasp-os-connect") ?? "";
     expect({
@@ -218,7 +222,7 @@ describe("a placed client's names", () => {
       core: clientConnectScriptPattern.test(
         clientResourceName(longest, "worker:grasp-os-core") ?? ""
       ),
-      platform: clientConnectScriptPattern.test("grasp-connect-gateway"),
+      platform: clientConnectScriptPattern.test("grasp-gateway"),
       shortId: clientConnectScriptPattern.test("grasp-abc-connect"),
       oldScheme: clientConnectScriptPattern.test(
         `g${longest}-grasp-os-connect`

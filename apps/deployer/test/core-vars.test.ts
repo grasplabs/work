@@ -1,3 +1,4 @@
+import { mailInboxSchema } from "@grasp-os/shared/deployment-config";
 import {
   clientDomain,
   platformMailSender,
@@ -38,6 +39,7 @@ describe("a placed client's core vars", () => {
       clientId,
       derivedCoreConfig({
         clientId,
+        name: "Acme",
         stage: "production",
         signIn: JSON.stringify(signIn),
         domain,
@@ -49,20 +51,52 @@ describe("a placed client's core vars", () => {
     expect({
       names: Object.keys(vars).toSorted(),
       clientId: vars.CLIENT_ID,
+      name: vars.CLIENT_NAME,
       mailFrom: vars.MAIL_FROM,
+      mailInbox: vars.MAIL_INBOX,
       change: vars.PLATFORM_CHANGE,
     }).toStrictEqual({
       names: [
         "CLIENT_ID",
+        "CLIENT_NAME",
         "MAIL_FROM",
+        "MAIL_INBOX",
         "PLATFORM_CHANGE",
         "RUNTIME_PROFILE",
         "SIGN_IN",
       ],
       clientId,
+      name: "Acme",
       // The stage's one sender, whatever the organization.
       mailFrom: platformMailSender("production"),
+      // Its own inbox, on the stage's inbound mail domain.
+      mailInbox: "acme@joingrasp.email",
       change,
+    });
+  });
+
+  it("gives each stage's clients an inbox of their own on that stage's inbound mail domain, which core takes", () => {
+    const inboxes = stages.map(
+      (stage) =>
+        derivedCoreConfig({
+          clientId: "noordkade",
+          name: "Noordkade",
+          stage,
+          signIn: null,
+          domain: clientDomain(stage),
+          apps: signInApps(env),
+        }).MAIL_INBOX
+    );
+
+    expect({
+      inboxes,
+      taken: inboxes.map((inbox) => mailInboxSchema.safeParse(inbox).success),
+    }).toStrictEqual({
+      inboxes: [
+        "noordkade@joingrasp.email",
+        "noordkade@joingrasp-staging.email",
+      ],
+      taken: [true, true],
     });
   });
 });
@@ -73,6 +107,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
     const relay = oauthRelayOf({ STAGE: stage, CLIENT_DOMAIN: servedUnder });
     return derivedCoreConfig({
       clientId: "acme",
+      name: "Acme",
       stage: "production",
       signIn: JSON.stringify(signIn),
       domain: servedUnder,
@@ -110,6 +145,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
       try {
         derivedCoreConfig({
           clientId: "acme",
+          name: "Acme",
           stage: "production",
           signIn: JSON.stringify(signIn),
           domain: clientDomain("staging"),
@@ -130,6 +166,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
   it("names the onboarding its company starts with, only where staff chose one", () => {
     const inputs = {
       clientId: "acme",
+      name: "Acme",
       stage: "production" as const,
       signIn: JSON.stringify(signIn),
       domain,
@@ -148,6 +185,7 @@ describe("a hosted client's sign-in, in relay mode", () => {
   it("says since when its deployment is closed, only for a company added with an onboarding", () => {
     const inputs = {
       clientId: "acme",
+      name: "Acme",
       stage: "production" as const,
       signIn: JSON.stringify(signIn),
       domain,

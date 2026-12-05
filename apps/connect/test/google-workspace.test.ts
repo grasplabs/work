@@ -2016,7 +2016,7 @@ describe("the Google Workspace connector's Sheets tools", () => {
 });
 
 describe("the Google Workspace connector's answers", () => {
-  it("say a read Drive refused with a rate limit's reason did nothing, so it may be retried once the connection's pause ends", async () => {
+  it("say a read Drive refused with a rate limit's or a daily cap's reason did nothing, so it may be retried once the connection's pause ends, which holds back the connection's other Google calls too", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -2031,11 +2031,26 @@ describe("the Google Workspace connector's answers", () => {
     const throttled = await list();
     // The connector's `isThrottled` said so: every caller waits with it.
     const paused = await list();
-    expect({ throttled, paused, sent: google.sent.length }).toStrictEqual({
+    // Once the minute is over, the Cloud project's daily cap on Drive,
+    // with no `retry-after`: the same minute's pause, for Calendar too.
+    vi.setSystemTime(Date.now() + 60_000);
+    google.rateLimit403("dailyLimitExceeded");
+    const dailyCap = await list();
+    const calendar = await retryable(
+      call(connection, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        ...calendarInputs["calendar.calendars.events.list"],
+      })
+    );
+    const waiting = {
       throttled: { code: "connect.server_unavailable", retryAfterSeconds: 60 },
       paused: { code: "connect.rate_limited", retryAfterSeconds: 60 },
-      sent: 1,
-    });
+    };
+    expect({
+      first: { throttled, paused },
+      dailyCap: { throttled: dailyCap, paused: calendar },
+      sent: google.sent.length,
+    }).toStrictEqual({ first: waiting, dailyCap: waiting, sent: 2 });
   });
 
   it("say an email Gmail sent is of unknown outcome when its answer was lost, and never send it again", async () => {
@@ -2235,11 +2250,25 @@ describe("the Google Workspace connector, refused by Google", () => {
     const listed = await toolError(
       call(connection, "gmail.users.labels.list", { userId: invoices })
     );
+    // A write Calendar refuses for its use limit, which can hold for hours
+    // or months: a refusal with its reason, and the connection isn't
+    // paused, so its next call goes out.
+    const writer = await connected();
+    google.failNextWrite(403, refusedFor("quotaExceeded"));
+    const written = await toolError(createFocusTime(writer, "run-9:focus"));
+    const afterLimit = await retryable(
+      call(writer, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        ...calendarInputs["calendar.calendars.events.list"],
+      })
+    );
     const events = await audit.events();
     expect({
       sent: refusalOf(sent),
       read: refusalOf(read),
       listed: refusalOf(listed),
+      written: refusalOf(written),
+      afterLimit,
       status: await statusOf(connection),
       ...(await keptOf(connection)),
       marked: events.filter(
@@ -2249,6 +2278,8 @@ describe("the Google Workspace connector, refused by Google", () => {
       sent: { code: "access_denied", reason: "forbidden" },
       read: { code: "service_off", reason: "accessNotConfigured" },
       listed: { code: "service_off", reason: "SERVICE_DISABLED" },
+      written: { code: "access_denied", reason: "quotaExceeded" },
+      afterLimit: { code: "ok" },
       status: "active",
       tokens: 1,
       owed: [],
@@ -2256,39 +2287,80 @@ describe("the Google Workspace connector, refused by Google", () => {
     });
   });
 
-  it("asks for reconnecting at a read its grant no longer holds the rights of, once a renewal granted less", async () => {
-    const connection = await connected();
-    // Google renews the grant without Gmail's rights: an admin took them
-    // away, say. Connect keeps what the renewal lists.
-    providers.state.refreshGranted = [
+  it("keeps a connection whose renewal names the rights it held otherwise, and asks for reconnecting at the renewal that holds less", async () => {
+    const renewedWith = async (granted: (before: string) => string) => {
+      const connection = await connected();
+      const [row] = await drizzle(env.DB)
+        .select({ granted: connectionTokens.grantedScopes })
+        .from(connectionTokens)
+        .where(eq(connectionTokens.connectionId, connection.id));
+      providers.state.refreshGranted = granted(row?.granted ?? "");
+      await drizzle(env.DB)
+        .update(connectionTokens)
+        .set({ accessExpiresAt: new Date(0) })
+        .where(eq(connectionTokens.connectionId, connection.id));
+      const sentBefore = paths().length;
+      const read = await outcome(
+        call(connection, "gmail.users.messages.list", {
+          userId: invoices,
+          maxResults: 2,
+        })
+      );
+      return {
+        read,
+        reachedGmail: paths()
+          .slice(sentBefore)
+          .some((path) => path.startsWith("/gmail/v1/users/")),
+        status: await statusOf(connection),
+        ...(await keptOf(connection)),
+      };
+    };
+    // Google lists its rights by full URL, one space between them; the
+    // sign-in's it may name otherwise (userinfo.email for email) or leave
+    // out.
+    const signIn = new Set([
       "openid",
+      "email",
+      "profile",
       googleScope("userinfo.email"),
       googleScope("userinfo.profile"),
-      googleScope("calendar.events"),
-      googleScope("calendar.calendarlist.readonly"),
-      googleScope("drive.file"),
-    ].join(" ");
-    await drizzle(env.DB)
-      .update(connectionTokens)
-      .set({ accessExpiresAt: new Date(0) })
-      .where(eq(connectionTokens.connectionId, connection.id));
-    await accessTokenFor(env, connection.id);
-    google.failNext(403, refusedFor("insufficientPermissions"));
-    const refused = await outcome(
-      call(connection, "gmail.users.messages.list", {
-        userId: invoices,
-        maxResults: 2,
-      })
-    );
-    expect({
-      refused,
-      status: await statusOf(connection),
-      ...(await keptOf(connection)),
-    }).toStrictEqual({
-      refused: "connect.connection_inactive",
-      status: "needs_reauth",
-      tokens: 0,
-      owed: ["needs_reauth"],
+      googleScope("cloud-identity.groups.readonly"),
+    ]);
+    const outcomes = {
+      reordered: await renewedWith((before) =>
+        before.split(" ").toReversed().join(" ")
+      ),
+      signInLeftOut: await renewedWith((before) =>
+        before
+          .split(" ")
+          .filter((right) => !signIn.has(right))
+          .join(" ")
+      ),
+      // An admin took Gmail's rights back, say.
+      gmailLost: await renewedWith((before) =>
+        before
+          .split(" ")
+          .filter((right) => !right.startsWith(googleScope("gmail.")))
+          .join(" ")
+      ),
+    };
+    const keptOn = {
+      read: "ok",
+      reachedGmail: true,
+      status: "active",
+      tokens: 1,
+      owed: [],
+    };
+    expect(outcomes).toStrictEqual({
+      reordered: keptOn,
+      signInLeftOut: keptOn,
+      gmailLost: {
+        read: "connect.connection_inactive",
+        reachedGmail: false,
+        status: "needs_reauth",
+        tokens: 0,
+        owed: ["needs_reauth"],
+      },
     });
   });
 });

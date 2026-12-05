@@ -40,7 +40,7 @@
     // replaces this whole, as Wrangler merges it.
     "traces": { "enabled": true, "head_sampling_rate": 0.1 },
   },
-  // The hostname map the admin writes: hostname -> { clientId, coreUrl,
+  // The hostname map the deployer writes: hostname -> { clientId, script,
   // generation } (@grasp-os/shared/router), titled grasp-router-hosts
   // (@grasp-os/shared/names): scripts/cloudflare-account-setup.ts creates
   // it, and `deploy` fills in its id (scripts/wrangler-deploy.ts), so this

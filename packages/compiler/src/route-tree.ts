@@ -72,7 +72,12 @@ export const routeTree = async (
     ([file, source]) =>
       file.startsWith(pagesFolder) && parsed(file, source) !== undefined
   );
-  const root = path.join(tmpdir(), `routes-${crypto.randomUUID()}`);
+  // Named with `/`, on Windows too, as the generator names the files it
+  // reads, so its messages are said without it (`generatorProblem`).
+  const root = path
+    .join(tmpdir(), `routes-${crypto.randomUUID()}`)
+    .split(path.sep)
+    .join("/");
   let nodes: RouteNode[] = [];
   try {
     for (const [file, source] of routes) {

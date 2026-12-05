@@ -4,6 +4,7 @@ import type { Json } from "@grasp-os/shared/json";
 
 import { checkedManifest } from "#connector-manifest";
 
+import type { DeclaredShapes } from "./declared.ts";
 import type {
   ActionManifest,
   ConnectorCatalogInput,
@@ -17,6 +18,7 @@ import {
   accountAddressesMethod,
   attachmentsMetaKey,
   confirmedMetaKey,
+  declarationMethod,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
@@ -73,11 +75,16 @@ export interface ToolChange {
  * is the provider refusing the connection's access, which connecting
  * again may fix; `service_off` is the provider refusing a whole service
  * to the app Grasp connects with (an API not switched on for it), which
- * no connection fixes (`VendorErrors.isServiceOff`).
+ * no connection fixes (`VendorErrors.isServiceOff`). `restart` is a
+ * sync's read's alone (event.ts `sync`): its checkpoint can never be read
+ * again (the vendor expired its change token), so its caller starts a new
+ * listing from null. Anywhere else it says only that the call failed
+ * (`outsideSync`).
  */
 export type ToolErrorCode =
   | "invalid"
   | "egress_refused"
+  | "egress_held"
   | "egress_failed"
   | "throttled"
   | "unavailable"
@@ -88,7 +95,8 @@ export type ToolErrorCode =
   | "too_large"
   | "not_text"
   | "not_a_file"
-  | "conflict";
+  | "conflict"
+  | "restart";
 
 /** What a caller may act on in a tool's error, besides its message. */
 export interface ToolErrorDetails {
@@ -97,6 +105,17 @@ export interface ToolErrorDetails {
   /** How long the provider asks callers to wait before trying again. */
   retryAfterSeconds?: number;
 }
+
+/**
+ * `details` as a failure passes them on where no listing can start over:
+ * a tool's call, an event's poll, the first page of a sync's listing,
+ * read from `null`. There `restart` (`ToolErrorCode`) says only that it
+ * failed.
+ */
+export const outsideSync = (
+  details: ToolErrorDetails | undefined
+): ToolErrorDetails | undefined =>
+  details?.code === "restart" ? { ...details, code: "failed" } : details;
 
 /** The code for a call that isn't valid: the tool or the provider refused its input. */
 export const invalidCode: ToolErrorCode = "invalid";
@@ -113,9 +132,10 @@ export const invalidCode: ToolErrorCode = "invalid";
  * (a timeout, a 5xx after sending) is not that, and neither is any failure
  * after an earlier write of the same call went through. `providerFetch`
  * sets it for a 429, and a 503 to a read, only because each tool sends at
- * most one write, as its last request; a tool that writes twice can't rely
- * on it. A read-only tool changes nothing, so it may set it for any
- * failure trying again may fix, such as a provider's 5xx.
+ * most one write, as its last request; connect's egress refuses anything
+ * else, and a call it refused after its write is of unknown outcome
+ * whatever the tool says. A read-only tool changes nothing, so it may set
+ * it for any failure trying again may fix, such as a provider's 5xx.
  *
  * `outcomeUnknown: true` says the opposite: the tool's write may have
  * reached the provider, and the tool can't tell whether it took effect
@@ -391,7 +411,7 @@ const kindOf = ({ notPerformed, outcomeUnknown }: ToolError): FailureKind => {
  */
 export const runFailure = (error: unknown, readOnly: boolean): CallResult => {
   if (error instanceof ToolError) {
-    return failure(error.message, error.details, kindOf(error));
+    return failure(error.message, outsideSync(error.details), kindOf(error));
   }
   return readOnly
     ? failure("The action failed")
@@ -530,8 +550,9 @@ const byName = <Named extends { name: string }>(
 };
 
 /**
- * A connector's MCP server, from its tools, syncs and events, and its
- * sign-in's reader of the account's addresses where it has one. Throws
+ * A connector's MCP server, from its tools, syncs and events, its
+ * sign-in's reader of the account's addresses where it has one, and what
+ * it answers `declarationMethod` with, where it is declared. Throws
  * if two tools, two syncs or two events share a name, or, outside a
  * connector's isolate, if the manifest they make isn't valid (a route to
  * a host it doesn't list, an event carried by a write). In the isolate
@@ -542,7 +563,8 @@ export const serveConnector = (
   toolList: readonly Tool[],
   syncList: readonly Sync[] = [],
   eventList: readonly ServedEvent[] = [],
-  addresses?: AddressesReader
+  addresses?: AddressesReader,
+  shapes?: () => DeclaredShapes
 ): Connector => {
   const tools = byName("tools", toolList);
   const syncs = byName("syncs", syncList);
@@ -616,6 +638,12 @@ export const serveConnector = (
     return refusal(id, code, message, data);
   };
 
+  /** Answers `declarationMethod` with what it declares, if it is declared. */
+  const respondWithShapes = (id: Id): Response =>
+    shapes === undefined
+      ? refusal(id, methodNotFound, "No declaration")
+      : answer(id, shapes());
+
   /** Answers `accountAddressesMethod` with the sign-in's reader's read. */
   const respondWithAddresses = async (id: Id): Promise<Response> => {
     if (addresses === undefined) {
@@ -683,6 +711,9 @@ export const serveConnector = (
       }
       case manifestMethod: {
         return answer(id, manifest());
+      }
+      case declarationMethod: {
+        return respondWithShapes(id);
       }
       case accountAddressesMethod: {
         return await respondWithAddresses(id);

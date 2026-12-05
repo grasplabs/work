@@ -9,8 +9,8 @@ import { env } from "cloudflare:workers";
  * requested, for a grant to refuse. Returns its ID.
  */
 export const storedGrant = async (
-  subject: { type: "app" | "agent"; id: string },
-  object: { type: "connection" | "platform" | "workflow"; id: string },
+  subject: { type: "app" | "agent" | "workflow" | "trigger"; id: string },
+  object: { type: "connection" | "platform" | "workflow" | "app"; id: string },
   actions: string[],
   binding: string,
   status: "active" | "requested" = "active"
@@ -35,6 +35,23 @@ export const storedGrant = async (
       grantedBy,
       grantedAt
     )
+    .run();
+  return id;
+};
+
+/**
+ * A trigger of `kind` stored as it is, as `storedGrant` stores a grant:
+ * on no workflow of its own, for the walk of what a workflow its grant
+ * starts holds (app-provenance.ts). Returns its ID.
+ */
+export const storedTrigger = async (
+  kind: "connector" | "webhook" | "schedule" | "email"
+): Promise<string> => {
+  const id = `trigger_${crypto.randomUUID().replaceAll("-", "")}`;
+  await env.DB.prepare(
+    "INSERT INTO trigger_resources (id, owner_id, kind, enabled, created_at) VALUES (?, 'test', ?, 1, 0)"
+  )
+    .bind(id, kind)
     .run();
   return id;
 };

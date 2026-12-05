@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import type { EmbedModel } from "@grasp-os/embed/model-files";
+import { normalizePath } from "vite-plus";
 import type { UserWorkspaceConfig } from "vite-plus";
 
 // For a test project only: core runs `model` as the one it ships. Every
@@ -14,10 +15,12 @@ import type { UserWorkspaceConfig } from "vite-plus";
 
 type Plugins = NonNullable<UserWorkspaceConfig["plugins"]>;
 
-/** The embed package's model module, which `shippedModel` comes from. */
-const modelFilesModule = path.join(
-  import.meta.dirname,
-  "../../../packages/embed/src/model-files.ts"
+/**
+ * The embed package's model module, which `shippedModel` comes from, by
+ * the id Vite resolves it to (`/` between its parts on Windows too).
+ */
+const modelFilesModule = normalizePath(
+  path.join(import.meta.dirname, "../../../packages/embed/src/model-files.ts")
 );
 
 /** What every import of the model module gets instead. */

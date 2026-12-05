@@ -1,4 +1,3 @@
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import type { Json } from "@grasp-os/shared/json";
 import {
   appFunctionPath,
@@ -6,15 +5,18 @@ import {
   pagePersonHeader,
 } from "@grasp-os/shared/pages";
 import { guestRole } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
+import { PagesRpc } from "../src/pages-rpc.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { eventsFed, triggerFed } from "./outside-fed.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -22,6 +24,7 @@ import {
   followedVersion,
   openRpc,
   outcome,
+  refusalCode,
   routed,
   signedInApi,
   signedInWithRole,
@@ -29,6 +32,7 @@ import {
 } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
+import { person } from "./workflow-calls.ts";
 
 // A guest (GRA-2235) shared an App and using it, from the threat model
 // on the issue: what a guest's session reaches (an App shared with them,
@@ -376,23 +380,16 @@ const call = async (
   if (lease.refused !== undefined) {
     return lease.refused;
   }
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: who.session,
-      [pagePersonHeader]: who.userId,
-      [pageLeaseHeader]: lease.lease,
-    },
-    body: JSON.stringify({
-      reference: { name: path, kind: release.app.functions[path]?.kind },
-      args,
-    }),
-  });
-  const answer: unknown = await response.json();
-  if (!response.ok) {
-    return errorPayloadSchema.parse(answer).code;
+  let answer: unknown;
+  try {
+    answer = await who.api.pages.frame(app, lease.lease).call(
+      JSON.stringify({
+        reference: { name: path, kind: release.app.functions[path]?.kind },
+        args,
+      })
+    );
+  } catch (error) {
+    return refusalCode(error);
   }
   const { result } = answeredSchema.parse(answer);
   if (!result.ok) {
@@ -591,6 +588,53 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
         },
       })),
       call: "app.not_found",
+    });
+  });
+
+  it("is never shared one fed by what anyone outside the company writes, recorded with why, and is shared one fed only by an App's page", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const guest = await signedInGuest();
+    const admin = await person("admin");
+    // Each a workflow that calls the App's functions, as an admin set it
+    // up: started by mail to an email trigger's address or by a webhook,
+    // taking a webhook source's events or replies to its runs' mail, or
+    // taking only what an App's page sends it.
+    const feeds = {
+      emailTrigger: async () => await triggerFed(admin, "email"),
+      webhookTrigger: async () => await triggerFed(admin, "webhook"),
+      webhookSource: async () => await eventsFed(admin, "source"),
+      replies: async () => await eventsFed(admin, "reply"),
+      appEvents: async () => await eventsFed(admin, "app"),
+    };
+    const answers: Record<string, unknown> = {};
+    const events = await auditedDuring(async () => {
+      for (const [feed, fed] of Object.entries(feeds)) {
+        // oxlint-disable-next-line no-await-in-loop -- one App after the other
+        const { app } = await desk(builder);
+        // oxlint-disable-next-line no-await-in-loop -- one App after the other
+        const { workflow } = await fed();
+        // oxlint-disable-next-line no-await-in-loop -- one App after the other
+        await grantedRow("workflow", workflow, "app", app, ["call"]).run();
+        // oxlint-disable-next-line no-await-in-loop -- one App after the other
+        answers[feed] = await share(builder, app, guest);
+      }
+    });
+    const outside = "app.guest_outside";
+
+    expect({
+      answers,
+      reasons: events
+        .filter(({ action }) => action === "app.member.refused")
+        .map(({ detail }) => detail.reason),
+    }).toStrictEqual({
+      answers: {
+        emailTrigger: outside,
+        webhookTrigger: outside,
+        webhookSource: outside,
+        replies: outside,
+        appEvents: "ok",
+      },
+      reasons: [outside, outside, outside, outside],
     });
   });
 
@@ -954,6 +998,40 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     });
   });
 
+  it("loses it on their next call once removed, on a connection whose reading of their session still holds", async () => {
+    const shared = await desk();
+    const { builder, app, release } = shared;
+    const admin = await signedInApi(idp, "admin");
+    const guest = await signedInGuest();
+    await share(builder, app, guest);
+    const lease = await leaseOf(guest, app);
+    if (lease.refused !== undefined) {
+      throw new Error(`The guest's page was refused: ${lease.refused}`);
+    }
+    // Their page's frame as core holds it on their connection, whose last
+    // reading of their session is from before they were removed: within
+    // the connection's recheck, before anything tells it.
+    const who = await guest.api.whoami();
+    const check = async (): Promise<Identity> => await Promise.resolve(who);
+    const frame = await new PagesRpc(env, check, () => check).frame(
+      app,
+      lease.lease
+    );
+    const notes = JSON.stringify({
+      reference: {
+        name: "desk.notes",
+        kind: release.app.functions["desk.notes"]?.kind,
+      },
+      args: {},
+    });
+    const before = await outcome(frame.call(notes));
+    await admin.api.members.remove(guest.userId);
+    expect({ before, after: await outcome(frame.call(notes)) }).toStrictEqual({
+      before: "ok",
+      after: "auth.unauthenticated",
+    });
+  });
+
   it("loses it on their next request once unshared or removed, and an open page is told", async () => {
     const shared = await desk();
     const { builder, app } = shared;
@@ -972,21 +1050,10 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const unshared = await call(shared, guest, "desk.notes");
     const before = await call(shared, removed, "desk.notes");
     await admin.api.members.remove(removed.userId);
+    // Their next request: a page's connection made with their cookie.
+    const { core } = await openRpc(removed.session);
     const after = await outcome(
-      routed(`${appFunctionPath}/${app}`, {
-        method: "POST",
-        headers: {
-          origin: clientOrigin,
-          "content-type": "application/json",
-          cookie: removed.session,
-          [pagePersonHeader]: removed.userId,
-        },
-        body: "{}",
-      }).then(async (response) => {
-        throw Object.assign(new Error("refused"), {
-          code: errorPayloadSchema.parse(await response.json()).code,
-        });
-      })
+      core.authenticate().pages.frame(app, "").call("{}")
     );
     await followed.release();
 

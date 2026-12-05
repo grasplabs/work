@@ -1,12 +1,7 @@
 import { fileChannel, declaredWorkflows } from "@grasp-os/runtime/host";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import type { Json } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { pagePersonHeader } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runFileLimits } from "@grasp-os/shared/run-files";
@@ -39,7 +34,13 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
-import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
+import {
+  outcome,
+  refusalCode,
+  routed,
+  signedInApi,
+  unique,
+} from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's start handing its run a file of the App (GRA-885; the
@@ -206,7 +207,10 @@ const reviewsApp = async () => {
   };
 };
 
-/** `person`'s open page of `app`: its lease, and its file channel. */
+/**
+ * `person`'s open page of `app`: its lease, its frame on the page's
+ * connection, and its file channel.
+ */
 const pageOf = async (person: Person, app: string) => {
   const { lease } = await person.api.pages.open(app);
   const fetch = async (path: string, init: RequestInit) => {
@@ -220,6 +224,7 @@ const pageOf = async (person: Person, app: string) => {
   return {
     lease,
     fetch,
+    frame: person.api.pages.frame(app, lease),
     channel: fileChannel({ app, lease, person: named, fetch }),
   };
 };
@@ -260,21 +265,17 @@ const started = async (
   doc: string,
   key = crypto.randomUUID().replaceAll("-", "")
 ): Promise<{ runId: string } | { refused: string }> => {
-  const response = await page.fetch(`${appFunctionPath}/${fixture.app}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      [pageLeaseHeader]: page.lease,
-    },
-    body: JSON.stringify({
-      reference: fixture.start,
-      args: { args: { doc: { id: doc } } },
-      idempotencyKey: key,
-    }),
-  });
-  const answer: unknown = await response.json();
-  if (!response.ok) {
-    return { refused: errorPayloadSchema.parse(answer).code };
+  let answer: unknown;
+  try {
+    answer = await page.frame.call(
+      JSON.stringify({
+        reference: fixture.start,
+        args: { args: { doc: { id: doc } } },
+        idempotencyKey: key,
+      })
+    );
+  } catch (error) {
+    return { refused: refusalCode(error) };
   }
   const { result } = z
     .object({

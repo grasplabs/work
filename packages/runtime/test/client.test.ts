@@ -321,7 +321,7 @@ const listHost = (titles: readonly string[]) => {
   };
   interface Followed {
     readonly asked: Asked;
-    readonly onSnapshot: (push: unknown) => void;
+    readonly onSnapshot: (push: unknown) => unknown;
     revision: number;
   }
   const followed = new Set<Followed>();
@@ -974,8 +974,7 @@ describe("the session client and lost access", () => {
     "function.sandbox_busy",
     "function.sandbox_unavailable",
     "mutation.concurrent_change",
-    "submission.superseded",
-    // Answered while the first call's receipt has no outcome yet.
+    // Answered when other input under the key committed beside it.
     "submission.key_conflict",
     "submission.expired",
     "function.deadline_exceeded",

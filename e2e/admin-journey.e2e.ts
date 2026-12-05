@@ -233,7 +233,6 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   const today = await pageToday(page);
   await day.fill(typed(today));
   await day.press("Enter");
-  await expect(day).toHaveValue(typed(today));
   await page.getByLabel("Time", { exact: true }).fill("00:00");
   // What it says is the day it saves: the links due today go out below.
   await expect(

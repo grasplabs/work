@@ -38,8 +38,8 @@ import { workflowRoleSql } from "./workflow-roles.ts";
 // workflow's role decides nothing of it. It is handed over as any run, and
 // has no part here: its App's rule for taking it out of use is GRA-1926.
 //
-// A role is lost in many ways (unshared, a team or project left or
-// deleted, the workflow deleted or given another owner, an admin demoted,
+// A role is lost in many ways (unshared, a team left or deleted, the
+// workflow deleted or given another owner, an admin demoted,
 // a member removed), some committed in Better Auth's own batch with no
 // statement of ours beside them. So nothing waits for a signal from each:
 // the clock decides from the role as read now (`holdsWorkflowSql`, the run
@@ -167,7 +167,7 @@ const coveredRuns = (
  * What it costs each minute: one pass over the rows in use (their partial
  * index), and for each, the role's indexed lookups until one holds
  * (`workflowRoleSql`: the person's membership, the workflow, its shares by
- * person, team and project). Measured in workerd (D1's `rows_read`): 5 rows
+ * person and team). Measured in workerd (D1's `rows_read`): 5 rows
  * read a row whose person owns the workflow, 6 through a share to them, 8
  * through a team; so at 25,000 rows in use, some 125,000 to 200,000 rows
  * read a minute, every one by an index.

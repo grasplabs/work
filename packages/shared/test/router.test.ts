@@ -31,20 +31,18 @@ describe("router secret", () => {
     );
   });
 
-  it("takes a new client id that fits its hostname and workers.dev subdomain, up to 50 characters, and no reserved one", () => {
+  it("takes a new client id that fits its hostname and its inbox's addresses, up to 35 characters, and no reserved one", () => {
     expect(
       [
         "acme",
-        "a".repeat(50),
-        "a".repeat(51),
+        "a".repeat(35),
+        "a".repeat(36),
         "Acme",
         "-acme",
         "www",
         "api",
       ].map((id) => newClientIdSchema.safeParse(id).success)
     ).toStrictEqual([true, true, false, false, false, false, false]);
-    // The longest fallback subdomain still fits a DNS label.
-    expect(`grasp-${"a".repeat(50)}-abcdef`).toHaveLength(63);
   });
 
   it("keys hostnames in lowercase, without a trailing dot", () => {

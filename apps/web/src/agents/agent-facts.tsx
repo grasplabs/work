@@ -10,8 +10,8 @@ import { useLingui } from "@lingui/react/macro";
 // What the Agents pages say of an agent at a glance (agents-overview.tsx,
 // agent-page.tsx): whether it is on, whom it answers, how much it may do
 // and when it next works on its own. Each is read from what core keeps
-// (`connections.agents`, `agentSettings`, `agentWakes`), never worked out
-// anew here.
+// (`connections.agents`, `connections.agent`: each agent with its settings
+// and wake-ups), never worked out anew here.
 
 /** Whom an audience names, in a few words. */
 export const useAudienceLine = (teams: StephenReach["teams"]) => {

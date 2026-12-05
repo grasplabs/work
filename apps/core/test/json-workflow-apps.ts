@@ -1,13 +1,7 @@
 import { v } from "@grasp-os/runtime/app";
 import { declaredWorkflows, workflowReferenceOf } from "@grasp-os/runtime/host";
 import type { WorkflowEventContract } from "@grasp-os/runtime/host";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -22,8 +16,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { grantReviewed, release } from "./apps.ts";
 import type { Idp } from "./idp.ts";
 import { liveStatus, runObject } from "./runs.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { routed, signedInApi, unique } from "./sign-in.ts";
+import { signedInApi, unique } from "./sign-in.ts";
 import { publishOverRpc } from "./workflow-publishing.ts";
 
 // Independent JSON workflows as run tests drive them, through the public
@@ -32,7 +25,7 @@ import { publishOverRpc } from "./workflow-publishing.ts";
 // alias the App's app.ts declares, the App's version made current, its
 // `start` grant asked for by its builder and granted by an admin, and
 // its runs started, followed and controlled by a
-// person or by the App's page over core's function route:
+// person or by the App's page over its connection to core:
 //
 //   const { signedIn, boundApp } = jsonWorkflowAppsOf(idp);
 //   const { builder, app, workflow, reference } = await boundApp({ hold: "1 hour" });
@@ -685,31 +678,13 @@ export const pageOf = async (person: Person, app: string): Promise<string> => {
   return lease;
 };
 
-/** A call of the page's, relayed to core's function route: its answer. */
+/** A call of the page's, over its frame on the page's connection: its answer. */
 export const called = async (
   person: Person,
   app: string,
   lease: string,
   request: string
-): Promise<unknown> => {
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: person.session,
-      [pageLeaseHeader]: lease,
-      [pagePersonHeader]: person.userId,
-    },
-    body: request,
-  });
-  const answer: unknown = await response.json();
-  if (response.ok) {
-    return answer;
-  }
-  const payload = errorPayloadSchema.parse(answer);
-  throw Object.assign(new Error(payload.message), { code: payload.code });
-};
+): Promise<unknown> => await person.api.pages.frame(app, lease).call(request);
 
 /** Follows `request` raw on `person`'s page: what reached the page. */
 export const following = async (

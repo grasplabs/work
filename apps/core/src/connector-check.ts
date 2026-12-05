@@ -315,7 +315,12 @@ export const generateConnectorTools = async (
 
 /** What a connector's isolate answered of it, which the mirror rule reads. */
 export interface ConnectorDeclared {
-  /** Its declared shapes (`DeclaredShapes`, @grasp-os/runtime/connector/declared), unchecked. */
+  /**
+   * Its declared shapes (`DeclaredShapes`, @grasp-os/runtime/connector/declared),
+   * unchecked; undefined where it doesn't answer `declarationMethod`
+   * (@grasp-os/runtime/connector's protocol.ts), as a connector built
+   * before it was asked doesn't.
+   */
   readonly declared: unknown;
   /** The manifest it made, unchecked. */
   readonly manifest: unknown;
@@ -336,6 +341,18 @@ export const checkConnectorMirror = async (
   { declared, manifest }: ConnectorDeclared,
   spec?: Uint8Array
 ): Promise<Diagnostic[]> => {
+  // Not a connector that declares nothing: one whose code is older than
+  // the question, which its next publish answers.
+  if (declared === undefined) {
+    return [
+      {
+        rule: "mirror",
+        severity: "error",
+        message:
+          "The connector was built before Grasp asked a connector what it declares, so its tools can't be held to the mirror rule. Publish it again.",
+      },
+    ];
+  }
   const refused = spec === undefined ? undefined : tooLarge(spec);
   if (refused !== undefined) {
     return refused;

@@ -18,7 +18,7 @@
 import { parse } from "es-module-lexer/js";
 import type { build, Plugin } from "esbuild-wasm";
 
-import { importRefusalOf } from "./connector-imports.ts";
+import { importRefusalOf, quoted } from "./connector-imports.ts";
 import { messagesOf, refusalsOf } from "./packages/build.ts";
 import { withinPackage } from "./packages/stored.ts";
 
@@ -149,7 +149,7 @@ const connectorPlugin = (
       }
       const contents = read(path);
       if (contents === undefined) {
-        return { errors: [{ text: `${path} isn't among its files` }] };
+        return { errors: [{ text: `${quoted(path)} isn't among its files` }] };
       }
       return { contents, loader: path.endsWith(".ts") ? "ts" : "js" };
     });
@@ -170,7 +170,10 @@ export const buildConnector = async (
     withinPackage(files.entry) !== files.entry ||
     files.read(files.entry) === undefined
   ) {
-    return { ok: false, refusals: [`${files.entry} isn't among its files`] };
+    return {
+      ok: false,
+      refusals: [`${quoted(files.entry)} isn't among its files`],
+    };
   }
   try {
     const result = await esbuild({

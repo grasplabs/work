@@ -97,11 +97,11 @@ describe(
       const stub = workspace(env, personalWorkspaceId(builder.userId));
       await fakeProvider(
         codeStep(`export default async (self, env) => {
-          const [app] = (await env.apps.list()).filter(({ name }) => name === "Invoice desk");
-          await env.build.write(app.id, ${JSON.stringify(agentWritten(drafted))}, { revision: (await env.build.files(app.id)).revision });
-          const created = await env.build.call(app.id, "notes.create", { title: "Invoice 7" });
+          const [app] = (await env.appsList()).filter(({ name }) => name === "Invoice desk");
+          await env.buildWrite({ app: app.id, changes: ${JSON.stringify(agentWritten(drafted))}, revision: (await env.buildFiles({ app: app.id })).revision });
+          const created = await env.buildCall({ app: app.id, method: "notes.create", args: { title: "Invoice 7" } });
           // Checked as proposing it would, without proposing it.
-          const { preview } = await env.build.check(app.id);
+          const { preview } = await env.buildCheck({ app: app.id });
           return {
             created: created.ok,
             logs: preview.logs.map(({ level, message, method }) => ({ level, message, method })),

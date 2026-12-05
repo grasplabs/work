@@ -91,7 +91,6 @@ import type {
 } from "./preview-controls.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
 import {
-  NoTestData,
   TestDataEmptied,
   useAskForTestData,
   useTurnsEnded,
@@ -127,9 +126,8 @@ const AppCode = lazy(async () => {
 // what the team sees instead: the App's current page, as the person, on
 // its real data, as /apps/$app runs it; Data its real records, Code that
 // version's files; with a strip over it that leads back. The bar marks
-// the builders' version "Test data", and a band above the preview says
-// when it has none yet, with Add test data, so an empty App is never
-// mistaken for the team's. The bar's state says who sees what: "Only you see this", or the changes line under the
+// the builders' version "Test data", so an empty App is never mistaken
+// for the team's; Data adds test data to it. The bar's state says who sees what: "Only you see this", or the changes line under the
 // bar while there are changes; otherwise who uses what is shown. The chat
 // that builds it is Grasp's own (chat/global-chat.tsx), about this App
 // (chat/chat-subject.ts): the App's chat, docked open
@@ -277,7 +275,6 @@ const MoreMenu = ({
                 replace
                 search={(held) => ({
                   view: held.view,
-                  project: held.project,
                   width: held.width,
                   env: "live",
                 })}
@@ -626,7 +623,6 @@ const TeamViewBar = ({ app }: { app: string }) => {
             replace
             search={(held) => ({
               view: held.view,
-              project: held.project,
               width: held.width,
               env: undefined,
             })}
@@ -755,7 +751,7 @@ const PreviewArea = ({
   const chat = useGlobalChat();
   // Each ended turn of the chat's agent may have refilled the test data,
   // and so may each call of its page answered (a mutation's, an action's):
-  // what its test data bands read again at.
+  // what its notice that the test data was emptied reads again at.
   const turnsEnded = useTurnsEnded(running);
   const [calls, setCalls] = useState(0);
   const testDataReads = turnsEnded + calls;
@@ -809,15 +805,6 @@ const PreviewArea = ({
       {shown === undefined && ready ? (
         <TestDataEmptied
           app={app.id}
-          otherwise={
-            <NoTestData
-              app={app.id}
-              reads={testDataReads}
-              revision={revision}
-              running={running}
-              style={styles.strip}
-            />
-          }
           reads={testDataReads}
           revision={revision}
           style={styles.strip}
@@ -1434,7 +1421,7 @@ const Archived = ({
 /** Where the workspace is, as its address says (`/apps/$app`'s search). */
 interface WorkspaceAt {
   app: ViewedApp;
-  /** The way back: the Apps, or the project it was opened from. */
+  /** The way back: the Apps. */
   back: Crumb;
   view: WorkspaceView;
   /** Draft or Live (`?env=live`): what Preview, Code and Data show. */
@@ -1461,12 +1448,14 @@ const Workspace = ({
   const navigate = useNavigate();
   const core = useCore();
   // Its current version's card picture, taken in the background while it
-  // has none (card-picture.ts).
-  useEffect(() => {
-    if (app.currentVersion !== null) {
-      takeCardPicture(core, app.id, app.currentVersion);
-    }
-  }, [core, app.id, app.currentVersion]);
+  // has none (card-picture.ts); stopped on leaving, started or not.
+  useEffect(
+    () =>
+      app.currentVersion === null
+        ? undefined
+        : takeCardPicture(core, app.id, app.currentVersion),
+    [core, app.id, app.currentVersion]
+  );
   useEffect(() => {
     if (handedOver === undefined) {
       return;

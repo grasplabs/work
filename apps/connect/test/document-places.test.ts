@@ -52,6 +52,8 @@ interface Places {
   contents: Record<string, string>;
   /** Answers every request instead, when set. */
   answer?: () => Response;
+  /** Answers SharePoint's downloads instead, when set. */
+  download?: () => Response;
 }
 
 const places: Places = {
@@ -119,6 +121,9 @@ const internet = fakeInternet((_request, url) => {
     return answerGoogle(url);
   }
   if (url.hostname === "acme-my.sharepoint.com") {
+    if (places.download !== undefined) {
+      return places.download();
+    }
     const id = url.pathname.replace("/download/", "");
     return new Response(places.contents[id] ?? "");
   }
@@ -208,6 +213,13 @@ const items = async (
 
 const file = async (connectionId: string, place: string, item: string) =>
   await exports.default.readPlaceFile({ connectionId, place, item });
+
+/** Google's 403, for `reason`. */
+const forbidden = (reason: string) => () =>
+  Response.json(
+    { error: { code: 403, errors: [{ domain: "usageLimits", reason }] } },
+    { status: 403 }
+  );
 
 const codeOf = async (promise: Promise<unknown>): Promise<string> => {
   try {
@@ -457,6 +469,34 @@ describe("a read of a place", () => {
     });
   });
 
+  it("of Google says a 403 whose reason is a rate limit is throttling, not a refusal, and the next read waits without asking", async () => {
+    const connectionId = await connectPlaces(
+      someone("admin"),
+      "google-documents"
+    );
+    const listPlaces = async () =>
+      await codeOf(exports.default.readPlaces({ connectionId }));
+    places.answer = forbidden("forbidden");
+    const refused = await listPlaces();
+    // Google's usual rate limit: its reason alone, no `retry-after`.
+    places.answer = forbidden("rateLimitExceeded");
+    const rateLimited = await listPlaces();
+    places.answer = undefined;
+    const sent = internet.sent.length;
+    const next = await listPlaces();
+    expect({
+      refused,
+      rateLimited,
+      next,
+      sentNext: internet.sent.length - sent,
+    }).toStrictEqual({
+      refused: "place.no_item",
+      rateLimited: "place.throttled",
+      next: "place.throttled",
+      sentNext: 0,
+    });
+  });
+
   it("of a Graph folder answers names, kinds, sizes and dates, planted names cut, and nothing it can't open", async () => {
     const connectionId = await connectPlaces(someone("admin"));
     const procedure = graphFile({ name: "Claims procedure.docx", size: 1234 });
@@ -626,12 +666,6 @@ describe("a read of a place", () => {
       "https://graph.microsoft.com/v1.0/me/drive/root/children?$skiptoken=page-2";
     const { next } = await items(connectionId);
     places.nextLink = undefined;
-    places.answer = () =>
-      new Response("Slow down", {
-        status: 429,
-        headers: { "retry-after": "30" },
-      });
-    const throttled = await codeOf(items(connectionId));
     places.answer = () => new Response("Unauthorized", { status: 401 });
     const unauthorized = await codeOf(items(connectionId));
     places.answer = () => new Response("Not JSON", { status: 200 });
@@ -641,6 +675,17 @@ describe("a read of a place", () => {
       connectionId,
       async () => await codeOf(items(connectionId))
     );
+    places.answer = () =>
+      new Response("Slow down", {
+        status: 429,
+        headers: { "retry-after": "30" },
+      });
+    const throttled = await codeOf(items(connectionId));
+    places.answer = undefined;
+    // Graph's rate limit paused the connection: the next read waits
+    // without asking.
+    const sent = internet.sent.length;
+    const afterThrottled = await codeOf(items(connectionId));
     expect({
       flooded,
       elsewhere,
@@ -649,6 +694,8 @@ describe("a read of a place", () => {
       unauthorized,
       garbled,
       paused,
+      afterThrottled,
+      sentAfterThrottled: internet.sent.length - sent,
     }).toStrictEqual({
       flooded: "place.provider_failed",
       elsewhere: "place.provider_failed",
@@ -657,6 +704,8 @@ describe("a read of a place", () => {
       unauthorized: "place.inactive",
       garbled: "place.provider_failed",
       paused: "place.throttled",
+      afterThrottled: "place.throttled",
+      sentAfterThrottled: 0,
     });
   });
 });
@@ -700,6 +749,33 @@ describe("a picked file", () => {
       downloadToken: undefined,
       elsewhere: "place.provider_failed",
       sentElsewhere: false,
+    });
+  });
+
+  it("of OneDrive whose download SharePoint rate limits pauses the connection, so the next pick waits without asking", async () => {
+    const connectionId = await connectPlaces(someone("admin"));
+    const id = "01SLOWDOWN";
+    places.graphFiles[id] = {
+      ...graphFile({ id }),
+      "@microsoft.graph.downloadUrl": `https://acme-my.sharepoint.com/download/${id}?tempauth=signed`,
+    };
+    places.download = () =>
+      new Response("Slow down", {
+        status: 429,
+        headers: { "retry-after": "30" },
+      });
+    const throttled = await codeOf(file(connectionId, "me", id));
+    places.download = undefined;
+    const sent = internet.sent.length;
+    const next = await codeOf(file(connectionId, "me", id));
+    expect({
+      throttled,
+      next,
+      sentAfterThrottled: internet.sent.length - sent,
+    }).toStrictEqual({
+      throttled: "place.throttled",
+      next: "place.throttled",
+      sentAfterThrottled: 0,
     });
   });
 

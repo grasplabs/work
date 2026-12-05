@@ -1,3 +1,4 @@
+import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { ChatBar } from "../chat/chat-bar.tsx";
@@ -6,7 +7,7 @@ import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import { failingUpFront, providersOf } from "../frame/ai-key-banner.tsx";
+import { providersOf } from "../frame/ai-key-banner.tsx";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
 import { signInErrorSearch } from "../sign-in-errors.ts";
@@ -25,15 +26,15 @@ const ShellFrame = () => {
   // A page about the chat's subject fills the card (an App's workspace):
   // on a phone, where its chat is a bar to open, it ends above the bar.
   const { stage, subject } = useGlobalChat();
-  const { failing } = Route.useLoaderData();
+  const { providers } = Route.useLoaderData();
   return (
     <AppFrame
       core={core}
       dock={<ChatBar />}
       dockRoom={stage.bar && subject.about !== undefined}
-      failing={failing}
       identity={identity}
       panels={panels}
+      providersRead={providers}
     >
       <Outlet />
     </AppFrame>
@@ -68,11 +69,11 @@ const returnPathOf = (pathname: string, searchStr: string): string => {
 export const Route = createFileRoute("/_shell")({
   // Before any page's loader, so each runs for someone signed in, with
   // their identity in its context.
-  beforeLoad: async ({ context: { core }, location }) => {
-    // Asked of core once, then known (shellStatus): no round trip before
-    // each page's own reads. Whether the onboarding is behind the company
-    // is asked beside it, not after it: one round trip fewer before every
-    // page's reads. Nobody signed in sends nothing for it.
+  beforeLoad: async ({ context: { core, readAhead }, location }) => {
+    // Both as core said in the round trip that opened the tab's
+    // connection, then known (shellStatus, onboardingIsBehind): no round
+    // trip before each page's own reads. Nobody signed in sends nothing
+    // for the onboarding.
     const [{ connected, identity }, behind] = await Promise.all([
       shellStatus(core),
       onboardingIsBehind(core),
@@ -101,6 +102,8 @@ export const Route = createFileRoute("/_shell")({
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/guest", replace: true });
     }
+    // Before any of the shell's links: whether they read ahead.
+    readAhead?.(identity);
     // Until the company's onboarding is behind it, no page of the platform
     // opens: its admins go to the onboarding, everyone else waits.
     const held = heldWhileOnboarding({
@@ -114,17 +117,16 @@ export const Route = createFileRoute("/_shell")({
     }
     return { identity };
   },
-  // Which AI providers fail, for the banner over every page (an admin's):
-  // read with the page, beside its own loader, so the banner comes with
-  // the page instead of pushing it down, under the person's pointer, once
-  // it is up. Only as the shell is entered: moving within it, preloading
-  // and `invalidate` (which runs this loader again whatever
-  // `shouldReload` says) read nothing, as the banner keeps itself current,
-  // reading again every minute.
-  loader: async ({ cause, context: { core, identity } }) => ({
-    failing:
-      cause === "enter"
-        ? await failingUpFront(identity, providersOf(core))
+  // The AI providers, for the banner over every page (an admin's): read
+  // with the page, beside its own loader, and not waited for, so the page
+  // shows without them and the banner as they come. Only as the shell is
+  // entered: moving within it, preloading and `invalidate` (which runs
+  // this loader again whatever `shouldReload` says) read nothing, as the
+  // banner keeps itself current, reading again every minute.
+  loader: ({ cause, context: { core, identity } }) => ({
+    providers:
+      cause === "enter" && isAdmin(identity.role)
+        ? providersOf(core)()
         : undefined,
   }),
   component: Shell,

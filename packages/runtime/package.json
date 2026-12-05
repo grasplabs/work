@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": [
+    "./src/app/hardening.ts",
     "./src/app/preview-refresh.ts"
   ],
   "imports": {
@@ -33,8 +34,8 @@
     "./forms": "./src/app/forms.ts",
     "./vitest": "./src/app/vitest.ts",
     "./connector": "./src/connector/connector.ts",
-    "./connector/formats": "./src/connector/formats.ts",
     "./connector/declared": "./src/connector/declared.ts",
+    "./connector/formats": "./src/connector/formats.ts",
     "./connector/mail-addresses": "./src/connector/mail-addresses.ts"
   },
   "dependencies": {
@@ -52,6 +53,7 @@
     "postal-mime": "catalog:",
     "react-refresh": "catalog:",
     "saxes": "catalog:",
+    "ses": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -17,8 +17,10 @@ import { isWriteMethod, ToolError } from "./server.ts";
 //
 // It sends at most one write per call, as the call's last request: a write
 // waits for no answer still out, and once it went out any further request
-// is refused. Connect's "nothing was done" (a 429 to the one write) and
-// "outcome unknown" rest on that.
+// is refused. Connect's egress holds the isolate's `fetch` to the same rule,
+// so code that goes around this client can't break it either. Connect's
+// "nothing was done" (a 429 to the one write) and "outcome unknown" rest
+// on that.
 
 /** The HTTP methods a route may have. */
 export type RouteMethod = (typeof httpMethods)[number];
@@ -397,11 +399,13 @@ const fromAnotherHost = (error: unknown): unknown =>
 /**
  * The API one call of a tool may use: its `routes` on the connector's
  * hosts under its base, its vendor's error answers read as its `errors`
- * say.
+ * say. A refusal of another route names whose routes they are (`owner`):
+ * a tool's, or a sync's, which reads its own besides its action's.
  */
 export const apiFor = (
   { title: name, hosts, credentialHosts, base = "", errors = {} }: ApiConnector,
-  routes: readonly Route[]
+  routes: readonly Route[],
+  owner: "tool" | "sync" = "tool"
 ): { api: Api; wrote: () => boolean } => {
   const vendor = providerFetch({
     name,
@@ -439,7 +443,7 @@ export const apiFor = (
       try {
         target = routeOf(`${method} ${route}`, hosts, base);
       } catch {
-        throw refused(`${method} ${route} isn't one of the tool's routes`);
+        throw refused(`${method} ${route} isn't one of the ${owner}'s routes`);
       }
       if (
         !routes.some(
@@ -449,7 +453,7 @@ export const apiFor = (
             each.path === target.path
         )
       ) {
-        throw refused(`${method} ${route} isn't one of the tool's routes`);
+        throw refused(`${method} ${route} isn't one of the ${owner}'s routes`);
       }
       const write = isWriteMethod(method);
       if (wrote || (write && pending > 0)) {

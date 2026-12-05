@@ -26,7 +26,11 @@ import {
   readFunctionRequest,
   refusalOf,
 } from "./app-functions.ts";
-import type { FunctionAnswer, FunctionRequest } from "./app-functions.ts";
+import type {
+  Commit,
+  FunctionAnswer,
+  FunctionRequest,
+} from "./app-functions.ts";
 import {
   answerPeople,
   isPeoplePath,
@@ -334,16 +338,23 @@ export const releaseOfRun = async (
 
 /**
  * What App `app`'s preview runs on now, for `by`: only while they build
- * the App and it isn't archived. The build the preview shows now (its
+ * the App and it isn't archived, as `admitted` decided it (the roles a
+ * page's call was admitted on, call-admission.ts, which refuse an
+ * archived App) or as read now. The build the preview shows now (its
  * last that passed, or the App's version in its place), on the server
  * code its pages were built against, never the draft's newer code.
  */
 export const draftRunOf = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
-  app: AppId
+  app: AppId,
+  admitted?: WriterRoles
 ): Promise<DraftRun> => {
-  await editableApp(env, by, app);
+  if (admitted === undefined) {
+    await editableApp(env, by, app);
+  } else if (!admitted.appBuilder) {
+    throw roleErrors.create("role.forbidden");
+  }
   const { shown, seed } = await appPreview(env, app).run();
   // An App with no server code has nothing to call.
   if (shown.run === undefined) {
@@ -367,8 +378,9 @@ export const draftRunOf = async (
 
 /**
  * The gate of every call of a preview, for `userId`: an active member who
- * builds the App, read now. Before the call starts, and again before each
- * commit, so losing the role stops a call already running.
+ * builds the App, read now. Before the call starts (unless its admission
+ * read it, `gateFrom`), and again before each commit, so losing the role
+ * stops a call already running.
  */
 const builderGate =
   (env: Env, userId: string, app: AppId) => async (): Promise<WriterRoles> => {
@@ -382,6 +394,27 @@ const builderGate =
     }
     return roles;
   };
+
+/**
+ * The one gate of a preview's call (`Invocation.authorize`), starting from
+ * `first`, the roles its first check let it in on: the call's start is
+ * decided on them, as a release's call starts on its admission
+ * (app-functions.ts `invocationFor`), and every later gate (each commit,
+ * and who calls read after the start) reads its builder again (`read`).
+ */
+const gateFrom = (
+  read: () => Promise<WriterRoles>,
+  first: WriterRoles
+): (() => Promise<WriterRoles>) => {
+  let starting = true;
+  return async () => {
+    if (starting) {
+      starting = false;
+      return first;
+    }
+    return await read();
+  };
+};
 
 /**
  * The test store each preview call of this isolate ran on, by the App, the
@@ -541,6 +574,8 @@ interface DraftCall {
   readonly draftFailure?: (message: string) => void;
   /** Where it comes from: the person's preview page, or the agent's check. */
   readonly origin: RunOrigin;
+  /** Its one gate (`gateFrom`), before the call and every commit. */
+  readonly authorize: () => Promise<WriterRoles>;
 }
 
 /**
@@ -552,36 +587,33 @@ const invocationOf = (
   by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   store: OpenStore,
-  { requestId, deadline, draftFailure, origin }: DraftCall
-): Invocation => {
-  const authorize = builderGate(env, by.userId, run.app);
-  return {
-    ...(draftFailure === undefined ? {} : { draftFailure }),
-    principal: by.userId,
-    origin,
-    actor: actorOf(by),
-    // The throwaway store holds no one's data: nothing to record.
-    sensitiveReads: null,
-    consumer: {
-      resourceId: run.app,
-      resourceVersion: run.release.manifest.resourceVersion,
-    },
-    store,
+  { requestId, deadline, draftFailure, origin, authorize }: DraftCall
+): Invocation => ({
+  ...(draftFailure === undefined ? {} : { draftFailure }),
+  principal: by.userId,
+  origin,
+  actor: actorOf(by),
+  // The throwaway store holds no one's data: nothing to record.
+  sensitiveReads: null,
+  consumer: {
+    resourceId: run.app,
+    resourceVersion: run.release.manifest.resourceVersion,
+  },
+  store,
+  requestId,
+  deadline,
+  runId: null,
+  authorize,
+  people: memberPeople(env, {
+    app: run.app,
+    userId: by.userId,
+    roles: authorize,
+    declared:
+      declaredPermission(run.release.app, "people", "people") !== undefined,
+    actor: { type: "app", appId: run.app, part: "server" },
     requestId,
-    deadline,
-    runId: null,
-    authorize,
-    people: memberPeople(env, {
-      app: run.app,
-      userId: by.userId,
-      roles: authorize,
-      declared:
-        declaredPermission(run.release.app, "people", "people") !== undefined,
-      actor: { type: "app", appId: run.app, part: "server" },
-      requestId,
-    }),
-  };
-};
+  }),
+});
 
 /**
  * Keeps what a call of the draft's own revision failed with for the
@@ -626,28 +658,34 @@ export interface DraftCallOptions {
     readSet: Record<string, number>
   ) => void;
   /**
-   * The chat's agent's own call (`env.build.call`): told what the draft's
+   * The chat's agent's own call (`env.buildCall`): told what the draft's
    * code threw, as data, and nothing is kept for its next check, since it
    * hears how the call went itself.
    */
   readonly thrown?: (message: string) => void;
   /** Where the call comes from: the person's preview page, or the agent. */
   readonly origin: "page" | "agent";
+  /**
+   * The roles a page's call was admitted on, read in its own batch with
+   * everything else it was admitted on (call-admission.ts): its first
+   * gate. Without them, its first gate reads them.
+   */
+  readonly admitted?: WriterRoles;
 }
 
 /**
- * The answer to `request` once it ran, or why it was refused: a
- * mutation's with what its commit moved (`FunctionAnswer.generations`).
+ * The answer to `request` once it ran, or why it was refused: a page's
+ * mutation's with what its commit moved (`FunctionAnswer.commit`).
  */
 const answerOf = (
   result: FunctionResult,
   run?: DraftRun,
-  generations?: Record<string, number>
+  commit?: Commit
 ): FunctionAnswer => ({
   result,
   provenance: null,
   manifestHash: run?.release.manifestHash ?? null,
-  ...(generations === undefined || !result.ok ? {} : { generations }),
+  ...(commit === undefined || !result.ok ? {} : { commit }),
 });
 
 /**
@@ -747,19 +785,18 @@ export const callDraft = async (
   const { deadline, thrown: told } = options;
   const requestId = crypto.randomUUID();
   let thrown: string | undefined;
-  let generations: Record<string, number> | undefined;
+  let commit: Commit | undefined;
   let result: FunctionResult;
   try {
     const call = draftCallOf(request, options);
-    const authorize = builderGate(env, by.userId, run.app);
-    const gate = async (): Promise<void> => {
-      await authorize();
-      if (Date.now() >= deadline) {
-        throw functionErrors.create("function.deadline_exceeded");
-      }
-    };
-    // Before anything is read, the store made or opened.
-    await gate();
+    const read = builderGate(env, by.userId, run.app);
+    // Before anything is read, the store made or opened: the builder as
+    // the call was admitted, or read now, and its deadline.
+    const first = options.admitted ?? (await read());
+    if (Date.now() >= deadline) {
+      throw functionErrors.create("function.deadline_exceeded");
+    }
+    const authorize = gateFrom(read, first);
     if (isWorkflowQueryPath(call.reference.name)) {
       return answerOf(draftWorkflowQuery(run.release, call), run);
     }
@@ -784,15 +821,16 @@ export const callDraft = async (
     result = outdatedAs(
       await draftFunctionCall(env, by, run, store, call, {
         ...options,
+        authorize,
         requestId,
         draftFailure: (message) => {
           thrown = message;
         },
-        // Only a page waits for its commit to be read
-        // (client-optimistic.ts), never the agent.
+        // Only a page's answer waits for its commit to be read, never
+        // the agent's.
         observeCommit: (moved) => {
           if (options.origin === "page") {
-            generations = moved;
+            commit = { storeId: store.id, generations: moved };
           }
         },
       }),
@@ -806,7 +844,7 @@ export const callDraft = async (
   } else if (thrown !== undefined) {
     told(thrown);
   }
-  return answerOf(result, run, generations);
+  return answerOf(result, run, commit);
 };
 
 /**
@@ -825,7 +863,7 @@ export const callDraftOn = async (
 ): Promise<FunctionAnswer> => {
   let run: DraftRun;
   try {
-    run = await draftRunOf(env, by, app);
+    run = await draftRunOf(env, by, app, options.admitted);
   } catch (error) {
     if (!(isExpectedError(error) && error.code === "page.build_slow")) {
       throw error;
@@ -866,12 +904,14 @@ export const invokeDraftAction = async (
   let result: FunctionResult;
   try {
     const path = publicFunctionOf(run.release, call.reference);
-    await builderGate(env, by.userId, run.app)();
+    const read = builderGate(env, by.userId, run.app);
+    const authorize = gateFrom(read, await read());
     const store = await draftStore(env, run);
     // Only a person's page invokes an action (action-invocation.ts).
     const invocation = invocationOf(env, by, run, store, {
       requestId,
       deadline,
+      authorize,
       origin: "page",
       draftFailure: (message) => {
         thrown = message;

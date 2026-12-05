@@ -79,80 +79,57 @@ Pass `"skip"` instead of the arguments to read nothing yet. A query that fails t
 
 ## Writing data
 
-`useMutation` and `useAction` return a function that calls the mutation or action and resolves with what it returned, once Grasp has committed it. Every Page that reads the data it changed updates on its own.
+`useMutation` and `useAction` return a function that calls the mutation or action and resolves with what it returned, once Grasp has committed it. Every Page that reads the data it changed updates on its own. A mutation resolves only once this Page's queries show its change, as Grasp saved it (a name its server trimmed shows trimmed), so code after `await` never sees what was there before; an action resolves with its result, and what its mutations changed shows as it arrives.
 
-### Showing a change at once
+### Showing a change at once, when asked
 
-A change reaches the Page once Grasp has committed it and read again the queries it changed, which takes a moment. When the Page can tell the result itself, pass `optimisticUpdate` with the mutation's call: it changes what the Page's queries show at once, and Grasp's own result takes its place as soon as it includes the change. If the mutation fails, the Page shows Grasp's results again and the call rejects as it would without one.
+A change shows once Grasp has saved it and the Page's queries have its result, which takes a moment: meanwhile, show that it is saving on the control that made it, as `DataTable` and a form's `SubmitButton` do. Every Page works this way. Only when the person asks for a specific action to show its change at once, pass `optimisticUpdate` with that mutation's call, and add none they didn't ask for. It changes what the Page's queries show at once, and Grasp's own result takes its place as the mutation resolves. If the mutation fails, the Page shows Grasp's results again and the call rejects as it would without one.
 
-```tsx src/routes/quick-add.tsx
+```tsx src/routes/open.tsx
 import { useMutation, useQuery } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
-import { Input } from "@grasp-os/app-kit/components/input";
 import { api } from "@server/_generated/api";
-import type { Doc, Id } from "@server/_generated/dataModel";
+import type { Id } from "@server/_generated/dataModel";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
 
-const QuickAdd = () => {
+const OpenTasks = () => {
   const tasks = useQuery(api.tasks.list, { done: false });
-  const add = useMutation(api.tasks.add);
-  const [title, setTitle] = useState("");
-  const save = async () => {
-    // Made once, so every run of the update shows the same row.
-    const task: Doc<"tasks"> = {
-      _id: crypto.randomUUID() as Id<"tasks">,
-      _ownerId: "",
-      _createdAt: Date.now(),
-      _updatedAt: Date.now(),
-      title: title.trim(),
-      done: false,
-    };
-    setTitle("");
-    await add(
-      { title },
+  const complete = useMutation(api.tasks.complete);
+  // Asked for: a completed task leaves the list at once.
+  const completeAtOnce = async (id: Id<"tasks">) =>
+    await complete(
+      { id },
       {
         optimisticUpdate: (localStore) => {
           const open = localStore.getQuery(api.tasks.list, { done: false });
           if (open !== undefined) {
-            localStore.setQuery(api.tasks.list, { done: false }, [
-              task,
-              ...open,
-            ]);
+            localStore.setQuery(
+              api.tasks.list,
+              { done: false },
+              open.filter((task) => task._id !== id)
+            );
           }
         },
       }
     );
-  };
   return (
-    <main className="flex flex-col gap-4 p-6">
-      <div className="flex gap-2">
-        <Input
-          aria-label="Task"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-        />
-        <Button disabled={title.trim() === ""} onClick={save}>
-          Add
-        </Button>
-      </div>
-      <ul>
-        {tasks?.map((task) => (
-          <li key={task._id}>{task.title}</li>
-        ))}
-      </ul>
-    </main>
+    <ul className="flex flex-col gap-2 p-6">
+      {tasks?.map((task) => (
+        <li className="flex items-center justify-between gap-4" key={task._id}>
+          {task.title}
+          <Button onClick={async () => await completeAtOnce(task._id)}>
+            Complete
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 };
 
-export const Route = createFileRoute("/quick-add")({ component: QuickAdd });
+export const Route = createFileRoute("/open")({ component: OpenTasks });
 ```
 
-`getQuery` reads a query's result as the Page shows it now and `setQuery` shows another; `getAllQueries` gives every result of one query whatever its arguments, a `usePaginatedQuery` list's pages among them. Only queries the Page shows change, and only on this Page. Return new values rather than change the one you read. The update runs again over newer results, so read what it changes from `localStore` each time it runs, never from what the Page showed when it called the mutation: a record's stage, a count, a list.
-
-With an optimistic update the change is done as far as the person can see: leave the control enabled and show no loader or spinner while it saves, and show only a failure, which the call's rejection brings. `DataTable` does the same for a cell whose edit has one. A Page's mutations with an optimistic update are applied in the order they were made, each once the one before has answered, so the last change is the one kept.
-
-Use one where the result follows from what the person did: adding to a list, renaming, ticking off, moving a record to another stage. Leave it out where the server decides the result (a total it computes, a check that may refuse, records the Page can't see), and for actions, which take none.
+`getQuery` reads a query's result as the Page shows it now and `setQuery` shows another; `getAllQueries` gives every result of one query whatever its arguments, a `usePaginatedQuery` list's pages among them. Only queries the Page shows change, and only on this Page. Return new values rather than change the one you read, and read what you change from `localStore` each time: the update runs again over newer results. A Page's mutations with an optimistic update are sent in the order they were made, each once the one before has answered, so the last change is the one kept. Even when asked, leave it out where the server decides the result (a total it computes, a check that may refuse, records the Page can't see); actions take none.
 
 ## Moving between Pages
 
@@ -193,7 +170,7 @@ Anyone the App is shared with can open any of its routes from a link, with any p
 
 ## npm packages
 
-A Page can use any npm package the App's builder approved. Ask for it with `env.build.resolveDependencies(app, { purpose, dependencies: [{ name: "date-fns", range: "^4.1.0" }] })`: the builder approves it on a card in the chat, and from your next write on you import it by name, as anywhere else. Packages add up: what is approved stays until you take it out with `remove`, which the builder approves the same way.
+A Page can use any npm package the App's builder approved. Ask for it with `env.buildResolveDependencies({ app, purpose, dependencies: [{ name: "date-fns", range: "^4.1.0" }] })`: the builder approves it on a card in the chat, and from your next write on you import it by name, as anywhere else. Packages add up: what is approved stays until you take it out with `remove`, which the builder approves the same way.
 
 ```text
 import { formatDistanceToNow } from "date-fns";

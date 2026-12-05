@@ -35,6 +35,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -392,7 +393,8 @@ const testProvider = async (
 /**
  * Keeps `value` as the organization's setting of `kind` while `by` is
  * still one of its admins: the write and its audit event (`event`, in
- * their name) in one batch, recorded only when it changed. Whether it
+ * their name) in one batch, recorded only when it changed, and over a
+ * setting kept already only while `onlyOver` holds of it. Whether it
  * changed.
  */
 const writeSetting = async (
@@ -400,7 +402,8 @@ const writeSetting = async (
   by: Identity,
   kind: string,
   value: string,
-  event: Pick<AuditEntry, "action" | "detail">
+  event: Pick<AuditEntry, "action" | "detail">,
+  onlyOver?: SQL
 ): Promise<boolean> => {
   const now = Date.now();
   const db = drizzle(env.DB);
@@ -421,7 +424,7 @@ const writeSetting = async (
       .onConflictDoUpdate({
         target: orgSettings.kind,
         set: { value, updatedAt: new Date(now) },
-        setWhere: sql`${orgSettings.value} <> ${value}`,
+        setWhere: and(sql`${orgSettings.value} <> ${value}`, onlyOver),
       }),
     outboxedIfChanged(db, {
       ...event,
@@ -441,17 +444,30 @@ const writeSetting = async (
   return false;
 };
 
-/** Keeps `choice` as the organization's models (`writeSetting`). */
+/**
+ * Keeps `choice` as the organization's models (`writeSetting`); with
+ * `onlyIfNone`, only while no default is chosen, in the same write.
+ */
 const writeChoice = async (
   env: Env,
   by: Identity,
-  choice: AiModelChoiceNow
+  choice: AiModelChoiceNow,
+  onlyIfNone = false
 ): Promise<void> => {
   const { defaultModel, fallbacks } = choice;
-  await writeSetting(env, by, aiModelsKind, JSON.stringify(choice), {
-    action: "ai_provider.models_set",
-    detail: { defaultModel, fallbacks: fallbacks.join(" ") },
-  });
+  await writeSetting(
+    env,
+    by,
+    aiModelsKind,
+    JSON.stringify(choice),
+    {
+      action: "ai_provider.models_set",
+      detail: { defaultModel, fallbacks: fallbacks.join(" ") },
+    },
+    onlyIfNone
+      ? sql`json_extract(${orgSettings.value}, '$.defaultModel') IS NULL`
+      : undefined
+  );
 };
 
 /** How often a prune is tried while other writes keep getting there first. */
@@ -523,12 +539,14 @@ const pruneChoice = async (env: Env, by: Identity): Promise<void> => {
 /**
  * Sets the organization's models, each one of a provider it connected,
  * while `by` is one of its own admins: the write and its audit event in
- * one batch, recorded only when it changed.
+ * one batch, recorded only when it changed. With `onlyIfNone`, only while
+ * no default is chosen: one another admin chose meanwhile stays.
  */
 const setModels = async (
   env: Env,
   by: Identity,
-  input: unknown
+  input: unknown,
+  onlyIfNone: unknown
 ): Promise<void> => {
   requireOwnAdmin(by);
   const parsed = aiModelChoiceSchema.safeParse(input);
@@ -547,7 +565,7 @@ const setModels = async (
   ) {
     throw aiProviderErrors.create("ai_provider.model_unavailable");
   }
-  await writeChoice(env, by, { defaultModel, fallbacks });
+  await writeChoice(env, by, { defaultModel, fallbacks }, onlyIfNone === true);
   // A provider removed since the check above leaves none of its models.
   await pruneChoice(env, by);
 };
@@ -678,9 +696,12 @@ export class AiProvidersRpc extends CoreRpcTarget implements AiProvidersApi {
     );
   }
 
-  async setModels(choice: z.input<typeof aiModelChoiceSchema>): Promise<void> {
+  async setModels(
+    choice: z.input<typeof aiModelChoiceSchema>,
+    onlyIfNone?: boolean
+  ): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      await setModels(this.#env, person, choice);
+      await setModels(this.#env, person, choice, onlyIfNone);
     });
   }
 

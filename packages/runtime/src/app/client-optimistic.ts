@@ -14,35 +14,29 @@ import type { FunctionArgs, FunctionReturn } from "./function-references.ts";
 // never sent to core or to another tab, and core checks the mutation as
 // it checks any.
 //
-// A layer goes once what it guessed is no longer needed:
-//
-// - Its mutation failed or was refused: at once, so the page shows
-//   core's results again; the caller gets the refusal as without one.
-// - Its mutation committed, and core's result of each query it changed
-//   includes the commit: the commit's answer names the generation each
-//   table it changed moved to, and every push names the generation of
-//   each table its read saw; a result read at or past the commit's
-//   generations of the tables it read includes it, and one that read none
-//   of them can't change by it. Never by time or arrival: answers come
-//   over HTTP and pushes over the page's connection, in either order.
+// A layer goes once its mutation settles, whatever it settles as: core
+// answers a commit only once the page shows it in every query it follows
+// that the commit changed (query-subscriptions.ts `settled`), so core's
+// results then hold what the layer guessed, or what core made of it; a
+// failure or refusal shows core's results again, and the caller gets it
+// as without an update. As Convex's client drops an update once its
+// query results are past the mutation's commit.
 //
 // Failure modes, and how each is closed:
 //
 // - A flicker back to what was before, between the answer and the push
-//   that includes it: the layer stays until that push, and goes in the
-//   same step that shows it.
-// - The push comes before the answer: until its mutation answers, a
-//   layer is run over the result each query it changed had when it
-//   started (`#frozen`), so a result that already includes the commit
-//   never has the guess added a second time; core's newer result shows
-//   once the answer says which it is.
-// - A guess core doesn't agree with, which leaves the query's result as
-//   it was: core tells the page a query its person's own write made it
-//   read again was read at the commit's generations even when it reads the
-//   same (query-subscriptions.ts `Evaluation.mine`, `confirm`), so the
-//   layer still goes, and the guess with it.
-// - Several mutations in flight, answered in any order: each layer waits
-//   for its own commit; the later ones run over the earlier ones' result.
+//   that includes it: core pushes, and the page takes, that push first.
+// - The guess added twice, over a push that already includes the commit:
+//   until the mutation in flight settles, the layers are run over the
+//   result each query they changed had when it started (`#frozen`);
+//   core's newer result shows as its layer goes.
+// - What an earlier mutation saved gone from view while later ones
+//   wait: as the oldest layer goes, the layers still held run over
+//   core's latest results, which include it (`settled`).
+// - A guess core doesn't agree with, or one that changed nothing: it
+//   goes with the answer all the same.
+// - Several mutations in flight, answered in any order: each layer goes
+//   with its own answer; the later ones run over the earlier ones' result.
 // - Access lost (a fence): every layer goes with everything cached.
 // - A query the page doesn't show: an update leaves it alone (a later
 //   read is core's afresh, which includes the commit).
@@ -79,8 +73,8 @@ export interface OptimisticLocalStore {
   }[];
   /**
    * Shows `value` as the result of the query `query` names with `args`,
-   * until the mutation's commit is in core's result of it, or the
-   * mutation fails. Nothing happens for a query the page doesn't show.
+   * until the mutation settles, its commit in core's result of it then.
+   * Nothing happens for a query the page doesn't show.
    */
   readonly setQuery: <Reference extends QueryReference>(
     query: Reference,
@@ -99,40 +93,10 @@ export type OptimisticUpdate<Args> = (
   args: Args
 ) => void;
 
-/** A core result a layer runs over: a snapshot and what its read saw. */
-interface Base {
-  readonly snapshot: QuerySnapshot;
-  readonly generations: Readonly<Record<string, number>> | undefined;
-}
-
 /** One mutation call's optimistic update, while it is held. */
 export interface Layer {
   readonly update: (localStore: OptimisticLocalStore) => void;
-  /** What its commit moved, once it answered (`Committed.generations`). */
-  generations: Readonly<Record<string, number>> | undefined;
 }
-
-/**
- * Whether `base` was read at or past every generation of `generations`
- * of a table it read: it includes the commit that moved them.
- */
-const includes = (
-  base: Base,
-  generations: Readonly<Record<string, number>>
-): boolean => {
-  const read = base.generations;
-  // A commit that changed nothing is in every result.
-  if (Object.keys(generations).length === 0) {
-    return true;
-  }
-  if (read === undefined) {
-    return false;
-  }
-  return Object.entries(generations).every(
-    ([table, generation]) =>
-      !Object.hasOwn(read, table) || (read[table] ?? 0) >= generation
-  );
-};
 
 /** What `snapshot` holds, as an update reads it: a copy, if anything. */
 const readable = (snapshot: QuerySnapshot): unknown =>
@@ -154,10 +118,10 @@ const tell = (entry: QueryEntry): void => {
 export class OptimisticLayers {
   #layers: Layer[] = [];
   /**
-   * The result each query a layer still waiting for its answer changed
-   * had then: what those layers run over until they answer.
+   * The result each query a layer changed had then: what the layers run
+   * over until they settle.
    */
-  readonly #frozen = new Map<QueryEntry, Base>();
+  readonly #frozen = new Map<QueryEntry, QuerySnapshot>();
   /** The queries the cache holds, by key. */
   readonly #entries: ReadonlyMap<string, QueryEntry>;
 
@@ -165,23 +129,28 @@ export class OptimisticLayers {
     this.#entries = entries;
   }
 
-  /** Holds `update`'s layer, shown at once, until it answers or fails. */
+  /** Holds `update`'s layer, shown at once, until its mutation settles. */
   add(update: Layer["update"]): Layer {
-    const layer: Layer = { update, generations: undefined };
+    const layer: Layer = { update };
     this.#layers.push(layer);
     this.#repaint();
     return layer;
   }
 
-  /** `layer`'s mutation committed, moving tables to `generations`. */
-  answered(layer: Layer, generations: Readonly<Record<string, number>>): void {
-    layer.generations = generations;
-    this.#repaint();
-  }
-
-  /** Drops `layer`: its mutation failed, or its outcome is unknown. */
-  failed(layer: Layer): void {
+  /**
+   * Drops `layer`: its mutation settled (answered, failed, or left
+   * unknown), or was cancelled before it was sent. The oldest layer is
+   * the only one whose mutation may be in flight (submissions.ts sends
+   * the next once it settled): once it goes, nothing held is in core's
+   * results yet, so the layers still held run over core's latest
+   * results, which hold what the oldest saved, never over those frozen
+   * before it.
+   */
+  settled(layer: Layer): void {
     if (this.#layers.includes(layer)) {
+      if (this.#layers[0] === layer) {
+        this.#frozen.clear();
+      }
       this.#layers = this.#layers.filter((held) => held !== layer);
       this.#repaint();
     }
@@ -206,24 +175,13 @@ export class OptimisticLayers {
   }
 
   /**
-   * An entry's result was read again at newer generations, the same
-   * (`confirm`): a layer waiting for that may go.
-   */
-  confirmed(): void {
-    if (this.#layers.length > 0 || this.#frozen.size > 0) {
-      this.#repaint();
-    }
-  }
-
-  /**
    * The result `entry`'s layers run over (see `#frozen`): core's latest
    * once that is a failure, which shows as it is, at once.
    */
-  #baseOf(entry: QueryEntry): Base {
-    const latest = { snapshot: entry.snapshot, generations: entry.generations };
+  #baseOf(entry: QueryEntry): QuerySnapshot {
     return entry.snapshot.error === undefined
-      ? (this.#frozen.get(entry) ?? latest)
-      : latest;
+      ? (this.#frozen.get(entry) ?? entry.snapshot)
+      : entry.snapshot;
   }
 
   /** The entry of `query` with `args` the page shows, if it shows it. */
@@ -240,8 +198,8 @@ export class OptimisticLayers {
    */
   #repaint(entry?: QueryEntry): void {
     let views = this.#run();
-    // A query no waiting layer changes any more runs over core's latest
-    // result: once more, if one was frozen.
+    // A query no layer changes any more runs over core's latest result:
+    // once more, if one was frozen.
     if (views.thawed) {
       views = this.#run();
     }
@@ -252,7 +210,7 @@ export class OptimisticLayers {
       entries.add(entry);
     }
     for (const each of entries) {
-      const view = views.values.get(each) ?? this.#baseOf(each).snapshot;
+      const view = views.values.get(each) ?? this.#baseOf(each);
       if (view !== each.view) {
         each.view = view;
         tell(each);
@@ -267,8 +225,8 @@ export class OptimisticLayers {
     const values = new Map<QueryEntry, QuerySnapshot>();
     const waiting = new Set<QueryEntry>();
     const current = (entry: QueryEntry): QuerySnapshot =>
-      values.get(entry) ?? this.#baseOf(entry).snapshot;
-    this.#layers = this.#layers.filter((layer) => {
+      values.get(entry) ?? this.#baseOf(entry);
+    for (const layer of this.#layers) {
       const sets = new Map<QueryEntry, QuerySnapshot>();
       const read = (entry: QueryEntry): unknown =>
         readable(sets.get(entry) ?? current(entry));
@@ -298,14 +256,8 @@ export class OptimisticLayers {
           if (entry === undefined) {
             return;
           }
-          const base = this.#baseOf(entry);
-          // A failure shows as it is; a result that includes the commit
-          // needs no guess.
-          if (
-            base.snapshot.error !== undefined ||
-            (layer.generations !== undefined &&
-              includes(base, layer.generations))
-          ) {
+          // A failure shows as it is.
+          if (this.#baseOf(entry).error !== undefined) {
             return;
           }
           sets.set(entry, { value: structuredClone(value), error: undefined });
@@ -320,20 +272,12 @@ export class OptimisticLayers {
       }
       for (const [entry, value] of sets) {
         values.set(entry, value);
-        if (layer.generations === undefined) {
-          waiting.add(entry);
-          if (!this.#frozen.has(entry)) {
-            this.#frozen.set(entry, {
-              snapshot: entry.snapshot,
-              generations: entry.generations,
-            });
-          }
+        waiting.add(entry);
+        if (!this.#frozen.has(entry)) {
+          this.#frozen.set(entry, entry.snapshot);
         }
       }
-      // Answered, and every result it changed includes its commit (or it
-      // changes none): no longer needed.
-      return layer.generations === undefined || sets.size > 0;
-    });
+    }
     let thawed = false;
     for (const entry of this.#frozen.keys()) {
       if (!waiting.has(entry)) {

@@ -89,7 +89,16 @@ import { readAnything } from "./workflows/run-evidence.ts";
 //   kept through a connection, GRA-1828) hands over
 //   only how it ended, never what it returned: the Brain never holds a
 //   second copy of what it read, which would outlive that source being
-//   narrowed or erased, or a person's erasure (GRA-1731, GRA-1996).
+//   narrowed or erased, or a person's erasure (GRA-1731, GRA-1996). So
+//   does a run that took in what came from outside the company, or whose
+//   kept state came from one that did (`readAnything` too: a read through
+//   a connection, kept or not; an answer of an App that may hold such
+//   data; an event from outside; a start by a trigger that isn't a
+//   schedule, a mail to an email trigger's address or a webhook's body
+//   from anyone): recalled into its person's chats, a third party's words
+//   would read as the company's own, where the Brain's own copy of a
+//   connection's data is keyed to that connection and named as outside
+//   data (code-mode.ts `describeRun`).
 //
 // - A turn of a person's own chat (`chat:<person>/<chat>/<answer>`), in
 //   their own store alone, in its chat's group (brain-next-origins.ts):

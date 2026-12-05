@@ -5,6 +5,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { BrainAction } from "@grasp-os/workflow-schema/format";
 import { drizzle } from "drizzle-orm/d1";
 
+import { markBrainOutsideRead } from "../app-provenance.ts";
 import {
   brainCardSchema,
   brainEntitiesSchema,
@@ -160,7 +161,7 @@ export const callBrain = async (
   // Which reads the Brain by default, with no grant, as the company alone:
   // the workflow marked first, for good, as an App is
   // (resource-brain.ts `brainByDefault`), so an App it reaches takes no
-  // guests (app-provenance.ts `holdsAnySource`).
+  // guests (app-provenance.ts `heldBy`).
   const byDefault = target.permissionId === brainDefaultId;
   if (byDefault) {
     await drizzle(env.DB)
@@ -175,6 +176,10 @@ export const callBrain = async (
   const reader = byDefault
     ? { permissionId: null, byDefault: true as const }
     : { permissionId };
+  // Marked, for good, when what it is handed rests on what the Brain kept
+  // of a connection, so an App it writes to is too, through the grants
+  // between them (app-provenance.ts `markBrainOutsideRead`, `heldBy`).
+  const workflow = { type: "workflow" as const, id: run.workflowId };
   if (call.operation === "entities.get" || call.operation === "entities.find") {
     return await entitiesCallFor(
       env,
@@ -190,6 +195,7 @@ export const callBrain = async (
         // though the documents stay, and so does its writer retiring or
         // taking it back, as a chat withholds it (GRA-1985).
         keep: async ({ versions, memories }) => {
+          await markBrainOutsideRead(env, workflow, versions);
           await recordRunVersions(env, run.runId, permissionId, versions);
           await recordRunMemories(
             env,
@@ -238,6 +244,7 @@ export const callBrain = async (
       // is checked again before anything leaves the run
       // (resource-reads.ts).
       keep: async ({ items }) => {
+        await markBrainOutsideRead(env, workflow, items);
         await recordRunVersions(env, run.runId, permissionId, items);
       },
     },

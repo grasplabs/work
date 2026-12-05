@@ -26,8 +26,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { revocationsOf, tellKept } from "./access-revocations.ts";
 import { appsBuiltBy } from "./app-access.ts";
 import {
+  guestRefusalOf,
   hasSources,
-  holdsAnySource,
+  heldBy,
   readerOf,
   sourcesOf,
   unreadableBy,
@@ -47,26 +48,19 @@ import {
   apps,
   appMembers,
   members,
-  projects,
   teamMembers,
   teams,
   users,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import {
-  namedProjectsFor,
-  peopleInProject,
-  requireStillBuilt,
-} from "./project-access.ts";
-import { projectStillBuiltSql } from "./project-sql.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import {
   memberEntry,
   organizationGuests,
+  organizationPeopleAndTeams,
   requireSharable,
-  shareCandidates,
 } from "./sharing.ts";
 import type { SharingRules } from "./sharing.ts";
 
@@ -107,16 +101,14 @@ const rowOf = (app: App, member: SubjectMemberRef) =>
   );
 
 /**
- * The member rows `where` picks, each with the name of its person, team
- * or project, in the order they were shared or last changed. A project's
- * name only for someone in it (`by`): to anyone else it stays unnamed. A
- * guest, made without a name (guest-members.ts), is named by their
- * address, only to whoever may share the App (`sharer`); to anyone else
- * by their name as it is.
+ * The member rows `where` picks, each with the name of its person or
+ * team, in the order they were shared or last changed. A guest, made
+ * without a name (guest-members.ts), is named by their address, only to
+ * whoever may share the App (`sharer`); to anyone else by their name as
+ * it is.
  */
 const namedMembers = async (
   env: Env,
-  by: Identity,
   where: SQL | undefined,
   sharer: boolean
 ): Promise<SubjectMember[]> => {
@@ -155,11 +147,7 @@ const namedMembers = async (
             activeMember(env, appMembers.memberId)
           ),
           guestRow,
-          and(eq(appMembers.memberType, "team"), isNotNull(teams.id)),
-          and(
-            eq(appMembers.memberType, "project"),
-            sql`EXISTS (SELECT 1 FROM ${projects} WHERE ${projects.id} = ${appMembers.memberId})`
-          )
+          and(eq(appMembers.memberType, "team"), isNotNull(teams.id))
         )
       )
     )
@@ -168,19 +156,10 @@ const namedMembers = async (
       asc(appMembers.memberType),
       asc(appMembers.memberId)
     );
-  const projectNames = await namedProjectsFor(
-    env,
-    by,
-    rows
-      .filter(({ row }) => row.memberType === "project")
-      .map(({ row }) => row.memberId)
-  );
   return rows.map(({ row, person, address, team, guest }) =>
     toMember(
       row,
-      row.memberType === "project"
-        ? (projectNames.get(row.memberId) ?? null)
-        : ((guest === 1 && sharer ? address : person) ?? team),
+      (guest === 1 && sharer ? address : person) ?? team,
       guest === 1
     )
   );
@@ -215,16 +194,13 @@ const appMemberEntry = (
 const peopleOf = (member: SubjectMemberRef): string[] | null =>
   member.type === "person" ? [member.id] : null;
 
-/** The people a row reaches now, by user ID: the person, or a team's or project's. */
+/** The people a row reaches now, by user ID: the person, or a team's. */
 const peopleReachedBy = async (
   env: Env,
   member: SubjectMemberRef
 ): Promise<string[]> => {
   if (member.type === "person") {
     return [member.id];
-  }
-  if (member.type === "project") {
-    return await peopleInProject(env, member.id);
   }
   const inTeam = await drizzle(env.DB)
     .select({ userId: teamMembers.userId })
@@ -235,7 +211,7 @@ const peopleReachedBy = async (
 
 /**
  * Whom sharing `app` with `member` reaches now, as far as provenance goes:
- * the person, or each of the team's or project's people, with their teams.
+ * the person, or each of the team's people, with their teams.
  * The App's owner isn't checked, nor anyone no longer in the organization,
  * who reaches nothing. Admins are, for the Brain's teams alone
  * (`unreadableFor`). A few queries, whatever the team's
@@ -351,8 +327,9 @@ const requireReadable = async (
 
 /**
  * Refuses sharing `app` with a guest, whoever shares it, when the App
- * holds any source (`holdsAnySource`, GRA-2235), with
- * `app.guest_sources`; the refusal is audited. The same rule holds on
+ * holds any source (`guestRefusalOf`, GRA-2235): with `app.guest_sources`
+ * for the company's data, or `app.guest_outside` for only what anyone
+ * outside sent it; the refusal is audited. The same rule holds on
  * each of the guest's requests (app-access.ts `requireAppRole`).
  */
 const requireGuestShareable = async (
@@ -361,7 +338,8 @@ const requireGuestShareable = async (
   app: App,
   member: NewSubjectMember
 ): Promise<void> => {
-  if (!(await holdsAnySource(env, app.id))) {
+  const reason = guestRefusalOf(await heldBy(env, app.id));
+  if (reason === undefined) {
     return;
   }
   const db = drizzle(env.DB);
@@ -374,11 +352,11 @@ const requireGuestShareable = async (
         memberType: member.type,
         member: member.id,
         role: member.role,
-        reason: "app.guest_sources",
+        reason,
       },
     }),
   ]);
-  throw appErrors.create("app.guest_sources");
+  throw appErrors.create(reason);
 };
 
 /** Whom an App is shared with, in the order they were shared or changed. */
@@ -393,7 +371,7 @@ export const listMembers = async (
   // Whoever may share it: its builders and the admins.
   const builds = await appsBuiltBy(env, by, [id]);
   const sharer = builds.has(id);
-  return await namedMembers(env, by, eq(appMembers.appId, id), sharer);
+  return await namedMembers(env, eq(appMembers.appId, id), sharer);
 };
 
 /**
@@ -409,7 +387,7 @@ export const addMember = async (
 ): Promise<SubjectMember> => {
   const found = await editableApp(env, by, app);
   const member = appErrors.parse("app.invalid", newSubjectMemberSchema, input);
-  await requireSharable(env, member, sharingRules(found, member), by);
+  await requireSharable(env, member, sharingRules(found, member));
   const guest = member.type === "person" && (await isGuestNow(env, member.id));
   if (guest) {
     await requireGuestShareable(env, by, found, member);
@@ -440,18 +418,7 @@ export const addMember = async (
       addedAt: sql<Date>`${row.addedAt.getTime()}`.as("added_at"),
     })
     .from(apps)
-    .where(
-      and(
-        eq(apps.id, found.id),
-        isNull(apps.archivedAt),
-        // A share with a project only while it is there and `by` builds
-        // it, read in this statement: a builder taken out meanwhile shares
-        // nothing.
-        member.type === "project"
-          ? sql`${projectStillBuiltSql(env, member.id, by.userId)} IS NOT NULL`
-          : undefined
-      )
-    );
+    .where(and(eq(apps.id, found.id), isNull(apps.archivedAt)));
   const results = await auditedBatch(env, db, [
     db
       .insert(appMembers)
@@ -471,17 +438,31 @@ export const addMember = async (
       peopleOf(member),
       member.role === "user" ? storedEvent(event.id) : sql`0`
     ),
+    // Shared with a guest: the App holds what they write from now on,
+    // for good (app-provenance.ts `guestsIn`). Read in this batch, once
+    // the share is written: a guest stays a guest (members.ts).
+    ...(member.type === "person"
+      ? [
+          db
+            .update(apps)
+            .set({ guestSharedAt: row.addedAt })
+            .where(
+              and(
+                eq(apps.id, found.id),
+                isNull(apps.guestSharedAt),
+                guestNow(member.id),
+                sql`EXISTS (SELECT 1 FROM ${appMembers} WHERE ${rowOf(found, member)})`
+              )
+            ),
+        ]
+      : []),
   ]);
   await tellKept(env, results[2]);
   // Archived before the batch ran: it wrote nothing (`ifNotArchived`).
   if (results[0].meta.changes === 0) {
     await editableApp(env, by, found.id);
-    // A project's guard that held it back says why.
-    if (member.type === "project") {
-      await requireStillBuilt(env, member.id, by.userId);
-    }
   }
-  const [added] = await namedMembers(env, by, rowOf(found, member), true);
+  const [added] = await namedMembers(env, rowOf(found, member), true);
   // Unshared since the batch above: nothing of it stands.
   if (!added) {
     throw appErrors.create("app.conflict");
@@ -592,7 +573,7 @@ export class AppMembersRpc extends CoreRpcTarget implements SubjectMembersApi {
     return await withPerson(this.#check, async (by) => {
       await editableApp(this.#env, by, app);
       const [candidates, guests] = await Promise.all([
-        shareCandidates(this.#env, by),
+        organizationPeopleAndTeams(this.#env),
         organizationGuests(this.#env),
       ]);
       // An App may be shared with a guest too, marked as one.

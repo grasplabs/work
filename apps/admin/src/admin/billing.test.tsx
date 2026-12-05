@@ -172,16 +172,10 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     const acme = gridRow();
     const { container } = await openAdmin("/", {
       fetchClientGrid: [acme],
-      fetchClientAdmins: [
-        answeredAdmin({
-          client: acme,
-          billing: { state: "read", customerId, account: late },
-        }),
-      ],
       fetchClientSummaries: [
         answeredSummary({
           client: acme,
-          billing: { state: "read", customerId, account: late },
+          billing: { state: "read", account: { overdue: late.overdue } },
         }),
       ],
     });
@@ -199,6 +193,48 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     expect(overdue?.getAttribute("href")).toBe(
       `/organizations/${acme.id}/details?tab=contract`
     );
+  });
+
+  it("never says nothing needs Grasp while Stripe can't be read, in the Inbox or on Home", async () => {
+    const acme = gridRow();
+    const { container, main } = await openAdmin("/", {
+      fetchClientGrid: [acme],
+      fetchClientSummaries: [
+        answeredSummary({
+          client: acme,
+          billing: { state: "unread", error: "no_answer" },
+        }),
+      ],
+    });
+    const home = main();
+    const inbox = [
+      ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((tab) => tab.textContent?.includes("Inbox"));
+    await act(() => {
+      inbox?.click();
+    });
+    await settle();
+    const sidebar =
+      container.querySelector('[data-slot="sidebar"]')?.textContent ?? "";
+
+    expect({
+      inbox: {
+        note: sidebar.includes(
+          "Stripe can’t be read now, so overdue invoices may be missing."
+        ),
+        nothing: sidebar.includes("Nothing needs Grasp"),
+      },
+      home: {
+        unread: home.includes("Stripe can’t be read now"),
+        missing: home.includes("Overdue invoices may be missing"),
+        nothing: ["Nothing needs Grasp", "Nothing waits on Grasp"].filter(
+          (claim) => home.includes(claim)
+        ),
+      },
+    }).toStrictEqual({
+      inbox: { note: true, nothing: false },
+      home: { unread: true, missing: true, nothing: [] },
+    });
   });
 
   it("shows an overdue invoice in Billing and among what needs Grasp", async () => {

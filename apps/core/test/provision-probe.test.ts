@@ -250,6 +250,8 @@ describe("the console's provisioning probe", () => {
           // Connect's own, as connect answered for them.
           "connect.DB": true,
           "connect.LOADER": true,
+          "connect.SYNC_INDEX": true,
+          "connect.CALL_WRITES": true,
           "connect.CLOCK": true,
         },
       },
@@ -436,7 +438,7 @@ describe("the console's provisioning probe", () => {
     );
     const [suspended] = members;
     await env.DB.prepare(
-      "UPDATE members SET suspended_at = ?, suspended_by = 'directory' WHERE user_id = ?"
+      "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
     )
       .bind(Date.now(), suspended?.userId ?? "")
       .run();

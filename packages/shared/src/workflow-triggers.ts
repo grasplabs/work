@@ -6,7 +6,7 @@ import { jsonPointerPattern } from "./json.ts";
 import type { Json } from "./json.ts";
 import type { PermissionRequest, PermissionStatus } from "./permissions.ts";
 import { workflowEventTypeSchema } from "./workflow-resources.ts";
-import { emailLocalPartSchema, eventTypeSchema } from "./workflows.ts";
+import { eventTypeSchema } from "./workflows.ts";
 
 // An independent workflow's triggers (platform specification 15, 24), as
 // the session's `workflowResources.triggers` serves them: each a resource
@@ -97,6 +97,14 @@ export const connectorTriggerConfigSchema = z.strictObject({
   input: inputMappingSchema,
 });
 
+/** An email trigger's name, its label: one line of at most 80 characters. */
+export const emailTriggerNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\r\n]+$/u, "One line");
+
 /**
  * An email trigger's configuration: how each message to its address
  * becomes the run's input, mapped as a connector trigger's event is, from
@@ -109,12 +117,11 @@ export const connectorTriggerConfigSchema = z.strictObject({
 export const emailTriggerConfigSchema = z.strictObject({
   input: inputMappingSchema,
   /**
-   * The part before the `@` of the address it receives mail at, as an
-   * App's email trigger names one (`emailLocalPartSchema`, e.g.
-   * `invoices`), which no other workflow may have; without one, an
-   * address of its own: `trigger-` and 128 random bits.
+   * The name its builder gives it (`emailTriggerNameSchema`), its label in
+   * the app: never part of its address, which is always one of its own
+   * that nobody can guess (`WorkflowTrigger.address`).
    */
-  address: emailLocalPartSchema.optional(),
+  name: emailTriggerNameSchema.optional(),
 });
 
 /**
@@ -142,7 +149,7 @@ export interface WorkflowTrigger {
   createdAt: string;
   /**
    * Its configuration as it was created, in its kind's schema (an email
-   * trigger's without its address, which is `address`); null for a
+   * trigger's with its name, never its address, which is `address`); null for a
    * trigger from before it was kept.
    */
   config: Json | null;
@@ -153,10 +160,10 @@ export interface WorkflowTrigger {
    */
   nextAt: string | null;
   /**
-   * The part before the `@` of the address an email trigger receives mail
-   * at, on the deployment's mail domain: the name its builder chose, or
-   * `trigger-` and 128 random bits of its own, never derived from its ID;
-   * null for any other kind.
+   * The tag an email trigger receives mail at, after the `+` in the
+   * organization's inbox (`Organization.inbox`, ./inbound-mail.ts
+   * `taggedAddress`): `t-` and 128 random bits of its own, never derived
+   * from its ID or its name; null for any other kind.
    */
   address: string | null;
   /**
@@ -206,6 +213,17 @@ export interface WorkflowTrigger {
    */
   eventChanged: boolean;
 }
+
+/**
+ * An enabled trigger as a workflow's listing carries it
+ * (`ListedWorkflowResource.triggers`): what starts the workflow and whether
+ * it can, without its connection's reported events, which only a read of
+ * the workflow's own triggers asks connect for.
+ */
+export type ListedTrigger = Pick<
+  WorkflowTrigger,
+  "kind" | "config" | "nextAt" | "source" | "stopped" | "start" | "events"
+>;
 
 /**
  * The binding name a trigger's `start` on its workflow is asked for under,

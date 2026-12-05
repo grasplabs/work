@@ -294,7 +294,7 @@ const teamsDirect = async () => {
   const asked = { question: depot, budget: { tokens: 800 } };
   await fakeProvider(
     codeStep(
-      `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+      `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
     ),
     says("Noted."),
     says("Ok."),
@@ -442,28 +442,28 @@ const on = (source: SourceRef, quote: string) =>
 /** In the word of the member `person`. */
 const saidBy = (person: string) => ({ kind: "internal", person }) as const;
 
-/** Code that returns the card `env.brain.getEntity` answers for `entity`. */
+/** Code that returns the card `env.brainGetEntity` answers for `entity`. */
 const cardCode = (entity: string) =>
   codeStep(
-    `export default async (self, env) => await env.brain.getEntity({ entity: ${JSON.stringify(entity)} });`
+    `export default async (self, env) => await env.brainGetEntity({ entity: ${JSON.stringify(entity)} });`
   );
 
-/** Code that returns each entity `env.brain.findEntities` finds by `address`: its id and name. */
+/** Code that returns each entity `env.brainFindEntities` finds by `address`: its id and name. */
 const findCode = (address: string) =>
   codeStep(
-    `export default async (self, env) => { const { entities } = await env.brain.findEntities({ identifier: { type: "email", value: ${JSON.stringify(address)} } }); return entities.map(({ id, name }) => id + " " + name); };`
+    `export default async (self, env) => { const { entities } = await env.brainFindEntities({ identifier: { type: "email", value: ${JSON.stringify(address)} } }); return entities.map(({ id, name }) => id + " " + name); };`
   );
 
-/** Code that returns each entity of kind `kind` `env.brain.findEntities` finds: its id and name. */
+/** Code that returns each entity of kind `kind` `env.brainFindEntities` finds: its id and name. */
 const kindCode = (kind: string) =>
   codeStep(
-    `export default async (self, env) => { const { entities } = await env.brain.findEntities({ kind: ${JSON.stringify(kind)} }); return entities.map(({ id, name }) => id + " " + name); };`
+    `export default async (self, env) => { const { entities } = await env.brainFindEntities({ kind: ${JSON.stringify(kind)} }); return entities.map(({ id, name }) => id + " " + name); };`
   );
 
 /** Code that pages through every entity named `name`, at most five pages: each one's id and name. */
 const pagingCode = (name: string) =>
   codeStep(
-    `export default async (self, env) => { const found = []; let after; for (let page = 0; page < 5; page += 1) { const { entities, next } = await env.brain.findEntities({ name: ${JSON.stringify(name)}, ...(after === undefined ? {} : { after }) }); found.push(...entities.map(({ id, name }) => id + " " + name)); if (next === null) { break; } after = next; } return found; };`
+    `export default async (self, env) => { const found = []; let after; for (let page = 0; page < 5; page += 1) { const { entities, next } = await env.brainFindEntities({ name: ${JSON.stringify(name)}, ...(after === undefined ? {} : { after }) }); found.push(...entities.map(({ id, name }) => id + " " + name)); if (next === null) { break; } after = next; } return found; };`
   );
 
 /**
@@ -691,7 +691,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const asked = { question: depot, budget: { tokens: 800 } };
       const chats = await recallingChats(
         codeStep(
-          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
         ),
         says("Noted."),
         says("Ok.")
@@ -797,7 +797,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Noted.")
       );
@@ -864,7 +864,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Noted.")
       );
@@ -944,7 +944,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Noted.")
       );
@@ -1001,7 +1001,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says(`It keeps ${derived}.`)
       );
@@ -1085,7 +1085,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says(`It keeps ${derived}.`)
       );
@@ -1172,7 +1172,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { person, chat, ask, stub } = await recallingChats(
         says("Hi."),
         codeStep(
-          `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
         ),
         says("Noted.")
       );
@@ -1316,7 +1316,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const chats = await personalChatsOf(
         person.userId,
         codeStep(
-          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); const who = pack.items.map(({ text }) => text).join(" ").slice(0, 100); const asked = await env.workflows.start(${JSON.stringify(workflow.id)}, { who }, "greet"); return asked.status; };`
+          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); const who = pack.items.map(({ text }) => text).join(" ").slice(0, 100); const asked = await env.workflowsStart({ workflow: ${JSON.stringify(workflow.id)}, args: { who }, key: "greet" }); return asked.status; };`
         ),
         says("It waits for you.")
       );
@@ -1337,7 +1337,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         workspaceId: personalWorkspaceId(person.userId),
         chatId: chatIdSchema.parse(chat.id),
       };
-      /** `env.workflows` in a new code run of the chat. */
+      /** the `workflows` API in a new code run of the chat. */
       const workflows = async () =>
         new WorkflowsApi(env, {
           ...ref,
@@ -1455,7 +1455,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const chats = await personalChatsOf(
         builder.userId,
         codeStep(
-          `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify(asked)}); const title = pack.items.map(({ text }) => text).join(" ").slice(0, 200); const answer = await env.apps.call(${JSON.stringify(app)}, new Blob([JSON.stringify({ reference: ${JSON.stringify(reference)}, args: { title } })]).stream()); return "held" in answer ? "held" : "not held"; };`
+          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); const title = pack.items.map(({ text }) => text).join(" ").slice(0, 200); const answer = await env.appsCall({ app: ${JSON.stringify(app)}, request: { reference: ${JSON.stringify(reference)}, args: { title } } }); return "held" in answer ? "held" : "not held"; };`
         ),
         says("It waits for you."),
         writesNote(app, release, later),
@@ -1823,7 +1823,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const asked = { question: depot, budget: { tokens: 800 } };
       await fakeProvider(
         codeStep(
-          `export default async (self, env) => { await env.brain.recall(${JSON.stringify(asked)}); await env.connections.call("MAIL", "MAIL_READ", { query: "gate" }); return "read"; };`
+          `export default async (self, env) => { await env.brainRecall(${JSON.stringify(asked)}); await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "gate" } }); return "read"; };`
         ),
         says("Noted."),
         says("Ok.")
@@ -2154,7 +2154,7 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 });
 
-// GRA-1982: what a chat's code read of the Brain's entities (`env.brain`
+// GRA-1982: what a chat's code read of the Brain's entities (the `brain` API
 // `getEntity`, `findEntities`) shows of what a person's erasure took (her
 // card, what is about it or relates to it) is withheld from the model and
 // replaced on screen, as any erasure for good: by a pin of every memory
@@ -2672,7 +2672,7 @@ describe("what a chat's code read of an erased member's card", () => {
 
 /** The code that recalls `question` from the Brain and returns what it found. */
 const recallCode = (question: string): string =>
-  `export default async (self, env) => { const pack = await env.brain.recall(${JSON.stringify({ question, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text).join(" | "); };`;
+  `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text).join(" | "); };`;
 
 /**
  * Holds each read of a frame of a chat's transcript that carries `marker`

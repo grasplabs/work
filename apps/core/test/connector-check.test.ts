@@ -1024,7 +1024,7 @@ describe("a connector's spec, read in the sandbox", () => {
     });
   });
 
-  it("refuses shapes that aren't a declaration's, as a connector's code may answer anything", async () => {
+  it("refuses shapes that aren't a declaration's, as a connector's code may answer anything, and a connector that answers none to publish again", async () => {
     const { manifest } = answered();
     const answers = [
       {
@@ -1039,20 +1039,28 @@ describe("a connector's spec, read in the sandbox", () => {
       { tools: {}, extra: true },
       "shapes",
     ];
-    const found = await Promise.all(
-      answers.map(
-        async (declared) =>
-          await checkConnectorMirror(env, whose, { declared, manifest }, spec)
-      )
-    );
+    const [found, unanswered] = await Promise.all([
+      Promise.all(
+        answers.map(
+          async (declared) =>
+            await checkConnectorMirror(env, whose, { declared, manifest }, spec)
+        )
+      ),
+      // A connector built before its isolate was asked what it declares.
+      checkConnectorMirror(env, whose, { declared: undefined, manifest }, spec),
+    ]);
 
-    expect(
-      found.map((each) => each.map(({ message }) => message))
-    ).toStrictEqual(
-      answers.map(() => [
+    expect({
+      found: found.map((each) => each.map(({ message }) => message)),
+      unanswered: unanswered.map(({ message }) => message),
+    }).toStrictEqual({
+      found: answers.map(() => [
         "What the connector declares can't be read as a connector's declaration and manifest.",
-      ])
-    );
+      ]),
+      unanswered: [
+        "The connector was built before Grasp asked a connector what it declares, so its tools can't be held to the mirror rule. Publish it again.",
+      ],
+    });
   });
 
   it("says a spec or a check the sandbox stopped at its own bounds needs too much, and throws on a stop the load caused", async () => {

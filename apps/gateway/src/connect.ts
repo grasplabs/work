@@ -1,10 +1,7 @@
-import {
-  forwardsMethod,
-  gatewayScriptOf,
-} from "@grasp-os/shared/connect-gateway";
+import { forwardsMethod, gatewayScriptOf } from "@grasp-os/shared/gateway";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-// The connect gateway (@grasp-os/shared/connect-gateway, GRA-1217): every
+// The gateway (@grasp-os/shared/gateway, GRA-1217): every
 // method a placed core calls on its `CONNECT` binding, `fetch` included,
 // is its own connect's, called on the one script the binding's props name
 // (the deployer sets them as it uploads core), whatever the caller passes.
@@ -39,19 +36,21 @@ const connectOf = (env: GatewayEnv, props: unknown): Fetcher => {
 };
 
 /**
- * Connect's answer as the gateway hands it on: a copy of its data, the
- * call it came from released (Cloudflare's RPC lifecycle: "When an RPC
- * returns any kind of object, that object will have a disposer added by
- * the system"; "if any stubs are passed, then the execution context is
- * implicitly extended until all such stubs are disposed"). Handed on as it
- * is, an answer kept the gateway's call open until core let go of it,
- * which core never does: for core's clock, every alarm stayed open until
- * its object restarted, so it never slept and took a deploy's code only
- * when the deferral ran out (staging, December 2026, and a throwaway pair
- * on Cloudflare). Connect answers with data alone, which a copy keeps
- * whole. A response (`fetch`, and connect's methods that answer one) goes
- * on as it is: its body is read through the gateway, and its call ends
- * once it has been. A primitive has no disposer.
+ * Connect's answer as the gateway hands it on: its data, the call it came
+ * from released and its disposer taken off (Cloudflare's RPC lifecycle:
+ * "When an RPC returns any kind of object, that object will have a
+ * disposer added by the system"; "if any stubs are passed, then the
+ * execution context is implicitly extended until all such stubs are
+ * disposed"). Handed on with its disposer, an answer kept the gateway's
+ * call open until core let go of it, which core never does: for core's
+ * clock, every alarm stayed open until its object restarted, so it never
+ * slept and took a deploy's code only when the deferral ran out (staging,
+ * December 2026, and a throwaway pair on Cloudflare). Connect answers with
+ * data alone, so what is left holds nothing of the call, and goes on
+ * uncopied: a package's or a file's bytes, up to 16 MiB, exist once in the
+ * gateway, which every client shares. A response (`fetch`, and connect's
+ * methods that answer one) goes on as it is: its body is read through the
+ * gateway, and its call ends once it has been. A primitive has no disposer.
  */
 const handedOn = (answer: unknown): unknown => {
   if (
@@ -61,14 +60,12 @@ const handedOn = (answer: unknown): unknown => {
   ) {
     return answer;
   }
-  try {
-    return structuredClone(answer);
-  } finally {
-    const dispose: unknown = Reflect.get(answer, Symbol.dispose);
-    if (typeof dispose === "function") {
-      Reflect.apply(dispose, answer, []);
-    }
+  const dispose: unknown = Reflect.get(answer, Symbol.dispose);
+  if (typeof dispose === "function") {
+    Reflect.apply(dispose, answer, []);
+    Reflect.deleteProperty(answer, Symbol.dispose);
   }
+  return answer;
 };
 
 /**

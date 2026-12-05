@@ -8,12 +8,9 @@
 
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest, Route } from "@grasp-os/runtime/connector";
-import type { DeclaredShapes } from "@grasp-os/runtime/connector/declared";
-import { descriptorFromText } from "@grasp-os/runtime/host";
 import { readWhole } from "@grasp-os/shared/chunks";
 import type { ChunkRead } from "@grasp-os/shared/chunks";
 import { connectorCodeMaxLength } from "@grasp-os/shared/connect";
-import { z } from "zod";
 
 import {
   answerListMax,
@@ -24,7 +21,7 @@ import {
 } from "./connector-check.ts";
 import type { ConnectorToolsAnswer } from "./connector-check.ts";
 import type { Diagnostic } from "./diagnostic.ts";
-import { checkMirror, mirrorToolsOf } from "./mirror.ts";
+import { checkMirror, declaredShapesSchema, mirrorToolsOf } from "./mirror.ts";
 import type { MirrorProblem } from "./mirror.ts";
 import { SpecError } from "./openapi-document.ts";
 import { generateConnector } from "./openapi-source.ts";
@@ -32,42 +29,6 @@ import type { GenerateOptions } from "./openapi-source.ts";
 import { readSpec } from "./openapi.ts";
 import type { Spec } from "./openapi.ts";
 import { shortened } from "./shortened.ts";
-
-/**
- * A descriptor as code of unknown origin answered it, checked as one read
- * from text is (`descriptorFromText`): refused unless it is one.
- */
-const descriptorSchema = z.unknown().transform((value, context) => {
-  try {
-    return descriptorFromText(JSON.stringify(value));
-  } catch (error) {
-    context.addIssue({
-      code: "custom",
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return z.NEVER;
-  }
-});
-
-/** {@link DeclaredShapes} as a connector's isolate answered it: anything else is refused. */
-const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
-  base: z.string().optional(),
-  openapi: z
-    .strictObject({
-      url: z.string(),
-      sha256: z.string(),
-      scheme: z.string().optional(),
-    })
-    .optional(),
-  tools: z.record(
-    z.string(),
-    z.strictObject({
-      routes: z.array(z.string()),
-      args: z.record(z.string(), descriptorSchema),
-      returns: descriptorSchema,
-    })
-  ),
-});
 
 /** A refusal of the spec, for whoever gave it. */
 const specRefusal = (message: string): Diagnostic[] => [

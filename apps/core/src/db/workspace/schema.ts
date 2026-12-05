@@ -49,23 +49,11 @@ export const chats = sqliteTable(
      */
     makeKind: text("make_kind"),
     /**
-     * The project Build it makes things in, shared with everyone in it,
-     * for a chat "Make something" started in one; null otherwise.
-     */
-    makeProject: text("make_project"),
-    /**
      * When its person archived it: out of their list (`ChatsApi.list`),
      * kept whole, and opened, asked in and brought back as ever; null for
      * a chat in the list.
      */
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
-    /**
-     * The project its person filed it in (`ChatsApi.setProject`), for them
-     * alone to find it there; null for a chat in none. Kept here, in the
-     * person's own object, so nobody else in the project sees it. A project
-     * deleted since leaves it pointing at nothing, which lists nowhere.
-     */
-    projectId: text("project_id"),
     /**
      * The last message its person has seen (`ChatsApi.markRead`): an answer
      * stored after it is unread, the list's dot and the thread's New line.
@@ -99,7 +87,6 @@ export const chats = sqliteTable(
     // How many they archived, read with every change to their list: its
     // archived rows alone.
     index("chats_archived").on(table.personId, table.archivedAt),
-    index("chats_project").on(table.personId, table.projectId),
     // Whether search covers all they said, read with every change to
     // their list, and what waits to be indexed: those chats alone.
     index("chats_unindexed")

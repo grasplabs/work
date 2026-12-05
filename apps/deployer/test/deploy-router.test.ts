@@ -9,11 +9,9 @@ import { smoke } from "./hosting.ts";
 
 /** Acme's core in the clients' namespace, its script answering as `answer` does. */
 const acmeCore = (answer: typeof fetch): CoreAddress => {
-  const core = coreAddressOf(
-    { kind: "dispatch", script: "acme-core" },
-    "acme.grasp.test",
-    { get: () => ({ fetch: answer }) }
-  );
+  const core = coreAddressOf("acme-core", "acme.grasp.test", {
+    get: () => ({ fetch: answer }),
+  });
   if (core === undefined) {
     throw new Error("Acme's core should be reachable through the namespace");
   }

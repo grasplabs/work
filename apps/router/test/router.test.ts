@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import {
-  fakeCores,
+  fakeNamespace,
   mapHost,
   routerKeyAdmin,
   testRouterKey,
@@ -16,7 +16,7 @@ import {
 
 const acme = {
   clientId: "acme",
-  coreUrl: "https://grasp-os-core.acme.workers.dev",
+  script: "grasp-core-acme",
   generation: 3,
 };
 
@@ -40,7 +40,7 @@ const statusOf = async (url: string): Promise<number> => {
 // The route cache lives for the isolate, across tests: each test uses
 // hostnames of its own.
 describe("router", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace([acme.script]);
   let routerKeyId = "";
 
   beforeAll(async () => {
@@ -64,12 +64,14 @@ describe("router", () => {
       }
     );
 
-    await expect(response.text()).resolves.toBe(
-      "core at grasp-os-core.acme.workers.dev"
-    );
+    // What the core stand-in says reached it.
+    await expect(response.json()).resolves.toMatchObject({
+      url: "https://acme.grasp.test/api/things?page=2",
+    });
     expect(cores.received).toMatchObject([
       {
-        url: "https://grasp-os-core.acme.workers.dev/api/things?page=2",
+        script: "grasp-core-acme",
+        url: "https://acme.grasp.test/api/things?page=2",
         method: "POST",
         body: '{"name":"x"}',
       },
@@ -171,36 +173,6 @@ describe("router", () => {
     expect(cores.received).toHaveLength(0);
   });
 
-  it("forwards only to an https workers.dev origin, for a well-formed entry", async () => {
-    const refused = [
-      { coreUrl: "http://grasp-os-core.acme.workers.dev" },
-      { coreUrl: "https://evil.example.com" },
-      { coreUrl: "https://grasp-os-core.acme.workers.dev.evil.example.com" },
-      { coreUrl: "https://workers.dev" },
-      { coreUrl: "https://grasp-os-core.acme.workers.dev:8443" },
-      { coreUrl: "https://someone@grasp-os-core.acme.workers.dev" },
-      { coreUrl: "https://grasp-os-core.acme.workers.dev/elsewhere" },
-      { coreUrl: "https://grasp-os-core.acme.workers.dev/?x=1" },
-      { coreUrl: "not a url" },
-      { clientId: "a:b" },
-      { generation: -1 },
-    ];
-    await Promise.all(
-      refused.map(async (change, index) => {
-        await mapHost(`bad-${index}.grasp.test`, { ...acme, ...change });
-      })
-    );
-
-    const statuses = await Promise.all(
-      refused.map(
-        async (_, index) => await statusOf(`https://bad-${index}.grasp.test/`)
-      )
-    );
-
-    expect(new Set(statuses)).toStrictEqual(new Set([404]));
-    expect(cores.received).toHaveLength(0);
-  });
-
   it("hands core's redirects back instead of following them", async () => {
     await mapHost("redirect.grasp.test", acme);
     cores.answerWith(
@@ -260,7 +232,7 @@ describe("router", () => {
   it("logs only the kind of a failed forward, never its message or stack", async () => {
     await mapHost("leaky.grasp.test", acme);
     const target =
-      "https://grasp-os-core.acme.workers.dev/api/auth/sso/callback/entra?code=secret-code&state=secret-state";
+      "https://leaky.grasp.test/api/auth/sso/callback/entra?code=secret-code&state=secret-state";
     cores.answerWith(() => {
       throw new TypeError(`fetch to ${target} failed`);
     });
@@ -280,7 +252,7 @@ describe("router", () => {
       },
     ]);
     expect(text).not.toContain("secret-code");
-    expect(text).not.toContain("workers.dev");
+    expect(text).not.toContain(acme.script);
   });
 
   it("keeps what it read from the map for 30 seconds, found or not", async () => {

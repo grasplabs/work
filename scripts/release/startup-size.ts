@@ -10,12 +10,17 @@
  * machine: a change that pulls more into core's startup fails its pull
  * request here, and says by how much. startup-time.ts times the whole.
  *
+ * And the JavaScript the app's page loads as it starts, checked against
+ * `pageStartupSizeBudget` the same way: every page waits for it, on every
+ * first visit and after every release.
+ *
  * Usage: vp run release:startup-size <release dir> (the `--out` of release:build)
  */
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { runInNewContext } from "node:vm";
 
-import { moduleKey } from "@grasp-os/shared/release";
+import { assetKey, moduleKey } from "@grasp-os/shared/release";
 import { parseSync } from "oxc-parser";
 import { z } from "zod";
 
@@ -23,17 +28,90 @@ import { verifyRelease } from "./manifest-lib.ts";
 import type { VerifiedRelease } from "./manifest-lib.ts";
 
 /**
- * The most JavaScript core may import as it starts, in bytes: its startup
- * imports took 6,838,778 bytes of the 10,873,862 it shipped once postal-mime
- * (93 KB, which a budget of 7,100,000 let in) left startup again (December
- * 2026). About 86 KB above that: room for the few kilobytes an ordinary
- * change adds to startup, so unrelated merges don't trip it for a long
- * while, yet under 93 KB, so a heavy package slipping into startup as
- * postal-mime did still fails. A budget with more room than the slip it
- * should catch would let that slip through. Change it here, saying why in
+ * The most JavaScript core may import as it starts, in bytes. Core's main
+ * module exports each of its classes and handlers as a shell that loads
+ * its code on first use (apps/core/src/index.ts, lazy-object.ts), so it
+ * imports the shells alone: 5,696 bytes (December 2026), against 6.9 MB
+ * when it imported every class and route. About 300 bytes above that: room
+ * for two more shells, while a static import of any module of core's own
+ * work, the smallest a few kilobytes, fails. Change it here, saying why in
  * the pull request.
  */
-export const startupSizeBudget = 6_925_000;
+export const startupSizeBudget = 6000;
+
+/**
+ * The most JavaScript the app's page may load as it starts, in bytes: it
+ * loaded 2,416,159 once the Members page's loading state stopped bringing
+ * the data table, with the table library under it (125 KB), into it
+ * (December 2026). About 69 KB above that: room for what ordinary changes
+ * add to the route tree, yet under 125 KB, so a slip the size of the table
+ * library still fails, for the same reason as core's budget above. Change
+ * it here, saying why in the pull request.
+ */
+export const pageStartupSizeBudget = 2_485_000;
+
+/** The script index.html runs to preload the page's files (apps/web/boot-preload.ts). */
+const bootPreload = /^\/assets\/boot-preload-[\w-]+\.js$/u;
+/** index.html's module scripts and the modules it preloads, by their path. */
+const pageModule =
+  /<script\b[^>]*\btype="module"[^>]*\bsrc="(?<src>[^"]+)"|<link\b[^>]*\brel="modulepreload"[^>]*\bhref="(?<href>[^"]+)"/gu;
+
+/**
+ * The JavaScript the app's page loads as it starts, in `release`, each
+ * file with its size, once: the module scripts index.html runs and the
+ * modules it preloads, then what its preload script (apps/web/boot-preload.ts)
+ * asks for at the app's addresses, run as the page runs it. That is the
+ * app's entry and its route tree, with all they import statically: every
+ * route's loader, its checks and what stands in its place while it loads,
+ * fails or isn't found, but no route's page, which is a file of its own
+ * (apps/web/vite.config.ts). A file named that the release doesn't ship
+ * fails.
+ */
+export const pageStartupFiles = (
+  { manifest, blobs }: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] => {
+  const files = new Map(
+    Object.entries(manifest.workers[worker]?.assets?.manifest ?? {})
+  );
+  const text = (name: string): string => {
+    const file = files.get(name);
+    const bytes =
+      file === undefined ? undefined : blobs.get(assetKey(file.hash));
+    if (bytes === undefined) {
+      throw new Error(`the release lacks ${worker}'s ${name}`);
+    }
+    return bytes.toString("utf-8");
+  };
+  const scripts = [...files.keys()].filter((name) => bootPreload.test(name));
+  const [script] = scripts;
+  if (script === undefined || scripts.length > 1) {
+    throw new Error(
+      `${worker} ships ${scripts.length} preload scripts for the page, not one`
+    );
+  }
+  const asked = [...text("/index.html").matchAll(pageModule)].map(
+    ({ groups }) => String(groups?.src ?? groups?.href)
+  );
+  runInNewContext(text(script), {
+    document: {
+      createElement: () => ({}),
+      head: {
+        append: ({ href }: { href?: unknown }) => {
+          asked.push(String(href));
+        },
+      },
+    },
+    location: { pathname: "/" },
+  });
+  return [...new Set(asked)].map((name) => {
+    const file = files.get(name);
+    if (file === undefined) {
+      throw new Error(`the page loads ${name}, which ${worker} doesn't ship`);
+    }
+    return { name, size: file.size };
+  });
+};
 
 /** The relative modules `source` imports or re-exports statically. */
 const staticImportsOf = (name: string, source: string): string[] => {
@@ -158,6 +236,12 @@ if (import.meta.main) {
   console.info(
     `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, in ${atStartup.length} modules, of ${all.toLocaleString("en")} it ships (budget ${startupSizeBudget.toLocaleString("en")}).`
   );
+  const page = pageStartupFiles(release, "core");
+  const pageSize = page.reduce((sum, file) => sum + file.size, 0);
+  console.info(
+    `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, in ${page.length} files (budget ${pageStartupSizeBudget.toLocaleString("en")}).`
+  );
+  const failures: string[] = [];
   if (size > startupSizeBudget) {
     const largest = atStartup
       .toSorted((a, b) => b.size - a.size)
@@ -166,13 +250,29 @@ if (import.meta.main) {
         ({ name, size: bytes }) =>
           `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
       );
-    throw new Error(
-      [
-        `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${startupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
-        "The largest modules it imports as it starts:",
-        ...largest,
-        "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it.",
-      ].join("\n")
+    failures.push(
+      `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${startupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest modules it imports as it starts:",
+      ...largest,
+      "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it."
     );
+  }
+  if (pageSize > pageStartupSizeBudget) {
+    const largest = page
+      .toSorted((a, b) => b.size - a.size)
+      .slice(0, 5)
+      .map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes`
+      );
+    failures.push(
+      `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${pageStartupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest files it loads as it starts:",
+      ...largest,
+      "A route's loader, its checks and what stands in its place (loading, failed, not found) come with the app (apps/web/vite.config.ts): import nothing heavy there. A skeleton draws with Skeleton and plain parts, never with what it stands in for, which comes with the page."
+    );
+  }
+  if (failures.length > 0) {
+    throw new Error(failures.join("\n"));
   }
 }

@@ -28,7 +28,6 @@ catalog:
   entities: 9.0.0
   playwright: 1.63.0
   "@shadcn/lint": 0.1.5
-  "@secretlint/secretlint-rule-preset-recommend": 13.0.5
   "@types/node": 26.6.2
   # Roll up the App compiler's type chunks at release time
   # (packages/compiler).
@@ -71,7 +70,10 @@ catalog:
   "@orama/orama": 3.1.18
   # Signs the release upload to R2's S3 API (scripts/release).
   aws4fetch: 1.0.20
-  secretlint: 13.0.5
+  secretlint: 14.1.0
+  # Reads the platform build's archive in the deploy, which takes it as
+  # untrusted (scripts/platform-artifact.ts).
+  tar: 8.0.5
   typescript: 7.0.2
   ultracite: 7.12.0
   vite: npm:@voidzero-dev/vite-plus-core@0.3.3
@@ -170,6 +172,10 @@ catalog:
   # which workerd doesn't have yet. Its implementation alone, never put on
   # the global.
   temporal-polyfill: 1.0.8
+  # Hardened JavaScript (Endo's SES, Apache-2.0): freezes JavaScript's
+  # built-ins in an App's server isolate once its modules have loaded
+  # (the runtime's app/hardening.ts).
+  ses: 2.3.0
   zod: 4.6.7
   # The types of Standard Schema, which the SDK's value schemas implement.
   "@standard-schema/spec": 1.1.0
@@ -191,9 +197,14 @@ catalog:
   # agent as a pi-durable extension (apps/core/src/chat-agent.ts).
   "@earendil-works/pi-durable": 1.6.1
   "@earendil-works/chord": 1.6.1
+  # pi's code mode, moved with pi-durable: the declarations of the chat
+  # agent's capabilities are rendered from their schemas by its renderer
+  # (apps/core/src/agent-capabilities.ts).
+  "@earendil-works/pi-codemode": 1.6.1
   # pi's JSON Schema builders and validator, moved with pi-durable: the
-  # schemas of the chat agent's tools (apps/core/src/agent-tools.ts),
-  # checked without echoing their input.
+  # schemas of the chat agent's capabilities
+  # (apps/core/src/agent-capabilities.ts), checked without echoing their
+  # input.
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2
   better-auth: 1.7.14
@@ -377,4 +388,3 @@ patchedDependencies:
   # upstream: https://github.com/better-auth/better-auth/issues/13071
   "@better-auth/sso@1.7.14": patches/@better-auth__sso@1.7.14.patch
   esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch
-  miniflare@5.20261113.0-beta: patches/miniflare@5.20261113.0-beta.patch

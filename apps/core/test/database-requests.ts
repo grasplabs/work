@@ -9,14 +9,29 @@ const runs: ReadonlySet<PropertyKey> = new Set(["all", "first", "raw", "run"]);
  * On Cloudflare each costs a round trip to wherever the database is, so
  * how many a call makes is how long it waits on the database. Pass
  * `{ ...env, DB: db }` to the code under test, then read `asked`: the
- * text of each statement run alone, or the size of each batch.
+ * text of each statement run alone, or the size of each batch; and
+ * `order`: each of those as it was sent (`sent …`) and as it was answered
+ * (`answered …`), in the order that happened, to tell a request that
+ * waited for another from one sent beside it.
  * `beforeBatch`, if given, runs before each batch is sent, told the text
- * of its statements: for a test that makes something happen at that step.
+ * of its statements, and `beforeRun` before each statement run on its own,
+ * told its text: for a test that makes something happen at that step.
  */
 export const countingRequests = (
-  beforeBatch?: (statements: readonly string[]) => Promise<void>
+  beforeBatch?: (statements: readonly string[]) => Promise<void>,
+  beforeRun?: (statement: string) => Promise<void>
 ) => {
   const asked: string[] = [];
+  const order: string[] = [];
+  const sent = async <T>(said: string, send: () => Promise<T>): Promise<T> => {
+    asked.push(said);
+    order.push(`sent ${said}`);
+    try {
+      return await send();
+    } finally {
+      order.push(`answered ${said}`);
+    }
+  };
   /** The database's own statement behind each one handed out here. */
   const own = new WeakMap<object, D1PreparedStatement>();
   /** The text of each statement handed out here. */
@@ -35,9 +50,14 @@ export const countingRequests = (
           return (...values: unknown[]) => noted(inner.bind(...values), text);
         }
         if (runs.has(key)) {
-          return (...args: unknown[]): unknown => {
-            asked.push(text.replaceAll(/\s+/gu, " ").trim());
-            return Reflect.apply(value, inner, args);
+          return async (...args: unknown[]): Promise<unknown> => {
+            const said = text.replaceAll(/\s+/gu, " ").trim();
+            await beforeRun?.(said);
+            return await sent(
+              said,
+              async (): Promise<unknown> =>
+                await Reflect.apply(value, inner, args)
+            );
           };
         }
         return value.bind(inner);
@@ -57,9 +77,12 @@ export const countingRequests = (
           await beforeBatch?.(
             statements.map((statement) => texts.get(statement) ?? "")
           );
-          asked.push(`a batch of ${statements.length}`);
-          return await target.batch(
-            statements.map((statement) => own.get(statement) ?? statement)
+          return await sent(
+            `a batch of ${statements.length}`,
+            async () =>
+              await target.batch(
+                statements.map((statement) => own.get(statement) ?? statement)
+              )
           );
         };
       }
@@ -67,5 +90,5 @@ export const countingRequests = (
       return typeof member === "function" ? member.bind(target) : member;
     },
   });
-  return { db, asked };
+  return { db, asked, order };
 };
