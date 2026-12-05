@@ -26,8 +26,9 @@ import { inJurisdiction } from "./durable-objects.ts";
 // EMBEDDER in the EU, running `shippedModel` from the MODEL_FILES bucket.
 // The model's files reach that bucket with each release: the admin's deploy
 // copies in the files the release names before core goes live
-// (apps/deployer/src/deploy/model-files.ts); on-prem, the clock copies them
-// from the install's release directory (`ensureModelFilesFrom`). The
+// (apps/deployer/src/deploy/model-files.ts); on-prem, each isolate copies
+// them from the install's release directory as it starts
+// (`ensureModelFilesFrom`, isolate-start.ts). The
 // embedder checks every file by its hash as it loads it, so neither copy
 // is trusted: that check is the last line, whatever is checked before it.
 //
@@ -41,9 +42,10 @@ import { inJurisdiction } from "./durable-objects.ts";
 // (the token table a row at a time, as many as its files hold: seconds for
 // a real model); after an
 // eviction it reloads from its own storage. The first question after a
-// deploy would wait for that, so the clock has the question embedder load
-// once in each new isolate (`warmQuestionEmbedder`): within a minute of a
-// deploy, never in a question's way.
+// deploy would wait for that, so each new isolate has the question
+// embedder load as it starts (`warmQuestionEmbedder`, isolate-start.ts):
+// at its first request or its clock's first alarm, never in a question's
+// way.
 
 export { Embedder } from "@grasp-os/embed/embedder";
 
@@ -241,11 +243,11 @@ export const ensureModelFilesFrom = async (
 let tried = false;
 
 /**
- * The clock's task: in a new isolate, after a deploy or a restart, has the
- * question embedder load its model, once, whether that works or not: a
- * file that doesn't check out fails the load, and loading it again every
- * minute would copy and clear the whole token table for nothing. The next isolate
- * tries again. On-prem it
+ * An isolate's start (isolate-start.ts): in a new isolate, after a deploy
+ * or a restart, has the question embedder load its model, once, whether
+ * that works or not: a file that doesn't check out fails the load, and
+ * loading it again at each start the isolate retries would copy and clear
+ * the whole token table for nothing. The next isolate tries again. On-prem it
  * first copies the model's files from the release directory
  * (`MODEL_SOURCE`). Without the model's files (a local stack started
  * before they were on the machine, scripts/local-model-files.ts; an

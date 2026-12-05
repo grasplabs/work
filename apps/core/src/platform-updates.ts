@@ -10,16 +10,16 @@ import { platformVersions } from "./db/core/schema.ts";
 
 // Platform updates in the client's Activity: every version the admin
 // deploys carries a `PLATFORM_CHANGE` var (@grasp-os/shared/platform-change)
-// saying who changed what. The every-minute clock run inserts the version
-// running now (the `CF_VERSION_METADATA` binding) into `platform_versions`,
-// one row per version ever recorded, and stores `platform.updated` in the
-// same batch only if that insert added the row. So each version is
-// recorded at most once, however many clock runs see it at the same time,
-// and however often isolates of two versions alternate on the clock during
-// a gradual rollout. Every change the admin makes is a new version, a
-// rollback included (it promotes the release before), so nothing else
-// records one. The event waits in core's outbox for the clock's drain,
-// this run's or the next.
+// saying who changed what. A version runs only in isolates that start
+// with it, so each isolate, as it starts (isolate-start.ts), inserts the
+// version it runs (the `CF_VERSION_METADATA` binding) into
+// `platform_versions`, one row per version ever recorded, and stores
+// `platform.updated` in the same batch only if that insert added the row.
+// So each version is recorded at most once, however many isolates see it
+// at the same time, and however often isolates of two versions alternate
+// during a gradual rollout. Every change the admin makes is a new version,
+// a rollback included (it promotes the release before), so nothing else
+// records one. The event waits in core's outbox for the next drain.
 //
 // A version made outside the admin (a `wrangler deploy`, which keeps the
 // vars) carries the previous version's `PLATFORM_CHANGE`; the event names
@@ -28,8 +28,8 @@ import { platformVersions } from "./db/core/schema.ts";
 // Where there is no version metadata (plain workerd, on-prem), nothing is
 // recorded. Nor is anything while `platform_versions` doesn't exist yet
 // (a version deployed before its migration ran): that is logged once per
-// isolate as a warning, and the first run after the migration records the
-// version then running.
+// isolate as a warning, and the first isolate to start after the
+// migration records the version it runs.
 
 /** What recording platform updates needs. */
 export type PlatformUpdateEnv = Pick<Env, "DB" | "PLATFORM_CHANGE"> &
@@ -71,7 +71,7 @@ const record = async (
 
 /**
  * Records the running version as `platform.updated` if it has never been
- * recorded. The clock calls it every minute.
+ * recorded. Each isolate calls it as it starts (isolate-start.ts).
  */
 export const recordPlatformUpdate = async (
   env: PlatformUpdateEnv

@@ -73,6 +73,7 @@ import {
 import { docsResponse } from "./docs.ts";
 import { errorReportResponse } from "./error-reports.ts";
 import { errorResponse } from "./errors.ts";
+import { startIsolateOnce } from "./isolate-start.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
 import { hearResponse } from "./onboarding/hear.ts";
 import { interviewResponse } from "./onboarding/links.ts";
@@ -543,6 +544,7 @@ const respond = async (
     if (checked.ok) {
       installBuiltinsOnce(env, ctx);
       ensureClockOnce(env, ctx);
+      startIsolateOnce(env, ctx);
       const response = await route(checked.request, env, requestId, ctx);
       return { response, level: "info" };
     }

@@ -1,18 +1,37 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { auditEventTypeOf } from "@grasp-os/shared/audit-log";
 import type { PlatformChange } from "@grasp-os/shared/platform-change";
+import {
+  createExecutionContext,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { isolateStarter } from "../src/isolate-start.ts";
 import { recordPlatformUpdate } from "../src/platform-updates.ts";
 import { allEvents } from "./audit-events.ts";
-import { runMinuteTasks } from "./maintenance.ts";
 
-// Platform updates: the clock records, every minute, each version of core it
-// hasn't seen running as `platform.updated`, with the change the admin
-// set on it, once per version ever, however many clock runs see it and
-// however often versions alternate.
+// Platform updates: each isolate of core, as it starts, records the
+// version it runs as `platform.updated` if no isolate has, with the change
+// the admin set on it, once per version ever, however many isolates see
+// it and however often versions alternate.
+
+/**
+ * A new isolate of core, running with `changes`, started by a request (or
+ * its clock's alarm): resolves once its start ended. Its starter, to start
+ * it again.
+ */
+const isolateStarts = async (
+  changes: Partial<Env>,
+  start = isolateStarter()
+): Promise<ReturnType<typeof isolateStarter>> => {
+  const ctx = createExecutionContext();
+  start({ ...env, ...changes }, ctx);
+  await waitOnExecutionContext(ctx);
+  return start;
+};
 
 /** A version's metadata as the binding gives it, with an ID of its own. */
 const newVersion = (): WorkerVersionMetadata => ({
@@ -64,11 +83,11 @@ const updatesOf = async ({
 describe("platform updates", () => {
   it("are recorded once per new version, with the change that made it", async () => {
     const version = newVersion();
-    await runMinuteTasks({
+    await isolateStarts({
       CF_VERSION_METADATA: version,
       PLATFORM_CHANGE: change,
     });
-    await runMinuteTasks({
+    await isolateStarts({
       CF_VERSION_METADATA: version,
       PLATFORM_CHANGE: change,
     });
@@ -91,7 +110,7 @@ describe("platform updates", () => {
 
   it("take the change from a var set as text, as local dev sets it", async () => {
     const version = newVersion();
-    await runMinuteTasks({
+    await isolateStarts({
       CF_VERSION_METADATA: version,
       PLATFORM_CHANGE: JSON.stringify(change),
     });
@@ -105,7 +124,7 @@ describe("platform updates", () => {
     ["invalid", { ...change, at: "yesterday" }],
   ])("name an unknown change when the var is %s", async (_case, value) => {
     const version = newVersion();
-    await runMinuteTasks({
+    await isolateStarts({
       CF_VERSION_METADATA: version,
       PLATFORM_CHANGE: value,
     });
@@ -124,18 +143,18 @@ describe("platform updates", () => {
   it("are recorded once per version while two versions alternate, as in a gradual rollout", async () => {
     const earlier = newVersion();
     const later = newVersion();
-    await runMinuteTasks({ CF_VERSION_METADATA: earlier });
-    await runMinuteTasks({ CF_VERSION_METADATA: later });
-    await runMinuteTasks({ CF_VERSION_METADATA: earlier });
-    await runMinuteTasks({ CF_VERSION_METADATA: later });
+    await isolateStarts({ CF_VERSION_METADATA: earlier });
+    await isolateStarts({ CF_VERSION_METADATA: later });
+    await isolateStarts({ CF_VERSION_METADATA: earlier });
+    await isolateStarts({ CF_VERSION_METADATA: later });
 
     await expect(updatesOf(earlier)).resolves.toHaveLength(1);
     await expect(updatesOf(later)).resolves.toHaveLength(1);
 
     const next = newVersion();
-    await runMinuteTasks({ CF_VERSION_METADATA: next });
-    await runMinuteTasks({ CF_VERSION_METADATA: next });
-    await runMinuteTasks({ CF_VERSION_METADATA: earlier });
+    await isolateStarts({ CF_VERSION_METADATA: next });
+    await isolateStarts({ CF_VERSION_METADATA: next });
+    await isolateStarts({ CF_VERSION_METADATA: earlier });
 
     await expect(updatesOf(next)).resolves.toHaveLength(1);
     // A rollback to a version already recorded isn't recorded again here:
@@ -143,11 +162,11 @@ describe("platform updates", () => {
     await expect(updatesOf(earlier)).resolves.toHaveLength(1);
   });
 
-  it("are recorded once when clock runs see a new version at the same time", async () => {
+  it("are recorded once when isolates start with a new version at the same time", async () => {
     const version = newVersion();
     await Promise.all(
       Array.from({ length: 5 }, async () => {
-        await runMinuteTasks({ CF_VERSION_METADATA: version });
+        await isolateStarts({ CF_VERSION_METADATA: version });
       })
     );
 
@@ -168,15 +187,34 @@ describe("platform updates", () => {
       DB: racing,
       CF_VERSION_METADATA: version,
     });
-    // Drains both runs' outbox into the log.
-    await runMinuteTasks({ CF_VERSION_METADATA: version });
+
+    await expect(updatesOf(version)).resolves.toHaveLength(1);
+  });
+
+  it("are recorded at an isolate's next request when its start couldn't record", async () => {
+    const version = newVersion();
+    const refusing = racingDb(() => {
+      throw new Error("D1 unavailable");
+    });
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    try {
+      const start = await isolateStarts({
+        CF_VERSION_METADATA: version,
+        DB: refusing,
+      });
+      await expect(updatesOf(version)).resolves.toHaveLength(0);
+
+      await isolateStarts({ CF_VERSION_METADATA: version }, start);
+    } finally {
+      error.mockRestore();
+    }
 
     await expect(updatesOf(version)).resolves.toHaveLength(1);
   });
 
   it("are not recorded without version metadata, as on plain workerd", async () => {
     const before = await allEvents();
-    await runMinuteTasks({ CF_VERSION_METADATA: undefined });
+    await isolateStarts({ CF_VERSION_METADATA: undefined });
 
     const after = await allEvents();
     expect(
@@ -203,13 +241,15 @@ describe("platform updates", () => {
         return parsed.success ? [parsed.data.event] : [];
       });
     try {
-      await runMinuteTasks({ CF_VERSION_METADATA: version });
-      await runMinuteTasks({ CF_VERSION_METADATA: version });
+      await isolateStarts({ CF_VERSION_METADATA: version });
+      await isolateStarts({ CF_VERSION_METADATA: version });
       expect({
         warned: events(warn).filter(
           (event) => event === "platform.update.table_missing"
         ),
-        failed: events(error).filter((event) => event === "clock.task_failed"),
+        failed: events(error).filter(
+          (event) => event === "isolate.start_failed"
+        ),
       }).toStrictEqual({
         warned: ["platform.update.table_missing"],
         failed: [],
@@ -223,7 +263,7 @@ describe("platform updates", () => {
     }
     await expect(updatesOf(version)).resolves.toHaveLength(0);
 
-    await runMinuteTasks({ CF_VERSION_METADATA: version });
+    await isolateStarts({ CF_VERSION_METADATA: version });
 
     await expect(updatesOf(version)).resolves.toHaveLength(1);
   });

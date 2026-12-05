@@ -9,7 +9,6 @@ import { retryAccessRevocations } from "./access-revocations.ts";
 import { cancelArchivedRuns } from "./app-status.ts";
 import { sweepTestFixtures } from "./app-tests.ts";
 import { drainWebhookDeliveries } from "./app-webhooks.ts";
-import { auditLog } from "./audit-log.ts";
 import { expireEvents, workBrain } from "./brain-next.ts";
 import { removeLostRunSources } from "./brain-run-sources.ts";
 import { producersOf, relayHandOvers } from "./brain-sources.ts";
@@ -26,8 +25,8 @@ import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
 import { eraseOwedDrafts } from "./draft-erasures.ts";
 import { inJurisdiction, objectEnv } from "./durable-objects.ts";
-import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
+import { startIsolateOnce } from "./isolate-start.ts";
 import { retryDisconnects } from "./members.ts";
 import { sweepModelUsage } from "./model-usage.ts";
 import { settleOnboardingBrain } from "./onboarding/new-brain.ts";
@@ -35,7 +34,6 @@ import { rescanPackages } from "./packages/rescan.ts";
 import { sweepPageFrames } from "./page-frame.ts";
 import { sweepBuilds } from "./pages.ts";
 import { retryErasures } from "./person-erasure.ts";
-import { recordPlatformUpdate } from "./platform-updates.ts";
 import { sweepReleases } from "./release-retention.ts";
 import { completeOwedErasures } from "./shared-reads.ts";
 import { reconcileSkills } from "./skill-shares.ts";
@@ -152,16 +150,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     period: "minute",
     run: retryAccessRevocations,
   },
-  // Deploys apply migrations first (CI's db:migrate, and the admin's
-  // deploy), so `platform_versions` exists. A version running before it
-  // does records nothing, and the first run after the migration records
-  // the version then running: only a version that came and went in
-  // between goes unrecorded.
-  {
-    name: "platform.updates",
-    period: "minute",
-    run: recordPlatformUpdate,
-  },
   // Independent schedule triggers' due occurrences
   // (src/workflows/schedule-triggers.ts).
   {
@@ -203,11 +191,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
       await drainWebhookDeliveries(env);
     },
   },
-  // The question embedder's model loaded once in each new isolate, so the
-  // first question after a deploy doesn't wait for it; on-prem, the
-  // model's files copied from the release directory first
-  // (src/embedder.ts).
-  { name: "embed.warm", period: "minute", run: warmQuestionEmbedder },
   // The groups each person's own suite account is in, read again once its
   // token was minted since, which copied reader lists' groups count them
   // in (connect's src/reader-groups.ts, source-readers.ts).
@@ -264,16 +247,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     name: "directory.reader_groups",
     period: "quarterHour",
     run: readReaderGroups,
-  },
-  // The audit log's retention alarm armed, if it isn't yet: retention
-  // itself runs on that alarm (src/audit-log.ts), and a deployment that
-  // appends nothing after a release still gets it.
-  {
-    name: "audit.retention",
-    period: "quarterHour",
-    run: async (env) => {
-      await auditLog(env).armRetention();
-    },
   },
   // Event sources' events kept past their day, and waits past their
   // deadline (src/workflows/event-waits.ts): every quarter hour, as a
@@ -341,6 +314,16 @@ export class Clock extends ClockObject<Env> {
 
   protected readonly clockTasks = clockTasks;
   protected report = report;
+
+  /**
+   * Starts this isolate first, if nothing has (src/isolate-start.ts): the
+   * clock's work may be the first an isolate does, as on a deployment
+   * nobody uses, and the Brain's work it runs needs the embedder's model.
+   */
+  override async alarm(): Promise<void> {
+    startIsolateOnce(this.env, this.ctx);
+    await super.alarm();
+  }
 }
 
 /** The client's one clock. */
