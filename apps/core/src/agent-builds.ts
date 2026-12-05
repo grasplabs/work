@@ -1704,7 +1704,7 @@ export class BuildApi extends RunApi {
         // (chats-rpc.ts), before anything of the draft is read: a loop of
         // the agent's spends their budget too, a refused call included.
         // `args` is plain JSON data, parsed from the text the code sent
-        // (code-mode.ts `ApiBridge`); its text is bounded as every call's
+        // (codemode/sandbox-host.ts `boundedExchange`); its text is bounded as every call's
         // request is, as the preview reads it (`readFunctionRequest`).
         await countedRequest(this.env, by, id);
         let run: DraftRun;

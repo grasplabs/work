@@ -1049,7 +1049,11 @@ describe(ChatThread, () => {
           },
           code: [
             { callId: "count", code: "return 12;", description: "" },
-            { callId: "send", code: "await env.mail.send();", description: "" },
+            {
+              callId: "send",
+              code: "await tools.mailSend();",
+              description: "",
+            },
           ],
           tools: [
             {
@@ -1346,7 +1350,7 @@ describe(ChatThread, () => {
           code: [
             {
               callId: "run",
-              code: "return await env.gmail.list();",
+              code: "return await tools.gmailList();",
               description: "",
             },
           ],

@@ -170,8 +170,8 @@ export class AppsApi extends RunApi {
   /**
    * Calls a public function of App `app` for the chat's person (spec 32.6):
    * `request` is the call, `{ reference, args, idempotencyKey? }`, plain
-   * JSON data parsed from the text the code sent (code-mode.ts
-   * `ApiBridge`), written again and read as every call of an App's
+   * JSON data parsed from the text the code sent (codemode/sandbox-host.ts
+   * `boundedExchange`), written again and read as every call of an App's
    * function is (`readFunctionRequest`: bounded in bytes as a page's call is). Needs the agent's
    * permission on the App: `read` for a query, `write` for a mutation or an
    * action, checked once the run's check passed and before the request's

@@ -104,8 +104,8 @@ export interface AgentApi {
  * One API of a chat's code, run for one code run or tool call in the
  * chat's own object (chat-session.ts), the one that runs the run's turn,
  * as pi's code mode serves a script's tools in the session that runs it:
- * the code's isolate reaches it only through the one capability its run is
- * handed (code-mode.ts `ApiBridge`), and everything the API keeps with the chat
+ * the script's sandbox reaches it only through pi's exchange with its run
+ * (codemode/sandbox-host.ts `codemodeRemote`), and everything the API keeps with the chat
  * (the run's lease, the calls it shows, what it read) is kept in that same
  * object, in process (`withOwnObject` in durable-objects.ts), never through
  * a call back into it. What the code and the model may call of it are the

@@ -190,7 +190,7 @@ const examples = (app: string) =>
  * Code that sends a list of calls one of whose inputs is deeper than any
  * call of a run may carry, then makes a list longer than a list may be:
  * what each threw, and the cards by title then. The first is refused as
- * its text is read (code-mode.ts `ApiBridge`), before it is parsed and
+ * its text is read (codemode/sandbox-host.ts `boundedExchange`), before it is parsed and
  * any of its calls runs; the second by its capability's schema. Both are
  * recorded under the capability's name.
  */
