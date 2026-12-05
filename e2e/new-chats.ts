@@ -1,4 +1,6 @@
 import type { ChatQuestion } from "@grasp-os/shared/chat";
+import { expect } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 import type { apiOf } from "./people.ts";
 
@@ -34,4 +36,19 @@ export const emptyChat = async (api: Api, title: string): Promise<string> => {
   );
   await api.chats.removeFile(id, file.id);
   return id;
+};
+
+/**
+ * Until the chat in `chat` (its region) has no turn going: its messages
+ * are busy while one runs, until it has ended, its check of what it built
+ * included ("Checking the App…"), and the chat takes a question again.
+ * Looked at once the turn's words show, it is never idle before the turn.
+ */
+export const turnOver = async (
+  chat: Locator,
+  { timeout }: { timeout: number }
+): Promise<void> => {
+  await expect(
+    chat.getByLabel("Messages", { exact: true }).locator('[aria-busy="true"]')
+  ).toHaveCount(0, { timeout });
 };

@@ -28,10 +28,23 @@ import { origin } from "./stack.ts";
 // onboarding's (playwright.config.ts): sending a link tells the team, and
 // nothing undoes that.
 
+/**
+ * How many conversations core read back from ElevenLabs' fake, which keeps
+ * every request the stack sent it.
+ */
+const conversationsRead = async (): Promise<number> => {
+  const requests = await fakeModelRequests();
+  return requests.filter(({ path }) =>
+    path.startsWith("/v1/convai/conversations/")
+  ).length;
+};
+
 test("someone has their interview typed, stops for now and carries on, puts the summary right and agrees to it", async ({
   page,
 }) => {
   const staff = await signInStaff();
+  // Counted from here: a try of this test's before read some too.
+  const readBefore = await conversationsRead();
   const run = crypto.randomUUID().slice(0, 8);
   const person = `noor-${run}`;
   const link = await invited(staff, person, "Noor");
@@ -182,12 +195,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   // Each conversation core opened is read back from ElevenLabs once the
   // page left it, for what it didn't use of its charge.
   await expect
-    .poll(async () => {
-      const requests = await fakeModelRequests();
-      return requests.filter(({ path }) =>
-        path.startsWith("/v1/convai/conversations/")
-      ).length;
-    })
+    .poll(async () => (await conversationsRead()) - readBefore)
     .toBeGreaterThanOrEqual(2);
   expect({
     failed: played.failed,
@@ -347,6 +355,10 @@ test("someone removes a line of theirs, it is never told to the agent again, and
     })
     .toStrictEqual({ agreed: true, facts: 1 });
   await page.reload();
+  // Opened again: what it shows is read before it is counted.
+  await expect(
+    page.getByRole("heading", { name: "Thank you, Ria." })
+  ).toBeVisible();
   expect({
     failed: played.failed,
     opened: played.opened,
