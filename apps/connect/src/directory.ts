@@ -1,3 +1,4 @@
+import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
 import {
   directoryErrors,
@@ -79,7 +80,11 @@ const graphSpec = { name: "Microsoft Graph", hosts: [graphHost] };
 export const graph = readFromProvider(graphSpec);
 /** Graph's answer as it came: its deleted users are parsed apart from the fetch (`deletedPageOf`). */
 const graphBytes = bytesFromProvider(graphSpec);
-const googleSpec = { name: "Google's directory", hosts: [googleHost] };
+const googleSpec = {
+  name: "Google's directory",
+  hosts: [googleHost],
+  errors: googleErrors,
+};
 const googleDirectory = readFromProvider(googleSpec);
 /** Google's answer as it came: its deleted users are parsed apart from the fetch (`deletedLists`). */
 const googleBytes = bytesFromProvider(googleSpec);
