@@ -23,6 +23,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -186,7 +187,7 @@ const allEnded = async <T>(builds: Promise<T>[]): Promise<T[]> => {
  * frontend's build empties its output when it writes. So the frontend
  * builds into a folder of its own, at the same time, and moves in once
  * both have ended: its files and core's parts share no name, and a name
- * both had fails the build. Core's parts start from an empty
+ * both wrote fails the build before anything moves. Core's parts start from an empty
  * `apps/web/dist`, as they did after the frontend's build, so the release
  * carries only the compiler this build made, never one a build before
  * left there.
@@ -196,6 +197,8 @@ const buildCoreBesideFrontend = async (bundleDir: string): Promise<void> => {
   const frontendOut = path.join(bundleDir, FRONTEND);
   rmSync(frontendDist, { force: true, recursive: true });
   await allEnded([
+    // The web app's `build` script (`vp build`, apps/web/package.json),
+    // into its own folder: keep the two the same.
     runBeside(
       FRONTEND,
       "vp",
@@ -204,14 +207,18 @@ const buildCoreBesideFrontend = async (bundleDir: string): Promise<void> => {
     ),
     runBeside("core", "vp", ["run", "build"], path.join(ROOT, "apps/core")),
   ]);
-  for (const file of readdirSync(frontendOut)) {
-    const to = path.join(frontendDist, file);
-    if (existsSync(to)) {
-      throw new Error(
-        `the frontend's ${file} and core's are both in its output`
-      );
-    }
-    renameSync(path.join(frontendOut, file), to);
+  mkdirSync(frontendDist, { recursive: true });
+  const files = readdirSync(frontendOut);
+  const both = files.filter((file) =>
+    existsSync(path.join(frontendDist, file))
+  );
+  if (both.length > 0) {
+    throw new Error(
+      `both the frontend and core wrote ${both.join(", ")} into apps/web/dist`
+    );
+  }
+  for (const file of files) {
+    renameSync(path.join(frontendOut, file), path.join(frontendDist, file));
   }
 };
 
