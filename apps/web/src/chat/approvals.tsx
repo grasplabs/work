@@ -301,8 +301,9 @@ const appCall = (
   return {
     id: seen.id,
     what: words.app(seen.kept),
-    // Held because the chat read what only its person may read (GRA-1843).
-    warning: "privateRead",
+    // Held because the chat read what only its person may read, or what
+    // others wrote (core's private-reads.ts).
+    warning: "privateOrOutside",
     ...shown,
     state,
     ...(failure === undefined ? {} : { failure }),

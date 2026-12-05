@@ -367,13 +367,17 @@ const lines = {
     fr: "Laisser {connection} visiter {hosts} ?",
     es: "¿Dejar que {connection} visite {hosts}?",
   },
-  /** Why a write to an App waits for them, under its title. */
-  heldPrivate: {
-    en: "This uses something only you can read.",
-    nl: "Dit gebruikt iets wat alleen jij kunt lezen.",
-    de: "Hierfür wird etwas verwendet, das nur Sie lesen können.",
-    fr: "Cela utilise quelque chose que vous seul pouvez lire.",
-    es: "Esto usa algo que solo tú puedes leer.",
+  /**
+   * Why a write to an App waits for them, under its title: the
+   * conversation read what only they may read, or what others wrote
+   * (private-reads.ts `mustConfirmForOthers`).
+   */
+  heldAfterRead: {
+    en: "In this conversation I read something only you can read or something other people wrote. Check every value before you confirm.",
+    nl: "In dit gesprek heb ik iets gelezen wat alleen jij kunt lezen of wat andere mensen schreven. Controleer elke waarde voordat je bevestigt.",
+    de: "In diesem Gespräch habe ich etwas gelesen, das nur Sie lesen können oder das andere geschrieben haben. Prüfen Sie jeden Wert, bevor Sie bestätigen.",
+    fr: "Dans cette conversation, j’ai lu quelque chose que vous seul pouvez lire ou que d’autres personnes ont écrit. Vérifiez chaque valeur avant de confirmer.",
+    es: "En esta conversación he leído algo que solo tú puedes leer o que escribieron otras personas. Revisa cada valor antes de confirmar.",
   },
   /** The label of a write to an App's exact request, as it will be sent. */
   heldAppRequest: {

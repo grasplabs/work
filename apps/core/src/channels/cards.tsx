@@ -766,7 +766,7 @@ export const heldWritesCard = ({
         <Section key={write.id}>
           <CardText style="bold">{`${number}. ${title}`}</CardText>
           {write.chatId === undefined ? null : (
-            <CardText>{say("heldPrivate", locale)}</CardText>
+            <CardText>{say("heldAfterRead", locale)}</CardText>
           )}
           {values.length === 0 ? null : (
             <Fields>

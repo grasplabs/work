@@ -1238,7 +1238,7 @@ describe("a linked person's held write to an App in Slack", () => {
     await post(press, { form: true });
 
     expect({
-      why: held.card.texts.includes(say("heldPrivate", "en")),
+      why: held.card.texts.includes(say("heldAfterRead", "en")),
       request: held.card.texts.includes(
         `*${say("heldAppRequest", "en")}*\n${inertOn("slack")(held.request)}`
       ),

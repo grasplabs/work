@@ -699,7 +699,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "is marked by an answer read through the person's own mailbox, in the same code step that writes, and not by one read through a shared connection",
+    "holds a write after an answer read through the person's own mailbox, in the same code step, and after one read through a shared mailbox everyone may use, which marks no chat private",
     slow,
     async () => {
       const ownTitle = `own-mail-${unique()}`;
@@ -740,11 +740,16 @@ describe("what a chat writes for others once it used something only its person m
         ownTitles: await own.titles(),
         shared: await answers(shared.chats.stub, shared.chat.id),
         sharedTitles: await shared.titles(),
+        sharedPrivate: await chatObjectOf(
+          shared.chats.stub,
+          shared.chat.id
+        ).isPrivateRead(),
       }).toStrictEqual({
         own: ["held"],
         ownTitles: [],
-        shared: ["written"],
-        sharedTitles: [sharedTitle],
+        shared: ["held"],
+        sharedTitles: [],
+        sharedPrivate: false,
       });
       await eventsOf("chat.private_read", own.chat.id, 1);
     }
@@ -846,12 +851,13 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "is marked by an App's answer when the App may read through the person's own mailbox or a shared one only a team may use, and not when everyone may use its connections",
+    "holds a write after an App's answer when the App may read through a mailbox, the person's own, a team's or everyone's, and not when it holds only its own data",
     slow,
     async () => {
       const ownTitle = `inbox-${unique()}`;
       const plainTitle = `plain-${unique()}`;
       const teamTitle = `team-${unique()}`;
+      const companyTitle = `company-${unique()}`;
       const [builder, admin] = await Promise.all([
         signedInApi(idp, "builder"),
         signedInApi(idp, "admin"),
@@ -859,11 +865,12 @@ describe("what a chat writes for others once it used something only its person m
       const inbox = await liveNotes(builder);
       const plain = await liveNotes(builder);
       const teamed = await liveNotes(builder);
+      const company = await liveNotes(builder);
       const mine = await mailConnection([], mailWithSearch, {
         provider: "mail_own",
         owner: builder.userId,
       });
-      const company = await mailConnection([], mailWithSearch, {
+      const everyones = await mailConnection([], mailWithSearch, {
         audience: "everyone",
       });
       await requestGranted(idp, builder, {
@@ -873,8 +880,8 @@ describe("what a chat writes for others once it used something only its person m
         binding: "MAIL",
       });
       await requestGranted(idp, builder, {
-        subject: { type: "app", appId: plain.app },
-        object: { type: "connection", connectionId: company.id },
+        subject: { type: "app", appId: company.app },
+        object: { type: "connection", connectionId: everyones.id },
         actions: ["mail.search"],
         binding: "MAIL",
       });
@@ -908,23 +915,33 @@ describe("what a chat writes for others once it used something only its person m
         return notes;
       };
       const own = await copiesFrom(inbox, ownTitle);
-      const shared = await copiesFrom(plain, plainTitle);
+      const ofPlain = await copiesFrom(plain, plainTitle);
       const ofTeam = await copiesFrom(teamed, teamTitle);
+      const ofCompany = await copiesFrom(company, companyTitle);
 
       expect({
         own: await answers(own.chats.stub, own.chat.id),
         ownTitles: await own.titles(),
-        shared: await answers(shared.chats.stub, shared.chat.id),
-        sharedTitles: await shared.titles(),
+        plain: await answers(ofPlain.chats.stub, ofPlain.chat.id),
+        plainTitles: await ofPlain.titles(),
         team: await answers(ofTeam.chats.stub, ofTeam.chat.id),
         teamTitles: await ofTeam.titles(),
+        company: await answers(ofCompany.chats.stub, ofCompany.chat.id),
+        companyTitles: await ofCompany.titles(),
+        companyPrivate: await chatObjectOf(
+          ofCompany.chats.stub,
+          ofCompany.chat.id
+        ).isPrivateRead(),
       }).toStrictEqual({
         own: ["held"],
         ownTitles: [],
-        shared: ["written"],
-        sharedTitles: [plainTitle],
+        plain: ["written"],
+        plainTitles: [plainTitle],
         team: ["held"],
         teamTitles: [],
+        company: ["held"],
+        companyTitles: [],
+        companyPrivate: false,
       });
     }
   );

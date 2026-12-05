@@ -899,7 +899,7 @@ describe("a held write to an App in Teams", () => {
             })
           )
         ),
-        why: held.shown.texts.includes(say("heldPrivate", "en")),
+        why: held.shown.texts.includes(say("heldAfterRead", "en")),
         facts: held.shown.facts,
         presses: held.shown.presses.map(({ actionId }) => actionId),
       };
