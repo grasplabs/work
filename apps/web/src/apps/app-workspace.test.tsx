@@ -230,7 +230,6 @@ const fakeApps = ({
               { id: "user-1", name: "Ann" },
               { id: "p-bo", name: "Bo" },
             ],
-            projects: [],
           }),
         add: async (
           _app: string,
@@ -661,7 +660,7 @@ const sheet = (): HTMLElement | null => dialogTitled("Share");
 /** Picks `name` in Share's dialog and adds them, as its list does. */
 const shareWith = async (name: string): Promise<void> => {
   const box = sheet()?.querySelector<HTMLInputElement>(
-    "input[aria-label='Add people, teams or projects']"
+    "input[aria-label='Add people or teams']"
   );
   if (box === undefined || box === null) {
     throw new TypeError("No picker in Share's dialog");

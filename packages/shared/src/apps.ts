@@ -170,7 +170,6 @@ export const reservedAppLinks: ReadonlySet<string> = new Set([
   "models",
   "notifications",
   "onboarding",
-  "projects",
   "rpc",
   "settings",
   "setup",
@@ -272,8 +271,8 @@ export interface AppContents {
 
 /**
  * How the reader reaches an App: their own (they made it or answer for
- * it), shared with them by name, or the company's (shared with a team or
- * project of theirs, or open to them as an admin, who manages every App).
+ * it), shared with them by name, or the company's (shared with a team of
+ * theirs, or open to them as an admin, who manages every App).
  */
 export type AppReach = "mine" | "shared" | "company";
 
@@ -604,14 +603,10 @@ export interface AppBlueprintsApi {
   mark: (app: string, version: number) => Promise<Blueprint>;
   /** Stops offering a blueprint. Its App's builders. */
   unmark: (blueprint: string) => Promise<void>;
-  /**
-   * Creates an App of the person's own from a blueprint; with `project`,
-   * in that project, as `chats.newApp` makes one.
-   */
+  /** Creates an App of the person's own from a blueprint. */
   create: (
     blueprint: string,
-    input: FromBlueprint,
-    project?: string
+    input: FromBlueprint
   ) => Promise<CreatedFromBlueprint>;
   /**
    * The newer code of the built-in the App was created from, merged over

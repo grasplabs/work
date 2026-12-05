@@ -81,7 +81,6 @@ import {
   toPermission,
   workflowStartRequests,
 } from "./permissions.ts";
-import { makeInProject } from "./projects.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -1416,21 +1415,11 @@ export class AppBlueprintsRpc
 
   async create(
     blueprint: string,
-    input: FromBlueprint,
-    project?: string
+    input: FromBlueprint
   ): Promise<CreatedFromBlueprint> {
     return await withPerson(
       this.#check,
-      async (by) =>
-        await makeInProject(
-          this.#env,
-          by,
-          project,
-          "app",
-          async () =>
-            await createFromBlueprint(this.#env, by, blueprint, input),
-          ({ app }) => app.id
-        )
+      async (by) => await createFromBlueprint(this.#env, by, blueprint, input)
     );
   }
 

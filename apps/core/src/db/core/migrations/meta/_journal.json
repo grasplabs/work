@@ -2287,7 +2287,14 @@
     {
       "idx": 326,
       "version": "6",
-      "when": 1796492722216,
+      "when": 1796490646184,
+      "tag": "0326_projects_removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "6",
+      "when": 1796497617255,
       "tag": "0327_app_addresses",
       "breakpoints": true
     }

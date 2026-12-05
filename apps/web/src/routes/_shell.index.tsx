@@ -9,7 +9,7 @@ import { ChatStart, ideasOf } from "../chat/chat-start.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
 // Chat's own page (chat/chat-start.tsx), and Make something's way in
-// (`?make=app` or `?make=workflow`, and `&project=`): the ideas to start
+// (`?make=app` or `?make=workflow`): the ideas to start
 // from are read for who builds, never waited for. The first question
 // starts the chat with what to make, which the chat keeps. From an
 // opportunity an admin drafts (`&opportunity=`, Brain › Opportunities),
@@ -19,26 +19,21 @@ import { loadFromCore } from "../load-from-core.tsx";
 // ⌘K window away (chat/chat-switcher.tsx).
 
 const Chat = () => {
-  const { make, project, opportunity: opportunityId } = Route.useSearch();
+  const { make, opportunity: opportunityId } = Route.useSearch();
   const { ideas, opportunity } = Route.useLoaderData();
   return (
     <ChatStart
       opportunity={opportunity}
       opportunityId={opportunityId}
       ideas={ideas}
-      make={
-        make === undefined
-          ? undefined
-          : { kind: make, ...(project === undefined ? {} : { project }) }
-      }
+      make={make === undefined ? undefined : { kind: make }}
     />
   );
 };
 
-/** What the address says: what to make, and where. */
+/** What the address says: what to make. */
 interface ChatSearch {
   make?: ChatPlanKind;
-  project?: string;
   /** The opportunity whose brief the box starts with (Brain › Opportunities' Draft it). */
   opportunity?: string;
 }
@@ -57,9 +52,6 @@ export const Route = createFileRoute("/_shell/")({
     const make = makeOf(search.make);
     return {
       ...(make === undefined ? {} : { make }),
-      ...(make !== undefined && typeof search.project === "string"
-        ? { project: search.project }
-        : {}),
       ...(make !== undefined && typeof search.opportunity === "string"
         ? { opportunity: search.opportunity }
         : {}),

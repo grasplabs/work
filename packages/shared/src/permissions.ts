@@ -266,6 +266,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // What the admin's calls are signed from (core's src/console-signed.ts).
   "ADMIN_CALL_SECRET",
   "ADMIN_CALL_SECRET_PREVIOUS",
+  // The writes of each run of a connector that can write (connect's
+  // src/call-writes.ts).
+  "CALL_WRITES",
   // The Chat SDK's state for Stephen's door (core's @grasp-os/chat/state).
   "CHAT_STATE",
   // One chat's agent (core's src/chat-session.ts).
@@ -316,8 +319,6 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // src/mail.ts).
   "MAIL_FROM",
   "MAIL_INBOX",
-  "MICROSOFT_CLIENT_ID",
-  "MICROSOFT_CLIENT_SECRET",
   // The directory's Entra app (connect's providers.ts).
   "MICROSOFT_DIRECTORY_CLIENT_ID",
   "MICROSOFT_DIRECTORY_CLIENT_SECRET",

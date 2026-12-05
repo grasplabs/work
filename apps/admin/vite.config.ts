@@ -111,8 +111,7 @@ export const adminWorker = (command: "serve" | "build"): PluginConfig => {
   }
   const deployer = cfWorker(
     readFileSync(path.join(deployerApp, "wrangler.jsonc"), "utf-8"),
-    "production",
-    {}
+    "production"
   );
   return {
     config: (loaded) => ({

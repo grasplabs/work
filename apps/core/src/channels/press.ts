@@ -290,6 +290,10 @@ const unrunAs = (error: unknown): "expired" | "changedSince" | undefined => {
 const stopReasons: Readonly<Record<string, PressLine>> = {
   "connect.action_failed": "stoppedRefused",
   "connect.server_unavailable": "stoppedUnavailable",
+  // Refused before anything was sent, its list read again at the next
+  // need (connect's mcp-connectors.ts): trying again can work.
+  "connect.server_changed": "stoppedUnavailable",
+  "connect.server_unsupported": "stoppedUnsupported",
   "connect.connection_inactive": "stoppedConnection",
   "connect.connection_not_found": "stoppedConnection",
   "connect.class_off": "stoppedNotAllowed",
