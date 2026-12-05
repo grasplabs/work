@@ -424,31 +424,43 @@ export const previewModuleToken = async (
   return await moduleAccess(env, scope, { now: Date.now(), preview: true });
 };
 
-/** Whether `token` is core's for `subject`, and hasn't expired. */
-export const hasFrameAccess = async (
+/**
+ * When `token` expires (ms since the epoch), if it is core's for
+ * `subject` and hasn't expired; undefined otherwise.
+ */
+const frameAccessExpires = async (
   env: Env,
   subject: string,
   token: string | null
-): Promise<boolean> => {
+): Promise<number | undefined> => {
   const groups = pageAccessTokenPattern.exec(token ?? "")?.groups;
   const expires = Number(groups?.expires);
   if (groups?.mac === undefined || !(expires > Date.now())) {
-    return false;
+    return undefined;
   }
   let mac: Uint8Array<ArrayBuffer>;
   try {
     mac = fromBase64Url(groups.mac);
   } catch {
-    return false;
+    return undefined;
   }
   const key = await derivedHmacKey(env, accessPurpose, ["sign", "verify"]);
-  return await crypto.subtle.verify(
+  const valid = await crypto.subtle.verify(
     "HMAC",
     key,
     mac,
     encoder.encode(canonicalJson([subject, expires]))
   );
+  return valid ? expires : undefined;
 };
+
+/** Whether `token` is core's for `subject`, and hasn't expired. */
+const hasFrameAccess = async (
+  env: Env,
+  subject: string,
+  token: string | null
+): Promise<boolean> =>
+  (await frameAccessExpires(env, subject, token)) !== undefined;
 
 // What a frame runs is checked again each time core serves it, not only
 // as core opened the build. In between, the build sits in R2
@@ -860,10 +872,14 @@ const servedIntegrity = async (
         await module.body.cancel();
       } else {
         const bytes = new Uint8Array(await module.arrayBuffer());
-        if ((await moduleIntegrity(bytes)) === integrity[hash]) {
+        const stored = await moduleIntegrity(bytes);
+        if (stored === integrity[hash]) {
+          // One that imports none of the App's others is served as it is
+          // stored (`withQuery`), so its integrity is the one just checked.
+          const served = withQuery(bytes, query);
           return [
             hash,
-            await moduleIntegrity(withQuery(bytes, query)),
+            served === bytes ? stored : await moduleIntegrity(served),
           ] as const;
         }
       }
@@ -1485,7 +1501,8 @@ export const pageModuleResponse = async (
       : null;
   }
   const token = url.searchParams.get(pageModuleTokenParameter);
-  if (!(await hasFrameAccess(env, `modules:${scope}`, token))) {
+  const expires = await frameAccessExpires(env, `modules:${scope}`, token);
+  if (expires === undefined) {
     return refused(403);
   }
   const key = moduleKey(scope, hash);
@@ -1517,6 +1534,10 @@ export const pageModuleResponse = async (
     await dropCorrupt(env, scope, key);
     return refused(404, "no-store");
   }
+  // Its address is its content, kept for exactly as long as its token
+  // holds, never past it: by now (its bytes read since the token was
+  // checked) less than a second may be left, and then nothing keeps it.
+  const holds = Math.floor((expires - Date.now()) / 1000);
   return new Response(withQuery(bytes, accessQuery(token ?? "")), {
     headers: {
       "content-type": "text/javascript; charset=utf-8",
@@ -1524,9 +1545,9 @@ export const pageModuleResponse = async (
       // cross-origin, without cookies: the token in the address is what
       // lets it in.
       "access-control-allow-origin": "*",
-      // Its address is its content, for as long as its token holds: in
-      // the browser's cache alone, never a shared one.
-      "cache-control": "private, max-age=3600, immutable",
+      // In the browser's cache alone, never a shared one.
+      "cache-control":
+        holds > 0 ? `private, max-age=${holds}, immutable` : "no-store",
       // A module's imports send its address, token and all, as their
       // Referer unless it says otherwise: a module's fetches take the
       // referrer policy of the module that imports (HTML).
