@@ -1499,7 +1499,7 @@ const meaningOf = async (
   }
   if (embedded.kind === "files_missing") {
     // Every recall goes so until the files are there: the clock says that
-    // once per isolate (`warmQuestionEmbedder`), and a deployment without
+    // at each start (`warmQuestionEmbedder`), and a deployment without
     // them fails its probe, so a warning per recall would say nothing new.
     // Staff still count each one.
     return { withoutMeaning: "failed" };

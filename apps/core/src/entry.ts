@@ -85,6 +85,7 @@ import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
 import { pageCallRoute } from "./page-calls.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
+import { recordPlatformUpdateOnce } from "./platform-updates.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
@@ -518,6 +519,7 @@ const respond = async (
     if (checked.ok) {
       installBuiltinsOnce(env, ctx);
       ensureClockOnce(env, ctx);
+      recordPlatformUpdateOnce(env, ctx);
       const response = await route(checked.request, env, requestId, ctx);
       return { response, level: "info" };
     }
