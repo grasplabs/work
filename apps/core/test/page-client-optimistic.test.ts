@@ -872,6 +872,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       forget: () => {
         // Each reading is the test's own.
       },
+      inUse: () => true,
       evaluate: async (_by, _app, _build, request) => {
         const { args } = z
           .object({ args: z.object({ filler: z.number().optional() }) })
@@ -995,6 +996,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       forget: () => {
         // Each reading is the test's own.
       },
+      inUse: () => true,
       evaluate: async () => {
         evaluations += 1;
         if (evaluations === 2) {

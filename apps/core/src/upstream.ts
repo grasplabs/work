@@ -11,10 +11,15 @@ import { keepFrame, watchEnds, watchKeep } from "./socket-watchers.ts";
 // in the Worker, which is billed for no duration, and the object keeps
 // nothing of the page's. Threat model, and how each is closed:
 //
-// - The object sleeps while the page follows it, and the page's next
-//   call wakes it, in an isolate that may have to start first: the Worker
-//   sends `keepFrame` on the socket every `watchKeep.everyMs`, an event
-//   that keeps it awake (socket-watchers.ts).
+// - The object sleeps while a person works on the page, and their next
+//   call wakes it, in an isolate that may have to start first: while the
+//   connection is in use (`inUse`), the Worker sends `keepFrame` to it
+//   every `watchKeep.everyMs`, an event that keeps it awake
+//   (socket-watchers.ts). Once per object, however many of the isolate's
+//   sockets follow it (`keptAt`): a store a thousand pages follow gets one
+//   keep per interval from each isolate, not one per socket. A connection
+//   left alone lets its objects sleep, so a deploy's new code reaches them
+//   as they do (apps/deployer/src/deploy/upload.ts).
 // - The object resets (a crash, a deploy's code update, a runtime update)
 //   and its sockets close: opened again at once, then less often, from
 //   where the page got to (`open` reads it each time), for as long as the
@@ -91,7 +96,20 @@ export interface UpstreamWatch<T> {
   ended: (code: number) => void;
   /** Named in the log lines of the watch. */
   logged: Record<string, string>;
+  /** The object followed, the same for every watch of it: what one keep is sent per. */
+  object: string;
+  /** Whether the connection is in use (`SessionCheck.inUse`): only then is the object kept awake. */
+  inUse: () => boolean;
 }
+
+/**
+ * When this isolate last sent `keepFrame` to each object its watches
+ * follow: a socket sends it only once the object's last is an interval
+ * old, so the object hears one per interval, from whichever of the
+ * isolate's connections in use ticks first. Dropped as a socket closes;
+ * another socket of the object then simply sends at its next tick.
+ */
+const keptAt = new Map<string, number>();
 
 /** Thrown when the first open answered no socket: the object's answer. */
 class NoSocketError extends Error {
@@ -264,19 +282,32 @@ export const followObject = async <T>(
       return undefined;
     }
     socket = opened;
-    // Keeps the object awake while the page follows it (`keepFrame`):
-    // stops once this socket is no longer the watch's.
+    // Keeps the object awake while the connection is in use (see above).
+    // Ticks twice an interval, so a hand-over between sockets leaves at
+    // most one and a half intervals between keeps. Sent from this
+    // socket's own request, the only one that may touch it; stops once
+    // this socket is no longer the watch's.
     const keeping = setInterval(() => {
       if (socket !== opened || stopped) {
         clearInterval(keeping);
+        keptAt.delete(watch.object);
         return;
       }
+      const now = Date.now();
+      if (
+        !watch.inUse() ||
+        now - (keptAt.get(watch.object) ?? Number.NEGATIVE_INFINITY) <
+          watchKeep.everyMs
+      ) {
+        return;
+      }
+      keptAt.set(watch.object, now);
       try {
         opened.send(keepFrame);
       } catch {
         // Closing under it: its close event opens it again.
       }
-    }, watchKeep.everyMs);
+    }, watchKeep.everyMs / 2);
     opened.addEventListener("message", ({ data }) => {
       if (socket !== opened || stopped) {
         return;

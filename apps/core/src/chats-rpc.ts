@@ -32,7 +32,7 @@ import type {
   MentionablePerson,
 } from "@grasp-os/shared/chat";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
-import { chatIdSchema } from "@grasp-os/shared/ids";
+import { chatIdSchema, chatKeyOf } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -1157,6 +1157,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         },
         maxQueued: maxQueuedChat,
         logged: { purpose: "chat", chatId: id },
+        object: `chat:${chatKeyOf(refOf(userId, id))}`,
       });
     });
   }
@@ -1199,6 +1200,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           parse: (frame) => listUpdateSchema.parse(frame),
           maxQueued: maxQueuedList,
           logged: { purpose: "chat list" },
+          object: `workspace:${personalWorkspaceId(userId)}`,
         })
     );
   }
@@ -1216,7 +1218,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async #followSocket<T>(
     onUpdate: unknown,
-    watch: Pick<UpstreamWatch<T>, "open" | "parse" | "maxQueued" | "logged"> & {
+    watch: Pick<
+      UpstreamWatch<T>,
+      "open" | "parse" | "maxQueued" | "logged" | "object"
+    > & {
       taken?: (value: T) => void;
     }
   ): Promise<Subscription> {
@@ -1237,6 +1242,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     try {
       following = await followObject({
         ...watch,
+        inUse: () => this.#check.inUse?.() ?? false,
         deliver: async (value) => {
           await page(value);
           watch.taken?.(value);

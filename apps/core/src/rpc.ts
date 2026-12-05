@@ -280,7 +280,7 @@ const sessionApi = (
       checkedInCall(verify);
       return await check();
     },
-    { forget: check.forget }
+    { forget: check.forget, inUse: check.inUse }
   );
   let closed = false;
   // The session's own end, which nothing tells.
@@ -325,6 +325,8 @@ const sessionApi = (
             log.warn("rpc.person_socket_ended", { code });
           },
           logged: { purpose: "connection" },
+          object: `workspace:${personalWorkspaceId(connectedAs.userId)}`,
+          inUse: check.inUse,
         });
         if (closed) {
           followed[Symbol.dispose]();

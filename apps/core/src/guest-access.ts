@@ -80,7 +80,7 @@ export const connectionSession = async (
 ): Promise<SignedInSession | undefined> =>
   await signedInSession(env, headers, { guests: true });
 
-/** `check` as a `SessionCheck`, its `forget` kept. */
+/** `check` as a `SessionCheck`, its `forget` and `inUse` kept. */
 const checked = (
   check: SessionCheck,
   run: (person: Identity) => Identity
@@ -89,6 +89,7 @@ const checked = (
     forget: (): void => {
       check.forget?.();
     },
+    inUse: (): boolean => check.inUse?.() ?? false,
   });
 
 /**

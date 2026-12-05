@@ -364,6 +364,8 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
         page[Symbol.dispose]();
       },
       logged: { ...found },
+      object: `draft:${found.kind}:${found.id}`,
+      inUse: () => this.#check.inUse?.() ?? false,
     });
   }
 

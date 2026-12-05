@@ -88,6 +88,19 @@ export const workerAssets = (
  * picks up where it stored. Code must hold for that mix: the D1 schema the
  * deploy migrated first is read by objects still on the code before it.
  *
+ * An object in use as a deploy lands never sleeps meanwhile: one called at
+ * least every 10 s, or followed by a page whose person is at work, which
+ * core keeps awake (upstream.ts `keepFrame`). It runs the old code until
+ * its person pauses long enough for it to sleep, and at the latest
+ * `max_delay` after the upload it is reset. Measured on a throwaway Worker
+ * with this setting (December 2026): an object called without pause and
+ * one kept awake both ran the old code for 900 s, then reset together.
+ * Each one's hibernated sockets closed (1006; core opened its watch again
+ * 1.1 s later), and the call running on it failed with "Durable Object
+ * reset because its code was updated". An object asleep took the new code
+ * at its next call, about 10 s after the upload, its socket still
+ * connected.
+ *
  * A deployment's setting, not the Worker's (it "does not carry over between
  * deployments"): an upload to a dispatch namespace deploys at once, so it
  * rides in every upload's metadata, a rotation's and a settings apply's

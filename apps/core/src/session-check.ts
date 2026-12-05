@@ -12,6 +12,11 @@ export type SessionCheck = (() => Promise<Identity>) & {
    * none.
    */
   readonly forget?: () => void;
+  /**
+   * Whether the connection is in use: asked within two reading windows
+   * (`recheckedEvery`). A check that keeps no reading is never in use.
+   */
+  readonly inUse?: () => boolean;
 };
 
 /**
@@ -50,15 +55,24 @@ export const sessionRecheckMs = 5000;
  * meanwhile: so a stream of calls or pushes costs a reading every few
  * seconds, not one each. A reading that fails isn't kept: the next ask
  * reads again, and so does the next ask once `forget` dropped the latest.
+ *
+ * `inUse`: whether it was asked within two windows (`2 * ms`), what keeps
+ * the objects a connection follows awake (upstream.ts `keepFrame`). One
+ * window is how long core counts a reading as recent; the second is the
+ * keep's own interval and some room, so the objects of a person who
+ * paused stay awake for 15–20 s after their last call or push (a save 13
+ * s after it finds them awake), and a tab nobody uses lets them sleep.
  */
 export const recheckedEvery = <T>(
   ms: number,
   read: () => Promise<T>
-): (() => Promise<T>) & { forget: () => void } => {
+): (() => Promise<T>) & { forget: () => void; inUse: () => boolean } => {
   let latest: { value: Promise<T>; until: number } | undefined;
+  let askedAt = Number.NEGATIVE_INFINITY;
   return Object.assign(
     async (): Promise<T> => {
       const now = Date.now();
+      askedAt = now;
       if (latest !== undefined && latest.until > now) {
         return await latest.value;
       }
@@ -77,6 +91,7 @@ export const recheckedEvery = <T>(
       forget: (): void => {
         latest = undefined;
       },
+      inUse: (): boolean => Date.now() - askedAt < 2 * ms,
     }
   );
 };

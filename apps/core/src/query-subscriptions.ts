@@ -472,6 +472,11 @@ export interface LiveReads<By extends Reader> {
   /** Drops the latest reading of who reads, so `check` reads now. */
   forget: () => void;
   /**
+   * Whether the reader is at work now (`SessionCheck.inUse`): only then are
+   * the objects it follows kept awake (upstream.ts `keepFrame`).
+   */
+  inUse: () => boolean;
+  /**
    * Whether `by`'s access is read again before every push, never kept
    * for `accessCacheMs`: a guest's (guest-access.ts), whose App closes to
    * them the moment it gains a source (app-access.ts). None: kept.
@@ -656,6 +661,7 @@ export const pageReads = (
   forget: () => {
     check.forget?.();
   },
+  inUse: () => check.inUse?.() ?? false,
   evaluate: async (by, app, build, request, deadline, refusalsKept, looked) => {
     const { answer, reads, after } = await evaluatePage(
       env,
@@ -1480,6 +1486,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
           }
         },
         logged: { purpose: "live_query" },
+        object: `store:${storeId}`,
+        inUse: this.#reads.inUse,
       });
       if (current()) {
         made.following = following;
@@ -1975,6 +1983,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
           },
           ended: cannot,
           logged: { purpose: "app_follow" },
+          object: `app:${app}`,
+          inUse: this.#reads.inUse,
         });
         if (current()) {
           following.socket = socket;

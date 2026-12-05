@@ -37,6 +37,30 @@ const newSubject = () => ({
   id: crypto.randomUUID(),
 });
 
+/** How a watch names `subject`'s draft object, the same for every watch of it. */
+const objectOf = (subject: ReturnType<typeof newSubject>): string =>
+  `draft:${subject.kind}:${subject.id}`;
+
+/** Fakes the clock and the timers a watch keeps its object awake by, for this test. */
+const keepTimeFaked = (): void => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+};
+
+/**
+ * Counts the keeps the Worker sends from now on (`keepFrame`): a socket's
+ * `send` is the one way out of the isolate to the object.
+ */
+const keepsSent = (): (() => number) => {
+  const send = vi.spyOn(WebSocket.prototype, "send");
+  onTestFinished(() => {
+    send.mockRestore();
+  });
+  return () => send.mock.calls.filter(([frame]) => frame === keepFrame).length;
+};
+
 /** Tells `subject`'s followers its draft is at `revision`, as a change landing does. */
 const tell = async (
   subject: ReturnType<typeof newSubject>,
@@ -55,7 +79,8 @@ const follow = async (
   ended: (code: number) => void = () => {
     // Not expected.
   },
-  maxQueued = 16 * 1024
+  maxQueued = 16 * 1024,
+  inUse: () => boolean = () => true
 ) => {
   let after = 0;
   return await followObject({
@@ -72,6 +97,8 @@ const follow = async (
     maxQueued,
     ended,
     logged: {},
+    object: objectOf(subject),
+    inUse,
   });
 };
 
@@ -144,55 +171,77 @@ describe("a page's watch of an object", () => {
     }, carried);
   });
 
-  it("keeps its object awake while it follows it, on the one socket, still hearing it", async () => {
-    const { everyMs } = watchKeep;
-    watchKeep.everyMs = 10;
-    onTestFinished(() => {
-      watchKeep.everyMs = everyMs;
-    });
-    const send = vi.spyOn(WebSocket.prototype, "send");
-    onTestFinished(() => {
-      send.mockRestore();
-    });
+  it("keeps its object awake while the connection is in use, and lets it sleep once it isn't", async () => {
+    keepTimeFaked();
     const subject = newSubject();
-    const taken: number[] = [];
-    let opens = 0;
-    using watch = await followObject({
-      open: async () =>
-        await draftWatch(env, subject).fetch(
-          `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
-          { headers: { Upgrade: "websocket" } }
-        ),
-      parse: (frame) => draftToldSchema.parse(frame),
-      deliver: async ({ revision }) => {
-        taken.push(revision);
-        await Promise.resolve();
-      },
-      maxQueued: 16 * 1024,
-      opened: () => {
-        opens += 1;
-      },
-      ended: () => {
-        // Not expected.
-      },
-      logged: {},
-    });
+    const working = { now: true };
+    using watch = await follow(
+      subject,
+      "person",
+      quiet,
+      undefined,
+      undefined,
+      () => working.now
+    );
     void watch;
-    const keeps = () =>
-      send.mock.calls.filter(([frame]) => frame === keepFrame).length;
-    await vi.waitFor(() => {
-      expect(keeps()).toBeGreaterThanOrEqual(3);
-    }, carried);
+    const keeps = keepsSent();
 
+    vi.advanceTimersByTime(3 * watchKeep.everyMs);
+    const whileWorking = keeps();
+    working.now = false;
+    vi.advanceTimersByTime(3 * watchKeep.everyMs);
+
+    expect({ whileWorking, idle: keeps() - whileWorking }).toStrictEqual({
+      whileWorking: 3,
+      idle: 0,
+    });
+  });
+
+  it("sends an object one keep an interval, however many of the connection's sockets follow it", async () => {
+    keepTimeFaked();
+    const subject = newSubject();
+    using first = await follow(subject, "person", quiet);
+    using second = await follow(subject, "person", quiet);
+    void first;
+    void second;
+    await vi.waitFor(async () => {
+      await expect(socketsOf(subject)).resolves.toBe(2);
+    }, carried);
+    const keeps = keepsSent();
+
+    vi.advanceTimersByTime(3 * watchKeep.everyMs);
+
+    expect(keeps()).toBe(3);
+  });
+
+  it("takes a keep from the Worker and goes on, but lets go of a socket that sends anything else", async () => {
+    const subject = newSubject();
+    const response = await draftWatch(env, subject).fetch(
+      `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
+      { headers: { Upgrade: "websocket" } }
+    );
+    const socket = response.webSocket;
+    if (socket === null) {
+      throw new Error("No socket.");
+    }
+    socket.accept();
+    const frames: string[] = [];
+    const closed = Promise.withResolvers<number>();
+    socket.addEventListener("message", ({ data }) => {
+      frames.push(String(data));
+    });
+    socket.addEventListener("close", ({ code }) => {
+      closed.resolve(code);
+    });
+
+    socket.send(keepFrame);
     await tell(subject, 1);
-
     await vi.waitFor(() => {
-      expect(taken).toStrictEqual([1]);
+      expect(frames).toHaveLength(1);
     }, carried);
-    // The object read each keep and let the socket be: never closed, so
-    // never opened again.
-    expect(opens).toBe(1);
-    await expect(socketsOf(subject)).resolves.toBe(1);
+    socket.send("anything else");
+
+    await expect(closed.promise).resolves.toBe(1003);
   });
 
   it("hears the object after it slept, and after it reset, each telling once", async () => {
@@ -422,6 +471,8 @@ describe("a page's watch of an object", () => {
         endings.push(code);
       },
       logged: {},
+      object: objectOf(subject),
+      inUse: () => true,
     });
     void watch;
 
@@ -458,6 +509,8 @@ describe("a page's watch of an object", () => {
         endings.push(code);
       },
       logged: {},
+      object: objectOf(subject),
+      inUse: () => true,
     });
     void watch;
 
@@ -499,6 +552,8 @@ describe("a page's watch of an object", () => {
         // Not expected.
       },
       logged: {},
+      object: objectOf(subject),
+      inUse: () => true,
     });
     void watch;
     await vi.waitFor(async () => {

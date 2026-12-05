@@ -51,6 +51,7 @@ describe("a live query's gate", () => {
       forget: () => {
         // Each reading is the test's own.
       },
+      inUse: () => true,
       evaluate: async (by) =>
         await Promise.resolve({
           result: { ok: true as const, value: JSON.stringify(by.name) },

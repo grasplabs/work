@@ -1457,6 +1457,8 @@ class FixtureSession extends TestTarget {
       forget: () => {
         // The reader is fixed for the session's life.
       },
+      // A test runs without pauses, to its deadline: at work while open.
+      inUse: () => !this.#closed,
       evaluate: async (
         _by,
         _app,
