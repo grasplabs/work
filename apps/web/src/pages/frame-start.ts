@@ -18,17 +18,14 @@ export interface FrameBuild {
 export interface FrameStartSteps {
   /** The frame's ports, made once it said it listens: handed with the start. */
   ports: (expected: ExpectedStart) => MessagePort[];
-  /** The frame said it listens. */
-  ready?: () => void;
+  /** The frame said it listens, for the load its document is for. */
+  ready?: (load: string) => void;
   /** The start was handed to the frame. */
   posted?: () => void;
 }
 
-/** A frame started: how, and the load its document is for (`ExpectedStart.load`). */
-export interface FrameStarted {
-  outcome: "mounted" | "unsupported" | "no-cookie" | "stopped";
-  load: string;
-}
+/** How a frame started. */
+export type FrameStarted = "mounted" | "unsupported" | "no-cookie" | "stopped";
 
 /**
  * Starts `frame` on `build`, at its App's own address: `mounted` once its
@@ -73,12 +70,12 @@ export const startFrame = async (
     lang: document.documentElement.lang,
   })}`;
   await listening;
-  ready?.();
+  ready?.(load);
   if (signal.aborted) {
-    return { outcome: "stopped", load };
+    return "stopped";
   }
   if (!supported) {
-    return { outcome: "unsupported", load };
+    return "unsupported";
   }
   const expected: ExpectedStart = {
     load,
@@ -107,7 +104,7 @@ export const startFrame = async (
   // started.
   await mounted;
   if (signal.aborted) {
-    return { outcome: "stopped", load };
+    return "stopped";
   }
-  return { outcome: noCookie ? "no-cookie" : "mounted", load };
+  return noCookie ? "no-cookie" : "mounted";
 };

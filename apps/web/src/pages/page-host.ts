@@ -1205,18 +1205,18 @@ const runFrame = <Bundle extends FrameCode>(
     fail({ status: "failed", reason });
   };
 
-  // The frame loads one document: its own, which `ready` answers for, and
-  // whose own `load` comes after that. A `load` after that one is a link
-  // to a part of it (WebKit fires one), or the page sending its frame to
-  // another address, which the sandbox allows (Grasp's policy keeps it to
-  // the Apps' addresses, core's security-headers.ts), where nothing of
-  // ours runs, whatever it says. A browser doesn't say where a frame went,
-  // so the page asks the frame: only the document it started answers
-  // (core's page-frame.ts), and a frame that doesn't in a stage's time is
+  // The frame loads one document: its own, which `ready` answers for. A
+  // `load` once it said so is its document's own (WebKit may fire that
+  // before the page hears `ready`, or after), a link to a part of it
+  // (WebKit fires one), or the page sending its frame to another address,
+  // which the sandbox allows (Grasp's policy keeps it to the Apps'
+  // addresses, core's security-headers.ts), where nothing of ours runs,
+  // whatever it says. A browser doesn't say which, so the page asks the
+  // frame at each: only the document it started answers (core's
+  // page-frame.ts), and a frame that doesn't in a stage's time is
   // stopped. A `load` before `ready` (an empty frame's own) is none of
   // its document's.
-  let loads: "before" | "listening" | "loaded" = "before";
-  let started: { origin: string; load: string } | undefined;
+  let listening: { origin: string; load: string } | undefined;
   /** Asks the frame whether it is still the document `load` started, and stops it unless it answers. */
   const stillThere = async ({
     origin,
@@ -1241,10 +1241,8 @@ const runFrame = <Bundle extends FrameCode>(
   frame.addEventListener(
     "load",
     () => {
-      if (loads === "listening") {
-        loads = "loaded";
-      } else if (loads === "loaded" && started !== undefined) {
-        void stillThere(started);
+      if (listening !== undefined) {
+        void stillThere(listening);
       }
     },
     { signal: stopped.signal }
@@ -1280,9 +1278,9 @@ const runFrame = <Bundle extends FrameCode>(
     }
     let running: Connected["running"];
     const framed = await startFrame(frame, bundle, stopped.signal, {
-      ready: () => {
+      ready: (load) => {
         took.readyMs = since();
-        loads = "listening";
+        listening = { origin: bundle.frame.address, load };
       },
       ports: () => {
         // The person's acts in the frame over a port of their own, which
@@ -1337,14 +1335,13 @@ const runFrame = <Bundle extends FrameCode>(
         onOpened(bundle.name);
       },
     });
-    if (framed.outcome === "unsupported" || framed.outcome === "no-cookie") {
-      fail({ status: "failed", reason: framed.outcome });
+    if (framed === "unsupported" || framed === "no-cookie") {
+      fail({ status: "failed", reason: framed });
       return;
     }
-    if (framed.outcome === "stopped") {
+    if (framed === "stopped") {
       return;
     }
-    started = { origin: bundle.frame.address, load: framed.load };
     took.mountedMs = since();
     tell("running");
     onState({ status: "running" });

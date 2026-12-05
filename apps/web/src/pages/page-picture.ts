@@ -276,7 +276,7 @@ export const takePicture = async (
         ];
       },
     });
-    if (started.outcome !== "mounted") {
+    if (started !== "mounted") {
       return undefined;
     }
     await wait(settleMs, stopped);
