@@ -300,7 +300,7 @@ describe("a person's conversation in Teams", slow, () => {
     // Its first step says a few words, and is held after the first of them.
     const first = pausedReply(
       {
-        ...codeStep('export default async () => "looked";'),
+        ...codeStep('return "looked";'),
         text: "Let me look.",
       },
       4
@@ -338,7 +338,7 @@ describe("a person's conversation in Teams", slow, () => {
     // Its first step says a few words, and is held after the first of them.
     const first = pausedReply(
       {
-        ...codeStep('export default async () => "looked";'),
+        ...codeStep('return "looked";'),
         text: "Let me look.",
       },
       4

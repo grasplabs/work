@@ -114,7 +114,7 @@ describe("a turn cut off", slow, () => {
   it("goes on where it stopped once its person continues it: the question sent once, the step's result read, no step run again", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(
-      { ...codeStep("export default async () => 1 + 1;"), text: "Let me." },
+      { ...codeStep("return 1 + 1;"), text: "Let me." },
       refused,
       says("It is two.")
     );
@@ -166,7 +166,7 @@ describe("a turn cut off", slow, () => {
   it("is still offered after a reload and a restart of the chat's object, and goes on from the question as its transcript shows it", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(
-      { ...codeStep("export default async () => 1 + 1;"), text: "Let me." },
+      { ...codeStep("return 1 + 1;"), text: "Let me." },
       refused,
       says("It is two.")
     );
@@ -364,7 +364,7 @@ describe("a turn cut off", slow, () => {
   it("keeps what the person said while the continued turn ran, as their word", async () => {
     const ann = await member(idp);
     const looking = pausedReply(
-      { ...codeStep("export default async () => 1;"), text: "Looking now." },
+      { ...codeStep("return 1;"), text: "Looking now." },
       3
     );
     await fakeProvider(

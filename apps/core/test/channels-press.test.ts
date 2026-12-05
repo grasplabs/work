@@ -105,7 +105,7 @@ const heldMails = async (
     bindings.set(id, binding);
   }
   const call = (on: { id: string }, action: string, input: unknown) =>
-    `await env.connectionsCall({ connection: ${JSON.stringify(bindings.get(on.id))}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
+    `await tools.connectionsCall({ connection: ${JSON.stringify(bindings.get(on.id))}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
   const code = [
     call(reader, read, { query: "invoice" }),
     call(mail, "MAIL_SEND", { to: "ben@acme.test", subject: "Invoice INV-7" }),
@@ -116,7 +116,7 @@ const heldMails = async (
   ].join(" ");
   const person = await member(
     idp,
-    codeStep(`export default async (self, env) => { ${code} return "held"; };`),
+    codeStep(`${code} return "held";`),
     says(carriedOnWith),
     // For a turn of the member before, whose provider this one replaced
     // (`member`), going on once its card is decided.

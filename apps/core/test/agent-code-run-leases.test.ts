@@ -41,7 +41,7 @@ const { newChat } = chatsWith(idp);
 
 describe("chat agent code run leases", () => {
   it("keeps a record of every run: its call, its module's hash, the agent and runtime it ran on, and how it ended", async () => {
-    const code = "export default async () => 6 * 7;";
+    const code = "return 6 * 7;";
     const { stub, chat, ask } = await newChat(codeStep(code), says("42."));
 
     await ask("What is 6 * 7?");
@@ -120,7 +120,7 @@ describe("chat agent code run leases", () => {
     // runner: the revoke closes the run, not the wait.
     const { stub, chat, agent, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(5_000); try { await env.chatInfo(); return 'answered'; } catch (error) { return String(error.message); } };"
+        "await tools.chatInfo(); await scheduler.wait(5_000); try { await tools.chatInfo(); return 'answered'; } catch (error) { return String(error.message); }"
       ),
       says("Done.")
     );
@@ -181,7 +181,7 @@ describe("chat agent code run leases", () => {
     });
     const { stub, chat, agent, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { const files = await env.chatFiles(); await scheduler.wait(3_000); console.log('leaked', files.length); return 'read before the revoke'; };"
+        "const files = await tools.chatFiles(); await scheduler.wait(3_000); console.log('leaked', files.length); return 'read before the revoke';"
       ),
       says("Done.")
     );
@@ -234,7 +234,7 @@ describe("chat agent code run leases", () => {
           refusalsIn(chat.id, "agent.run_revoked")
         ).resolves.toStrictEqual([
           {
-            method: "executeCode",
+            method: "codemode",
             outcome: "refused",
             reason: "agent.run_revoked",
           },
@@ -247,7 +247,7 @@ describe("chat agent code run leases", () => {
   it("leaves a run alone when what was revoked never gave it authority: a request never granted, or another chat's permission", async () => {
     const { stub, chat, agent, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(1_500); return (await env.chatInfo()).chatId; };"
+        "await tools.chatInfo(); await scheduler.wait(1_500); return (await tools.chatInfo()).chatId;"
       ),
       says("Done.")
     );
@@ -299,9 +299,7 @@ describe("chat agent code run leases", () => {
 
   it("closes a run's lease as it ends whatever the revocation read does, and withholds its result when the read fails", async () => {
     const { stub, chat, personId, ask } = await newChat(
-      codeStep(
-        "export default async () => { console.log('read'); return 'secret'; };"
-      ),
+      codeStep("console.log('read'); return 'secret';"),
       says("Done.")
     );
 
@@ -345,7 +343,7 @@ describe("chat agent code run leases", () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { const { pending } = await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }); try { await env.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }); } catch {} return pending?.id ?? null; };`
+        `const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }); try { await tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }); } catch {} return pending?.id ?? null;`
       ),
       says("Done.")
     );
@@ -405,7 +403,7 @@ describe("chat agent code run leases", () => {
       await expect(
         refusalsIn(chat.chat.id, "agent.turn_unchecked")
       ).resolves.toContainEqual({
-        method: "executeCode",
+        method: "codemode",
         outcome: "failed",
         reason: "agent.turn_unchecked",
       });
@@ -416,9 +414,7 @@ describe("chat agent code run leases", () => {
     // The run ends at its wall clock while its code still waits; the code
     // calls during the slow read of revocations that follows.
     const { stub, chat, ask } = await newChat(
-      codeStep(
-        "export default async (self, env) => { await scheduler.wait(1_300); await env.chatFiles(); };"
-      ),
+      codeStep("await scheduler.wait(1_300); await tools.chatFiles();"),
       says("Done.")
     );
     await setObjectEnv(stub, { CODE_RUN_TIMEOUT_MS: "1000" });

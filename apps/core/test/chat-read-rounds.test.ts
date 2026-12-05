@@ -170,7 +170,7 @@ describe("a round of the chat's tool calls", () => {
     const first = search("fees");
     const code = {
       id: `call_${crypto.randomUUID()}`,
-      name: "executeCode",
+      name: "codemode",
       arguments: { code: "export default async () => 42;" },
     };
     const last = search("terms");

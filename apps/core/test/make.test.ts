@@ -209,7 +209,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       builder.userId,
       // Its code creates nothing: Build it makes what a plan lists.
       codeStep(
-        `export default async (self, env) => { try { await env.buildCreate({ name: "Early" }); return "made"; } catch { } try { await env.workflowBuildCreate({ name: "early-${unique()}" }); return "made"; } catch { } return "nothing"; };`
+        `try { await env.buildCreate({ name: "Early" }); return "made"; } catch { } try { await env.workflowBuildCreate({ name: "early-${unique()}" }); return "made"; } catch { } return "nothing";`
       ),
       planStep(closePlan)
     );

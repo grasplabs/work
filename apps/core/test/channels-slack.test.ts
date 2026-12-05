@@ -980,10 +980,8 @@ describe("a workflow started from Slack", () => {
     const workflow = await askableWorkflow(userId);
     await fakeProvider(
       codeStep(
-        `export default async (self, env) => {
-  const [first] = await env.workflowsAskable();
-  return await env.workflowsOffer({ workflow: first.id, args: { who: "Ada" } });
-};`
+        `const [first] = await tools.workflowsAskable();
+  return await tools.workflowsOffer({ workflow: first.id, args: { who: "Ada" } });`
       ),
       says("There's a card for it.")
     );
@@ -1027,11 +1025,9 @@ describe("a workflow offered in Slack", () => {
     await askableWorkflow(userId, anyNamesOf());
     await fakeProvider(
       codeStep(
-        `export default async (self, env) => {
-  const [first] = await env.workflowsAskable();
-  await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
-  return await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });
-};`
+        `const [first] = await tools.workflowsAskable();
+  await tools.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
+  return await tools.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });`
       ),
       says("There are cards for it.")
     );
@@ -1077,7 +1073,7 @@ const heldInSlack = async (subject: string) => {
   const { slackUser } = await linkedPerson();
   await fakeProvider(
     codeStep(
-      `export default async (self, env) => { await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject })} }); return "held"; };`
+      `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject })} }); return "held";`
     ),
     says("It waits for you to confirm it.")
   );
@@ -1196,7 +1192,7 @@ const heldAppWriteInSlack = async (title: string, body?: string) => {
     body === undefined
       ? writesNote(app, release, title)
       : codeStep(
-          `export default async (self, env) => await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+          `return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
             callOf(release, "notes.createWith", { title, body })
           )}) });`
         ),
@@ -1556,10 +1552,10 @@ describe("a linked person's held write in Slack, on a paused connection", () => 
     });
     const { slackUser } = await linkedPerson();
     const call = (action: string, input: unknown) =>
-      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
+      `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
     await fakeProvider(
       codeStep(
-        `export default async (self, env) => { ${call("mail.search", { query: "agenda" })} ${call("MAIL_SEND", { to: "ben@acme.test", subject: "Agenda" })} return "held"; };`
+        `${call("mail.search", { query: "agenda" })} ${call("MAIL_SEND", { to: "ben@acme.test", subject: "Agenda" })} return "held";`
       ),
       says("It waits for you to confirm it.")
     );

@@ -70,11 +70,11 @@ export const heldTurn = async (
     binding,
   });
   const send = (to: string, subject: string) =>
-    `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
+    `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
   const person = await member(
     idp,
     codeStep(
-      `export default async (self, env) => { ${send("ben@acme.test", subjects[0])} ${send("cleo@acme.test", subjects[1])} return "held"; };`
+      `${send("ben@acme.test", subjects[0])} ${send("cleo@acme.test", subjects[1])} return "held";`
     ),
     says(carriedOnWith)
   );

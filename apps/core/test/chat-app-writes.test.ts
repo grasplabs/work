@@ -21,7 +21,6 @@ import {
   codeResults,
   codeStep,
   model,
-  readApiStep,
   returnedText,
   says,
   transcript,
@@ -155,15 +154,13 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
 /** Code that reads the mail first when `read`, then asks to reply with `input`. */
 const replyStep = (input: Record<string, unknown>, read = true) =>
   codeStep(
-    `export default async (self, env) => {
-      ${read ? 'await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "Q3" } });' : ""}
+    `${read ? 'await tools.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "Q3" } });' : ""}
       try {
-        const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(input)} });
+        const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(input)} });
         return pending === null ? "not held" : "held";
       } catch (error) {
         return error.message;
-      }
-    };`
+      }`
   );
 
 /** What the code step returned, as the model read it. */
@@ -417,11 +414,9 @@ describe("a chat app's writes", setUpTime, () => {
     const set = await setUp(
       "teams",
       codeStep(
-        `export default async (self, env) => {
-          await env.connectionsCall({ connection: "INBOX", action: "list_issues", input: { limit: 1 } });
-          const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(reply)} });
-          return pending === null ? "not held" : "held";
-        };`
+        `await tools.connectionsCall({ connection: "INBOX", action: "list_issues", input: { limit: 1 } });
+          const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(reply)} });
+          return pending === null ? "not held" : "held";`
       ),
       says("It waits for you.")
     );
@@ -489,11 +484,9 @@ describe("a chat app's writes", setUpTime, () => {
     const set = await setUp(
       "teams",
       codeStep(
-        `export default async (self, env) => {
-          await env.connectionsCall({ connection: "CRM", action: "CRM_LIST_CONTACTS", input: {} });
-          const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(first)} });
-          return pending === null ? "not held" : "held";
-        };`
+        `await tools.connectionsCall({ connection: "CRM", action: "CRM_LIST_CONTACTS", input: {} });
+          const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(first)} });
+          return pending === null ? "not held" : "held";`
       ),
       replyStep(second),
       says("Both declined.")
@@ -546,9 +539,6 @@ describe("a chat app's writes", setUpTime, () => {
     };
     const set = await setUp(
       "teams",
-      readApiStep("connections"),
-      readApiStep("chat"),
-      readApiStep("brain"),
       replyStep(reply),
       says("It waits for you.")
     );

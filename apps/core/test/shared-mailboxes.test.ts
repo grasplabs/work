@@ -103,13 +103,11 @@ const chatSorting = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => {
-        const tried = async (action, input) => { try { const { pending } = await env.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
+      `const tried = async (action, input) => { try { const { pending } = await tools.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         return {
           list: await tried("users.messages.list", { mailbox: ${JSON.stringify(mailbox.toUpperCase())} }),
           move: await tried("users.messages.move", { mailbox: ${JSON.stringify(mailbox)}, message: "m-1", destinationId: "archive" }),
-        };
-      };`
+        };`
     ),
     says("Done.")
   );

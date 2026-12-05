@@ -53,7 +53,7 @@ const setUpTime = { timeout: 90_000 };
 /** A chat's code step running `expression`, returning why it was refused. */
 const tries = (expression: string) =>
   codeStep(
-    `export default async (self, env) => { try { return await ${expression}; } catch (error) { return error.message; } };`
+    `try { return await ${expression}; } catch (error) { return error.message; }`
   );
 
 /** Asking for connection `connectionId` as `binding`, with `actions`. */
@@ -63,7 +63,7 @@ const asks = (
   actions: string[] = ["mail.search"]
 ) =>
   tries(
-    `env.requestConnection(${JSON.stringify({
+    `tools.requestConnection(${JSON.stringify({
       connectionId,
       actions,
       binding,
@@ -74,7 +74,7 @@ const asks = (
 /** Searching mail through the connection named `binding`. */
 const searches = (binding = "MAIL") =>
   tries(
-    `env.connectionsCall({ connection: "${binding}", action: "mail.search", input: { query: "invoice" } }).then(({ output }) => output)`
+    `tools.connectionsCall({ connection: "${binding}", action: "mail.search", input: { query: "invoice" } }).then(({ output }) => output)`
   );
 
 /** A mail connection `owner` holds as their personal one. */
@@ -243,7 +243,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       searches(),
       says("That chat can't."),
       tries(
-        `env.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } })`
+        `tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } })`
       ),
       says("I may only search.")
     );
@@ -358,7 +358,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       asks(mail.id, "MAIL", ["mail.send", "mail.search"]),
       says("It waits for you."),
       tries(
-        `env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoice)} })`
+        `tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoice)} })`
       ),
       says("Sent."),
       searches(),
@@ -508,11 +508,9 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          const named = (await env.connectionsAvailable()).filter(({ connectionId }) => connectionId === ${JSON.stringify(shared.id)}).map(({ scope, decidedBy }) => ({ scope, decidedBy }));
-          const asked = await env.requestConnection({ connectionId: ${JSON.stringify(shared.id)}, actions: ["mail.search"], binding: "SHARED", reason: "To find the invoice." }).then(({ binding }) => binding, (error) => error.message);
-          return JSON.stringify({ named, asked });
-        };`
+        `const named = (await tools.connectionsAvailable()).filter(({ connectionId }) => connectionId === ${JSON.stringify(shared.id)}).map(({ scope, decidedBy }) => ({ scope, decidedBy }));
+          const asked = await tools.requestConnection({ connectionId: ${JSON.stringify(shared.id)}, actions: ["mail.search"], binding: "SHARED", reason: "To find the invoice." }).then(({ binding }) => binding, (error) => error.message);
+          return JSON.stringify({ named, asked });`
       ),
       says("No need.")
     );
@@ -547,9 +545,8 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          const tried = async (ask) => { try { return (await env.requestConnection({ reason: "To help.", actions: ["mail.search"], ...ask })).binding; } catch (error) { return error.message; } };
-          const available = await env.connectionsAvailable();
+        `const tried = async (ask) => { try { return (await tools.requestConnection({ reason: "To help.", actions: ["mail.search"], ...ask })).binding; } catch (error) { return error.message; } };
+          const available = await tools.connectionsAvailable();
           return {
             available: available.filter(({ connectionId }) => [${JSON.stringify(mine.id)}, ${JSON.stringify(theirs.id)}, ${JSON.stringify(gone.id)}].includes(connectionId)),
             theirs: await tried({ connectionId: ${JSON.stringify(theirs.id)}, binding: "THEIRS" }),
@@ -565,8 +562,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
               await tried({ connectionId: ${JSON.stringify(mine.id)}, binding: "FIVE" }),
               await tried({ connectionId: ${JSON.stringify(mine.id)}, binding: "SIX" }),
             ],
-          };
-        };`
+          };`
       ),
       says("Done.")
     );
@@ -727,15 +723,15 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const mine = await personalMail(person.userId);
     const ask = (binding: string, actions: string[]) =>
-      `env.requestConnection({ connectionId: ${JSON.stringify(mine.id)}, actions: ${JSON.stringify(actions)}, binding: "${binding}", reason: "To help." }).then(({ binding }) => binding, (error) => error.message)`;
+      `tools.requestConnection({ connectionId: ${JSON.stringify(mine.id)}, actions: ${JSON.stringify(actions)}, binding: "${binding}", reason: "To help." }).then(({ binding }) => binding, (error) => error.message)`;
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => await Promise.all([${["A", "B", "C", "D", "E", "F", "G"].map((binding) => ask(binding, ["mail.search"])).join(", ")}]);`
+        `return await Promise.all([${["A", "B", "C", "D", "E", "F", "G"].map((binding) => ask(binding, ["mail.search"])).join(", ")}]);`
       ),
       says("Some wait."),
       codeStep(
-        `export default async (self, env) => await Promise.all([${ask("AGAIN", ["mail.search"])}, ${ask("SEND", ["mail.send"])}]);`
+        `return await Promise.all([${ask("AGAIN", ["mail.search"])}, ${ask("SEND", ["mail.send"])}]);`
       ),
       says("Asked.")
     );

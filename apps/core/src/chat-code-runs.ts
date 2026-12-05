@@ -288,9 +288,13 @@ export class ChatCodeRuns {
     return cut.id;
   }
 
-  /** The open run of tool call `toolCallId`, if it has one. */
+  /**
+   * The run of tool call `toolCallId` not yet closed, if it has one: its
+   * calls are its run's, refused by its lease once that closed (a change
+   * that waits, a revocation).
+   */
   openOf(toolCallId: string): string | undefined {
-    const runs = this.#db
+    return this.#db
       .select({ id: codeRuns.id })
       .from(codeRuns)
       .where(
@@ -299,11 +303,8 @@ export class ChatCodeRuns {
           eq(codeRuns.status, "running")
         )
       )
-      .all();
-    return runs.find(({ id }) => {
-      const lease = this.#leases.get(id);
-      return lease !== undefined && !("closed" in lease);
-    })?.id;
+      .orderBy(desc(codeRuns.startedAt))
+      .get()?.id;
   }
 
   /** The calls run `runId` had held for its person, as held (`keepHeld`). */

@@ -238,6 +238,25 @@ export class ChannelConversation extends ConversationObject {
       this.#stopTyping();
       this.#deliver();
     },
+    // The changes its last turn waited on were carried out: the turn that
+    // hears how they went starts here, in the language and for the
+    // request its question was asked in.
+    followUp: async (model) => {
+      const personId = this.conversation.transcript.facts?.personId;
+      if (personId === undefined) {
+        return;
+      }
+      const chat = await this.conversation.turnChat(personId);
+      const key = model.key ?? "";
+      await this.conversation.followUp(
+        chat,
+        { title: "", make: null },
+        model,
+        (_turnId, end) => {
+          this.#ended(key, end);
+        }
+      );
+    },
     factsOf: async (ref) => {
       this.#row = await channelThreadAt(this.ownEnv, ref);
       return this.#row?.facts;
@@ -334,32 +353,6 @@ export class ChannelConversation extends ConversationObject {
       }
       throw error;
     }
-  }
-
-  /**
-   * Tells the conversation that connect decided a call it had held for its
-   * person (pending-actions.ts); once every change its last turn waits on
-   * is decided, the turn that hears how they went starts here, in the
-   * language and for the request its question was asked in.
-   */
-  override async heldDecided(
-    ...args: Parameters<AgentConversation["heldDecided"]>
-  ) {
-    const goOn = await super.heldDecided(...args);
-    if (goOn !== null) {
-      const [personId] = args;
-      const chat = await this.conversation.turnChat(personId);
-      const key = goOn.key ?? null;
-      await this.conversation.followUp(
-        chat,
-        { title: "", make: null },
-        goOn,
-        (_turnId, end) => {
-          this.#ended(key ?? "", end);
-        }
-      );
-    }
-    return goOn;
   }
 
   /**

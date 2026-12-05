@@ -38,9 +38,9 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("lands no draft write whose run ran out of time while it was under way, with no grant to revoke", async () => {
     const { chat, existing } = await setUp([]);
     await fakeProvider(
-      codeStep(`export default async (self, env) => {
-          await env.buildWrite({ app: ${JSON.stringify(existing)}, changes: { "src/routes/late.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/late\\")({ component: Page });\\n" }, revision: (await env.buildFiles({ app: ${JSON.stringify(existing)} })).revision });
-        };`),
+      codeStep(
+        `await tools.buildWrite({ app: ${JSON.stringify(existing)}, changes: { "src/routes/late.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/late\\")({ component: Page });\\n" }, revision: (await tools.buildFiles({ app: ${JSON.stringify(existing)} })).revision });`
+      ),
       says("It ran out of time.")
     );
 

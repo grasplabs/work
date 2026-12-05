@@ -36,7 +36,7 @@ import { signedInApi, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
 
 // Who knows about a topic, for a chat's code (GRA-1744; the design note
-// and threat model are on the issue): `env.brainWhoKnows` names the
+// and threat model are on the issue): `tools.brainWhoKnows` names the
 // people whose uploads a recall for it finds for the chat's person, each
 // with the one passage of theirs it found first, exactly as recall hands
 // it over, for the chat's model to judge by. How it can fail, and what
@@ -136,10 +136,10 @@ const uploaded = async (
 /** The budget the tests' questions ask within, unless one says otherwise. */
 const defaultTokens = 4000;
 
-/** Code that returns what `env.brainWhoKnows` answers for `question`, or why it failed. */
+/** Code that returns what `tools.brainWhoKnows` answers for `question`, or why it failed. */
 const askingCode = (question: string, tokens = defaultTokens) =>
   codeStep(
-    `export default async (self, env) => { try { return await env.brainWhoKnows({ question: ${JSON.stringify(question)}, budget: { tokens: ${tokens} } }); } catch (error) { return { failed: error.code ?? error.message }; } };`
+    `try { return await tools.brainWhoKnows({ question: ${JSON.stringify(question)}, budget: { tokens: ${tokens} } }); } catch (error) { return { failed: error.code ?? error.message }; }`
   );
 
 const answerSchema = z.union([

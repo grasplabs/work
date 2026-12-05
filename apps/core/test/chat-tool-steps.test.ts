@@ -36,7 +36,7 @@ const response = (
 });
 
 const code = (source: string) => ({
-  name: "executeCode",
+  name: "codemode",
   arguments: { code: source },
 });
 

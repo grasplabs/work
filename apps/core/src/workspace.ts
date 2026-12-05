@@ -2180,14 +2180,9 @@ export class Workspace extends CoreObject {
     if (this.#isDeleting(chat.id) || this.#erasing) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    const goOn = await this.#toSession(
-      chat.id,
-      async (session) =>
-        await session.heldDecided(personId, id, outcome === "expired")
-    );
-    if (goOn !== null) {
-      await this.followUp(chat.id, personId, goOn);
-    }
+    await this.#toSession(chat.id, async (session) => {
+      await session.heldDecided(personId, id, outcome === "expired");
+    });
   }
 
   /**

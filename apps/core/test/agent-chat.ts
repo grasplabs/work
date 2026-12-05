@@ -81,13 +81,16 @@ export const callTool = async <P extends Schema, D extends JsonValue>(
   );
 };
 
-/** The model calls `executeCode` with `code`, `times` times at once. */
+/** The script a code step says it runs, as the chat shows it. */
+export const stepDescription = "Looking it up";
+
+/** The model runs the script `code` (pi's code mode), `times` times at once. */
 export const codeStep = (code: string, times = 1): Answer => ({
   text: "",
   toolCalls: Array.from({ length: times }, () => ({
     id: `call_${crypto.randomUUID()}`,
-    name: "executeCode",
-    arguments: { code },
+    name: "codemode",
+    arguments: { code, description: stepDescription },
   })),
   inputTokens: 200,
   outputTokens: 40,
@@ -102,20 +105,6 @@ export const toolStep = (
   toolCalls: [{ id: `call_${crypto.randomUUID()}`, name, arguments: input }],
   inputTokens: 200,
   outputTokens: 40,
-});
-
-/** The model reads the full declaration of the APIs `names` (`readApi`). */
-export const readApiStep = (...names: string[]): Answer => ({
-  text: "",
-  toolCalls: [
-    {
-      id: `call_${crypto.randomUUID()}`,
-      name: "readApi",
-      arguments: { names },
-    },
-  ],
-  inputTokens: 200,
-  outputTokens: 10,
 });
 
 /** The model answers. */
@@ -776,7 +765,7 @@ export const turnChecks = (provider: FakeProvider): unknown[] =>
 export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
   const messages = await transcript(stub, chatId);
   return messages.flatMap((message) =>
-    message.role === "toolResult" && message.toolName === "executeCode"
+    message.role === "toolResult" && message.toolName === "codemode"
       ? [
           {
             isError: message.isError,
@@ -884,12 +873,12 @@ export const toolResults = async (
 
 /**
  * How each code step of the chat ended, as the host recorded it: its
- * `executeCode` runs, never the recall before a question every turn runs.
+ * scripts' runs, never the recall before a question every turn runs.
  */
 export const codeStatuses = async (stub: WorkspaceStub, chatId: string) => {
   const messages = await transcript(stub, chatId);
   return messages.flatMap((message) => {
-    if (message.role !== "toolResult" || message.toolName !== "executeCode") {
+    if (message.role !== "toolResult" || message.toolName !== "codemode") {
       return [];
     }
     const details: unknown = message.details;

@@ -84,18 +84,16 @@ const ofCode = (callId: string): boolean => !callId.startsWith("recall_");
 const line = ({ at: _at, ...event }: ChatToolEvent) => event;
 
 /** The code step whose calls these tests follow. */
-const stepCode = `export default async (self, env) => {
-  const files = await env.chatFiles();
-  const workflows = await env.workflowsIndependent();
-  const found = await env.skillsSelect({ task: "the secret parental leave policy" });
+const stepCode = `const files = await tools.chatFiles();
+  const workflows = await tools.workflowsIndependent();
+  const found = await tools.skillsSelect({ task: "the secret parental leave policy" });
   let refused = false;
   try {
-    await env.skillsRead({ skill: { scope: "company", name: "not-there", version: 1 } });
+    await tools.skillsRead({ skill: { scope: "company", name: "not-there", version: 1 } });
   } catch {
     refused = true;
   }
-  return { files: files.length, workflows: workflows.length, hits: found.skills.length, refused };
-};`;
+  return { files: files.length, workflows: workflows.length, hits: found.skills.length, refused };`;
 
 describe("a chat's tool lines", () => {
   it("show each call of a code step as it ends, under that step, with identifiers and counts and never what it read", async () => {
@@ -173,13 +171,9 @@ describe("a chat's tool lines", () => {
     const ann = await person();
     await answering(
       ann,
-      codeStep(
-        "export default async (self, env) => (await env.chatFiles()).length;"
-      ),
+      codeStep("return (await tools.chatFiles()).length;"),
       says("None."),
-      codeStep(
-        "export default async (self, env) => (await env.workflowsIndependent()).length;"
-      ),
+      codeStep("return (await tools.workflowsIndependent()).length;"),
       says("None either.")
     );
     const chat = await startedChat(ann, "Kept");

@@ -88,7 +88,7 @@ const says = (text: string) => fauxAssistantMessage(fauxText(text));
 const secretWord = "marigold";
 
 /** Code whose result holds {@link secretWord}, which the code itself doesn't. */
-const readsSecretWord = 'export default async () => ["mari", "gold"].join("");';
+const readsSecretWord = 'return ["mari", "gold"].join("");';
 
 /** Whether a request is pi's compaction summarizer's. */
 const isSummaryRequest = (messages: readonly Message[]): boolean => {
@@ -174,6 +174,8 @@ const openChat = async (
   // tells them.
   const revoked = new Set<string>();
   const runs: Runs = { opened: [], revoked: new Set() };
+  // The run each code tool call opened, as the chat's object keeps it.
+  const byCall = new Map<string, string>();
   const agent: ChatAgent = {
     env,
     apis: [notes],
@@ -185,11 +187,13 @@ const openChat = async (
       personId: "person-1",
     },
     runs: {
-      open: async () => {
+      open: async ({ toolCallId }) => {
         const runId = `run-${runs.opened.length + 1}`;
         runs.opened.push(runId);
+        byCall.set(toolCallId, runId);
         return await Promise.resolve(runId);
       },
+      of: async (toolCallId) => await Promise.resolve(byCall.get(toolCallId)),
       close: async (runId, status): Promise<CodeRunEnd> =>
         await Promise.resolve({
           status: runs.revoked.has(runId) ? "revoked" : status,
@@ -197,17 +201,8 @@ const openChat = async (
           held: [],
         }),
     },
-    loader: env.LOADER,
     assets: env.ASSETS,
     codeTimeoutMs: 10_000,
-    // A step here holds nothing, so nothing waits till then.
-    held: {
-      until: async () => await Promise.resolve(Date.now() + 60_000),
-      carryOut: async (_runId, calls) => await Promise.resolve([...calls]),
-      decline: async () => {
-        await Promise.resolve();
-      },
-    },
     history: [],
     withheld: async () => await Promise.resolve(revoked),
     asking: () => {
@@ -382,10 +377,10 @@ const givenTimes = (messages: readonly Message[], name: string): number =>
       message.role === "system" && message.sections?.[name] !== undefined
   ).length;
 
-const returnsTwo = "export default async () => 1 + 1;";
+const returnsTwo = "return 1 + 1;";
 
 /** Code whose result holds `secret`, a word the code itself doesn't. */
-const readsSecret = 'export default async () => ["sec", "ret"].join("");';
+const readsSecret = 'return ["sec", "ret"].join("");';
 
 describe("the chat agent's prompt", () => {
   it("gives the instructions and the chat's sections as they always read", async () => {
@@ -465,7 +460,7 @@ describe("the chat agent's prompt", () => {
     const chat = await openChat();
     await chat.ask("Hi", [chat.reply(says("Hello"))]);
     const offered = toolsIn(chat.requests[0] ?? []);
-    expect(offered).toContain("executeCode");
+    expect(offered).toContain("codemode");
     expect(offered).toContain("readApi");
     expect(offered).not.toContain("writeFile");
     expect(offered).not.toContain("searchBrain");
@@ -477,8 +472,8 @@ describe("the chat agent's tools", () => {
     const chat = await openChat();
     const settled = await chat.ask("Add", [
       chat.reply(
-        call("executeCode", {
-          code: "export default async () => { console.log('adding'); return 1 + 1; };",
+        call("codemode", {
+          code: "console.log('adding'); return 1 + 1;",
         })
       ),
       chat.reply(says("Two")),
@@ -493,7 +488,7 @@ describe("the chat agent's tools", () => {
     const chat = await openChat();
     chat.runs.revoked.add("run-1");
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecret })),
+      chat.reply(call("codemode", { code: readsSecret })),
       chat.reply(says("It was revoked")),
     ]);
     const [result] = resultsIn(chat.requests[1] ?? []);
@@ -505,13 +500,13 @@ describe("the chat agent's tools", () => {
     const chat = await openChat();
     await chat.ask("Run", [
       chat.reply(
-        call("executeCode", { code: returnsTwo, extra: "x".repeat(500) })
+        call("codemode", { code: returnsTwo, extra: "x".repeat(500) })
       ),
       chat.reply(says("Refused")),
     ]);
     expect(chat.runs.opened).toStrictEqual([]);
     const request = JSON.stringify(chat.requests[1]?.at(-1));
-    expect(request).toContain("executeCode takes one field, `code`");
+    expect(request).toContain("codemode takes one field, `code`");
     expect(request).not.toContain("x".repeat(500));
   });
 
@@ -558,7 +553,7 @@ describe("the chat agent's tools", () => {
     const steps = 30;
     const settled = await chat.ask("Dig", [
       ...Array.from({ length: steps }, () =>
-        chat.reply(call("executeCode", { code: returnsTwo }))
+        chat.reply(call("codemode", { code: returnsTwo }))
       ),
       chat.reply(says("Done")),
     ]);
@@ -572,7 +567,7 @@ describe("what a chat can no longer read", () => {
   it("stops a turn and sends none of what the chat read once a run it rests on is revoked", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecret })),
+      chat.reply(call("codemode", { code: readsSecret })),
       chat.reply(says("It says secret")),
     ]);
     chat.revoked.add("run-1");
@@ -588,7 +583,7 @@ describe("what a chat can no longer read", () => {
   it("keeps the chat's context once withheld, the revoked run's result and what was written after it as a note, and what came before as it was", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecret })),
+      chat.reply(call("codemode", { code: readsSecret })),
       chat.reply(says("It says secret")),
     ]);
     chat.revoked.add("run-1");
@@ -618,7 +613,7 @@ describe("what a chat can no longer read", () => {
       async (request) => {
         chat.requests.push(structuredClone(request.messages));
         await chat.steer("Build job 1 ended.");
-        return call("executeCode", { code: readsSecret });
+        return call("codemode", { code: readsSecret });
       },
       chat.reply(says("It says secret")),
     ]);
@@ -656,11 +651,11 @@ describe("what a chat can no longer read", () => {
         text: returnedText("the secret plan"),
       }),
       [
-        chat.reply(call("executeCode", { code: returnsTwo })),
+        chat.reply(call("codemode", { code: returnsTwo })),
         (request) => {
           chat.revoked.add("recall-1");
           chat.requests.push(structuredClone(request.messages));
-          return call("executeCode", { code: returnsTwo });
+          return call("codemode", { code: returnsTwo });
         },
         chat.reply(says("Stopped")),
       ]
@@ -677,11 +672,11 @@ describe("what a chat can no longer read", () => {
   it("stops a turn whose own result was revoked, and the request carries none of it", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecret })),
+      chat.reply(call("codemode", { code: readsSecret })),
       (request) => {
         chat.revoked.add("run-1");
         chat.requests.push(structuredClone(request.messages));
-        return call("executeCode", { code: returnsTwo });
+        return call("codemode", { code: returnsTwo });
       },
       chat.reply(says("Stopped")),
     ]);
@@ -703,7 +698,7 @@ describe("what a chat can no longer read", () => {
       },
     });
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecret })),
+      chat.reply(call("codemode", { code: readsSecret })),
       chat.reply(says("It says secret")),
     ]);
     failing = true;
@@ -735,7 +730,7 @@ describe("compaction", () => {
       { contextWindow: 4000, settings: compacting }
     );
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("Read")),
     ]);
     await fillUntilCompacted(chat);
@@ -751,7 +746,7 @@ describe("compaction", () => {
       { contextWindow: 4000, settings: compacting }
     );
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("Read")),
     ]);
     // The first request may already compact: the instructions alone fill
@@ -769,7 +764,7 @@ describe("compaction", () => {
       { contextWindow: 4000, settings: compacting }
     );
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("Read")),
     ]);
     await fillUntilCompacted(chat);
@@ -813,7 +808,7 @@ describe("compaction", () => {
   it("stops a summary under way as it withholds, so none made from what is withheld lands", async () => {
     const chat = await openChat({}, { settings: compacting });
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("Read")),
     ]);
     await chat.ask(longQuestion(1), [chat.reply(says("x".repeat(1500)))]);
@@ -836,15 +831,14 @@ describe("compaction", () => {
 
 describe("withholding around pi's compaction and queue", () => {
   /** Code whose step waits a minute: a run that goes on while the test acts. */
-  const waitsLong =
-    "export default async () => { await scheduler.wait(60_000); return 1; };";
+  const waitsLong = "await scheduler.wait(60_000); return 1;";
 
   it("withholds what the model wrote after a result in the rest of a turn a summary cut", async () => {
     const chat = await openChat({}, { settings: compacting });
     // One turn: the result, then an answer long enough to be all pi
     // keeps as it is, which repeats it.
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says(`It says ${secretWord}. ${"x".repeat(1500)}`)),
     ]);
     const { harness, root } = chat.pi();
@@ -876,9 +870,9 @@ describe("withholding around pi's compaction and queue", () => {
           },
           context
         );
-        return call("executeCode", { code: returnsTwo });
+        return call("codemode", { code: returnsTwo });
       },
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says(`It says ${secretWord}. ${"x".repeat(1500)}`)),
     ]);
     const { harness, root } = chat.pi();
@@ -892,7 +886,7 @@ describe("withholding around pi's compaction and queue", () => {
   it("reads a cut turn back no further than a reset: what came before it is no part of that turn", async () => {
     const chat = await openChat({}, { settings: compacting });
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("Read")),
     ]);
     const { harness, root } = chat.pi();
@@ -916,12 +910,12 @@ describe("withholding around pi's compaction and queue", () => {
   it("places a summary that waited in pi's queue through a stop before it withholds, so none made from what is withheld heads the context", async () => {
     const chat = await openChat({}, { settings: compacting });
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("Read")),
     ]);
     await chat.ask(longQuestion(1), [chat.reply(says("x".repeat(1500)))]);
     const going = chat.submit("Wait", [
-      chat.reply(call("executeCode", { code: waitsLong })),
+      chat.reply(call("codemode", { code: waitsLong })),
     ]);
     await vi.waitFor(
       () => {
@@ -949,11 +943,11 @@ describe("withholding around pi's compaction and queue", () => {
   it("refuses to withhold while a run goes, and withholds nothing meanwhile", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("Read")),
     ]);
     const going = chat.submit("Wait", [
-      chat.reply(call("executeCode", { code: waitsLong })),
+      chat.reply(call("codemode", { code: waitsLong })),
     ]);
     await vi.waitFor(
       () => {
@@ -978,7 +972,7 @@ describe("withholding around pi's compaction and queue", () => {
   it("keeps a result withheld once access comes back and goes again, and withholds it again from what an earlier release's rebase copied back meanwhile", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
-      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(call("codemode", { code: readsSecretWord })),
       chat.reply(says("Read")),
     ]);
     chat.revoked.add("run-1");
@@ -1046,14 +1040,15 @@ describe("a restart", () => {
           opened.resolve(true);
           return await Promise.resolve("run-1");
         },
+        of: async () => await Promise.resolve("run-1"),
         close: async (_runId, status) =>
           await Promise.resolve({ status, readFrom: [], held: [] }),
       },
     });
     const submitted = chat.submit("Read", [
       chat.reply(
-        call("executeCode", {
-          code: 'export default async () => { console.log(["mari", "gold"].join("")); await scheduler.wait(60_000); };',
+        call("codemode", {
+          code: 'console.log(["mari", "gold"].join("")); await scheduler.wait(60_000);',
         })
       ),
     ]);

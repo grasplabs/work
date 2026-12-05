@@ -17,7 +17,6 @@ import {
   chatOf,
   codeResults,
   codeStep,
-  readApiStep,
   says,
   returnedOf,
 } from "./agent-chat.ts";
@@ -143,17 +142,17 @@ describe("the agent building an independent workflow", () => {
     const earlier = new Set(before.map(({ id }) => id));
     const build = `export default async (self, env) => {
       const created = { id: ${JSON.stringify(made.id)} };
-      const started = await env.workflowBuildDraft({ workflow: created.id });
-      const saved = await env.editWorkflow({ workflow: created.id, source: ${JSON.stringify(definitionOf())}, revision: started.revision });
-      const { runId } = await env.workflowBuildStartTest({ workflow: created.id, ...{
+      const started = await tools.workflowBuildDraft({ workflow: created.id });
+      const saved = await tools.editWorkflow({ workflow: created.id, source: ${JSON.stringify(definitionOf())}, revision: started.revision });
+      const { runId } = await tools.workflowBuildStartTest({ workflow: created.id, ...{
         revision: saved.revision,
         args: { who: "Ada" },
         fixtures: {},
       } });
-      let run = await env.workflowBuildTestRun({ workflow: created.id, run: runId });
+      let run = await tools.workflowBuildTestRun({ workflow: created.id, run: runId });
       while (run.status === "starting" || run.status === "running") {
         await new Promise((resolve) => setTimeout(resolve, 200));
-        run = await env.workflowBuildTestRun({ workflow: created.id, run: runId });
+        run = await tools.workflowBuildTestRun({ workflow: created.id, run: runId });
       }
       return {
         id: created.id,
@@ -249,11 +248,9 @@ describe("the agent building an independent workflow", () => {
     // Each step reads the draft and writes it over the revision it read:
     // a code run, or the tool that saves a workflow's draft alone.
     const steps = Array.from({ length: writes }, (_, at) =>
-      codeStep(`export default async (self, env) => {
-        const read = await env.workflowBuildDraft({ workflow: ${JSON.stringify(made.id)} });
-        const saved = await env.editWorkflow({ workflow: ${JSON.stringify(made.id)}, source: ${JSON.stringify(definitionOf(`step ${String(at)}`))}, revision: read.revision });
-        return saved.problems.length;
-      };`)
+      codeStep(`const read = await tools.workflowBuildDraft({ workflow: ${JSON.stringify(made.id)} });
+        const saved = await tools.editWorkflow({ workflow: ${JSON.stringify(made.id)}, source: ${JSON.stringify(definitionOf(`step ${String(at)}`))}, revision: read.revision });
+        return saved.problems.length;`)
     );
     await fakeProvider(...steps, says("Written."));
 
@@ -289,14 +286,13 @@ describe("the agent building an independent workflow", () => {
       ...JSON.parse(definitionOf()),
       result: { status: { $expr: `args.who + "${unique()}"` } },
     });
-    const build = `export default async (self, env) => {
-      const id = ${JSON.stringify(made.id)};
-      const started = await env.workflowBuildDraft({ workflow: id });
-      const saved = await env.editWorkflow({ workflow: id, source: ${JSON.stringify(source)}, revision: started.revision });
-      const read = await env.workflowBuildDraft({ workflow: id });
+    const build = `const id = ${JSON.stringify(made.id)};
+      const started = await tools.workflowBuildDraft({ workflow: id });
+      const saved = await tools.editWorkflow({ workflow: id, source: ${JSON.stringify(source)}, revision: started.revision });
+      const read = await tools.workflowBuildDraft({ workflow: id });
       let test;
       try {
-        await env.workflowBuildStartTest({ workflow: id, ...{ revision: saved.revision, args: { who: "Ada" }, fixtures: {} } });
+        await tools.workflowBuildStartTest({ workflow: id, ...{ revision: saved.revision, args: { who: "Ada" }, fixtures: {} } });
         test = "started";
       } catch (error) {
         test = error.message;
@@ -305,8 +301,7 @@ describe("the agent building an independent workflow", () => {
         saved: [saved.revision - started.revision, saved.problems.map(({ code }) => code)],
         read: [read.revision === saved.revision, read.source === ${JSON.stringify(source)}, read.problems.map(({ code }) => code)],
         test,
-      };
-    };`;
+      };`;
     await fakeProvider(codeStep(build), says("It isn't checked yet."));
     const { LOADER: loader } = env;
     env.LOADER = checkerDown(loader);
@@ -356,29 +351,23 @@ describe("the agent building an independent workflow", () => {
         },
       ],
     });
-    const build = `export default async (self, env) => {
-      const catalog = await env.workflowBuildCatalog();
+    const build = `const catalog = await tools.workflowBuildCatalog();
       const created = { id: ${JSON.stringify(made.id)} };
-      const started = await env.workflowBuildDraft({ workflow: created.id });
-      const saved = await env.editWorkflow({ workflow: created.id, source: ${JSON.stringify(definition)}, revision: started.revision });
-      const renamed = await env.workflowBuildDefine({ workflow: created.id, operation: {
+      const started = await tools.workflowBuildDraft({ workflow: created.id });
+      const saved = await tools.editWorkflow({ workflow: created.id, source: ${JSON.stringify(definition)}, revision: started.revision });
+      const renamed = await tools.workflowBuildDefine({ workflow: created.id, operation: {
           kind: "change",
           pointer: "/steps/0",
           step: { ...JSON.parse(saved.source).steps[0], title: "Assess the claim" },
         }, revision: saved.revision });
-      const paused = await env.workflowBuildDefine({ workflow: created.id, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: renamed.revision });
+      const paused = await tools.workflowBuildDefine({ workflow: created.id, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: renamed.revision });
       return {
         catalog: catalog.filter(({ key }) => key === ${JSON.stringify(judge)}),
         problems: paused.problems,
         steps: JSON.parse(paused.source).steps.map(({ id, title }) => [id, title ?? null]),
         revision: paused.revision,
-      };
-    };`;
-    const provider = await fakeProvider(
-      readApiStep("workflowBuild"),
-      codeStep(build),
-      says("Drafted.")
-    );
+      };`;
+    const provider = await fakeProvider(codeStep(build), says("Drafted."));
 
     await chat.ask("Build me a workflow that summarises expense claims");
 
@@ -444,7 +433,7 @@ describe("the agent building an independent workflow", () => {
   it("builds for a builder with no permission of the agent's own, and nothing for a person who doesn't build", async () => {
     const calls = (workflow: string) =>
       tryEach({
-        draft: `typeof (await env.workflowBuildDraft({ workflow: ${JSON.stringify(workflow)} })).revision`,
+        draft: `typeof (await tools.workflowBuildDraft({ workflow: ${JSON.stringify(workflow)} })).revision`,
       });
     const ungranted = await setUp([]);
     const own = await ungranted.person.api.workflowResources.create(
@@ -488,12 +477,12 @@ describe("the agent building an independent workflow", () => {
     await publishOverRpc(builder.api, mine.id, definitionOf());
     const id = JSON.stringify(theirs.id);
     const calls = tryEach({
-      draft: `await env.workflowBuildDraft({ workflow: ${id} })`,
-      write: `await env.editWorkflow({ workflow: ${id}, source: "{}", revision: 0 })`,
-      define: `await env.workflowBuildDefine({ workflow: ${id}, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: 0 })`,
-      startTest: `await env.workflowBuildStartTest({ workflow: ${id}, ...{ revision: 1, args: {}, fixtures: {} } })`,
-      testRun: `await env.workflowBuildTestRun({ workflow: ${id}, run: "run-1" })`,
-      requestTheirs: `await env.workflowBuildRequestPermission({ workflow: ${id}, request: { object: { type: "workflow", workflowId: ${JSON.stringify(mine.id)} }, actions: ["start"], binding: "CHILD" } })`,
+      draft: `await tools.workflowBuildDraft({ workflow: ${id} })`,
+      write: `await tools.editWorkflow({ workflow: ${id}, source: "{}", revision: 0 })`,
+      define: `await tools.workflowBuildDefine({ workflow: ${id}, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: 0 })`,
+      startTest: `await tools.workflowBuildStartTest({ workflow: ${id}, ...{ revision: 1, args: {}, fixtures: {} } })`,
+      testRun: `await tools.workflowBuildTestRun({ workflow: ${id}, run: "run-1" })`,
+      requestTheirs: `await tools.workflowBuildRequestPermission({ workflow: ${id}, request: { object: { type: "workflow", workflowId: ${JSON.stringify(mine.id)} }, actions: ["start"], binding: "CHILD" } })`,
     });
     await fakeProvider(codeStep(calls), says("No."));
 
@@ -525,7 +514,7 @@ describe("the agent building an independent workflow", () => {
     );
     const request = (
       subject: string
-    ) => `await env.workflowBuildRequestPermission({ workflow: ${JSON.stringify(mine.id)}, request: {
+    ) => `await tools.workflowBuildRequestPermission({ workflow: ${JSON.stringify(mine.id)}, request: {
         ${subject}
         object: { type: "workflow", workflowId: ${JSON.stringify(child.id)} },
         actions: ["start"],
@@ -590,8 +579,8 @@ describe("the agent following independent workflows", () => {
     });
     const id = JSON.stringify(flow.id);
     const calls = tryEach({
-      independent: "(await env.workflowsIndependent()).map(({ id }) => id)",
-      runs: `await env.workflowsIndependentRuns({ workflow: ${id} })`,
+      independent: "(await tools.workflowsIndependent()).map(({ id }) => id)",
+      runs: `await tools.workflowsIndependentRuns({ workflow: ${id} })`,
     });
     await fakeProvider(
       codeStep(calls),

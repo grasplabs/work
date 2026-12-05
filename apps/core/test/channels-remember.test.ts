@@ -14,9 +14,9 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   askIn,
+  codeStep,
   model,
   pausedReply,
-  readApiStep,
   says,
   toolResults,
   toolStep,
@@ -511,7 +511,10 @@ describe("a memory whose notice the person can't see in Teams", () => {
       const failed = say("aiDown", "en");
       const ann = await member(
         idp,
-        { ...readApiStep("chat"), text: "Let me look that up for you." },
+        {
+          ...codeStep("return (await tools.chatInfo()).now;"),
+          text: "Let me look that up for you.",
+        },
         { status: 500, errorType: "api_error" },
         saves,
         checked(true),
@@ -555,7 +558,10 @@ describe("a memory whose notice the person can't see in Teams", () => {
       const failed = say("failed", "en");
       const ann = await member(
         idp,
-        { ...readApiStep("chat"), text: "Let me look that up for you." },
+        {
+          ...codeStep("return (await tools.chatInfo()).now;"),
+          text: "Let me look that up for you.",
+        },
         { status: 500, errorType: "api_error" },
         saves,
         checked(true),

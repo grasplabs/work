@@ -25,7 +25,7 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// `env.appsCall` in a chat's code: the chat's agent calling a public
+// `tools.appsCall` in a chat's code: the chat's agent calling a public
 // function of an App's sealed release, for its person. Starts from the
 // ways it can fail: the agent calls without a permission of its own, or
 // writes with one that only reads; the request reaches core as anything
@@ -102,8 +102,7 @@ const callOf = (release: Release, path: string, input: unknown): string =>
 
 /** Code that makes each call in turn: its result, or the error's code. */
 const tryEach = (calls: Record<string, string>): string =>
-  `export default async (self, env) => {
-    const tried = async (call) => { try { return (await call()).result; } catch (error) { return error.code ?? error.message; } };
+  `const tried = async (call) => { try { return (await call()).result; } catch (error) { return error.code ?? error.message; } };
     const parsed = (text) => JSON.parse(text);
     const results = {};
     ${Object.entries(calls)
@@ -112,8 +111,7 @@ const tryEach = (calls: Record<string, string>): string =>
           `results[${JSON.stringify(name)}] = await tried(async () => ${call});`
       )
       .join("\n    ")}
-    return results;
-  };`;
+    return results;`;
 
 /** A builder's Notes App, activated, and the release that runs. */
 const notesApp = async (existing?: Awaited<ReturnType<typeof signedInApi>>) => {
@@ -300,7 +298,7 @@ describe(
           await run(
             notes,
             tryEach({
-              titles: `env.appsCall({ app: ${app}, request: parsed(${titles}) })`,
+              titles: `tools.appsCall({ app: ${app}, request: parsed(${titles}) })`,
             }),
             ["read"]
           )
@@ -328,15 +326,15 @@ describe(
         })
       );
       const calls = {
-        create: `env.appsCall({ app: ${app}, request: parsed(${create}) })`,
-        titles: `env.appsCall({ app: ${app}, request: parsed(${titles}) })`,
+        create: `tools.appsCall({ app: ${app}, request: parsed(${create}) })`,
+        titles: `tools.appsCall({ app: ${app}, request: parsed(${titles}) })`,
       };
 
       const reading = await run(
         notes,
         tryEach({
           ...calls,
-          disguised: `env.appsCall({ app: ${app}, request: parsed(${disguised}) })`,
+          disguised: `tools.appsCall({ app: ${app}, request: parsed(${disguised}) })`,
         }),
         ["read"]
       );
@@ -369,7 +367,7 @@ describe(
       const result = await run(
         notes,
         tryEach({
-          titles: `env.appsCall({ app: ${app}, request: parsed(${titles}) })`,
+          titles: `tools.appsCall({ app: ${app}, request: parsed(${titles}) })`,
         }),
         []
       );
@@ -386,7 +384,7 @@ describe(
       const { chat } = await runIn(
         notes,
         tryEach({
-          held: `env.appsCall({ app: ${app}, request: parsed(${held}) })`,
+          held: `tools.appsCall({ app: ${app}, request: parsed(${held}) })`,
         }),
         ["read", "write"],
         {
@@ -418,7 +416,7 @@ describe(
       const { chat } = await runIn(
         notes,
         tryEach({
-          held: `env.appsCall({ app: ${app}, request: parsed(${held}) })`,
+          held: `tools.appsCall({ app: ${app}, request: parsed(${held}) })`,
         }),
         ["read", "write"],
         {
@@ -456,7 +454,7 @@ describe(
       const { returned: result } = await runIn(
         notes,
         tryEach({
-          create: `env.appsCall({ app: ${app}, request: parsed(${create}) })`,
+          create: `tools.appsCall({ app: ${app}, request: parsed(${create}) })`,
         }),
         ["read", "write"],
         { personId: stranger.userId }
@@ -479,7 +477,7 @@ describe(
       const { chat, returned: result } = await runIn(
         notes,
         tryEach({
-          invalid: `env.appsCall({ app: ${app}, request: parsed(${invalid}) })`,
+          invalid: `tools.appsCall({ app: ${app}, request: parsed(${invalid}) })`,
         }),
         ["read", "write"]
       );
@@ -497,7 +495,7 @@ describe(
       const denied = await runIn(
         notes,
         tryEach({
-          titles: `env.appsCall({ app: ${app}, request: parsed(${JSON.stringify(callOf(notes.release, "notes.titles", {}))}) })`,
+          titles: `tools.appsCall({ app: ${app}, request: parsed(${JSON.stringify(callOf(notes.release, "notes.titles", {}))}) })`,
         }),
         []
       );
@@ -521,8 +519,8 @@ describe(
       const result = await run(
         notes,
         tryEach({
-          text: `env.appsCall({ app: ${app}, request: ${JSON.stringify(titles)} })`,
-          padded: `env.appsCall({ app: ${app}, request: parsed(${padded}) })`,
+          text: `tools.appsCall({ app: ${app}, request: ${JSON.stringify(titles)} })`,
+          padded: `tools.appsCall({ app: ${app}, request: parsed(${padded}) })`,
         }),
         ["read", "write"]
       );
@@ -539,7 +537,7 @@ describe(
       const chat = await chatOf(
         outsider.userId,
         codeStep(
-          `export default async (self, env) => (await env.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(${titles}) })).result;`
+          `return (await tools.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(${titles}) })).result;`
         ),
         says("That App isn't one you can open.")
       );
@@ -581,7 +579,7 @@ describe(
       const chat = await chatOf(
         notes.builder.userId,
         codeStep(
-          `export default async (self, env) => (await env.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(${fails}) })).result;`
+          `return (await tools.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(${fails}) })).result;`
         ),
         says("It failed."),
         says("I can't see it any more.")
@@ -620,7 +618,7 @@ describe(
       const chat = await chatOf(
         notes.builder.userId,
         codeStep(
-          `export default async (self, env) => (await env.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(${titles}) })).result;`
+          `return (await tools.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(${titles}) })).result;`
         ),
         says(`The App holds ${secret}.`),
         says("I can't see it any more.")

@@ -1022,7 +1022,7 @@ describe("chats", () => {
     await answering(
       ann,
       codeStep(
-        'export default async (self, env) => await env.connectionsCall({ connection: "HELD_MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } });'
+        'return await tools.connectionsCall({ connection: "HELD_MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } });'
       ),
       says("It wasn't sent.")
     );
@@ -1098,7 +1098,7 @@ describe("chats", () => {
     const gateway = await answering(
       ann,
       codeStep(
-        `export default async (self, env) => { for (const name of ${JSON.stringify(Object.keys(mails))}) { await env.connectionsCall({ connection: name, action: "mail.send", input: { to: "ben@acme.test", subject: name } }); } };`
+        `for (const name of ${JSON.stringify(Object.keys(mails))}) { await tools.connectionsCall({ connection: name, action: "mail.send", input: { to: "ben@acme.test", subject: name } }); }`
       ),
       says("Noted.")
     );
@@ -1236,7 +1236,7 @@ describe("chats", () => {
     await answering(
       ann,
       codeStep(
-        'export default async (self, env) => await env.connectionsCall({ connection: "RACED_MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Raced" } });'
+        'return await tools.connectionsCall({ connection: "RACED_MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Raced" } });'
       ),
       says("Sent.")
     );
@@ -1466,7 +1466,7 @@ describe("chats", () => {
   it("stream a reply as it is written: its code steps, their results, and the answer", async () => {
     const ann = await person();
     const { reply, release } = pausedReply(says("Two plus two is four."), 9);
-    await answering(ann, codeStep("export default async () => 2 + 2;"), reply);
+    await answering(ann, codeStep("return 2 + 2;"), reply);
     const chat = await startedChat(ann, "Sums");
     const follower = await follow(ann.chats, chat.id);
 
@@ -1496,7 +1496,7 @@ describe("chats", () => {
         { role: "user", text: "What is 2 + 2?" },
         {
           role: "assistant",
-          code: [{ code: "export default async () => 2 + 2;" }],
+          code: [{ code: "return 2 + 2;" }],
           end: "done",
         },
         // The step's result, paired with its code.

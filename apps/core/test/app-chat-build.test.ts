@@ -166,7 +166,7 @@ const mistyped = serverCode.replace('column: "todo" }', 'column: "later" }');
 
 /** Code that calls the draft of `app`'s `cards.list`, and nothing more. */
 const calling = (app: string) =>
-  `export default async (self, env) => await env.buildCall({ app: ${JSON.stringify(app)}, method: "cards.list", args: {} });`;
+  `return await tools.buildCall({ app: ${JSON.stringify(app)}, method: "cards.list", args: {} });`;
 
 /**
  * Code that adds two cards to the draft of `app`'s preview in one list of
@@ -174,8 +174,7 @@ const calling = (app: string) =>
  * each call's answer, the cards by title.
  */
 const examples = (app: string) =>
-  `export default async (self, env) => {
-    const answers = await env.buildCalls({ app: ${JSON.stringify(app)}, calls: [
+  `const answers = await tools.buildCalls({ app: ${JSON.stringify(app)}, calls: [
       { method: "cards.create", args: { title: "First" } },
       { method: "cards.list", args: {} },
       { method: "cards.create", args: { title: "Second" } },
@@ -185,8 +184,7 @@ const examples = (app: string) =>
     ] });
     return answers.map((called) =>
       !called.ok ? called.code : Array.isArray(called.answer) ? called.answer.map(({ title }) => title) : typeof called.answer
-    );
-  };`;
+    );`;
 
 /**
  * Code that sends a list of calls one of whose inputs is deeper than any
@@ -197,14 +195,13 @@ const examples = (app: string) =>
  * recorded under the capability's name.
  */
 const failing = (app: string) =>
-  `export default async (self, env) => {
-    let deep = {};
+  `let deep = {};
     for (let level = 0; level < 300; level += 1) {
       deep = { deep };
     }
     let refused;
     try {
-      await env.buildCalls({ app: ${JSON.stringify(app)}, calls: [
+      await tools.buildCalls({ app: ${JSON.stringify(app)}, calls: [
         { method: "cards.create", args: { title: "Third" } },
         { method: "cards.list", args: deep },
         { method: "cards.create", args: { title: "Fourth" } },
@@ -221,13 +218,12 @@ const failing = (app: string) =>
     }
     let tooMany;
     try {
-      await env.buildCalls({ app: ${JSON.stringify(app)}, calls: Array.from({ length: 21 }, () => ({ method: "cards.list" })) });
+      await tools.buildCalls({ app: ${JSON.stringify(app)}, calls: Array.from({ length: 21 }, () => ({ method: "cards.list" })) });
     } catch (error) {
       tooMany = error.code ?? error.message;
     }
-    const listed = await env.buildCall({ app: ${JSON.stringify(app)}, method: "cards.list", args: {} });
-    return { refused, tooMany, titles: listed.answer.map(({ title }) => title) };
-  };`;
+    const listed = await tools.buildCall({ app: ${JSON.stringify(app)}, method: "cards.list", args: {} });
+    return { refused, tooMany, titles: listed.answer.map(({ title }) => title) };`;
 
 /** What a code step returned, as JSON. */
 const returned = (text: string | undefined): unknown =>
@@ -251,14 +247,14 @@ const longTurn = (app: string) =>
     }
     if (at % 3 === 0) {
       return codeStep(
-        `export default async (self, env) => (await env.buildFiles({ app: ${JSON.stringify(app)} })).files[${JSON.stringify(path)}];`
+        `return (await tools.buildFiles({ app: ${JSON.stringify(app)} })).files[${JSON.stringify(path)}];`
       );
     }
     if (at % 3 === 1) {
       return toolStep("readFile", { app, path });
     }
     return codeStep(
-      `export default async (self, env) => Object.keys((await env.buildFiles({ app: ${JSON.stringify(app)} })).files).length;`
+      `return Object.keys((await tools.buildFiles({ app: ${JSON.stringify(app)} })).files).length;`
     );
   });
 

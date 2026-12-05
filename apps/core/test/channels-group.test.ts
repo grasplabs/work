@@ -90,7 +90,7 @@ describe("in a group chat", setUpTime, () => {
 
   it("gives the agent no way to act or hold a write, only to read", async () => {
     const actsWith = codeStep(
-      `export default async (self, env) => ["connectionsList", "appsList", "buildFiles", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return env[name] !== undefined; } catch { return false; } }).join(",");`
+      `return ["connectionsList", "appsList", "buildFiles", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return env[name] !== undefined; } catch { return false; } }).join(",");`
     );
     const ann = await member(
       idp,
@@ -165,7 +165,7 @@ describe("in a group chat", setUpTime, () => {
     replies.push(
       // Her direct message works on the App, as a build from there does.
       codeStep(
-        `export default async (self, env) => { await env.buildWrite({ app: ${JSON.stringify(appId)}, changes: { "notes.md": "Desk" }, revision: (await env.buildFiles({ app: ${JSON.stringify(appId)} })).revision }); return "saved"; };`
+        `await tools.buildWrite({ app: ${JSON.stringify(appId)}, changes: { "notes.md": "Desk" }, revision: (await tools.buildFiles({ app: ${JSON.stringify(appId)} })).revision }); return "saved";`
       ),
       says("Hi."),
       says("Still here."),

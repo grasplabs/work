@@ -801,7 +801,7 @@ const completionsRequest = (...calls: string[]) => ({
               id: call,
               type: "function",
               function: {
-                name: "executeCode",
+                name: "codemode",
                 arguments: JSON.stringify({ code: `return "${call}";` }),
               },
             },

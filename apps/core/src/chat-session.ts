@@ -224,6 +224,20 @@ export class ChatSession extends ConversationObject {
     },
     // A settled turn, a step that waits and what a turn said are shown
     // from the transcript and the step, as the page reads them.
+    // The changes its last turn waited on were carried out: its Workspace
+    // starts the turn that hears how they went, as it starts every turn.
+    followUp: async (model) => {
+      const { workspaceId, chatId } = this.conversation.ref();
+      const personId = this.conversation.transcript.facts?.personId;
+      if (personId === undefined) {
+        return;
+      }
+      await workspace(this.ownEnv, workspaceId).followUp(
+        chatId,
+        personId,
+        model
+      );
+    },
     factsOf: async (ref) =>
       await workspace(this.ownEnv, ref.workspaceId).chatFacts(ref),
     captured: async (capture) => {
@@ -1078,10 +1092,14 @@ export class ChatSession extends ConversationObject {
     // as it is claimed.
     const turnId =
       (await this.conversation.activeTurn()) ?? this.conversation.live?.id;
-    if (turnId === undefined) {
-      return false;
+    if (turnId !== undefined) {
+      return { dropped: await this.abort(turnId) };
     }
-    return { dropped: await this.abort(turnId) };
+    // Only its person's decision is awaited: nothing waits after the stop.
+    if ((await this.conversation.settled()) === "parked") {
+      return { dropped: await this.abort() };
+    }
+    return false;
   }
 
   /**

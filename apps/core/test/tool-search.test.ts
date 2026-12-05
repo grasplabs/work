@@ -27,7 +27,7 @@ import {
 import { signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// Tool search in a chat's code (`env.connectionsSearch` and `describe`):
+// Tool search in a chat's code (`tools.connectionsSearch` and `describe`):
 // the chat's agent finding the one tool a task needs among thousands, then
 // calling it as any other. The ways it can fail, first: a tool the person
 // can't use is shown, or counted in the ranking's statistics, so what they
@@ -117,12 +117,10 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["find a lost shipment"] });
+        `const [found] = await tools.connectionsSearch({ queries: ["find a lost shipment"] });
           const [best] = found.matches;
-          const { output } = await env.connectionsCall({ connection: best.connection, action: best.action, input: { invoice: "INV-7" } });
-          return { best, matches: found.matches.length, output };
-        };`
+          const { output } = await tools.connectionsCall({ connection: best.connection, action: best.action, input: { invoice: "INV-7" } });
+          return { best, matches: found.matches.length, output };`
       ),
       says("Found it.")
     );
@@ -151,15 +149,13 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       admin.userId,
       codeStep(
-        `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["send mail"] });
+        `const [found] = await tools.connectionsSearch({ queries: ["send mail"] });
           const send = found.matches.find(({ action }) => action === "users.sendMail");
-          const declared = await env.connectionsDescribe({ connection: ${JSON.stringify(outlook.id)}, actions: ["users.sendMail"] });
-          return { send, declared: declared.split("\\n") };
-        };`
+          const declared = await tools.connectionsDescribe({ connection: ${JSON.stringify(outlook.id)}, actions: ["users.sendMail"] });
+          return { send, declared: declared.split("\\n") };`
       ),
       codeStep(
-        `export default async (self, env) => await env.connectionsDescribe({ connection: ${JSON.stringify(outlook.id)}, actions: ["users.sendMail"] });`
+        `return await tools.connectionsDescribe({ connection: ${JSON.stringify(outlook.id)}, actions: ["users.sendMail"] });`
       ),
       says("I can send it.")
     );
@@ -226,11 +222,9 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       admin.userId,
       codeStep(
-        `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["list a team's issues"], connection: ${JSON.stringify(tracker.id)} });
-          const declared = await env.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["list_issues"] });
-          return { best: found.matches[0], declared: declared.split("\\n") };
-        };`
+        `const [found] = await tools.connectionsSearch({ queries: ["list a team's issues"], connection: ${JSON.stringify(tracker.id)} });
+          const declared = await tools.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["list_issues"] });
+          return { best: found.matches[0], declared: declared.split("\\n") };`
       ),
       says("I can list them.")
     );
@@ -293,16 +287,14 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       admin.userId,
       codeStep(
-        `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["comment on an issue"], connection: ${JSON.stringify(tracker.id)} });
-          return found.matches.map(({ action, class: toolClass, summary }) => [action, toolClass, summary]);
-        };`
+        `const [found] = await tools.connectionsSearch({ queries: ["comment on an issue"], connection: ${JSON.stringify(tracker.id)} });
+          return found.matches.map(({ action, class: toolClass, summary }) => [action, toolClass, summary]);`
       ),
       codeStep(
-        `export default async (self, env) => await env.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["list_issues"] });`
+        `return await tools.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["list_issues"] });`
       ),
       codeStep(
-        `export default async (self, env) => (await env.connectionsAvailable()).filter(({ connectionId }) => connectionId === ${JSON.stringify(tracker.id)});`
+        `return (await tools.connectionsAvailable()).filter(({ connectionId }) => connectionId === ${JSON.stringify(tracker.id)});`
       ),
       says("I can comment.")
     );
@@ -364,11 +356,9 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       admin.userId,
       codeStep(
-        `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["list a team's issues"], connection: ${JSON.stringify(tracker.id)} });
-          const described = await env.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["list_issues"] }).then(() => "described", () => "failed");
-          return { best: found.matches[0]?.action ?? null, described };
-        };`
+        `const [found] = await tools.connectionsSearch({ queries: ["list a team's issues"], connection: ${JSON.stringify(tracker.id)} });
+          const described = await tools.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["list_issues"] }).then(() => "described", () => "failed");
+          return { best: found.matches[0]?.action ?? null, described };`
       ),
       says("Its server is down.")
     );
@@ -400,14 +390,12 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       admin.userId,
       codeStep(
-        `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["comment on an issue"], connection: ${JSON.stringify(tracker.id)} });
+        `const [found] = await tools.connectionsSearch({ queries: ["comment on an issue"], connection: ${JSON.stringify(tracker.id)} });
           return {
-            listed: (await env.connectionsList()).find(({ name }) => name === ${JSON.stringify(tracker.id)})?.tools,
+            listed: (await tools.connectionsList()).find(({ name }) => name === ${JSON.stringify(tracker.id)})?.tools,
             found: [...found.matches, ...found.related].map(({ action }) => action),
-            declared: await env.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["save_comment"] }),
-          };
-        };`
+            declared: await tools.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["save_comment"] }),
+          };`
       ),
       says("I can only list them.")
     );
@@ -447,10 +435,8 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["quokka wombat"] });
-          return [...found.matches, ...found.related].map(({ connection, action }) => ({ connection, action }));
-        };`
+        `const [found] = await tools.connectionsSearch({ queries: ["quokka wombat"] });
+          return [...found.matches, ...found.related].map(({ connection, action }) => ({ connection, action }));`
       ),
       says("Found them.")
     );
@@ -487,13 +473,12 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["comment on an issue"] });
+        `const [found] = await tools.connectionsSearch({ queries: ["comment on an issue"] });
           const [match] = found.matches;
-          const declared = await env.connectionsDescribe({ connection: match.connection, actions: [match.action] });
+          const declared = await tools.connectionsDescribe({ connection: match.connection, actions: [match.action] });
           let called;
           try {
-            await env.connectionsCall({ connection: match.connection, action: match.action, input: {} });
+            await tools.connectionsCall({ connection: match.connection, action: match.action, input: {} });
             called = "called";
           } catch (error) {
             called = error.code ?? error.message;
@@ -503,8 +488,7 @@ describe("a chat's tool search", setUpTime, () => {
             asked: [...found.matches, ...found.related].filter(({ ask }) => ask).map(({ action }) => action),
             declared: declared.split("\\n").filter((line) => line.includes("requestConnection") || line.startsWith("connectionsCall(")),
             called,
-          };
-        };`
+          };`
       ),
       says("You need to ask for it.")
     );
@@ -552,18 +536,16 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          const offered = (await env.connectionsAvailable()).find(({ connectionId }) => connectionId === ${JSON.stringify(tracker.id)});
-          const [found] = await env.connectionsSearch({ queries: ["comment on an issue"] });
-          const asked = await env.requestConnection({ connectionId: ${JSON.stringify(tracker.id)}, actions: ["save_comment"], binding: "TRACKER", reason: "To comment on the issue." }).then(({ binding }) => binding, (error) => error.message);
+        `const offered = (await tools.connectionsAvailable()).find(({ connectionId }) => connectionId === ${JSON.stringify(tracker.id)});
+          const [found] = await tools.connectionsSearch({ queries: ["comment on an issue"] });
+          const asked = await tools.requestConnection({ connectionId: ${JSON.stringify(tracker.id)}, actions: ["save_comment"], binding: "TRACKER", reason: "To comment on the issue." }).then(({ binding }) => binding, (error) => error.message);
           const [best] = found.matches;
           return {
             best: { connection: best.connection, action: best.action, ask: best.ask },
             shared: [...found.matches, ...found.related].some(({ connection }) => connection === ${JSON.stringify(shared.id)}),
             offered: offered?.actions.toSorted(),
             asked,
-          };
-        };`
+          };`
       ),
       says("I asked for it.")
     );
@@ -586,13 +568,11 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          const actions = async (kind) => {
-            const [found] = await env.connectionsSearch({ queries: ["mail"], connection: ${JSON.stringify(mail.id)}, kind });
+        `const actions = async (kind) => {
+            const [found] = await tools.connectionsSearch({ queries: ["mail"], connection: ${JSON.stringify(mail.id)}, kind });
             return [...found.matches, ...found.related].map(({ action }) => action).toSorted();
           };
-          return { all: await actions(), read: await actions("read"), change: await actions("change") };
-        };`
+          return { all: await actions(), read: await actions("read"), change: await actions("change") };`
       ),
       says("Found them.")
     );
@@ -620,19 +600,17 @@ describe("a chat's tool search", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          const listed = (await env.connectionsList()).filter(({ name }) => name === ${JSON.stringify(mail.id)});
-          const [found] = await env.connectionsSearch({ queries: ["send mail", "search mail"] });
-          const declared = await env.connectionsDescribe({ connection: ${JSON.stringify(mail.id)}, actions: ["mail.send", "mail.search"] });
-          const native = await env.connectionsDescribe({ connection: ${JSON.stringify(outlook.id)}, actions: ["users.sendMail"] });
+        `const listed = (await tools.connectionsList()).filter(({ name }) => name === ${JSON.stringify(mail.id)});
+          const [found] = await tools.connectionsSearch({ queries: ["send mail", "search mail"] });
+          const declared = await tools.connectionsDescribe({ connection: ${JSON.stringify(mail.id)}, actions: ["mail.send", "mail.search"] });
+          const native = await tools.connectionsDescribe({ connection: ${JSON.stringify(outlook.id)}, actions: ["users.sendMail"] });
           return {
             native,
             listed,
-            found: (await env.connectionsSearch({ queries: ["send mail"], connection: ${JSON.stringify(mail.id)} }))[0].matches.map(({ action }) => action),
+            found: (await tools.connectionsSearch({ queries: ["send mail"], connection: ${JSON.stringify(mail.id)} }))[0].matches.map(({ action }) => action),
             sends: [...found.matches, ...found.related].filter(({ action }) => action === "mail.send" || action === "users.sendMail").length,
             declared: declared.split("\\n\\n").map((part) => part.split("\\n")[0]),
-          };
-        };`
+          };`
       ),
       says("I can only search.")
     );

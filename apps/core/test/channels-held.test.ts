@@ -185,7 +185,7 @@ const mailing = async (
     binding,
   });
   const send = (input: { to: string; subject: string }, before = "") =>
-    `export default async (self, env) => { ${before} await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} }); return "held"; };`;
+    `${before} await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} }); return "held";`;
   const person = await memberAnsweredBy(idp, await answered(replies(send)));
   return { person, mail };
 };
@@ -297,12 +297,12 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       binding,
     });
     const send = (to: string, subject: string) =>
-      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
+      `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
     const person = await member(
       idp,
       saying(
         "Both mails wait for you to confirm them.",
-        `export default async (self, env) => { ${send("ben@acme.test", "Invoice INV-7")} ${send("cleo@acme.test", "Reminder")} return "held"; };`
+        `${send("ben@acme.test", "Invoice INV-7")} ${send("cleo@acme.test", "Reminder")} return "held";`
       ),
       says("Neither mail was sent.")
     );
@@ -421,12 +421,12 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       subject: `SECOND-CARD ${"Reminder line. ".repeat(530)}`,
     };
     const send = (input: typeof first) =>
-      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} });`;
+      `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} });`;
     const person = await member(
       idp,
       saying(
         "Both mails wait for you.",
-        `export default async (self, env) => { ${send(first)} ${send(second)} return "held"; };`
+        `${send(first)} ${send(second)} return "held";`
       ),
       says("Neither mail was sent.")
     );
@@ -481,7 +481,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       idp,
       saying(
         answer,
-        `export default async (self, env) => { await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Invoice INV-7" })} }); return "held"; };`
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Invoice INV-7" })} }); return "held";`
       ),
       says("Not sent.")
     );

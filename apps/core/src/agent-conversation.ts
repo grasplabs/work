@@ -326,6 +326,12 @@ export interface ConversationSurface {
   /** The turn's code step `step` waits on its person (`ChatHost.parked`). */
   parked?: (step: string) => void;
   /**
+   * Starts the turn in which the conversation's agent hears how the
+   * changes its person decided went (`ChatHost.followUp`), with `model`
+   * at its effort, where the conversation's turns start.
+   */
+  followUp: (model: TurnModel) => Promise<void>;
+  /**
    * What the conversation is, as the record that holds it says now
    * (`factsOrNone`): its person, where it came through and its thread;
    * `undefined` once it holds it no more. May throw: the caller is
@@ -568,6 +574,9 @@ export class AgentConversation {
       },
       parked: (step) => {
         this.#surface.parked?.(step);
+      },
+      followUp: (model) => {
+        this.#ctx.waitUntil(this.#followUpOwed(model));
       },
       heldChanged: () => {
         this.#bump("held");
@@ -2809,7 +2818,7 @@ export class AgentConversation {
     personId: string,
     step: unknown,
     decisions: unknown
-  ): Promise<ChatHeldAnswer & { goOn: TurnModel | null }> {
+  ): Promise<ChatHeldAnswer> {
     await this.ownChat(personId);
     const parsed = z
       .object({
@@ -2828,7 +2837,7 @@ export class AgentConversation {
     if (parsed.data.decisions.some(({ decision }) => decision === "approve")) {
       await this.#stillHeld();
     }
-    const { decided, goOn } = await this.work(
+    const decided = await this.work(
       async (harness) =>
         await harness.decide(personId, parsed.data.step, parsed.data.decisions)
     );
@@ -2836,7 +2845,23 @@ export class AgentConversation {
     // changes (`ChatHost.heldChanged`); a read from this change on began
     // after the decisions, whatever they changed.
     this.#bump("held");
-    return { decided, at: this.shown.held, goOn };
+    return { decided, at: this.shown.held };
+  }
+
+  /**
+   * Has the conversation's surface start the turn in which its agent hears
+   * how the changes its person decided went: logged should it fail, the
+   * note of how they went kept for the next turn.
+   */
+  async #followUpOwed(model: TurnModel): Promise<void> {
+    try {
+      await this.#surface.followUp(model);
+    } catch (error) {
+      log.warn("chat.follow_up_failed", {
+        chatId: this.ref().chatId,
+        ...errorFields(error),
+      });
+    }
   }
 
   /**
@@ -2853,10 +2878,11 @@ export class AgentConversation {
   ): Promise<void> {
     const text = (await this.transcript.lastQuestion()) ?? "";
     const started = Promise.withResolvers<boolean>();
+    const { model: asked, effort } = model;
     this.#begin(
       chat,
       listed,
-      { ...model, text },
+      { model: asked, ...(effort === undefined ? {} : { effort }), text },
       { continues: true, followsUp: true },
       started,
       ended
@@ -2874,16 +2900,15 @@ export class AgentConversation {
     personId: string,
     id: string,
     expired: boolean
-  ): Promise<TurnModel | null> {
+  ): Promise<void> {
     await this.ownedBy(personId);
     if (this.erasing || this.erased()) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    const goOn = await this.work(
-      async (harness) => await harness.heldDecided(id, expired)
-    );
+    await this.work(async (harness) => {
+      await harness.heldDecided(id, expired);
+    });
     this.#bump("held");
-    return goOn;
   }
 
   /** The code step of `personId`'s own chat that waits on its held calls (`ChatHarness.heldStep`): what waits reads it (`ChatWaits.step`). */

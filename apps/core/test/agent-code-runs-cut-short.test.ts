@@ -57,7 +57,7 @@ describe("chat agent code run leases", () => {
   it("ends a run's lease a restart of its chat's object cuts short: its record says interrupted, its later calls are refused, and the turn goes on in its ChatSession", async () => {
     const { stub, chat, personId, provider, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(5_000); return (await env.chatInfo()).chatId; };"
+        "await tools.chatInfo(); await scheduler.wait(5_000); return (await tools.chatInfo()).chatId;"
       ),
       says("Done.")
     );
@@ -120,7 +120,7 @@ describe("chat agent code run leases", () => {
     for (const stopped of ["run", "verify"] as const) {
       // oxlint-disable-next-line no-await-in-loop -- see above
       const { stub, chat, ask } = await newChat(
-        codeStep("export default async () => 1;"),
+        codeStep("return 1;"),
         says("Done.")
       );
       // oxlint-disable-next-line no-await-in-loop -- see above

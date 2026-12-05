@@ -150,15 +150,13 @@ const holdsCalls =
   (calls: readonly { path: string; args: unknown }[]): Step =>
   (app, release) =>
     codeStep(
-      `export default async (self, env) => {
-        const answered = [];
+      `const answered = [];
         for (const call of ${JSON.stringify(
           calls.map(({ path, args }) => callOf(release, path, args))
         )}) {
-          answered.push(await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(call) }));
+          answered.push(await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(call) }));
         }
-        return answered;
-      };`
+        return answered;`
     );
 
 /** A code step holding a note for each of `titles`, in order, in one run. */
@@ -168,7 +166,7 @@ const writesNotes = (titles: readonly string[]): Step =>
   );
 
 /** A code step that asks nothing of the App. */
-const holdsNothing: Step = () => codeStep("export default async () => null;");
+const holdsNothing: Step = () => codeStep("return null;");
 
 /** What a card of held writes says it is, of the lines that tell them apart. */
 const kindOf = ({ shown }: PostedCard) => ({
@@ -1091,18 +1089,16 @@ const readsMailThenWrites =
   (title: string, reply = false): Step =>
   (app, release) =>
     codeStep(
-      `export default async (self, env) => {
-        await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } });
-        ${reply ? 'await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: "Thanks!" } });' : ""}
-        return await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+      `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } });
+        ${reply ? 'await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: "Thanks!" } });' : ""}
+        return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
           callOf(release, "notes.create", { title })
-        )}) });
-      };`
+        )}) });`
     );
 
 /** Code that asks to reply `body` to the mail, which connect holds. */
 const replies = (body: string): string =>
-  `await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} } });`;
+  `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} } });`;
 
 /** Whether `card` warns that the writes on it came after mail was read. */
 const warnsOfMail = (card: PostedCard | undefined): boolean =>
@@ -1162,11 +1158,9 @@ describe("a held write to an App beside mail in Teams", () => {
       await mailGranted();
       const person = await member(
         idp,
+        codeStep(`${replies("FIRST-WRITE")} return "held";`),
         codeStep(
-          `export default async (self, env) => { ${replies("FIRST-WRITE")} return "held"; };`
-        ),
-        codeStep(
-          `export default async (self, env) => { await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } }); ${replies("SECOND-WRITE")} return "held"; };`
+          `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } }); ${replies("SECOND-WRITE")} return "held";`
         ),
         says("Neither reply was sent.")
       );
