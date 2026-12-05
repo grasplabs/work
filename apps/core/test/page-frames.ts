@@ -233,6 +233,14 @@ export const bindingOf = (html: string): string | undefined => {
   return page.success ? page.data.binding : undefined;
 };
 
+/** The mark a frame's document `html` keeps in its tab (core's app-hosts.ts `tabMarkOf`). */
+export const markOf = (html: string): string | undefined => {
+  const page = z
+    .object({ mark: z.string() })
+    .safeParse(jsonIn(pagePattern, html));
+  return page.success ? page.data.mark : undefined;
+};
+
 /** What each frame's document was handed to enter with, by the frame's key. */
 const bindings = new Map<string, string>();
 

@@ -2054,6 +2054,9 @@ const said = document.getElementById("page");
 const bundle = JSON.parse(said.textContent);
 const binding = bundle.binding;
 said.remove();
+// What this tab's last document of the address named its window, which the
+// next one reads: never the last person's.
+window.name = "";
 // Its spent code goes from its own address as well.
 const opened = new URL(location.href);
 opened.searchParams.delete("code");
@@ -2073,6 +2076,39 @@ const stringify = JSON.stringify;
 // Then the build's own modules are asked for at once, as the document's
 // links ask for the kit's: only now, with the address's cookie.
 const after = (promise, fulfilled, rejected) => apply(then, promise, [fulfilled, rejected]);
+// What this tab kept at the address (\`sessionStorage\`) is this tab's
+// alone: an entry in another tab, which forgot all the address kept
+// origin-wide, never reached it. So the tab is marked once it forgot it,
+// with the mark core gives this person's session at this address (one
+// no code here can make for anyone else), and an entered open forgets
+// the tab's again unless the mark is there. A mark gone, changed or
+// unreadable (no \`sessionStorage\`) is only one forgetting more.
+const tabStorage = (
+  Object.getOwnPropertyDescriptor(window, "sessionStorage") ??
+  Object.getOwnPropertyDescriptor(Window.prototype, "sessionStorage")
+)?.get;
+const readItem = Storage.prototype.getItem;
+const writeItem = Storage.prototype.setItem;
+const clearItems = Storage.prototype.clear;
+const tabMarkKey = "grasp:tab";
+const tabMarked = () => {
+  try {
+    return apply(readItem, apply(tabStorage, window, []), [tabMarkKey]) === bundle.mark;
+  } catch {
+    return false;
+  }
+};
+const markTab = (forget) => {
+  try {
+    const tab = apply(tabStorage, window, []);
+    if (forget) {
+      apply(clearItems, tab, []);
+    }
+    apply(writeItem, tab, [tabMarkKey, bundle.mark]);
+  } catch {
+    // No storage of the tab's: nothing kept in it to forget.
+  }
+};
 const posted = (address, body) =>
   after(
     apply(send, window, [address, {
@@ -2091,11 +2127,12 @@ const posted = (address, body) =>
 const entering = (key) =>
   after(
     bundle.entered
-      ? Promise.resolve()
+      ? Promise.resolve(markTab(!tabMarked()))
       : after(posted("${pageEnterPath}", { __proto__: null, key, binding }), (answer) =>
-          after((${storageWipe})(), () =>
-            posted("${pageEnteredPath}", { __proto__: null, seal: answer.seal, binding })
-          )
+          after((${storageWipe})(), () => {
+            markTab(false);
+            return posted("${pageEnteredPath}", { __proto__: null, seal: answer.seal, binding });
+          })
         ),
     () => {
     for (const { address, integrity } of bundle.preload) {
@@ -2486,6 +2523,13 @@ export interface FrameDocument {
    * start-up script's alone. None for an entered open.
    */
   binding?: string;
+  /**
+   * This person's session's mark at this address (app-hosts.ts
+   * `tabMarkOf`): what the start-up script keeps in its tab's
+   * `sessionStorage` once it forgot what the tab kept there for anyone
+   * else, so an entered open forgets it again in a tab the mark isn't in.
+   */
+  mark: string;
   /** The page's language (its `lang`). */
   language: string;
 }
@@ -2591,6 +2635,7 @@ export const pageFrameResponse = async (
     host: document.host,
     entered: document.entered,
     ...(document.binding === undefined ? {} : { binding: document.binding }),
+    mark: document.mark,
     preload: document.entered ? [] : app,
   });
   // The document's own inline scripts by hash, the App's modules by the

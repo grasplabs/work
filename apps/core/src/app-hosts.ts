@@ -79,7 +79,10 @@ import { inertAppPolicy } from "./security-headers.ts";
 // forgot what it kept before: a frame closed on the way sets none, and the
 // next open forgets again. Then the frame runs the App. Where the open
 // already carries the cookie of the session its code is for, the
-// document says so (`entered`) and the frame doesn't enter again.
+// document says so (`entered`) and the frame doesn't enter again; it
+// forgets only what its own tab kept (`sessionStorage`), which an entry
+// in another tab never reached, unless the tab holds this session's mark
+// at this address (`tabMarkOf`), kept as the tab last forgot.
 //
 // The cookie names the person and the session, under core's MAC over
 // those and the host, and has no time of its own: every request it
@@ -153,6 +156,31 @@ const cookieName = "__Host-grasp-app";
 const cookiePurpose = "grasp-os app address cookie";
 
 const encoder = new TextEncoder();
+
+/** What a tab's mark's MAC key is for (`tabMarkOf`). */
+const tabMarkPurpose = "grasp-os app address tab mark";
+
+/**
+ * The mark of `session` at the App's address `host`: what a frame's
+ * start-up script keeps in its tab's `sessionStorage` once that tab forgot
+ * what it kept there for anyone else (page-frame.ts). A MAC of core's
+ * over the host, the person and the session: the same for each open of
+ * theirs there, another for anyone else's, and nothing any code at the
+ * address can make, or learn anything of the session from.
+ */
+const tabMarkOf = async (
+  env: Env,
+  host: string,
+  { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
+): Promise<string> => {
+  const key = await derivedHmacKey(env, tabMarkPurpose, ["sign"]);
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(canonicalJson([host, userId, sessionId]))
+  );
+  return toBase64Url(new Uint8Array(mac));
+};
 
 /** Whose `session` a frame on `host` runs for, signed (`cookieName`'s value). */
 const cookieValue = async (
@@ -471,6 +499,7 @@ const openResponse = async (
     draft,
     entered,
     ...(binding === undefined ? {} : { binding }),
+    mark: await tabMarkOf(env, url.host, grant),
     language: url.searchParams.get("lang") ?? "",
   });
   if (!response.ok) {

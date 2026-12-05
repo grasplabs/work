@@ -22,6 +22,7 @@ import {
   frameDocument,
   fromFrame,
   loadFrame,
+  markOf,
   moduleKeyOf,
   modulePartsOf,
   policyOf,
@@ -85,6 +86,12 @@ const expiredCodes = async (): Promise<number> =>
   )
     .bind(Date.now())
     .first<number>("left")) ?? 0;
+
+/** The mark `bundle`'s document keeps in its tab. */
+const markAt = async (bundle: Framed): Promise<string | undefined> => {
+  const document = await frameDocument(bundle);
+  return markOf(await document.text());
+};
 
 /** A builder's App, published with `files`. */
 const published = async () => {
@@ -1241,6 +1248,27 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       sealElsewhere: 403,
       // Refused with another's value, its own still enters.
       theirsStill: 200,
+    });
+  });
+
+  it("hands each open the mark of its person's session at its address alone, the same at each of theirs", async () => {
+    const { builder, app } = await published();
+    const other = await signedInApi(idp, "admin");
+    const first = await markAt(await builder.api.pages.open(app));
+    const again = await markAt(await builder.api.pages.open(app));
+    const draft = await markAt(await builder.api.apps.preview.open(app));
+    const theirs = await markAt(await other.api.pages.open(app));
+
+    expect({
+      marked: typeof first === "string" && first.length > 0,
+      same: again === first,
+      draftApart: draft !== first,
+      theirsApart: theirs !== first,
+    }).toStrictEqual({
+      marked: true,
+      same: true,
+      draftApart: true,
+      theirsApart: true,
     });
   });
 
