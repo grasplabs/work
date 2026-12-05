@@ -125,8 +125,8 @@ const stoppedRun = async (clientId: string, physicalName: string) => {
     setup: {
       code: html.includes("foreign_resource"),
       words: [
-        "A database or other resource the release needs is missing from the client",
-        "made again under its name, or another client",
+        "A database or other resource the release needs is missing from the organization",
+        "made again under its name, or another organization",
         "look in the account before releasing again",
       ].every((words) => html.includes(words)),
     },

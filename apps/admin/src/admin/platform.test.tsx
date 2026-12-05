@@ -97,6 +97,7 @@ const offboarded = (
     ),
     deletable: false,
     remaining: 3,
+    deleted: 0,
     emptying: [],
     ...overrides,
   };
@@ -120,6 +121,16 @@ const offboardedItem = (root: Element, name: string) => {
         : confirm.hasAttribute("disabled") ||
           confirm.getAttribute("aria-disabled") === "true",
   };
+};
+
+/** Presses Take it back on the Offboarded page `page` shows. */
+const takeBackOn = async (page: Awaited<ReturnType<typeof openAdmin>>) => {
+  await act(() => {
+    [...page.container.querySelectorAll<HTMLButtonElement>("main button")]
+      .find((button) => button.textContent === "Take it back")
+      ?.click();
+  });
+  await settle();
 };
 
 describe("Home's banner and Platform's Readiness", () => {
@@ -545,50 +556,75 @@ describe("Platform's Offboarded and Releases", () => {
     }).toStrictEqual({ confirm: false, waits: false, emptying: true });
   });
 
-  it("offers taking an offboarded client back while its retention runs, asks the deployer for it, and shows the list as it is after; not once its retention is over", async () => {
+  it("offers taking an organization back while its retention runs, asks the deployer for it, and shows the list as it is after; not once its retention is over, nor once deleting it began", async () => {
     let listed = [offboarded()];
     const page = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: () => listed,
       takeBackPlacedClientFn: () => {
         listed = [];
-        return { refused: null, deletion: null };
+        return { runId: "gone-p1", refused: null };
       },
     });
-    const offer = page.main().includes("Taking it back runs its Grasp again");
-    await act(() => {
-      [...page.container.querySelectorAll<HTMLButtonElement>("main button")]
-        .find((button) => button.textContent === "Take it back")
-        ?.click();
-    });
-    await settle();
+    const offer = page
+      .main()
+      .includes("Taking it back deploys the release it should run now");
+    await takeBackOn(page);
     // Read before another page opens in its place.
-    const after = page.main().includes("No client is offboarded");
+    const after = page.main().includes("No organization is offboarded");
     const asked = page.calls
       .filter(({ fn }) => fn === "takeBackPlacedClientFn")
       .map(({ data }) => data);
     const due = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [offboarded({ deletable: true })],
     });
+    const dueOffer = due.main().includes("Take it back");
+    const begun = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded({ deleted: 2 })],
+    });
 
     expect({
       offer,
       asked,
       after,
-      due: due.main().includes("Take it back"),
+      due: dueOffer,
+      begun: {
+        offer: begun.main().includes("Take it back"),
+        says: offboardedItem(begun.container, "gone").text.includes(
+          "Deleting its Grasp and its data has begun."
+        ),
+      },
     }).toStrictEqual({
       offer: true,
       asked: [{ clientId: "gone" }],
       after: true,
       due: false,
+      begun: { offer: false, says: true },
     });
   });
 
-  it("says so when no client is offboarded", async () => {
+  it("says why taking an organization back was refused, the organization still listed", async () => {
+    const page = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded()],
+      takeBackPlacedClientFn: { runId: null, refused: "already_running" },
+    });
+    await takeBackOn(page);
+
+    expect({
+      said: page
+        .main()
+        .includes(
+          "Something is working on the organization right now, such as deleting its data"
+        ),
+      listed: offboardedItem(page.container, "gone").text !== "",
+    }).toStrictEqual({ said: true, listed: true });
+  });
+
+  it("says so when no organization is offboarded", async () => {
     const { main } = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [],
     });
 
-    expect(main()).toContain("No client is offboarded");
+    expect(main()).toContain("No organization is offboarded");
   });
 
   it("says a release that isn't one isn't there, asking the Worker nothing", async () => {

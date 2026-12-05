@@ -21,6 +21,8 @@
 
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import {
   AppShellHeader,
@@ -588,17 +590,35 @@ export const OrganizationPage = ({
 };
 
 /**
+ * Where offboarded organization `kept` stands, in plain words: stopped,
+ * its data kept until when and until then taken back; its retention over;
+ * or being deleted. Null when Platform doesn't list it.
+ */
+const offboardedWords = (kept: OffboardedClient | null): string => {
+  if (kept === null) {
+    return "It was offboarded.";
+  }
+  if (kept.deleted > 0 || kept.emptying.length > 0) {
+    return kept.remaining === 0
+      ? "Its Grasp and its data are deleted."
+      : "Its Grasp is stopped, and deleting its data has begun: someone at Grasp finishes it from Platform's Offboarded page.";
+  }
+  return kept.deletable
+    ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page. It can't be taken back any more.`
+    : `Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until ${formatTime(kept.deletableFrom)} UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there.`;
+};
+
+/**
  * An organization the admin offboarded: its core is stopped, so nothing of
- * it is read, on any of its sections. Platform keeps its data until
- * `keptUntil` (null when the admin no longer lists it), takes it back, or
- * deletes it.
+ * it is read, on any of its sections. Where it stands comes from
+ * Platform's Offboarded page (`kept`).
  */
 export const OffboardedPage = ({
   client,
-  keptUntil,
+  kept,
 }: {
   client: GridRow;
-  keptUntil: Date | null;
+  kept: OffboardedClient | null;
 }) => (
   <>
     <AdminHeader page={client.name} />
@@ -607,11 +627,7 @@ export const OffboardedPage = ({
       <Empty>
         <EmptyHeader>
           <EmptyTitle level={2}>{`${client.name} was offboarded`}</EmptyTitle>
-          <EmptyDescription>
-            {keptUntil === null
-              ? "Its Grasp is stopped: nothing of it runs, and its people can't reach it."
-              : `Its Grasp is stopped: nothing of it runs, and its people can't reach it. Its data is kept until ${formatTime(keptUntil)} UTC, then deleted. Until then, it can be taken back.`}
-          </EmptyDescription>
+          <EmptyDescription>{offboardedWords(kept)}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           {/* A link that looks like a button: it is announced as the link it is. */}

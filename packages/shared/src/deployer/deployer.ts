@@ -26,6 +26,7 @@ import type {
   OffboardResult,
   PlaceResult,
   ProvisioningProgress,
+  TakeBackResult,
 } from "./hosting.ts";
 import {
   provisionInputSchema,
@@ -242,7 +243,7 @@ export interface ActAnswers {
   placeAndProvision: PlaceResult;
   retryProvisioning: PlaceResult;
   offboard: OffboardResult;
-  takeBack: OffboardResult;
+  takeBack: TakeBackResult;
   deleteResources: OffboardResult;
   discard: DiscardResult;
   applySettings: SettingsChange;

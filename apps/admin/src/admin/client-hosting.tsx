@@ -129,7 +129,7 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
     return (
       <FormStack>
         <Text>
-          {`Offboarding stops its Grasp at once: its people can't reach it, and it runs, sends and costs nothing. A page someone already has open can go on working until it's closed. Its data is kept for ${retentionDays} days, then deleted; until then, it can be taken back.`}
+          {`Offboarding stops its Grasp at once: everyone signed in to it is signed out within seconds, its people can't reach it, and nothing of it runs or sends anything. Only its data stays stored, which still costs a little, for ${retentionDays} days; until then it can be taken back. After that, someone at Grasp deletes it from Platform's Offboarded page.`}
         </Text>
         <Field orientation="horizontal">
           <Checkbox
@@ -163,7 +163,7 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
   }
   return (
     <Text>
-      {`Offboarded on ${formatTime(offboardedAt)} UTC: its Grasp is stopped. Platform's Offboarded page takes it back, or deletes its data once its ${retentionDays} days are over.`}
+      {`Offboarded on ${formatTime(offboardedAt)} UTC: its Grasp is stopped. Platform's Offboarded page takes it back, and once its ${retentionDays} days are over, someone at Grasp deletes its data there.`}
     </Text>
   );
 };

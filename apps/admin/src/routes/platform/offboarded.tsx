@@ -28,37 +28,39 @@ import {
 import { fetchOffboardedClients } from "../../admin/deployer-reads.ts";
 import { PageLoading } from "../../admin/failure.tsx";
 import { formatTime } from "../../admin/format.ts";
-import { offboardRefusals } from "../../admin/hosting-refusals.ts";
+import {
+  offboardRefusals,
+  takeBackRefusals,
+} from "../../admin/hosting-refusals.ts";
 import { PlatformPage, platformCrumb } from "../../admin/platform-nav.tsx";
 import { Actions, Failure, FormStack } from "../../admin/setup-parts.tsx";
 import { thenRefresh, useAction } from "../../use-action.ts";
 
 /**
- * Taking one offboarded client back while its retention runs: its release
- * runs again on everything it kept, and it leaves this page.
+ * Taking one offboarded organization back while its retention runs: the
+ * release it should run now goes up onto everything it kept, and once
+ * that started it leaves this page. A refusal leaves the page as it is,
+ * saying why.
  */
 const TakeBack = ({ client }: { client: OffboardedClient }) => {
   const router = useRouter();
-  const { busy, failure, run } = useAction(offboardRefusals);
+  const { busy, failure, run } = useAction(takeBackRefusals);
   const takeBack = () => {
-    void run(
-      async () =>
-        await thenRefresh(
-          async () =>
-            await takeBackPlacedClientFn({
-              data: { clientId: client.clientId },
-            }),
-          async () => {
-            await router.invalidate({ sync: true });
-          }
-        )
-    );
+    void run(async () => {
+      const result = await takeBackPlacedClientFn({
+        data: { clientId: client.clientId },
+      });
+      if (result.refused === null) {
+        await router.invalidate({ sync: true });
+      }
+      return result;
+    });
   };
   return (
     <FormStack>
       <Text size="sm">
-        Taking it back runs its Grasp again, with everything it kept, and its
-        people can reach it again.
+        Taking it back deploys the release it should run now onto everything it
+        kept, and its people can sign in to it again.
       </Text>
       <Actions>
         <Button disabled={busy} onClick={takeBack} size="sm" variant="outline">
@@ -70,8 +72,18 @@ const TakeBack = ({ client }: { client: OffboardedClient }) => {
   );
 };
 
+/** Where offboarded `client` stands, in a sentence: stopped, its data kept or deletable, or being deleted. */
+const standingOf = (client: OffboardedClient, begun: boolean): string => {
+  if (begun) {
+    return "Deleting its Grasp and its data has begun.";
+  }
+  return client.deletable
+    ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data may be deleted now.`
+    : `Its Grasp is stopped. Its data is kept until ${formatTime(client.deletableFrom)} UTC.`;
+};
+
 /**
- * Deleting one offboarded client's resources: once their retention is
+ * Deleting one offboarded organization's resources: once their retention is
  * over, with staff confirming that no export of it was made, until the
  * export exists (GRA-413). Before then the button is off, saying from
  * when. A bucket still holding objects expires them, and deleting again
@@ -86,6 +98,7 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
   const name = `${client.name} (${client.clientId})`;
   const more =
     client.remaining > 0 || deleted !== null || client.emptying.length > 0;
+  const begun = client.deleted > 0 || client.emptying.length > 0;
   const remove = () => {
     void run(async () => {
       const result = await thenRefresh(
@@ -105,13 +118,13 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
   return (
     <li aria-labelledby={heading} {...stylex.props(styles.client)}>
       <SectionHeader
-        description={`Offboarded on ${formatTime(client.offboardedAt)} UTC from ${client.destinationId}. Its Grasp is stopped. Its resources are kept until ${formatTime(client.deletableFrom)} UTC; ${client.remaining} are still there.`}
+        description={`Offboarded on ${formatTime(client.offboardedAt)} UTC from ${client.destinationId}. ${standingOf(client, begun)} ${client.remaining} of its resources are still there.`}
         id={heading}
         size="sm"
         title={name}
         variant="group"
       />
-      {client.deletable ? null : <TakeBack client={client} />}
+      {client.deletable || begun ? null : <TakeBack client={client} />}
       {more ? (
         <FormStack>
           {client.remaining === 0 ? null : (
@@ -171,7 +184,7 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
 };
 
 /**
- * Platform's Offboarded page: every client staff offboarded from a
+ * Platform's Offboarded page: every organization staff offboarded from a
  * hosting destination, when, taking it back while its retention runs, and
  * deleting its resources once it's over
  * (apps/deployer/src/hosting/offboarding.ts). An offboarded client's page
@@ -181,7 +194,7 @@ const OffboardedPage = () => {
   const offboarded = Route.useLoaderData();
   return (
     <PlatformPage
-      description={`Clients offboarded from a hosting destination: each one's Grasp is stopped. Their resources are kept for ${retentionDays} days, then deleted here, one client at a time, by someone at Grasp. Until then, a client can be taken back.`}
+      description={`Organizations offboarded from a hosting destination: each one's Grasp is stopped, and only its data is kept. For ${retentionDays} days an organization can be taken back; after that, someone at Grasp deletes its data here, one organization at a time.`}
       parents={[platformCrumb]}
       title="Offboarded"
     >
@@ -189,10 +202,10 @@ const OffboardedPage = () => {
         <Empty>
           <EmptyHeader>
             <EmptyMedia icon={ArchiveIcon} />
-            <EmptyTitle>No client is offboarded</EmptyTitle>
+            <EmptyTitle>No organization is offboarded</EmptyTitle>
             <EmptyDescription>
-              A client offboarded from its Setup shows here, until its resources
-              are deleted.
+              An organization offboarded from its Setup shows here, until its
+              data is deleted.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

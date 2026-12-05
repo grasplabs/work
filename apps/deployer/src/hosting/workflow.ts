@@ -126,7 +126,7 @@ const newAttemptId = (clientId: string): string =>
  * back. Refused (`already_running`) while another runner is still going,
  * and when another claim got there first. Returns the attempt's id.
  */
-const startAttempt = async (
+export const startAttempt = async (
   env: Env,
   staff: Actor,
   clientId: string,

@@ -456,28 +456,30 @@ describe("an organization's sections without its core", () => {
     deletableFrom: new Date("2027-03-01T09:30:00Z"),
     deletable: false,
     remaining: 9,
+    deleted: 0,
     emptying: [],
   };
+
+  /** Gone's page at `path`, Platform listing it as `kept`. */
+  const openGone = async (path: string, kept: OffboardedClient) =>
+    await openAdmin(`/organizations/${gone.id}${path}`, {
+      fetchClientGrid: [gone],
+      fetchClientAdmin: null,
+      fetchOffboardedClients: [kept],
+      ...sectionAnswers,
+    });
 
   it.each(["", "/details", "/setup"])(
     "says an offboarded organization was offboarded and is stopped on its page at '%s', with until when its data is kept, and leaves it out of the sidebar",
     async (path) => {
-      const { container, main } = await openAdmin(
-        `/organizations/${gone.id}${path}`,
-        {
-          fetchClientGrid: [gone],
-          fetchClientAdmin: null,
-          fetchOffboardedClients: [goneKept],
-          ...sectionAnswers,
-        }
-      );
+      const { container, main } = await openGone(path, goneKept);
       const sidebar =
         container.querySelector('[data-slot="sidebar"]')?.textContent ?? "";
 
       expect({
         said: main().includes(`${gone.name} was offboarded`),
         stopped: main().includes(
-          "Its Grasp is stopped: nothing of it runs, and its people can't reach it. Its data is kept until 1 Mar 2027, 09:30 UTC, then deleted."
+          "Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until 1 Mar 2027, 09:30 UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there."
         ),
         toOffboarded:
           container.querySelector('main a[href="/platform/offboarded"]') !==
@@ -491,6 +493,32 @@ describe("an organization's sections without its core", () => {
       });
     }
   );
+
+  it("says what is true of an offboarded organization once its retention is over, and once its data is being deleted or deleted", async () => {
+    const over = await openGone("", { ...goneKept, deletable: true });
+    const overSays = over.main();
+    const deleting = await openGone("", { ...goneKept, deleted: 3 });
+    const deletingSays = deleting.main();
+    const deleted = await openGone("", {
+      ...goneKept,
+      deleted: 9,
+      remaining: 0,
+    });
+
+    expect({
+      over: overSays.includes(
+        "its data is kept until someone at Grasp deletes it from Platform's Offboarded page. It can't be taken back any more."
+      ),
+      deleting: deletingSays.includes("deleting its data has begun"),
+      deleted: deleted.main().includes("Its Grasp and its data are deleted."),
+      stoppedOnceDeleted: deleted.main().includes("Its Grasp is stopped"),
+    }).toStrictEqual({
+      over: true,
+      deleting: true,
+      deleted: true,
+      stoppedOnceDeleted: false,
+    });
+  });
 
   it("has no page for a section an organization doesn't have", async () => {
     const missing = await openAt(

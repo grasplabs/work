@@ -515,7 +515,7 @@ describe("the Discord alert card", () => {
       {
         title: "Setup needs a person: Acme",
         description: [
-          "Setting up Acme stopped at <t:1795851192:t>: its release can't go there. That release lacks a Durable Object migration the client's scripts ran, which they never go back past: pick a later release.",
+          "Setting up Acme stopped at <t:1795851192:t>: its release can't go there. That release lacks a Durable Object migration the organization's scripts ran, which they never go back past: pick a later release.",
           "It resumes by itself once a release that fixes this reaches its channel.",
         ],
         color: red,

@@ -196,6 +196,8 @@ export interface OffboardedClient {
   deletable: boolean;
   /** Its resources still in its destination, as its inventory records them. */
   remaining: number;
+  /** Its resources deleted from its destination: more than none once deleting it began. */
+  deleted: number;
   /**
    * Its buckets a deletion found holding objects and emptied, still
    * recorded in its destination: read from what was audited
@@ -225,12 +227,10 @@ export const offboardingErrorCodes = [
   "routing_unconfigured",
   /** The router's map gives its hostname another client: left as it is. */
   "hostname_not_ours",
-  /** Taking back a client whose Workers ran no one release: there's nothing to run again. */
+  /** Taking back a client with no release to run: its channel has none, and it ran none. */
   "nothing_deployed",
   /** Taking back a client whose retention is over: its resources may be deleted. */
   "retention_over",
-  /** Taken back, active again, but applying its settings was refused: it stays stopped. */
-  "release_not_started",
 ] as const;
 
 export type OffboardingErrorCode = (typeof offboardingErrorCodes)[number];
@@ -371,7 +371,15 @@ export interface Deletion {
   emptying: string[];
 }
 
-/** What offboarding, taking back or deleting answers: what it did, or why it was refused. */
+/** Why taking a client back was refused: as provisioning, or as offboarding. */
+export type TakeBackRefusal = PlaceRefusal | OffboardingErrorCode;
+
+/** What taking a client back answers: the provisioning attempt it started, or why it was refused. */
+export type TakeBackResult =
+  | { runId: string; refused: null }
+  | { runId: null; refused: TakeBackRefusal };
+
+/** What offboarding or deleting answers: what it did, or why it was refused. */
 export type OffboardResult =
   | { refused: null; deletion: Deletion | null }
   | { refused: OffboardingErrorCode; deletion: null };

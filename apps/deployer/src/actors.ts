@@ -165,11 +165,18 @@ export const actors: {
       await offboardPlacedClient(env, staff, clientId);
       return null;
     }),
-  takeBack: async (env, staff, { clientId }) =>
-    await offboarding(async () => {
-      await takeBackPlacedClient(env, staff, clientId);
-      return null;
-    }),
+  takeBack: async (env, staff, { clientId }) => {
+    try {
+      return await attempt(
+        async () => await takeBackPlacedClient(env, staff, clientId)
+      );
+    } catch (error) {
+      if (error instanceof OffboardingError) {
+        return { runId: null, refused: error.code };
+      }
+      throw error;
+    }
+  },
   deleteResources: async (env, staff, { clientId, exportConfirmed }) =>
     await offboarding(
       async () =>

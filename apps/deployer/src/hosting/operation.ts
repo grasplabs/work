@@ -117,6 +117,7 @@ import {
   appliedMigrationNames,
   isUploadReplay,
   removeTargetSecrets,
+  secretNamesOf,
   targetMigrationState,
   targetSettings,
   uploadTargetAssets,
@@ -833,6 +834,60 @@ export const startedAs = (started: {
   sql`EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${clientProvisions.id} = ${started.operationId} AND ${clientProvisions.change} = ${started.change})`;
 
 /**
+ * The status a start expects of client `held.clientId`, whether it finds
+ * the change started already (`hasAlready`), what else it is conditional
+ * on, and what it records beside, in the same batch. One that takes the
+ * client back (`takeBack`) expects it offboarded, always starts, only while
+ * it's still offboarded within its retention, and records it active again
+ * under the same condition; any other expects it active.
+ */
+const startState = (
+  db: AdminDatabase,
+  held: HeldClient,
+  {
+    takeBack,
+    rollback,
+    again,
+  }: {
+    takeBack: { keptSince: Date } | undefined;
+    rollback: boolean | undefined;
+    again: boolean | undefined;
+  },
+  now: Date
+): {
+  expected: "active" | "offboarded";
+  already: (operation: Operation, target: string) => boolean;
+  condition: SQL | undefined;
+  records: BatchItem<"sqlite">[];
+} => {
+  if (takeBack === undefined) {
+    return {
+      expected: "active",
+      already: (operation, target) =>
+        hasAlready(operation, target, { rollback, again }),
+      condition: undefined,
+      records: [],
+    };
+  }
+  const offboarded = and(
+    eq(clients.id, held.clientId),
+    eq(clients.status, "offboarded"),
+    gt(clients.offboardedAt, takeBack.keptSince)
+  );
+  return {
+    expected: "offboarded",
+    already: () => false,
+    condition: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${offboarded})`,
+    records: [
+      db
+        .update(clients)
+        .set({ status: "active", offboardedAt: null, updatedAt: now })
+        .where(and(offboarded, stillHolds(held))),
+    ],
+  };
+};
+
+/**
  * Takes active client `held.clientId`'s one operation to release
  * `releaseId`, as `actor`, and returns its id (spec 40.3): a later
  * release, or with `rollback` the one it ran before (spec 40.4). Every
@@ -865,6 +920,11 @@ export const startedAs = (started: {
  * the claim or the operation changed as it started
  * (`operation_running`). `cause` goes in the audit event, as when a
  * failed rollout restores the release before (src/rollout/org-rollout.ts).
+ *
+ * With `takeBack`, the client is offboarded rather than active, offboarded
+ * after `takeBack.keptSince` (src/hosting/offboarding.ts): the start
+ * always starts, and records the client active again in the same batch,
+ * only while it is still so offboarded: never one without the other.
  */
 export const startClientRelease = async (
   db: AdminDatabase,
@@ -878,6 +938,7 @@ export const startClientRelease = async (
     what,
     cause,
     alongside,
+    takeBack,
   }: {
     releaseId?: string;
     rollback?: boolean;
@@ -896,18 +957,23 @@ export const startClientRelease = async (
       operationId: string;
       change: number;
     }) => BatchItem<"sqlite">[];
+    /** Taking back a client offboarded after `keptSince`. */
+    takeBack?: { keptSince: Date };
   }
 ): Promise<{ operationId: string; releaseId: string; change: number }> => {
   const { clientId } = held;
+  const now = new Date();
+  const state = startState(db, held, { takeBack, rollback, again }, now);
+  const { expected } = state;
   const client = await db
     .select({ status: clients.status })
     .from(clients)
     .where(eq(clients.id, clientId))
     .get();
-  if (client?.status !== "active") {
+  if (client?.status !== expected) {
     throw new ProvisionOperationError(
       "client_not_active",
-      `${clientId} isn't active`
+      `${clientId} isn't ${expected}`
     );
   }
   const operation = await provisionOf(db, clientId);
@@ -941,7 +1007,7 @@ export const startClientRelease = async (
       `${clientId} has no release before ${operation.releaseId}`
     );
   }
-  if (hasAlready(operation, target, { rollback, again })) {
+  if (state.already(operation, target)) {
     return {
       operationId: operation.id,
       releaseId: target,
@@ -961,7 +1027,6 @@ export const startClientRelease = async (
   if (target === operation.releaseId) {
     ({ previousReleaseId } = operation);
   }
-  const now = new Date();
   // Conditional on the claim, and the operation as read: a start that lost
   // either starts nothing.
   const started = await actIfChanged(
@@ -992,7 +1057,8 @@ export const startClientRelease = async (
           eq(clientProvisions.status, operation.status),
           eq(clientProvisions.releaseId, operation.releaseId),
           eq(clientProvisions.change, operation.change),
-          stillHolds(held)
+          stillHolds(held),
+          state.condition
         )
       ),
     {
@@ -1005,8 +1071,13 @@ export const startClientRelease = async (
         ...(cause === undefined ? {} : { cause }),
       },
     },
-    alongside?.({ operationId: operation.id, change: operation.change + 1 }) ??
-      []
+    [
+      ...(alongside?.({
+        operationId: operation.id,
+        change: operation.change + 1,
+      }) ?? []),
+      ...state.records,
+    ]
   );
   if (!started) {
     throw new ProvisionOperationError(
@@ -2101,14 +2172,6 @@ const holdsExactly = (
   present: ReadonlySet<string>
 ): boolean =>
   given.size === present.size && [...given].every((name) => present.has(name));
-
-/** The names of the secrets a script holds, text and keys, as its `settings` read back. */
-const secretNamesOf = (settings: TargetSettings): Set<string> =>
-  new Set(
-    settings.bindings
-      .filter(({ type }) => type === "secret_text" || type === "secret_key")
-      .map(({ name }) => name)
-  );
 
 /**
  * Whether Worker `app`'s script, read as `state` (`digest`, `liveDigest`),

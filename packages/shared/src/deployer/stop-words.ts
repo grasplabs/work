@@ -14,8 +14,8 @@ import type {
 export const inventoryWords: Readonly<Record<InventoryErrorCode, string>> = {
   destination_unknown: "There's no such destination.",
   placement_changed:
-    "The client is placed elsewhere already: moving it is a migration, not a placement.",
-  not_placed: "The client isn't placed yet.",
+    "The organization is placed elsewhere already: moving it is a migration, not a placement.",
+  not_placed: "The organization isn't placed yet.",
   bucket_jurisdiction: "The release binds a bucket without naming it.",
   unsupported_durable_object_migration:
     "The release renames or transfers a Durable Object class, which needs a decision first.",
@@ -24,37 +24,37 @@ export const inventoryWords: Readonly<Record<InventoryErrorCode, string>> = {
   resource_conflict:
     "A resource is recorded differently from what the release needs of it.",
   resource_missing:
-    "A binding needs a resource the client's inventory doesn't have, or hasn't observed yet.",
+    "A binding needs a resource the organization's inventory doesn't have, or hasn't observed yet.",
   // One code for a database a person deleted and one that isn't the one
   // recorded (apps/deployer/src/hosting/operation.ts): the words hold for both.
   foreign_resource:
-    "A database or other resource the release needs is missing from the client's account, or isn't the one recorded as its own (made again under its name, or another client's): look in the account before releasing again.",
+    "A database or other resource the release needs is missing from the organization's account, or isn't the one recorded as its own (made again under its name, or another organization's): look in the account before releasing again.",
   unsupported_binding: "The release has a binding the admin doesn't map.",
   resource_unnamed:
-    "The release has a resource the client naming scheme doesn't name: add it to the names module first.",
+    "The release has a resource the naming scheme for organizations doesn't name: add it to the names module first.",
   unknown_placeholder:
     "The release names a placeholder the admin doesn't fill.",
   destination_unsupported:
     "The admin doesn't provision in that destination: it has no Cloudflare account or namespace recorded.",
   unowned_resource:
-    "A resource exists under one of the client's names, but no run of this client asked for it: find out whose it is.",
+    "A resource exists under one of the organization's names, but no run of this organization asked for it: find out whose it is.",
   resource_outside_jurisdiction:
     "Cloudflare reports a resource outside the jurisdiction the inventory records.",
-  runner_replaced: "Another attempt took the client over.",
+  runner_replaced: "Another attempt took the organization over.",
 };
 
 /** Why an operation stopped, by its own code. */
 export const operationWords: Readonly<
   Record<ProvisionOperationErrorCode, string>
 > = {
-  client_unknown: "There's no such client.",
+  client_unknown: "There's no such organization.",
   destination_other_stage:
-    "That destination is in the other stage's clients' namespace: the deployer places clients only in its own.",
+    "That destination is in the other stage's namespace for organizations: the deployer places organizations only in its own.",
   stage_unset:
     "The deployer's STAGE is neither staging nor production, so it runs no operation: set it in apps/deployer/wrangler.jsonc, then start again.",
   release_not_imported: "That release isn't imported.",
   operation_release_changed:
-    "It's live already, or its provisioning changed release as this started: provisioning never changes what a live client runs.",
+    "It's live already, or its provisioning changed release as this started: provisioning never changes what a live organization runs.",
   unknown_worker: "The release has a Worker other than core and connect.",
   wfp_binding_unqualified:
     "A Worker has a binding Workers for Platforms doesn't document for user Workers.",
@@ -86,10 +86,10 @@ export const operationWords: Readonly<
     "A step ran before the one it follows finished for this change: resume it, and every step runs in order.",
   probe_starts_open:
     "The release's core doesn't start a company closed for its onboarding, so its address stays unpublished: put it on a release that does.",
-  runner_replaced: "Another attempt took the client over.",
+  runner_replaced: "Another attempt took the organization over.",
   operation_gone: "The operation's record was gone before it was done.",
   client_not_active:
-    "The client isn't live: provision it first, then release it.",
+    "The organization isn't live: provision it first, then release it.",
   operation_running:
     "Its operation is still running: wait for it to end, or resume it if it stopped.",
   nothing_to_roll_back:
@@ -97,11 +97,11 @@ export const operationWords: Readonly<
   rollback_past_migration:
     "The release since added Durable Object migrations, which a script never goes back past: release a fix instead.",
   release_behind_migration:
-    "That release lacks a Durable Object migration the client's scripts ran, which they never go back past: pick a later release.",
+    "That release lacks a Durable Object migration the organization's scripts ran, which they never go back past: pick a later release.",
   rollback_past_chat_storage:
-    "The release since changed how chats are stored, and the release before can't read them, so the client stays where it is: release a fix instead.",
+    "The release since changed how chats are stored, and the release before can't read them, so the organization stays where it is: release a fix instead.",
   release_behind_chat_storage:
-    "That release can't read the chats the client's release stores, which changed how they're stored since: pick a later release.",
+    "That release can't read the chats the organization's release stores, which changed how they're stored since: pick a later release.",
   release_older_than_config:
     "This organization runs an older release. Deploy a current release to it now: until then nothing else goes out to it, and a secret's rotation, a leaked secret's too, isn't done there: it still accepts the previous secret.",
   admin_older_than_release:
@@ -120,7 +120,7 @@ export const operationWords: Readonly<
  */
 const startWords: Readonly<Record<string, string>> = {
   client_domain_unset:
-    "The deployer has no CLIENT_DOMAIN set, so it deploys no client: set it in apps/deployer/wrangler.jsonc, then resume.",
+    "The deployer has no CLIENT_DOMAIN set, so it deploys no organization: set it in apps/deployer/wrangler.jsonc, then resume.",
   run_errored:
     "Its attempt failed without recording why (it may have crashed or run out of retries): resume it, and look at the attempt's run if it fails again.",
   run_terminated: "Its attempt was stopped before it finished: resume it.",

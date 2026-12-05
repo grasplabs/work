@@ -11,9 +11,7 @@ import { OffboardedPage, OrganizationPage } from "../../admin/organization.tsx";
 const Organization = () => {
   const loaded = Route.useLoaderData();
   if (loaded.state === "offboarded") {
-    return (
-      <OffboardedPage client={loaded.client} keptUntil={loaded.keptUntil} />
-    );
+    return <OffboardedPage client={loaded.client} kept={loaded.kept} />;
   }
   // Keyed by the organization: another's answer never shows in its place.
   return (
@@ -35,8 +33,8 @@ const Organization = () => {
  * it, read once and reused while fresh: moving between its sections asks
  * its core nothing (src/admin/org-loads.ts). One the admin doesn't know
  * is a page that isn't there: a client is recorded as it's added, before
- * anything runs. One offboarded says so, and until when its data is kept,
- * and its core isn't asked. Under
+ * anything runs. One offboarded says so, and where its data stands, and
+ * its core isn't asked. Under
  * organizations/, not beside the admin's sections: a client may be named
  * `platform`.
  *
@@ -61,11 +59,7 @@ export const Route = createFileRoute("/organizations/$clientId")({
       context.reads.forget(client.id);
       const offboarded = await fetchOffboardedClients();
       const kept = offboarded.find(({ clientId }) => clientId === client.id);
-      return {
-        state: "offboarded" as const,
-        client,
-        keptUntil: kept?.deletableFrom ?? null,
-      };
+      return { state: "offboarded" as const, client, kept: kept ?? null };
     }
     const { read } = await readOrganization({
       reads: context.reads,
