@@ -168,29 +168,6 @@ export interface ReadEvent {
 }
 
 /**
- * `event`, read at `source` on `connection` with the data of `action`, as
- * connect's outbox keeps it for core (core's
- * `deliveredConnectorEventSchema`), its ID the one it is delivered under
- * (events.ts `eventIdOf`).
- */
-export const outboxedEventJson = (
-  source: EventSource,
-  connection: Connection,
-  action: string,
-  event: ReadEvent
-): string =>
-  JSON.stringify({
-    id: event.id,
-    connection: connection.id,
-    owner: connection.ownerUserId,
-    ...(source.resource === "" ? {} : { resource: source.resource }),
-    action,
-    type: source.type,
-    payload: event.payload,
-    ...(event.stamp === undefined ? {} : { stamp: event.stamp }),
-  });
-
-/**
  * The stamp of a message whose headers are `headers` (`stampHeader`): the
  * first such header that is a stamp (`stampPattern`); none otherwise.
  */

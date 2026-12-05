@@ -6,6 +6,8 @@ import {
 import type { SyncMode, SyncPollResult } from "@grasp-os/runtime/connector";
 import type { Json } from "@grasp-os/shared/json";
 import {
+  maxEventDataBytes,
+  maxEventIdLength,
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
@@ -42,7 +44,9 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //    outside input (declared-events.ts `pollDeclaredSync`). A page that
 //    failed stages nothing and sends nothing; the next poll reads it
 //    again. A `restart` gives up the listing under way (`restart()`); a
-//    second one before a listing finished fails the source.
+//    second one before a page of changes committed since fails the
+//    source, so does one on the checkpoint the restart's own listing
+//    ended with.
 // 3. Staged in the index, each record by its hash, which answers what
 //    changed: an unchanged record is never sent again. Each record the
 //    page left out is kept as the index has it, never deleted. Not for a
@@ -84,11 +88,47 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   checkpoint, never deleting everything (GRA-2471 decides more).
 
 /**
- * The most parts a page is written as: each holds a record or an ID at
- * least, and a page has at most `maxPollEvents` of each. So the outbox
- * needs room for as many events before a sync's source is read.
+ * The most characters of a part's JSON around its records and IDs: the
+ * widest sequence, and part numbers no wider than a page's records and
+ * IDs, as each part holds one at least.
  */
-export const pagePartsMax = 2 * maxPollEvents;
+const partBaseLength = JSON.stringify({
+  sequence: Number.MAX_SAFE_INTEGER,
+  part: 2 * maxPollEvents,
+  parts: 2 * maxPollEvents,
+  records: [],
+  deleted: [],
+}).length;
+
+/**
+ * The most characters a record takes in a part, with its comma: its JSON
+ * is at most `maxEventDataBytes` of UTF-8 (the runtime's check), and no
+ * character of JSON takes fewer bytes than the UTF-16 units it counts.
+ */
+const recordLengthMax = maxEventDataBytes + 1;
+
+/**
+ * The most characters a deleted ID takes in a part: at most
+ * `maxEventIdLength` UTF-16 units, each escaped at worst as six (a
+ * control character's `\u` and four digits), its quotes and its comma.
+ */
+const idLengthMax = 6 * maxEventIdLength + 3;
+
+/**
+ * The most parts a page is written as (`partsOf`): 40 at these limits. A
+ * part is closed only when the next record or ID wouldn't fit, so each but
+ * the last holds more than the cap less its base and the largest item, of
+ * a page's `maxPollEvents` records and as many IDs at most. Events.ts
+ * reads a source only with room for this many in the outbox.
+ */
+export const pagePartsMax =
+  1 +
+  Math.floor(
+    (maxPollEvents * (recordLengthMax + idLengthMax)) /
+      (maxEventPayloadLength -
+        partBaseLength -
+        Math.max(recordLengthMax, idLengthMax))
+  );
 
 /** A page's record's `id`, a string as `syncPollResultSchemaOf` checked. */
 const idOf = (record: Record<string, Json>): string => {
@@ -156,21 +196,14 @@ const partsOf = (
   sequence: number,
   changes: Pick<RecordsChanged, "records" | "deleted">
 ): RecordsChanged[] => {
-  // The payload with the widest part numbers a page can have: each part
-  // is at most this and its records' and IDs' JSON, a comma each.
-  const base = JSON.stringify({
-    sequence,
-    part: pagePartsMax,
-    parts: pagePartsMax,
-    records: [],
-    deleted: [],
-  }).length;
+  // Each part is at most its base and its records' and IDs' JSON, a
+  // comma each.
   let current: Pick<RecordsChanged, "records" | "deleted"> = {
     records: [],
     deleted: [],
   };
   const parts = [current];
-  let length = base;
+  let length = partBaseLength;
   /** The part `item` goes in: the last, or a new one where it wouldn't fit. */
   const partFor = (item: Json): typeof current => {
     const size = JSON.stringify(item).length + 1;
@@ -180,7 +213,7 @@ const partsOf = (
     ) {
       current = { records: [], deleted: [] };
       parts.push(current);
-      length = base;
+      length = partBaseLength;
     }
     length += size;
     return current;
@@ -223,7 +256,7 @@ const stillReadFor = async (
  * events.ts is to keep of it and how to commit it, or why nothing was
  * staged (`NotStaged`), the source then read again by a later sync. A
  * `restart` gives up the listing under way, so the source lists from the
- * start; a second one before a listing finished fails the source
+ * start; a second one before a page of changes committed since fails the source
  * (`failsSource`), as does a listing that comes back to a checkpoint it
  * already reached, which is given up too.
  */
@@ -256,7 +289,7 @@ export const readSyncPage = async (
     }
     if ((await index.restart()) === "again") {
       throw new SourceError(
-        "The sync restarted again before a listing finished",
+        "The sync restarted again before it read any changes since its last restart",
         { resync: true, retryAfterMs: maxWaitMs, failsSource: true }
       );
     }

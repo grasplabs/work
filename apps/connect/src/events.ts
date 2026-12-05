@@ -55,7 +55,6 @@ import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,
   maxWaitMs,
-  outboxedEventJson,
   readMaxItems,
   requestBudget,
 } from "./event-kinds.ts";
@@ -109,9 +108,10 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // listener names one, by the same rule, a page a poll, staged in the
 // source's index and kept as `records.changed` (declared-syncs.ts): a
 // sync's source keeps no cursor here, is never primed, and reads its next
-// page only once core took the one before. It is read only while the
-// outbox has room for the most parts a page is written as
-// (declared-syncs.ts `pagePartsMax`), each an event like any other.
+// page only once core took the one before. It is read, as any source,
+// only while the outbox has room for a read (`eventsPerRead`), never less
+// than the most parts a page is written as (declared-syncs.ts
+// `pagePartsMax`), each an event like any other.
 //
 // Reads use the connection's token, which never leaves connect. A read
 // stops once it has `readMaxItems` items (at most a page more); more waits
@@ -829,7 +829,16 @@ const keepRead = async (
       .select(
         sql`SELECT ${crypto.randomUUID()}, ${JSON.stringify([source.id, event.id])},
           ${connection.id},
-          ${outboxedEventJson(source, connection, action, event)},
+          ${JSON.stringify({
+            id: event.id,
+            connection: connection.id,
+            owner: connection.ownerUserId,
+            ...(source.resource === "" ? {} : { resource: source.resource }),
+            action,
+            type: source.type,
+            payload: event.payload,
+            ...(event.stamp === undefined ? {} : { stamp: event.stamp }),
+          })},
           0, ${done.getTime()}, ${done.getTime()}
           WHERE NOT ${ownerErased(connection.id)}
             AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${sameCursor(source) ?? sql`0`})`
@@ -1098,10 +1107,10 @@ const readSource = async (
  * keeps it, and commits it once its keeping wrote: how many events it
  * kept, or `null` when the sync's budget ran out (the source is left as
  * it was, due, for a later sync; its staged page is replaced by the
- * next). The caller reads it only while the outbox has room for its
- * largest page (`pagePartsMax`). The source stays leased until the
- * commit, and is then due as the page says: at once with more to read,
- * else in a minute. A page staged for nothing (the index refused it, or
+ * next). The caller reads it only while the outbox has room for a read
+ * (`eventsPerRead`), never less than its largest page (`pagePartsMax`).
+ * The source stays leased until the commit, and is then due as the page
+ * says: at once with more to read, else in a minute. A page staged for nothing (the index refused it, or
  * the connection's owner's erasure began) keeps nothing; one whose
  * keeping wrote nothing (the source dropped, the erasure begun since) is
  * never committed, the source left leased. A listing that ends having
@@ -1205,15 +1214,6 @@ const readSyncSource = async (
     return 0;
   }
 };
-
-/**
- * Whether the outbox has `room` for what a read of `listened`'s source
- * can keep: always, by the time a source is read (`eventsPerRead`),
- * but for a sync's, which needs room for its largest page
- * (`pagePartsMax`), so a page is never read and staged for nothing.
- */
-const fits = (listened: Listened, room: number): boolean =>
-  listened.sync === undefined || room >= pagePartsMax;
 
 /**
  * Reads one source that is due as its kind is read: a sync's a page
@@ -1329,9 +1329,11 @@ const primeSource = async (
  * A read's events at most: `readMaxItems` items and a page past them, of
  * no more than 50 (the page size connect asks providers for); a Gmail
  * read takes exactly `readMaxItems` at most. A read that still found
- * more than the room left would keep nothing (`readSource`).
+ * more than the room left would keep nothing (`readSource`). A sync's
+ * page takes at most `pagePartsMax`, fewer, so one is never read and
+ * staged for nothing.
  */
-const eventsPerRead = readMaxItems + 50;
+const eventsPerRead = Math.max(readMaxItems + 50, pagePartsMax);
 
 /** What the outbox holds, up to `outboxMax`. */
 const outboxHeld = async (db: D1Database): Promise<number> => {
@@ -1506,7 +1508,7 @@ const pollDue = async (
       } else if (reading && budget.left < requestsPerRead) {
         reading = false;
         log.info("events.budget_spent", { left: budget.left });
-      } else if (reading && fits(listened, room)) {
+      } else if (reading) {
         // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
         const kept = await readDue(
           env,

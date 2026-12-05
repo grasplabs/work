@@ -18,7 +18,6 @@ import {
 import type { RunFilterStatus } from "./run-filter.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
 
-export { maxEventPayloadLength } from "./poll-limits.ts";
 export { runFilterStatuses } from "./run-filter.ts";
 export type { RunFilterStatus } from "./run-filter.ts";
 

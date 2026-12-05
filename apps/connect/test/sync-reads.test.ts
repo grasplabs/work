@@ -1,9 +1,11 @@
 import type { EventListener } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { maxEventPayloadLength } from "@grasp-os/shared/poll-limits";
 import {
   deliveredConnectorEventSchema,
   recordsChangedSchema,
 } from "@grasp-os/shared/workflows";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import {
   afterEach,
@@ -338,6 +340,21 @@ const moveTo = async (
   await index.commit(staged.pageId);
 };
 
+/**
+ * Has the changes checkpoint of connection `id`'s index expire, as a
+ * vendor expires a change token: the index keeps it, committing nothing,
+ * and the sync can no longer go on from it.
+ */
+const expire = async (id: string): Promise<void> => {
+  await runInDurableObject(indexOf(id), (_instance, state) => {
+    state.storage.sql.exec(
+      "UPDATE checkpoints SET checkpoint = ? WHERE stream = ?",
+      "expired",
+      "changes"
+    );
+  });
+};
+
 /** The audit events of reading a sync and of its failing. */
 const audited = async () => {
   const events = await audit.events();
@@ -401,7 +418,11 @@ const gate = () => {
   };
 };
 
-/** Each record exactly 16 KiB as JSON, the most a record may be. */
+/** How many bytes `text` takes as UTF-8. */
+const utf8Length = (text: string): number =>
+  new TextEncoder().encode(text).length;
+
+/** Each record as near 16 KiB of UTF-8 JSON as `fill` allows, the most a record may be. */
 const fullTitle = (dealId: number, fill: string): string => {
   const record = {
     id: String(dealId),
@@ -417,7 +438,9 @@ const fullTitle = (dealId: number, fill: string): string => {
     close_time: null,
     expected_close_date: null,
   };
-  return fill.repeat(16 * 1024 - JSON.stringify(record).length);
+  return fill.repeat(
+    Math.floor((16 * 1024 - JSON.stringify(record).length) / utf8Length(fill))
+  );
 };
 
 /** `count` events of `connection` in the outbox that core won't take for an hour. */
@@ -852,6 +875,69 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("fails the source when the sync restarts on the first changes read after the listing a restart began", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    await sync([listener]);
+    later();
+    // The listing from the start, whole in one page, ends.
+    await sync([listener]);
+    // Its checkpoint, from when it began, expired meanwhile.
+    await expire(id);
+    later();
+    await sync([listener]);
+    const failed = await theSource(id);
+    const failedEvents = await audited();
+    expect({
+      wait: failed.poll_at - Date.now(),
+      failures: failed.failures,
+      audited: failedEvents.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      wait: 60 * 60_000,
+      failures: 10,
+      audited: [["connection.events.failed", { type, failures: 10 }]],
+    });
+  });
+
+  it("lists from the start again, failing nothing, on a restart after changes were read since the last one", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    await sync([listener]);
+    later();
+    await sync([listener]);
+    later();
+    // A page of changes, read from the listing's checkpoint.
+    await sync([listener]);
+    await expire(id);
+    later();
+    await sync([listener]);
+    const restarted = await theSource(id);
+    const failedEvents = await audited();
+    expect({
+      failures: restarted.failures,
+      wait: restarted.poll_at - Date.now(),
+      lost: restarted.lost_at !== null,
+      failedEvents: failedEvents.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      failures: 1,
+      wait: 60_000,
+      lost: true,
+      failedEvents: [],
+    });
+  });
+
   it("lists from the start again, failing nothing, when the sync restarts in a listing begun because changes left a record out", async () => {
     const { id, listener } = await connected();
     putEach(1, 150);
@@ -1049,6 +1135,32 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("parts a page of text outside the BMP by the characters core counts, not its bytes", async () => {
+    const { listener } = await connected();
+    for (let dealId = 1; dealId <= 100; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "\u{1F4C8}") });
+    }
+    await sync([listener]);
+    const events = await delivered();
+    const parts = events
+      .map(({ payload }) => payload)
+      .toSorted((one, other) => one.part - other.part);
+    const json = parts.map((part) => JSON.stringify(part));
+    expect({
+      records: wholePage(events).records,
+      eachWithin: json.every((part) => part.length <= maxEventPayloadLength),
+      // Each but the last more than the cap in bytes: only the
+      // characters, as core counts them, fit it.
+      fullerThanBytesAllow: json
+        .slice(0, -1)
+        .every((part) => utf8Length(part) > maxEventPayloadLength),
+    }).toStrictEqual({
+      records: ids(1, 100),
+      eachWithin: true,
+      fullerThanBytesAllow: true,
+    });
+  });
+
   it("goes on reading another person's mail while many small pages wait for core", async () => {
     const mail = await mailConnected();
     const pages = [await connected(), await connected(), await connected()];
@@ -1059,6 +1171,33 @@ describe("a sync connect reads where a listener names it", () => {
     await sync(listeners);
     await fillOutbox(mail.id, 9800);
     google.receive(mail.address, gmailInvoice(1, Date.now()));
+    later();
+    await sync(listeners);
+    const { results } = await env.DB.prepare(
+      "SELECT count(*) AS mail FROM connector_events WHERE connection_id = ? AND id NOT LIKE 'filler-%'"
+    )
+      .bind(mail.id)
+      .all<{ mail: number }>();
+    expect(results).toStrictEqual([{ mail: 1 }]);
+  });
+
+  it("reads mail due behind as many syncs as a sync reads, with room for a read but less than many pages", async () => {
+    const mail = await mailConnected();
+    const pages = await Promise.all(
+      Array.from({ length: 25 }, async () => await connected())
+    );
+    const listeners = [mail.listener, ...pages.map(({ listener }) => listener)];
+    // The Gmail source primed, and every deals source read.
+    await sync(listeners);
+    await env.DB.prepare(
+      "UPDATE event_sources SET poll_at = CASE type WHEN ? THEN ? ELSE ? END"
+    )
+      .bind(type, Date.now() - 2 * 60_000, Date.now() - 60_000)
+      .run();
+    // Room for 170 events.
+    await fillOutbox(mail.id, 9830);
+    google.receive(mail.address, gmailInvoice(1, Date.now()));
+    await sync(listeners);
     later();
     await sync(listeners);
     const { results } = await env.DB.prepare(

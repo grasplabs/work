@@ -624,8 +624,9 @@ const syncPageSchema = z
  * A failed poll whose error's `data.code` is `restart` says its
  * checkpoint can't be gone on from: the next poll is a listing from null.
  * The reader counts the restarts and backs off between them; a second
- * `restart` before a listing finishes fails the source rather than
- * starting over again; and a listing whose page leads back to a
+ * `restart` before a page of changes was read since the first fails the
+ * source rather than starting over again, as the checkpoint a listing
+ * ends with may expire before it is read; and a listing whose page leads back to a
  * checkpoint it already reached fails the source too, as the server
  * can't tell (connect's sync-index.ts refuses such a page).
  */

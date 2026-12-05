@@ -62,8 +62,10 @@ const erasedTables = Object.values(schema).filter(
 //   it has as seen and unchanged, so a listing's end never deletes a
 //   record the connector couldn't pass on.
 // - Tell the index of a `restart` (`restart()`): it gives up the listing
-//   under way and answers whether the sync restarted already since a
-//   listing last finished, which the caller bounds.
+//   under way and answers whether the sync restarted already since it
+//   last committed a page of changes, which the caller bounds. A listing
+//   that ends doesn't count: its checkpoint, from when it began, may have
+//   expired by then, and a restart on it would list again for ever.
 // - On `cycle`, a listing whose page leads back to a checkpoint it
 //   already reached, `abandonListing()` and alert: it would never end.
 // - Bound a listing's retries; past the bound, `abandonListing()` and
@@ -456,7 +458,11 @@ const commitRecords = (
     setCheckpoint(tx, finishes ? "changes" : page.stream, page.checkpoint);
   }
   tx.update(state)
-    .set({ generation, seen, ...(finishes ? { restarted: false } : {}) })
+    .set({
+      generation,
+      seen,
+      ...(page.stream === "changes" ? { restarted: false } : {}),
+    })
     .where(eq(state.id, 1))
     .run();
   return "committed";
@@ -671,9 +677,9 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Takes the sync's `restart`: gives up any listing under way, as
    * `abandonListing` does, so the source lists from the start. `again`
-   * when it restarted already since a listing last finished, so the
-   * listing it is in began from a restart; `first` otherwise, marking it.
-   * A listing that finishes clears the mark.
+   * when it restarted already since a page of changes last committed, so
+   * nothing read on from the restart's listing; `first` otherwise,
+   * marking it. A page of changes that commits clears the mark.
    */
   async restart(): Promise<"first" | "again"> {
     const db = await this.#open();
