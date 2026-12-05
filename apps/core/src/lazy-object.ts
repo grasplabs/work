@@ -25,33 +25,64 @@
  * fails to load fails each call to its object with its error, as a
  * constructor that throws does: the runtime resets the object, and the
  * next call loads it again.
+ *
+ * Methods alone are forwarded: a class's getters and static members are
+ * not, so none of core's classes has a getter or a static member a caller
+ * reads over RPC (a private getter stays private).
  */
+import { log } from "@grasp-os/shared/log";
 import { DurableObject } from "cloudflare:workers";
 
 /** A Durable Object class of core's, as its binding makes its objects. */
 type ObjectClass = new (ctx: DurableObjectState, env: Env) => object;
 
 /**
- * What the runtime calls an object's handlers by: it reads them off the
- * object once it is made, before its class is loaded, so they are on every
- * one. One its class doesn't have fails as a call of a method it doesn't
- * have; none is called on an object without it.
+ * What a handler does on an object whose class lacks it, as the runtime
+ * does for a class without it: a socket's event is dropped, an alarm is
+ * logged and not tried again, and a request fails as a call of a method
+ * the object doesn't have (`undefined`).
  */
-const handlers = [
-  "fetch",
-  "alarm",
-  "webSocketMessage",
-  "webSocketClose",
-  "webSocketError",
-] as const;
+type Missing = ((name: string) => void) | undefined;
 
-/** The method `key` of `object`, called with `args`. */
-const callOn = (object: object, key: PropertyKey, args: unknown[]): unknown => {
+const dropped: Missing = () => {
+  // Nothing, as the runtime does.
+};
+
+/**
+ * The runtime's handlers, by what each does when the class lacks it: the
+ * runtime reads them off an object once it is made, before its class is
+ * loaded, so they are on every shell.
+ */
+const handlers: Readonly<Record<string, Missing>> = {
+  fetch: undefined,
+  alarm: (name) => {
+    log.warn("object.alarm_unhandled", { class: name });
+  },
+  webSocketMessage: dropped,
+  webSocketClose: dropped,
+  webSocketError: dropped,
+};
+
+/**
+ * The method `key` of `object`, called with `args`; if it has none, what
+ * `missing` does with the class's `name`, or a refusal.
+ */
+const callOn = (
+  object: object,
+  key: PropertyKey,
+  args: unknown[],
+  name: string,
+  missing: Missing
+): unknown => {
   const method: unknown = Reflect.get(object, key);
-  if (typeof method !== "function") {
+  if (typeof method === "function") {
+    return Reflect.apply(method, object, args);
+  }
+  if (missing === undefined) {
     throw new TypeError(`The object has no method ${String(key)}`);
   }
-  return Reflect.apply(method, object, args);
+  missing(name);
+  return undefined;
 };
 
 /** What of a shell a method of its calls (`forwarder`). */
@@ -60,27 +91,34 @@ interface Shell {
   readonly made: () => Promise<object>;
 }
 
-/** The method `key` of the object `shell` makes, called once it is made. */
+/** `callOn` the object `shell` makes, once it is made. */
 const callOnceMade = async (
   shell: Shell,
   key: PropertyKey,
-  args: unknown[]
-): Promise<unknown> => callOn(await shell.made(), key, args);
+  args: unknown[],
+  name: string,
+  missing: Missing
+): Promise<unknown> => callOn(await shell.made(), key, args, name, missing);
 
 /**
- * A method that calls the method `key` of the object the shell made: at
- * once, or once it is made. The runtime delivers no event before then
- * (see the header); the tests' runtime, which makes an object inside an
- * event and lets another event in meanwhile, may.
+ * A method that calls the method `key` of the object the shell of class
+ * `name` made (`callOn`): at once, or once it is made. The runtime
+ * delivers no event before then (see the header); the tests' runtime,
+ * which makes an object inside an event and lets another event in
+ * meanwhile, may.
  */
-const forwarder = (key: PropertyKey): PropertyDescriptor => ({
+const forwarder = (
+  key: PropertyKey,
+  name: string,
+  missing?: Missing
+): PropertyDescriptor => ({
   configurable: true,
   writable: true,
   value(this: Shell, ...args: unknown[]): unknown {
     const { object } = this;
     return object === undefined
-      ? callOnceMade(this, key, args)
-      : callOn(object, key, args);
+      ? callOnceMade(this, key, args, name, missing)
+      : callOn(object, key, args, name, missing);
   },
 });
 
@@ -89,7 +127,11 @@ const forwarder = (key: PropertyKey): PropertyDescriptor => ({
  * Durable Object base, on `shell` as a `forwarder`, but those `shell` has
  * already (the handlers).
  */
-const forwardMethods = (shell: object, prototype: object): void => {
+const forwardMethods = (
+  shell: object,
+  prototype: object,
+  name: string
+): void => {
   for (
     let at: object | null = prototype;
     at !== null && at !== DurableObject.prototype && at !== Object.prototype;
@@ -102,7 +144,7 @@ const forwardMethods = (shell: object, prototype: object): void => {
         typeof value === "function" &&
         !Object.hasOwn(shell, key)
       ) {
-        Object.defineProperty(shell, key, forwarder(key));
+        Object.defineProperty(shell, key, forwarder(key, name));
       }
     }
   }
@@ -148,7 +190,7 @@ export const lazyObject = <
         if (loaded === undefined) {
           const prototype: unknown = Loaded.prototype;
           if (typeof prototype === "object" && prototype !== null) {
-            forwardMethods(LazyObject.prototype, prototype);
+            forwardMethods(LazyObject.prototype, prototype, name);
           }
           loaded = Loaded;
         }
@@ -172,8 +214,12 @@ export const lazyObject = <
     };
   }
 
-  for (const key of handlers) {
-    Object.defineProperty(LazyObject.prototype, key, forwarder(key));
+  for (const [key, missing] of Object.entries(handlers)) {
+    Object.defineProperty(
+      LazyObject.prototype,
+      key,
+      forwarder(key, name, missing)
+    );
   }
   const shell: ObjectClass = LazyObject;
   // SAFETY: a LazyObject's object answers every method of the loaded

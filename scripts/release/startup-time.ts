@@ -39,16 +39,14 @@ import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 /**
  * The most core's startup may take, as a multiple of the reference
  * Worker's: what core measured once its main module imported only the
- * shells of its classes and handlers (1.88 on an M5 Pro, December 2026,
- * against 3.33 when it imported all of core), with about a third headroom
- * for CI's runners, which measured core a little higher than an M5 Pro
- * before, so a change that makes core start much slower fails its pull
- * request.
- * Plain workerd compiles every module it is given, so what is left is
- * mostly that compile. The job's log prints both figures every run.
- * Change it here, saying why in the pull request.
+ * shells of its classes and handlers (2.11 on CI, 1.88 on an M5 Pro,
+ * December 2026, against 3.33 on the M5 Pro when it imported all of core)
+ * with about a third headroom, so a change that makes core start much
+ * slower fails its pull request. Plain workerd compiles every module it is
+ * given, so what is left is mostly that compile. The job's log prints both
+ * figures every run. Change it here, saying why in the pull request.
  */
-export const startupBudget = 2.5;
+export const startupBudget = 2.8;
 
 /**
  * The reference Worker's one module: `referenceEntries` functions, each
