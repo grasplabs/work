@@ -9,11 +9,7 @@ import { z } from "zod";
 
 import { pipelineRead } from "../admin/pipeline-read.ts";
 import { adminCaller } from "./admin-call.ts";
-import {
-  clientAdmins,
-  defaultAdminReadOptions,
-  pageReadOptions,
-} from "./admin.ts";
+import { clientAdmin, clientAdmins, defaultAdminReadOptions } from "./admin.ts";
 import type { ClientAdmin } from "./admin.ts";
 import { clientAiStatus } from "./ai-status.ts";
 import { directoryOf } from "./directory.ts";
@@ -61,24 +57,27 @@ export const fetchClientAdmins = createServerFn({ method: "POST" }).handler(
 
 /**
  * One client's admin snapshot, as its core answers the verified staff
- * member asking, within an organization page's deadline
- * (`pageReadOptions`); null for a client the admin doesn't know, or has
- * offboarded. A POST for the reasons `fetchClientAdmins` is.
+ * member asking, with its customer in Stripe and its company in Attio,
+ * within an organization page's deadline (`clientAdmin`); null for a
+ * client the admin doesn't know, or has offboarded. A POST for the
+ * reasons `fetchClientAdmins` is.
  */
 export const fetchClientAdmin = createServerFn({ method: "POST" })
   .validator(clientSchema)
   .handler(async ({ data, context }): Promise<ClientAdmin | null> => {
-    const [admin] = await clientAdmins(
-      env,
-      context.staff,
-      await pipelineRead(env, context.accessToken, {
-        kind: "grid",
-        clientId: data.clientId,
-      }),
-      await adminCaller(env, await directoryOf(env)),
-      pageReadOptions
-    );
-    return admin ?? null;
+    const rows = await pipelineRead(env, context.accessToken, {
+      kind: "grid",
+      clientId: data.clientId,
+    });
+    const row = rows.find(({ status }) => status !== "offboarded");
+    return row === undefined
+      ? null
+      : await clientAdmin(
+          env,
+          context.staff,
+          row,
+          await adminCaller(env, await directoryOf(env))
+        );
   });
 
 /**
