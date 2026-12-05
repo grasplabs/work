@@ -121,7 +121,11 @@ const headline = (progress: ProvisioningProgress, now: Date): string => {
       ? "Waiting for its own install"
       : "Waiting to start";
   }
-  return `Setting up ${progress.hostname ?? "its address"} (${durationOf(progress.startedAt, now)} so far)`;
+  const since = `(${durationOf(progress.startedAt, now)} so far)`;
+  // Live before, it's set up again: being taken back, not brand new.
+  return progress.returning
+    ? `Being taken back ${since}`
+    : `Setting up ${progress.hostname ?? "its address"} ${since}`;
 };
 
 const Steps = ({ progress }: { progress: ProvisioningProgress }) => (

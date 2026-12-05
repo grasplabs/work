@@ -32,6 +32,11 @@ const day = (n: number) => new Date(Date.UTC(2026, 9, n));
 const later = (ms: number) => new Date(Date.UTC(2099, 0, 1) + ms);
 
 const row = (id: string, input: Partial<GridRow> = {}): GridRow => ({
+  state: {
+    live: (input.status ?? "active") === "active",
+    setup: input.status === "provisioning" ? "first" : null,
+    last: null,
+  },
   id,
   name: id,
   status: "active",

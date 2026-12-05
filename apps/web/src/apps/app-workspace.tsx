@@ -1448,7 +1448,7 @@ const Workspace = ({
   const navigate = useNavigate();
   const core = useCore();
   // Its current version's card picture, taken in the background while it
-  // has none (card-picture.ts); dropped on leaving before it starts.
+  // has none (card-picture.ts); stopped on leaving, started or not.
   useEffect(
     () =>
       app.currentVersion === null

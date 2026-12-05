@@ -54,13 +54,14 @@ import type {
   ConnectorManifest,
   Fixtures,
 } from "@grasp-os/runtime/connector";
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import { ownEventTypes, urlConnectorIdSchema } from "@grasp-os/shared/connect";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { build, defaultClientConditions } from "vite-plus";
 import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
+import { typesDeclaredBy } from "./src/declared-types.ts";
 import { callTimeoutMs } from "./src/mcp.ts";
 
 const root = import.meta.dirname;
@@ -520,6 +521,41 @@ const ownFiles = (entry: string): ConnectorFiles => {
 };
 
 /**
+ * Refuses the connectors the release ships, at `entries` (connectorEntries:
+ * never a test's), for an event one declares that isn't one of the
+ * release's own types (`ownEventTypes`), which the web words in the page's
+ * language: any other would read in English on every page. Each event goes
+ * by its type as connect names a declared one (`typesDeclaredBy`); a sync
+ * is no event. Reads each manifest from its module, as buildConnectors does.
+ */
+export const refuseUnwordedEvents = async (
+  entries: readonly string[]
+): Promise<void> => {
+  const ownTypes: readonly string[] = ownEventTypes;
+  const manifests = await Promise.all(
+    entries.map(async (entry) => {
+      const loaded = moduleSchema.parse(
+        await import(pathToFileURL(entry).href)
+      );
+      return {
+        entry,
+        manifest: connectorManifestSchema.parse(loaded.default.manifest),
+      };
+    })
+  );
+  for (const { entry, manifest } of manifests) {
+    const unworded = typesDeclaredBy(manifest).find(
+      (type) => !ownTypes.includes(type)
+    );
+    if (unworded !== undefined) {
+      throw new Error(
+        `${entry} declares the event ${unworded}, which isn't one of ownEventTypes: add it there, and its words in the web's connections/event-names.ts`
+      );
+    }
+  }
+};
+
+/**
  * Builds the connectors at `entries` into `outFile`. Each one's manifest
  * comes from its module (so the manifest and the tools can't drift apart)
  * and must be valid; two connectors may not share a name. One with
@@ -637,5 +673,7 @@ export const buildConnectors = async (
 };
 
 if (import.meta.main) {
-  await buildConnectors(connectorEntries(), connectorsFile);
+  const entries = connectorEntries();
+  await refuseUnwordedEvents(entries);
+  await buildConnectors(entries, connectorsFile);
 }

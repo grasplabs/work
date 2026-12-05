@@ -1,6 +1,7 @@
 import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { stampHeader } from "@grasp-os/runtime/connector";
 import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
+import type { OwnEventType } from "@grasp-os/shared/connect";
 import { z } from "zod";
 
 import {
@@ -598,8 +599,8 @@ const fileCreated: EventKind = {
   },
 };
 
-/** Google Workspace's event types. */
-export const googleEventKinds: Readonly<Record<string, EventKind>> = {
+/** Google Workspace's event types, each one of the release's own. */
+export const googleEventKinds = {
   "google.mail.received": mailReceived,
   "google.file.created": fileCreated,
-};
+} satisfies Readonly<Partial<Record<OwnEventType, EventKind>>>;
