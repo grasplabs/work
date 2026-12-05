@@ -51,6 +51,15 @@ const drafts = `${users}/drafts`;
 /** A mailbox: its address (`checkAddressed`). Google's `me` alias isn't one. */
 const userIdArg = v.string().max(256).segment();
 
+/**
+ * What each Gmail tool's description says of its mailbox, as no argument
+ * carries words of its own: Google names it `userId` and takes `me`, which
+ * no call here does (`checkAddressed`), nor connect's check of a chat's
+ * agent (its mailboxes.ts).
+ */
+const mailboxNamed =
+  "Name the mailbox in userId by its email address, such as name@company.com: Google's alias me isn't taken.";
+
 /** An ID Gmail gives a message. */
 const idArg = v.string().min(1).max(1024).segment();
 
@@ -220,8 +229,7 @@ const rawOf = (
 
 export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
   "gmail.users.messages.list": tool({
-    description:
-      "Lists messages in a mailbox, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
+    description: `Lists messages in a mailbox, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
     args: {
       userId: userIdArg,
       labelIds: labelIdsArg,
@@ -269,8 +277,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     },
   }),
   "gmail.users.messages.get": tool({
-    description:
-      "Gets one message of a mailbox with its headers, its body as text (bodyType html for its HTML part), and its attachments' parts, names, types and sizes (read one with gmail.users.messages.attachments.get). The body is null when the message has no text or HTML body.",
+    description: `Gets one message of a mailbox with its headers, its body as text (bodyType html for its HTML part), and its attachments' parts, names, types and sizes (read one with gmail.users.messages.attachments.get). The body is null when the message has no text or HTML body. ${mailboxNamed}`,
     args: { userId: userIdArg, id: idArg, bodyType: bodyType.optional() },
     returns: listedMessage.extend({
       body: v.object({ contentType: bodyType, content: v.string() }).nullable(),
@@ -334,8 +341,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     },
   }),
   "gmail.users.messages.attachments.get": tool({
-    description:
-      "Reads an attachment of a message by its partId (from gmail.users.messages.get): as text, or as base64 to extract its content (a PDF, say). Up to 4 MiB.",
+    description: `Reads an attachment of a message by its partId (from gmail.users.messages.get): as text, or as base64 to extract its content (a PDF, say). Up to 4 MiB. ${mailboxNamed}`,
     args: {
       userId: userIdArg,
       messageId: idArg,
@@ -394,8 +400,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     },
   }),
   "gmail.users.labels.list": tool({
-    description:
-      "Lists a mailbox's labels, system ones (INBOX, UNREAD) and its own, with the IDs gmail.users.messages.list and gmail.users.messages.modify take.",
+    description: `Lists a mailbox's labels, system ones (INBOX, UNREAD) and its own, with the IDs gmail.users.messages.list and gmail.users.messages.modify take. ${mailboxNamed}`,
     args: { userId: userIdArg },
     returns: page(
       v.object({
@@ -431,8 +436,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     },
   }),
   "gmail.users.messages.modify": tool({
-    description:
-      "Adds labels to a message of a mailbox and removes others: to label it, mark it read (remove UNREAD) or move it (add a label, remove INBOX to archive). Adding SPAM or TRASH is refused.",
+    description: `Adds labels to a message of a mailbox and removes others: to label it, mark it read (remove UNREAD) or move it (add a label, remove INBOX to archive). Adding SPAM or TRASH is refused. ${mailboxNamed}`,
     args: {
       userId: userIdArg,
       id: idArg,
@@ -487,8 +491,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     },
   }),
   "gmail.users.messages.send": tool({
-    description:
-      "Sends a message from a mailbox, keeping a copy in its Sent label.",
+    description: `Sends a message from a mailbox, keeping a copy in its Sent label. ${mailboxNamed}`,
     args: outgoingArgs,
     returns: writtenMessage,
     readOnly: false,
@@ -520,8 +523,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     },
   }),
   "gmail.users.drafts.create": tool({
-    description:
-      "Creates a draft in a mailbox, for a person to review and send.",
+    description: `Creates a draft in a mailbox, for a person to review and send. ${mailboxNamed}`,
     args: outgoingArgs,
     returns: draft,
     readOnly: false,
