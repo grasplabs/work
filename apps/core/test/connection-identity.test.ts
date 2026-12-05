@@ -1,4 +1,6 @@
+import type { DraftTold } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { guestRole } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -34,7 +36,8 @@ import { startedChat } from "./started-chats.ts";
 // (session-check.ts `sessionRecheckMs`): a removed person's idle tab
 // closes, and a changed role or team answers from the next call. Starts
 // from the ways it can fail: a removal, a role or team taken away, a guest
-// removed, each reaching a tab that is open and idle.
+// removed, each reaching a tab that is open and idle, or one still
+// following an App's draft for its preview's builds.
 
 const idp = mockIdp();
 
@@ -46,6 +49,73 @@ const heldClock = (): Disposable => {
   return {
     [Symbol.dispose]: () => {
       vi.useRealTimers();
+    },
+  };
+};
+
+/** A build of an App's preview, as its object tells the pages that follow its draft. */
+const built = (revision: number) => ({
+  refresh: {
+    revision,
+    entry: "entry",
+    modules: {},
+    css: "",
+    kit: [],
+    kitOpened: 0,
+  },
+});
+
+/**
+ * A page of `person`'s that follows App `app`'s draft as one that hosts
+ * its preview's frame does, once it heard a build with its modules'
+ * token: `nextBuild` has the App's preview build again, and answers the
+ * revisions the page heard of it and whether its follow ended.
+ */
+const followingBuilds = async (
+  person: Awaited<ReturnType<typeof signedInApi>>,
+  app: AppId
+): Promise<{
+  nextBuild: () => Promise<{ heard: number[]; ended: boolean }>;
+}> => {
+  const page: { heard: DraftTold[]; ended: boolean } = {
+    heard: [],
+    ended: false,
+  };
+  const preview = appPreview(env, app);
+  const tell = async (revision: number): Promise<void> => {
+    await runInDurableObject(preview, (_instance, state) => {
+      new DraftFollowers(state).tell(revision, built(revision));
+    });
+  };
+  await person.api.drafts.watch(
+    { kind: "app", id: app },
+    Object.assign(
+      (told: DraftTold) => {
+        page.heard.push(told);
+      },
+      {
+        [Symbol.dispose]: () => {
+          page.ended = true;
+        },
+      }
+    ),
+    { builds: true }
+  );
+  await tell(90);
+  await vi.waitFor(() => {
+    expect(page.heard.at(-1)?.preview).toHaveProperty("moduleToken");
+  });
+  return {
+    nextBuild: async () => {
+      const before = page.heard.length;
+      await tell(91);
+      await vi.waitFor(() => {
+        expect(page.ended || page.heard.length > before).toBeTruthy();
+      });
+      return {
+        heard: page.heard.slice(before).map(({ revision }) => revision),
+        ended: page.ended,
+      };
     },
   };
 };
@@ -118,6 +188,58 @@ describe("an open connection, as an admin changes who its person is", () => {
 
     await vi.waitFor(async () => {
       await expect(member.api.whoami()).resolves.toMatchObject({ teams: [] });
+    });
+  });
+
+  it("pushes no more of a draft's builds to a page of an App's owner lowered to a role that builds nothing, and ends its follow", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "builder");
+    const app = await notesApp(owner);
+    const page = await followingBuilds(owner, app);
+    await untilConnected(owner.userId, 1);
+    using _clock = heldClock();
+
+    await admin.api.members.setRole(owner.userId, "user");
+    await vi.waitFor(async () => {
+      await expect(owner.api.whoami()).resolves.toMatchObject({
+        role: "user",
+      });
+    });
+
+    await expect(page.nextBuild()).resolves.toStrictEqual({
+      heard: [],
+      ended: true,
+    });
+  });
+
+  it("pushes no more of a draft's builds to a page of someone taken out of the team that builds the App, and ends its follow", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "builder");
+    const member = await signedInApi(idp, "builder");
+    const team = await newTeam(admin, [member]);
+    const app = await notesApp(owner);
+    await owner.api.apps.members.add(app, {
+      type: "team",
+      id: team,
+      role: "builder",
+    });
+    const page = await followingBuilds(member, app);
+    await untilConnected(member.userId, 1);
+    using _clock = heldClock();
+
+    const left = await callAuth(
+      "/organization/remove-team-member",
+      admin.session,
+      { teamId: team, userId: member.userId }
+    );
+    expect(left.ok).toBeTruthy();
+    await vi.waitFor(async () => {
+      await expect(member.api.whoami()).resolves.toMatchObject({ teams: [] });
+    });
+
+    await expect(page.nextBuild()).resolves.toStrictEqual({
+      heard: [],
+      ended: true,
     });
   });
 
