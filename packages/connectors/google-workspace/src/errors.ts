@@ -12,11 +12,27 @@ import type { VendorErrors } from "@grasp-os/sdk/connector";
 /**
  * The reasons Google gives a 403 that is a rate limit (Calendar and Drive
  * answer 403 as often as 429): the request was refused before anything
- * was done.
+ * was done, and goes through once the limit's period is over.
+ *
+ * - `rateLimitExceeded`, `userRateLimitExceeded`: a project's or a user's
+ *   queries per minute.
+ * - `dailyLimitExceeded`: a "Queries per day" cap the owner of the Cloud
+ *   project set (Gmail, Drive), reset at midnight Pacific Time.
+ * - `quotaExceeded`: the Admin SDK's limit of concurrent requests, or
+ *   Calendar's usage limits for one user.
+ * - `RATE_LIMIT_EXCEEDED`, which the newer APIs give alone in their
+ *   `ErrorInfo`: a request over a rate quota, of any period.
+ *
+ * Not `storageQuotaExceeded` (the user's Drive is full) nor
+ * `RESOURCE_QUOTA_EXCEEDED` (all of an allocation quota is in use):
+ * waiting mends neither, so each stays a refusal.
  */
-const rateLimitReasons: ReadonlySet<string> = new Set([
+const throttledReasons: ReadonlySet<string> = new Set([
   "rateLimitExceeded",
   "userRateLimitExceeded",
+  "dailyLimitExceeded",
+  "quotaExceeded",
+  "RATE_LIMIT_EXCEEDED",
 ]);
 
 /**
@@ -78,7 +94,7 @@ export const googleErrors = {
     return typeof status === "string" ? status : undefined;
   },
   isThrottled: (status, code) =>
-    status === 403 && code !== undefined && rateLimitReasons.has(code),
+    status === 403 && code !== undefined && throttledReasons.has(code),
   isServiceOff: (status, code) =>
     status === 403 && code !== undefined && serviceOffReasons.has(code),
   invalid: [400, 409, 412, 413],
