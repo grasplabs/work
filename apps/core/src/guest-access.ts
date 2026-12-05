@@ -80,7 +80,7 @@ export const connectionSession = async (
 ): Promise<SignedInSession | undefined> =>
   await signedInSession(env, headers, { guests: true });
 
-/** `check` as a `SessionCheck`, its `forget` and `onChanged` kept. */
+/** `check` as a `SessionCheck`, its `forget` kept. */
 const checked = (
   check: SessionCheck,
   run: (person: Identity) => Identity
@@ -89,7 +89,6 @@ const checked = (
     forget: (): void => {
       check.forget?.();
     },
-    onChanged: check.onChanged,
   });
 
 /**

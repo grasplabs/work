@@ -12,10 +12,8 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // write landed, and a connection reads its session again anyway before a
 // call or a push once its reading is older than `sessionRecheckMs`
 // (session-check.ts). The telling makes that seconds bound about one
-// second, closes an idle tab that would otherwise stay open showing what
-// it had until its next call, and has each live query of an open tab look
-// again at once (query-subscriptions.ts), so an idle page drops what a
-// lost role or team showed.
+// second, and closes an idle tab that would otherwise stay open showing
+// what it had until its next call.
 
 /** Tells each person's object, retrying a call a reset broke. */
 const tell = async (env: Env, userIds: ReadonlySet<string>): Promise<void> => {

@@ -235,7 +235,7 @@ interface ErasureRequest {
  * The statements that start the erasure `request` of what the Brain kept
  * through its connection, for one batch: its audience gone, the open
  * pages of Apps that may have read it told (`audienceRevocations`, the
- * rows kept first, for `tellKept`), and, unless one is under way or this
+ * rows kept second, for `tellKept`), and, unless one is under way or this
  * request started already, the next generation marked under way. The
  * statement after them sees whether it started (`changes()`). A request
  * started once never starts again, so a repeat erases nothing kept after
@@ -246,10 +246,11 @@ const startStatements = (
   { connectionId, request, actor, at }: ErasureRequest
 ) =>
   [
-    audienceRevocations(db, connectionId),
     db
       .delete(connectionAudiences)
       .where(eq(connectionAudiences.connectionId, connectionId)),
+    // Once an audience went.
+    audienceRevocations(db, sql`changes() > 0`),
     db
       .insert(connectionBrainErasures)
       .values({
@@ -511,7 +512,7 @@ export const eraseSharedReadsOfDisconnect = async (
   request: ErasureRequest
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  const [kept] = await db.batch([
+  const [, kept] = await db.batch([
     ...startStatements(db, request),
     db
       .update(connectionBrainErasures)
@@ -537,11 +538,12 @@ export const closeOnDisconnect = async (
   actor: AuditActor
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  const [kept] = await db.batch([
-    audienceRevocations(db, connectionId),
+  const [, kept] = await db.batch([
     db
       .delete(connectionAudiences)
       .where(eq(connectionAudiences.connectionId, connectionId)),
+    // Once an audience went.
+    audienceRevocations(db, sql`changes() > 0`),
     db
       .insert(connectionBrainErasures)
       .values({
@@ -601,7 +603,7 @@ export const eraseBrainReads = async (
     "core"
   );
   const db = drizzle(env.DB);
-  const [kept] = await auditedBatch(env, db, [
+  const [, kept] = await auditedBatch(env, db, [
     ...startStatements(db, {
       connectionId: id.data,
       request: requested.id,

@@ -177,11 +177,9 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  * (identity-changes.ts), which tells this connection over its socket to
  * the object (person-connections.ts): it reads at once, so a signed-out or
  * removed person's tab closes within about a second, idle or not, and a
- * new role or team holds from the next call, and at once for each live
- * query the connection follows (`SessionCheck.onChanged`), so an idle page
- * drops what they may no longer read. The session's own end needs no
- * telling: a timer closes the connection then. Threat model, and how each
- * is closed:
+ * new role or team holds from the next call. The session's own end needs
+ * no telling: a timer closes the connection then. Threat model, and how
+ * each is closed:
  *
  * - A telling lost on its way (the object out of reach, the writer gone
  *   after its commit): nothing more reaches the page, call or push,
@@ -189,8 +187,7 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  * - A telling sent before the connection's socket to the object opened (a
  *   revocation just after the upgrade read the session), or while it was
  *   down: every reading taken before the socket opened (again) is dropped
- *   then, so the next call or push reads anew, and the live queries look
- *   again.
+ *   then, so the next call or push reads anew.
  * - The database away for a moment: the reading fails, which refuses the
  *   call or holds the push, and is read again at the next; it never
  *   counts as signed out, and never lets anything through unread.
@@ -235,19 +232,11 @@ const sessionApi = (
       return identity;
     }
   );
-  /** Who hears that who is behind the connection may have changed (`onChanged`). */
-  const listeners: (() => void)[] = [];
-  const tellListeners = (): void => {
-    for (const listener of listeners) {
-      listener();
-    }
-  };
   /**
    * Reads the session again, told to (person-connections.ts): closes the
-   * connection if it ended, and has what it follows look again if not.
-   * Tellings that come together share readings (`coalesced`), so a person
-   * whose many sessions end at once costs each of their connections two
-   * readings at most, not one per session ended.
+   * connection if it ended. Tellings that come together share readings
+   * (`coalesced`), so a person whose many sessions end at once costs each
+   * of their connections two readings at most, not one per session ended.
    */
   const readNow = coalesced(async (): Promise<void> => {
     // Closed meanwhile (a reading queued behind the one that closed it):
@@ -261,9 +250,7 @@ const sessionApi = (
     } catch {
       // An ended session has closed the connection; a reading that failed
       // is made again at the next call or push.
-      return;
     }
-    tellListeners();
   });
   /**
    * Checks the session again as a call answers (call-context.ts): a call
@@ -293,12 +280,7 @@ const sessionApi = (
       checkedInCall(verify);
       return await check();
     },
-    {
-      forget: check.forget,
-      onChanged: (listener: () => void): void => {
-        listeners.push(listener);
-      },
-    }
+    { forget: check.forget }
   );
   let closed = false;
   // The session's own end, which nothing tells.
@@ -330,11 +312,9 @@ const sessionApi = (
           },
           maxQueued: maxQueuedRechecks,
           // A telling may have come before the socket was there: whatever
-          // was read until now is read again when it is next needed, and
-          // what the connection follows looks again.
+          // was read until now is read again when it is next needed.
           opened: () => {
             check.forget();
-            tellListeners();
           },
           ended: (code) => {
             // Let go of for good: past the object's bound (the person has

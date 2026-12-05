@@ -8,17 +8,8 @@ import { z } from "zod";
 import { appHost } from "../src/durable-objects.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
-import { testApp, withoutDefinition } from "./app-definitions.ts";
-import type { TestApp } from "./app-definitions.ts";
-import { outlook, requestGranted } from "./apps.ts";
-import { chooseAudience } from "./brain-audiences.ts";
-import { mailConnection } from "./mail-connection.ts";
-import {
-  apiOf,
-  notesFiles,
-  notesSpec,
-  referenceTo,
-} from "./notes-client-app.ts";
+import { requestGranted } from "./apps.ts";
+import { apiOf, referenceTo } from "./notes-client-app.ts";
 import {
   mockSessionIdp,
   personApi,
@@ -34,7 +25,6 @@ import {
   memberOf,
   withSecrets,
 } from "./page-client.ts";
-import type { Opened } from "./page-client.ts";
 import {
   afterACommit,
   deliveryWait,
@@ -54,64 +44,11 @@ import { callAuth, openRpc, outcome, unique } from "./sign-in.ts";
 // Here: what clears a page at once. The clock's part, failures to try
 // again and a person who becomes only a user are in
 // page-client-revocation-later.test.ts; a revocation for every App in
-// page-client-revocation-every-app.test.ts.
+// page-client-revocation-every-app.test.ts; a team left that reached the
+// App otherwise than by its sharing, a shared connection taken away and a
+// grant in page-client-revocation-reach.test.ts.
 
 const idp = mockSessionIdp();
-
-/** A shared connection everyone may use, granted to the opened App. */
-const everyonesConnection = async (opened: Opened): Promise<string> => {
-  const { id } = await mailConnection([], ["mail.send"], {
-    audience: "everyone",
-  });
-  await requestGranted(idp, opened.builder, {
-    ...outlook(opened.app, `MAIL_${unique().toUpperCase()}`),
-    object: { type: "connection", connectionId: id },
-  });
-  return id;
-};
-
-/** The notes list followed by someone new the opened App is shared with. */
-const memberFollows = async (opened: Opened) => {
-  const { lease, member } = await memberOf(opened);
-  return await followedList(opened, member.api.pages, lease);
-};
-
-/** The Notes App with a desk whose rows only the team each names may read. */
-const withTeamDesk = (): TestApp =>
-  testApp(
-    {
-      ...notesSpec,
-      tables: {
-        ...notesSpec.tables,
-        desk: {
-          fields: { title: "v.string()", team: "v.string()" },
-          access: {
-            read: "appMembers",
-            write: "appMembers",
-            rows: { read: [{ kind: "team", field: "team" }] },
-          },
-        },
-      },
-    },
-    {
-      ...withoutDefinition(notesFiles),
-      "server/desk.ts": `import { v } from "@grasp-os/sdk";
-import { doc, mutation, query } from "@server/_generated/server";
-
-export const list = query({
-  args: {},
-  returns: v.object({ items: v.array(doc("desk")) }),
-  handler: async (ctx) => ({ items: await ctx.db.query("desk").take(10) }),
-});
-
-export const add = mutation({
-  args: { title: v.string(), team: v.string() },
-  returns: v.id("desk"),
-  handler: async (ctx, args) => await ctx.db.insert("desk", args),
-});
-`,
-    }
-  );
 
 describe("live queries when access is revoked", { timeout: 180_000 }, () => {
   it("clears a page as soon as the person is unshared, with no commit after, and sends nothing more", async () => {
@@ -287,163 +224,6 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       teamId: team,
       userId: member.userId,
     });
-
-    await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
-  });
-
-  it("clears the page of the App's owner, idle, once leaving a team leaves them unable to read what it read", async () => {
-    const opened = await openedApp();
-    const admin = await personApi("admin");
-    const team = await newTeam(admin, [opened.builder]);
-    await requestGranted(idp, opened.builder, {
-      subject: { type: "app", appId: opened.app },
-      object: { type: "platform", teams: [team] },
-      actions: ["brain"],
-      binding: `BRAIN_${unique().toUpperCase().replaceAll("-", "_")}`,
-    });
-    // Shared with nobody: the App is its owner's alone. Followed on a
-    // connection opened now, which reads the owner's teams as they are.
-    const { core } = await openRpc(opened.builder.session);
-    const { pages } = core.authenticate();
-    const { lease } = await pages.open(opened.app);
-    const follower = await followedList(opened, pages, lease);
-
-    await callAuth("/organization/remove-team-member", admin.session, {
-      teamId: team,
-      userId: opened.builder.userId,
-    });
-
-    await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
-  });
-
-  it("drops the rows a team rule showed the App's owner, idle, once they leave the team", async () => {
-    const opened = await openedApp(withTeamDesk());
-    const admin = await personApi("admin");
-    const team = await newTeam(admin, [opened.builder]);
-    // A connection opened now, which reads the owner's teams as they are.
-    const { core } = await openRpc(opened.builder.session);
-    const { pages } = core.authenticate();
-    const { lease } = await pages.open(opened.app);
-    await clientFor({ ...opened, lease }, pages).client.mutation(
-      referenceTo<{ title: string; team: string }, unknown, "mutation">(
-        opened.release,
-        "desk.add"
-      ),
-      { title: "Team only", team }
-    );
-    const follower = pageFollower();
-    await pages
-      .frame(opened.app, lease)
-      .watchQuery(
-        requestOf(referenceTo(opened.release, "desk.list"), {}),
-        follower.callback
-      );
-    await eventually(() => {
-      expect(titlesOf(follower.received.at(-1))).toStrictEqual(["Team only"]);
-    });
-
-    await callAuth("/organization/remove-team-member", admin.session, {
-      teamId: team,
-      userId: opened.builder.userId,
-    });
-
-    await expect(whenLetGo(follower)).resolves.toStrictEqual({
-      last: "page.access_changed",
-      released: true,
-    });
-  });
-
-  it("shows an idle page of the App's owner the rows a team rule opens once they join the team, keeping what it showed meanwhile", async () => {
-    const opened = await openedApp(withTeamDesk());
-    const admin = await personApi("admin");
-    const [ours, theirs] = [
-      await newTeam(admin, [opened.builder]),
-      await newTeam(admin, []),
-    ];
-    // A row for each team, each written by one of its members.
-    const outsider = await personApi("builder");
-    await callAuth("/organization/add-team-member", admin.session, {
-      teamId: theirs,
-      userId: outsider.userId,
-    });
-    await opened.builder.api.apps.members.add(opened.app, {
-      type: "person",
-      id: outsider.userId,
-      role: "user",
-    });
-    const add = referenceTo<
-      { title: string; team: string },
-      unknown,
-      "mutation"
-    >(opened.release, "desk.add");
-    // A connection opened now, which reads the owner's teams as they are.
-    const { core } = await openRpc(opened.builder.session);
-    const { pages } = core.authenticate();
-    const { lease } = await pages.open(opened.app);
-    await clientFor({ ...opened, lease }, pages).client.mutation(add, {
-      title: "Ours",
-      team: ours,
-    });
-    const asOutsider = await openRpc(outsider.session);
-    const outsiderPages = asOutsider.core.authenticate().pages;
-    const { lease: outsiderLease } = await outsiderPages.open(opened.app);
-    await clientFor(
-      { ...opened, lease: outsiderLease, cookie: outsider.session },
-      outsiderPages
-    ).client.mutation(add, { title: "Theirs", team: theirs });
-    const follower = pageFollower();
-    await pages
-      .frame(opened.app, lease)
-      .watchQuery(
-        requestOf(referenceTo(opened.release, "desk.list"), {}),
-        follower.callback
-      );
-    await eventually(() => {
-      expect(titlesOf(follower.received.at(-1))).toStrictEqual(["Ours"]);
-    });
-
-    await callAuth("/organization/add-team-member", admin.session, {
-      teamId: theirs,
-      userId: opened.builder.userId,
-    });
-
-    await vi.waitFor(() => {
-      expect(titlesOf(follower.received.at(-1))).toStrictEqual([
-        "Ours",
-        "Theirs",
-      ]);
-    }, deliveryWait);
-    expect({
-      shown: follower.received.map(titlesOf),
-      released: follower.state.released,
-    }).toStrictEqual({
-      shown: [["Ours"], ["Ours", "Theirs"]],
-      released: false,
-    });
-  });
-
-  it("clears the page of someone the App is shared with once a shared connection it read is narrowed, or what the Brain kept of one is erased", async () => {
-    const opened = await openedApp();
-    const admin = await personApi("admin");
-    const mail = await everyonesConnection(opened);
-
-    const narrowed = await memberFollows(opened);
-    await chooseAudience(admin.api, mail, { kind: "nobody" });
-    await expect(whenLetGo(narrowed)).resolves.toStrictEqual(refusedAndLetGo);
-
-    await chooseAudience(admin.api, mail, { kind: "everyone" });
-    const erased = await memberFollows(opened);
-    await admin.api.connections.eraseBrainReads(mail);
-    await expect(whenLetGo(erased)).resolves.toStrictEqual(refusedAndLetGo);
-  });
-
-  it("clears the page of someone the App is shared with once a shared connection it read is disconnected", async () => {
-    const opened = await openedApp();
-    const admin = await personApi("admin");
-    const mail = await everyonesConnection(opened);
-    const follower = await memberFollows(opened);
-
-    await admin.api.connections.disconnect(mail);
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
   });

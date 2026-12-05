@@ -1,4 +1,4 @@
-import { actorOf } from "@grasp-os/shared/audit";
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import {
   brainConnectionIdSchema,
   connectionAudienceSchema,
@@ -21,7 +21,8 @@ import { revocationsOf, tellKept } from "./access-revocations.ts";
 import {
   appendAuditEvent,
   auditedBatch,
-  outboxedIfChanged,
+  outboxedEventWhere,
+  storedEvent,
 } from "./audit-outbox.ts";
 import {
   brainSyncSources,
@@ -375,30 +376,27 @@ const requireOpenable = async (
 };
 
 /**
- * The statement, put before a change in its batch that takes shared
- * connection `connectionId` from anyone (its audience narrowed, or gone
- * with an erasure or a disconnect: shared-reads.ts), that keeps a
- * revocation for everyone of every App while the connection still has
- * an audience, and `narrows`: an App that may have read it, itself or
- * through what it reaches (app-provenance.ts), is refused from then on
- * to those the change leaves out, and their open pages look again at
- * once (access-revocations.ts). Every App, one row expanded later, as
- * what reached the connection is decided in memory; such a change is an
+ * The statement, for the batch of a change that takes a shared connection
+ * from anyone (its audience narrowed, or gone with an erasure or a
+ * disconnect: shared-reads.ts), that keeps a revocation for everyone of
+ * every App once `landed` (that the change's write changed a row) holds
+ * when it runs: an App that may have read the connection, itself or
+ * through what it reaches (app-provenance.ts), is refused from then on to
+ * those the change leaves out, and their open pages look again at once
+ * (access-revocations.ts). Every App, one row expanded later, as what
+ * reached the connection is decided in memory; such a change is an
  * admin's, and rare. Returns the rows kept, for `tellKept`.
  */
-export const audienceRevocations = (
-  db: DrizzleD1Database,
-  connectionId: string,
-  narrows = true
-) =>
-  revocationsOf(
-    db,
-    undefined,
-    null,
-    narrows
-      ? sql`EXISTS (SELECT 1 FROM ${connectionAudiences} WHERE ${connectionAudiences.connectionId} = ${connectionId})`
-      : sql`0`
-  );
+export const audienceRevocations = (db: DrizzleD1Database, landed: SQL) =>
+  revocationsOf(db, undefined, null, landed);
+
+/**
+ * That a change of audience from `held` to `wanted` took the connection
+ * from anyone (from everyone's or a team's to less) and landed: its event
+ * `eventId` stored.
+ */
+const takenFrom = (held: Held, wanted: Held, eventId: string): SQL =>
+  held !== undefined && wanted !== null ? storedEvent(eventId) : sql`0`;
 
 /**
  * Chooses who may use the shared connection `connectionId`, in their own
@@ -487,15 +485,18 @@ export const setConnectionAudience = async (
         confirmed.data
       );
     }
-    const event = outboxedIfChanged(db, {
-      actor: actorOf(identity),
-      action: "brain.connection_audience.changed",
-      target: { type: "connection", id: id.data },
-      detail: {
-        ...audienceDetail(held, "from"),
-        ...audienceDetail(wanted, ""),
+    const event = createAuditEvent(
+      {
+        actor: actorOf(identity),
+        action: "brain.connection_audience.changed",
+        target: { type: "connection", id: id.data },
+        detail: {
+          ...audienceDetail(held, "from"),
+          ...audienceDetail(wanted, ""),
+        },
       },
-    });
+      "core"
+    );
     const thisRow = eq(connectionAudiences.connectionId, id.data);
     const asRead = and(
       thisRow,
@@ -519,13 +520,12 @@ export const setConnectionAudience = async (
         .where(and(asRead, openable(id.data)));
     }
     // oxlint-disable-next-line no-await-in-loop -- again only after another change
-    const [kept] = await auditedBatch(env, db, [
-      // Taken from someone, from everyone's or a team's to less.
-      audienceRevocations(db, id.data, held !== undefined && wanted !== null),
+    const changed = await auditedBatch(env, db, [
       write,
-      event,
+      outboxedEventWhere(db, event, sql`changes() > 0`),
+      audienceRevocations(db, takenFrom(held, wanted, event.id)),
     ]);
     // oxlint-disable-next-line no-await-in-loop -- told as each write lands
-    await tellKept(env, kept);
+    await tellKept(env, changed[2]);
   }
 };

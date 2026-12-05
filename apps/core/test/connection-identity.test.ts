@@ -12,6 +12,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { newTeam } from "./admin-teams.ts";
+import { heldClock } from "./held-clock.ts";
 import { mockIdp } from "./idp.ts";
 import { notesApp } from "./preview-drafts.ts";
 import {
@@ -42,16 +43,6 @@ import { startedChat } from "./started-chats.ts";
 const idp = mockIdp();
 
 const hour = 60 * 60 * 1000;
-
-/** Holds the date still for the test, so no reading ages. */
-const heldClock = (): Disposable => {
-  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
-  return {
-    [Symbol.dispose]: () => {
-      vi.useRealTimers();
-    },
-  };
-};
 
 /** A build of an App's preview, as its object tells the pages that follow its draft. */
 const built = (revision: number) => ({

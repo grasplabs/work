@@ -313,7 +313,6 @@ export const staffAudited = (env: Env, check: SessionCheck): SessionCheck => {
       forget: (): void => {
         check.forget?.();
       },
-      onChanged: check.onChanged,
     }
   );
 };

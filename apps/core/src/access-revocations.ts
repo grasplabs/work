@@ -17,7 +17,13 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { accessRevocations, apps, appMembers } from "./db/core/schema.ts";
+import {
+  accessRevocations,
+  apps,
+  appMembers,
+  teamMembers,
+  teams,
+} from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { appHost } from "./durable-objects.ts";
 
@@ -26,20 +32,18 @@ import { appHost } from "./durable-objects.ts";
 // (unsharing it or lowering whom it is shared with, app-members.ts; a
 // member removed from the organization or given a lower role, members.ts)
 // and those that can take an App's data from code (its data classified
-// sensitive again, data-policy-rpc.ts; a grant making it sensitive again,
-// permissions.ts; its release revoked, release-retention.ts), or from
-// people it is shared with (a shared connection it may have read no
-// longer theirs: its audience narrowed, connection-audiences.ts, or gone
-// with an erasure or a disconnect, shared-reads.ts), for everyone of the
-// App,
+// sensitive again, data-policy-rpc.ts; its release revoked,
+// release-retention.ts) or from people it is shared with (a grant
+// widening what it may have read, permissions.ts; a shared connection's
+// audience narrowed or gone, connection-audiences.ts, shared-reads.ts), for
+// everyone of the App,
 // keep a revocation for each App they reached in their own batch
 // (`revocationsOf`), so it commits with the change or not at all, and tell
 // the hosts from those rows once it has (`tellKept`); the clock
-// tells again whatever is still kept (`retryAccessRevocations`). A team
-// left or deleted (Better Auth's team endpoints, auth/auth.ts) names
-// people, not Apps: it tells their connections (identity-changes.ts),
-// which look again at every App they follow. The App's host tells each
-// connection of those people that
+// tells again whatever is still kept (`retryAccessRevocations`). Better
+// Auth's team endpoints (a team left or deleted, auth/auth.ts) commit in
+// the plugin's own batch, so they keep theirs just after it
+// (`teamAccessMayHaveDropped`). The App's host tells each connection of those people that
 // follows the App's live queries, and the connection checks their access
 // again at once (query-subscriptions.ts): a page of someone who lost it
 // is cleared within the event's delivery, with no commit and no periodic
@@ -520,3 +524,62 @@ export const retryAccessRevocations = async (env: Env): Promise<void> => {
  */
 export const appsSharedWithProject = (projectId: string): SQL =>
   sql`${apps.id} IN (SELECT ${appMembers.appId} FROM ${appMembers} WHERE ${appMembers.memberType} = 'project' AND ${appMembers.memberId} = ${projectId})`;
+
+/**
+ * Keeps, in a team change's batch, the revocation a team left needs: one
+ * for every App (a null `app_id`, expanded later), for `userIds`
+ * (everyone, when `null`), once `left` holds when the statement runs. A
+ * team can reach an App in more ways than whom it is shared with: as its
+ * owner's or an admin's, rows a table's team rule shows (store-rules.ts),
+ * what a Brain grant recalled of the team (app-access.ts), a shared
+ * connection whose audience is the team (app-provenance.ts); so every App
+ * looks again, as for an admin's demotion. The one way a team left
+ * revokes: the directory's (directory-teams.ts) and Better Auth's
+ * endpoints alike (`teamAccessMayHaveDropped`).
+ */
+export const teamLeftRevocations = (
+  db: DrizzleD1Database,
+  userIds: readonly string[] | null,
+  left: SQL
+) => revocationsOf(db, undefined, userIds, left);
+
+/**
+ * `teamLeftRevocations` once `userIds` left team `teamId` through Better
+ * Auth's endpoint (everyone, `null`, once the team is deleted: who was in
+ * it can't be read now, and a snapshot read before could miss someone who
+ * joined meanwhile), kept only while the membership, or the team, is gone
+ * when it runs, and told (`tellKept`); the clock tells what isn't
+ * (`retryAccessRevocations`). Never throws: Better Auth's change has
+ * committed already.
+ *
+ * Residual, accepted (GRA-564, GRA-635): Better Auth's team endpoints
+ * commit in the plugin's own batch, which our hook runs after and can't
+ * join, so a database away for longer than the retries loses this event,
+ * logged. Nothing leaks: every push still checks access first, so nothing
+ * new reaches the person; their page is only cleared later. Kept a second
+ * time (a retry after a commit whose answer was lost) only tells twice.
+ */
+export const teamAccessMayHaveDropped = async (
+  env: Env,
+  teamId: string,
+  userIds: readonly string[] | null
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const left =
+    userIds === null
+      ? sql`NOT EXISTS (SELECT 1 FROM ${teams} WHERE ${teams.id} = ${teamId})`
+      : sql`NOT EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${teamMembers.teamId} = ${teamId} AND ${inList(teamMembers.userId, userIds)})`;
+  try {
+    const kept = await withRetries(
+      async () => await teamLeftRevocations(db, userIds, left)
+    );
+    await tellKept(env, kept);
+  } catch (error) {
+    log.error("app.access_revocation_failed", errorFields(error));
+  }
+};
+
+/** `teamAccessMayHaveDropped` once team `teamId` is deleted, for everyone. */
+export const teamGone = async (env: Env, teamId: string): Promise<void> => {
+  await teamAccessMayHaveDropped(env, teamId, null);
+};

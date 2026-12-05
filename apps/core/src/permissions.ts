@@ -67,7 +67,7 @@ import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
-import { madeSensitiveByGrant, widenedByGrant } from "./data-policy.ts";
+import { reachedByGrant, widenedByGrant } from "./data-policy.ts";
 import type { Grantee } from "./data-policy.ts";
 import {
   apps,
@@ -1327,7 +1327,7 @@ export const grantPermission = async (
   } else if (found.subjectType === "workflow") {
     widened = { type: "workflow", workflowId: found.subjectId };
   }
-  const [[granted], , madeSensitive] = await auditedBatch(env, db, [
+  const [[granted], , reached] = await auditedBatch(env, db, [
     db
       .update(permissions)
       .set({ status: "active", grantedBy: by.userId, grantedAt: new Date() })
@@ -1342,9 +1342,10 @@ export const grantPermission = async (
       )
       .returning(),
     outboxedEventWhere(db, event, sql`changes() > 0`),
-    // The Apps whose data it makes sensitive again, read before that
-    // happens below: their open connections are told to look again.
-    madeSensitiveByGrant(db, widened, storedEvent(event.id)),
+    // The Apps whose reach it widens: their data sensitive again below,
+    // and whom each is shared with narrowed to those who may read what it
+    // was granted: their open connections are told to look again.
+    reachedByGrant(db, widened, storedEvent(event.id)),
     // Who may start or follow a workflow changed: starts decided before
     // are refused (workflow-starts.ts).
     ...(found.objectType === "workflow"
@@ -1386,7 +1387,7 @@ export const grantPermission = async (
     }
     throw permissionErrors.create("permission.not_requested");
   }
-  await tellKept(env, madeSensitive);
+  await tellKept(env, reached);
   const permission = toPermission(granted);
   await tellPolicyChanged(env, permission.subject);
   await tellChat(env, permission, "granted");

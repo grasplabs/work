@@ -148,14 +148,15 @@ export const widenedByGrant = (
 
 /**
  * The statement, for a grant's batch, that keeps a revocation for everyone
- * of each App whose data the grant to `grantee` (none, for an agent's)
- * makes `sensitive` again (`widenedByGrant`), when `condition` holds:
- * their open connections are told to look again (access-revocations.ts),
- * so a live query ends now. Put it before
- * `widenedByGrant`'s statements, which take away the `ordinary` that
- * finds them. Returns the rows kept, for `tellKept`.
+ * of each App the grant to `grantee` (none, for an agent's) widens the
+ * reach of (`reachingSql`), when `condition` holds: its data `sensitive`
+ * again (`widenedByGrant`), and, `sensitive` or not, refused from then on
+ * to anyone it is shared with who can't read what it was granted
+ * (app-provenance.ts) and to its guests (guest-access.ts); their open
+ * connections are told to look again (access-revocations.ts), so a live
+ * query ends now. Returns the rows kept, for `tellKept`.
  */
-export const madeSensitiveByGrant = (
+export const reachedByGrant = (
   db: DrizzleD1Database,
   grantee: Grantee | undefined,
   condition: SQL
@@ -165,9 +166,7 @@ export const madeSensitiveByGrant = (
     grantee === undefined
       ? undefined
       : sql`${apps.id} IN (WITH RECURSIVE ${reachingSql(grantee)}
-          SELECT app_id FROM reaching WHERE app_id IN (
-            SELECT ${pagePolicies.appId} FROM ${pagePolicies}
-            WHERE ${pagePolicies.output} = 'ordinary'))`,
+          SELECT app_id FROM reaching)`,
     null,
     grantee === undefined ? sql`0` : condition
   );
