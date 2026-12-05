@@ -68,6 +68,38 @@ const answersIn = async (conversation: string): Promise<string[]> => {
   );
 };
 
+/** A conversation's delivery mark (delivery-marks.ts), as far as the tests here read it. */
+const markSchema = z.looseObject({ at: z.number() });
+
+/**
+ * Sets the time `object`'s retry of a refused post waits for an hour
+ * ahead, a wait the test holds rather than core's own short pause: set
+ * again after its alarm ran out the delivery under way, should a try
+ * Teams refused meanwhile have set a time of its own.
+ */
+const retryAhead = async (
+  object: Awaited<ReturnType<typeof teamsConversationOf>>["object"]
+): Promise<void> => {
+  for (let round = 1; round <= 50; round += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one round after another
+    const held = await runInDurableObject(object, async (instance, state) => {
+      const at = Date.now() + 60 * 60_000;
+      const mark = markSchema.parse(state.storage.kv.get("delivery:posts"));
+      state.storage.kv.put("delivery:posts", { ...mark, at });
+      // The delivery under way, if any, goes first.
+      await instance.alarm();
+      const now = markSchema.parse(state.storage.kv.get("delivery:posts"));
+      return now.at === at;
+    });
+    if (held) {
+      return;
+    }
+  }
+  throw new Error(
+    "Expected delivery to try Teams no more before the time its retry waits for"
+  );
+};
+
 /** A paragraph of `words`, a third of what one Teams message takes. */
 const part = (words: string): string => `${words}. `.repeat(300).trim();
 
@@ -541,7 +573,10 @@ describe("a member's answer Teams throttles", setUpTime, () => {
       { kind: "direct" },
       conversation
     );
-    // Answered while the refused post waits: asked for, nothing posted.
+    await retryAhead(object);
+    const { refused: refusedBefore } = await reached(conversation);
+    // Answered while the refused post waits: asked for, and Teams not
+    // tried before the time its retry waits for.
     const before = flags.asks;
     const next = await handOver(
       messageFrom(person.teams, { text: "And the second thing?" })
@@ -550,6 +585,8 @@ describe("a member's answer Teams throttles", setUpTime, () => {
     await vi.waitFor(() => {
       expect(flags.asks).toBeGreaterThan(before);
     });
+    const { refused: refusedAfter } = await reached(conversation);
+    const triedEarly = refusedAfter.length - refusedBefore.length;
     // Only a try Teams takes reads how far the transcript went: armed
     // first, the next try Teams takes waits there.
     flags.armed = true;
@@ -557,15 +594,15 @@ describe("a member's answer Teams throttles", setUpTime, () => {
     // The retry's time come, without waiting it out; again should a try
     // Teams refused just before it let go keep a later time first.
     let woken: Promise<boolean> = Promise.resolve(false);
-    while (!flags.held) {
+    for (let round = 1; !flags.held; round += 1) {
+      if (round > 50) {
+        throw new Error("Expected a retry Teams takes to read the transcript");
+      }
       // oxlint-disable-next-line no-await-in-loop -- one try after another
       await runInDurableObject(
         object,
         (_: unknown, state: DurableObjectState) => {
-          const mark = z
-            .record(z.string(), z.unknown())
-            .optional()
-            .parse(state.storage.kv.get("delivery:posts"));
+          const mark = markSchema.parse(state.storage.kv.get("delivery:posts"));
           state.storage.kv.put("delivery:posts", { ...mark, at: Date.now() });
         }
       );
@@ -604,13 +641,20 @@ describe("a member's answer Teams throttles", setUpTime, () => {
     const answers = await answersIn(conversation);
     const shown = answers.join("\n");
     expect({
+      triedEarly,
       first: shown.split(first).length - 1,
       second: shown.split(second).length - 1,
       third: shown.split(third).length - 1,
       inOrder:
         shown.indexOf(first) < shown.indexOf(second) &&
         shown.indexOf(second) < shown.indexOf(third),
-    }).toStrictEqual({ first: 1, second: 1, third: 1, inOrder: true });
+    }).toStrictEqual({
+      triedEarly: 0,
+      first: 1,
+      second: 1,
+      third: 1,
+      inOrder: true,
+    });
   });
 
   it("posts an answer given while the rest of a long one waited out Teams, after that rest", async () => {

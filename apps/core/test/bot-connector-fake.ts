@@ -300,17 +300,18 @@ export const botConnectorFake = (bot: {
     failOnce: (conversation: string, holding: string, status = 502) => {
       failing.push({ conversation, holding, status });
     },
-    /** Teams throttles every post in `conversation` holding `holding`, until `unthrottle`. */
+    /** Teams throttles every post in `conversation` holding `holding`, until `unthrottle` of the same. */
     throttle: (conversation: string, holding: string) => {
       throttled.push({ conversation, holding });
     },
-    /** Teams takes the posts it throttled in `conversation` again. */
-    unthrottle: (conversation: string) => {
-      throttled.splice(
-        0,
-        throttled.length,
-        ...throttled.filter((each) => each.conversation !== conversation)
+    /** Teams takes the posts in `conversation` holding `holding` again (`throttle`). */
+    unthrottle: (conversation: string, holding: string) => {
+      const at = throttled.findIndex(
+        (each) => each.conversation === conversation && each.holding === holding
       );
+      if (at !== -1) {
+        throttled.splice(at, 1);
+      }
     },
     /** Adds to the roster, `<conversation> <user id>` to each member. */
     setMembers: (next: Record<string, unknown>) => {
