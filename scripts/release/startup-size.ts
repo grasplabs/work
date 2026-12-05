@@ -42,9 +42,9 @@ export const startupSizeBudget = 6_925_000;
 
 /**
  * The most JavaScript the app's page may load as it starts, in bytes: it
- * loaded 2,393,155 once the Members page's loading state stopped bringing
+ * loaded 2,416,159 once the Members page's loading state stopped bringing
  * the data table, with the table library under it (125 KB), into it
- * (December 2026). About 92 KB above that: room for what ordinary changes
+ * (December 2026). About 69 KB above that: room for what ordinary changes
  * add to the route tree, yet under 125 KB, so a slip the size of the table
  * library still fails, for the same reason as core's budget above. Change
  * it here, saying why in the pull request.

@@ -892,14 +892,15 @@ const MembersPending = () => {
   return (
     <SettingsGroup
       actions={
-        // Roles stands as it will, and Invite as its button: its dialog
-        // comes with the page. The search waits as its field's empty frame.
+        // Roles stands as it will. Invite stands as its button, off until
+        // the page is in, with its dialog. The search waits as its field's
+        // empty frame.
         <>
           <RolesButton />
           <div aria-hidden="true" {...stylex.props(styles.searchWait)}>
             <Icon icon={SearchIcon} />
           </div>
-          <InviteTrigger />
+          <InviteTrigger disabled />
         </>
       }
       flush
