@@ -888,7 +888,7 @@ msgstr "{lines, plural, one {# regel, alleen lezen} other {# regels, alleen leze
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Je herinnering ging naar # persoon} other {Je herinnering ging naar # mensen}} {teams, plural, one {in # team.} other {in # teams.}}"
 
-#: src/chat/draft-card.tsx
+#: src/chat/approval-parts.tsx
 msgid "{make}: {what}"
 msgstr "{make}: {what}"
 
@@ -976,11 +976,6 @@ msgstr "{more, plural, one {en # meer} other {en # meer}}"
 #: src/workflows/workflow-page.tsx
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Nog # run tonen} other {Nog # runs tonen}}"
-
-#: src/chat/approval-parts.tsx
-msgctxt "values only in Details"
-msgid "{more} more"
-msgstr "nog {more}"
 
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
@@ -5910,7 +5905,6 @@ msgstr "Beslissingen en open vragen in mail en chats."
 #: src/agents/agent-share.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
-#: src/chat/draft-card.tsx
 #: src/inbox/approval-request.tsx
 msgid "Decline"
 msgstr "Weigeren"
@@ -5922,7 +5916,6 @@ msgid "Decline"
 msgstr "Afwijzen"
 
 #: src/chat/approval-parts.tsx
-#: src/chat/draft-card.tsx
 msgid "Decline: {what}"
 msgstr "Weigeren: {what}"
 

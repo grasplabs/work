@@ -45,8 +45,15 @@ import {
 
 const { key, cert } = originCertificate();
 
-/** Core's address trusts the run's certificate, which it answers with. */
-const agent = new Agent({ keepAlive: true, ca: cert });
+/**
+ * Core's address trusts the run's certificate, which it answers with. A
+ * connection a request each, never kept for the next: core (wrangler dev)
+ * closes a connection it has kept idle, and a request sent on one it is
+ * closing at that moment never reaches it. The page then got a 502 for a
+ * file of the web app, and showed "Grasp could not load" (merge queue,
+ * December 2026: two files at once, which core never logged).
+ */
+const agent = new Agent({ keepAlive: false, ca: cert });
 
 /**
  * The request's headers as HTTP/1.1 has them, with the router secret,
@@ -143,8 +150,12 @@ const answer = (
       });
     }
   );
-  // Core unreachable, or gone mid-answer: the browser's answer ends too.
-  upstream.on("error", () => {
+  // Core unreachable, or gone mid-answer: the browser's answer ends too,
+  // and the log says why.
+  upstream.on("error", (error) => {
+    console.error(
+      `router stand-in: ${request.method ?? "GET"} ${new URL(request.url ?? "/", "https://stack.invalid").pathname} didn't reach core: ${error.message}`
+    );
     if (response.headersSent) {
       response.destroy();
     } else {

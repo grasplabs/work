@@ -4,6 +4,7 @@ import type { Json } from "@grasp-os/shared/json";
 
 import { checkedManifest } from "#connector-manifest";
 
+import type { DeclaredShapes } from "./declared.ts";
 import type {
   ActionManifest,
   ConnectorCatalogInput,
@@ -17,6 +18,7 @@ import {
   accountAddressesMethod,
   attachmentsMetaKey,
   confirmedMetaKey,
+  declarationMethod,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
@@ -548,8 +550,9 @@ const byName = <Named extends { name: string }>(
 };
 
 /**
- * A connector's MCP server, from its tools, syncs and events, and its
- * sign-in's reader of the account's addresses where it has one. Throws
+ * A connector's MCP server, from its tools, syncs and events, its
+ * sign-in's reader of the account's addresses where it has one, and what
+ * it answers `declarationMethod` with, where it is declared. Throws
  * if two tools, two syncs or two events share a name, or, outside a
  * connector's isolate, if the manifest they make isn't valid (a route to
  * a host it doesn't list, an event carried by a write). In the isolate
@@ -560,7 +563,8 @@ export const serveConnector = (
   toolList: readonly Tool[],
   syncList: readonly Sync[] = [],
   eventList: readonly ServedEvent[] = [],
-  addresses?: AddressesReader
+  addresses?: AddressesReader,
+  shapes?: () => DeclaredShapes
 ): Connector => {
   const tools = byName("tools", toolList);
   const syncs = byName("syncs", syncList);
@@ -634,6 +638,12 @@ export const serveConnector = (
     return refusal(id, code, message, data);
   };
 
+  /** Answers `declarationMethod` with what it declares, if it is declared. */
+  const respondWithShapes = (id: Id): Response =>
+    shapes === undefined
+      ? refusal(id, methodNotFound, "No declaration")
+      : answer(id, shapes());
+
   /** Answers `accountAddressesMethod` with the sign-in's reader's read. */
   const respondWithAddresses = async (id: Id): Promise<Response> => {
     if (addresses === undefined) {
@@ -701,6 +711,9 @@ export const serveConnector = (
       }
       case manifestMethod: {
         return answer(id, manifest());
+      }
+      case declarationMethod: {
+        return respondWithShapes(id);
       }
       case accountAddressesMethod: {
         return await respondWithAddresses(id);
