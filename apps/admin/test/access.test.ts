@@ -101,6 +101,85 @@ describe("the Access JWT", () => {
   });
 });
 
+describe("the MCP's own Access application", () => {
+  // An outside MCP client (Claude, ChatGPT, a bot) signs in to the MCP's
+  // application, on /mcp alone, and holds an opaque access token, which
+  // Access turns into that application's JWT on each request: a host
+  // outside Grasp, its logs or a staff member's bot can then ask what the
+  // MCP answers, and nothing more.
+  const mcpCall = (jwt: string) =>
+    asStaff("/mcp", jwt, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+
+  it("lets its token in at /mcp alone: never a page, a server function that reads or acts, or a live socket", async () => {
+    const mcp = await accessJwt(staffEmail, { application: "mcp" });
+    const statuses = {
+      mcp: await statusOf(mcpCall(mcp)),
+      page: await statusOf(asStaff("/", mcp)),
+      live: await statusOf(
+        asStaff("/live", mcp, { headers: { upgrade: "websocket", origin } })
+      ),
+    };
+    const calls = await Promise.all([
+      callServerFn(fetchClientGrid, undefined, { application: "mcp" }).then(
+        () => "answered",
+        String
+      ),
+      callServerFn(
+        setChannelFn,
+        {
+          clientId: "client-none",
+          channel: "edge",
+          fromChannel: "stable",
+          fromPinnedReleaseId: null,
+        },
+        { application: "mcp" }
+      ).then(() => "answered", String),
+    ]);
+    expect({ statuses, calls }).toStrictEqual({
+      statuses: { mcp: 200, page: 403, live: 403 },
+      calls: [
+        "Error: The server function answered 403",
+        "Error: The server function answered 403",
+      ],
+    });
+  });
+
+  it("takes no token of the pages' application at /mcp", async () => {
+    const pages = await accessJwt(staffEmail);
+    await expect(statusOf(mcpCall(pages))).resolves.toBe(403);
+  });
+
+  it("refuses every MCP call while the stage names the pages' application as the MCP's, so neither token reaches the other's paths", async () => {
+    const same = { CF_ACCESS_MCP_AUD: accessTeam.audience };
+    const pages = await accessJwt(staffEmail);
+    const statuses = await Promise.all([
+      statusOf(mcpCall(pages), same),
+      statusOf(asStaff("/", pages), same),
+    ]);
+    expect(statuses).toStrictEqual([403, 200]);
+  });
+
+  it("refuses every MCP call while the stage names no MCP application, the pages still served", async () => {
+    const unset = { CF_ACCESS_MCP_AUD: undefined };
+    const statuses = await Promise.all([
+      statusOf(
+        mcpCall(await accessJwt(staffEmail, { application: "mcp" })),
+        unset
+      ),
+      statusOf(mcpCall(await accessJwt(staffEmail)), unset),
+      statusOf(asStaff("/", await accessJwt(staffEmail)), unset),
+    ]);
+    expect(statuses).toStrictEqual([403, 403, 200]);
+  });
+});
+
 describe("the local dev bypass", () => {
   const dev = { DEV_ACCESS_EMAIL: "dev@grasp.test" };
 
@@ -191,7 +270,7 @@ describe("cross-site requests", () => {
     const jwt = await accessJwt(staffEmail);
     const statuses = await Promise.all([
       statusOf(
-        asStaff("/mcp", jwt, {
+        asStaff("/mcp", await accessJwt(staffEmail, { application: "mcp" }), {
           method: "POST",
           headers: {
             origin: "https://attacker.test",

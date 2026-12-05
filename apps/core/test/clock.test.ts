@@ -255,8 +255,8 @@ describe("the client's clock", () => {
     const stale = now - 3 * 24 * 60 * clockPeriods.minute;
     await env.DB.prepare(
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
-       INSERT INTO channel_links (secret_hash, platform, platform_user_id, created_at, expires_at)
-       SELECT 'stale-' || i, 'slack', 'U' || i, ?1, ?1 FROM n`
+       INSERT INTO channel_links (secret_hash, platform, platform_user_id, name, email_hash, created_at, expires_at)
+       SELECT 'stale-' || i, 'slack', 'U' || i, 'Stale ' || i, 'hash-' || i, ?1, ?1 FROM n`
     )
       .bind(stale)
       .run();

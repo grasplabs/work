@@ -97,9 +97,10 @@ export const notifyChange = (clientId?: string | null): void => {
  * A page's socket, as the admin forwards it past its own Access check and
  * origin check (its src/live.ts): only a WebSocket upgrade to `/live`
  * whose Access token, which Access put on the page's request, verifies
- * here too. Anything else is refused, and everything while the
- * development identity is set for a page anywhere but this machine, as
- * the admin's gate refuses (its src/access.ts).
+ * here too, for the admin's pages (never its MCP's). Anything else is
+ * refused, and everything while the development identity is set for a
+ * page anywhere but this machine, as the admin's gate refuses (its
+ * src/access.ts).
  */
 export const liveSocket = async (
   request: Request,
@@ -111,7 +112,7 @@ export const liveSocket = async (
     (devStaff(accessEnv) !== null && !loopbackHosts.has(url.hostname)) ||
     url.pathname !== livePath ||
     request.headers.get("upgrade") !== "websocket" ||
-    (await staffOfToken(token, accessEnv)) === null
+    (await staffOfToken(token, accessEnv, ["pages"])) === null
   ) {
     return new Response("Forbidden", { status: 403 });
   }
