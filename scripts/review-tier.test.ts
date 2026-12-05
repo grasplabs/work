@@ -88,11 +88,15 @@ describe("ranking a pull request's complexity", () => {
 });
 
 describe("the Security floor", () => {
-  it("marks sign-in, CI, the repository's rules, what's installed and this classifier as Security", () => {
+  it("marks sign-in, CI and its actions, the release scripts, the repository's rules and environments, what's installed and this classifier as Security", () => {
     for (const filename of [
       "apps/core/src/auth/claims.ts",
       ".github/workflows/ci.yml",
+      ".github/actions/setup/action.yml",
+      ".github/actions/load-1password/action.yml",
+      "scripts/release/upload-release.ts",
       ".github/rulesets/main.json",
+      ".github/environments/production.json",
       ".github/CODEOWNERS",
       "pnpm-workspace.yaml",
       "pnpm-lock.yaml",

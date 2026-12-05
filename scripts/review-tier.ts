@@ -48,7 +48,10 @@ const testFile = /\.(?:test|e2e)\.tsx?$|(?:^|\/)(?:test|e2e)\//u;
  */
 const securityPaths: readonly RegExp[] = [
   /^apps\/core\/src\/auth\//u,
-  /^\.github\/(?:workflows|rulesets)\/|^\.github\/CODEOWNERS$/u,
+  // What CI runs, beside which secrets, and the rules GitHub keeps for it.
+  /^\.github\/(?:workflows|actions|rulesets|environments)\/|^\.github\/CODEOWNERS$/u,
+  // What builds, checks, publishes and promotes a release.
+  /^scripts\/release\//u,
   /^\.secretlintrc\.json$/u,
   // What's installed, and what may run while installing (`allowBuilds`).
   /^(?:pnpm-workspace\.yaml|pnpm-lock\.yaml|\.npmrc)$/u,

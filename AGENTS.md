@@ -157,7 +157,7 @@ Trunk-based: `main` is the only long-lived branch.
 6. CODEOWNERS are requested as reviewers; no approval is required. Resolve every review thread: an open one keeps the pull request out of the queue.
 7. Add it to the merge queue with `gh pr merge --squash --auto --match-head-commit <sha>`. The queue runs the full suite on top of the latest `main` and squash-merges.
 
-Nobody pushes to `main`. Organization admins can bypass the ruleset in an emergency; GitHub records it. The rules live in `.github/rulesets/`; apply changes with `vp run github:setup`.
+Nobody pushes to `main`. Organization admins can bypass the ruleset in an emergency; GitHub records it. The rules live in `.github/rulesets/` and the deployment environments (who approves production, which branches reach each environment's secrets) in `.github/environments/`; apply changes with `vp run github:setup`. CI's nightly run fails when GitHub's environments differ from those files. A CI job that holds secrets or an OIDC token runs no dependency's build: it sets up with `secrets: true` (`.github/actions/setup`) and takes what it deploys from a job without secrets, as an artifact.
 
 Conflicts: rebase on `main`. For generated files take either side and regenerate (`vp install`, `vp run -r typegen`, `vp run -r build`). For migrations keep `main`'s, delete your branch's and run `vp run -r db:generate` again.
 

@@ -33,10 +33,23 @@
 # (.github/actions/oxc-wasm, .github/actions/tsrs-wasm), with no token:
 # every workflow that sets up can build. Each restored from its own cache
 # by its pin, which the same jobs save.
+#
+# A job that holds secrets or can ask GitHub for an OIDC token sets up with
+# `secrets: true`: node_modules from the registry, every package checked
+# against the lockfile's SHA-512, never restored from a cache (any job on
+# main can write main's caches), and with no package's install script run.
+# Nothing else: no Vite+ and no WebAssembly. So setting up runs no
+# dependency's code, and the job runs only what it calls: Cloudflare's cf
+# and wrangler, and the repo's scripts with what they import. What builds
+# with the dependencies' code (Vite, Rolldown) runs in a job without
+# secrets, which hands its output over as an artifact.
 name: Set up
 description: Install Node.js and pnpm, restore or install node_modules (Vite+ among them), and restore or download oxc.wasm and tsrs.wasm
 
 inputs:
+  secrets:
+    description: "The job holds secrets or an OIDC token: true installs from the registry with no install scripts, restores no cache and sets up nothing else"
+    default: "false"
   save:
     description: "Save node_modules and pnpm's store, oxc.wasm and tsrs.wasm, when their cache missed: true or false"
     default: "false"
@@ -47,7 +60,7 @@ inputs:
     description: "Download oxc.wasm and tsrs.wasm, for a job that builds or tests the compiler: true or false"
     default: "true"
   cache:
-    description: "Restore node_modules and pnpm's store from the cache: true, or false to install from the registry, never from a cache main's runs wrote (the merge queue's tested release build, ci.yml's e2e-build)"
+    description: "Restore node_modules and pnpm's store from the cache: true, or false to install from the registry, never from a cache main's runs wrote (the merge queue's tested release build, ci.yml's e2e-build; Deploy platform's build, whose output is deployed)"
     default: "true"
 
 runs:
@@ -124,7 +137,7 @@ runs:
     # own store, as with an older one an install that found node_modules
     # up to date wouldn't fetch what the store lacks.
     - id: store-first
-      if: inputs.cache != 'false' && inputs.store == 'true'
+      if: inputs.secrets != 'true' && inputs.cache != 'false' && inputs.store == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.keys.outputs.store-path }}
@@ -133,7 +146,7 @@ runs:
     # Every node_modules of the workspace's packages (pnpm-workspace.yaml):
     # each holds links into the root's virtual store.
     - id: modules
-      if: inputs.cache != 'false' && (inputs.store != 'true' || steps.store-first.outputs.cache-hit == 'true')
+      if: inputs.secrets != 'true' && inputs.cache != 'false' && (inputs.store != 'true' || steps.store-first.outputs.cache-hit == 'true')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -144,7 +157,7 @@ runs:
         key: ${{ steps.keys.outputs.modules }}
     # A job that doesn't read the store needs it only to install.
     - id: store-late
-      if: inputs.cache != 'false' && inputs.store != 'true' && steps.modules.outputs.cache-hit != 'true'
+      if: inputs.secrets != 'true' && inputs.cache != 'false' && inputs.store != 'true' && steps.modules.outputs.cache-hit != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.keys.outputs.store-path }}
@@ -152,24 +165,33 @@ runs:
         restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-
     - if: steps.modules.outputs.cache-hit != 'true'
       shell: bash
-      run: corepack pnpm install --frozen-lockfile
-    # The lockfile's Vite+ (`vp`) for every later step. It runs pnpm from
-    # its own copy, which it downloads on its first command and checks
-    # against packageManager's SHA-512 too (it can't take Corepack's):
-    # fetched here, before a job loads its secrets, each of vp's four tries
-    # bounded to 30 s (its default is 10 minutes).
-    - shell: bash
+      env:
+        SECRETS: ${{ inputs.secrets }}
       run: |
-        echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+        if [ "$SECRETS" = true ]; then
+          corepack pnpm install --frozen-lockfile --ignore-scripts
+        else
+          corepack pnpm install --frozen-lockfile
+        fi
+    # The workspace's tools (cf, wrangler, vp) on PATH for every later step.
+    - shell: bash
+      run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+    # The lockfile's Vite+ (`vp`). It runs pnpm from its own copy, which it
+    # downloads on its first command and checks against packageManager's
+    # SHA-512 too (it can't take Corepack's): fetched here, each of vp's
+    # four tries bounded to 30 s (its default is 10 minutes).
+    - if: inputs.secrets != 'true'
+      shell: bash
+      run: |
         echo "VP_DOWNLOAD_TIMEOUT=30" >> "$GITHUB_ENV"
         VP_DOWNLOAD_TIMEOUT=30 node_modules/.bin/vp pm cache dir > /dev/null
     # The store first: node_modules saved without it are what broke before.
-    - if: steps.modules.outputs.cache-hit != 'true' && steps.store-first.outputs.cache-hit != 'true' && steps.store-late.outputs.cache-hit != 'true' && inputs.save == 'true'
+    - if: inputs.secrets != 'true' && steps.modules.outputs.cache-hit != 'true' && steps.store-first.outputs.cache-hit != 'true' && steps.store-late.outputs.cache-hit != 'true' && inputs.save == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.keys.outputs.store-path }}
         key: ${{ steps.keys.outputs.store }}
-    - if: steps.modules.outputs.cache-hit != 'true' && inputs.save == 'true'
+    - if: inputs.secrets != 'true' && steps.modules.outputs.cache-hit != 'true' && inputs.save == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -178,11 +200,11 @@ runs:
           packages/*/node_modules
           packages/connectors/*/node_modules
         key: ${{ steps.keys.outputs.modules }}
-    - if: inputs.wasm == 'true'
+    - if: inputs.secrets != 'true' && inputs.wasm == 'true'
       uses: ./.github/actions/oxc-wasm
       with:
         save: ${{ inputs.save }}
-    - if: inputs.wasm == 'true'
+    - if: inputs.secrets != 'true' && inputs.wasm == 'true'
       uses: ./.github/actions/tsrs-wasm
       with:
         save: ${{ inputs.save }}

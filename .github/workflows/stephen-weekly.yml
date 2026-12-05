@@ -27,6 +27,10 @@ concurrency:
 jobs:
   eval:
     name: eval
+    # A run by hand from another branch runs that branch's copy of this
+    # file, with staging's 1Password token: staging's environment refuses
+    # it, and this skips it first.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: staging

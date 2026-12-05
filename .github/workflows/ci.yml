@@ -16,12 +16,12 @@
 # entries ahead of it), so it is the one gate that matters: only a merge
 # an admin makes outside the queue lands without it. A pull request's run,
 # draft or not, is fast feedback for review: the fast checks (static,
-# generated, wasm), the release build, the admin's build and core on
-# plain workerd, a few minutes on nine runners. Marking a draft ready
+# generated, wasm), the release build, the platform's build and its dry
+# run deploy, and core on plain workerd, a few minutes on ten runners. Marking a draft ready
 # runs them again, so its title and description, which become the commit
 # on main, are checked as they stood then (an edit after that isn't). The
 # test shards, the e2e stack and its parts, and the admin's journeys run
-# on the merge queue, a run by hand and the nightly run. A full run is 73
+# on the merge queue, a run by hand and the nightly run. A full run is 74
 # jobs, within the account's 60 concurrent runners because the e2e jobs
 # start only once e2e-build is done, when the quick jobs have ended: at 78
 # the most running at once was 56 (run 44331739408, November 2026). Two
@@ -519,6 +519,7 @@ jobs:
         test,
         release,
         admin-build,
+        platform-dry-run,
         workerd,
         e2e-build,
         e2e,
@@ -532,10 +533,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: |
-          echo "event: $EVENT; static: $STATIC, generated: $GENERATED, wasm: $WASM, release: $RELEASE, admin-build: $ADMIN_BUILD, workerd: $WORKERD, builder-image: $BUILDER_IMAGE; test shards: $TEST, e2e-build: $E2E_BUILD, e2e parts: $E2E, e2e browsers: $E2E_BROWSERS, admin-e2e: $ADMIN_E2E"
+          echo "event: $EVENT; static: $STATIC, generated: $GENERATED, wasm: $WASM, release: $RELEASE, admin-build: $ADMIN_BUILD, platform-dry-run: $PLATFORM_DRY_RUN, workerd: $WORKERD, builder-image: $BUILDER_IMAGE; test shards: $TEST, e2e-build: $E2E_BUILD, e2e parts: $E2E, e2e browsers: $E2E_BROWSERS, admin-e2e: $ADMIN_E2E"
           # Each job by its own name: when e2e-build fails, the parts it
           # holds back show as skipped, and the build is what failed.
-          fast=("static=$STATIC" "generated=$GENERATED" "wasm=$WASM" "release=$RELEASE" "admin-build=$ADMIN_BUILD" "workerd=$WORKERD" "builder-image=$BUILDER_IMAGE")
+          fast=("static=$STATIC" "generated=$GENERATED" "wasm=$WASM" "release=$RELEASE" "admin-build=$ADMIN_BUILD" "platform-dry-run=$PLATFORM_DRY_RUN" "workerd=$WORKERD" "builder-image=$BUILDER_IMAGE")
           full=("test shards=$TEST" "e2e-build=$E2E_BUILD" "e2e parts=$E2E" "e2e browsers=$E2E_BROWSERS" "admin-e2e=$ADMIN_E2E")
           case "$EVENT" in
             pull_request) required=("${fast[@]}") ;;
@@ -568,6 +569,7 @@ jobs:
           GENERATED: ${{ needs.generated.result }}
           RELEASE: ${{ needs.release.result }}
           ADMIN_BUILD: ${{ needs.admin-build.result }}
+          PLATFORM_DRY_RUN: ${{ needs.platform-dry-run.result }}
           WORKERD: ${{ needs.workerd.result }}
           BUILDER_IMAGE: ${{ needs.builder-image.result }}
           # A matrix job's result: a failure if any shard or part failed.
@@ -1076,19 +1078,50 @@ jobs:
           retention-days: 14
 
   # The admin and the deployer aren't part of a release (see Deploy
-  # platform): check that each builds, for each stage, into a Worker cf
-  # would deploy (cloudflare.config.ts), and that the admin's route tree is
-  # committed. Vite
-  # records the stage as its mode, which the deploy names again. No
-  # credentials needed. A job of its own, not beside release:build on
-  # release's runner: there it took 4 CPUs' share from the frontend's and
-  # core's builds, and release:build ran a median 107 s on pull requests
-  # against 85.5 s on pushes to main, which skip the admin (November
-  # 2026). Here it ends well inside release (setup and about 35 s of
-  # builds). On a push to main, Deploy platform builds it for real. Part
-  # of the required `check` (above).
+  # platform): check that each builds, for each stage, as Deploy platform's
+  # build builds it (.github/actions/platform-build, which also refuses a
+  # build holding the local dev bypass), and that the admin's route tree is
+  # committed. No credentials needed. A job of its own, not beside
+  # release:build on release's runner: there it took 4 CPUs' share from
+  # the frontend's and core's builds, and release:build ran a median 107 s
+  # on pull requests against 85.5 s on pushes to main, which skip the admin
+  # (November 2026). On a push to main, Deploy platform builds it for real.
+  # Part of the required `check` (above), with platform-dry-run, which
+  # deploys what it built as far as that goes without the account.
   admin-build:
     name: admin-build
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      staging: ${{ steps.staging.outputs.artifact-id }}
+      production: ${{ steps.production.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: staging
+        uses: ./.github/actions/platform-build
+        with:
+          stage: staging
+      - id: production
+        uses: ./.github/actions/platform-build
+        with:
+          stage: production
+      - run: git diff --exit-code -- '*routeTree.gen.ts'
+
+  # Deploy platform's deploy as far as it goes without the account: the
+  # builds admin-build handed over, taken by their ids, in a job set up as
+  # the deploy is (node_modules from the registry, no install script run:
+  # .github/actions/setup, `secrets`), the build's config filled in as the
+  # deploy fills it (scripts/cf-deploy.ts) with stand-ins for what the
+  # deploy looks up, and cf's dry run of each; wrangler's of the router and
+  # the gateway (production's, which builds no container image). Part of
+  # the required `check` (above).
+  platform-dry-run:
+    name: platform-dry-run
+    needs: admin-build
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1097,30 +1130,32 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          secrets: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.admin-build.outputs.staging }},${{ needs.admin-build.outputs.production }}
+          path: ${{ runner.temp }}/platform
+          merge-multiple: true
       - run: |
           set -euo pipefail
-          for app in admin deployer; do
-            for stage in staging production; do
+          for stage in staging production; do
+            tar -xf "$RUNNER_TEMP/platform/platform-$stage.tar"
+            for app in deployer admin; do
               (
                 cd "apps/$app"
-                vp build --mode "$stage"
-                # No local dev bypass in a deployed admin or deployer
-                # (src/access-token.ts): it sits behind
-                # `import.meta.env.DEV`, which a build drops. The output must
-                # be there, or the grep finds nothing in nothing.
-                if ! test -d .cloudflare/output; then
-                  echo "::error title=admin-build::the $app $stage build wrote no .cloudflare/output."
-                  exit 1
-                fi
-                if grep -rq --include='*.js' DEV_ACCESS_EMAIL .cloudflare/output; then
-                  echo "::error title=admin-build::the $app $stage build holds the local dev bypass (DEV_ACCESS_EMAIL, src/access-token.ts)."
-                  exit 1
-                fi
-                vp exec cf deploy --prebuilt --mode "$stage" --dry-run
+                built=.cloudflare/output/v1/workers/default/worker.config.json
+                # Every secret, queue and id there, and an alert mail.
+                SECRETS_STORE_ID=stand-in ROUTER_HOSTS_ID=stand-in \
+                  STORED_SECRETS=$(jq -r '[.env[] | select(.type == "secrets-store-secret") | .secretName] | join(",")' "$built") \
+                  QUEUES=$(jq -r '[.triggers[] | select(.type == "queue") | .name] | join(",")' "$built") \
+                  ALERTS_MAIL_FROM=alerts@example.com ALERTS_MAIL_TO=staff@example.com \
+                  node ../../scripts/cf-deploy.ts --mode "$stage" --dry-run
               )
             done
           done
-      - run: git diff --exit-code -- '*routeTree.gen.ts'
+          (cd apps/router && wrangler deploy --dry-run --env staging)
+          (cd apps/gateway && wrangler deploy --dry-run)
 
   # Core's tests' global-setup builds on main, where every run can read
   # them (the merge queue's, a run by hand, the nightly), built without a test
@@ -1191,9 +1226,12 @@ jobs:
   # runner or a cache that changed main's build alone, or anything that
   # acts only on main's build. Not: a bad dependency or a bad commit, which
   # both builds share, nor one compromised account, as merging needs no
-  # approval. Nor what runs after it: publish-release runs the repo's
-  # dependencies while it holds the storage key and can ask GitHub for the
-  # release's proof, and one that acts only there isn't caught. A job of its own that runs none of them: the
+  # approval. Nor what runs after it: publish-release runs the release
+  # scripts and what they import (zod, aws4fetch, and through the shared
+  # modules the manifest's checks use, better-auth and croner) while it
+  # holds the storage key and can ask GitHub for the release's proof, and
+  # one of those that acts only there isn't caught. A job of its own that
+  # runs none of them: the
   # comparison script is the released commit's own (it compares builds,
   # not intent), on GitHub's Node. The tested release comes from the merge
   # queue's passed run of ci.yml on this very commit, which only the queue
@@ -1256,9 +1294,11 @@ jobs:
   # (scripts/platform-names.ts). Secrets and settings come from the staging
   # 1Password Environment, never from GitHub: OP_SERVICE_ACCOUNT_TOKEN, the
   # staging GitHub environment's read-only service account token, is the
-  # only value kept there (.github/actions/load-1password). The R2 key is
-  # passed only to the steps that use it; all steps share one runner, so
-  # that isn't a security boundary.
+  # only value kept there (.github/actions/load-1password). All steps share
+  # one runner, so the token is in reach of everything the job runs: it
+  # builds nothing, sets up with no install script run (.github/actions/
+  # setup, `secrets`) and runs only the release scripts, with what they
+  # import.
   # The key alone can't ship a release: a deployer imports one only with
   # GitHub's proof that this job, ci.yml on a push to main in the staging
   # environment, published exactly that manifest (`id-token: write`, asked
@@ -1286,12 +1326,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          secrets: true
       # Staging's releases bucket and the account's R2 endpoint, by the names
       # module, for every step after: the release goes to it.
       - run: |
           set -euo pipefail
-          echo "R2_BUCKET=$(vp exec node scripts/platform-names.ts staging releasesBucket)" >> "$GITHUB_ENV"
-          echo "R2_ENDPOINT=$(vp exec node scripts/platform-names.ts staging r2Endpoint)" >> "$GITHUB_ENV"
+          echo "R2_BUCKET=$(node scripts/platform-names.ts staging releasesBucket)" >> "$GITHUB_ENV"
+          echo "R2_ENDPOINT=$(node scripts/platform-names.ts staging r2Endpoint)" >> "$GITHUB_ENV"
       # The upload release-as-tested compared, by its id.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1313,9 +1355,40 @@ jobs:
       - run: |
           set -euo pipefail
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          vp run release:upload --release release-out --assign-id --head "$head"
+          node scripts/release/upload-release.ts --release release-out --assign-id --head "$head"
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # The GitHub environments as .github/environments describes them, read
+  # through the API and compared (scripts/github-setup.ts --check): who
+  # approves production, that staging's and production's secrets reach main
+  # alone, that no other environment holds a secret no rule guards. They
+  # are repository settings, applied by an admin (`vp run github:setup`),
+  # not by a merge: this shows when they drift from what was reviewed,
+  # nightly, through the alert (below). It reads public settings with the
+  # job's own token and runs only that script, on GitHub's Node.
+  environments:
+    name: environments
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .node-version
+            .github/environments
+            scripts/github-setup.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: node scripts/github-setup.ts --check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   # When main's CI fails, an issue says so, as nobody watches the Actions
   # tab: one issue for the pushes, which build, deploy and publish each
@@ -1345,6 +1418,7 @@ jobs:
         deploy-platform,
         publish-release,
         test-caches,
+        environments,
       ]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule"]'), github.event_name) }}
     runs-on: ubuntu-latest
