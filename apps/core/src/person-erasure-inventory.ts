@@ -75,7 +75,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // (source-readers.ts): forgotten with their accounts.
   "core.sign_in_addresses": { erased: "identity" },
   "core.members": { erased: "removal" },
-  "core.member_removals": { kept: "keeps someone removed out" },
   "core.person_erasures": {
     kept: "the erasure's own record, by ID, with the name they had; a guest has none, and their address is never kept",
   },
@@ -835,10 +834,8 @@ export const reviewedPersonColumns: Readonly<
   "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
   "core.kept_events": ["owner_id"],
-  "core.member_removals": ["user_id"],
-  // `suspended_by` names what suspended the member (the directory's read),
-  // never a person; the row goes with the removal erasure needs first.
-  "core.members": ["suspended_by", "user_id"],
+  // The row goes with the removal erasure needs first.
+  "core.members": ["user_id"],
   "core.notifications": ["person_id"],
   "core.permissions": [
     "granted_by",
@@ -859,7 +856,8 @@ export const reviewedPersonColumns: Readonly<
   "core.projects": ["owner_id"],
   "core.resource_run_mail_calls": ["recipients", "senders"],
   "core.run_chat_sources": ["person_id"],
-  "core.sessions": ["user_agent", "user_id"],
+  // `impersonated_by`: Better Auth's admin plugin's, never set here.
+  "core.sessions": ["impersonated_by", "user_agent", "user_id"],
   "core.shared_mailbox_pointers": ["changed_by"],
   "core.sso_providers": ["user_id"],
   "core.stephen_places": ["changed_by"],

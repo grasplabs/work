@@ -23,8 +23,8 @@ export const isRemovedAppRefusal = (error: unknown): boolean =>
 
 /**
  * Whether D1 refused a write for leaving the organization without an
- * admin who may act: the triggers of migration 0318 abort any demotion,
- * suspension or removal of the last one, whoever writes it.
+ * admin who may act: the triggers of migration 0322 abort any demotion,
+ * ban or removal of the last one, whoever writes it.
  */
 export const isLastAdminRefusal = (error: unknown): boolean =>
   error instanceof Error &&
@@ -32,14 +32,13 @@ export const isLastAdminRefusal = (error: unknown): boolean =>
     isLastAdminRefusal(error.cause));
 
 /**
- * Whether D1 refused a membership for someone an admin removed: the
- * trigger of migration 0318 aborts it, whoever writes it and whenever it
- * read them.
+ * Whether D1 refused a membership for someone banned: the trigger of
+ * migration 0322 aborts it, whoever writes it and whenever it read them.
  */
-export const isRemovedRefusal = (error: unknown): boolean =>
+export const isBannedRefusal = (error: unknown): boolean =>
   error instanceof Error &&
-  (error.message.includes("someone removed stays out") ||
-    isRemovedRefusal(error.cause));
+  (error.message.includes("someone banned stays out") ||
+    isBannedRefusal(error.cause));
 
 /**
  * What D1 says when it couldn't be reached for a moment or reset under

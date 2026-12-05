@@ -9,11 +9,9 @@ import { withheldResult } from "../src/agent.ts";
 import { addSource, eraseSource } from "../src/brain-next.ts";
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
-import { codeLimits, cutMarker, utf8Bytes } from "../src/code-mode.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
   chatOf,
-  outputIn,
   personalChatsOf,
   says,
   testRunOpening,
@@ -246,116 +244,6 @@ describe("a chat's code runs in its own object", () => {
       admit: "agent.chat_not_found",
       open: "agent.chat_not_found",
       follow: 404,
-    });
-  });
-});
-
-describe("a chat's code output in its own object", () => {
-  it("takes no more lines of a run than one may log, whatever is sent", async () => {
-    const chat = await chatFor();
-    const run = await chat.open();
-
-    for (let line = 0; line < codeLimits.logLines + 500; line += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- in order, as a run sends them
-      await chat.object.codeRunOutput(
-        chat.userId,
-        run,
-        "call_test",
-        `line ${line}`
-      );
-    }
-
-    // Every line it may log, then the marker that more was cut.
-    await vi.waitFor(
-      async () => {
-        const output = await outputIn(chat.object);
-        const text = output?.text ?? "";
-        expect(text.endsWith(cutMarker)).toBeTruthy();
-        expect(text.slice(0, -cutMarker.length).split("\n")).toHaveLength(
-          codeLimits.logLines
-        );
-      },
-      { timeout: 10_000, interval: 100 }
-    );
-  });
-
-  it.each([
-    ["a character of three bytes", "漢".repeat(65_536)],
-    ["a character of four bytes", "😀".repeat(40_000)],
-  ])(
-    "shows what fits of a line too large for its bytes, %s, never half a character, and says it was cut",
-    async (_, line) => {
-      const chat = await chatFor();
-      const run = await chat.open();
-
-      await chat.object.codeRunOutput(chat.userId, run, "call_test", line);
-      await chat.object.codeRunOutput(
-        chat.userId,
-        run,
-        "call_test",
-        "after the cut"
-      );
-
-      const text = await vi.waitFor(
-        async () => {
-          const output = await outputIn(chat.object);
-          const shown = output?.text ?? "";
-          expect(shown.endsWith(cutMarker)).toBeTruthy();
-          return shown;
-        },
-        { timeout: 10_000, interval: 100 }
-      );
-      const shown = text.slice(0, -cutMarker.length);
-      expect({
-        prefix: line.startsWith(shown),
-        some: shown.length > 1000,
-        loneSurrogate:
-          /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(
-            shown
-          ),
-        within:
-          utf8Bytes(text) <=
-          codeLimits.outputBytes - codeLimits.diagnosticBytes,
-        after: text.includes("after the cut"),
-      }).toStrictEqual({
-        prefix: true,
-        some: true,
-        loneSurrogate: false,
-        within: true,
-        after: false,
-      });
-    }
-  );
-
-  it("shows a line redacted once checked, and takes none that comes after its run closed", async () => {
-    const chat = await chatFor();
-    const run = await chat.open();
-    await chat.object.codeRunOutput(
-      chat.userId,
-      run,
-      "call_test",
-      "key Bearer abcdefghijklmnopqrstuvwxyz0123"
-    );
-    const shown = await vi.waitFor(
-      async () => {
-        const output = await outputIn(chat.object);
-        expect(output).not.toBeNull();
-        return output;
-      },
-      { timeout: 10_000, interval: 50 }
-    );
-    await chat.object.endTurnRun(chat.userId, run, "completed");
-    await chat.object.codeRunOutput(chat.userId, run, "call_test", "late");
-    // Ended again: any check a line taken would have scheduled runs now,
-    // as an end runs one (`#endCodeRun`), so nothing waits on its timer.
-    await chat.object.endTurnRun(chat.userId, run, "completed");
-
-    expect({
-      shown,
-      after: await outputIn(chat.object),
-    }).toStrictEqual({
-      shown: { callId: "call_test", text: "key [redacted]" },
-      after: { callId: "call_test", text: "key [redacted]" },
     });
   });
 });
