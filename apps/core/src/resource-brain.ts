@@ -6,6 +6,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { drizzle } from "drizzle-orm/d1";
 
+import { markBrainOutsideRead } from "./app-provenance.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { appUsersReadBy, appWriteFor } from "./brain-app-writes.ts";
 import { connectionOfSource } from "./brain-next-origins.ts";
@@ -63,24 +64,30 @@ const noteRecalled = (
  * Brain read `method` with `args` for `caller`: a recall, skills,
  * entities (`appUsers` adds what the App remembered for a person on its
  * page who uses it now), each noting what it hands over rests on with
- * the invocation (`noteRecalled`). `permission.denied` for anything
- * else.
+ * the invocation (`noteRecalled`), and the App marked, for good, when
+ * that is what the Brain kept of a connection (app-provenance.ts
+ * `markBrainOutsideRead`), so a later call that only reads what it kept
+ * is named as outside data too. `permission.denied` for anything else.
  */
 const brainRead = async (
   env: Env,
-  caller: Omit<RecallCaller, "keep">,
+  caller: Omit<RecallCaller, "keep"> & {
+    readonly target: { type: "app"; id: string };
+  },
   sources: InvocationSources,
   method: string,
   args: readonly unknown[],
   appUsers?: () => Promise<AppId | undefined>
 ) => {
+  const app = caller.target;
   if (method === "recall") {
     return await recallFor(
       env,
       {
         ...caller,
-        keep: (pack) => {
+        keep: async (pack) => {
           noteRecalled(sources, pack.items);
+          await markBrainOutsideRead(env, app, pack.items);
         },
       },
       args[0]
@@ -94,8 +101,9 @@ const brainRead = async (
       env,
       {
         ...caller,
-        keep: (restsOn) => {
+        keep: async (restsOn) => {
           noteRecalled(sources, restsOn.versions);
+          await markBrainOutsideRead(env, app, restsOn.versions);
         },
         ...(appUsers === undefined ? {} : { appUsers }),
       },

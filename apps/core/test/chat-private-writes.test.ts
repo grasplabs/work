@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
+import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import type { RecalledItem } from "../src/brain-next.ts";
 import {
@@ -38,6 +39,7 @@ import {
   setObjectEnv,
   toolStep,
 } from "./agent-chat.ts";
+import { withFiles } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -50,8 +52,10 @@ import type { ProviderReply } from "./model-provider.ts";
 import {
   callOf,
   liveNotes,
+  notesFiles,
   noteTitles,
   ownSource,
+  supplierMemory,
   word,
   writesNote,
 } from "./notes-app.ts";
@@ -1532,6 +1536,168 @@ describe("what a chat writes for others once it used something only its person m
         ownFound: 1,
         answers: ["written"],
         after: [title],
+      });
+    }
+  );
+});
+
+/**
+ * Notes whose action keeps, as notes, what the Brain knows of the
+ * entities named `name`: read by default, with no permission declared.
+ */
+const keepsKnownFiles = withFiles(notesFiles, {
+  "server/notes.ts": `${notesFiles.files["server/notes.ts"] ?? ""}
+/** Keeps as notes what the Brain knows of the entities named \`name\`. */
+export const keepKnown = action({
+  args: { name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { entities } = await ctx.brain.entities.find({ name: args.name });
+    for (const entity of entities) {
+      const card = await ctx.brain.entities.get({ entity: entity.id });
+      for (const memory of card?.notes ?? []) {
+        await ctx.runMutation(create, { title: memory.statement });
+      }
+      for (const { memories } of card?.attributes ?? []) {
+        for (const memory of memories) {
+          await ctx.runMutation(create, { title: memory.statement });
+        }
+      }
+    }
+    return null;
+  },
+});
+`,
+});
+
+describe("what a chat writes after reading an App that kept what the Brain drew from outside", () => {
+  it(
+    "holds the write after a query of an App whose action once kept a memory drawn from a connection, and not after one that kept only an upload's",
+    slow,
+    async () => {
+      const builder = await signedInApi(idp, "builder");
+      const company = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const connected = await supplierMemory(
+        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
+        { kind: "connection", connectionId: company.id }
+      );
+      const uploaded = await supplierMemory(
+        { producer: "upload", id: crypto.randomUUID() },
+        { kind: "everyone" }
+      );
+      /**
+       * An App of the builder's, granted nothing, whose action kept what
+       * the Brain knows of `supplier` (as its page would run it), and a
+       * chat that reads its notes, then writes one of its own.
+       */
+      const copiesKept = async (supplier: string, title: string) => {
+        const kept = await liveNotes(builder, keepsKnownFiles);
+        const { result } = await callAppFunction(
+          env,
+          { userId: builder.userId, role: "builder", teams: [] },
+          kept.app,
+          callOf(kept.release, "notes.keepKnown", { name: supplier }),
+          "workflow"
+        );
+        expect(result).toStrictEqual({ ok: true, value: null });
+        // One chat at a time: the fake provider answers the last one made.
+        const notes = await notesChat(copiesNotes(kept, title), { builder });
+        await requestGranted(idp, builder, {
+          subject: notes.chats.agent,
+          object: { type: "app", appId: kept.app },
+          actions: ["read"],
+          binding: "KEPT",
+        });
+        // Words none of the Brain's passages hold: its recall before the
+        // question hands over nothing, so only the App's answer can mark
+        // the chat.
+        await notes.ask("Copy over one note.");
+        return {
+          kept: await noteTitles(builder.userId, kept.app, kept.release),
+          answers: await answers(notes.chats.stub, notes.chat.id),
+          titles: await notes.titles(),
+        };
+      };
+      const fromConnection = await copiesKept(
+        connected.supplier,
+        `from-connection-${unique()}`
+      );
+      const uploadTitle = `from-upload-${unique()}`;
+      const fromUpload = await copiesKept(uploaded.supplier, uploadTitle);
+
+      expect({ fromConnection, fromUpload }).toStrictEqual({
+        fromConnection: {
+          kept: [connected.statement],
+          answers: ["held"],
+          titles: [],
+        },
+        fromUpload: {
+          kept: [uploaded.statement],
+          answers: ["written"],
+          titles: [uploadTitle],
+        },
+      });
+    }
+  );
+});
+
+describe("what a chat writes once its recall handed over what the Brain kept of a connection", () => {
+  it(
+    "holds its first write to an App, marking it as having read from outside but not in private, and holds the next too once the first was confirmed",
+    slow,
+    async () => {
+      const first = `first-${unique()}`;
+      const second = `second-${unique()}`;
+      const notes = await notesChat((app, release) => [
+        writesNote(app, release, first),
+        says("It waits for you."),
+        writesNote(app, release, second),
+        says("This one waits for you too."),
+      ]);
+      const { person, chats, chat, ask, titles } = notes;
+      const company = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const { supplier } = await supplierMemory(
+        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
+        { kind: "connection", connectionId: company.id }
+      );
+      // The recall before the question finds the memory by the supplier's
+      // name, and hands it over.
+      await ask(`What does ${supplier} want? Note it.`);
+      const object = chatObjectOf(chats.stub, chat.id);
+      const marked = {
+        private: await object.isPrivateRead(),
+        held: await object.mustConfirmForOthers(),
+      };
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
+      const confirmed = await outcome(
+        person.api.chats.confirmHeldCall(
+          chat.id,
+          held?.id ?? "",
+          held?.requestHash ?? ""
+        )
+      );
+      const afterFirst = await titles();
+      await ask(`Note what ${supplier} wants again.`);
+      const waiting = await heldCallsOf(person.api.chats, chat.id);
+
+      expect({
+        marked,
+        confirmed,
+        afterFirst,
+        answers: await answers(chats.stub, chat.id),
+        waiting: waiting.map(({ request }) => request),
+        after: await titles(),
+      }).toStrictEqual({
+        marked: { private: false, held: true },
+        confirmed: "ok",
+        afterFirst: [first],
+        answers: ["held", "held"],
+        waiting: [callOf(notes.release, "notes.create", { title: second })],
+        after: [first],
       });
     }
   );

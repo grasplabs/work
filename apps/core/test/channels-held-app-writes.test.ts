@@ -29,6 +29,7 @@ import {
   liveNotes,
   noteTitles,
   ownSource,
+  supplierMemory,
   word,
   writesNote,
 } from "./notes-app.ts";
@@ -860,6 +861,49 @@ describe("a write to an App in a new Teams direct message", () => {
         privateRead: false,
         cards: [],
         titles: [title],
+      });
+    }
+  );
+
+  it(
+    "is held on the card, saying why, once the recall before the question handed over what the Brain kept of a connection, and the conversation isn't marked private",
+    slow,
+    async () => {
+      const title = `outside-${unique()}`;
+      const { person, app, release } = await notesInTeams(
+        [(notes, live) => writesNote(notes, live, title)],
+        "It waits for you to confirm it."
+      );
+      const company = await mailConnection([], undefined, {
+        audience: "everyone",
+      });
+      const { supplier } = await supplierMemory(
+        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
+        { kind: "connection", connectionId: company.id }
+      );
+      const { conversation } = person.teams;
+      await post(
+        messageFrom(person.teams, {
+          text: `What does ${supplier} want? Note it.`,
+        })
+      );
+      const { object } = await teamsConversationOf(
+        person.userId,
+        { kind: "direct" },
+        conversation
+      );
+      const [card] = await cardsIn(conversation);
+
+      expect({
+        privateRead: await object.isPrivateRead(),
+        why: card?.shown.texts.includes(say("heldAfterRead", "en")),
+        confirmable: card?.value !== undefined,
+        titles: await noteTitles(person.userId, app, release),
+      }).toStrictEqual({
+        privateRead: false,
+        why: true,
+        confirmable: true,
+        titles: [],
       });
     }
   );

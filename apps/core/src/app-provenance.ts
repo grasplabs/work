@@ -15,11 +15,13 @@ import { union } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
+import { connectionOfSource } from "./brain-next-origins.ts";
 import { audienceOf, audiencesRead } from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import {
   apps as appsTable,
   brainDefaultReads,
+  brainOutsideReads,
   permissions,
   triggerResources,
   workflowBindingApprovals,
@@ -796,6 +798,11 @@ export interface Held {
   connection: boolean;
   /** A grant to read the Brain, ever, or a Brain read by default. */
   brain: boolean;
+  /**
+   * What the Brain kept of a connection, handed to it or to what it
+   * reaches, ever (`markBrainOutsideRead`).
+   */
+  brainOutside: boolean;
   /** What lets anyone outside write what it holds (`outsideIn`). */
   outside: boolean;
   /** A guest it was ever shared with (`guestsIn`). */
@@ -807,6 +814,7 @@ const unplacedHeld: Held = {
   unplaced: true,
   connection: false,
   brain: false,
+  brainOutside: false,
   outside: false,
   guest: false,
 };
@@ -835,43 +843,56 @@ export const heldBy = async (env: Env, app: AppId): Promise<Held> => {
       .from(permissions)
       .where(and(isNotNull(permissions.grantedAt), object, heldByAny(nodes)))
       .limit(1);
-  const [[connected], [brainGrant], [read], [outside], [guest]] =
-    await db.batch([
-      granted(eq(permissions.objectType, "connection")),
-      granted(
-        and(
-          eq(permissions.objectType, "platform"),
-          or(
-            isNotNull(permissions.teams),
-            sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = 'brain')`
+  /** Of `table`'s subjects, one `heldBy`'s walk reached, if any. */
+  const reachedIn = (
+    table: typeof brainDefaultReads | typeof brainOutsideReads
+  ) =>
+    db
+      .select({ id: table.subjectId })
+      .from(table)
+      .where(
+        or(
+          and(
+            eq(table.subjectType, "app"),
+            inList(table.subjectId, reachedApps)
+          ),
+          and(
+            eq(table.subjectType, "workflow"),
+            inList(table.subjectId, reachedWorkflows)
           )
         )
-      ),
-      // A Brain read by default, declaring no permission to, counts exactly
-      // as a grant (GRA-2218).
-      db
-        .select({ id: brainDefaultReads.subjectId })
-        .from(brainDefaultReads)
-        .where(
-          or(
-            and(
-              eq(brainDefaultReads.subjectType, "app"),
-              inList(brainDefaultReads.subjectId, reachedApps)
-            ),
-            and(
-              eq(brainDefaultReads.subjectType, "workflow"),
-              inList(brainDefaultReads.subjectId, reachedWorkflows)
-            )
-          )
+      )
+      .limit(1);
+  const [
+    [connected],
+    [brainGrant],
+    [read],
+    [recalledOutside],
+    [outside],
+    [guest],
+  ] = await db.batch([
+    granted(eq(permissions.objectType, "connection")),
+    granted(
+      and(
+        eq(permissions.objectType, "platform"),
+        or(
+          isNotNull(permissions.teams),
+          sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = 'brain')`
         )
-        .limit(1),
-      outsideIn(db, nodes).limit(1),
-      guestsIn(db, nodes).limit(1),
-    ]);
+      )
+    ),
+    // A Brain read by default, declaring no permission to, counts exactly
+    // as a grant (GRA-2218).
+    reachedIn(brainDefaultReads),
+    reachedIn(brainOutsideReads),
+    outsideIn(db, nodes).limit(1),
+    guestsIn(db, nodes).limit(1),
+  ]);
   return {
     unplaced: false,
     connection: connected !== undefined,
     brain: brainGrant !== undefined || read !== undefined,
+    brainOutside: recalledOutside !== undefined,
     outside: outside !== undefined,
     guest: guest !== undefined,
   };
@@ -896,12 +917,46 @@ export const guestRefusalOf = (
 
 /**
  * Whether an App that holds `held` may hold what came from outside the
- * company: a connection's data, what anyone outside writes to, what a
- * guest wrote, or what the walk can't place. What a run takes from it
- * then marks the run (run-evidence.ts `markOutsideData`).
+ * company: a connection's data, what the Brain kept of one, what anyone
+ * outside writes to, what a guest wrote, or what the walk can't place.
+ * What a run takes from it then marks the run (run-evidence.ts
+ * `markOutsideData`).
  */
 export const outsideHeld = (held: Held): boolean =>
-  held.unplaced || held.connection || held.outside || held.guest;
+  held.unplaced ||
+  held.connection ||
+  held.brainOutside ||
+  held.outside ||
+  held.guest;
+
+/**
+ * Marks App or workflow `subject`, for good (`brain_outside_reads`), when
+ * what the Brain hands it rests on what it kept of a connection
+ * (`connectionOfSource`: a passage of a connection's record, a memory
+ * drawn from one): before it is handed over, so whatever reads what the
+ * subject keeps is told it may carry a third party's words (`heldBy`).
+ * What the company wrote itself (an upload, an interview, its own notes)
+ * marks nothing. A mark that can't be written refuses the read.
+ */
+export const markBrainOutsideRead = async (
+  env: Env,
+  subject: { type: "app" | "workflow"; id: string },
+  restsOn: readonly {
+    readonly source: Parameters<typeof connectionOfSource>[0];
+  }[]
+): Promise<void> => {
+  if (!restsOn.some(({ source }) => connectionOfSource(source) !== undefined)) {
+    return;
+  }
+  await drizzle(env.DB)
+    .insert(brainOutsideReads)
+    .values({
+      subjectType: subject.type,
+      subjectId: subject.id,
+      firstReadAt: new Date(),
+    })
+    .onConflictDoNothing();
+};
 
 /**
  * What App `app` holds (`heldBy`), read once it answered a call: for
