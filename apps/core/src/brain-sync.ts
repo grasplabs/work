@@ -1817,7 +1817,12 @@ const commit = async (applying: Applying, page: SyncPage): Promise<void> => {
 /**
  * Gives up `applying`'s source: its `stream` due again at `at`, its
  * cursors as they were or as `set` says, with when, if it names an
- * error.
+ * error. A rate limit (`set` counts it: `retryOf`) holds the row's other
+ * stream back to `at` as well, in the same write: the changes while a
+ * relist is limited, and a relist under way while the changes are, so a
+ * limited source keeps one schedule and is asked once per wait, not once
+ * per stream. A relist not under way keeps its daily time, by which an
+ * overdue one is told (`relistLate`); once it starts, it is held back too.
  */
 const release = async (
   applying: Pick<Applying, "write" | "source" | "stream">,
@@ -1836,14 +1841,22 @@ const release = async (
     >
   > = {}
 ): Promise<void> => {
-  const due =
-    applying.stream === "changes"
-      ? { dueAt: new Date(at) }
-      : { relistAt: new Date(at) };
+  const s = brainSyncSources;
+  const changes = applying.stream === "changes";
+  const due = changes ? { dueAt: new Date(at) } : { relistAt: new Date(at) };
+  let heldBack = {};
+  if (set.throttled !== undefined) {
+    heldBack = changes
+      ? {
+          relistAt: sql`CASE WHEN ${s.relisting} = 1 THEN max(${s.relistAt}, ${at}) ELSE ${s.relistAt} END`,
+        }
+      : { dueAt: sql`max(${s.dueAt}, ${at})` };
+  }
   await applying.write.update(
     brainSyncSources,
     {
       ...due,
+      ...heldBack,
       ...set,
       ...(set.lastError === undefined ? {} : { lastErrorAt: new Date() }),
       leaseId: null,

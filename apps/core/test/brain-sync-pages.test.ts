@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -11,7 +12,7 @@ import {
 import { z } from "zod";
 
 import { eraseSource } from "../src/brain-next.ts";
-import { runSync } from "../src/brain-sync.ts";
+import { runSync, syncForStaff } from "../src/brain-sync.ts";
 import {
   idp,
   setUpTime,
@@ -713,15 +714,24 @@ describe("native sync", () => {
         asked.push({ wait, ...(await waitedUntil(time, connected)) });
       }
       // A failure of another kind: tried again at the next run, its streak
-      // of rate limits kept, and ended by the read that gets through.
+      // of rate limits kept (the next waits the hour), and ended by the
+      // read that gets through.
       await driveHolds(connected.subject, {
         ...drive(connected.email, marker),
         failing: true,
       });
       time += 60 * minuteMs;
       const failed = await readAt(time, connected);
-      await driveHolds(connected.subject, drive(connected.email, marker));
+      await driveHolds(connected.subject, {
+        ...drive(connected.email, marker),
+        throttle: "unnamed",
+      });
       time += minuteMs;
+      const limitedAfterFailure = await readAt(time, connected);
+      time += 60 * minuteMs;
+      const streakKept = await waitedUntil(time, connected);
+      await driveHolds(connected.subject, drive(connected.email, marker));
+      time += 60 * minuteMs;
       const through = await readAt(time, connected);
       const found = await finds(person.userId, marker);
       await driveHolds(connected.subject, {
@@ -737,6 +747,8 @@ describe("native sync", () => {
         first,
         asked,
         failed,
+        limitedAfterFailure,
+        streakKept,
         through,
         found,
         limitedAgain,
@@ -745,10 +757,68 @@ describe("native sync", () => {
         first: true,
         asked: waits.map((wait) => ({ wait, early: false, due: true })),
         failed: true,
+        limitedAfterFailure: true,
+        streakKept: { early: false, due: true },
         through: true,
         found: true,
         limitedAgain: true,
         afterThat: { early: false, due: true },
+      });
+    }
+  );
+
+  it(
+    "asks a rate-limited source once an hour while its daily relist falls due, and goes on with both once a read gets through",
+    setUpTime,
+    async () => {
+      const person = await signedInApi(idp, "user");
+      const marker = markerOf();
+      const connected = await connectDrive(person);
+      await driveHolds(connected.subject, drive(connected.email, marker));
+      later(pollMs);
+      let time = clockAt();
+      // Its first listing done: a relist starts only after it.
+      const listed = await readAt(time, connected);
+      await relistsParked(connected.connectionId);
+      await driveHolds(connected.subject, {
+        ...drive(connected.email, marker),
+        throttle: "unnamed",
+      });
+      for (const wait of [1, 1, 2, 4, 8, 16, 32]) {
+        time += wait * minuteMs;
+        // oxlint-disable-next-line no-await-in-loop -- one wait after another
+        await readAt(time, connected);
+      }
+      // Waiting the hour now; its relist falls due 20 minutes in, and is
+      // refused as well.
+      await relistsParked(connected.connectionId, time + 20 * minuteMs);
+      const relistAsked = await readAt(time + 20 * minuteMs, connected);
+      // An hour on from the relist, not from the changes before it.
+      const changesWaited = !(await readAt(time + 60 * minuteMs, connected));
+      await driveHolds(connected.subject, drive(connected.email, marker));
+      time += 80 * minuteMs;
+      const through = await waitedUntil(time, connected);
+      const { connections } = await syncForStaff(env);
+      const hashed = await sha256Hex(connected.connectionId);
+      const hash = hashed.slice(0, 12);
+      later(time - clockAt());
+
+      expect({
+        listed,
+        relistAsked,
+        changesWaited,
+        through,
+        phase: connections.find(
+          ({ connection, feed }) => connection === hash && feed === "drive"
+        )?.phase,
+        found: await finds(person.userId, marker),
+      }).toStrictEqual({
+        listed: true,
+        relistAsked: true,
+        changesWaited: true,
+        through: { early: false, due: true },
+        phase: "changes",
+        found: true,
       });
     }
   );

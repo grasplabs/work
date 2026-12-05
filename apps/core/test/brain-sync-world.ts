@@ -429,14 +429,18 @@ export const unpause = async (connectionId: string): Promise<void> => {
 
 /**
  * Parks the daily relists of `connectionId`'s sources, due only at
- * `neverDue`: a test that counts a source's reads over hours counts its
- * changes alone, wherever its relist's time of day falls.
+ * `until` (by default `neverDue`): a test that counts a source's reads
+ * over hours has its relist fall due when it says, wherever its time of
+ * day falls.
  */
-export const relistsParked = async (connectionId: string): Promise<void> => {
+export const relistsParked = async (
+  connectionId: string,
+  until = neverDue
+): Promise<void> => {
   await env.DB.prepare(
     "UPDATE brain_sync_sources SET relist_at = ? WHERE connection_id = ?"
   )
-    .bind(neverDue, connectionId)
+    .bind(until, connectionId)
     .run();
 };
 
