@@ -18,11 +18,14 @@ import {
   releases,
 } from "../src/db/schema.ts";
 import worker from "../src/index.ts";
+import { mockGitHub } from "./github.ts";
 import { nextReleaseId, publishRelease } from "./releases.ts";
 
 // What starts an import, as the deployer runs it (src/index.ts): its cron
 // every minute, the rest of its tick every fifth, and R2's word of a new
 // manifest on its queue; one import at a time.
+
+mockGitHub();
 
 const db = adminDatabase(env.DB);
 

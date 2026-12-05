@@ -286,6 +286,7 @@ const workflowRow = (id: string, name: string): OverviewRow => ({
   phase: "running",
   paused: false,
   blocked: null,
+  triggers: null,
   role: "builder",
   process: null,
   owner: "Olga",
