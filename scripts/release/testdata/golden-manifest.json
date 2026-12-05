@@ -436,7 +436,7 @@
         "BETTER_AUTH_SECRET",
         "CAPABILITY_SIGNING_KEY"
       ],
-      "workersDev": true
+      "workersDev": false
     }
   },
   "wranglerVersion": "0.0.0-fixture"

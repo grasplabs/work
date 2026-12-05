@@ -912,8 +912,14 @@ describe("the sign-in routes core serves", () => {
         return response.status;
       })
     );
-    const teams = await routed("/api/auth/organization/list-teams", {
-      headers: { origin: clientOrigin, cookie: guest.cookie },
+    const teams = await routed("/api/auth/organization/create-team", {
+      method: "POST",
+      headers: {
+        origin: clientOrigin,
+        "content-type": "application/json",
+        cookie: guest.cookie,
+      },
+      body: JSON.stringify({ name: "Guests" }),
     });
 
     expect({
