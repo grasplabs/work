@@ -474,6 +474,8 @@ When the vendor refuses a session with a `401`, connect logs in once more, howev
 
 A login's connections are shared ones, made by an admin: the account it names has no address that would prove it a person's own. As with an API key, the admin gives each [host template](#hosts-set-per-connection)'s host with the fields, and may reach the connection through the company network: the login and every call then go to the address the admin gave.
 
+An admin connects a native app that signs in with a login on its page in Grasp's Connectors, which shows one input per field, labelled with the field's name as `fields` declares it, untranslated: the account in the clear, every other field hidden. Name the fields as the admin should read them, such as `userName` and `password`. Grasp doesn't list such an app yet when its connector declares a host template: the form doesn't ask for a template's host.
+
 ### A suite's sign-in
 
 A vendor whose accounts belong to a company's own tenant (a directory, a workspace domain) can say what pins the sign-in to it, and more, in the same `auth.oauth2`. Pinning works only for a provider the deployment has a tenant for: today Grasp has one for `microsoft` (the Entra tenant ID) and `google` (the hosted domain), from the deployment's sign-in, and for no other provider. Microsoft 365's and Google Workspace's connectors declare their own, and their clients are their entries in `APP_OAUTH_CLIENTS`, as an app's are. A connector whose sign-in declares a `tenant` makes its provider a suite: Grasp tells which providers of a release are suites by these declarations.

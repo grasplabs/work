@@ -14,33 +14,47 @@ const admin = { role: "admin" };
 
 const suite: Shown = { source: "native", scope: "personal", suite: true };
 
+const offered = { offered: true };
+const login = {
+  offered: true,
+  login: { fields: ["user", "password"], account: "user" },
+};
+
 describe("signing in again to a connection", () => {
-  it("is for a suite's connection or a connector's, never another native one's or a Composio connection's", () => {
-    const shown: Shown[] = [
-      suite,
-      { source: "connector", scope: "personal" },
-      // A native connection connect doesn't mark as a suite's: a suite's
-      // read-only admin connection, the HR platform's, or any other.
-      { source: "native", scope: "personal" },
-      { source: "composio", scope: "personal" },
+  it("is for a suite's connection, a login app's or a connector's, never another native one's or a Composio connection's", () => {
+    const shown: [Shown, typeof offered | typeof login][] = [
+      [suite, offered],
+      [{ source: "connector", scope: "personal" }, offered],
+      [{ source: "native", scope: "shared" }, login],
+      // A native connection connect doesn't mark as a suite's, whose entry
+      // takes no login: a suite's read-only admin connection, the HR
+      // platform's, or an app that signs in with an API key.
+      [{ source: "native", scope: "personal" }, offered],
+      [{ source: "composio", scope: "personal" }, offered],
     ];
     expect(
-      shown.map((connection) => canSignInAgain(connection, true, member))
-    ).toStrictEqual([true, true, false, false]);
+      shown.map(([connection, entry]) =>
+        canSignInAgain(connection, entry, admin)
+      )
+    ).toStrictEqual([true, true, true, false, false]);
   });
 
-  it("waits for its entry to be offered again", () => {
+  it("waits for its entry to be offered again, or listed", () => {
     expect([
-      canSignInAgain(suite, false, member),
-      canSignInAgain(suite, false, admin),
-    ]).toStrictEqual([false, false]);
+      canSignInAgain(suite, { offered: false }, member),
+      canSignInAgain(suite, { offered: false }, admin),
+      canSignInAgain(suite, undefined, admin),
+    ]).toStrictEqual([false, false, false]);
   });
 
   it("is a shared connection's for admins alone", () => {
     const shared: Shown = { ...suite, scope: "shared" };
+    const loginShared: Shown = { source: "native", scope: "shared" };
     expect([
-      canSignInAgain(shared, true, member),
-      canSignInAgain(shared, true, admin),
-    ]).toStrictEqual([false, true]);
+      canSignInAgain(shared, offered, member),
+      canSignInAgain(shared, offered, admin),
+      canSignInAgain(loginShared, login, member),
+      canSignInAgain(loginShared, login, admin),
+    ]).toStrictEqual([false, true, false, true]);
   });
 });

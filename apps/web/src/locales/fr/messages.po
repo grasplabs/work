@@ -163,6 +163,10 @@ msgstr "{allTaking} sur {all} participent"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} questions sur {questions}"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} didn't accept these sign-in details. Check them and try again."
+msgstr "{app} n’a pas accepté ces identifiants. Vérifiez-les et réessayez."
+
 #: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} est connecté"
@@ -5410,6 +5414,10 @@ msgstr "Connecteurs dont elle a besoin"
 msgid "Connects with a key"
 msgstr "Se connecte avec une clé"
 
+#: src/connections/integration-item.tsx
+msgid "Connects with sign-in details"
+msgstr "Se connecte avec des identifiants"
+
 #: src/connections/connection-list.tsx
 msgid "Consent"
 msgstr "Consentement"
@@ -8754,6 +8762,10 @@ msgstr "Grasp le conserve scellé et ne l’affiche plus jamais."
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp n’en garde aucune copie, saisissez-la donc en entier."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."
+msgstr "Grasp conserve ces identifiants scellés, ne les utilise que pour se connecter à {app} et ne les affiche plus jamais."
 
 #: src/settings/chat-accounts.tsx
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
@@ -16970,6 +16982,10 @@ msgstr "Se connecter avec {label}"
 #: src/routes/sign-in.tsx
 msgid "Sign in with a code"
 msgstr "Se connecter avec un code"
+
+#: src/connections/connect-dialog.tsx
+msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Connectez-vous avec le compte {app} que Grasp doit utiliser. Il est connecté une seule fois, pour tout le monde : votre organisation l’utilise via les autorisations que vous accordez."
 
 #: src/sign-in-errors.ts
 msgid "Sign in with your company's account."
