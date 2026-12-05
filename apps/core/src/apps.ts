@@ -1076,7 +1076,7 @@ export const listAppOverviews = async (
     picture:
       picture === null || app.currentVersion === null || !readable.has(app.id)
         ? null
-        : appPicturePath(app.id, app.currentVersion),
+        : appPicturePath(app.id, app.currentVersion, picture),
   }));
 };
 
