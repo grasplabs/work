@@ -7,7 +7,13 @@ import { apisFor } from "../src/agent-apis.ts";
 import { callableBy } from "../src/agent-capabilities.ts";
 import { codeLimits } from "../src/code-mode.ts";
 import { codemodeRemote } from "../src/codemode/sandbox-host.ts";
-import { codeResults, codeStep, readResult, says } from "./agent-chat.ts";
+import {
+  codeResults,
+  codeStatuses,
+  codeStep,
+  readResult,
+  says,
+} from "./agent-chat.ts";
 import { chatsWith, refusalsIn } from "./agent-code-runs.ts";
 import { mockIdp } from "./idp.ts";
 
@@ -135,8 +141,14 @@ describe("a chat's script", () => {
     expect({
       outcome: reply.outcome,
       failed: result?.isError,
-      error: readResult(result?.text).error?.startsWith("Script error:"),
-    }).toStrictEqual({ outcome: "answered", failed: true, error: true });
+      status: await codeStatuses(stub, chat.id),
+    }).toStrictEqual({
+      outcome: "answered",
+      failed: true,
+      // Stopped by the sandbox's interrupt budget, which pi reports as
+      // the script running out of time.
+      status: ["wall_expired"],
+    });
   });
 
   it("fails at once when it waits on what can never settle", async () => {

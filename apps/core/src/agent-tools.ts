@@ -1,3 +1,5 @@
+import { awaitWithContext } from "@earendil-works/chord/context";
+import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { Message } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
@@ -218,23 +220,24 @@ const callInScript = async (
   of: Capability,
   callId: string,
   input: unknown,
-  signal: AbortSignal | undefined
+  context: Context
 ) => {
   const script = scriptCallOf(callId);
   const runId = script === undefined ? undefined : await runs.of(script);
   if (runId === undefined) {
     throw runRefusal("ended");
   }
-  const answer = await runCapability(
-    of,
-    { env, scope: { ...scope, runId } },
-    input,
-    {
+  // A call still under way when the turn stops ends with it, so a stop
+  // never waits on an outside system: its run is closed by then, so
+  // nothing the call still does is admitted or handed on.
+  const answer = await awaitWithContext(
+    runCapability(of, { env, scope: { ...scope, runId } }, input, {
       guard: () => {
-        signal?.throwIfAborted();
+        context.abortSignal?.throwIfAborted();
       },
       known,
-    }
+    }),
+    context
   );
   // What a script gets is the answer itself; the model never reads a
   // script's call, only what the script outputs.
@@ -271,9 +274,10 @@ const capabilityTool = (deps: ToolDeps, of: Capability): ToolRegistration =>
       // always an object of JSON.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
       checkedInput(of, args) as JsonObject,
-    execute: async (args, { callId }, { abortSignal }) => {
+    execute: async (args, { callId }, context) => {
+      const { abortSignal } = context;
       if (scriptCallOf(callId) !== undefined) {
-        return await callInScript(deps, of, callId, args, abortSignal);
+        return await callInScript(deps, of, callId, args, context);
       }
       return await callAs(
         deps,

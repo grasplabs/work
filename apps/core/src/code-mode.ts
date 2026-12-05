@@ -536,10 +536,12 @@ export const describeScript = (
     logged === null ? output : output.replace(logged[0], "\n")
   ).trim();
   const ended = cut === null ? {} : { cut: true };
+  // Why it failed, without pi's lead: the result says it is an error.
+  const why = rest.replace(/^Script error:\n/u, "");
   return describeRun(
     status === "completed"
       ? { status, logs, ...ended, ...(rest === "" ? {} : { result: rest }) }
-      : { status, logs, ...ended, error: rest },
+      : { status, logs, ...ended, error: why },
     readFrom,
     held.map((id) => ({ held: id, status: "waiting" }))
   );

@@ -30,7 +30,7 @@ import {
   transcript,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
-import { chatsWith, runRecords } from "./agent-code-runs.ts";
+import { chatsWith, heldCall, runRecords } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -43,7 +43,7 @@ import { conversationTurn } from "./teams-door.ts";
 
 const idp = mockIdp();
 
-const { newChat, newChatOn } = chatsWith(idp);
+const { newChat, newChatOn, heldChat } = chatsWith(idp);
 
 /** The agent's model.call events for `userId`, once `count` have arrived. */
 const modelCallsBy = async (
@@ -357,23 +357,18 @@ describe("chat agent", () => {
 
 describe("chat agent turns", () => {
   it("can be cancelled while its code runs", async () => {
-    const { stub, chat, personId, provider, ask } = await newChat(
-      codeStep("await scheduler.wait(10_000); return 'late';")
-    );
+    const { stub, chat, personId, provider, ask, holding, release } =
+      await heldChat(`${heldCall}; return 'late';`);
 
     const reply = ask("Wait a minute.");
-    await vi.waitFor(
-      async () => {
-        expect(provider.requests).toHaveLength(1);
-        // The step has started once its call is kept, after the question
-        // and the recall before it (its call and result).
-        await expect(transcript(stub, chat.id)).resolves.toHaveLength(4);
-      },
-      { timeout: 10_000 }
-    );
-    await chatObjectOf(stub, chat.id).cancel(personId);
+    // Held on its call: the step runs.
+    await holding();
+    const cancelled = chatObjectOf(stub, chat.id).cancel(personId);
 
+    // Stopped while its call is still under way.
     await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
+    await release();
+    await cancelled;
     // pi ends the aborted call with its own result; the run's record says
     // how the run itself ended.
     await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
@@ -578,8 +573,8 @@ describe("chat agent after a restart", () => {
     // The answer after the restart pauses, so the turn is still under way
     // when the chat is read.
     const answer = pausedReply(says("42."), 1);
-    const { id, stub, chat, personId, ask } = await newChat(
-      codeStep("await scheduler.wait(2_000); return 6 * 7;"),
+    const { id, chat, personId, ask, holding, release } = await heldChat(
+      `${heldCall}; return 6 * 7;`,
       answer.reply
     );
     // The question's call breaks with the restarts: the turn goes on.
@@ -587,14 +582,8 @@ describe("chat agent after a restart", () => {
       () => "settled",
       () => "settled"
     );
-    // The question, the recall before it (its call and result), and the
-    // code step's call.
-    await vi.waitFor(
-      async () => {
-        await expect(transcript(stub, chat.id)).resolves.toHaveLength(4);
-      },
-      { timeout: 10_000 }
-    );
+    // The code step runs, held on its call.
+    await holding();
     // The chat's object restarts mid-step, as a crash would cut it short.
     const session = chatSession(env, { workspaceId: id, chatId: chat.id });
     await runInDurableObject(session, (_instance, state) => {
@@ -606,6 +595,7 @@ describe("chat agent after a restart", () => {
     // as the ChatSession says.
     const woken = await restart(id);
     const { running } = await woken.chatSummary(chat.id, personId);
+    await release();
     // Its heartbeat alarm picks the turn up again, if it hasn't yet.
     await runDurableObjectAlarm(
       chatSession(env, { workspaceId: id, chatId: chat.id })
@@ -641,21 +631,13 @@ describe("chat agent after a restart", () => {
 
   it("goes on from a turn a restart of both objects cut short once a note is the first call to reach its ChatSession, the note told though that call is reset too", async () => {
     const answer = pausedReply(says("42."), 1);
-    const { id, stub, chat, personId, provider } = await newChat(
-      codeStep("await scheduler.wait(2_000); return 6 * 7;"),
-      answer.reply
-    );
+    const { id, stub, chat, personId, provider, holding, release } =
+      await heldChat(`${heldCall}; return 6 * 7;`, answer.reply);
     // Sent as the page sends it, and nothing asks after it: the turn goes
     // on through the restarts by itself.
     await stub.send(chat.id, personId, { text: "What is 6 * 7?", model });
-    // The question, the recall before it (its call and result), and the
-    // code step's call.
-    await vi.waitFor(
-      async () => {
-        await expect(transcript(stub, chat.id)).resolves.toHaveLength(4);
-      },
-      { timeout: 10_000 }
-    );
+    // The code step runs, held on its call.
+    await holding();
     // The Workspace first, so nothing asks for the turn again, then the
     // chat's object, mid-step.
     const woken = await restart(id);
@@ -692,6 +674,7 @@ describe("chat agent after a restart", () => {
       binding: "MAIL",
       decision: "denied",
     });
+    await release();
     answer.release();
     const messages = await vi.waitFor(
       async () => {

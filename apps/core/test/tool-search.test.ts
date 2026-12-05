@@ -1,3 +1,4 @@
+import { connectErrors } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -481,7 +482,7 @@ describe("a chat's tool search", setUpTime, () => {
             await tools.connectionsCall({ connection: match.connection, action: match.action, input: {} });
             called = "called";
           } catch (error) {
-            called = error.code ?? error.message;
+            called = error.message;
           }
           return {
             match,
@@ -511,7 +512,7 @@ describe("a chat's tool search", setUpTime, () => {
         ` * This chat can't call it yet: ask for connection ${JSON.stringify(tracker.id)} with \`requestConnection\` first, then call it by the binding you asked for.`,
         'connectionsCall(args: { connection: string; action: "save_comment"; input: Record<string, unknown> }): Promise<{ output: unknown | null; pending: { id: string } | null }>;',
       ],
-      called: "connect.connection_not_found",
+      called: connectErrors.create("connect.connection_not_found").message,
     });
   });
 

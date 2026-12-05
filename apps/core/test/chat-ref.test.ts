@@ -340,7 +340,7 @@ describe("a chat outside its Workspace object", () => {
     const chats = await personalChatsOf(
       ben.userId,
       codeStep(
-        `export default async (self, env) => await tools.requestConnection({ connectionId: ${JSON.stringify(mail.id)}, actions: ["mail.search"], binding: "MAIL", reason: "To find it." }).then(({ binding }) => binding, (error) => error.message);`
+        `return await tools.requestConnection({ connectionId: ${JSON.stringify(mail.id)}, actions: ["mail.search"], binding: "MAIL", reason: "To find it." }).then(({ binding }) => binding, (error) => error.message);`
       ),
       says("Asked.")
     );

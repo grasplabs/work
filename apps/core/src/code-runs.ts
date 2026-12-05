@@ -39,15 +39,18 @@ export interface CodeRunDeps {
   current: { runId?: string };
 }
 
+/** pi's header of a script's result: whether it completed, its wall time. */
+const scriptHeader = /^Script (?:completed|failed)\n/u;
+
 /**
- * The text of a script's result after pi's header (whether it completed,
- * its wall time), its images left out: what it output and returned, and
- * why it failed.
+ * The text of a script's result after pi's header, its images left out:
+ * what it output and returned, and why it failed; or, for a call pi ended
+ * without the script's result (a stop), what pi says of it.
  */
 const textOf = (result: ToolExecutionResult): string =>
   (result.output ?? [])
-    .slice(1)
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .filter((text, index) => index > 0 || !scriptHeader.test(text))
     .join("\n")
     .trim();
 
@@ -60,10 +63,17 @@ const crashed = /^Script error:\nScript sandbox failed/mu;
 /** What pi says of a script it ended at its deadline (`timeoutMs`). */
 const timedOut = /^Script error:\nScript timed out/mu;
 
+/** What pi says of a script that didn't load: it isn't JavaScript. */
+const unloaded = /^Script error:\nSyntaxError/mu;
+
 /** How a script ended, by pi's result. */
 const statusOf = (result: ToolExecutionResult): CodeRunStatus => {
   if (result.isError !== true) {
     return "completed";
+  }
+  // Stopped with its turn: pi ends the call with its own words.
+  if ((result.diagnostics ?? []).some(({ code }) => code === "aborted")) {
+    return "cancelled";
   }
   const text = textOf(result);
   if (cpuExceeded.test(text)) {
@@ -71,6 +81,9 @@ const statusOf = (result: ToolExecutionResult): CodeRunStatus => {
   }
   if (timedOut.test(text)) {
     return "wall_expired";
+  }
+  if (unloaded.test(text)) {
+    return "load_failed";
   }
   return crashed.test(text) ? "crashed" : "threw";
 };
@@ -183,6 +196,11 @@ export const codeRunHooks = ({
           scope.personId,
           end.held.map((id) => ({ id, key: id, reason: null, answer: null }))
         );
+      }
+      // A stopped script's call ends as pi ends it: nothing of the script
+      // reaches the model.
+      if (end.status === "cancelled") {
+        return result;
       }
       return described(result, runId, end);
     },

@@ -38,10 +38,11 @@ import {
 import type { TeamsPerson } from "./teams-door.ts";
 import { carriedOn, pressOn } from "./teams-press.ts";
 
-// A Teams turn's held writes on one card (src/channels/held.ts, answer.ts,
+// A Teams turn's held write on its card (src/channels/held.ts, answer.ts,
 // cards.tsx `heldWritesCard`): what the person sees before anything
-// changes is exactly what would run, in order, with the ids and input
-// hashes a press confirms; and the card warns when the turn read mail.
+// changes is exactly what would run, with the id and input hash a press
+// confirms; and the card warns when the turn read mail. A turn holds one
+// change at most, so its card carries one.
 
 const idp = mockIdp();
 
@@ -282,7 +283,7 @@ const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
 const cleo = { to: "cleo@acme.test", subject: "Reminder" };
 
 describe("a Teams turn that holds writes", setUpTime, () => {
-  it("sends one card naming both as its step waits, after what it said, carrying what a press confirms, and its answer once they are decided", async () => {
+  it("sends one card of the one change its step waits on, after what it said, carrying what a press confirms, and its answer once it is decided", async () => {
     const admin = await signedInApi(idp, "admin");
     // A send whose fields its server lists, so core can check a chat
     // app's write against them (channels/stephen-rules.ts).
@@ -300,11 +301,13 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
     const person = await member(
       idp,
+      // The script asks for a second change after the one that waits: it
+      // is refused, and never on the card.
       saying(
-        "Both mails wait for you to confirm them.",
+        "Ben's mail waits for you to confirm it.",
         `${send("ben@acme.test", "Invoice INV-7")} ${send("cleo@acme.test", "Reminder")} return "held";`
       ),
-      says("Neither mail was sent.")
+      says("The mail was not sent.")
     );
 
     await post(
@@ -324,7 +327,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       .map((activity) => JSON.stringify(activity));
     const [answer, card, ...more] = messages;
     expect({
-      answer: answer?.includes("Both mails wait for you"),
+      answer: answer?.includes("Ben's mail waits for you"),
       more,
       waiting: waiting.length,
       // Decided on the card: Grasp's own list, which links each to its
@@ -334,33 +337,26 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     }).toStrictEqual({
       answer: true,
       more: [],
-      waiting: 2,
+      waiting: 1,
       listedInGrasp: [],
       // Nothing went out: the card asks first.
       sent: { calls: 0, sent: [] },
     });
-    // Both writes, in the order they were asked for, with their exact
-    // values, and a Confirm that names exactly them.
+    // The write that waits, with its exact values, and a Confirm that
+    // names exactly it.
     expect(card).toContain(confirmAction);
-    const benAt = card?.indexOf("ben@acme.test") ?? -1;
-    const cleoAt = card?.indexOf("cleo@acme.test") ?? -1;
     expect({
-      ben: benAt >= 0,
-      cleo: cleoAt >= 0,
-      inOrder: benAt < cleoAt,
-    }).toStrictEqual({
-      ben: true,
-      cleo: true,
-      inOrder: true,
-    });
+      ben: card?.includes("ben@acme.test"),
+      cleo: card?.includes("cleo@acme.test"),
+    }).toStrictEqual({ ben: true, cleo: false });
     for (const write of waiting) {
       expect(card).toContain(write.id);
       expect(card).toContain(write.inputHash);
     }
     // Nothing read mail this turn: no check line.
     expect(card).not.toContain(say("checkMail", "en"));
-    // Cancel decides both: the turn goes on, and its answer follows the
-    // card, posted once it ends (answer.ts `postReply`).
+    // Cancel decides it: the turn that hears so follows, and its answer
+    // after the card, posted once it ends (answer.ts `postReply`).
     const { sent } = await reached(person.teams.conversation);
     const cardId = sent.find(({ activity }) =>
       JSON.stringify(activity).includes(confirmAction)
@@ -381,7 +377,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     const carried = await carriedOn(
       person.teams.conversation,
       cardId,
-      "Neither mail was sent."
+      "The mail was not sent."
     );
     const { activities: all } = await reached(person.teams.conversation);
     expect({
@@ -399,7 +395,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("posts each card of a waiting step's writes once when Teams throttles the second, at the alarm's next try", async () => {
+  it("posts the card of a waiting step's change once when Teams throttles it, at the alarm's next try", async () => {
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], ["MAIL_SEND"], {
       audience: "everyone",
@@ -411,49 +407,45 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       actions: ["MAIL_SEND"],
       binding,
     });
-    // Too long together for one card: the second goes on a card of its own.
-    const first = {
-      to: "ben@acme.test",
-      subject: `FIRST-CARD ${"Invoice line. ".repeat(640)}`,
-    };
-    const second = {
-      to: "cleo@acme.test",
-      subject: `SECOND-CARD ${"Reminder line. ".repeat(530)}`,
-    };
-    const send = (input: typeof first) =>
-      `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} });`;
+    const input = { to: "ben@acme.test", subject: "THROTTLED-CARD Invoice" };
     const person = await member(
       idp,
       saying(
-        "Both mails wait for you.",
-        `${send(first)} ${send(second)} return "held";`
+        "Ben's mail waits for you.",
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} }); return "held";`
       ),
-      says("Neither mail was sent.")
+      says("The mail was not sent.")
     );
     const { conversation } = person.teams;
-    await failsOnce(conversation, "SECOND-CARD", 429);
+    await failsOnce(conversation, "THROTTLED-CARD", 429);
 
     await post(
-      messageFrom(person.teams, {
-        text: "Mail ben@acme.test the invoice and remind cleo@acme.test.",
-      })
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
     );
     await retriedUntil(await conversationObject(person), async () => {
-      expect(count(await shownLast(conversation), "SECOND-CARD")).toBe(1);
+      expect(count(await shownLast(conversation), "THROTTLED-CARD")).toBe(1);
     });
     const shown = await shownLast(conversation);
     const card = await lastCard(conversation);
-    // Settled: what waits declined, and the turn goes on to its end.
+    // Settled: what waits declined, and the turn that hears so goes on to
+    // its end.
     for (const { id } of await heldFor(person, "chat_app")) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
-    await carriedOn(conversation, card, "Neither mail was sent.");
+    await carriedOn(conversation, card, "The mail was not sent.");
+    const { refused } = await reached(conversation);
 
     expect({
-      first: count(shown, "FIRST-CARD"),
-      second: count(shown, "SECOND-CARD"),
-    }).toStrictEqual({ first: 1, second: 1 });
+      card: count(shown, "THROTTLED-CARD"),
+      refused,
+      sent: await mail.did(),
+    }).toStrictEqual({
+      card: 1,
+      // Teams throttled it once: the card shown is the alarm's try.
+      refused: ["THROTTLED-CARD"],
+      sent: { calls: 0, sent: [] },
+    });
   });
 
   it("posts a part of a long answer Teams refused for a while again, then its card, and nothing twice", async () => {

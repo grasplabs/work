@@ -47,9 +47,10 @@ export const carriedOn = async (
   );
 
 /**
- * A member whose Teams turn held two mails, to Ben then to Cleo, with
- * `subjects`, on a mail server that answers as `plan` says; and the card
- * that turn sent.
+ * A member whose Teams turn's script held a mail to Ben and then asked
+ * for one to Cleo, with `subjects`, which is refused, as one change of a
+ * turn waits at most; on a mail server that answers as `plan` says; and
+ * the card that turn sent, of Ben's mail.
  */
 export const heldTurn = async (
   idp: Idp,
