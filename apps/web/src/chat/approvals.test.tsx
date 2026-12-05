@@ -1054,6 +1054,17 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ unknown: 1, privately: false });
   });
 
+  it("say why a write to an App waits: the chat read private information or what other people wrote", async () => {
+    await shown([], { apps: [note] });
+
+    expect({
+      why: pageText().includes(
+        "This chat has read private information or something other people wrote. Check every value before you approve it."
+      ),
+      sharing: pageText().includes("this could share it with others"),
+    }).toStrictEqual({ why: true, sharing: false });
+  });
+
   it("approve every waiting call with one decision, each for the input it was shown", async () => {
     const { decides } = await shown([issue, visit, email]);
     await press("Approve all");

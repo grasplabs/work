@@ -2112,6 +2112,27 @@ export const brainDefaultReads = sqliteTable(
 );
 
 /**
+ * Each App or workflow the Brain handed what it kept of a connection
+ * (brain-next-origins.ts `connectionOfSource`: a passage of a
+ * connection's record, a memory drawn from one), granted or by default,
+ * from the first such read on (resource-brain.ts, workflows/
+ * brain-calls.ts): written before what it read is handed over, never
+ * removed, as what it read may stay in its data. What a reader of it
+ * then takes may carry what a third party wrote (app-provenance.ts
+ * `outsideHeld`). One that only ever read what the company wrote
+ * (uploads, interviews, its own notes) has no row.
+ */
+export const brainOutsideReads = sqliteTable(
+  "brain_outside_reads",
+  {
+    subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    firstReadAt: timestamp("first_read_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.subjectType, table.subjectId] })]
+);
+
+/**
  * Every version of the Brain a run's recalls handed it (workflows/
  * run-evidence.ts), by its source as its producer names it and its
  * number, with the permission to read the Brain it came through:

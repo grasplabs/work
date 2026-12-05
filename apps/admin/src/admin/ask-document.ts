@@ -6,12 +6,12 @@
  */
 import { adminDocument } from "@grasp-os/shared/admin/admin-tools";
 
-import type { ClientAdmin } from "../clients/admin.ts";
+import type { ListedAdmin } from "../clients/admin.ts";
 import { organizationsOf } from "./views.ts";
 
 /** The admin's document: every organization whose core answered, on `today`. */
 export const documentOf = (
-  admins: readonly ClientAdmin[],
+  admins: readonly ListedAdmin[],
   today: string
 ): string =>
   adminDocument(
