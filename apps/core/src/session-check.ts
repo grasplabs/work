@@ -12,6 +12,15 @@ export type SessionCheck = (() => Promise<Identity>) & {
    * none.
    */
   readonly forget?: () => void;
+  /**
+   * Calls `listener`, for as long as the connection lasts, each time core
+   * tells it that who is behind it may have changed (identity-changes.ts)
+   * and the session still holds, and each time the socket that tells it
+   * opens again (a telling may have come while it was down): what the
+   * connection follows then looks again (query-subscriptions.ts). A check
+   * that is told nothing has none.
+   */
+  readonly onChanged?: (listener: () => void) => void;
 };
 
 /**

@@ -17,6 +17,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import { revocationsOf, tellKept } from "./access-revocations.ts";
 import {
   appendAuditEvent,
   auditedBatch,
@@ -374,6 +375,32 @@ const requireOpenable = async (
 };
 
 /**
+ * The statement, put before a change in its batch that takes shared
+ * connection `connectionId` from anyone (its audience narrowed, or gone
+ * with an erasure or a disconnect: shared-reads.ts), that keeps a
+ * revocation for everyone of every App while the connection still has
+ * an audience, and `narrows`: an App that may have read it, itself or
+ * through what it reaches (app-provenance.ts), is refused from then on
+ * to those the change leaves out, and their open pages look again at
+ * once (access-revocations.ts). Every App, one row expanded later, as
+ * what reached the connection is decided in memory; such a change is an
+ * admin's, and rare. Returns the rows kept, for `tellKept`.
+ */
+export const audienceRevocations = (
+  db: DrizzleD1Database,
+  connectionId: string,
+  narrows = true
+) =>
+  revocationsOf(
+    db,
+    undefined,
+    null,
+    narrows
+      ? sql`EXISTS (SELECT 1 FROM ${connectionAudiences} WHERE ${connectionAudiences.connectionId} = ${connectionId})`
+      : sql`0`
+  );
+
+/**
  * Chooses who may use the shared connection `connectionId`, in their own
  * chat, through an App that holds it and in the Brain: one team,
  * everyone, or nobody (`audience`). Admins only. One audit event a
@@ -492,6 +519,13 @@ export const setConnectionAudience = async (
         .where(and(asRead, openable(id.data)));
     }
     // oxlint-disable-next-line no-await-in-loop -- again only after another change
-    await auditedBatch(env, db, [write, event]);
+    const [kept] = await auditedBatch(env, db, [
+      // Taken from someone, from everyone's or a team's to less.
+      audienceRevocations(db, id.data, held !== undefined && wanted !== null),
+      write,
+      event,
+    ]);
+    // oxlint-disable-next-line no-await-in-loop -- told as each write lands
+    await tellKept(env, kept);
   }
 };

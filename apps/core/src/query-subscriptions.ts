@@ -15,6 +15,7 @@ import {
 } from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { z } from "zod";
 
 import { functionRoles } from "./app-access.ts";
 import type { FunctionRoles } from "./app-access.ts";
@@ -88,7 +89,11 @@ import { followObject } from "./upstream.ts";
 //   release revoked), tells the App's host once
 //   it committed (access-revocations.ts), and the host tells every
 //   connection of those people that follows the App (`#follow`), on every
-//   tab and isolate.
+//   tab and isolate; every write that changes who someone is (their role,
+//   teams or membership, which can take away an App they own or reach as
+//   an admin, or rows a team rule showed them) tells each connection of
+//   theirs (identity-changes.ts), which looks again at every App it
+//   follows (`onChanged`).
 //   The connection reads the session again now (`forget`), then passes
 //   each of the App's queries through the gate: a refusal ends it as
 //   above, clearing the page; roles that changed read it again. No
@@ -232,6 +237,28 @@ interface Shown {
  */
 const rolesKey = ({ appMember, appBuilder, teams }: FunctionRoles): string =>
   canonicalJson({ appMember, appBuilder, teams: teams.toSorted() });
+
+/** A `rolesKey` read back. */
+const rolesKeySchema = z.object({
+  appMember: z.boolean(),
+  appBuilder: z.boolean(),
+  teams: z.array(z.string()),
+});
+
+/**
+ * Whether roles `now` see every record roles `before` saw (`rolesKey`s):
+ * an access mode or a row rule only ever lets someone in, so a role kept
+ * or gained, and teams kept or joined, see as much or more.
+ */
+const widened = (before: string, now: string): boolean => {
+  const was = rolesKeySchema.parse(JSON.parse(before));
+  const is = rolesKeySchema.parse(JSON.parse(now));
+  return (
+    (is.appMember || !was.appMember) &&
+    (is.appBuilder || !was.appBuilder) &&
+    was.teams.every((team) => is.teams.includes(team))
+  );
+};
 
 /** `rolesKey` of what `by` reads App `app`'s tables with, read now. */
 const rolesOf = async (
@@ -472,6 +499,11 @@ export interface LiveReads<By extends Reader> {
   /** Drops the latest reading of who reads, so `check` reads now. */
   forget: () => void;
   /**
+   * Calls `listener` each time who reads may have changed (their role,
+   * their teams: `SessionCheck.onChanged`): a page's do. None: never.
+   */
+  readonly onChanged?: (listener: () => void) => void;
+  /**
    * Whether `by`'s access is read again before every push, never kept
    * for `accessCacheMs`: a guest's (guest-access.ts), whose App closes to
    * them the moment it gains a source (app-access.ts). None: kept.
@@ -656,6 +688,7 @@ export const pageReads = (
   forget: () => {
     check.forget?.();
   },
+  onChanged: check.onChanged,
   evaluate: async (by, app, build, request, deadline, refusalsKept, looked) => {
     const { answer, reads, after } = await evaluatePage(
       env,
@@ -848,6 +881,14 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   constructor(env: Env, reads: LiveReads<By>) {
     this.#env = env;
     this.#reads = reads;
+    // Who reads may have lost access to any App they follow, by a change
+    // that names them, not an App (a team left, a lower role): each App
+    // looks again, as for a revocation.
+    reads.onChanged?.(() => {
+      for (const app of this.#following.keys()) {
+        this.#revoked(app);
+      }
+    });
   }
 
   /**
@@ -2098,7 +2139,10 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     const gate = await this.#gate(evaluation);
     if ("refusal" in gate) {
       this.#end(evaluation, gate.refusal);
-    } else if (before !== undefined && gate.roles !== before) {
+      return;
+    }
+    const changed = before !== undefined && gate.roles !== before;
+    if (changed && !widened(before, gate.roles)) {
       // What its pages show was read under roles the person no longer
       // has: ended with a result that carries nothing, pushed as the last
       // however much waited (`#end`), so it clears the page whatever a
@@ -2108,11 +2152,14 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         evaluation,
         refusalResult(pageErrors.create("page.access_changed"))
       );
-    } else if (evaluation.followsDecisions) {
-      // Who answers a decision is also by team, which an access notice
-      // may be about with the App role unchanged (leaving a decision's
-      // team, say): its decision queries are read again, so a decision
-      // the person may no longer answer goes from their inbox at once.
+    } else if (changed || evaluation.followsDecisions) {
+      // Roles that see more (a team joined): what the page shows they
+      // may still see, so it stays while the query is read again under
+      // them. Who answers a decision is also by team, which an access
+      // notice may be about with the App role unchanged (leaving a
+      // decision's team, say): its decision queries are read again, so a
+      // decision the person may no longer answer goes from their inbox at
+      // once.
       this.#changed(evaluation);
     }
   }

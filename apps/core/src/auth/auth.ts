@@ -31,11 +31,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import {
-  teamAccessMayHaveDropped,
-  teamGone,
-  tellKept,
-} from "../access-revocations.ts";
+import { tellKept } from "../access-revocations.ts";
 import {
   auditedBatch,
   keepAuditEvent,
@@ -1603,9 +1599,6 @@ const createAuth = (
         // An organization may have no teams at all: an admin deletes
         // the last one as any other (Settings › Members).
         teams: { enabled: true, allowRemovingAllTeams: true },
-        // Leaving a team, or the team's deletion, can take a role in each
-        // App shared with it away: their hosts tell the open pages to
-        // look again (access-revocations.ts).
         organizationHooks: {
           // An admin's hand change of a membership, pinned ahead of Better
           // Auth's own write (directory-teams.ts): the directory's read
@@ -1633,21 +1626,21 @@ const createAuth = (
             );
           },
           // Their teams are part of who they are: their open connections
-          // answer with the new ones from the next call (identity-changes.ts).
+          // answer with the new ones from the next call, and their open
+          // pages drop at once what leaving a team, or its deletion, took
+          // away from them (identity-changes.ts).
           // oxlint-disable-next-line require-await
           afterAddTeamMember: async ({ teamMember }) => {
             identityChanged(env, [teamMember.userId]);
           },
+          // oxlint-disable-next-line require-await
           afterRemoveTeamMember: async ({ teamMember }) => {
             identityChanged(env, [teamMember.userId]);
-            await teamAccessMayHaveDropped(env, teamMember.teamId, [
-              teamMember.userId,
-            ]);
           },
+          // oxlint-disable-next-line require-await
           afterDeleteTeam: async ({ team }) => {
             identityChanged(env, leavingTeam.get(team.id) ?? []);
             leavingTeam.delete(team.id);
-            await teamGone(env, team.id);
           },
           // The onboarding's staff list names these same teams (GRA-2055,
           // staff-list-teams.ts), whose names change here alone: a rename

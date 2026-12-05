@@ -18,6 +18,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { tellKept } from "./access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -25,6 +26,7 @@ import {
   uuidFromHash,
 } from "./audit-outbox.ts";
 import { erasingAtOnce, eraseSources } from "./brain-next-origins.ts";
+import { audienceRevocations } from "./connection-audiences.ts";
 import {
   brainSyncItems,
   connectionAudiences,
@@ -231,17 +233,20 @@ interface ErasureRequest {
 
 /**
  * The statements that start the erasure `request` of what the Brain kept
- * through its connection, for one batch: its audience gone, and, unless
- * one is under way or this request started already, the next generation
- * marked under way. The statement after them sees whether it started
- * (`changes()`). A request started once never starts again, so a repeat
- * erases nothing kept after it ended.
+ * through its connection, for one batch: its audience gone, the open
+ * pages of Apps that may have read it told (`audienceRevocations`, the
+ * rows kept first, for `tellKept`), and, unless one is under way or this
+ * request started already, the next generation marked under way. The
+ * statement after them sees whether it started (`changes()`). A request
+ * started once never starts again, so a repeat erases nothing kept after
+ * it ended.
  */
 const startStatements = (
   db: DrizzleD1Database,
   { connectionId, request, actor, at }: ErasureRequest
 ) =>
   [
+    audienceRevocations(db, connectionId),
     db
       .delete(connectionAudiences)
       .where(eq(connectionAudiences.connectionId, connectionId)),
@@ -502,17 +507,18 @@ export const completeOwedErasures = async (
  * drain.
  */
 export const eraseSharedReadsOfDisconnect = async (
-  env: Pick<Env, "DB">,
+  env: Env,
   request: ErasureRequest
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  await db.batch([
+  const [kept] = await db.batch([
     ...startStatements(db, request),
     db
       .update(connectionBrainErasures)
       .set({ closed: true })
       .where(eq(connectionBrainErasures.connectionId, request.connectionId)),
   ]);
+  await tellKept(env, kept);
 };
 
 /**
@@ -520,16 +526,19 @@ export const eraseSharedReadsOfDisconnect = async (
  * answers, by `actor`, in one batch: its audience goes, and it is marked
  * closed, so no audience change that passed connect's check before the
  * disconnect can write one after it (connection-audiences.ts), nor can
- * anything be kept under it. The erasure follows from connect's record of
- * the disconnect (`eraseSharedReadsOfDisconnect`), which starts it here.
+ * anything be kept under it, and the open pages of Apps that may have
+ * read it are told (`audienceRevocations`). The erasure follows from
+ * connect's record of the disconnect (`eraseSharedReadsOfDisconnect`),
+ * which starts it here.
  */
 export const closeOnDisconnect = async (
-  env: Pick<Env, "DB">,
+  env: Env,
   connectionId: string,
   actor: AuditActor
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  await db.batch([
+  const [kept] = await db.batch([
+    audienceRevocations(db, connectionId),
     db
       .delete(connectionAudiences)
       .where(eq(connectionAudiences.connectionId, connectionId)),
@@ -551,6 +560,7 @@ export const closeOnDisconnect = async (
         set: { closed: true },
       }),
   ]);
+  await tellKept(env, kept);
 };
 
 /**
@@ -591,7 +601,7 @@ export const eraseBrainReads = async (
     "core"
   );
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [kept] = await auditedBatch(env, db, [
     ...startStatements(db, {
       connectionId: id.data,
       request: requested.id,
@@ -600,4 +610,5 @@ export const eraseBrainReads = async (
     }),
     outboxedEventWhere(db, requested, sql`changes() > 0`),
   ]);
+  await tellKept(env, kept);
 };
