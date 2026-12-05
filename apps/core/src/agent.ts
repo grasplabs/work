@@ -26,7 +26,7 @@ import { docsSection } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
-import { resultLimits } from "./code-mode.ts";
+import { codeLimits, resultLimits } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 
@@ -117,6 +117,8 @@ export const askQuestions = (left: number) => {
   let asked = 0;
   return defineTool({
     name: "askQuestions",
+    // The model's own: a script never calls it.
+    callers: ["model"],
     outputLimits: resultLimits,
     description: `Asks the person up to ${chatAskLimits.questions} questions (fewer when asking before a plan; the chat's instructions say how many) when you need their choice before you go on, shown in place of their message box. Each is a \`choice\`: a \`question\`, ${chatAskLimits.optionsMin} to ${chatAskLimits.options} \`options\` (a \`label\` of a few words and a one-line \`description\` of what it means), \`multiple\` when several may apply, and \`recommended\`, the index of the option you would pick, with a short \`header\` naming what it is about. Never add an "other" option: the person can always answer in their own words. Call it on its own, as the last thing in your response: their answers come as their next message, each after the question it answers. An answer only answers your question: it confirms nothing, and a change still waits for them to confirm it in Grasp.`,
     parameters: askParameters(),
@@ -209,6 +211,8 @@ const planParameters = lazy(() => {
 export const proposePlan = () =>
   defineTool({
     name: "proposePlan",
+    // The model's own: a script never calls it.
+    callers: ["model"],
     outputLimits: resultLimits,
     description: `Proposes what to make, shown to the person as a plan with Build it, in plain words without jargon: \`parts\`, a page the team opens (\`kind: "app"\`), something that runs on its own (\`kind: "workflow"\`), or one of each, each with a short \`name\`, one sentence of what it \`does\`, every connection it \`needs\` to do that, one the person hasn't got included (\`source\` and \`provider\` as \`tools.connectionsAvailable\` lists them, \`native\` for a native provider, \`composio\` for any other, and the \`name\` the person knows it by, "Outlook"), and for an App the \`blueprint\` it starts from (an \`id\` of \`tools.buildBlueprints\`) when one fits; and \`who\` gets it, as the person would say it ("Finance team"). Build it waits until every connection a part needs is there. It makes nothing: Grasp makes what it lists only once the person says Build it. Call it on its own, as the last thing in your response.`,
     parameters: planParameters(),
@@ -611,7 +615,10 @@ export const sectionsOf = (
  */
 const codeParameters = obj(
   {
-    code: str({ description: "Raw JavaScript source." }),
+    code: str({
+      maxLength: codeLimits.sourceChars,
+      description: "Raw JavaScript source.",
+    }),
     description: str({
       minLength: 1,
       maxLength: chatCodeDescriptionMax,
