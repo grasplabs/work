@@ -1,8 +1,11 @@
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { connectionTokens } from "../src/db/schema.ts";
 import { accessTokenFor, grantedScopesOf } from "../src/tokens.ts";
 import {
   appFor,
@@ -1543,7 +1546,7 @@ const each = <Shape>(names: string[], shape: Shape): Record<string, Shape> =>
   Object.fromEntries(names.map((name) => [name, shape]));
 
 describe("a Microsoft 365 connection's renewal", () => {
-  it("keeps the connection whatever way its answer names the rights it held: order, case, repeats, Graph's URI, the sign-in's left out, a wider right, more besides", async () => {
+  it("keeps the connection whatever way its answer names the rights it held: order, case, repeats, Graph's URI, the sign-in's left out, a wider right, more besides, or a right the connector no longer asks for", async () => {
     const renewals = {
       asHeld: (before: string) => before,
       reordered: (before: string) => before.split(" ").toReversed().join(" "),
@@ -1563,8 +1566,24 @@ describe("a Microsoft 365 connection's renewal", () => {
       asAnswered,
       async () => await connectedWith(["read-own"])
     );
-    expect({ ...outcomes, ...wider }).toStrictEqual(
-      each([...Object.keys(renewals), "wider"], {
+    // A right the grant held that the connector no longer asks for, as
+    // connect kept it for a connection made when it did: its renewal
+    // without it loses nothing a consent would give.
+    const undeclared = await eachRenewed(
+      { undeclared: (before) => without(before, "Contacts.Read") },
+      asAnswered,
+      async () => {
+        const made = await connectedOwn();
+        const granted = (await grantedScopesOf(env, made.connection.id)) ?? "";
+        await drizzle(env.DB)
+          .update(connectionTokens)
+          .set({ grantedScopes: `${granted} Contacts.Read` })
+          .where(eq(connectionTokens.connectionId, made.connection.id));
+        return made;
+      }
+    );
+    expect({ ...outcomes, ...wider, ...undeclared }).toStrictEqual(
+      each([...Object.keys(renewals), "wider", "undeclared"], {
         read: "ok",
         status: "active",
         tokens: true,

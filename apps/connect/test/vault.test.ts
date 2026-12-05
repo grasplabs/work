@@ -3,7 +3,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
 import { finishConnection, resealFlows } from "../src/oauth.ts";
@@ -123,6 +123,25 @@ const marksOf = async (connectionId: string) => {
         action === "connection.needs_reauth" && target?.id === connectionId
     )
     .map(({ detail }) => detail);
+};
+
+/**
+ * The `oauth.renewal_lost_rights` lines connect logs from now on in the
+ * test: each a connection marked for the rights its renewal lost.
+ */
+const lostRightsLogged = (): unknown[] => {
+  const lines: unknown[] = [];
+  vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+    if (
+      typeof line === "object" &&
+      line !== null &&
+      "event" in line &&
+      line.event === "oauth.renewal_lost_rights"
+    ) {
+      lines.push(line);
+    }
+  });
+  return lines;
 };
 
 /** Waits until connect has sent its refresh to the provider. */
@@ -382,6 +401,7 @@ describe("refreshing", () => {
       connectionId,
       "Mail.ReadWrite"
     );
+    const logged = lostRightsLogged();
     await expire(connectionId);
     const provider = Promise.withResolvers<Response>();
     providers.state.refresh = async () => await provider.promise;
@@ -396,6 +416,7 @@ describe("refreshing", () => {
       status: await statusOf(connectionId),
       tokens: await tokenRow(connectionId),
       marks: await marksOf(connectionId),
+      logged,
     }).toStrictEqual({
       first: "connect.connection_inactive",
       second: "connect.connection_inactive",
@@ -403,6 +424,14 @@ describe("refreshing", () => {
       status: "needs_reauth",
       tokens: undefined,
       marks: [{ provider: "microsoft", reason: "scopes_changed" }],
+      logged: [
+        {
+          event: "oauth.renewal_lost_rights",
+          provider: "microsoft",
+          // With what it took in.
+          lost: "mail.read mail.readwrite",
+        },
+      ],
     });
   });
 
@@ -410,6 +439,7 @@ describe("refreshing", () => {
     const person = someone();
     const connectionId = await connected("google", person);
     providers.state.refreshGranted = await grantLess(connectionId, gmailModify);
+    const logged = lostRightsLogged();
     await expire(connectionId);
     const provider = Promise.withResolvers<Response>();
     providers.state.refresh = async () => await provider.promise;
@@ -425,11 +455,14 @@ describe("refreshing", () => {
       grantHolds: providers.grantHolds(ownAccount(person, "google")),
       status: await statusOf(connectionId),
       marks: await marksOf(connectionId),
+      logged,
     }).toStrictEqual({
       revoked: [],
       grantHolds: true,
       status: "active",
       marks: [],
+      // Nothing was marked, so nothing says rights were lost.
+      logged: [],
     });
   });
 
@@ -438,6 +471,7 @@ describe("refreshing", () => {
     const account = ownAccount(person, "google");
     const connectionId = await connected("google", person);
     providers.state.refreshGranted = await grantLess(connectionId, gmailModify);
+    const logged = lostRightsLogged();
     await expire(connectionId);
     const provider = Promise.withResolvers<Response>();
     providers.state.refresh = async () => await provider.promise;
@@ -468,11 +502,14 @@ describe("refreshing", () => {
       grantHolds: providers.grantHolds(account),
       status: await statusOf(connectionId),
       marks: await marksOf(connectionId),
+      logged,
     }).toStrictEqual({
       revoked: [],
       grantHolds: true,
       status: "active",
       marks: [],
+      // Nothing was marked, so nothing says rights were lost.
+      logged: [],
     });
   });
 

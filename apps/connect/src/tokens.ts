@@ -509,6 +509,12 @@ const discardIfUnheld = async (
   row: TokenRow,
   minted: TokenSet
 ): Promise<void> => {
+  // A window remains between this read and the revoke: a reconnect of a
+  // Google account that stores its tokens in those milliseconds has its
+  // fresh grant revoked with these. The owed-revoke path waits for open
+  // sign-ins (src/revocations.ts), but owing a copy of what was minted
+  // would take a second sealed copy in `markDead`'s batch; storeRefreshed
+  // on main had the same window.
   if (
     (await readRow(env.DB, row.connectionId)) === undefined ||
     (await disconnected(env.DB, row.connectionId))
@@ -523,16 +529,26 @@ const discardIfUnheld = async (
  * minted (`discardIfUnheld`). Throws `connect.connection_inactive`
  * once marked; returns when a renewal or reconnect meanwhile stored
  * other tokens, which stand, and the caller looks at what is stored now.
+ * A renewal refused for rights it `lost` logs them, by name (no secret),
+ * only once it marked the connection, so a mark can be told from a
+ * provider that only named them otherwise.
  */
 const refuseRenewal = async (
   context: RefreshContext,
   row: TokenRow,
   minted: TokenSet,
-  reason: DeadReason
+  reason: DeadReason,
+  lost: readonly string[] = []
 ): Promise<void> => {
   const marked = await markDead(context.env, context.provider.id, row, reason);
   await discardIfUnheld(context, row, minted);
   if (marked) {
+    if (lost.length > 0) {
+      log.warn("oauth.renewal_lost_rights", {
+        provider: context.provider.id,
+        lost: lost.join(" "),
+      });
+    }
     throw connectErrors.create("connect.connection_inactive");
   }
 };
@@ -701,13 +717,7 @@ const refreshUnderLease = async (
     // An answer that names no grant is no loss (`rightsLost`).
     const lost = rightsLost(provider.id, row.grantedScopes, minted.scope);
     if (lost.length > 0) {
-      // Which rights, by name (no secret), so a mark can be told from a
-      // provider that only named them otherwise.
-      log.warn("oauth.renewal_lost_rights", {
-        provider: provider.id,
-        lost: lost.join(" "),
-      });
-      await refuseRenewal(context, row, minted, "scopes_changed");
+      await refuseRenewal(context, row, minted, "scopes_changed", lost);
       return undefined;
     }
     return await storeRefreshed(
