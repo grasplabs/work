@@ -206,7 +206,6 @@ export default {
       return new Response("no such case", { status: 404 });
     }
     calls = 0;
-    const streamed: string[] = [];
     const started = Date.now();
     const cancel = new AbortController();
     if (chosen.cancelAfterMs !== undefined) {
@@ -234,16 +233,13 @@ export default {
         ...(chosen.timeoutMs === undefined
           ? {}
           : { timeoutMs: chosen.timeoutMs }),
-        onOutput: (line) => {
-          streamed.push(line);
-        },
       }
     );
     return Response.json({
       status: run.status,
       text: describeRun(run).slice(0, 400),
       ms: Date.now() - started,
-      streamed,
+      logged: run.logs,
       calls,
       runtime: codeRuntime(env),
     });

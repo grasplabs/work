@@ -30,8 +30,7 @@ import {
 // page reads back from as its person scrolls (chat-session.ts `#flush`).
 // Each update is the whole of what the page shows besides the messages
 // (chat-updates.ts `ChatUpdates`): what the answer being written gained,
-// the step's output, the calls of its code, whether it runs, what waits,
-// its provenance.
+// the calls of its code, whether it runs, what waits, its provenance.
 
 /**
  * Most of one person's pages that follow the chat at once: past it their

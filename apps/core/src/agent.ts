@@ -736,11 +736,6 @@ export interface CodeRunEnd {
 export interface CodeRuns {
   open: (opening: CodeRunOpening) => Promise<string>;
   close: (runId: string, status: CodeRunStatus) => Promise<CodeRunEnd>;
-  /**
-   * A line the run's code logged, for the chat to show as it runs: taken
-   * only while the run is open, for the code step it runs for.
-   */
-  output: (runId: string, toolCallId: string, line: string) => void;
 }
 
 /** What a turn runs code with. */
@@ -793,7 +788,6 @@ const runOpen = async (
   toolCallId: string,
   code: string,
   signal: AbortSignal | undefined,
-  onOutput: (runId: string, line: string) => void,
   /** Told the run's ID once it is open, before its code loads. */
   opened: (runId: string) => Promise<unknown>
 ): Promise<{
@@ -822,9 +816,6 @@ const runOpen = async (
       sessionKey: runId,
       signal,
       timeoutMs: codeTimeoutMs,
-      onOutput: (line) => {
-        onOutput(runId, line);
-      },
     });
     ran = run.status;
   } finally {
@@ -1015,13 +1006,6 @@ const firstRun = async (
     callId,
     code,
     context.abortSignal,
-    // Each line as the code logs it, to the chat, for the step it runs
-    // for. Not into pi's running output for the call: a call a restart
-    // cuts short would become a result of that output alone, without the
-    // run its details name, which a revocation then couldn't withhold.
-    (from, line) => {
-      turn.runs.output(from, callId, line);
-    },
     async (opened) => await api.memo("code.run", opened, context)
   );
   left.calls = heldCalls(held);

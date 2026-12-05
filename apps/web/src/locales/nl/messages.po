@@ -521,10 +521,6 @@ msgstr "{count, plural, one {Stelde je een vraag} other {Stelde je # vragen}}"
 msgid "{count, plural, one {Back to the question} other {Back to the # questions}}"
 msgstr "{count, plural, one {Terug naar de vraag} other {Terug naar de # vragen}}"
 
-#: src/chat/thread.tsx
-msgid "{count, plural, one {changed # file} other {changed # files}}"
-msgstr "{count, plural, one {# bestand gewijzigd} other {# bestanden gewijzigd}}"
-
 #: src/activity/pending.tsx
 msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
 msgstr "{count, plural, one {Company Brain, alleen lezen. Deze App kan oproepen wat iedereen in het bedrijf mag lezen en wat het team {teamNames} mag lezen, voor zover de persoon voor wie hij werkt in dat team zit, en de entiteiten en herinneringen opzoeken die iedereen in het bedrijf mag lezen. Alleen mensen in dat team kunnen hem gebruiken, ook de eigenaar en admins. Hij kan nooit naar het Brain schrijven. Elke leesactie wordt vastgelegd} other {Company Brain, alleen lezen. Deze App kan oproepen wat iedereen in het bedrijf mag lezen en wat de teams {teamNames} mogen lezen, voor zover de persoon voor wie hij werkt erin zit, en de entiteiten en herinneringen opzoeken die iedereen in het bedrijf mag lezen. Alleen mensen in al die teams kunnen hem gebruiken, ook de eigenaar en admins. Hij kan nooit naar het Brain schrijven. Elke leesactie wordt vastgelegd}}"
@@ -549,25 +545,9 @@ msgstr "{count, plural, one {# gebeurtenis weggelaten die niet paste bij de conn
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's op {where} openen}}"
 
-#: src/chat/thread.tsx
-msgid "{count, plural, one {ran # tool} other {ran # tools}}"
-msgstr "{count, plural, one {# tool gebruikt} other {# tools gebruikt}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {read # file} other {read # files}}"
-msgstr "{count, plural, one {# bestand gelezen} other {# bestanden gelezen}}"
-
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
 msgstr "{count, plural, one {# workflow lezen} other {# workflows lezen}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {saved # memory} other {saved # memories}}"
-msgstr "{count, plural, one {# herinnering opgeslagen} other {# herinneringen opgeslagen}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {searched once} other {searched # times}}"
-msgstr "{count, plural, one {één keer gezocht} other {# keer gezocht}}"
 
 #: src/settings/interview-teams.tsx
 msgid "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
@@ -708,10 +688,6 @@ msgstr "{failed, plural, one {# mislukt} other {# mislukt}}"
 #: src/projects/project-view.tsx
 msgid "{failed} failed"
 msgstr "{failed} mislukt"
-
-#: src/chat/thread.tsx
-msgid "{failedCount, plural, one {# step failed} other {# steps failed}}"
-msgstr "{failedCount, plural, one {# stap mislukt} other {# stappen mislukt}}"
 
 #: src/apps/data-model-changes.tsx
 msgid "{field} in {table} needs a change in code before this can be published."
@@ -909,11 +885,6 @@ msgstr "{leadsTalked} van {leads}"
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Elke teamleider heeft gepraat} one {# moet nog praten} other {# moeten nog praten}}"
 
-#. What an answer's steps came to, then how many failed: Read 2 files; 1 step failed.
-#: src/chat/thread.tsx
-msgid "{line}; {failed}"
-msgstr "{line}; {failed}"
-
 #: src/apps/app-code.tsx
 msgid "{lines, plural, one {# line, read only} other {# lines, read only}}"
 msgstr "{lines, plural, one {# regel, alleen lezen} other {# regels, alleen lezen}}"
@@ -977,11 +948,6 @@ msgstr "{minutes, plural, one {# minuut} other {# minuten}}"
 #: src/workflows/saved-ago.tsx
 msgid "{minutes, plural, one {Saved # min ago} other {Saved # min ago}}"
 msgstr "{minutes, plural, one {# min geleden opgeslagen} other {# min geleden opgeslagen}}"
-
-#. A length of time, said short: 4 minutes and 05 seconds.
-#: src/chat/thread.tsx
-msgid "{minutes}m {rest}s"
-msgstr "{minutes} min {rest} s"
 
 #: src/interview/start.tsx
 msgid "{minutesLeft, plural, one {Your answers are saved and the clock is paused. You have # minute left, and you can pick up where you left off anytime until {closes}.} other {Your answers are saved and the clock is paused. You have # minutes left, and you can pick up where you left off anytime until {closes}.}}"
@@ -1445,11 +1411,6 @@ msgstr "{rest, plural, one {# andere} other {# anderen}}"
 #: src/frame/ui-words.tsx
 msgid "{rest, plural, one {# second} other {# seconds}}"
 msgstr "{rest, plural, one {# seconde} other {# seconden}}"
-
-#. A length of time, said short: 21 seconds, or 5.0 seconds (to a tenth under ten).
-#: src/chat/thread.tsx
-msgid "{rest}s"
-msgstr "{rest} s"
 
 #: src/brain/work-knowledge.tsx
 msgid "{rests} · {role}, {team} · week {week}"
@@ -7724,6 +7685,7 @@ msgctxt "a step's state"
 msgid "failed"
 msgstr "mislukt"
 
+#: src/chat/answer-steps.tsx
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
@@ -8308,6 +8270,11 @@ msgstr "Uit je interview, versie {version}"
 #: src/settings/backdrop-settings.tsx
 msgid "Fuji"
 msgstr "Fuji"
+
+#: src/chat/answer-steps.tsx
+msgctxt "a step's error with its trace"
+msgid "Full error"
+msgstr "Volledige fout"
 
 #: src/frame/panels/head.tsx
 msgid "Full screen"
@@ -10976,6 +10943,14 @@ msgstr "De handmatig te verwijderen toegang bekeken"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Heeft de uploads bekeken die met een team of iedereen gedeeld zijn"
 
+#: src/chat/thread.tsx
+msgid "Looked at this chat"
+msgstr "Deze chat bekeken"
+
+#: src/chat/thread.tsx
+msgid "Looked in the brain"
+msgstr "In het brein gekeken"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Opgezocht of iets uit het Brain is gewist"
@@ -12240,10 +12215,6 @@ msgstr "Nog geen stakeholder genoemd"
 #: src/workflows/workflow-diagram.tsx
 msgid "No steps to draw: it works out its result in one go."
 msgstr "Geen stappen om te tekenen: hij berekent zijn resultaat in één keer."
-
-#: src/chat/thread.tsx
-msgid "No steps yet"
-msgstr "Nog geen stappen"
 
 #: src/apps/app-data.tsx
 msgid "No tables"
@@ -15009,6 +14980,10 @@ msgstr "Opnieuw gedaan"
 msgid "Reference for support"
 msgstr "Referentie voor support"
 
+#: src/chat/answer-steps.tsx
+msgid "Refused"
+msgstr "Geweigerd"
+
 #: src/frame/ui-words.tsx
 msgid "Reject"
 msgstr "Afwijzen"
@@ -16283,8 +16258,16 @@ msgid "Searched the audit trail"
 msgstr "In het auditlogboek gezocht"
 
 #: src/chat/thread.tsx
+msgid "Searched the brain"
+msgstr "In het brein gezocht"
+
+#: src/chat/thread.tsx
 msgid "Searched the brain for {query}"
 msgstr "In het brein gezocht naar {query}"
+
+#: src/chat/thread.tsx
+msgid "Searched the brain for your question"
+msgstr "In het brein gezocht naar je vraag"
 
 #: src/chat/thread.tsx
 msgid "Searched the docs for {query}"
@@ -16300,8 +16283,16 @@ msgid "Searching the App's files for {text}"
 msgstr "Zoekt in de bestanden van de App naar {text}"
 
 #: src/chat/thread.tsx
+msgid "Searching the brain"
+msgstr "Zoekt in het brein"
+
+#: src/chat/thread.tsx
 msgid "Searching the brain for {query}"
 msgstr "Zoekt in het brein naar {query}"
+
+#: src/chat/thread.tsx
+msgid "Searching the brain for your question"
+msgstr "Zoekt in het brein naar je vraag"
 
 #: src/chat/thread.tsx
 msgid "Searching the docs for {query}"
@@ -17971,6 +17962,10 @@ msgstr "Weggehaald"
 #: src/chat/package-requests.tsx
 msgid "Takes out"
 msgstr "Verwijdert"
+
+#: src/chat/thread.tsx
+msgid "Taking a step"
+msgstr "Zet een stap"
 
 #: src/connections/connect-dialog.tsx
 msgid "Taking long? Try again"
@@ -20610,6 +20605,11 @@ msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Nagedacht"
 
+#. The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).
+#: src/chat/thread.tsx
+msgid "Thought for {time}"
+msgstr "{time} nagedacht"
+
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
 msgid "Three circling"
@@ -20833,6 +20833,10 @@ msgstr "Duurde {took}"
 #: src/activity/audit-words.ts
 msgid "Took a reply to a run's email"
 msgstr "Een antwoord op de e-mail van een run aangenomen"
+
+#: src/chat/thread.tsx
+msgid "Took a step"
+msgstr "Een stap gezet"
 
 #: src/activity/audit-words.ts
 msgid "Took away an answer to the Brain's question"
@@ -21297,13 +21301,21 @@ msgstr "Gebruik het werkaccount waar je link naartoe is gestuurd."
 msgid "Use your own API key"
 msgstr "Je eigen API-sleutel gebruiken"
 
-#: src/chat/thread.tsx
-msgid "Used {tool}"
-msgstr "{tool} gebruikt"
-
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"
 msgstr "Een gekoppelde tool gebruikt"
+
+#: src/chat/thread.tsx
+msgid "Used a connection"
+msgstr "Een verbinding gebruikt"
+
+#: src/chat/thread.tsx
+msgid "Used a workflow"
+msgstr "Een workflow gebruikt"
+
+#: src/chat/thread.tsx
+msgid "Used an App"
+msgstr "Een App gebruikt"
 
 #: src/connections/app/words.ts
 msgid "Used by"
@@ -21342,10 +21354,6 @@ msgstr "Gebruikt"
 #: src/settings/roles.ts
 msgid "Uses the Apps and workflows shared with them, and chats with Grasp."
 msgstr "Gebruikt de Apps en workflows die met hen gedeeld zijn, en chat met Grasp."
-
-#: src/chat/thread.tsx
-msgid "Using {tool}"
-msgstr "{tool} gebruiken"
 
 #. A time zone
 #: src/settings/time-zone-field.tsx
@@ -21665,6 +21673,10 @@ msgstr "Wacht op een antwoord"
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"
 msgstr "Wacht op meer stemmen"
+
+#: src/chat/answer-steps.tsx
+msgid "Waiting for you"
+msgstr "Wacht op jou"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"

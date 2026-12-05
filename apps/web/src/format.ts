@@ -36,9 +36,13 @@ const dayMs = 24 * hourMs;
 
 /**
  * How long something took, `ms`, in its largest whole unit (seconds,
- * minutes, hours or days), as the page's language says it ("12 seconds").
+ * minutes, hours or days), as the page's language says it: `long`
+ * ("12 seconds"), or `narrow` for a quiet line ("12s").
  */
-export const formatDuration = (ms: number): string => {
+export const formatDuration = (
+  ms: number,
+  unitDisplay: "long" | "narrow" = "long"
+): string => {
   const units = [
     { unit: "day", size: dayMs },
     { unit: "hour", size: hourMs },
@@ -51,7 +55,7 @@ export const formatDuration = (ms: number): string => {
   return new Intl.NumberFormat(i18n.locale, {
     style: "unit",
     unit,
-    unitDisplay: "long",
+    unitDisplay,
   }).format(Math.max(0, Math.floor(ms / size)));
 };
 
