@@ -35,7 +35,6 @@ const notFoundCodes = new Set([
   "brain.work_not_found",
   "decision.not_found",
   "page.not_found",
-  "project.not_found",
   "agent.chat_not_found",
   "agent.unknown",
 ]);

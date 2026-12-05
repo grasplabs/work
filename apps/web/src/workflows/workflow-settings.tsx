@@ -491,11 +491,7 @@ const SectionLink = ({
     <Link
       params={{ workflow }}
       replace
-      search={(held) => ({
-        project: held.project,
-        view: "settings",
-        section,
-      })}
+      search={{ view: "settings", section }}
       to="/workflows/$workflow"
     >
       {children}

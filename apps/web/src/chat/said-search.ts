@@ -1,4 +1,4 @@
-import type { ChatSearchHit, ChatSearchOptions } from "@grasp-os/shared/chat";
+import type { ChatSearchHit } from "@grasp-os/shared/chat";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { failureText } from "../error-words.ts";
@@ -6,11 +6,10 @@ import { useCore } from "../use-core.ts";
 import { useChatList } from "./chat-list.ts";
 
 // Searching the person's chats by their titles and what was said in them
-// (`chats.search`), as they type: the chats window's search, and the
-// picker that adds one of their chats to a project. A search asked while
-// it didn't cover all that was said is asked again once it does, as the
-// person's list says (`ChatListUpdate.searchComplete`), so what it found
-// is never left short.
+// (`chats.search`), as they type, in the chats window. A search asked
+// while it didn't cover all that was said is asked again once it does, as
+// the person's list says (`ChatListUpdate.searchComplete`), so what it
+// found is never left short.
 
 /** How long typing rests before core is asked what was said. */
 const searchRestMs = 200;
@@ -22,12 +21,11 @@ export interface Found {
 }
 
 /**
- * Asks core what was said, once typing rests, among the chats `options`
- * names: the latest search only, so an answer that comes late for an
+ * Asks core what was said, once typing rests: the latest search only, so an answer that comes late for an
  * earlier one is dropped; and the latest again once search covers all
  * that was said.
  */
-export const useSaidSearch = (options?: ChatSearchOptions) => {
+export const useSaidSearch = () => {
   const core = useCore();
   const [found, setFound] = useState<Found>();
   const [failure, setFailure] = useState<string>();
@@ -44,7 +42,7 @@ export const useSaidSearch = (options?: ChatSearchOptions) => {
   const ask = async (query: string): Promise<void> => {
     try {
       const hits = await core.withSession(
-        async (session) => await session.chats.search(query, options),
+        async (session) => await session.chats.search(query),
         undefined,
         { repeatable: true }
       );

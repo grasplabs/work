@@ -32,6 +32,7 @@ import {
   botConnectorHoldUrl,
   botConnectorMembersUrl,
   botConnectorPostedUrl,
+  botConnectorThrottleUrl,
   botConnectorUninstallUrl,
   botFrameworkSharedKeyUrl,
   teamsBot,
@@ -263,7 +264,7 @@ export const reached = async (conversation: string) => {
       .filter(({ type }) => type === "message")
       .map(({ text }) => text),
     asked: asked.filter((key) => key.startsWith(`${conversation} `)),
-    /** What Teams failed of the posts there (`failsOnce`), by what each held. */
+    /** What Teams failed of the posts there (`failsOnce`, `throttles`), by what each held. */
     refused: refused
       .filter((each) => each.conversation === conversation)
       .map(({ holding }) => holding),
@@ -297,7 +298,30 @@ export const failsOnce = async (
   });
 };
 
-/** Until Teams refused, once, a post in `conversation` holding `holding` (`failsOnce`). */
+/**
+ * Teams throttles (429) every post in `conversation` holding `holding`
+ * until `letGo` is called, or the test ends. Core never learns Teams' `retryAfter` (the Chat
+ * SDK's Teams adapter reads none off Microsoft's SDK): it tries a
+ * throttled post again after its own pause, a second or two at first, on
+ * the real clock (channel-conversation.ts `#later`). A post throttled once
+ * (`failsOnce`) may be posted by the time a test looks; one throttled so
+ * still waits.
+ */
+export const throttles = async (conversation: string, holding: string) => {
+  const body = JSON.stringify({ conversation, holding });
+  await providers().fetch(botConnectorThrottleUrl, { method: "POST", body });
+  const letGo = async () => {
+    await providers().fetch(botConnectorThrottleUrl, {
+      method: "DELETE",
+      body,
+    });
+  };
+  // Not left throttling for the tests after a failed one.
+  onTestFinished(letGo);
+  return { letGo };
+};
+
+/** Until Teams refused a post in `conversation` holding `holding` (`failsOnce`, `throttles`). */
 export const refusedIn = async (conversation: string, holding: string) => {
   await vi.waitFor(
     async () => {
@@ -671,10 +695,11 @@ export const post = async (
 };
 
 /**
- * Runs `object`'s alarm with core's clock past the `retryAfter` Teams
- * answers a throttled post with (bot-connector-fake.ts, 60 s), as waiting
- * it out would, until `done` holds; then the clock is real again, as
- * connect's is (a capability core signs ahead of it is refused there).
+ * Runs `object`'s alarm with core's clock past any pause it waits after
+ * Teams throttled a post (a minute at most, channel-conversation.ts
+ * `#later`), as waiting it out would, until `done` holds; then the clock
+ * is real again, as connect's is (a capability core signs ahead of it is
+ * refused there).
  */
 export const retriedUntil = async (
   object: DurableObjectStub,

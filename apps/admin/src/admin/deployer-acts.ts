@@ -129,6 +129,13 @@ export const offboardPlacedClientFn = createServerFn({ method: "POST" })
       await pipelineAct(context.accessToken, { kind: "offboard", ...data })
   );
 
+export const takeBackPlacedClientFn = createServerFn({ method: "POST" })
+  .validator(actCommandSchemas.takeBack)
+  .handler(
+    async ({ data, context }) =>
+      await pipelineAct(context.accessToken, { kind: "takeBack", ...data })
+  );
+
 export const deletePlacedClientFn = createServerFn({ method: "POST" })
   .validator(actCommandSchemas.deleteResources)
   .handler(

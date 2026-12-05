@@ -6,6 +6,7 @@
  * Which release it runs once live is its channel's or its pin's, which the
  * reconciler deploys (apps/deployer/src/rollout/scheduler.ts): nothing here changes it.
  */
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import type {
   ClientHostingView,
   OffboardResult,
@@ -44,7 +45,7 @@ import {
 import type { Fact } from "./setup-parts.tsx";
 
 const statusWords: Readonly<
-  Record<NonNullable<ClientHostingView["operation"]>["status"], string>
+  Record<NonNullable<ClientHostingView["state"]["last"]>["state"], string>
 > = {
   running: "running",
   failed: "stopped",
@@ -69,12 +70,12 @@ const endedRuns: ReadonlySet<string> = new Set([
  */
 const stopCodeOf = (
   operation: NonNullable<ClientHostingView["operation"]>,
-  run: ClientHostingView["run"]
+  { state, run }: ClientHostingView
 ): string | null => {
   if (operation.error !== null) {
     return operation.error;
   }
-  return operation.status === "running" && run !== null && endedRuns.has(run)
+  return state.last?.state === "running" && run !== null && endedRuns.has(run)
     ? `run_${run}`
     : null;
 };
@@ -95,20 +96,25 @@ const StopReason = ({ code }: { code: string | null }) =>
 /** Where the client's provisioning operation is, as facts. */
 const operationFacts = (
   operation: NonNullable<ClientHostingView["operation"]>,
-  run: ClientHostingView["run"]
+  { state, run }: ClientHostingView
 ): Fact[] => [
   { label: "Release", value: operation.releaseId },
-  { label: "Status", value: statusWords[operation.status] },
-  { label: "Last step done", value: operation.step ?? "none yet" },
+  ...(state.last === null
+    ? []
+    : [
+        { label: "Status", value: statusWords[state.last.state] },
+        { label: "Last step done", value: state.last.step ?? "none yet" },
+      ]),
   { label: "Attempt", value: run ?? "none" },
   { label: "Started by", value: operation.startedBy },
   { label: "Updated (UTC)", value: formatTime(operation.updatedAt) },
 ];
 
 /**
- * Offboarding it: its address out of the router at once, nothing deleted
- * (apps/deployer/src/hosting/offboarding.ts). Deleting its resources is a second step,
- * once their retention is over, on Platform's Offboarded page.
+ * Offboarding it: stopped and out of the router at once, nothing deleted
+ * (apps/deployer/src/hosting/offboarding.ts). Taking it back, or deleting
+ * its resources once their retention is over, is on Platform's Offboarded
+ * page.
  */
 const Offboarding = ({ view }: { view: ClientHostingView }) => {
   const router = useRouter();
@@ -127,8 +133,8 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
     return (
       <FormStack>
         <Text>
-          Offboarding takes its address out of the router at once: its people
-          reach it no more. Nothing is deleted.
+          {/* Never live, it has nothing to take back. */}
+          {`Offboarding stops its Grasp at once. Everyone is signed out: an open page stops working at its next action. Its people can't reach it, and nothing of it runs or sends anything. Only its data stays stored, which still costs a little, for ${retentionDays} days${view.state.setup === "first" ? "." : "; until then it can be taken back."} After that, someone at Grasp deletes it from Platform's Offboarded page.`}
         </Text>
         <Field orientation="horizontal">
           <Checkbox
@@ -162,7 +168,7 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
   }
   return (
     <Text>
-      {`Offboarded on ${formatTime(offboardedAt)} UTC: its resources are deleted, after their retention, from Platform's Offboarded page.`}
+      {`Offboarded on ${formatTime(offboardedAt)} UTC: its Grasp is stopped. Platform's Offboarded page takes it back, and once its ${retentionDays} days are over, someone at Grasp deletes its data there.`}
     </Text>
   );
 };
@@ -230,14 +236,11 @@ const discardable = (view: ClientHostingView): boolean =>
   view.placement === null &&
   view.operation === null &&
   !view.going &&
-  !view.active &&
-  view.offboardedAt === null;
+  view.state.setup === "first";
 
-/** Whether it's still to provision: not live, done, or offboarded. */
+/** Whether it's being provisioned: set up, or taken back. */
 const provisionable = (view: ClientHostingView): boolean =>
-  view.operation?.status !== "done" &&
-  !view.active &&
-  view.offboardedAt === null;
+  view.state.setup !== null;
 
 /**
  * Its hosting for staff, read-only: where it runs, where it is placed or
@@ -265,8 +268,7 @@ export const ClientHosting = ({ view }: { view: ClientHostingView }) => {
   const stopped =
     provisionable(view) &&
     view.hosting.hosting === "grasp_cloud" &&
-    !view.going &&
-    view.operation?.status !== "done";
+    !view.going;
   return (
     <>
       <Facts
@@ -281,11 +283,11 @@ export const ClientHosting = ({ view }: { view: ClientHostingView }) => {
           },
           ...(view.operation === null
             ? []
-            : operationFacts(view.operation, view.run)),
+            : operationFacts(view.operation, view)),
         ]}
       />
       {view.operation === null ? null : (
-        <StopReason code={stopCodeOf(view.operation, view.run)} />
+        <StopReason code={stopCodeOf(view.operation, view)} />
       )}
       {view.placement === null ? null : <Offboarding view={view} />}
       {discardable(view) ? <Discard view={view} /> : null}
