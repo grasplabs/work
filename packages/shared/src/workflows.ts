@@ -10,6 +10,11 @@ import type { AppId, RunId, WorkflowId, WorkflowResourceId } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { permissionActionSchema } from "./permissions.ts";
 import { platformLimits } from "./platform-limits.ts";
+import {
+  maxEventIdLength,
+  maxEventPayloadLength,
+  maxPollEvents,
+} from "./poll-limits.ts";
 import type { RunFilterStatus } from "./run-filter.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
 
@@ -275,9 +280,6 @@ export type InboundEmail = z.infer<typeof inboundEmailSchema>;
 /** An event's type, e.g. `m365.mail.received`. */
 export const eventTypeSchema = z.string().min(1).max(200);
 
-/** The most JSON text an event's payload takes. */
-const maxEventPayloadLength = 64 * 1024;
-
 /**
  * An event a connection reported, as core takes it from connect and
  * delivers it, and as the run an event trigger starts gets it as input.
@@ -309,6 +311,41 @@ export const connectorEventSchema = z.object({
 
 /** An event a connection reported. */
 export type ConnectorEvent = z.infer<typeof connectorEventSchema>;
+
+/** A record's ID, as a sync's page names it: the vendor's own. */
+const syncedRecordIdSchema = z.string().min(1).max(maxEventIdLength);
+
+/**
+ * The payload of the event a sync's page is told as, `records.changed`
+ * (connect's declared-syncs.ts): of a connector's sync (its event's
+ * `type`, `<connector>/<sync>`), the records the page added or changed,
+ * whole, and the IDs of those it deleted, each one the consumer has; an
+ * unchanged record is never in it. `sequence` is the page's, which only
+ * grows for its source: a consumer drops a page older than one it took of
+ * the same source. A page goes as `parts` events of the same `sequence`,
+ * numbered from 1 by `part`, each with its own records and IDs, in the
+ * page's order, and each within what an event's payload may be
+ * (`maxEventPayloadLength`): each can be applied alone, in any order.
+ */
+export const recordsChangedSchema = z.strictObject({
+  sequence: z.int().positive(),
+  part: z.int().positive(),
+  parts: z.int().positive(),
+  records: z
+    .array(
+      z
+        .record(z.string(), z.json())
+        .refine(
+          (record) => syncedRecordIdSchema.safeParse(record.id).success,
+          "Each record names its `id`"
+        )
+    )
+    .max(maxPollEvents),
+  deleted: z.array(syncedRecordIdSchema).max(maxPollEvents),
+});
+
+/** A sync's page, or a part of one, as its event carries it. */
+export type RecordsChanged = z.infer<typeof recordsChangedSchema>;
 
 /**
  * An event as connect hands it to core: with the stamp a message carries,
