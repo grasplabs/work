@@ -819,6 +819,21 @@ const choosesSending = ([, schema]: Property): boolean =>
   );
 
 /**
+ * Whether an input property names a record's owner by its id (`owner_id`,
+ * `OwnerId`, `hubspot_owner_id`, `owner_ids`): a change that takes one
+ * gives the record to that person, as one that takes an assignee does,
+ * while a read only filters by it. Not a bare `owner`, which is a
+ * repository's account where GitHub names its repository (`owner`,
+ * `repo`); a tool that assigns by a bare `owner` holding a person isn't
+ * caught by it.
+ */
+const namesOwner = ([property]: Property): boolean =>
+  wordsOf(property).some(
+    (word, index, words) =>
+      word === "owner" && ["id", "ids"].includes(words[index + 1] ?? "")
+  );
+
+/**
  * Every property `schema` declares, at any depth and under any keyword
  * (`$defs` and tuples too), with its schema: the entries of every
  * `properties` object in it, and of every `patternProperties`, whose
@@ -1356,7 +1371,8 @@ const findingsOf = (
       names(targetWords, draft ? "none" : "either", actedOn) ||
       (!draft && words.some(delivers)) ||
       pathDelivers ||
-      properties.some(sends),
+      properties.some(sends) ||
+      actedOn.some(namesOwner),
     conversations: words.some((word) => conversationWords.has(word)),
     writesConversations: writesConversation(words, {
       draft,

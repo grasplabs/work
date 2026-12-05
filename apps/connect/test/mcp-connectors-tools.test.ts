@@ -1043,6 +1043,34 @@ describe("a connector's tools", () => {
     });
   });
 
+  it("reach others where a change sets a record's owner by its id, not where a repository's owner names its account", async () => {
+    const text = { type: "string" };
+    linear.tools = [
+      ...linear.tools,
+      tool("update_deal", takes({ deal_id: text, owner_id: text })),
+      tool("assign_contact", takes({ contactId: text, OwnerId: text })),
+      tool("update_company", takes({ hubspot_owner_id: text })),
+      tool("list_deals", takes({ owner_id: text })),
+      tool("create_branch", takes({ owner: text, repo: text, branch: text })),
+    ];
+    const { connectionId } = await connected();
+    const classes = await classesOf(connectionId);
+
+    expect({
+      update_deal: classes.update_deal,
+      assign_contact: classes.assign_contact,
+      update_company: classes.update_company,
+      list_deals: classes.list_deals,
+      create_branch: classes.create_branch,
+    }).toStrictEqual({
+      update_deal: "reach-others",
+      assign_contact: "reach-others",
+      update_company: "reach-others",
+      list_deals: "read-own",
+      create_branch: "change-own",
+    });
+  });
+
   it("read mail, by the rules, when a word of a read's name holds mail or inbox, and changes never say so", async () => {
     const names = [
       "list_issues",
