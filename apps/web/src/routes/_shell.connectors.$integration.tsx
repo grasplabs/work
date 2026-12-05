@@ -253,6 +253,15 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
             async (session) =>
               await session.connections.catalogTools(parsed.source, parsed.id)
           );
+    // A connector's tools as its admin blocks them (connection-tools.tsx),
+    // not awaited either, and sent with the rest.
+    let connectorTools: Promise<Loaded<ConnectorToolView[]>> | undefined;
+    if (parsed?.source === "connector" && isAdmin(identity.role)) {
+      connectorTools = loadFromCore(
+        core,
+        async (session) => await session.connections.connectorTools(parsed.id)
+      );
+    }
     const read = await loadIntegrations(core, identity, { held: true });
     // A suite is what the catalog marks as one (`CatalogEntry.suite`).
     const suite =
@@ -264,17 +273,8 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
           entry.id === parsed.id &&
           entry.suite === true
       );
-    // A connector's tools as its admin blocks them (connection-tools.tsx),
-    // not awaited either.
-    let connectorTools: Promise<Loaded<ConnectorToolView[]>> | undefined;
-    if (parsed?.source === "connector" && isAdmin(identity.role)) {
-      connectorTools = loadFromCore(
-        core,
-        async (session) => await session.connections.connectorTools(parsed.id)
-      );
-    }
     // A suite's tools as its admin blocks them over every connection to it,
-    // a person's own too (GRA-2383).
+    // a person's own too (GRA-2383): asked once the catalog says it is one.
     if (parsed !== undefined && suite && isAdmin(identity.role)) {
       connectorTools = loadFromCore(
         core,
