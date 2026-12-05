@@ -36,11 +36,11 @@ describe(
         signedInApi(idp, "admin"),
       ]);
       // Removed while its membership row still stands, as between a
-      // removal's two writes.
+      // removal's ban and the batch after it.
       await env.DB.prepare(
-        "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES (?, ?, ?)"
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ? WHERE id = ?"
       )
-        .bind(organizationId, removed.userId, Date.now())
+        .bind(Date.now(), removed.userId)
         .run();
       const rows = await drizzle(env.DB)
         .select({ userId: members.userId })

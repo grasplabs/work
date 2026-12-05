@@ -721,6 +721,43 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     });
   });
 
+  it("refuses the next write of someone the directory suspended, though their connection's reading of the session still holds, and writes nothing", async () => {
+    const served = await servedApp();
+    const suspended = await personApi("builder");
+    await served.builder.api.apps.members.add(served.app, {
+      type: "person",
+      id: suspended.userId,
+      role: "user",
+    });
+    const { lease } = await suspended.api.pages.open(served.app);
+    // Their frame as core holds it on their connection, whose last reading
+    // of their session is from before the ban: they stay a member.
+    const who = await suspended.api.whoami();
+    const check = async (): Promise<Identity> => await Promise.resolve(who);
+    const frame = await new PagesRpc(env, check, () => check).frame(
+      served.app,
+      lease
+    );
+    const create = (title: string): string =>
+      requestFor(served, "notes.create", { title }, crypto.randomUUID());
+    const before = await resultOf(frame.call(create("Before the ban")));
+    // Banned as the directory's read bans someone (directory-suspensions.ts).
+    await env.DB.prepare(
+      "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
+    )
+      .bind(Date.now(), suspended.userId)
+      .run();
+
+    expect({
+      before,
+      after: await codeOf(frame.call(create("After the ban"))),
+    }).toMatchObject({ before: { ok: true }, after: "auth.unauthenticated" });
+    await expect(titlesOf(served)).resolves.toStrictEqual({
+      ok: true,
+      value: ["Before the ban"],
+    });
+  });
+
   it("refuses a step of a call already running once the App is no longer shared with the person: its mutation writes nothing", async () => {
     const served = await servedApp();
     const user = await personApi("builder");

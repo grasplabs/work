@@ -122,9 +122,7 @@ const teamsOf = async (userId: string | undefined): Promise<string[]> => {
 
 /** Whether `userId` is suspended. */
 const suspended = async (userId: string | undefined): Promise<boolean> =>
-  (await env.DB.prepare(
-    "SELECT suspended_at IS NOT NULL AS suspended FROM members WHERE user_id = ?"
-  )
+  (await env.DB.prepare("SELECT banned AS suspended FROM users WHERE id = ?")
     .bind(userId ?? "")
     .first<number>("suspended")) === 1;
 

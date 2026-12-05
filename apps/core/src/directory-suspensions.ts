@@ -1,26 +1,28 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import { guestRole } from "@grasp-os/shared/roles";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 
-import { mayAct, organizationId } from "./auth/membership-sql.ts";
+import { banStatements, liftStatement } from "./auth/bans.ts";
+import { mayAct, notBanned, organizationId } from "./auth/membership-sql.ts";
 import {
   auditOutbox,
   directoryPeople,
   members,
-  sessions,
+  users,
 } from "./db/core/schema.ts";
 import { uuidSql } from "./db/d1.ts";
 import type { DirectoryKind } from "./directory-ties.ts";
 
 // A member suspended once a complete read of the directory lists their
 // account as turned off, and lifted once a later one lists it on again
-// (GRA-2056, slice 3a; the threat model is on the issue). It takes access
-// away, so every rule fails towards doing nothing:
+// (GRA-2056, slice 3a; the threat model is on the issue). A suspension is
+// Better Auth's ban for `directory` (auth/bans.ts). It takes access away,
+// so every rule fails towards doing nothing:
 //
 // - Suspended on what: only an account a complete read listed as turned
 //   off (`accountEnabled` false, kept by the read as `enabled = 0`), tied
@@ -28,19 +30,24 @@ import type { DirectoryKind } from "./directory-ties.ts";
 //   suspends nobody here. A read that failed, or lost its claim, writes
 //   nothing (`holds`).
 // - What it takes away: whatever may act or be read as (`mayAct`), and
-//   their sessions, in the same batch: their next request fails. What is
-//   theirs (teams, pins, the read's marks, connections and their tokens,
-//   content) stays exactly as it is, for when it is lifted.
+//   their sessions, in the same batch, with its record: their next request
+//   fails. What is theirs (teams, pins, the read's marks, connections and
+//   their tokens, content) stays exactly as it is, for when it is lifted.
 // - The company without an admin: an admin is suspended only while another
 //   admin who may act, and whom this read isn't suspending, remains: decided
 //   in the statement from what holds as it runs, so the order of rows never
 //   matters. When every admin would go, none does, and that is recorded.
-// - An admin's own decision undone: the read lifts only the suspensions it
-//   made (`suspended_by = 'directory'`), and never touches a removal.
+//   The database refuses the last one's ban however it races (migration
+//   0322).
+// - An admin's own decision undone: the read lifts only its own bans
+//   (`directory`), and never bans anyone banned already, so a removal is
+//   never made liftable; both compared and set in the statement.
+// - A batch that landed though its answer was lost: run again, each
+//   statement finds nothing left to do, so nothing is recorded twice.
 
 /**
  * The user IDs of those who hold a membership but may not act now, as
- * `mayAct` has it: members suspended, and guests (roles.ts `guestRole`),
+ * `mayAct` has it: members banned, and guests (roles.ts `guestRole`),
  * who are never someone in the company. Whose own connections connect reads
  * nothing of in the background (clock.ts, GRA-2143).
  */
@@ -48,17 +55,15 @@ export const pausedUserIds = async (env: Env): Promise<string[]> => {
   const rows = await drizzle(env.DB)
     .select({ userId: members.userId })
     .from(members)
+    .innerJoin(users, eq(users.id, members.userId))
     .where(
       and(
         eq(members.organizationId, organizationId),
-        or(isNotNull(members.suspendedAt), eq(members.role, guestRole))
+        or(eq(users.banned, true), eq(members.role, guestRole))
       )
     );
   return rows.map(({ userId }) => userId);
 };
-
-/** What a suspension the daily read makes is marked as made by. */
-const byDirectory = "directory";
 
 /** `members` again, for another admin than the row being written. */
 const otherAdmin = alias(members, "other_admin");
@@ -92,12 +97,13 @@ const systemEntry = (action: string): string =>
  */
 export const suspendedAt = async (env: Env, now: Date): Promise<string[]> => {
   const rows = await drizzle(env.DB)
-    .select({ userId: members.userId })
-    .from(members)
+    .select({ userId: users.id })
+    .from(users)
     .where(
       and(
-        eq(members.organizationId, organizationId),
-        eq(members.suspendedAt, now)
+        eq(users.banReason, "directory"),
+        eq(users.bannedAt, now),
+        eq(users.banned, true)
       )
     );
   return rows.map(({ userId }) => userId);
@@ -105,15 +111,15 @@ export const suspendedAt = async (env: Env, now: Date): Promise<string[]> => {
 
 /**
  * The statements that suspend and lift `kind`'s tied members as the read's
- * rows say, each only while `holds` does (the read's claim), stamped `now`.
- * In order: each lifting recorded, then made; each suspension recorded,
- * then made, and the suspended members' sessions ended; each suspension the
- * last-admin rule withheld recorded. Run after the tie and before the
- * placement. The placement leaves a suspended member's teams as they are:
- * the read keeps a turned-off account with no department, which fills no
- * team, so they join none and leave none (a leave needs the team their
- * department fills); a lifting runs first, so who is listed on again is
- * placed in the same batch.
+ * rows say, each only while `holds` does (the read's claim), stamped `now`
+ * (auth/bans.ts). In order: each lifting recorded, then made; each
+ * suspension recorded, then made, and the suspended members' sessions
+ * ended; each suspension the last-admin rule withheld recorded. Each is a
+ * statement over everyone at once, whatever their number, in the read's
+ * one batch. Run after the tie and before the placement. The placement
+ * leaves a suspended member's teams as they are, and joins them to none
+ * (directory-teams.ts, which places only who may act); a lifting runs
+ * first, so who is listed on again is placed in the same batch.
  */
 export const suspensionStatements = (
   db: DrizzleD1Database,
@@ -123,11 +129,9 @@ export const suspensionStatements = (
 ): BatchItem<"sqlite">[] => {
   const user = sql`${members.userId}`;
   const ours = and(eq(members.organizationId, organizationId), holds);
-  // Listed turned on: one account each, since accounts are never linked.
-  // Missing from the read lifts nobody.
-  const liftable = sql`${members.suspendedBy} = ${byDirectory}
-    AND ${members.suspendedAt} IS NOT NULL
-    AND ${tiedTo(kind, user, true)}`;
+  /** The members `which` holds of, as a SELECT of their user ids. */
+  const membersWhere = (which: SQL): SQL =>
+    sql`SELECT ${members.userId} FROM ${members} WHERE ${and(ours, which)}`;
   // Another admin who may act, and whom this read isn't suspending.
   const anotherAdminStays = sql`EXISTS (
     SELECT 1 FROM ${members} AS ${otherAdmin}
@@ -137,13 +141,7 @@ export const suspensionStatements = (
       AND ${mayAct(sql`${otherAdmin.userId}`)}
       AND NOT ${tiedTo(kind, sql`${otherAdmin.userId}`, false)}
   )`;
-  // A removal deletes the membership, so there is no removed row to skip.
-  const disabled = sql`${members.suspendedAt} IS NULL
-    AND ${tiedTo(kind, user, false)}`;
-  const suspendable = sql`${disabled}
-    AND (${members.role} <> 'admin' OR ${anotherAdminStays})`;
-  const withheld = sql`${disabled}
-    AND ${members.role} = 'admin' AND NOT ${anotherAdminStays}`;
+  const disabled = tiedTo(kind, user, false);
   const recorded = (action: string, which: SQL) =>
     db.insert(auditOutbox).select(
       sql`SELECT id, json_set(${systemEntry(action)}, '$.id', id, '$.target.id', member_id, '$.detail.userId', user_id), ${now.getTime()}
@@ -152,35 +150,31 @@ export const suspensionStatements = (
           FROM ${members} WHERE ${and(ours, which)}
         )`
     );
-  return [
-    recorded("member.unsuspended", liftable),
-    db
-      .update(members)
-      .set({ suspendedAt: null, suspendedBy: null })
-      .where(and(ours, liftable)),
-    recorded("member.suspended", suspendable),
-    db
-      .update(members)
-      .set({ suspendedAt: now, suspendedBy: byDirectory })
-      .where(and(ours, suspendable)),
-    // Signed out now: their next request finds no session.
-    db.delete(sessions).where(
-      and(
-        inArray(
-          sessions.userId,
-          db
-            .select({ userId: members.userId })
-            .from(members)
-            .where(
-              and(
-                eq(members.organizationId, organizationId),
-                isNotNull(members.suspendedAt)
-              )
-            )
-        ),
-        holds
-      )
+  // Listed turned on: one account each, since accounts are never linked.
+  // Missing from the read lifts nobody.
+  const { lifting, statement: lift } = liftStatement(
+    db,
+    "directory",
+    membersWhere(tiedTo(kind, user, true)),
+    now
+  );
+  const { banning, statements: suspend } = banStatements(
+    db,
+    "directory",
+    membersWhere(
+      sql`${disabled} AND (${members.role} <> 'admin' OR ${anotherAdminStays})`
     ),
-    recorded("member.suspension_withheld", withheld),
+    now
+  );
+  return [
+    recorded("member.unsuspended", lifting(user)),
+    lift,
+    recorded("member.suspended", banning(user)),
+    ...suspend,
+    recorded(
+      "member.suspension_withheld",
+      sql`${disabled} AND ${notBanned(user)}
+        AND ${members.role} = 'admin' AND NOT ${anotherAdminStays}`
+    ),
   ];
 };

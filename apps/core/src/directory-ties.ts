@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { directoryProviderId, providerIds } from "./auth/config.ts";
-import { memberNotRemoved } from "./auth/membership-sql.ts";
+import { keptMember } from "./auth/membership-sql.ts";
 import { accounts, directoryPeople } from "./db/core/schema.ts";
 import { entraSubject } from "./erased-people.ts";
 
@@ -115,7 +115,7 @@ const tiedMember = (kind: DirectoryKind): SQL => sql`(
   WHERE ${namingAccount(kind)}
     AND lower(${kind.signedInAs}) = lower(${directoryPeople.accountId})
     AND lower(${accounts.verifiedTenant}) = ${directoryPeople.tenant}
-    AND ${memberNotRemoved(accounts.userId)}
+    AND ${keptMember(accounts.userId)}
   ORDER BY ${accounts.userId}
   LIMIT 1
 )`;
