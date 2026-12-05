@@ -58,10 +58,10 @@ import { NamedRows, RowNote, SettingRow, SettingsGroup } from "./section.tsx";
 // waiting for them to confirm it, as an outlined row above that card.
 // Confirming is a press here, never opening the link (chat apps open links
 // to preview them), and the card says whose account it is, by the
-// platform's own name for it, so a link someone forwarded doesn't pass for theirs. And
-// deleting what Grasp keeps of their conversations with Stephen there,
-// which no page of Grasp shows as a chat (GRA-1919): this is where the
-// person erases them.
+// platform's own name and address for it, so a link someone forwarded
+// doesn't pass for theirs. And deleting what Grasp keeps of their
+// conversations with Stephen there, which no page of Grasp shows as a chat
+// (GRA-1919): this is where the person erases them.
 
 /** The linked accounts, and the link waiting in this tab, if any. */
 export interface ChatAccounts {
@@ -125,19 +125,18 @@ const RefusedLink = ({ reason }: { reason: ChannelLinkRefusal }) => {
 const OpenLink = ({
   secret,
   platform,
-  platformUserId,
   name,
+  email,
 }: {
   secret: string;
   platform: string;
-  platformUserId: string;
-  name: string | null;
+  name: string;
+  email: string;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
   const app = chatPlatformName(platform);
-  const account = name ?? platformUserId;
   const link = async (): Promise<void> => {
     const outcome = { linked: false };
     await run(async ({ channelAccounts }) => {
@@ -166,10 +165,10 @@ const OpenLink = ({
         <Icon icon={MessageCircleIcon} />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>{t`Link your ${app} account ${account}?`}</ItemTitle>
+        <ItemTitle>{t`Link the ${app} account of ${name}?`}</ItemTitle>
         <ItemDescription>
           <RowNote failure={failure}>
-            {t`Grasp sent this link to that account in ${app}. Link it only if it is yours: Grasp then answers it as you, with what you can see.`}
+            {t`Grasp sent this link to ${email} in ${app}. Link it only if that address is yours: Grasp then answers that account as you, with what you can see.`}
           </RowNote>
         </ItemDescription>
       </ItemContent>
@@ -383,9 +382,9 @@ const PendingChatLink = ({ chat }: { chat: Loaded<ChatAccounts> }) => {
     <RefusedLink reason={preview.reason} />
   ) : (
     <OpenLink
+      email={preview.offer.email}
       name={preview.offer.name}
       platform={preview.offer.platform}
-      platformUserId={preview.offer.platformUserId}
       secret={secret}
     />
   );

@@ -37,7 +37,7 @@ import {
 import { codeStep, keptAnswersOf, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
-import { slackApp, slackPostedUrl } from "./connect-providers.ts";
+import { slackApp, slackPerson, slackPostedUrl } from "./connect-providers.ts";
 import { pause } from "./connection-pause.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
@@ -422,12 +422,20 @@ describe("who gets in from Slack", () => {
       .from(channelLinks)
       .where(eq(channelLinks.platformUserId, slackUser));
     const shown = JSON.stringify(sent[0]?.fields ?? {});
+    // Whoever opens the link sees whose account it is, as Slack names it:
+    // a link forwarded to a colleague doesn't pass for theirs.
+    const { api, userId } = await signedInApi(idp, "user");
+    const [, secret = ""] = /chat-link#(?<secret>[\w-]{43})/u.exec(shown) ?? [];
+    const preview = await api.channelAccounts.preview(secret);
+    const offered =
+      preview.state === "open"
+        ? { name: preview.offer.name, email: preview.offer.email }
+        : preview;
     // Asked again before linking: the first question is the one kept.
     const again = messageFrom(slackUser, { channel });
     again.event.text = "And tomorrow?";
     await post(again);
     // They link it (the link's own flow is channel-accounts.test.ts's).
-    const { userId } = await signedInApi(idp, "user");
     await drizzle(env.DB).insert(channelAccounts).values({
       id: crypto.randomUUID(),
       platform: "slack",
@@ -443,6 +451,7 @@ describe("who gets in from Slack", () => {
       sent: sent.map(({ method, authorized }) => ({ method, authorized })),
       links,
       linksToGrasp: shown.includes("https://acme.grasp.test/chat-link#"),
+      offered,
       echoed: shown.includes("calendar"),
       // Answered first, once, with the message after they linked.
       kept: [...linked.handed, ...after.handed].map(({ kept }) => kept),
@@ -451,9 +460,24 @@ describe("who gets in from Slack", () => {
       sent: [{ method: "chat.postMessage", authorized: true }],
       links: [{ platform: "slack" }],
       linksToGrasp: true,
+      offered: slackPerson(slackUser),
       echoed: false,
       kept: [message.event.text, undefined],
     });
+  });
+
+  it("sends no link to an account Slack doesn't give the address of: nobody could tell whose it is", async () => {
+    const slackUser = `UHIDDEN${unique().toUpperCase()}`;
+    const channel = `D${unique().toUpperCase()}`;
+    await post(messageFrom(slackUser, { channel }));
+
+    expect({
+      sent: await slackSawIn(channel),
+      links: await drizzle(env.DB)
+        .select({ platform: channelLinks.platform })
+        .from(channelLinks)
+        .where(eq(channelLinks.platformUserId, slackUser)),
+    }).toStrictEqual({ sent: [], links: [] });
   });
 
   it("asks what someone first asked once only, though they send two messages at once once linked, the second waiting behind the first", async () => {

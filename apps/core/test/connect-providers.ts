@@ -348,6 +348,17 @@ export const slackApp = {
 } as const;
 
 /**
+ * Who a Slack member is, as the fake Slack's `users.info` names them: their
+ * name and the address their workspace has for them. A member whose id
+ * starts `UHIDDEN` comes without the address, as Slack answers an app that
+ * may not read addresses.
+ */
+export const slackPerson = (userId: string) => ({
+  name: `Ada ${userId}`,
+  email: `${userId.toLowerCase()}@acme.test`,
+});
+
+/**
  * Where tests read what reached Slack's Web API, in order: each call's
  * method, its form or JSON fields, and whether it carried the bot's token.
  */
@@ -654,6 +665,7 @@ const webhookAnswer = async (request, url) => {
   return new Response(null, { status: 200 });
 };
 const slackCalls = [];
+const slackPerson = ${slackPerson.toString()};
 /** Slack's Web API, as far as the door's adapter calls it. */
 const slackAnswer = async (request, url) => {
   const method = url.pathname.slice("/api/".length);
@@ -672,6 +684,14 @@ const slackAnswer = async (request, url) => {
   }
   if (method === "chat.postMessage") {
     return Response.json({ ok: true, channel: fields.channel, ts: String(Date.now() / 1000) });
+  }
+  if (method === "users.info") {
+    const { name, email } = slackPerson(fields.user);
+    const hidden = fields.user.startsWith("UHIDDEN");
+    return Response.json({
+      ok: true,
+      user: { id: fields.user, name: "ada", real_name: name, profile: { real_name: name, display_name: "Ada", ...(hidden ? {} : { email }) } },
+    });
   }
   return Response.json({ ok: true });
 };

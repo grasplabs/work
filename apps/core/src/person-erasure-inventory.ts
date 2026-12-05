@@ -795,7 +795,7 @@ export const reviewedPersonColumns: Readonly<
   "core.channel_accounts": ["platform_user_id", "user_id"],
   "core.channel_conversations": ["user_id"],
   "core.channel_threads": ["user_id"],
-  "core.channel_links": ["platform_user_id", "used_by"],
+  "core.channel_links": ["email", "platform_user_id", "used_by"],
   "core.chat_audiences": ["members"],
   "core.chat_workflow_offers": ["user_id"],
   "core.connection_brain_audiences": ["changed_by"],

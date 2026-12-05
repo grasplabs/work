@@ -41,7 +41,12 @@ const sentLink = async (
   const platformUserId = sender.platformUserId ?? `U${unique()}`;
   const { path, expiresAt } = await offerChannelLink(
     env,
-    { platform: "slack", platformUserId, name: "Ada on Slack" },
+    {
+      platform: "slack",
+      platformUserId,
+      name: "Ada on Slack",
+      email: "ada@acme.test",
+    },
     sender.now
   );
   const [, secret = ""] = path.split("#");
@@ -88,6 +93,7 @@ describe("linking a chat account", { timeout: 60_000 }, () => {
           platform: "slack",
           platformUserId,
           name: "Ada on Slack",
+          email: "ada@acme.test",
         },
       });
       await me.api.channelAccounts.preview(secret);
@@ -261,6 +267,8 @@ describe("linking a chat account", { timeout: 60_000 }, () => {
       offerChannelLink(env, {
         platform: "teams",
         platformUserId: `29:${unique()}`,
+        name: "Ada on Teams",
+        email: "ada@acme.test",
       })
     ).rejects.toThrow("Entra object id");
   });

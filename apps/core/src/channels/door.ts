@@ -955,9 +955,17 @@ const sendSlackLine = async (
   const adapter = slackAdapter(env);
   try {
     if (line === "link") {
+      // The link's confirm card names the account as Slack has it, by its
+      // name and its address: one Slack gives no address for gets no link.
+      const sender = await adapter.getUser(event.user);
+      if (sender?.email === undefined) {
+        throw new Error("Slack gave no address for the sender");
+      }
       const { path } = await offerChannelLink(env, {
         platform: "slack",
         platformUserId: event.user,
+        name: sender.fullName,
+        email: sender.email,
       });
       await adapter.postMessage(
         slackThreadOf(event),

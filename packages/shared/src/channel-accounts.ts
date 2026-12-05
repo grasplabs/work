@@ -59,6 +59,14 @@ export const platformNameSchema = z
   .max(100)
   .regex(printable);
 
+/**
+ * The address the platform has for the sender, as its adapter read it
+ * (Slack's profile email): shown beside their name to the person deciding
+ * whether to link, as the part of whose account it is that nobody can
+ * take from a colleague.
+ */
+export const platformEmailSchema = z.email().max(254);
+
 /** A chat account linked to the signed-in person, as Settings lists it. */
 export interface ChannelAccount {
   /** Names the link for {@link ChannelAccountsApi.unlink}; opaque. */
@@ -73,11 +81,16 @@ export interface ChannelAccount {
   linkedAt: string;
 }
 
-/** The chat account a link would link, shown before the person confirms. */
+/**
+ * The chat account a link would link, shown before the person confirms:
+ * by its name and address on the platform, so whoever opens a link
+ * someone forwarded sees it isn't theirs.
+ */
 export interface ChannelLinkOffer {
   platform: string;
   platformUserId: string;
-  name: string | null;
+  name: string;
+  email: string;
   /** When the link stops working (ISO 8601). */
   expiresAt: string;
 }

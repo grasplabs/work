@@ -16,7 +16,8 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { ChatAppsSection } from "./chat-accounts.tsx";
 
-// Settings › Security › Chat apps › Your conversations in chat apps: the
+// Settings › Security › Chat apps: a link a chat app sent, waiting for the
+// person to confirm it; and Your conversations in chat apps, where the
 // person deletes what Grasp keeps of their conversations with Stephen in
 // chat apps (`channelAccounts.forgetConversations`), against core's API as
 // the page reaches it over RPC, faked to answer as `answer` says.
@@ -43,12 +44,14 @@ const noAccounts: ComponentProps<typeof ChatAppsSection>["chat"] = {
 };
 
 /**
- * The section on `chat`, with core answering a delete as `answer` does;
- * how often it was asked.
+ * The section on `chat`, with core answering a delete as `answer` does,
+ * and the link waiting in this tab shown when `waiting`; how often core
+ * was asked.
  */
 const shown = async (
   answer: () => Promise<number>,
-  chat: ComponentProps<typeof ChatAppsSection>["chat"] = noAccounts
+  chat: ComponentProps<typeof ChatAppsSection>["chat"] = noAccounts,
+  waiting = false
 ) => {
   const asked: number[] = [];
   const session = {
@@ -65,7 +68,7 @@ const shown = async (
     ): Promise<T> => await run(session),
   };
   const rootRoute = createRootRoute({
-    component: () => <ChatAppsSection chat={chat} waiting={false} />,
+    component: () => <ChatAppsSection chat={chat} waiting={waiting} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -114,6 +117,49 @@ const press = async (name: string) => {
 };
 
 const text = (): string => document.body.textContent ?? "";
+
+describe("Settings › Security › Chat apps › a link a chat app sent", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  it("says whose account it would link, by its name and address in the chat app, so a link someone forwarded doesn't pass for theirs", async () => {
+    await shown(
+      async () => await Promise.resolve(0),
+      {
+        state: "ready",
+        data: {
+          accounts: [],
+          pending: {
+            secret: "a-link-secret",
+            preview: {
+              state: "open",
+              offer: {
+                platform: "slack",
+                platformUserId: "U0ADA",
+                name: "Ada Lovelace",
+                email: "ada@acme.test",
+                expiresAt: "2026-12-05T10:15:00.000Z",
+              },
+            },
+          },
+        },
+      },
+      true
+    );
+
+    expect({
+      named: text().includes("Link the Slack account of Ada Lovelace?"),
+      addressed: text().includes(
+        "Grasp sent this link to ada@acme.test in Slack. Link it only if that address is yours"
+      ),
+    }).toStrictEqual({ named: true, addressed: true });
+  });
+});
 
 describe("Settings › Security › Chat apps › Your conversations in chat apps", () => {
   afterEach(() => {

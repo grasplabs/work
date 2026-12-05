@@ -391,7 +391,9 @@ export const channelLinks = sqliteTable(
     secretHash: text("secret_hash").primaryKey(),
     platform: text().notNull(),
     platformUserId: text("platform_user_id").notNull(),
-    name: text(),
+    /** Whose account it is, as the platform names it: shown before linking. */
+    name: text().notNull(),
+    email: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     /** Set once, by the sign-in it linked, with whose. */

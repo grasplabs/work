@@ -8878,8 +8878,8 @@ msgid "Grasp sends this App's events to each address, signed with its secret. Un
 msgstr "Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."
 
 #: src/settings/chat-accounts.tsx
-msgid "Grasp sent this link to that account in {app}. Link it only if it is yours: Grasp then answers it as you, with what you can see."
-msgstr "Grasp sent this link to that account in {app}. Link it only if it is yours: Grasp then answers it as you, with what you can see."
+msgid "Grasp sent this link to {email} in {app}. Link it only if that address is yours: Grasp then answers that account as you, with what you can see."
+msgstr "Grasp sent this link to {email} in {app}. Link it only if that address is yours: Grasp then answers that account as you, with what you can see."
 
 #: src/inbox/outcome-details.tsx
 msgid "Grasp sent this, but its answer was lost: nobody can tell whether it took effect. Check on {connection} before you say."
@@ -10728,6 +10728,10 @@ msgstr "Link"
 msgid "Link copied"
 msgstr "Link copied"
 
+#: src/settings/chat-accounts.tsx
+msgid "Link the {app} account of {name}?"
+msgstr "Link the {app} account of {name}?"
+
 #: src/apps/app-own-link.tsx
 msgid "Link to {name}"
 msgstr "Link to {name}"
@@ -10740,10 +10744,6 @@ msgstr "Link to {table}"
 msgctxt "a kind of field"
 msgid "Link to a table"
 msgstr "Link to a table"
-
-#: src/settings/chat-accounts.tsx
-msgid "Link your {app} account {account}?"
-msgstr "Link your {app} account {account}?"
 
 #: src/brain/brain-markdown.ts
 #: src/settings/chat-accounts.tsx

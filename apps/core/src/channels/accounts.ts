@@ -4,6 +4,7 @@ import {
   channelLinkPath,
   channelLinkSecretSchema,
   linkedPlatformSchema,
+  platformEmailSchema,
   platformNameSchema,
   platformUserIdSchema,
 } from "@grasp-os/shared/channel-accounts";
@@ -56,10 +57,12 @@ import { stephenReachFor } from "./where.ts";
 // - The audit log, append-only, keeps the platform's id for an account:
 //   an event names the account by its own id and its platform, never the
 //   platform's id.
-//
-// A link someone forwards to a colleague, who signs in and confirms,
-// links the sender's account to the colleague: the confirm card shows the
-// platform's name for the account, so they see whose it is.
+// - A link someone forwards to a colleague, who signs in and confirms,
+//   would link the sender's account to the colleague: the confirm card
+//   names the account by its name and address on the platform, so they
+//   see whose it is. Anyone can take a colleague's name; an address is
+//   one the platform had its owner confirm, and no two of its accounts
+//   share one. No link is made for an account it gives no address for.
 
 /** How long a used or dead link is kept, so opening it says why it links nothing. */
 const linkKeptMs = 24 * 60 * 60 * 1000;
@@ -71,8 +74,10 @@ const sweptPerRun = 500;
 export interface ChannelSender {
   platform: string;
   platformUserId: string;
-  /** What the platform calls them, if it said. */
-  name?: string | null;
+  /** What the platform calls them. */
+  name: string;
+  /** The address the platform has for them. */
+  email: string;
 }
 
 /** A link the door sends a sender: its path, with the secret, and when it stops working. */
@@ -111,7 +116,8 @@ export const personOnChannel = async (
  * A new link for `sender`, replacing any earlier one still open for the
  * same account. Only the secret's hash is kept; the secret is in the path
  * returned, after the `#`. Throws on a platform that isn't linked by
- * account (Teams) or a sender id that isn't one.
+ * account (Teams), and on a sender id, name or address that isn't one:
+ * a link that couldn't say whose account it is links none.
  */
 export const offerChannelLink = async (
   env: Env,
@@ -120,9 +126,8 @@ export const offerChannelLink = async (
 ): Promise<ChannelLinkOffered> => {
   const platform = linkedPlatformSchema.parse(sender.platform);
   const platformUserId = platformUserIdSchema.parse(sender.platformUserId);
-  // A name only shows who the platform says it is; one that isn't a name
-  // is left out rather than refusing the link.
-  const name = platformNameSchema.safeParse(sender.name ?? undefined);
+  const name = platformNameSchema.parse(sender.name);
+  const email = platformEmailSchema.parse(sender.email);
   const secret = randomToken();
   const expiresAt = new Date(now.getTime() + channelLinkMs);
   const db = drizzle(env.DB);
@@ -142,7 +147,8 @@ export const offerChannelLink = async (
       secretHash: await sha256Hex(secret),
       platform,
       platformUserId,
-      name: name.success ? name.data : null,
+      name,
+      email,
       createdAt: now,
       expiresAt,
     }),
@@ -260,6 +266,7 @@ export class ChannelAccountsRpc
           platform: row.platform,
           platformUserId: row.platformUserId,
           name: row.name,
+          email: row.email,
           expiresAt: row.expiresAt.toISOString(),
         },
       };
