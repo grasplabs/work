@@ -118,6 +118,10 @@ export const workflowResourceErrors = defineErrorFamily({
     "That event isn't one this run takes: its binding doesn't admit its type, or its data doesn't match the type's contract.",
   "workflow.event_denied":
     "This run may no longer take events through that binding: its approval, or the run's own access, was revoked.",
+  "workflow.event_unconsented":
+    "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it.",
+  "workflow.event_unheard":
+    "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again.",
   "workflow.event_refused":
     "This run can't take that event now: its inbox is full, the event is too large, the run is too old, or it hasn't started yet. Nothing was accepted.",
   "workflow.event_conflict":

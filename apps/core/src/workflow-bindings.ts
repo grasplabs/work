@@ -16,6 +16,7 @@ import type {
   WorkflowBindingTarget,
 } from "@grasp-os/shared/workflow-resources";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -40,6 +41,11 @@ import type { PinnedBinding } from "./workflow-resources.ts";
 import { envelopedSchemaText } from "./workflows/connector-schemas.ts";
 import { eventListenSchema, outsideTypesOf } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
+import {
+  personalKeptOf,
+  unusedKeptDeleted,
+  unusedPayloadsDeleted,
+} from "./workflows/kept-events.ts";
 
 // Approved bindings of independent workflows (platform specification 13.2):
 // which concrete resource serves each catalog binding a workflow declares
@@ -118,6 +124,15 @@ const workflowPermission = async (env: Env, id: string, permissionId: string) =>
       )
     )
     .get();
+
+/**
+ * The connections the grants of the approvals `which` picks (SQL on
+ * `approval`) are on, as a query of their IDs.
+ */
+const bindingConnectionsSql = (which: SQL): SQL =>
+  sql`(SELECT held.object_id FROM workflow_binding_approvals AS approval
+    JOIN permissions AS held ON held.id = json_extract(approval.target, '$.permissionId')
+    WHERE held.object_type = 'connection' AND ${which})`;
 
 /** The actions a permission row allows. */
 const actionsOf = (row: { actions: string }): string[] => {
@@ -582,6 +597,14 @@ export const approveWorkflowBinding = async (
     );
   }
   const listen = await requireTargetServes(env, workflow.id, declared, target);
+  // A personal connection's owner approving it themself consents to its
+  // events being heard for it (event-waits.ts `consented`); no one else's
+  // approval does (GRA-2473 lets an owner who isn't an admin consent).
+  const consentedBy =
+    listen?.owner !== undefined && listen.owner === by.userId
+      ? by.userId
+      : null;
+  const approvedAt = new Date();
   const row: typeof workflowBindingApprovals.$inferSelect = {
     id: crypto.randomUUID(),
     workflowResourceId: workflow.id,
@@ -593,16 +616,31 @@ export const approveWorkflowBinding = async (
     reviewedVersion: reviewed.version,
     status: "active",
     approvedBy: by.userId,
-    approvedAt: new Date(),
+    approvedAt,
     revokedBy: null,
     revokedAt: null,
     eventListen: listen === undefined ? null : JSON.stringify(listen),
+    ownerConsentedBy: consentedBy,
+    ownerConsentedAt: consentedBy === null ? null : approvedAt,
   };
   // Only while `by` is still an admin and the workflow is live, read in
   // the batch. Versions never change, so every version declaring the
   // binding so declares what was reviewed.
   const holds = sql`${stillAdminSql(env, by)} AND EXISTS (SELECT 1 FROM workflow_resources
     WHERE id = ${workflow.id} AND deleted_at IS NULL)`;
+  // The connections this binding's approvals, old and new, are on: what
+  // the earlier one's personal kept events may lose their use with.
+  const connections = bindingConnectionsSql(
+    sql`approval.workflow_resource_id = ${workflow.id} AND approval.alias = ${alias}`
+  );
+  const kept = await personalKeptOf(env, connections);
+  const consentedGrant =
+    consentedBy === null ||
+    !("permissionId" in target) ||
+    target.permissionId === undefined
+      ? undefined
+      : await workflowPermission(env, workflow.id, target.permissionId);
+  const consentedOn = consentedGrant?.objectId;
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     db
@@ -627,7 +665,7 @@ export const approveWorkflowBinding = async (
       sql`SELECT ${row.id}, ${row.workflowResourceId}, ${row.alias}, ${row.kind},
         ${row.contractId}, ${row.fingerprint}, ${row.target}, ${row.reviewedVersion},
         'active', ${row.approvedBy}, ${row.approvedAt.getTime()}, NULL, NULL,
-        ${row.eventListen}
+        ${row.eventListen}, ${row.ownerConsentedBy}, ${row.ownerConsentedAt?.getTime() ?? null}
         WHERE ${holds}`
     ),
     outboxedIfChanged(db, {
@@ -642,6 +680,11 @@ export const approveWorkflowBinding = async (
         fingerprint: row.fingerprint,
         reviewedVersion: reviewed.version,
         ...targetDetail(target),
+        // Its connection's owner approved it: their consent to its
+        // events being heard for this approval.
+        ...(consentedBy === null
+          ? {}
+          : { ownerConsent: consentedBy, connection: consentedOn ?? null }),
       },
     }),
     nextGeneration(
@@ -649,7 +692,10 @@ export const approveWorkflowBinding = async (
       workflow.id,
       sql`EXISTS (SELECT 1 FROM workflow_binding_approvals WHERE id = ${row.id})`
     ),
+    // The earlier approval's personal kept events with no use left.
+    ...unusedKeptDeleted(db, connections),
   ]);
+  await unusedPayloadsDeleted(env, kept);
   const stored = await drizzle(env.DB)
     .select()
     .from(workflowBindingApprovals)
@@ -686,6 +732,10 @@ export const revokeWorkflowBinding = async (
         WHERE ${eq(workflowBindingApprovals.id, parsed.data)}
           AND ${eq(workflowBindingApprovals.status, "revoked")}
           AND ${eq(workflowBindingApprovals.revokedAt, revokedAt)})`;
+  const connections = bindingConnectionsSql(
+    sql`approval.id = ${parsed.data} AND approval.workflow_resource_id = ${workflow.id}`
+  );
+  const kept = await personalKeptOf(env, connections);
   await auditedBatch(env, db, [
     db
       .update(workflowBindingApprovals)
@@ -705,7 +755,10 @@ export const revokeWorkflowBinding = async (
       detail: { approval: parsed.data },
     }),
     nextGeneration(db, workflow.id, revoked),
+    // Its personal kept events with no use left.
+    ...unusedKeptDeleted(db, connections),
   ]);
+  await unusedPayloadsDeleted(env, kept);
 };
 
 /**

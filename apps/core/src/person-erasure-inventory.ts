@@ -333,8 +333,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // read action, the run that sent it if any, its owner (`owner_id`), and
   // its data's hash and its values' hashes (`kept_event_keys`) keyed by
   // the owner's own key, which only their object holds. These also go
-  // once none of the owner's runs that may take them is live, and their
-  // erasure deletes them by `owner_id` before its `connect` area is
+  // with the act that ends the last approval its owner consented to, and
+  // their erasure deletes them by `owner_id` before its `connect` area is
   // complete. True of both kinds: each is gone within a day.
   "core.kept_events": {
     expires:
@@ -346,6 +346,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.kept_event_takes": {
     none: "which run took an outside event; deleted with it, or within 24 hours when it wasn't kept",
+  },
+  "core.event_wait_refusals": {
+    none: "which run's wait refused an outside event; deleted with it, or within 24 hours when it wasn't kept",
   },
   "core.stopped_connections": {
     none: "the IDs of disconnected connections, so nothing of theirs is kept again",
@@ -871,7 +874,11 @@ export const reviewedPersonColumns: Readonly<
   "core.tool_class_settings": ["changed_by"],
   "core.trigger_resources": ["email_address", "owner_id", "principal_binding"],
   "core.users": ["email", "email_verified"],
-  "core.workflow_binding_approvals": ["approved_by", "revoked_by"],
+  "core.workflow_binding_approvals": [
+    "approved_by",
+    "revoked_by",
+    "owner_consented_by",
+  ],
   "core.workflow_candidate_runs": ["principal_id"],
   "core.workflow_catalog_contracts": ["published_by"],
   "core.workflow_decision_confirmations": ["user_id"],

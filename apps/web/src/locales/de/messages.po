@@ -20270,6 +20270,14 @@ msgid "This request no longer exists. Reload the page."
 msgstr "Diese Anfrage gibt es nicht mehr. Laden Sie die Seite neu."
 
 #: src/error-words.ts
+msgid "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
+msgstr "Dieser Lauf kann nicht auf Ereignisse einer persönlichen Verbindung warten, bis deren Inhaber genehmigt, dass dieser Workflow sie nutzt. Bitten Sie den Inhaber der Verbindung, es zu genehmigen."
+
+#: src/error-words.ts
+msgid "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again."
+msgstr "Dieser Lauf kann nicht auf dieses Ereignis warten: Grasp hört bereits auf so viele Ereignisse, wie es kann. Bitten Sie einen Admin, Auslöser oder Genehmigungen zu entfernen, die niemand nutzt, und starten Sie den Lauf dann erneut."
+
+#: src/error-words.ts
 msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
 msgstr "Dieser Lauf konnte die App, die er aufruft, nicht nutzen: Die App ist nicht veröffentlicht, hat nicht mehr, was der Workflow nutzt, oder die Person, für die er läuft, kann sie nicht öffnen."
 

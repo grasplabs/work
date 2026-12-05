@@ -14,7 +14,14 @@ import {
   startConnectorTriggers,
   triggerListeners,
 } from "./connector-triggers.ts";
-import { routeConnectorEvent, waitListeners } from "./event-waits.ts";
+import {
+  deliveryQueries,
+  queriesPerEvent,
+  queriesPerHandOff,
+  routeConnectorEvent,
+  waitListeners,
+} from "./event-waits.ts";
+import type { HandOffs } from "./event-waits.ts";
 import { stampedEventRun } from "./mail-stamps.ts";
 
 // Events connections report, to independent workflows' connector
@@ -42,7 +49,8 @@ import { stampedEventRun } from "./mail-stamps.ts";
  */
 export const deliverConnectorEvent = async (
   env: Env,
-  input: unknown
+  input: unknown,
+  tally?: HandOffs
 ): Promise<{ runs: number }> => {
   const delivered = workflowErrors.parse(
     "workflow.invalid",
@@ -67,7 +75,12 @@ export const deliverConnectorEvent = async (
     (started) => ({ started }),
     (error: unknown) => ({ error })
   );
-  const routed = await routeConnectorEvent(env, event, same, stamped?.runId);
+  const routed = await routeConnectorEvent(
+    env,
+    event,
+    stamped?.runId,
+    tally ?? { count: 0 }
+  );
   if ("error" in triggered) {
     throw triggered.error;
   }
@@ -77,34 +90,49 @@ export const deliverConnectorEvent = async (
   return triggered.started;
 };
 
+/** What one listener is known by: connect listens by each once. */
+const listenerKey = (listener: EventListener): string =>
+  JSON.stringify([
+    listener.type,
+    listener.connection,
+    listener.resource,
+    listener.owner,
+    listener.action,
+  ]);
+
 /**
- * Who listens for events where, for every event type connections report:
- * each listener once, triggers' first, then waits'. Past
- * `eventListenersMax` the rest are left out and logged: connect stops
- * listening for them (and says so in the audit log), while everyone else
- * goes on hearing their events.
+ * Every listener, each once, triggers' first, then waits', up to one past
+ * `eventListenersMax`, so a caller sees whether some are left out.
  */
-export const listenersOf = async (env: Env): Promise<EventListener[]> => {
+const listenersUpToCap = async (env: Env): Promise<EventListener[]> => {
   const [triggers, waits] = await Promise.all([
     triggerListeners(env, eventListenersMax + 1),
     waitListeners(env, eventListenersMax + 1),
   ]);
   const seen = new Set<string>();
-  const all = [...triggers, ...waits].filter((listener) => {
-    const key = JSON.stringify([
-      listener.type,
-      listener.connection,
-      listener.resource,
-      listener.owner,
-      listener.action,
-    ]);
+  return [...triggers, ...waits].filter((listener) => {
+    const key = listenerKey(listener);
     if (seen.has(key)) {
       return false;
     }
     seen.add(key);
     return true;
   });
+};
+
+/**
+ * Who listens for events where, for every event type connections report:
+ * each listener once, triggers' first, then waits'. Past
+ * `eventListenersMax` the rest are left out and logged: connect stops
+ * listening for them (and says so in the audit log), while everyone else
+ * goes on hearing their events. A wait whose run reaches it past that is
+ * refused (`listened`); one whose listener is left out later times out,
+ * and telling its run's owner is GRA-2474's.
+ */
+export const listenersOf = async (env: Env): Promise<EventListener[]> => {
+  const all = await listenersUpToCap(env);
   if (all.length > eventListenersMax) {
+    // Telling the owners of the runs whose waits are left out is GRA-2474's.
     log.error("workflow.event_listeners_capped", {
       listeners: all.length,
       kept: eventListenersMax,
@@ -113,15 +141,34 @@ export const listenersOf = async (env: Env): Promise<EventListener[]> => {
   return all.slice(0, eventListenersMax);
 };
 
-/** Events one clock run delivers, at most: one take's worth. */
-const defaultEventsPerRun = 100;
+/**
+ * Whether connect is told to listen by each of `wanted`, as the next
+ * minute's `listenersOf` tells it: a wait whose run reaches it past the
+ * most listeners connect is told of is refused, so its run says why it
+ * won't wake (event-waits.ts `enterMatchWait`). A read, not part of the
+ * wait's write: what connect is told of is the triggers' and approvals'
+ * rows, which the wait's own row doesn't change, and any of them may
+ * change a minute later all the same.
+ */
+export const listened = async (
+  env: Env,
+  wanted: readonly EventListener[]
+): Promise<boolean> => {
+  const all = await listenersUpToCap(env);
+  const told = new Set(all.slice(0, eventListenersMax).map(listenerKey));
+  return wanted.every((listener) => told.has(listenerKey(listener)));
+};
 
-/** Events one clock run delivers: fewer in tests (`CONNECTOR_EVENTS_PER_RUN`). */
+/**
+ * Events one clock run delivers, at most: as many as its share of D1
+ * queries (event-waits.ts `deliveryQueries`) allows, fewer in tests
+ * (`CONNECTOR_EVENTS_PER_RUN`).
+ */
 const eventsPerRun = (env: Env): number => {
   const configured = Number(env.CONNECTOR_EVENTS_PER_RUN);
   return Number.isInteger(configured) && configured > 0
     ? configured
-    : defaultEventsPerRun;
+    : Number.POSITIVE_INFINITY;
 };
 
 /**
@@ -131,7 +178,8 @@ const eventsPerRun = (env: Env): number => {
  */
 const deliverOne = async (
   env: Env,
-  { event }: OutboxedConnectorEvent
+  { event }: OutboxedConnectorEvent,
+  tally: HandOffs
 ): Promise<"done" | "failed" | "rejected"> => {
   let parsed: unknown;
   try {
@@ -141,7 +189,7 @@ const deliverOne = async (
     return "rejected";
   }
   try {
-    await deliverConnectorEvent(env, parsed);
+    await deliverConnectorEvent(env, parsed, tally);
     return "done";
   } catch (error) {
     if (workflowErrors.codeOf(error) === "workflow.invalid") {
@@ -154,9 +202,11 @@ const deliverOne = async (
 
 /**
  * Every minute, from the clock: tells connect who listens for
- * events where, then delivers at most `eventsPerRun` of the events it
- * read and settles them; the rest wait for the next run. Those read
- * before are delivered even when telling connect fails.
+ * events where, then delivers the events it read, in order, until it
+ * spent its share of D1 queries (event-waits.ts `deliveryQueries`, by
+ * what each delivery made) or delivered `eventsPerRun`, and settles
+ * them; the rest wait for the next run, neither tried nor dropped. Those
+ * read before are delivered even when telling connect fails.
  */
 export const pumpConnectorEvents = async (env: Env): Promise<void> => {
   try {
@@ -170,9 +220,18 @@ export const pumpConnectorEvents = async (env: Env): Promise<void> => {
     failed: [],
     rejected: [],
   };
-  for (const outboxed of taken.slice(0, eventsPerRun(env))) {
+  const most = eventsPerRun(env);
+  let spent = 0;
+  let delivered = 0;
+  for (const outboxed of taken) {
+    if (spent >= deliveryQueries || delivered >= most) {
+      break;
+    }
+    const tally: HandOffs = { count: 0 };
     // oxlint-disable-next-line no-await-in-loop -- one event at a time
-    settled[await deliverOne(env, outboxed)].push(outboxed.id);
+    settled[await deliverOne(env, outboxed, tally)].push(outboxed.id);
+    spent += queriesPerEvent + tally.count * queriesPerHandOff;
+    delivered += 1;
   }
   if (taken.length > 0) {
     await env.CONNECT.ackConnectorEvents(settled);

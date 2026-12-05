@@ -1163,8 +1163,16 @@ export class Workspace extends CoreObject {
    * their personal connections' events and waits in D1
    * (workflows/event-waits.ts `keyedIn`), so nobody who reads D1 can
    * confirm a guess of what they hold. The key never leaves this object.
+   * Refused once their erasure began (`#erasing`): no key is made in an
+   * object being emptied. Core also reads D1's record of their erasure,
+   * which outlives this object's own mark, before and after asking, and
+   * has the key forgotten should it have begun meanwhile
+   * (`forgetEventKey`).
    */
   async keyedHashes(values: readonly string[]): Promise<string[]> {
+    if (this.#erasing) {
+      throw new Error("This person's data is being erased");
+    }
     let raw = this.ctx.storage.kv.get<Uint8Array>(eventKeyKey);
     if (raw === undefined) {
       // Made and kept with no await between: two first uses make one key.
@@ -1188,6 +1196,14 @@ export class Workspace extends CoreObject {
         )
       )
     );
+  }
+
+  /**
+   * Forgets this person's own key (`keyedHashes`): once core finds their
+   * erasure began after it asked for it, so no key outlives it.
+   */
+  forgetEventKey(): void {
+    this.ctx.storage.kv.delete(eventKeyKey);
   }
 
   /**

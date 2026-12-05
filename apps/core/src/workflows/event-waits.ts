@@ -23,6 +23,7 @@ import {
 } from "../audit-outbox.ts";
 import {
   eventSources,
+  eventWaitRefusals,
   eventWaits,
   keptEventKeys,
   keptEventTakes,
@@ -32,12 +33,13 @@ import {
   stoppedConnections,
   workflowBindingApprovals,
 } from "../db/core/schema.ts";
-import { inList, statementsWithin } from "../db/d1.ts";
+import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import { isMatchKey, matchHashOf } from "./event-matches.ts";
 import type { MatchKey } from "./event-matches.ts";
+import { connectionPrefix, payloadsDeleted, unusedSql } from "./kept-events.ts";
 import { callingRunOf } from "./resource-authority.ts";
 import type { CallingRun, FrozenCatalogBinding } from "./resource-authority.ts";
 import { admitRunEvent, notStartedYet } from "./run-events.ts";
@@ -95,16 +97,31 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   (`keyedIn`, `Workspace.keyedHashes`), asked once a delivery and once
 //   a wait, so no one reading D1 can confirm a guess of a value (an
 //   address, a subject) by hashing it; hand-offs carry the run's own
-//   plain match, as its wait checks it. An admin's grant and approval
-//   alone poll and keep nothing of a person's mailbox: connect listens
-//   there and core keeps its events only while a run acting for its
-//   owner is live of a workflow whose active approval names it
-//   (`personalPresence`), the run's whole life, so a reply between its
-//   send and its wait is kept for it. Once no such run is live, the
-//   sweep deletes what was kept (`orphanedSql`). A shared
-//   connection's events reach every waiting run its grant names: the
-//   admin's grant is the gate, as for connector triggers and calls
-//   (GRA-2333 adds the connection's audience to every workflow path).
+//   plain match, as its wait checks it. A shared connection's events
+//   reach every waiting run its grant names: the admin's grant is the
+//   gate, as for connector triggers and calls (GRA-2333 adds the
+//   connection's audience to every workflow path).
+// - An admin reading a person's mailbox. A personal connection's events
+//   wake a wait only where its owner approved the binding themself
+//   (`owner_consented_by` on the approval, `consented`): only an admin
+//   approves, so an owner who isn't one can't yet (their own consent on
+//   another admin's approval is GRA-2473). What is read and kept: from
+//   that approval on, connect polls the connection for the types the
+//   approval keeps the read actions of (`waitListeners`), every minute,
+//   whether or not a run exists, and core keeps each event for its day,
+//   its payload in the owner's own object, so a reply that comes between
+//   a run's send and its wait is there for it. Who can cause it: the
+//   owner alone, by approving. Who can end it: anyone whose act ends the
+//   approval or the consent (revoking or replacing the approval, another
+//   admin's replacing it carrying no consent; revoking the grant it
+//   names; the disconnect; the owner's erasure), and what was kept goes
+//   in the same batch as that act (kept-events.ts `unusedKeptDeleted`,
+//   payloads right after it); otherwise each event goes at its day. An
+//   approval by another admin reads nothing and keeps nothing, and a wait
+//   through it is refused as its run reaches it, with a plain message
+//   (`workflow.event_unconsented`). The owner's runs alone take the
+//   events, as above. A workflow deleted leaves its kept events to the
+//   sweep (`unusedSql`).
 // - A connection heard without a grant. A run takes a connection's event
 //   only while the grant its approval names is active, the workflow's
 //   own, on that connection and part, allowing the read action whose data
@@ -130,10 +147,17 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   contract refuses the data, its approval went, its inbox is full) is
 //   let go for that run's next wait, the refusal audited, and the wait
 //   goes on to the next kept event of its match, never the same one
-//   again, at most `claimTries`. A take handed is marked so
-//   (`handed_at`), and never let go after, so a later wait never takes
-//   it again. One delivery hands an event to at most `waitsPerDelivery`
-//   waits; the rest take it as it is delivered again.
+//   again (`event_wait_refusals`), at most `claimTries`, a kept event
+//   whose payload is gone passed over without counting. A take handed
+//   is marked so (`handed_at`), and never let go after, so a later wait
+//   never takes it again, and a wait handed one event takes no other. A
+//   wait refused for a reason that can't change (`waitRefusals`, its run
+//   ended) goes in the batch that audits its refusal, so no delivery
+//   tries it again; one refused for the event's own reason keeps waiting,
+//   and that event is never offered to it again. One delivery hands an
+//   event to at most `waitsPerDelivery` waits, a share of D1's queries
+//   (`deliveryQueries`); the rest take it as it is delivered again, those
+//   handed it passed over.
 // - A delivery and a wait passing each other. A delivery keeps its event
 //   before it looks for waits, and a wait registers before it looks for
 //   kept events, so whichever comes second finds the other; both handing
@@ -163,6 +187,13 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   event stays kept for another run, until it expires. With no active
 //   approval naming its connection and part left, nothing more is kept,
 //   nor a type no approval's contract takes (a trigger's other types).
+// - A wait nothing will wake. Connect is told of at most
+//   `eventListenersMax` listeners (connector-events.ts `listenersOf`); a
+//   wait whose listener is past that, as its run reaches it, is refused
+//   (`workflow.event_unheard`), so its run says why it won't wake rather
+//   than time out. The host journals a wait's entering, so it is asked
+//   once: a listener cut later leaves its wait to its deadline, and
+//   telling the run's owner as it is cut is GRA-2474's.
 // - A connection disconnected, or its owner erased, while its events are
 //   kept: connect records the disconnect in the write that stops the
 //   connection, and core deletes its kept events (payloads in owners'
@@ -175,8 +206,12 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   connection's by its owner in bounded batches, completing its
 //   `connect` area only once none is left, and their payloads with their
 //   Workspace object's own erasure (person-erasure.ts), the key with
-//   them. None is kept once their erasure began; a payload kept in their
-//   object as either began is deleted again (`keptPayloadIn`).
+//   them. None is kept once their erasure began: the erasure's record in
+//   D1 is read before and after their key is asked for (`keyedIn`), and
+//   their object refuses the key once its own erasure began. A payload
+//   kept in their object as a disconnect, an erasure or the end of its
+//   use came is deleted again (`keptPayloadIn`): no payload outlives its
+//   row's use.
 // - Floods. Only a signed delivery, or an event connect read through a
 //   grant, reaches here. An origin keeps at most `keptPerSource` events at
 //   once, counted in the statement that keeps one; past it an event isn't
@@ -208,7 +243,9 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   counts toward its origin's cap, so a backlog never lets one keep more.
 //   A payload in an owner's object goes at its day by the object's own
 //   alarm, whether or not the sweep came. A personal connection's counts
-//   are never audited, as they would tell of its mail. A shared
+//   are never audited, as they would tell of its mail, and a refusal on
+//   one is audited once a wait step and reason, naming no event; its
+//   owner learning that their events go unkept is GRA-2474's. A shared
 //   connection's or
 //   a source's names no person core could find it by, so erasing one
 //   relies on that day; a personal connection's names its owner
@@ -273,8 +310,6 @@ interface Outside {
 
 /** Where an event source's events are from, as waits and kept events name it. */
 const sourceOriginOf = (source: string): string => `source:${source}`;
-
-const connectionPrefix = "connection:";
 
 /** Where a connection's events of part `resource` (or its own) are from. */
 const connectionOriginOf = (
@@ -521,6 +556,8 @@ interface Taken {
   readonly origin: string;
   readonly type: string;
   readonly data: Json;
+  /** A personal connection's owner; null for anything else's. */
+  readonly owner: string | null;
 }
 
 /** Whether `condition` (SQL) holds now. */
@@ -539,6 +576,16 @@ const holds = async (env: Env, condition: SQL): Promise<boolean> => {
 const originLiveSql = (origin: string | SQL): SQL =>
   sql`(substr(${origin}, 1, 7) <> 'source:' OR EXISTS (SELECT 1 FROM ${eventSources}
     WHERE ${eventSources.id} = substr(${origin}, 8) AND ${eventSources.deletedAt} IS NULL))`;
+
+/**
+ * That no disconnect stopped connection `id` (`stopped_connections`), as
+ * SQL read in the statement it guards: nothing of a disconnected
+ * connection's is kept or taken, however late an event connect read
+ * before is delivered.
+ */
+const notStoppedSql = (id: string): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${stoppedConnections}
+    WHERE ${stoppedConnections.connectionId} = ${id})`;
 
 /**
  * That workflow `workflowId`'s grant `permissionId` is active, on a
@@ -560,7 +607,10 @@ const grantSql = (
 /**
  * What `run` requires, through binding `alias`, to take an event from
  * `origin` carrying `action` (a connection's), as SQL read in the
- * statement that takes it; or why it never takes it.
+ * statement that takes it, live or kept: its grant, and its connection
+ * not stopped by a disconnect (`notStoppedSql`), so an event delivered
+ * after the disconnect's deletion is handed to no run; or why it never
+ * takes it.
  */
 const takingSql = (
   run: CallingRun,
@@ -586,13 +636,42 @@ const takingSql = (
     // Its approval names another origin, or none: never this one's.
     return "source_mismatch";
   }
-  return grantSql(run.workflowId, target.permissionId, action);
+  const connection = connectionOf(origin)?.connection ?? "";
+  return sql`${grantSql(run.workflowId, target.permissionId, action)}
+    AND ${notStoppedSql(connection)}`;
 };
 
 /**
+ * The refusals that hold for every event a wait could take, not only the
+ * one refused: its run's binding takes nothing from where it waits any
+ * more (it names another origin; its grant is revoked, which is final, or
+ * its connection stopped; its approval is revoked, its workflow deleted,
+ * or its person lost the workflow), so the wait is removed rather than
+ * refuse every event after. `event_denied` covers a person losing their
+ * role in the workflow too, which an admin may give back: the wait goes
+ * all the same, and the run waits out its timeout, as it would with
+ * nothing to take. `event_invalid` (the event's data doesn't fit) and
+ * `event_refused` (the run can't take it now: its inbox full, the event
+ * too large, the run too old) are the event's own: the wait stays for
+ * the next one, and never gets this one again (`event_wait_refusals`).
+ */
+const waitRefusals: ReadonlySet<Refusal> = new Set([
+  "source_mismatch",
+  "grant_revoked",
+  "event_denied",
+]);
+
+/**
  * Audits that `wait`'s run refused `event` for `refusal`, once per
- * delivery and run; a run that ended has its waits deleted, in the same
- * batch.
+ * delivery and run, and in the same batch: a run that ended has its
+ * waits deleted; a wait refused for good (`waitRefusals`) is deleted;
+ * otherwise the wait never gets this event again (`event_wait_refusals`,
+ * read where waits are found for it and where kept ones are claimed), so
+ * however many waits refuse an event, those behind them get it on its
+ * first delivery. A personal connection's is audited once per wait and
+ * reason, naming neither the event nor when it came, as its kept counts
+ * aren't: an admin reading the audit log learns nothing of its owner's
+ * mail.
  */
 const refused = async (
   env: Env,
@@ -601,29 +680,66 @@ const refused = async (
   refusal: Refusal
 ): Promise<Refusal> => {
   const { prefix, detail } = auditedAs(event.origin);
-  const audit = await onceEventOf(
-    `${prefix}.wait_refused`,
-    event.same,
-    { type: "workflow_run", id: wait.runId },
-    {
-      workflow: wait.workflowId,
-      binding: wait.binding,
-      ...detail,
-      event: event.type,
-      delivery: event.same,
-      reason: refusal,
-    }
-  );
+  const audit =
+    event.owner === null
+      ? await onceEventOf(
+          `${prefix}.wait_refused`,
+          event.same,
+          { type: "workflow_run", id: wait.runId },
+          {
+            workflow: wait.workflowId,
+            binding: wait.binding,
+            ...detail,
+            event: event.type,
+            delivery: event.same,
+            reason: refusal,
+          }
+        )
+      : await onceEventOf(
+          `${prefix}.wait_refused`,
+          `${wait.step}:${refusal}`,
+          { type: "workflow_run", id: wait.runId },
+          { workflow: wait.workflowId, binding: wait.binding, reason: refusal }
+        );
   const db = drizzle(env.DB);
   const record = onceIn(db, audit);
-  await (refusal === "run_ended"
-    ? auditedBatch(env, db, [
-        record,
-        db.delete(eventWaits).where(eq(eventWaits.runId, wait.runId)),
-      ])
-    : auditedBatch(env, db, [record]));
+  if (refusal === "run_ended") {
+    await auditedBatch(env, db, [
+      record,
+      db.delete(eventWaits).where(eq(eventWaits.runId, wait.runId)),
+    ]);
+  } else if (waitRefusals.has(refusal)) {
+    await auditedBatch(env, db, [
+      record,
+      db
+        .delete(eventWaits)
+        .where(
+          and(eq(eventWaits.runId, wait.runId), eq(eventWaits.step, wait.step))
+        ),
+    ]);
+  } else {
+    await auditedBatch(env, db, [
+      record,
+      db
+        .insert(eventWaitRefusals)
+        .values({
+          eventId: event.same,
+          runId: wait.runId,
+          step: wait.step,
+          refusedAt: new Date(),
+        })
+        .onConflictDoNothing(),
+    ]);
+  }
   return refusal;
 };
+
+/** That `wait` (SQL on its run and step) hasn't refused event `eventId`. */
+const notRefusedSql = (eventId: string | SQL, runId: SQL, step: SQL): SQL =>
+  sql`NOT EXISTS (SELECT 1 FROM ${eventWaitRefusals}
+    WHERE ${eventWaitRefusals.eventId} = ${eventId}
+      AND ${eventWaitRefusals.runId} = ${runId}
+      AND ${eventWaitRefusals.step} = ${step})`;
 
 /**
  * Hands `event`, taken for `wait` already, to its run (`run`, as it calls
@@ -677,35 +793,23 @@ const handed = async (
 
 /**
  * That approval `approval` (an alias of `workflow_binding_approvals`) is
- * on a shared connection, or on a personal one while a run acting for its
- * owner is live (not ended) of the approval's workflow, as SQL text: when
- * connect listens for a wait's events (`waitListeners`) and core keeps
- * them (`connectionUsedSql`). The owner takes part by running the
- * workflow; an admin's grant and approval alone poll and keep nothing of
- * their mailbox. A run's whole life, not only its wait, so a reply that
- * comes between its send and its wait is kept for it (GRA-1560's "send,
- * then wait"). Kept events none of the owner's live runs may take any
- * more go on the clock (`orphanedSql`).
+ * on a shared connection, or on a personal one whose owner consented to
+ * it (`owner_consented_by`), as SQL text: when connect listens for a
+ * wait's events (`waitListeners`), core keeps them (`connectionUsedSql`)
+ * and a wait is registered (`originOfBinding`). An admin's grant and
+ * approval alone hear and keep nothing of a person's mailbox; the
+ * owner's consent is to this approval alone, so a new one (another
+ * version's binding, another connection, an approval replacing it) has
+ * none. Today consent is given only by the owner approving the binding
+ * themself (workflow-bindings.ts); an owner who isn't an admin consenting
+ * in the web app, and revoking it there, comes with GRA-2473.
  */
-const personalPresence = (approval: string): string =>
-  `(json_extract(${approval}.event_listen, '$.owner') IS NULL OR EXISTS (SELECT 1 FROM workflow_resource_runs AS live_run
-    WHERE live_run.workflow_resource_id = ${approval}.workflow_resource_id
-      AND live_run.principal_id = json_extract(${approval}.event_listen, '$.owner')
-      AND live_run.ended_at IS NULL))`;
+const consented = (approval: string): string =>
+  `(json_extract(${approval}.event_listen, '$.owner') IS NULL
+    OR ${approval}.owner_consented_by = json_extract(${approval}.event_listen, '$.owner'))`;
 
-/** `personalPresence` as SQL. */
-const personalPresenceSql = (approval: string): SQL =>
-  sql.raw(personalPresence(approval));
-
-/**
- * That no disconnect stopped connection `id` (`stopped_connections`), as
- * SQL read in the statement it guards: nothing of a disconnected
- * connection's is kept or taken, however late an event connect read
- * before is delivered.
- */
-const notStoppedSql = (id: string): SQL =>
-  sql`NOT EXISTS (SELECT 1 FROM ${stoppedConnections}
-    WHERE ${stoppedConnections.connectionId} = ${id})`;
+/** `consented` as SQL. */
+const consentedSql = (approval: string): SQL => sql.raw(consented(approval));
 
 /**
  * The HMAC of each of `values` under `owner`'s own key, made and kept in
@@ -713,23 +817,39 @@ const notStoppedSql = (id: string): SQL =>
  * of a personal connection's events and waits in place of their match
  * hashes and their data's hash, so nobody who reads D1 can confirm a
  * guess of what the owner's mail holds. Shared connections' and event
- * sources' are the company's, kept as they are.
+ * sources' are the company's, kept as they are. Undefined once the
+ * owner's erasure began (D1's record of it, read before and after): no
+ * key of theirs is made or kept after, and nothing of theirs is matched.
  */
 const keyedIn = async (
   env: Env,
   owner: string,
   values: readonly string[]
-): Promise<string[]> =>
-  await workspace(env, personalWorkspaceId(owner)).keyedHashes(values);
+): Promise<string[] | undefined> => {
+  const erased = sql`EXISTS (SELECT 1 FROM ${personErasures}
+    WHERE ${personErasures.userId} = ${owner})`;
+  if (await holds(env, erased)) {
+    return undefined;
+  }
+  const theirs = workspace(env, personalWorkspaceId(owner));
+  const keyed = await theirs.keyedHashes(values);
+  if (await holds(env, erased)) {
+    // Their erasure began as the key was asked for: it may have made one
+    // in their emptied object, which goes again.
+    await theirs.forgetEventKey();
+    return undefined;
+  }
+  return keyed;
+};
 
 /**
  * That an active approval whose contract takes `type` (by the read action
  * `action`, as its approval kept it) names `connection`'s part `resource`
  * through an active grant of its workflow's allowing `action`, as SQL:
  * what keeping a connection's event requires, with the connection not
- * stopped (`notStoppedSql`) and, for a personal one, a live run acting
- * for its owner (`personalPresence`). A type only a trigger listens for
- * on the same connection is never kept.
+ * stopped (`notStoppedSql`) and, for a personal one, its owner's consent
+ * to the approval (`consented`). A type only a trigger listens for on the
+ * same connection is never kept.
  */
 const connectionUsedSql = (
   { id, resource, action }: FromConnection,
@@ -746,16 +866,18 @@ const connectionUsedSql = (
       AND held.object_type = 'connection' AND held.object_id = ${id}
       AND held.resource IS ${resource}
       AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = ${action})
-      AND ${personalPresenceSql("approval")})
+      AND ${consentedSql("approval")})
     AND ${notStoppedSql(id)}`;
 
 /**
  * Keeps `data`, the payload of personal event `id` D1 keeps for `owner`
  * (`kept`), in their own Workspace object until `expiresAt`, then reads
- * D1 again: should the event be gone there meanwhile (its connection
- * disconnected, past its day, its owner's runs over) or their erasure
- * have begun, the payload is deleted again. Each of those deletes in D1
- * first and then in the object (or empties it), so whichever came last,
+ * D1 again: should the event be gone there meanwhile, or `used` (what
+ * keeping it requires: an approval its owner consented to, its connection
+ * not stopped) no longer hold, or their erasure have begun, the payload
+ * is deleted again. Whatever ends it marks that in D1 before it deletes
+ * payloads (a disconnect's stop, an approval's or grant's revocation, the
+ * erasure's record, the event's own deletion), so whichever came last,
  * the payload isn't left there; and it goes at its time all the same
  * (`Workspace.expireEventPayloads`).
  */
@@ -764,13 +886,15 @@ const keptPayloadIn = async (
   owner: string,
   id: string,
   data: string,
-  expiresAt: Date
+  expiresAt: Date,
+  used: SQL
 ): Promise<void> => {
   const theirs = workspace(env, personalWorkspaceId(owner));
   await theirs.keepEventPayload(id, data, expiresAt.getTime());
   const stands = await holds(
     env,
     sql`EXISTS (SELECT 1 FROM ${keptEvents} WHERE ${keptEvents.id} = ${id})
+      AND ${used}
       AND NOT EXISTS (SELECT 1 FROM ${personErasures}
         WHERE ${personErasures.userId} = ${owner})`
   );
@@ -873,7 +997,7 @@ const kept = async (
     return "conflict";
   }
   if (owner !== null) {
-    await keptPayloadIn(env, owner, event.same, data, row.expiresAt);
+    await keptPayloadIn(env, owner, event.same, data, row.expiresAt, used);
   }
   return "kept";
 };
@@ -922,9 +1046,10 @@ const auditedIfFull = async (env: Env, origin: string): Promise<void> => {
 
 /**
  * Deletes the take at `wait` of an event that isn't kept, other than
- * `except`: one left by a hand-off that never finished (`handedLive`
- * lets go of each it finishes), which would otherwise hold the wait from
- * every event after it.
+ * `except`, never handed: one left by a hand-off that never finished
+ * (`handedLive` lets go of each it doesn't hand), which would otherwise
+ * hold the wait from every event after it. A handed one holds the wait:
+ * it took its event.
  */
 const unkeptTakesDeleted = (
   db: DrizzleD1Database,
@@ -938,6 +1063,7 @@ const unkeptTakesDeleted = (
       except === undefined
         ? undefined
         : sql`${keptEventTakes.eventId} <> ${except}`,
+      isNull(keptEventTakes.handedAt),
       sql`NOT EXISTS (SELECT 1 FROM ${keptEvents}
           WHERE ${keptEvents.id} = ${keptEventTakes.eventId})`
     )
@@ -1015,9 +1141,31 @@ const letGo = async (
 };
 
 /**
- * Deletes `runId`'s take of event `eventId`, which isn't kept, once
- * handed: nothing else could take it after, and the same delivery again
- * takes and hands it again (`handedLive`).
+ * Lets go of kept event `eventId` at `wait`, as `letGo` does, and records
+ * that this wait passed it over (`event_wait_refusals`), so it never
+ * claims it again: one whose payload is gone, which no run can be handed.
+ */
+const passedOver = async (
+  env: Env,
+  eventId: string,
+  wait: Waiting
+): Promise<void> => {
+  await letGo(env, eventId, wait.runId);
+  await drizzle(env.DB)
+    .insert(eventWaitRefusals)
+    .values({
+      eventId,
+      runId: wait.runId,
+      step: wait.step,
+      refusedAt: new Date(),
+    })
+    .onConflictDoNothing();
+};
+
+/**
+ * Deletes `runId`'s take of event `eventId`, which isn't kept, once its
+ * hand-off came to anything but handing it: the same delivery again takes
+ * and hands it again (`handedLive`).
  */
 const released = async (
   env: Env,
@@ -1035,10 +1183,11 @@ const released = async (
  * Takes live `event` for `wait` and hands it to its run: only while
  * `also` holds (when given) and what the run's binding requires of it
  * does (`takingSql`), both read in the statement that takes it (`takes`).
- * One that isn't kept (`keeps`) is let go once handed, whatever came of
- * it, as nothing else could take it after: the same delivery again takes
- * and hands it again, the same event in the run's inbox. What came of it:
- * `skipped` when its run or the wait took another already.
+ * One that isn't kept (`keeps`) keeps its take once handed, so the wait
+ * takes one event, as a kept one's does; one not handed is let go, as
+ * nothing else could take it after: the same delivery again takes and
+ * hands it again. What came of it: `skipped` when its run or the wait
+ * took another already.
  */
 const handedLive = async (
   env: Env,
@@ -1047,6 +1196,13 @@ const handedLive = async (
   also: SQL | undefined,
   keeps: boolean
 ): Promise<"taken" | Refusal | "retry" | "stale" | "skipped"> => {
+  const taken: Taken = {
+    same: event.same,
+    origin: event.origin,
+    type: event.type,
+    data: event.data,
+    owner: event.connection?.owner ?? null,
+  };
   let run: CallingRun | undefined;
   try {
     run = await callingRunOf(env, wait.workflowId, wait.runId);
@@ -1059,10 +1215,10 @@ const handedLive = async (
       });
       return "retry";
     }
-    return await refused(env, wait, event, refusal);
+    return await refused(env, wait, taken, refusal);
   }
   if (run === undefined) {
-    return await refused(env, wait, event, "run_ended");
+    return await refused(env, wait, taken, "run_ended");
   }
   // A personal connection's: the run acts for its owner, or its wait was
   // refused before it was registered (`originOfBinding`), and neither
@@ -1074,7 +1230,7 @@ const handedLive = async (
     event.connection?.action
   );
   if (typeof requires === "string") {
-    return await refused(env, wait, event, requires);
+    return await refused(env, wait, taken, requires);
   }
   const took = await takes(
     env,
@@ -1088,12 +1244,17 @@ const handedLive = async (
   if (took === "denied") {
     // Its secret changed under it, or the run's grant went.
     return also === undefined || (await holds(env, also))
-      ? await refused(env, wait, event, "grant_revoked")
+      ? await refused(env, wait, taken, "grant_revoked")
       : "stale";
   }
-  const outcome = await handed(env, run, wait, event);
+  const outcome = await handed(env, run, wait, taken);
   if (!keeps) {
-    await released(env, event.same, wait.runId);
+    // Handed, its take holds the wait (`handed_at`), so no other event is
+    // handed to it after; otherwise it goes, and the same delivery again
+    // takes and hands it again.
+    if (outcome !== "taken") {
+      await released(env, event.same, wait.runId);
+    }
   } else if (outcome !== "taken" && outcome !== "retry") {
     await letGo(env, event.same, wait.runId);
   }
@@ -1103,27 +1264,72 @@ const handedLive = async (
 /** What routing an event to waiting runs came to. */
 type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 
-/**
- * The most waits one delivery hands an event to: the rest take it as it
- * is delivered again (`retry`), each run once, so one event never holds
- * up the minute that delivers connections' events (connector-events.ts).
- */
-const waitsPerDelivery = 100;
+/** How many waits a delivery tried to hand its event to, as it goes. */
+export interface HandOffs {
+  count: number;
+}
+
+// What delivering connections' events costs core's D1, out of the
+// queries one invocation may make (`queriesPerInvocationMax`, 1,000): the
+// minute's delivery (connector-events.ts `pumpConnectorEvents`) has a
+// tenth, 100, as each task of the clock's does (brain-run-sources.ts
+// `pagesPerTick`), and spends it by what each delivery made:
+//
+// - one event, besides its hand-offs, makes at most `queriesPerEvent`,
+//   8 (measured: connector-event-waits.test.ts, "what a delivery
+//   costs": 5 for a shared connection's, 8 for a personal one's): its
+//   stamp and its triggers looked up, whether its connection is used,
+//   its keys (a personal one's owner's erasure read twice), its keeping,
+//   and the waits found;
+// - each hand-off to a waiting run makes at most `queriesPerHandOff`, 9
+//   (measured the same way): the run read, its take, its admission and
+//   its mark, or a refusal's audit and its wait's removal;
+// - so one delivery hands an event to at most
+//   floor((100 - 8) / 9) = 10 waits (`waitsPerDelivery`), and makes at
+//   most 8 + 10 * 9 = 98 queries, the minute's share alone;
+// - the minute starts no delivery once it spent its share, so it makes
+//   at most 99 + 98 = 197, under two shares, besides telling connect who
+//   listens (two reads): at least 12 events a minute when none is handed
+//   to a wait (100 / 8). What is left waits in connect's outbox for the next minute,
+//   untouched: an event taken but not settled is neither tried nor
+//   dropped (connect's events.ts `ackConnectorEvents`), and the waits
+//   past the bound take it as it is delivered again (`retry`), each once.
+//
+// Starting triggers' runs is the triggers' own (connector-triggers.ts):
+// not counted here.
+
+/** The minute's share of an invocation's D1 queries. */
+export const deliveryQueries = queriesPerInvocationMax / 10;
+
+/** The most D1 queries one delivery makes besides its hand-offs (measured). */
+export const queriesPerEvent = 8;
+
+/** The most D1 queries one hand-off to a waiting run makes (measured). */
+export const queriesPerHandOff = 9;
+
+/** The most waits one delivery hands an event to: see above. */
+export const waitsPerDelivery = Math.floor(
+  (deliveryQueries - queriesPerEvent) / queriesPerHandOff
+);
 
 /**
  * The match hashes of `event`'s data (`hashesOf`) as D1 keeps them, with
  * the hash of its data, and each one's plain hash, which the run recorded
  * and is handed: a personal connection's keyed by its owner's key
- * (`keyedIn`), anything else's as they are.
+ * (`keyedIn`), anything else's as they are; none once its owner's erasure
+ * began.
  */
 const keysOf = async (
   env: Env,
   event: Outside
-): Promise<{
-  hashes: string[];
-  dataHash: string | null;
-  plainOf: Map<string, string>;
-}> => {
+): Promise<
+  | {
+      hashes: string[];
+      dataHash: string | null;
+      plainOf: Map<string, string>;
+    }
+  | undefined
+> => {
   const plain = await hashesOf(event.data);
   const owner = event.connection?.owner ?? null;
   if (owner === null || plain.length === 0) {
@@ -1137,6 +1343,9 @@ const keysOf = async (
     ...plain,
     await sha256Hex(canonicalJson(event.data)),
   ]);
+  if (keyed === undefined) {
+    return undefined;
+  }
   const hashes = keyed.slice(0, plain.length);
   return {
     hashes,
@@ -1160,10 +1369,12 @@ const handedToEach = async (
     also,
     keeps,
     plainOf,
+    tally,
   }: {
     also: SQL | undefined;
     keeps: boolean;
     plainOf: ReadonlyMap<string, string>;
+    tally: HandOffs;
   }
 ): Promise<string[] | "stale"> => {
   const outcomes: string[] = [];
@@ -1172,6 +1383,7 @@ const handedToEach = async (
       // The run's own mail: never its answer.
       continue;
     }
+    tally.count += 1;
     let outcome: Awaited<ReturnType<typeof handedLive>>;
     try {
       // oxlint-disable-next-line no-await-in-loop -- one run after another
@@ -1214,7 +1426,8 @@ const handedToEach = async (
 const routeEvent = async (
   env: Env,
   event: Outside,
-  also?: SQL
+  also: SQL | undefined,
+  tally: HandOffs
 ): Promise<Routed> => {
   if (also !== undefined && !(await holds(env, also))) {
     return "stale";
@@ -1228,11 +1441,12 @@ const routeEvent = async (
     // is never asked for.
     return "unkept";
   }
-  const { hashes, dataHash, plainOf } = await keysOf(env, event);
-  if (hashes.length === 0) {
-    // Nothing in it a match could name.
+  const keys = await keysOf(env, event);
+  if (keys === undefined || keys.hashes.length === 0) {
+    // Its owner's erasure began, or nothing in it a match could name.
     return "unkept";
   }
+  const { hashes, dataHash, plainOf } = keys;
   const keeping = await kept(env, event, hashes, dataHash, also);
   if (keeping === "conflict") {
     log.warn("workflow.event_conflict", {
@@ -1250,6 +1464,11 @@ const routeEvent = async (
     if ((event.connection?.owner ?? null) === null) {
       // A personal connection's counts tell nobody else of its mail.
       await auditedIfFull(env, event.origin);
+    } else {
+      // Its owner alone is to learn that their connection's events go
+      // unkept: GRA-2474 tells them. Until then the log says only which
+      // origin, as the line above does.
+      log.warn("workflow.event_unkept_personal", { origin: event.origin });
     }
   }
   const waits = await drizzle(env.DB)
@@ -1265,7 +1484,13 @@ const routeEvent = async (
         sql`NOT EXISTS (SELECT 1 FROM ${keptEventTakes}
           WHERE ${keptEventTakes.eventId} = ${event.same}
             AND ${keptEventTakes.runId} = ${eventWaits.runId}
-            AND ${keptEventTakes.handedAt} IS NOT NULL)`
+            AND ${keptEventTakes.handedAt} IS NOT NULL)`,
+        // A wait that refused it, for a reason of its own (`refused`).
+        notRefusedSql(
+          event.same,
+          sql`${eventWaits.runId}`,
+          sql`${eventWaits.step}`
+        )
       )
     )
     .orderBy(asc(eventWaits.runId), asc(eventWaits.step))
@@ -1274,7 +1499,7 @@ const routeEvent = async (
     env,
     waits.slice(0, waitsPerDelivery),
     event,
-    { also, keeps, plainOf }
+    { also, keeps, plainOf, tally }
   );
   if (outcomes === "stale") {
     // Its secret changed under it: it is handed to no run more.
@@ -1319,7 +1544,28 @@ export const routeSourceEvent = async (
       type: event.type,
       data: event.data,
     },
-    also
+    also,
+    { count: 0 }
+  );
+
+/**
+ * The ID a connection's event is kept and taken under: the hash of its
+ * connection, part, type and own ID. A declared event's ID names an
+ * occurrence of one record within its event (connectors' docs: its
+ * record's ID and version), so two of a connector's events, or two parts
+ * of one connection, may answer the same ID for different occurrences:
+ * each is its own here, never a conflict.
+ */
+export const connectorEventIdOf = async (
+  event: Pick<ConnectorEvent, "connection" | "resource" | "type" | "id">
+): Promise<string> =>
+  await sha256Hex(
+    JSON.stringify([
+      event.connection,
+      event.resource ?? null,
+      event.type,
+      event.id,
+    ])
   );
 
 /**
@@ -1327,36 +1573,41 @@ export const routeSourceEvent = async (
  * as the data, to every run waiting on a match it has, through a grant on
  * its connection and part allowing its read action, a personal
  * connection's to its owner's runs alone, never to `stampedBy` (the run
- * whose own mail it is): see `routeEvent`. `same` is its delivery's ID,
- * the hash of its connection and its own ID.
+ * whose own mail it is), under its ID (`connectorEventIdOf`): see
+ * `routeEvent`.
  */
 export const routeConnectorEvent = async (
   env: Env,
   event: ConnectorEvent,
-  same: string,
-  stampedBy: string | undefined
+  stampedBy: string | undefined,
+  tally: HandOffs
 ): Promise<Routed> =>
-  await routeEvent(env, {
-    origin: connectionOriginOf(event.connection, event.resource ?? null),
-    same,
-    type: event.type,
-    data: event.payload,
-    connection: {
-      id: event.connection,
-      resource: event.resource ?? null,
-      action: event.action,
-      owner: event.owner,
+  await routeEvent(
+    env,
+    {
+      origin: connectionOriginOf(event.connection, event.resource ?? null),
+      same: await connectorEventIdOf(event),
+      type: event.type,
+      data: event.payload,
+      connection: {
+        id: event.connection,
+        resource: event.resource ?? null,
+        action: event.action,
+        owner: event.owner,
+      },
+      ...(stampedBy === undefined ? {} : { stampedBy }),
     },
-    ...(stampedBy === undefined ? {} : { stampedBy }),
-  });
+    undefined,
+    tally
+  );
 
 /**
  * Where connect listens for the waits of workflows' event bindings: each
  * active approval naming its workflow's own active grant on a connection,
  * the workflow live, for each type the approval kept the read action of
  * that the grant allows, on the grant's part, for the personal
- * connection's owner or none: a personal connection's only while a run
- * acting for its owner is live (`personalPresence`). Each listener once,
+ * connection's owner or none: a personal connection's only once its
+ * owner consented to the approval (`consented`). Each listener once,
  * in a stable order, at most `limit`.
  */
 export const waitListeners = async (
@@ -1380,7 +1631,7 @@ export const waitListeners = async (
         AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = listened.value)
         AND EXISTS (SELECT 1 FROM workflow_resources AS live
           WHERE live.id = approval.workflow_resource_id AND live.deleted_at IS NULL)
-        AND ${personalPresence("approval")}
+        AND ${consented("approval")}
       ORDER BY connection, type, resource, owner, action
       LIMIT ?`
   )
@@ -1411,14 +1662,22 @@ export interface MatchWait {
   readonly matchHash: string;
 }
 
-/** The most kept events one wait tries, past those its run refuses. */
+/** The most kept events one wait tries to hand its run. */
 const claimTries = 8;
 
 /**
+ * The most kept events one wait claims, those whose payload is gone
+ * (`payloadOf`), which it passes over, with them: so however many such
+ * events come first, it still tries `claimTries` that can be handed.
+ */
+const claimsMax = claimTries + 64;
+
+/**
  * The kept event `wait` takes (from `origin`, of one of `types`, matching
- * its hash, one its run took at no other wait and didn't send itself, its
- * origin live, its connection not stopped, what the run's binding
- * requires of it holding), recorded
+ * its hash, one its run took at no other wait and didn't send itself,
+ * that this wait didn't refuse or pass over (`event_wait_refusals`), its
+ * origin live, what the run's binding requires of it holding, its
+ * connection not stopped included: `takingSql`), recorded
  * in one conditional insert (`kept_event_takes`): the one it took already
  * if it did (a try of its step again, or handed live), so it takes at
  * most one; none when there is none. Other runs take it all the same.
@@ -1429,9 +1688,7 @@ const claimKept = async (
   origin: string,
   /** Its match hash as D1 keeps it (`keyedIn` for a personal connection). */
   keyHash: string,
-  types: readonly string[],
-  /** Kept events this wait's run refused already: never taken again. */
-  refusedIds: readonly string[] = []
+  types: readonly string[]
 ): Promise<Claimed | undefined> => {
   const db = drizzle(env.DB);
   const { runId } = wait.run;
@@ -1440,9 +1697,6 @@ const claimKept = async (
   if (typeof requires === "string") {
     return undefined;
   }
-  const connection = connectionOf(origin)?.connection;
-  const notStopped =
-    connection === undefined ? sql`1` : notStoppedSql(connection);
   await db.batch([
     unkeptTakesDeleted(db, { runId, step: wait.step }),
     db
@@ -1456,9 +1710,8 @@ const claimKept = async (
           AND keyed.match_hash = ${keyHash}
           AND event.expires_at > ${now}
           AND event.stamped_run IS NOT ${runId}
-          AND NOT ${inList(sql`event.id`, refusedIds)}
           AND ${originLiveSql(origin)}
-          AND ${notStopped}
+          AND ${notRefusedSql(sql`event.id`, sql`${runId}`, sql`${wait.step}`)}
           AND ${requires}
           AND NOT EXISTS (SELECT 1 FROM ${keptEventTakes} AS taken
             WHERE taken.event_id = event.id AND taken.run_id = ${runId})
@@ -1494,6 +1747,8 @@ const originOfBinding = async (
   ingress: OutsideTypes["ingress"];
   /** A personal connection's owner, the person the run acts for. */
   owner: string | null;
+  /** What connect listens by for each type, a connection's: its approval's. */
+  listeners: (type: string) => EventListener | undefined;
 }> => {
   const target =
     frozen?.kind === "event" && frozen.target.kind === "event"
@@ -1504,6 +1759,7 @@ const originOfBinding = async (
       origin: sourceOriginOf(target.source),
       ingress: "webhook",
       owner: null,
+      listeners: () => {},
     };
   }
   if (frozen === undefined || target?.permissionId === undefined) {
@@ -1528,7 +1784,10 @@ const originOfBinding = async (
       )
       .get(),
     db
-      .select({ eventListen: workflowBindingApprovals.eventListen })
+      .select({
+        eventListen: workflowBindingApprovals.eventListen,
+        consentedBy: workflowBindingApprovals.ownerConsentedBy,
+      })
       .from(workflowBindingApprovals)
       .where(eq(workflowBindingApprovals.id, frozen.approval))
       .get(),
@@ -1543,10 +1802,29 @@ const originOfBinding = async (
   ) {
     throw workflowResourceErrors.create("workflow.event_denied");
   }
+  if (
+    listen.data.owner !== null &&
+    approval?.consentedBy !== listen.data.owner
+  ) {
+    // Its owner didn't consent to this approval (`consented`): nothing of
+    // the connection is heard for it, so the wait would never wake.
+    throw workflowResourceErrors.create("workflow.event_unconsented");
+  }
+  const { owner, actions } = listen.data;
   return {
     origin: connectionOriginOf(grant.objectId, grant.resource),
     ingress: "connector",
-    owner: listen.data.owner,
+    owner,
+    listeners: (type) =>
+      Object.hasOwn(actions, type)
+        ? eventListenerSchema.safeParse({
+            type,
+            connection: grant.objectId,
+            resource: grant.resource,
+            owner,
+            action: actions[type],
+          }).data
+        : undefined,
   };
 };
 
@@ -1563,10 +1841,16 @@ const originOfBinding = async (
 export const enterMatchWait = async (
   env: Env,
   wait: MatchWait,
-  until: number
+  until: number,
+  /**
+   * Whether connect is told to listen by each of `listeners`
+   * (connector-events.ts `listened`), asked for a connection's wait by
+   * the run host: none in a test that enters a wait itself.
+   */
+  heard?: (listeners: readonly EventListener[]) => Promise<boolean>
 ): Promise<void> => {
   const frozen = wait.run.bindings.get(wait.binding);
-  const { origin, ingress, owner } = await originOfBinding(
+  const { origin, ingress, owner, listeners } = await originOfBinding(
     env,
     wait.run,
     frozen
@@ -1578,9 +1862,32 @@ export const enterMatchWait = async (
   if (types.length === 0) {
     throw workflowResourceErrors.create("workflow.event_denied");
   }
+  const wanted = types.flatMap((type) => {
+    const listener = listeners(type);
+    return listener === undefined ? [] : [listener];
+  });
+  if (heard !== undefined && wanted.length > 0 && !(await heard(wanted))) {
+    // Past the most listeners connect is told of (`eventListenersMax`):
+    // nothing would wake it, so it says so rather than time out. A read
+    // before the wait's write, not part of it, on purpose: what connect
+    // is told of is the triggers' and approvals' rows, which this wait's
+    // row doesn't change, so no statement of its write could guard it,
+    // and any of them may push it past the cut a minute later all the
+    // same. The host journals a wait's entering, so this is asked once a
+    // wait: one cut later waits out its deadline, and telling its run's
+    // owner as it is cut is GRA-2474's.
+    throw workflowResourceErrors.create("workflow.event_unheard");
+  }
   // A personal connection's, as D1 keeps it: keyed by the owner's key.
-  const [keyHash = wait.matchHash] =
-    owner === null ? [] : await keyedIn(env, owner, [wait.matchHash]);
+  const keyed =
+    owner === null
+      ? [wait.matchHash]
+      : await keyedIn(env, owner, [wait.matchHash]);
+  const [keyHash] = keyed ?? [];
+  if (keyHash === undefined) {
+    // The person the run acts for is being erased.
+    throw workflowResourceErrors.create("workflow.event_denied");
+  }
   const db = drizzle(env.DB);
   const expiresAt = new Date(until);
   const [first, ...rest] = statementsWithin(types, (part) =>
@@ -1615,39 +1922,34 @@ export const enterMatchWait = async (
     binding: wait.binding,
     matchHash: wait.matchHash,
   };
-  const refusedIds: string[] = [];
-  for (let attempt = 0; attempt < claimTries; attempt += 1) {
+  let tried = 0;
+  for (let claims = 0; tried < claimTries && claims < claimsMax; claims += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one kept event after another
-    const claimed = await claimKept(
-      env,
-      wait,
-      origin,
-      keyHash,
-      types,
-      refusedIds
-    );
+    const claimed = await claimKept(env, wait, origin, keyHash, types);
     if (claimed === undefined) {
       return;
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
     const data = await payloadOf(env, claimed);
     if (data === undefined) {
-      // Its payload is gone: nothing to hand. Let go, as one refused.
+      // Its payload is gone: nothing to hand, now or later. Let go, never
+      // claimed by this wait again, and not one of its tries.
       log.warn("workflow.kept_payload_gone", {
         run: wait.run.runId,
         delivery: claimed.id,
       });
       // oxlint-disable-next-line no-await-in-loop -- as above
-      await letGo(env, claimed.id, wait.run.runId);
-      refusedIds.push(claimed.id);
+      await passedOver(env, claimed.id, waiting);
       continue;
     }
+    tried += 1;
     // oxlint-disable-next-line no-await-in-loop -- as above
     const outcome = await handed(env, wait.run, waiting, {
       same: claimed.id,
       origin: claimed.origin,
       type: claimed.eventType,
       data: z.json().parse(JSON.parse(data)),
+      owner: claimed.ownerId,
     });
     if (outcome === "retry") {
       throw new Error(`Run ${wait.run.runId} couldn't take its kept event now`);
@@ -1655,15 +1957,16 @@ export const enterMatchWait = async (
     if (outcome === "taken") {
       return;
     }
-    // One its run can't take now is let go, for its next wait, and this
-    // wait goes on to the next kept event of its match.
+    // One its run can't take is let go, for its next wait.
     // oxlint-disable-next-line no-await-in-loop -- as above
     await letGo(env, claimed.id, wait.run.runId);
-    if (outcome === "run_ended") {
-      // Its run went: nothing kept is handed now.
+    if (outcome === "run_ended" || waitRefusals.has(outcome)) {
+      // Its run went, or the wait was removed (`refused`): nothing kept is
+      // handed to it now.
       return;
     }
-    refusedIds.push(claimed.id);
+    // The event's own refusal, recorded (`refused`): this wait goes on to
+    // the next kept event of its match.
   }
 };
 
@@ -1685,53 +1988,28 @@ export const leaveMatchWait = async (
 const sweptPerBatch = 100;
 
 /**
- * The statements that delete the kept events `ids`, with their keys and
- * takes, for a batch: at most `sweptPerBatch`, within what one D1 batch
- * does (each event has at most `maxLeaves` keys).
+ * The statements that delete the kept events `ids` for which `still`
+ * holds (SQL on `kept_events`, read in each statement), with their keys,
+ * takes and refusals, for a batch: at most `sweptPerBatch`, within what
+ * one D1 batch does (each event has at most `maxLeaves` keys).
  */
-const keptDeleted = (db: DrizzleD1Database, ids: readonly string[]) =>
-  [
-    db.delete(keptEventTakes).where(inList(keptEventTakes.eventId, ids)),
-    db.delete(keptEventKeys).where(inList(keptEventKeys.eventId, ids)),
-    db.delete(keptEvents).where(inList(keptEvents.id, ids)),
+const keptDeleted = (
+  db: DrizzleD1Database,
+  ids: readonly string[],
+  still: SQL = sql`1`
+) => {
+  const theirs = sql`(SELECT ${keptEvents.id} FROM ${keptEvents}
+    WHERE ${inList(keptEvents.id, ids)} AND ${still})`;
+  return [
+    db
+      .delete(keptEventTakes)
+      .where(sql`${keptEventTakes.eventId} IN ${theirs}`),
+    db.delete(keptEventKeys).where(sql`${keptEventKeys.eventId} IN ${theirs}`),
+    db
+      .delete(eventWaitRefusals)
+      .where(sql`${eventWaitRefusals.eventId} IN ${theirs}`),
+    db.delete(keptEvents).where(and(inList(keptEvents.id, ids), still)),
   ] as const;
-
-/**
- * Deletes the payloads of the personal connections' events among `events`
- * from their owners' Workspace objects (`keptPayloadIn`), before D1
- * deletes the events, so no payload outlives its event: the IDs of those
- * whose owner's object couldn't be asked now, which D1 keeps until it
- * can.
- */
-const payloadsDeleted = async (
-  env: Env,
-  events: readonly { id: string; ownerId: string | null }[]
-): Promise<Set<string>> => {
-  const byOwner = new Map<string, string[]>();
-  for (const { id, ownerId } of events) {
-    if (ownerId !== null) {
-      byOwner.set(ownerId, [...(byOwner.get(ownerId) ?? []), id]);
-    }
-  }
-  const undeleted = new Set<string>();
-  await Promise.all(
-    [...byOwner].map(async ([owner, ids]) => {
-      try {
-        await workspace(env, personalWorkspaceId(owner)).deleteEventPayloads(
-          ids
-        );
-      } catch (error) {
-        log.error("workflow.kept_payloads_undeleted", {
-          events: ids.length,
-          ...errorFields(error),
-        });
-        for (const id of ids) {
-          undeleted.add(id);
-        }
-      }
-    })
-  );
-  return undeleted;
 };
 
 /**
@@ -1740,12 +2018,14 @@ const payloadsDeleted = async (
  * connection's payload first (`payloadsDeleted`), `sweptPerBatch` at a
  * time: for each disconnect that stopped one, before connect's record of
  * it leaves its outbox (audit-drains.ts), so a disconnected connection's
- * events are kept nowhere, however it was disconnected. The mark goes in
- * every batch that deletes, the first one included, and it deletes until
- * none is left after it, so an event kept while it ran (read before the
- * disconnect, delivered late) is deleted too, and none is kept or taken
- * after (`notStoppedSql`). Fails when an owner's object couldn't be
- * asked: the drain asks again, and it goes on from where it stopped.
+ * events are kept nowhere, however it was disconnected. The mark is
+ * written first, then it deletes until none is left, so an event kept
+ * before the mark (read before the disconnect, delivered late) is
+ * deleted too, and none is kept or taken after it (`notStoppedSql`); a
+ * payload such a delivery writes after its event is deleted here is
+ * deleted again by the delivery itself (`keptPayloadIn`). Fails when an
+ * owner's object couldn't be asked: the drain asks again, and it goes on
+ * from where it stopped.
  */
 export const deleteKeptOfConnections = async (
   env: Env,
@@ -1766,7 +2046,10 @@ export const deleteKeptOfConnections = async (
       sql`SELECT value, ${Date.now()} FROM json_each(${JSON.stringify(ids)}) WHERE true`
     )
     .onConflictDoNothing();
-  let marked = false;
+  // Stopped first: from here on nothing of theirs is kept, and a payload
+  // a delivery read before writes after is deleted again by it
+  // (`keptPayloadIn`), so none outlives what follows.
+  await stopped;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
     const due = await db
@@ -1774,7 +2057,7 @@ export const deleteKeptOfConnections = async (
       .from(keptEvents)
       .where(theirs)
       .limit(sweptPerBatch);
-    if (marked && due.length === 0) {
+    if (due.length === 0) {
       return;
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
@@ -1785,14 +2068,12 @@ export const deleteKeptOfConnections = async (
       );
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
-    await db.batch([
-      stopped,
-      ...keptDeleted(
+    await db.batch(
+      keptDeleted(
         db,
         due.map(({ id }) => id)
-      ),
-    ]);
-    marked = true;
+      )
+    );
   }
 };
 
@@ -1839,26 +2120,10 @@ const waitsPerBatch = 500;
 const sweepBudgetMs = 5000;
 
 /**
- * That a personal connection's kept event no run may take any more, as
- * SQL on `kept_events`: no active approval of its connection and part,
- * for its owner, with a run acting for them live (`personalPresence`).
- * The sweep deletes it then, rather than keep it for the rest of its
- * day; while one such run is live, it stays for that run.
- */
-const orphanedSql = sql.raw(`(kept_events.owner_id IS NOT NULL AND NOT EXISTS (
-  SELECT 1 FROM workflow_binding_approvals AS approval
-  JOIN permissions AS held ON held.id = json_extract(approval.target, '$.permissionId')
-  WHERE approval.status = 'active' AND approval.kind = 'event'
-    AND json_extract(approval.event_listen, '$.owner') = kept_events.owner_id
-    AND held.status = 'active' AND held.object_type = 'connection'
-    AND held.object_id = json_extract(substr(kept_events.origin, ${connectionPrefix.length + 1}), '$[0]')
-    AND held.resource IS json_extract(substr(kept_events.origin, ${connectionPrefix.length + 1}), '$[1]')
-    AND ${personalPresence("approval")}))`);
-
-/**
  * Deletes one batch of kept events past their day, of a deleted source,
- * or of a personal connection no live run of its owner's may take
- * (`orphanedSql`), `sweptPerBatch` at most, with their keys and takes,
+ * or of a personal connection with no use left that the act ending it
+ * didn't delete (`unusedSql`), `sweptPerBatch` at most, with their keys,
+ * takes and refusals, each read again in the statement that deletes it,
  * audited in the same batch by origin, those no run took counted (a
  * personal connection's never: its counts would tell others of its
  * owner's mail). Those whose owner's object couldn't be asked
@@ -1871,6 +2136,11 @@ const sweptBatch = async (
   skipped: Set<string>
 ): Promise<number> => {
   const db = drizzle(env.DB);
+  const dueSql = or(
+    lte(keptEvents.expiresAt, now),
+    not(originLiveSql(sql`${keptEvents.origin}`)),
+    unusedSql
+  );
   const due = await db
     .select({
       id: keptEvents.id,
@@ -1880,16 +2150,7 @@ const sweptBatch = async (
         WHERE ${keptEventTakes.eventId} = ${keptEvents.id})`,
     })
     .from(keptEvents)
-    .where(
-      and(
-        or(
-          lte(keptEvents.expiresAt, now),
-          not(originLiveSql(sql`${keptEvents.origin}`)),
-          orphanedSql
-        ),
-        not(inList(keptEvents.id, [...skipped]))
-      )
-    )
+    .where(and(dueSql, not(inList(keptEvents.id, [...skipped]))))
     .orderBy(asc(keptEvents.expiresAt))
     .limit(sweptPerBatch);
   // A personal connection's payload goes first; one whose owner's object
@@ -1926,7 +2187,7 @@ const sweptBatch = async (
     })
   );
   await auditedBatch(env, db, [
-    ...keptDeleted(db, ids),
+    ...keptDeleted(db, ids, dueSql ?? sql`0`),
     ...audits.map((event) => onceIn(db, event)),
   ]);
   return due.length;
@@ -1934,9 +2195,10 @@ const sweptBatch = async (
 
 /**
  * On the clock: deletes the kept events past their day, of a deleted
- * source, or of a personal connection none of its owner's live runs may
- * take, with their data, keys and takes, the waits past their
- * deadline, and the takes of events never kept past a day, in bounded
+ * source, or of a personal connection with no use left (`unusedSql`),
+ * with their data, keys, takes and refusals, the waits past their
+ * deadline, and the takes and refusals of events never kept past a day,
+ * in bounded
  * batches until none is left or `budgetMs` is spent, so the sweep keeps
  * up with what comes in. Kept events no run took are audited by origin
  * with how many (`workflow.webhook.kept_expired`,
@@ -1963,9 +2225,18 @@ export const sweepEventWaits = async (
             WHERE ${keptEvents.id} = ${keptEventTakes.eventId})
         LIMIT ${waitsPerBatch})`
     );
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const refusalsGone = await db.run(
+      sql`DELETE FROM ${eventWaitRefusals} WHERE rowid IN (SELECT rowid FROM ${eventWaitRefusals}
+        WHERE ${eventWaitRefusals.refusedAt} <= ${now.getTime() - keptWindowMs}
+          AND NOT EXISTS (SELECT 1 FROM ${keptEvents}
+            WHERE ${keptEvents.id} = ${eventWaitRefusals.eventId})
+        LIMIT ${waitsPerBatch})`
+    );
     if (
       (waits.meta.changes < waitsPerBatch &&
-        orphans.meta.changes < waitsPerBatch) ||
+        orphans.meta.changes < waitsPerBatch &&
+        refusalsGone.meta.changes < waitsPerBatch) ||
       Date.now() >= until
     ) {
       break;

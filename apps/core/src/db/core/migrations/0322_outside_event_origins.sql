@@ -3,6 +3,15 @@ ALTER TABLE `event_waits` RENAME COLUMN "source_id" TO "origin";--> statement-br
 -- named by its origin from now on (workflows/event-waits.ts); a kept
 -- event's in the rebuild below, which reads the old `source_id`.
 UPDATE `event_waits` SET `origin` = 'source:' || `origin`;--> statement-breakpoint
+CREATE TABLE `event_wait_refusals` (
+	`event_id` text NOT NULL,
+	`run_id` text NOT NULL,
+	`step` text NOT NULL,
+	`refused_at` integer NOT NULL,
+	PRIMARY KEY(`event_id`, `run_id`, `step`)
+);
+--> statement-breakpoint
+CREATE INDEX `event_wait_refusals_refused` ON `event_wait_refusals` (`refused_at`);--> statement-breakpoint
 CREATE TABLE `stopped_connections` (
 	`connection_id` text PRIMARY KEY NOT NULL,
 	`stopped_at` integer NOT NULL
@@ -32,4 +41,6 @@ CREATE INDEX `kept_events_origin` ON `kept_events` (`origin`,`received_at`);--> 
 CREATE INDEX `kept_events_expires` ON `kept_events` (`expires_at`);--> statement-breakpoint
 CREATE INDEX `kept_events_owner` ON `kept_events` (`owner_id`);--> statement-breakpoint
 ALTER TABLE `kept_event_takes` ADD `handed_at` integer;--> statement-breakpoint
-ALTER TABLE `workflow_binding_approvals` ADD `event_listen` text;
+ALTER TABLE `workflow_binding_approvals` ADD `event_listen` text;--> statement-breakpoint
+ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_by` text;--> statement-breakpoint
+ALTER TABLE `workflow_binding_approvals` ADD `owner_consented_at` integer;

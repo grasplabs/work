@@ -3897,6 +3897,27 @@ export const keptEventKeys = sqliteTable(
 );
 
 /**
+ * Which run refused which outside event at which wait, for a reason of
+ * that event's own (its data doesn't fit the run's contract, or the run
+ * can't take it now: workflows/event-waits.ts `refused`): the event is
+ * never handed to that wait again, live or kept, so the waits behind it
+ * still get it. Deleted with the event, or past a day for one never kept.
+ */
+export const eventWaitRefusals = sqliteTable(
+  "event_wait_refusals",
+  {
+    eventId: text("event_id").notNull(),
+    runId: text("run_id").notNull(),
+    step: text().notNull(),
+    refusedAt: timestamp("refused_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.eventId, table.runId, table.step] }),
+    index("event_wait_refusals_refused").on(table.refusedAt),
+  ]
+);
+
+/**
  * The connections a disconnect stopped (workflows/event-waits.ts
  * `deleteKeptOfConnections`), written in the batch that deletes their
  * kept events, before connect's record of it leaves its outbox: nothing
@@ -4595,6 +4616,17 @@ export const workflowBindingApprovals = sqliteTable(
      * types it reports. Null for every other approval.
      */
     eventListen: text("event_listen"),
+    /**
+     * For an event binding on a personal connection's grant: the
+     * connection's owner, once they consented to this approval's use of
+     * their connection's events, and when. Their consent is to this
+     * approval alone: a new one has none. Only it lets connect listen
+     * there and core keep what it hears (workflows/event-waits.ts
+     * `consentedSql`); set today only when the owner approves it themself
+     * (workflow-bindings.ts `approveWorkflowBinding`).
+     */
+    ownerConsentedBy: text("owner_consented_by"),
+    ownerConsentedAt: timestamp("owner_consented_at"),
   },
   (table) => [
     // One active approval per binding: its alias's declaration.
