@@ -316,6 +316,80 @@ describe("the Google Workspace connector's scoping", () => {
     await expect(company(invoices, [invoices])).resolves.toBe("ok");
   });
 
+  it("audits each mail call on a company connection with the mailbox it named, as connect compared it", async () => {
+    const admin = someone("admin");
+    const account = mailboxAccount("google");
+    const id = await connectAccount(providers, admin, account, {
+      scope: "shared",
+    });
+    const member = someone();
+    const company = async (userId: string) =>
+      await labelsAs(member.userId, id, userId, [invoices]);
+    const further = `further-${crypto.randomUUID()}@acme.test`;
+    const ends = [
+      // Its own, in another case: the same mailbox, audited as compared.
+      await company(account.email.toUpperCase()),
+      await company(invoices),
+      await company(further),
+      await company("me"),
+      // Several KB that are no address, and an address too long to be one.
+      await company("x".repeat(8192)),
+      await company(`${"a".repeat(300)}@acme.test`),
+      // A caller its grant holds to one mailbox, which core signs no
+      // pointed mailboxes for.
+      await outcome(
+        call(
+          { id, person: member },
+          "gmail.users.labels.list",
+          { userId: invoices },
+          { resource: invoices }
+        )
+      ),
+    ];
+    const recorded = new Set(["outcome", "reason", "resource", "mailbox"]);
+    const events = await audit.events();
+    const audited = events
+      .filter(({ action }) => action === "connection.call")
+      .map(({ target, detail }) => ({
+        connection: target?.id,
+        ...Object.fromEntries(
+          Object.entries(detail).filter(([key]) => recorded.has(key))
+        ),
+      }));
+    const refused = (reason: string) => ({
+      connection: id,
+      outcome: "refused",
+      reason,
+    });
+    expect({ ends, audited }).toStrictEqual({
+      ends: [
+        "ok",
+        "ok",
+        "connect.mailbox_not_pointed",
+        "connect.mailbox_not_address",
+        "connect.mailbox_not_address",
+        "connect.mailbox_not_address",
+        "ok",
+      ],
+      audited: [
+        // A chat's agent calls with no grant, so with no resource: the
+        // mailbox alone tells its own from a pointed one.
+        { connection: id, outcome: "ok", mailbox: account.email },
+        { connection: id, outcome: "ok", mailbox: invoices },
+        { ...refused("connect.mailbox_not_pointed"), mailbox: further },
+        refused("connect.mailbox_not_address"),
+        refused("connect.mailbox_not_address"),
+        refused("connect.mailbox_not_address"),
+        {
+          connection: id,
+          outcome: "ok",
+          resource: invoices,
+          mailbox: invoices,
+        },
+      ],
+    });
+  });
+
   it("keeps a call for one calendar out of every other", async () => {
     const connection = await connected();
     await expect(

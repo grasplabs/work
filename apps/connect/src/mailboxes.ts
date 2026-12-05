@@ -31,6 +31,15 @@ import type { McpTool } from "./mcp.ts";
 //
 // Apps and workflows aren't bound by it: their permissions name the
 // mailbox they may use as the call's resource.
+//
+// The call's `connection.call` event names the mailbox (GRA-2460), for
+// every caller of a native mail tool: the one the call named, read once
+// here, so what the audit log says and what the agent was held to are the
+// same. Only an address, never anything else the input holds there: one
+// of the connection's own or a pointed one, as connect compared it, or
+// another that is an address by the address grammar; of at most 254
+// characters either way, so it fits an event and is never content. An
+// alias, an ID or anything else leaves it out.
 
 /**
  * `address` with only its ASCII letters in lower case, as the address
@@ -58,54 +67,83 @@ const ownAddresses = (
       .map(folded)
   );
 
+/** The longest address: what the address grammar allows in a path. */
+const addressMaxLength = 254;
+
+/** The mailbox a call of a native mail tool named (`mailboxOfCall`). */
+export interface CallMailbox {
+  /**
+   * Its address, its ASCII letters in lower case, as connect compares it:
+   * undefined when it names none, such as an alias or an ID.
+   */
+  address?: string;
+  /** Whether it is the connection's own or one pointed at for its person. */
+  known: boolean;
+}
+
 /**
- * Refuses a chat agent's call of a native mail tool on a mailbox that is
- * neither the connection's own nor one its company pointed it at for its
- * person (`connect.mailbox_not_pointed`), and one that names no mailbox
- * by its address, such as an alias (`connect.mailbox_not_address`).
+ * The mailbox a call of a native mail tool names in its resource field,
+ * read once: what its event records and what `requirePointedMailbox` holds
+ * a chat's agent to. Undefined for any other tool.
  */
-export const requirePointedMailbox = (
-  claims: Pick<CapabilityClaims, "authority" | "mailboxes">,
+export const mailboxOfCall = (
+  claims: Pick<CapabilityClaims, "mailboxes">,
   connection: Pick<
     Connection,
     "accountEmail" | "accountName" | "accountAddresses"
   >,
   tool: Pick<McpTool, "resourceField" | "mail">,
   input: Readonly<Record<string, Json>>
-): void => {
+): CallMailbox | undefined => {
   const { mail, resourceField } = tool;
-  const { mailboxes } = claims;
-  // Core signs the mailboxes into every capability of a chat's agent; one
-  // without them (a core from before them) isn't held to them.
-  if (
-    claims.authority.subject.type !== "agent" ||
-    mailboxes === undefined ||
-    mail !== true ||
-    resourceField === undefined
-  ) {
-    return;
+  if (mail !== true || resourceField === undefined) {
+    return undefined;
   }
   const mailbox = Object.hasOwn(input, resourceField)
     ? input[resourceField]
     : undefined;
-  if (typeof mailbox !== "string") {
-    throw connectErrors.create("connect.mailbox_not_address");
+  if (typeof mailbox !== "string" || mailbox.length > addressMaxLength) {
+    return { known: false };
   }
   // Compared as given, its ASCII letters in lower case, first: an address
   // the provider gave the account is its own whatever the address grammar
   // below takes.
   const wanted = folded(mailbox);
-  if (
+  const known =
     ownAddresses(connection).has(wanted) ||
-    mailboxes.some((pointed) => folded(pointed) === wanted)
+    (claims.mailboxes ?? []).some((pointed) => folded(pointed) === wanted);
+  // Any other is an address only by the grammar: an alias or an ID isn't.
+  return known || sharedMailboxSchema.safeParse(mailbox).success
+    ? { address: wanted, known }
+    : { known: false };
+};
+
+/**
+ * Refuses a chat agent's call of a native mail tool on a mailbox that is
+ * neither the connection's own nor one its company pointed it at for its
+ * person (`connect.mailbox_not_pointed`), and one that names no mailbox
+ * by its address, such as an alias (`connect.mailbox_not_address`), as
+ * `mailboxOfCall` read it.
+ */
+export const requirePointedMailbox = (
+  claims: Pick<CapabilityClaims, "authority" | "mailboxes">,
+  named: CallMailbox | undefined
+): void => {
+  // Core signs the mailboxes into every capability of a chat's agent; one
+  // without them (a core from before them) isn't held to them.
+  if (
+    claims.authority.subject.type !== "agent" ||
+    claims.mailboxes === undefined ||
+    named === undefined ||
+    named.known
   ) {
     return;
   }
   // Only an address is ever the connection's own or pointed at, so an
   // alias or an ID is told apart, for the agent to name the address.
   throw connectErrors.create(
-    sharedMailboxSchema.safeParse(mailbox).success
-      ? "connect.mailbox_not_pointed"
-      : "connect.mailbox_not_address"
+    named.address === undefined
+      ? "connect.mailbox_not_address"
+      : "connect.mailbox_not_pointed"
   );
 };
