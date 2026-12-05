@@ -1070,7 +1070,7 @@ describe("a client connector's versions", () => {
     });
   });
 
-  it("refuses an act sent again after someone else changed the connector, even back to the state its page showed", async () => {
+  it("refuses an act sent again after someone else changed the connector, even back to the state its page showed, or to one its outcome holds in", async () => {
     const builder = someone("builder");
     const adminA = someone("admin");
     const adminB = someone("admin");
@@ -1102,6 +1102,28 @@ describe("a client connector's versions", () => {
     const pageOfWithdrawal = await revisionOf(restored);
     await withdraw(adminA, restored, 1, pageOfWithdrawal);
     await approve(adminB, restored, v1);
+    // (iv) A withdraws the live v1, whose answer is lost; B approves v2;
+    // A's withdrawal comes again. v1 is still withdrawn, but v2 is live.
+    const replaced = clientConnectorId();
+    const first = await propose(builder, replaced, clientCode(replaced, "One"));
+    const second = await propose(
+      builder,
+      replaced,
+      clientCode(replaced, "Two")
+    );
+    await approve(adminA, replaced, first);
+    const pageOfLostWithdrawal = await revisionOf(replaced);
+    await withdraw(adminA, replaced, 1, pageOfLostWithdrawal);
+    await approve(adminB, replaced, second);
+    // (v) A approves v1, whose answer is lost; B withdraws it and
+    // approves it again; A's approval comes again. v1 is live, as A
+    // asked, but two acts came after A's.
+    const reinstated = clientConnectorId();
+    const again = await propose(builder, reinstated);
+    const pageOfLostApproval = await revisionOf(reinstated);
+    await approve(adminA, reinstated, again, pageOfLostApproval);
+    await withdraw(adminB, reinstated, 1);
+    await approve(adminB, reinstated, again);
 
     const refusals = [
       await refusalOf(async () => {
@@ -1113,6 +1135,12 @@ describe("a client connector's versions", () => {
       await refusalOf(async () => {
         await withdraw(adminA, restored, 1, pageOfWithdrawal);
       }),
+      await refusalOf(async () => {
+        await withdraw(adminA, replaced, 1, pageOfLostWithdrawal);
+      }),
+      await refusalOf(async () => {
+        await approve(adminA, reinstated, again, pageOfLostApproval);
+      }),
     ];
 
     const approvals = await doneOf("connector.version.approved");
@@ -1123,6 +1151,8 @@ describe("a client connector's versions", () => {
         await liveOf(reapproved),
         await liveOf(overtaken),
         await liveOf(restored),
+        await liveOf(replaced),
+        await liveOf(reinstated),
       ],
       recorded: [approvals.length, withdrawals.length],
     }).toStrictEqual({
@@ -1130,11 +1160,14 @@ describe("a client connector's versions", () => {
         "connection.connector_version_stale",
         "connection.connector_version_stale",
         "connection.connector_version_stale",
+        "connection.connector_version_stale",
+        "connection.connector_version_stale",
       ],
-      live: [null, next.id, v1.id],
-      // (i) one approval and one withdrawal, (ii) two approvals, (iii)
-      // two approvals and one withdrawal: none of them twice.
-      recorded: [5, 2],
+      live: [null, next.id, v1.id, second.id, again.id],
+      // (i) one approval and one withdrawal, (ii) two approvals, (iii),
+      // (iv) and (v) two approvals and one withdrawal each: none of them
+      // twice.
+      recorded: [9, 4],
     });
   });
 

@@ -255,8 +255,10 @@ export const connections = sqliteTable(
  * of its code, manifest, hash, connector or number, a second row of its ID
  * or of a client version's number (an `INSERT OR REPLACE` too), a client
  * version written as anything but proposed, and deleting a client's
- * version. A rebuild of this table drops its triggers: the migration that
- * rebuilds it creates them again.
+ * version. Its triggers and `client_connectors`' keep each other's rules
+ * too (a live version stays approved): a rebuild of either table drops
+ * the triggers on it, and the migration that rebuilds it creates them
+ * again.
  *
  * A connector made from a URL (GRA-2325) has one version, which the
  * platform generated (`provenance`), with no number or status: its source
@@ -343,9 +345,10 @@ export const connectorVersions = sqliteTable(
  * write it once, with no live version at revision 0 (no second row of its
  * ID, an `INSERT OR REPLACE` too), never change its ID or delete it, and
  * move its live pointer only as its revision moves, by one: by an
- * approval or a withdrawal, each audited. A rebuild of this
- * table drops its triggers: the migration that rebuilds it creates them
- * again.
+ * approval or a withdrawal, each audited. Its triggers and
+ * `connector_versions`' keep each other's rules too (a live version stays
+ * approved): a rebuild of either table drops the triggers on it, and the
+ * migration that rebuilds it creates them again.
  */
 export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
