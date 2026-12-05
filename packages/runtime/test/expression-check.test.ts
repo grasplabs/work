@@ -500,12 +500,17 @@ describe("splicing into the generated code", () => {
   });
 });
 
-/** `args` in `count` parentheses, each closed by `?.at`: `((args)?.at)?.at`. */
+/** A value of a call, in `count` parentheses, each closed by `?.at`: `((args.list.at(0))?.at)?.at`. */
 const nestedLinks = (count: number): string =>
-  `${"(".repeat(count)}args${")?.at".repeat(count)}`;
+  `${"(".repeat(count)}args.list.at(0)${")?.at".repeat(count)}`;
 
-/** `args` read through `?.at` `count` times: `args?.at?.at`. */
-const flatLinks = (count: number): string => `args${"?.at".repeat(count)}`;
+/** A value of a call read through `?.at` `count` times: `args.list.at(0)?.at?.at`. */
+const flatLinks = (count: number): string =>
+  `args.list.at(0)${"?.at".repeat(count)}`;
+
+/** A reference `count` `?.` long, then `?.at`: `args?.a?.a?.at`. */
+const referenceLinks = (count: number): string =>
+  `args${"?.a".repeat(count)}?.at`;
 
 /** The distinct lengths each further link adds to the code, from 1 to 17 links. */
 const growth = (source: (count: number) => string): number[] => [
@@ -567,26 +572,32 @@ describe("the code generated from an expression", () => {
     });
   });
 
-  it("evaluates what stands before each `?.` once, in the order written", () => {
+  it("evaluates each value before a `?.` once, in the order written", () => {
     const log: string[] = [];
     const args = {
-      get a() {
-        log.push("a");
-        return {
-          at: {
-            get b() {
-              log.push("b");
-              return { at: { c: 1 } };
+      get list() {
+        log.push("list");
+        return [
+          {
+            at: {
+              get b() {
+                log.push("b");
+                return { at: { c: 1 } };
+              },
             },
           },
-        };
+        ];
       },
     };
     expect({
-      read: evaluated("args.a?.at.b?.at.c", args),
-      nested: evaluated("((args.a)?.at.b)?.at.c", args),
+      read: evaluated("args.list.at(0)?.at.b?.at.c", args),
+      nested: evaluated("((args.list.at(0))?.at.b)?.at.c", args),
       log,
-    }).toStrictEqual({ read: 1, nested: 1, log: ["a", "b", "a", "b"] });
+    }).toStrictEqual({
+      read: 1,
+      nested: 1,
+      log: ["list", "b", "list", "b"],
+    });
   });
 
   it("short-circuits every `?.` of a chain past such fields as JavaScript does", () => {
@@ -608,6 +619,14 @@ describe("the code generated from an expression", () => {
       parenthesized: thrown("(args.a?.at).b", { a: null }),
       inner: evaluated("((args.a)?.at)?.at", { a: null }),
       called: evaluated("args.list?.at(0)?.at", { list: [{ at: 3 }] }),
+      calledOnNothing: evaluated("args.list?.at(0)?.at", { list: null }),
+      calledToNothing: evaluated("args.list?.at(0)?.at", { list: [] }),
+      references: evaluated("args?.a?.b?.at", { a: null }),
+      referencesRead: evaluated("args?.a?.b?.at", { a: { b: { at: 4 } } }),
+      referenceMissing: thrown("args?.a.b?.at", { a: null }),
+      nativeAfter: evaluated("args.a?.at?.b", { a: {} }),
+      nativeAfterRead: evaluated("args.a?.at?.b", { a: { at: { b: 1 } } }),
+      nativeAfterMissing: thrown("args.a?.at.b", { a: {} }),
     }).toStrictEqual({
       first: undefined,
       second: undefined,
@@ -616,6 +635,14 @@ describe("the code generated from an expression", () => {
       parenthesized: "threw",
       inner: undefined,
       called: 3,
+      calledOnNothing: undefined,
+      calledToNothing: undefined,
+      references: undefined,
+      referencesRead: 4,
+      referenceMissing: "threw",
+      nativeAfter: undefined,
+      nativeAfterRead: 1,
+      nativeAfterMissing: "threw",
     });
   });
 
@@ -623,7 +650,8 @@ describe("the code generated from an expression", () => {
     expect({
       nested: growth(nestedLinks).length,
       flat: growth(flatLinks).length,
-    }).toStrictEqual({ nested: 1, flat: 1 });
+      reference: growth(referenceLinks).length,
+    }).toStrictEqual({ nested: 1, flat: 1, reference: 1 });
   });
 
   it("short-circuits such a chain to undefined whatever a callback's parameter is named", () => {

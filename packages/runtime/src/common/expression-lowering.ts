@@ -143,42 +143,66 @@ const keyOf = (node: ExpressionNode): string | number => {
 const identifier = (name: string): Code => ({ type: "Identifier", name });
 
 /**
- * The parameter a guard (`guarded`) holds its value under. No root or
+ * The parameter a guard (`bound`) holds its value under. No root or
  * callback parameter can take it, as none starts with `$`; a guard inside
  * another's rest holds its own value under it, which only that rest reads.
  */
 const heldName = "$value";
+
+/** `value == null ? void 0 : rest`. */
+const present = (value: Code, rest: Code): Code => ({
+  type: "Conditional",
+  test: {
+    type: "Binary",
+    operator: "==",
+    left: value,
+    right: { type: "Null" },
+  },
+  // `void 0`, not `undefined`: a callback's parameter may be named
+  // `undefined`.
+  consequent: {
+    type: "Unary",
+    operator: "void",
+    argument: { type: "Number", value: 0 },
+  },
+  alternate: rest,
+});
 
 /**
  * `rest` if `value` is a value, `undefined` if it is null or undefined:
  * `($value => $value == null ? void 0 : rest)(value)`, `rest` reading
  * `value` as `$value`. `value` is evaluated once and written once.
  */
-const guarded = (value: Code, rest: Code): Code => ({
+const bound = (value: Code, rest: Code): Code => ({
   type: "Call",
   callee: {
     type: "Arrow",
     params: [heldName],
-    body: {
-      type: "Conditional",
-      test: {
-        type: "Binary",
-        operator: "==",
-        left: identifier(heldName),
-        right: { type: "Null" },
-      },
-      // `void 0`, not `undefined`: a callback's parameter may be named
-      // `undefined`.
-      consequent: {
-        type: "Unary",
-        operator: "void",
-        argument: { type: "Number", value: 0 },
-      },
-      alternate: rest,
-    },
+    body: present(identifier(heldName), rest),
   },
   arguments: [value],
 });
+
+/**
+ * Whether `code` is a name and fields read from it (`args.a?.b[0]`), no
+ * call: what TypeScript narrows where a test reads it, and what reads
+ * nothing but its fields when read again.
+ */
+const isReference = (code: Code): boolean => {
+  let at = code;
+  for (;;) {
+    if (at.type === "Identifier") {
+      return true;
+    }
+    if (at.type === "Member" || at.type === "Index") {
+      at = at.object;
+    } else if (at.type === "Parenthesized") {
+      at = at.expression;
+    } else {
+      return false;
+    }
+  }
+};
 
 /**
  * A read of one of the roots: `steps.extract.output.total` is root
@@ -452,29 +476,45 @@ class Lowering {
    * `links` applied to `value`, in order, as JavaScript reads them: a `?.`
    * short-circuits the rest natively. A field of an inherited function's
    * name is `$own(value, "name")`, a call, which a `?.` before it can't
-   * short-circuit past: from such a `?.` on, the chain is
-   * `($value => $value == null ? void 0 : <the rest on $value>)(value)`
-   * (`guarded`), so it reads exactly as JavaScript would, each value
-   * before a `?.` evaluated once and written once: the code grows by the
-   * same length with each link, never doubling with each `?.`.
+   * short-circuit past. So each `?.` before such a field is guarded, and
+   * the chain reads exactly as JavaScript would:
+   *
+   * - While the chain is still a reference (`isReference`: `args.a?.b`),
+   *   its `?.` stay native and one test covers them all, on the
+   *   reference before the last of them: `(args.a == null ? void 0 :
+   *   <the rest on args.a?.b>)` (`present`), which TypeScript narrows,
+   *   so the rest may read `args.a.b` again as the source did.
+   * - From then on, each value is bound once:
+   *   `($value => $value == null ? void 0 : <the rest on $value>)(value)`
+   *   (`bound`), evaluated once and written once.
+   *
+   * Only the reference is written twice, once a chain, and it holds no
+   * call: the code grows by the same length with each link, never
+   * doubling with each `?.`.
    */
   private links(value: Code, links: readonly Link[]): Code {
     const lastOwn = links.findLastIndex((link) => isOwnLink(link));
-    // The values guarded so far, outermost first.
+    // The reference the one test reads, if any; the values bound after it,
+    // outermost first.
+    let tested: Code | undefined;
     const held: Code[] = [];
     let applied = value;
     for (const [index, link] of links.entries()) {
-      if (link.optional && index <= lastOwn) {
+      const guarded = link.optional && index <= lastOwn;
+      if (guarded && held.length === 0 && isReference(applied)) {
+        tested = applied;
+        applied = this.link(applied, link);
+      } else if (guarded) {
         held.push(applied);
         applied = this.link(identifier(heldName), { ...link, optional: false });
       } else {
         applied = this.link(applied, link);
       }
     }
-    for (const guardedValue of held.toReversed()) {
-      applied = guarded(guardedValue, applied);
+    for (const heldValue of held.toReversed()) {
+      applied = bound(heldValue, applied);
     }
-    return applied;
+    return tested === undefined ? applied : present(tested, applied);
   }
 
   /** `link` applied to `value`. */
