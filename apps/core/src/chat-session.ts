@@ -37,6 +37,7 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
+import type { TurnModel } from "./chat-harness.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
@@ -1000,6 +1001,26 @@ export class ChatSession extends ConversationObject {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
     await this.conversation.continueTurn(
+      chat,
+      listed,
+      model,
+      this.#turnEnded(chat.ref.chatId)
+    );
+  }
+
+  /**
+   * Starts the turn in which `personId`'s own chat's agent hears how the
+   * changes they decided went (`AgentConversation.followUp`), with `model`
+   * at its effort: resolves once pi has it, as `continueTurn` does.
+   */
+  async followUp(
+    personId: string,
+    listed: TurnListed,
+    model: TurnModel
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const chat = await this.conversation.turnChat(personId);
+    await this.conversation.followUp(
       chat,
       listed,
       model,

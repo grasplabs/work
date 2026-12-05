@@ -122,7 +122,7 @@ export abstract class ConversationObject extends CoreObject {
   }
 
   async heldDecided(...args: Parameters<AgentConversation["heldDecided"]>) {
-    await this.conversation.heldDecided(...args);
+    return await this.conversation.heldDecided(...args);
   }
 
   async draftWritten(...args: Parameters<AgentConversation["draftWritten"]>) {

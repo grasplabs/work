@@ -169,12 +169,13 @@ export const chatContext = ({
 /**
  * What the chat's object says of one API call of a code run: it may go
  * on (with when the run opened), the run has made all the calls it may, a
- * revocation closed it, or it has ended; and whether it is the run's first
- * call refused so, which alone is audited.
+ * change it made waits for its person (nothing after it runs), a
+ * revocation closed it, or it has ended; and whether it is the run's
+ * first call refused so, which alone is audited.
  */
 export type CodeRunCall =
   | { call: "open"; first: boolean; openedAt: number }
-  | { call: "spent" | "ended" | "revoked"; first: boolean };
+  | { call: "spent" | "waits" | "ended" | "revoked"; first: boolean };
 
 /**
  * Whether a code run may have a write admitted now (`admitFromCodeRun`):
@@ -182,11 +183,12 @@ export type CodeRunCall =
  */
 export type CodeRunAdmission =
   | { call: "open"; openedAt: number }
-  | { call: "ended" | "revoked" };
+  | { call: "waits" | "ended" | "revoked" };
 
 /** Why a call or write from a run that isn't open is refused. */
 const refusalCodes = {
   spent: "agent.run_calls_spent",
+  waits: "agent.run_waits",
   ended: "agent.run_ended",
   revoked: "agent.run_revoked",
 } as const;
@@ -564,7 +566,7 @@ export const admitEffect = async (
 ): Promise<void> => {
   const chat = conversation(env, scope);
   const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
-  let refused: "ended" | "revoked" | undefined;
+  let refused: "waits" | "ended" | "revoked" | undefined;
   let record = false;
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);

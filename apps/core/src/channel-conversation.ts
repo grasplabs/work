@@ -337,6 +337,32 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /**
+   * Tells the conversation that connect decided a call it had held for its
+   * person (pending-actions.ts); once every change its last turn waits on
+   * is decided, the turn that hears how they went starts here, in the
+   * language and for the request its question was asked in.
+   */
+  override async heldDecided(
+    ...args: Parameters<AgentConversation["heldDecided"]>
+  ) {
+    const goOn = await super.heldDecided(...args);
+    if (goOn !== null) {
+      const [personId] = args;
+      const chat = await this.conversation.turnChat(personId);
+      const key = goOn.key ?? null;
+      await this.conversation.followUp(
+        chat,
+        { title: "", make: null },
+        goOn,
+        (_turnId, end) => {
+          this.#ended(key ?? "", end);
+        }
+      );
+    }
+    return goOn;
+  }
+
+  /**
    * Forgets the conversation for `personId`, its person, as `by` asked
    * (Settings › Forget chat apps, channel-threads.ts): refused while its
    * turn works (`agent.conversation_answering`), and while it is being

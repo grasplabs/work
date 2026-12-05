@@ -64,6 +64,7 @@ import type {
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
+  TurnModel,
   TurnWaiting,
 } from "./chat-harness.ts";
 import {
@@ -2626,7 +2627,7 @@ export class AgentConversation {
     chat: TurnChat,
     listed: TurnListed,
     question: Question,
-    options: { key?: string; continues?: true },
+    options: { key?: string; continues?: true; followsUp?: true },
     started: PromiseWithResolvers<boolean>,
     ended: TurnEnded
   ): void {
@@ -2800,13 +2801,15 @@ export class AgentConversation {
   /**
    * `personId`'s decisions on the calls their own chat's code step `step`
    * waits on (`ChatHarness.decide`): each taken at once, and carried out
-   * by the step once every call is decided.
+   * once every call is decided. `goOn` is the model and effort the turn
+   * that hears how they went takes, once they all ran: its Workspace
+   * starts it (workspace.ts `followUp`).
    */
   async decide(
     personId: string,
     step: unknown,
     decisions: unknown
-  ): Promise<ChatHeldAnswer> {
+  ): Promise<ChatHeldAnswer & { goOn: TurnModel | null }> {
     await this.ownChat(personId);
     const parsed = z
       .object({
@@ -2825,7 +2828,7 @@ export class AgentConversation {
     if (parsed.data.decisions.some(({ decision }) => decision === "approve")) {
       await this.#stillHeld();
     }
-    const decided = await this.work(
+    const { decided, goOn } = await this.work(
       async (harness) =>
         await harness.decide(personId, parsed.data.step, parsed.data.decisions)
     );
@@ -2833,7 +2836,32 @@ export class AgentConversation {
     // changes (`ChatHost.heldChanged`); a read from this change on began
     // after the decisions, whatever they changed.
     this.#bump("held");
-    return { decided, at: this.shown.held };
+    return { decided, at: this.shown.held, goOn };
+  }
+
+  /**
+   * Starts the turn in which `chat`'s agent hears how the changes its
+   * person decided went (`decide`), with `model` at its effort: a turn of
+   * its own, as `continueTurn` starts one, that asks nothing new, the note
+   * of how they went (`ChatHarness.decide`) before it. Never queued.
+   */
+  async followUp(
+    chat: TurnChat,
+    listed: TurnListed,
+    model: TurnModel,
+    ended: TurnEnded
+  ): Promise<void> {
+    const text = (await this.transcript.lastQuestion()) ?? "";
+    const started = Promise.withResolvers<boolean>();
+    this.#begin(
+      chat,
+      listed,
+      { ...model, text },
+      { continues: true, followsUp: true },
+      started,
+      ended
+    );
+    await started.promise;
   }
 
   /**
@@ -2846,14 +2874,16 @@ export class AgentConversation {
     personId: string,
     id: string,
     expired: boolean
-  ): Promise<void> {
+  ): Promise<TurnModel | null> {
     await this.ownedBy(personId);
     if (this.erasing || this.erased()) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    await this.work(async (harness) => {
-      await harness.heldDecided(id, expired);
-    });
+    const goOn = await this.work(
+      async (harness) => await harness.heldDecided(id, expired)
+    );
+    this.#bump("held");
+    return goOn;
   }
 
   /** The code step of `personId`'s own chat that waits on its held calls (`ChatHarness.heldStep`): what waits reads it (`ChatWaits.step`). */
@@ -2898,6 +2928,7 @@ export class AgentConversation {
       started,
       key,
       continues = false,
+      followsUp = false,
     }: {
       /** Its ID: the request ID of its question, so a retry finds it. */
       turnId?: string;
@@ -2906,6 +2937,11 @@ export class AgentConversation {
       key?: string;
       /** It continues the last turn (`TurnRequest.continues`). */
       continues?: boolean;
+      /**
+       * It continues after its person decided the changes the last turn
+       * waits on (`followUp`): taken though nothing was cut off.
+       */
+      followsUp?: boolean;
     } = {}
   ): Promise<TurnOver> {
     // What the turn's record times from (turn-records.ts).
@@ -2940,6 +2976,7 @@ export class AgentConversation {
           }
           if (
             continues &&
+            !followsUp &&
             !(await this.work(async (harness) => await harness.cutOff()))
           ) {
             throw agentErrors.create("agent.nothing_to_continue");
@@ -3015,7 +3052,9 @@ export class AgentConversation {
             listed.make,
             key
           ),
-          ...(continues ? { continues: {} } : {}),
+          ...(continues
+            ? { continues: followsUp ? { decided: true } : {} }
+            : {}),
           shared,
           audience,
           personal,

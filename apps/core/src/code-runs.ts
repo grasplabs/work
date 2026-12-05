@@ -10,6 +10,7 @@ import type { AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
 import { describeScript, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
+import { declineWaiting } from "./held-steps.ts";
 
 // A script's run (pi's code mode, agent.ts `codeParts`): one run per code
 // tool call, opened before pi starts the script and closed with its
@@ -60,6 +61,10 @@ const statusOf = (result: ToolExecutionResult): CodeRunStatus => {
 const refusedInput = (result: ToolExecutionResult): boolean =>
   (result.diagnostics ?? []).some(({ code }) => code === "invalid_arguments");
 
+/** Whether a script's run ended with changes that wait for its person. */
+const waits = (end: CodeRunEnd): boolean =>
+  end.held.length > 0 && end.status !== "revoked";
+
 /**
  * The model's view of the script `result` of run `runId`, which ended as
  * `end`: described as every result is, and the turn ended where it held
@@ -88,11 +93,22 @@ const described = (
         ),
       },
     ],
-    details: { ...piDetails, ...details },
+    details: {
+      ...piDetails,
+      ...details,
+      ...(waits(end)
+        ? {
+            held: end.held.map((id) => ({
+              id,
+              key: id,
+              state: "waiting",
+              reason: null,
+            })),
+          }
+        : {}),
+    },
     isError: end.status !== "completed",
-    ...(end.held.length > 0 && end.status !== "revoked"
-      ? { control: { terminate: true } }
-      : {}),
+    ...(waits(end) ? { control: { terminate: true } } : {}),
   };
 };
 
@@ -146,8 +162,19 @@ export const codeRunHooks = ({
       }
       const runId =
         call.name === CODEMODE_TOOL_NAME ? await runs.of(call.id) : undefined;
-      return runId === undefined
-        ? result
-        : described(result, runId, await runs.close(runId, statusOf(result)));
+      if (runId === undefined) {
+        return result;
+      }
+      const end = await runs.close(runId, statusOf(result));
+      // A run a revocation closed waits on nothing: what it held is
+      // declined in connect, where nothing would answer it any more.
+      if (end.status === "revoked" && end.held.length > 0) {
+        await declineWaiting(
+          env,
+          scope.personId,
+          end.held.map((id) => ({ id, key: id, reason: null, answer: null }))
+        );
+      }
+      return described(result, runId, end);
     },
   });

@@ -1091,14 +1091,19 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     step: string,
     decisions: ChatHeldDecision[]
   ): Promise<ChatHeldAnswer> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) =>
-        await chatSession(
-          this.#env,
-          refOf(userId, await this.#idOf(chatId))
-        ).decide(userId, step, decisions)
-    );
+    return await withPerson(this.#check, async ({ userId }) => {
+      const id = await this.#idOf(chatId);
+      const { decided, at, goOn } = await chatSession(
+        this.#env,
+        refOf(userId, id)
+      ).decide(userId, step, decisions);
+      // Every change the step waits on decided: the chat's agent hears how
+      // they went, in a turn of its own.
+      if (goOn !== null) {
+        await this.#chatsOf(userId).followUp(id, userId, goOn);
+      }
+      return { decided, at };
+    });
   }
 
   async cancel(chatId: string): Promise<ChatStopped | false> {

@@ -104,6 +104,8 @@ export const agentErrors = defineErrorFamily({
     "Grasp couldn't reach this chat for a while, so the answer stopped.",
   "agent.run_calls_spent":
     "This code run has made all the API calls one run may. Run the rest in another code step.",
+  "agent.run_waits":
+    "This script made a change that waits for the person's OK, so it can't do more. Return now: the chat's next message says what they decided.",
   "agent.write_untraced":
     "This change names an ID or value that neither the person said in this chat nor anything you read holds, so it wasn't asked for. Use only what they said or what you read; ask them for what is missing.",
   "agent.write_recipient_unsaid":

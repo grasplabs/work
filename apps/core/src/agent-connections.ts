@@ -1417,7 +1417,7 @@ export class ConnectionsApi extends RunApi {
       // hold, which nothing would answer, is declined, as is one that
       // couldn't be kept.
       const { id } = result.pending;
-      let kept: "open" | "ended" | "revoked" | undefined;
+      let kept: "open" | "waits" | "ended" | "revoked" | undefined;
       try {
         kept = await conversation(this.env, scope).keepHeld(
           scope.personId,

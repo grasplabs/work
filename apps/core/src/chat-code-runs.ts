@@ -60,7 +60,7 @@ export const codeRunRecordsKept = 1000;
  */
 export type CodeRunLease =
   | { calls: number; openedAt: number }
-  | { closed: "ended" | "revoked"; reported: boolean };
+  | { closed: "waits" | "ended" | "revoked"; reported: boolean };
 
 /** What a code run's record keeps of its module, as it opens. */
 export interface CodeRunOpening {
@@ -331,6 +331,9 @@ export class ChatCodeRuns {
       });
     }
     this.heldNow(id);
+    // Nothing the script does after a change that waits for its person
+    // runs: it acts on what hasn't happened yet (agent.ts `codeSection`).
+    this.#leases.set(runId, { closed: "waits", reported: true });
     return call;
   }
 
