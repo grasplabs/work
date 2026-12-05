@@ -166,6 +166,9 @@ describe("router", () => {
   it("routes no address under the Apps' domain that isn't an App's of a client it has, nor one of the other stage's", async () => {
     await mapHost("quince.joingrasp.app", { ...acme, clientId: "quince" });
     await mapHost("auth.joingrasp.app", { ...acme, clientId: "auth" });
+    // Even with a map entry, the Apps' domain itself is never looked up,
+    // however many dots follow it.
+    await mapHost("graspusercontent.com", { ...acme, clientId: "quince" });
     const key = "abcdefghijklmnop";
 
     expect({
@@ -179,6 +182,7 @@ describe("router", () => {
       shortKey: await statusOf("https://abc-quince.graspusercontent.com/"),
       staging: await statusOf(`https://${key}-quince.graspusercontent.dev/`),
       apex: await statusOf("https://graspusercontent.com/"),
+      apexDotted: await statusOf("https://graspusercontent.com../"),
     }).toStrictEqual({
       unknownClient: 404,
       reservedClient: 404,
@@ -186,6 +190,7 @@ describe("router", () => {
       shortKey: 404,
       staging: 404,
       apex: 404,
+      apexDotted: 404,
     });
     expect(cores.received).toHaveLength(0);
   });

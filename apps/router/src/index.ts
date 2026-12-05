@@ -101,11 +101,16 @@ const loadRoute = async (host: string, env: Env): Promise<Route | null> => {
  * (`<key>-<client id>.<apps domain>`, @grasp-os/shared/app-addresses) its
  * client's own host, `<client id>.<client domain>`, so an App's address
  * reaches exactly its client's core, and goes with the client's entry
- * when the client is offboarded. Undefined for a host below the Apps'
- * domain that is no App's, or names a reserved client (`reservedClientIds`).
+ * when the client is offboarded. Undefined, and never looked up, for the
+ * Apps' domain itself, a host below it that is no App's, or one naming a
+ * reserved client (`reservedClientIds`).
  */
 const mappedHostOf = (host: string, stage: Stage): string | undefined => {
-  const apps = `.${appsDomain(stage)}`;
+  const domain = appsDomain(stage);
+  if (host === domain) {
+    return undefined;
+  }
+  const apps = `.${domain}`;
   if (!host.endsWith(apps)) {
     return host;
   }

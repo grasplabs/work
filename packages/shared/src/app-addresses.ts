@@ -138,7 +138,9 @@ const lastTwoLabels = (host: string): string =>
  * with Grasp's own host name, `grasp`: their last two labels the same, as
  * a registrable domain's are (`grasp.example.com` and
  * `*.apps.example.com`). A guess with no list of public suffixes, for a
- * warning alone: never a decision anything rests on. Set up so, an App's
+ * warning alone: never a decision anything rests on. Under a suffix of
+ * two labels (`co.uk`), two names of different owners look the same, and
+ * the warning shows where it needn't: kept so, as simple. Set up so, an App's
  * frame and Grasp's page are of one site to the browser, which keeps them
  * less apart than Grasp's hosted domains, which are two.
  */
