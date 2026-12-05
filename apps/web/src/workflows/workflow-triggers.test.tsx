@@ -22,6 +22,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { messages as dutch } from "../locales/nl/messages.po";
 import { WorkflowTriggers } from "./workflow-triggers.tsx";
 
 // A workflow's Triggers, in its Settings, against core's workflowResources.triggers as
@@ -510,6 +511,7 @@ describe("a workflow's Triggers", () => {
     unreadOnce = new Set();
     refusedFor = {};
     heldFor = new Map();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
   });
 
   it("says a schedule stopped, and lets its owner turn it on again", async () => {
@@ -589,7 +591,7 @@ describe("a workflow's Triggers", () => {
     await choose("Event", "A deal in a pipeline is won");
     await fill("ID of the place where it happens", " 7 ");
     await fill(
-      "The run's input fields, each from the event as a JSON Pointer, as JSON",
+      "What each run gets from the event",
       '{"deal": "/payload/title"}'
     );
     await submit();
@@ -616,6 +618,47 @@ describe("a workflow's Triggers", () => {
           },
         },
       ],
+    });
+  });
+
+  it("names Grasp's own events in the page's language and any other as its connector words it, in the list and in the picker", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const dealTrigger: WorkflowTrigger = {
+      ...othersMail,
+      id: "trigger-deal",
+      config: {
+        connection: { connectionId: "connection-crm" },
+        event: dealWon.type,
+        input: { fields: {}, defaults: {} },
+      },
+      eventAction: dealWon.action,
+      eventDescription: dealWon.description,
+    };
+    await shown(true, false, false, [othersMail, dealTrigger]);
+    const text = document.body.textContent;
+    const listed = {
+      own: text.includes(
+        "Er komt nieuwe e-mail binnen in een postvak, bij invoices@acme.test"
+      ),
+      declared: text.includes("A deal is won, bij sample-deals"),
+    };
+    await press("Een trigger toevoegen");
+    await choose("Waarmee het begint", "Een gebeurtenis bij een verbinding");
+    await choose("Verbinding", "microsoft");
+    const offered = await offeredIn("Gebeurtenis");
+    const microsoft = offered.map((each) => wordsOf(each));
+    await pickFrom(offered, "Er komt nieuwe e-mail binnen in een postvak");
+    await choose("Verbinding", "Acme CRM");
+    const crmOffered = await offeredIn("Gebeurtenis");
+    const crm = crmOffered.map((each) => wordsOf(each));
+
+    expect({ listed, microsoft, crm }).toStrictEqual({
+      listed: { own: true, declared: true },
+      microsoft: [
+        "Er komt nieuwe e-mail binnen in een postvak",
+        "Er wordt een nieuw bestand gemaakt op een schijf",
+      ],
+      crm: ["A deal is won", "A deal in a pipeline is won"],
     });
   });
 
@@ -859,7 +902,7 @@ describe("a workflow's Triggers", () => {
     await openAdd();
     await choose("What starts it", "An email to its own address");
     await fill(
-      "The run's input fields, each from the message as a JSON Pointer, as JSON",
+      "What each run gets from the message",
       '{"subject": "/subject"}'
     );
     await submit();

@@ -2645,6 +2645,25 @@ export interface ConnectionEvent {
   resource: "none" | "optional" | "required";
 }
 
+/**
+ * The event types the release's own connections report: connect's own
+ * (`m365.mail.received`) and any a connector of the release declares
+ * (`<connector>/<event>`). The web words each in the page's language (its
+ * connections/event-names.ts), keyed by type, where a connection's own
+ * English (`ConnectionEvent.description`) would read as the one English
+ * phrase on the page; connect reports exactly its own types of these, and
+ * its build refuses a release connector declaring an event not here.
+ */
+export const ownEventTypes = [
+  "m365.mail.received",
+  "m365.file.created",
+  "google.mail.received",
+  "google.file.created",
+] as const;
+
+/** One of the release's own event types (`ownEventTypes`). */
+export type OwnEventType = (typeof ownEventTypes)[number];
+
 /** Most listeners core sends connect at once (`syncEventSources`). */
 export const eventListenersMax = 5000;
 

@@ -9,6 +9,7 @@ import type {
   ConnectionEvent,
   EventListener,
   OutboxedConnectorEvent,
+  OwnEventType,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -40,12 +41,12 @@ import type { Connection } from "./connections.ts";
 import { connections, connectorEvents, eventSources } from "./db/schema.ts";
 import {
   declaredEventOf,
-  declaredTypeSeparator,
   declaredTypesOf,
   pollDeclared,
   pollTimeoutMs,
   reportsDeclared,
 } from "./declared-events.ts";
+import { declaredTypeSeparator } from "./declared-types.ts";
 import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,
@@ -127,11 +128,17 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // of each sync: once its polls have taken that, its other sources wait
 // for the next (`connectorShareMs`).
 
-/** Every event type connect reports, by type. */
+/**
+ * Every event type connect reports itself, by type: exactly the release's
+ * own types (`ownEventTypes`) but any a connector declares, each of which
+ * the web words in the page's language.
+ */
 const kinds: Readonly<Record<string, EventKind>> = {
   ...microsoftEventKinds,
   ...googleEventKinds,
-};
+} satisfies Readonly<
+  Record<Exclude<OwnEventType, `${string}/${string}`>, EventKind>
+>;
 
 /**
  * A source that has no position yet and is primed before it is read, as
