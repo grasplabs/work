@@ -34,7 +34,7 @@ const bundle: PageBundle = {
   name: "Notes",
   version: 1,
   artifact: "artifact",
-  frame: { address: "https://app.example", code: "code" },
+  frame: { address: "https://app.example", code: "code", key: "key" },
   lease: "lease",
 };
 

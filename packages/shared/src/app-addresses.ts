@@ -116,7 +116,7 @@ export const appsDomainOf = (appsOrigin: string): string | undefined =>
 
 /**
  * Whether `host` (a URL's `host`) is on or under the domain every App's
- * address under `appsOrigin` is below, whatever its port, a trailing dot
+ * address under `appsOrigin` is below, whatever its port, trailing dots
  * or a label taken away or added: `graspusercontent.com` and anything
  * below it for `https://*-acme.graspusercontent.com`. Everything there is
  * the Apps' (core's app-hosts.ts), which answers only an App's exact
@@ -128,7 +128,10 @@ export const isUnderAppsDomain = (
   host: string
 ): boolean => {
   const domain = appsDomainOf(appsOrigin);
-  const hostname = host.toLowerCase().replace(/:\d*$/u, "").replace(/\.$/u, "");
+  const hostname = host
+    .toLowerCase()
+    .replace(/:\d*$/u, "")
+    .replace(/\.+$/u, "");
   return (
     domain !== undefined &&
     (hostname === domain || hostname.endsWith(`.${domain}`))

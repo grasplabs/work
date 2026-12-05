@@ -9,12 +9,14 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
   pageCheckPath,
+  pageEnterPath,
   pageKitPath,
   pageModulePath,
   pageOpenPath,
   pageSandbox,
   pageSignedOutPath,
 } from "@grasp-os/shared/pages";
+import type { PageFrameOpen } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { parseCookies } from "better-auth/cookies";
 import { and, eq, gt, sql } from "drizzle-orm";
@@ -22,7 +24,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { decidedFunctionRoles, functionRoleReads } from "./app-access.ts";
-import { appAddress, appAtHost, appsDomainOf } from "./app-addresses.ts";
+import { appAddress, appAtHost } from "./app-addresses.ts";
 import { signInConfig } from "./auth/config.ts";
 import { memberFrom, memberReads } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
@@ -33,6 +35,7 @@ import {
   kitFileResponse,
   pageFrameResponse,
   pageModuleResponse,
+  storageWipe,
 } from "./page-frame.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the
@@ -42,36 +45,49 @@ import {
 //
 // Who is calling. The page (Grasp's own address, the person signed in
 // there) opens a build of the App over its connection, with every check
-// an open makes, and core hands it the App's address and a one-time code
-// for it (`openFrame`): 96 random bits, kept by their hash in the App's
-// own object for a minute, bound to the person, their Grasp session, the
-// App's host and the build. The frame loads `/_grasp/open?code=…`, the
-// only way to a document; core takes the code (once), checks the session
-// still stands, and answers with the build's document and a cookie,
-// `__Host-grasp-app`: host-only, `Secure`, `HttpOnly`, `SameSite=None`
-// and `Partitioned`, so browsers that block third-party cookies keep it
-// for this App's address under Grasp's site alone, and no script reads
-// it. It names the person and the session, under core's MAC over those
-// and the host, and has no time of its own: every request it carries is
-// checked again as an open is (`mayUse`): the session still signed in,
-// its person still a member (or a guest, on a published address), the
-// App neither archived nor removed, and their role in it still a user's
-// on its published address or a builder's on its draft's. So it holds
-// exactly as long as the session and the role, and signing out of Grasp
-// ends it on every App's address at once.
+// an open makes, and core hands it the App's address, a one-time code and
+// a one-time key for it (`openFrame`): 96 random bits each, kept by their
+// hash in the App's own object for a minute, bound to the person, their
+// Grasp session, the App's host and the build. The frame loads
+// `/_grasp/open?code=…`, the only way to a document; core takes the code
+// (once) and answers the build's document, which sets nothing and wipes
+// nothing. The document then waits for the page's start, a message only
+// Grasp's page sends it (the page posts to the App's exact origin, and the
+// bootstrap takes it only from its parent, from Grasp's origin, for its
+// own load), which carries the key; the bootstrap posts the key to
+// `/_grasp/enter`, its own address's, and core takes the key (once),
+// checks the person as an open does, and answers whether what the address
+// kept here goes first (`wipe`) with a cookie, `__Host-grasp-app`:
+// host-only, `Secure`, `HttpOnly`, `SameSite=None` and `Partitioned`, so
+// browsers that block third-party cookies keep it for this App's address
+// under Grasp's site alone, and no script reads it. Only then does the
+// frame wipe, if told to, and run the App. Where the open already carries
+// the cookie of the session its code is for, the document says so
+// (`entered`) and the frame doesn't enter again: no round trip more.
+//
+// The cookie names the person and the session, under core's MAC over
+// those and the host, and has no time of its own: every request it
+// carries is checked again as an open is (`mayUse`): the session still
+// signed in, its person still a member (or a guest, on a published
+// address), the App neither archived nor removed, and their role in it
+// still a user's on its published address or a builder's on its draft's.
+// So it holds exactly as long as the session and the role, and signing
+// out of Grasp ends it on every App's address at once.
 //
 // The ways in, and what closes each:
 //
-// - A code seen twice, or late: taken as it is used, a minute at most,
-//   only on its own host, only for its own session, whose person must
-//   still be let in (`mayUse`).
-// - Another App's frame opening this address with a code (a colluding
-//   member's, to plant their cookie here): a frame's navigation of its own
-//   comes from its App's address, which the browser says (`Sec-Fetch-Site`
-//   `same-origin`, or `same-site` from another App's), and is refused;
-//   only Grasp's own page opens one. Where Grasp's address and the Apps'
-//   share a site (an install on its own premises may set them up so),
-//   `same-site` can't tell the two apart and is let through.
+// - A code or key seen twice, or late: taken as it is used, a minute at
+//   most, only on its own host, only for its own session, whose person
+//   must still be let in (`mayUse`).
+// - Another App's frame opening this address with someone's code (a
+//   colluding member's, to plant their cookie here and have the address
+//   forget what it kept): it gets the document, which sets and wipes
+//   nothing, and never the page's start, which goes to its own App's
+//   address: nothing enters. This holds whatever site the browser counts
+//   the two addresses of, on every install.
+// - A key without the page: only the address's own script posts it
+//   (`Sec-Fetch-Site: same-origin`), and only the page's start hands it
+//   over, in a message no other window can read.
 // - Another App's frame sending this address's frame to its page that
 //   forgets, to wipe it under a person still signed in: that page forgets
 //   only once the session its cookie names has ended.
@@ -302,9 +318,10 @@ const setCookie = (value: string, maxAge = cookieKeptS): string =>
 /**
  * Where App `app`'s frame opens a build, for `by` and their session: the
  * App's address (its draft's, `draft`), recorded as it is first asked for
- * (app-addresses.ts), and a code for the build staged as `frame`, which
- * the page knows as `artifact`, taking the draft's updates (`updates`) or
- * not. Called by an open that has checked everything an open checks.
+ * (app-addresses.ts), a code that opens the build staged as `frame`,
+ * which the page knows as `artifact`, taking the draft's updates
+ * (`updates`) or not, and a key that enters the address for them. Called
+ * by an open that has checked everything an open checks.
  */
 export const openFrame = async (
   env: Env,
@@ -322,18 +339,22 @@ export const openFrame = async (
     artifact: string;
     updates: boolean;
   }
-): Promise<{ address: string; code: string }> => {
+): Promise<PageFrameOpen> => {
   const address = await appAddress(env, app, draft);
   const code = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
-  await appHost(env, app).keepFrameCode(await sha256Hex(code), {
-    ...by,
-    host: address.host,
-    frame,
-    artifact,
-    updates,
-    until: Date.now() + codeMs,
-  });
-  return { address: address.origin, code };
+  const key = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
+  await appHost(env, app).keepFrameCode(
+    { code: await sha256Hex(code), key: await sha256Hex(key) },
+    {
+      ...by,
+      host: address.host,
+      frame,
+      artifact,
+      updates,
+      until: Date.now() + codeMs,
+    }
+  );
+  return { address: address.origin, code, key };
 };
 
 /** A plain refusal on an App's address: nothing runs, nothing is kept. */
@@ -376,11 +397,11 @@ const topLevelAnswer = (host: string, app: AppId): Response =>
 
 /**
  * The document a frame opens with its code (`pageOpenPath`): the build
- * the code was handed for, with the cookie for the code's session; what
- * the App's address kept in this browser goes first when the cookie it
- * sent named another session or none (page-frame.ts `wipe`). A code that
- * isn't this host's, was used or is past its time, or whose session has
- * ended, opens nothing.
+ * the code was handed for, setting nothing and wiping nothing, which
+ * enters the address once the page starts it (`enterResponse`), unless
+ * the cookie this request carries is the code's session's already
+ * (`entered`). A code that isn't this host's, was used or is past its
+ * time, or one whose person may no longer use the App, opens nothing.
  */
 const openResponse = async (
   env: Env,
@@ -392,16 +413,20 @@ const openResponse = async (
   const grant =
     code === ""
       ? undefined
-      : await appHost(env, app).takeFrameCode(await sha256Hex(code));
+      : await appHost(env, app).takeFrameCode("open", await sha256Hex(code));
+  const before = await cookieSession(env, request, url.host);
+  const entered =
+    grant !== undefined &&
+    before?.userId === grant.userId &&
+    before.sessionId === grant.sessionId;
   if (
     grant === undefined ||
     grant.host !== url.host ||
-    !(await mayUse(env, grant, { app, draft }))
+    (entered && !(await mayUse(env, grant, { app, draft })))
   ) {
     log.info("app_host.open_refused", { appId: app });
     return refusal(403);
   }
-  const before = await cookieSession(env, request, url.host);
   const response = await pageFrameResponse(env, {
     origin: url.origin,
     host,
@@ -409,64 +434,75 @@ const openResponse = async (
     artifact: grant.artifact,
     updates: grant.updates,
     draft,
-    wipe: before?.sessionId !== grant.sessionId,
+    entered,
     language: url.searchParams.get("lang") ?? "",
   });
-  if (!response.ok) {
-    return response;
+  if (response.ok) {
+    // Chromium holds the document to its own origin: no request, no
+    // WebRTC, no navigation elsewhere.
+    response.headers.set("connection-allowlist", "(response-origin)");
   }
-  response.headers.append(
-    "set-cookie",
-    setCookie(await cookieValue(env, url.host, grant))
-  );
-  // Chromium holds the document to its own origin: no request, no
-  // WebRTC, no navigation elsewhere.
-  response.headers.set("connection-allowlist", "(response-origin)");
   return response;
+};
+
+/** `request`'s body as JSON, when it is a little of it; undefined otherwise. */
+const smallJson = async (request: Request): Promise<unknown> => {
+  const text = await request.text();
+  try {
+    const parsed: unknown = text.length > 256 ? undefined : JSON.parse(text);
+    return parsed;
+  } catch {
+    return undefined;
+  }
+};
+
+/** What a frame's document posts to enter its App's address: the key the page handed it. */
+const enterSchema = z.strictObject({ key: z.string().max(64) });
+
+/**
+ * Enters the App's address for the frame whose document posts the key
+ * the page handed it (`pageEnterPath`), its own address's request alone:
+ * takes the key (once), checks its person as an open does, and answers
+ * the cookie for its session, and whether what the address kept in this
+ * browser goes before the page runs (`wipe`): when the cookie the
+ * request carried named another session, or none.
+ */
+const enterResponse = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  { app, draft }: { app: AppId; draft: boolean }
+): Promise<Response> => {
+  const asked = enterSchema.safeParse(await smallJson(request));
+  const grant = asked.success
+    ? await appHost(env, app).takeFrameCode(
+        "enter",
+        await sha256Hex(asked.data.key)
+      )
+    : undefined;
+  if (
+    grant === undefined ||
+    grant.host !== url.host ||
+    !(await mayUse(env, grant, { app, draft }))
+  ) {
+    log.info("app_host.enter_refused", { appId: app });
+    return refusal(403);
+  }
+  const before = await cookieSession(env, request, url.host);
+  return Response.json(
+    { wipe: before?.sessionId !== grant.sessionId },
+    {
+      headers: {
+        "set-cookie": setCookie(await cookieValue(env, url.host, grant)),
+        "cache-control": "no-store",
+      },
+    }
+  );
 };
 
 /** Whether `request` is the App's address's own (`Sec-Fetch-Site: same-origin`). */
 const isOwn = (request: Request): boolean =>
   request.headers.get("sec-fetch-site") === "same-origin";
-
-/**
- * How many trailing labels two hosts share: `2` for `grasp.example.com`
- * and `apps.example.com`, `0` for `joingrasp.app` and
- * `graspusercontent.com`.
- */
-const sharedLabels = (one: string, other: string): number => {
-  const ones = one.split(".").toReversed();
-  const others = other.split(".").toReversed();
-  let shared = 0;
-  while (shared < ones.length && ones[shared] === others[shared]) {
-    shared += 1;
-  }
-  return shared;
-};
-
-/**
- * Whether Grasp's own page, at `host`, may be what opened a frame whose
- * request says it came from `site` (`Sec-Fetch-Site`): from another site,
- * or from its own where Grasp's address and the Apps' domain (`appsDomain`)
- * share one (two trailing labels or more, as a registrable domain is,
- * which an install may set up). Never from the App's own address, whose
- * frame went there itself, nor from the same site as it where Grasp's is
- * another: another App's frame.
- */
-const openedByGrasp = (
-  site: string | null,
-  host: string,
-  appsDomain: string | undefined
-): boolean => {
-  if (site === "cross-site") {
-    return true;
-  }
-  return (
-    site === "same-site" &&
-    appsDomain !== undefined &&
-    sharedLabels(new URL(host).hostname, appsDomain) >= 2
-  );
-};
 
 /**
  * What any App's address answers, whether an App has it or not: its
@@ -490,17 +526,16 @@ const anyAppsAnswer = async (
     if (session !== undefined && (await sessionStands(env, session))) {
       return refusal(403);
     }
-    // A document of nothing, which runs nothing: the browser forgets
-    // what the address kept as it reads the headers.
-    return new Response("<!doctype html>", {
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "content-security-policy": `sandbox; default-src 'none'; frame-ancestors ${host}`,
+    // Forgets what the address kept in this browser itself, then says so:
+    // Safari ignores `Clear-Site-Data` in a frame of another site.
+    return await scriptDocument(
+      `(${storageWipe})().then(() => parent.postMessage("grasp:app-forgotten", ${JSON.stringify(host)}));`,
+      host,
+      {
         "set-cookie": setCookie("", 0),
         "clear-site-data": '"cookies", "storage"',
-        "cache-control": "no-store",
-      },
-    });
+      }
+    );
   }
   if (pathname === pageCheckPath && dest === "iframe") {
     return await scriptDocument(
@@ -532,13 +567,13 @@ const ownAnswer = async (
     return topLevelAnswer(host, app);
   }
   if (url.pathname === pageOpenPath && dest === "iframe") {
-    return request.method === "GET" &&
-      openedByGrasp(
-        request.headers.get("sec-fetch-site"),
-        host,
-        appsDomainOf(env)
-      )
+    return request.method === "GET"
       ? await openResponse(env, request, url, { app, draft, host })
+      : refusal(403);
+  }
+  if (url.pathname === pageEnterPath) {
+    return request.method === "POST" && isOwn(request)
+      ? await enterResponse(env, request, url, { app, draft })
       : refusal(403);
   }
   // Everything else is the frame's own: never another origin's request.

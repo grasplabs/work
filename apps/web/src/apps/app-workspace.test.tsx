@@ -1049,7 +1049,7 @@ const deskOfVersion1: PreviewBundle = {
   name: "Invoices",
   revision: 0,
   artifact: "a".repeat(64),
-  frame: { address: "https://app.example", code: "code" },
+  frame: { address: "https://app.example", code: "code", key: "key" },
   refresh: {
     revision: 0,
     entry: "b".repeat(64),

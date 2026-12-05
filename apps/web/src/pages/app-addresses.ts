@@ -5,12 +5,11 @@ import { pageSignedOutPath } from "@grasp-os/shared/pages";
 // its workers' caches) and core keeps its cookie. Signing out forgets
 // them all (`forgetAppAddresses`), once the session has ended: each
 // address is framed once more, at its page that forgets (core's
-// app-hosts.ts), whose answer has the browser clear what the address kept
-// and its cookie, so nothing an App kept stays for whoever uses the
-// browser next. An App's address also forgets before its next open by a
-// session that isn't the one it kept things for (core's page-frame.ts),
-// which covers a session that merely lapsed, and a browser that doesn't
-// clear on that answer.
+// app-hosts.ts), which clears what the address kept and its cookie and
+// says so, so nothing an App kept stays for whoever uses the browser
+// next. An App's address also forgets before its next open by a session
+// that isn't the one it kept things for (core's page-frame.ts), which
+// covers a session that merely lapsed.
 
 /** Where this browser keeps them, on Grasp's own origin. */
 const storageKey = "grasp.app-addresses";
@@ -42,43 +41,55 @@ export const rememberAppAddress = (origin: string): void => {
   }
 };
 
-/** Frames `origin`'s page that forgets, running nothing, and settles once it loaded. */
-const forgotten = async (
-  origin: string,
-  signal: AbortSignal
-): Promise<void> => {
+/** What the page that forgets says once it has. */
+const forgotten = "grasp:app-forgotten";
+
+/**
+ * Frames `origin`'s page that forgets (its own script, at its own origin,
+ * nothing of this page's address with it), and settles once it said it
+ * forgot, or `signal` gave up on it.
+ */
+const forget = async (origin: string, signal: AbortSignal): Promise<void> => {
   const frame = document.createElement("iframe");
   frame.hidden = true;
-  frame.sandbox.value = "";
+  frame.sandbox.value = "allow-scripts allow-same-origin";
   frame.referrerPolicy = "no-referrer";
   frame.src = `${origin}${pageSignedOutPath}`;
-  const loaded = Promise.withResolvers<boolean>();
-  frame.addEventListener("load", () => {
-    loaded.resolve(true);
-  });
+  const said = Promise.withResolvers<boolean>();
+  const heard = (event: MessageEvent): void => {
+    if (
+      frame.contentWindow !== null &&
+      event.source === frame.contentWindow &&
+      event.origin === origin &&
+      event.data === forgotten
+    ) {
+      said.resolve(true);
+    }
+  };
+  window.addEventListener("message", heard);
   signal.addEventListener("abort", () => {
-    loaded.resolve(true);
+    said.resolve(false);
   });
   document.body.append(frame);
   try {
-    await loaded.promise;
+    await said.promise;
   } finally {
+    window.removeEventListener("message", heard);
     frame.remove();
   }
 };
 
 /**
  * Has every App's address this browser opened forget what it kept here,
- * then forgets them: settles once each loaded its page that forgets, or
- * after `forgetMs`. Only after the session ended: those pages forget
- * nothing while it stands.
+ * then forgets them: settles once each said so, or after `forgetMs`. Only
+ * after the session ended: those pages forget nothing while it stands.
  */
 export const forgetAppAddresses = async (): Promise<void> => {
   const late = AbortSignal.timeout(forgetMs);
   try {
     await Promise.all(
       remembered().map(async (origin) => {
-        await forgotten(origin, late);
+        await forget(origin, late);
       })
     );
   } finally {

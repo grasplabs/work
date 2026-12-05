@@ -89,6 +89,7 @@ export {
   pageLeaseHeader,
   pageLimits,
   pageModulePath,
+  pageEnterPath,
   pageOpenPath,
   pagePersonHeader,
   pageSandbox,
@@ -152,13 +153,17 @@ export interface OpenableApp {
 
 /**
  * Where a frame opens a build core handed someone, once: the App's own
- * address (its origin) and a one-time code, which the frame's address
- * there carries (`pageOpenPath`) and core turns into the frame's own
- * cookie, for that person and their session alone (core's app-hosts.ts).
+ * address (its origin), a one-time code, which the frame's address there
+ * carries (`pageOpenPath`) and opens the build's document with, and a
+ * one-time key, which only the page hands the frame, by message, and the
+ * frame enters the App's address with (`pageEnterPath`): core turns it
+ * into the frame's own cookie, for that person and their session alone
+ * (core's app-hosts.ts).
  */
 export interface PageFrameOpen {
   address: string;
   code: string;
+  key: string;
 }
 
 /**

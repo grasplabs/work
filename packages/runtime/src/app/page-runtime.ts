@@ -11,9 +11,10 @@ import {
  * frame's own document (served by core) loads this module first; App code
  * never imports it.
  *
- * The frame is a sandbox with an opaque origin and no network, so the port
- * is the pages' only way out: to their App's server, through the page,
- * which binds it to that one App.
+ * The frame is a sandbox at the App's own address, with no network but
+ * that address, which answers nothing of Grasp's, so the port is the
+ * pages' only way out: to their App's server, through the page, which
+ * binds it to that one App.
  */
 import type { PageMounted } from "@grasp-os/shared/pages";
 import {

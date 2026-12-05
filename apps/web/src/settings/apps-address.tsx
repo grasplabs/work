@@ -48,6 +48,7 @@ const reachesApps = async (origin: string): Promise<boolean> => {
   const answered = Promise.withResolvers<boolean>();
   const heard = (event: MessageEvent): void => {
     if (
+      frame.contentWindow !== null &&
       event.source === frame.contentWindow &&
       event.origin === "null" &&
       event.data === reached

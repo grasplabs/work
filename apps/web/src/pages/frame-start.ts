@@ -46,7 +46,7 @@ export const startFrame = async (
   // compare: which load of the frame, and which start of it.
   const load = crypto.randomUUID();
   const generation = crypto.randomUUID();
-  const { address, code } = build.frame;
+  const { address, code, key } = build.frame;
   const frameWindow = (): unknown => frame.contentWindow;
   // Whether the frame's browser enforces what keeps a page from making a
   // document of its own (core's page-frame.ts).
@@ -93,9 +93,10 @@ export const startFrame = async (
     window,
     signal
   );
-  // To the App's address alone: a frame sent elsewhere gets nothing.
+  // To the App's address alone: a frame sent elsewhere gets nothing, the
+  // key it enters the address with least of all (core's app-hosts.ts).
   frame.contentWindow?.postMessage(
-    { type: pageFrameMessage, ...expected },
+    { type: pageFrameMessage, ...expected, key },
     address,
     handed
   );

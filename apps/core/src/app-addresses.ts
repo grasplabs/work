@@ -83,8 +83,10 @@ export const appAddress = async (
   if (appsOrigin === undefined) {
     throw pageErrors.create("page.no_address");
   }
-  const origin = appOriginOf(appsOrigin, await appLabel(app, draft));
-  const { host } = new URL(origin);
+  // As the browser has it: a port its scheme has anyway (`:443`) goes.
+  const { origin, host } = new URL(
+    appOriginOf(appsOrigin, await appLabel(app, draft))
+  );
   const db = drizzle(env.DB);
   const where = eq(appAddresses.host, host);
   let [row] = await db.select().from(appAddresses).where(where);

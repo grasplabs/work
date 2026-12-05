@@ -18,6 +18,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
+  pageEnterPath,
   pageErrors,
   pageFrameMessage,
   pageFramePing,
@@ -1373,32 +1374,14 @@ export const pageModuleResponse = async (
 //   fetches no outside one), so a string declaring one is refused. A
 //   string that merely mentions such a tag (in a comment, an attribute)
 //   is refused as well; charts, styles and SVG name none.
-// - Script addresses pass only from `blob:` and `data:`: what a worker
-//   starts from, as an opaque origin starts one from no other address.
-//   And only once workers are allowed: before any of the page's code
-//   runs, this script starts two workers of its own, one from `data:`
-//   (an opaque origin of its own) and one from `blob:` (the frame's, as
-//   a page's `blob:` workers have), each of which reads `caches`,
-//   touching no storage, and answers whether that was refused. WebKit
-//   gives every sandboxed frame's workers one Cache Storage, shared by
-//   every App's frame and kept on disk (security-headers.ts), so a
-//   worker there could hand another App what it read: there they answer
-//   that it wasn't, and the page starts no worker. Workers start only if
-//   both were refused. The page's code starts only after both answers
-//   (`start`) and never holds a probe or what it said; a probe that
-//   can't start leaves workers off. One the browser drops without an
-//   error leaves the page unstarted: the page stops waiting after its
-//   stage's time, and the person is told the page didn't start
-//   (`StageTimeoutError`, the frontend's frame-stages.ts). Every other
-//   store a worker reaches (IndexedDB,
-//   the origin private file system, Web Locks, BroadcastChannel, a
-//   SharedWorker) is refused to an opaque origin, or kept to one
-//   document, in every engine we test (measured with profiles on disk,
-//   December 2026). For a script element, `script-src` refuses both
-//   addresses still. The policy makes no script from a string, so
-//   `eval`, `new Function` and a timer's string are refused by Trusted
-//   Types as well as by `script-src`. A worker has no such policy, as it
-//   has none of this script: there the frame's policy alone decides,
+// - Script addresses pass only from `blob:`: what a worker starts from,
+//   under the App's own origin, whose storage no other App reaches
+//   (security-headers.ts says why not `data:`). For a script element,
+//   `script-src` refuses it still. The policy makes no script from a
+//   string, so `eval`, `new Function` and a timer's string are refused by
+//   Trusted Types as well as by `script-src`. A worker has no such
+//   policy, as it has none of this script: there the frame's policy alone
+//   decides,
 //   which refuses every string to a sink until the worker makes its own
 //   `default`, and then `script-src` and `worker-src` still do.
 // - Each WebRTC interface becomes an undefined, non-configurable property
@@ -1521,7 +1504,7 @@ export const pageModuleResponse = async (
  * in this browser (its storage of every kind but cookies, which script
  * can't reach here: app-hosts.ts) and settles once it has, each part
  * whether or not the rest could: an App's address before a session not
- * its own runs there (`wiped`, below), and as the person signs out
+ * its own runs there (`entering`, below), and as the person signs out
  * (app-hosts.ts).
  */
 export const storageWipe = `async () => {
@@ -2008,10 +1991,39 @@ const post = MessagePort.prototype.postMessage;
 const repeatOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get;
 const load = new URLSearchParams(location.search).get("load");
 const bundle = JSON.parse(document.getElementById("page").textContent);
-// What the App's address kept in this browser for a session before this
-// one (another person's, or the same person's before they signed out):
-// gone before any of the page's code runs (core's app-hosts.ts says when).
-const wiped = bundle.wipe ? (${storageWipe})() : Promise.resolve();
+const send = fetch;
+const toJson = Response.prototype.json;
+// Enters the App's address with the key the page's start handed over
+// (core's app-hosts.ts), unless this document's open was entered already:
+// then what the App's address kept in this browser for a session before
+// this one (another person's, or the same person's before they signed
+// out) goes, as core says, before any of the page's code runs. Then the
+// build's own modules are asked for at once, as the document's links ask
+// for the kit's: only now, with the address's cookie.
+const entering = (key) =>
+  (bundle.entered
+    ? Promise.resolve(false)
+    : apply(send, window, ["${pageEnterPath}", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key }),
+      }]).then((answer) => {
+        if (!answer.ok) {
+          throw new Error("The page's frame wasn't let in.");
+        }
+        return apply(toJson, answer, []);
+      }).then((answer) => answer.wipe === true)
+  ).then((wipe) => (wipe ? (${storageWipe})() : undefined)).then(() => {
+    for (const { address, integrity } of bundle.preload) {
+      const link = apply(createElement, document, ["link"]);
+      link.rel = "modulepreload";
+      link.integrity = integrity;
+      // The browser's own setter, which the locks below refuse the page.
+      apply(linkHref.set, link, [address]);
+      document.head.append(link);
+      link.remove();
+    }
+  });
 const reportActs = (port) => {
   const pressed = (event) => {
     if (event.isTrusted === true) {
@@ -2053,6 +2065,7 @@ const start = (event) => {
     data?.type !== "${pageFrameMessage}" ||
     data.load !== load ||
     data.artifact !== bundle.artifact ||
+    typeof data.key !== "string" ||
     (ports.length !== 4 && !pictured)
   ) {
     return;
@@ -2065,7 +2078,7 @@ const start = (event) => {
   const style = document.createElement("style");
   style.textContent = bundle.css;
   document.head.append(style);
-  wiped.then(() => import(bundle.runtime)).then((runtime) =>
+  entering(data.key).then(() => import(bundle.runtime)).then((runtime) =>
     runtime.runPage(
       ports[0],
       bundle.entry,
@@ -2191,9 +2204,9 @@ const scriptJson = (value: unknown): string =>
 // - The frame runs other bytes than core built: core checks its MAC over
 //   the bytes as it serves them.
 // - Draft code loads a module of its own: it already runs unreviewed
-//   draft code there, with fixture data, no resources, no network
-//   (`connect-src 'none'`) and an opaque origin; the directory adds only
-//   modules of the same draft. Still no `data:`, no `blob:`, no eval and
+//   draft code there, with fixture data, no resources, and no network but
+//   its own address (`connect-src 'self'`), at the draft's own address;
+//   the directory adds only modules of the same draft. Still no `data:`, no `blob:`, no eval and
 //   no inline script but the document's own.
 
 /** A CSP hash source for an inline script with exactly `text`. */
@@ -2359,8 +2372,11 @@ export interface FrameDocument {
   updates: boolean;
   /** Whether the App's address is its draft's: only a preview's build opens there, and only there. */
   draft: boolean;
-  /** Whether what the App's address kept in this browser goes before the page runs. */
-  wipe: boolean;
+  /**
+   * Whether the open carried the cookie of the session its code is for:
+   * the frame runs at once, without entering (app-hosts.ts).
+   */
+  entered: boolean;
   /** The page's language (its `lang`). */
   language: string;
 }
@@ -2416,8 +2432,12 @@ export const pageFrameResponse = async (
     ])
   );
   const importMap = scriptJson({ imports: kit.imports, integrity });
-  // What the document asks for as it is read: the files the page loads.
-  const opening = [...kit.files.filter(({ preload }) => preload), ...app];
+  // What the document asks for as it is read: the files the page loads,
+  // the build's own only once it has the address's cookie (an entered
+  // open), or else from the bootstrap once it entered: a module asked for
+  // without it would fail, and the document keep the failure.
+  const kitOpening = kit.files.filter(({ preload }) => preload);
+  const opening = document.entered ? [...kitOpening, ...app] : kitOpening;
   const preloads = preloadLinks(opening);
   const page = scriptJson({
     artifact: document.artifact,
@@ -2427,7 +2447,8 @@ export const pageFrameResponse = async (
     // A preview's build alone takes an App's card picture's fifth port.
     preview: manifest.preview,
     host: document.host,
-    wipe: document.wipe,
+    entered: document.entered,
+    preload: document.entered ? [] : app,
   });
   // The document's own inline scripts by hash, the App's modules by the
   // directory that holds them and nothing else, and the kit's files by

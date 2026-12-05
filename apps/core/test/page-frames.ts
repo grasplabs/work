@@ -1,6 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { pageOpenPath } from "@grasp-os/shared/pages";
+import { pageEnterPath, pageOpenPath } from "@grasp-os/shared/pages";
 import type { PageFrameOpen } from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
@@ -120,7 +120,7 @@ export const addressOf = async (app: string): Promise<string> => {
   return origin;
 };
 
-/** The cookie a frame's document set, as the frame sends it back. */
+/** The cookie a frame's entry set, as the frame sends it back. */
 export const cookieOf = (response: Response): string =>
   (response.headers.get("set-cookie") ?? "").split(";", 1)[0] ?? "";
 
@@ -178,8 +178,10 @@ const hashSource = async (text: string): Promise<string> => {
 /** A frame's document, read as a browser reads it, and what it loads. */
 export interface LoadedFrame {
   status: number;
-  /** The cookie its document set, which its requests carry. */
+  /** The cookie its entry set, which its requests carry. */
   cookie: string;
+  /** Whether its entry said what the address kept goes first. */
+  wipe: boolean;
   /** The frame's policy, by directive. */
   policy: Map<string, string[]>;
   /** What the document says it runs: `entry` is its page module's address. */
@@ -189,7 +191,8 @@ export interface LoadedFrame {
     runtime: string;
     css: string;
     host: string;
-    wipe: boolean;
+    entered: boolean;
+    preload: { address: string; integrity: string }[];
   };
   /** The page's module, by name. */
   entry: string;
@@ -241,6 +244,28 @@ export const frameDocument = async (
     ...(cookie === undefined ? {} : { cookie }),
   });
 };
+
+/**
+ * A frame's document entering its App's address with the key the page
+ * handed it (`pageEnterPath`), as its bootstrap posts it: same-origin,
+ * with `cookie`, the one the browser kept for the address, if any.
+ */
+export const enterFrame = async (
+  { frame }: Pick<Framed, "frame">,
+  { cookie, key = frame.key }: { cookie?: string; key?: string } = {}
+): Promise<Response> =>
+  await routedTo(
+    `${frame.address}${pageEnterPath}`,
+    {
+      "content-type": "application/json",
+      "sec-fetch-dest": "empty",
+      "sec-fetch-site": "same-origin",
+      ...(cookie === undefined ? {} : { cookie }),
+    },
+    { method: "POST", body: JSON.stringify({ key }) }
+  );
+
+const enteredSchema = z.strictObject({ wipe: z.boolean() });
 
 const modulePathPattern =
   /^\/_app\/(?<scope>[^/]+)\/(?:\d+\/)?(?<hash>[^/]+)\.js$/u;
@@ -304,13 +329,13 @@ export const pathOf = (address: string): string => {
  * page for it.
  */
 export const loadFrame = async (
-  framed: Framed
+  framed: Framed,
+  { cookie: kept }: { cookie?: string } = {}
 ): Promise<LoadedFrame | null> => {
-  const response = await frameDocument(framed);
+  const response = await frameDocument(framed, { cookie: kept });
   if (response.status !== 200) {
     return null;
   }
-  const cookie = cookieOf(response);
   const html = await response.text();
   // SAFETY: core's own document, which writes these shapes.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -321,6 +346,18 @@ export const loadFrame = async (
   // SAFETY: as above, core's own document.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const page = jsonIn(pagePattern, html) as LoadedFrame["page"];
+  // As the bootstrap does once the page started it: enter, unless the
+  // open carried the cookie already.
+  let cookie = kept ?? "";
+  let wipe = false;
+  if (!page.entered) {
+    const entered = await enterFrame(framed, { cookie: kept });
+    if (entered.status !== 200) {
+      return null;
+    }
+    cookie = cookieOf(entered);
+    ({ wipe } = enteredSchema.parse(await entered.json()));
+  }
   // The App's modules, which import each other by address beside the
   // page's own, by the names core staged them under.
   const addresses = {
@@ -366,18 +403,28 @@ export const loadFrame = async (
   return {
     status: response.status,
     cookie,
+    wipe,
     policy: policyOf(response),
     page,
     entry,
     modules,
     addresses,
     integrity,
-    preloads: Object.fromEntries(
-      Array.from(html.matchAll(preloadPattern), ({ groups }) => [
-        groups?.href ?? "",
-        groups?.integrity ?? "",
-      ])
-    ),
+    // The document's links, and the build's own the bootstrap adds once
+    // it entered.
+    preloads: Object.fromEntries<string>([
+      ...Array.from(
+        html.matchAll(preloadPattern),
+        ({ groups }): [string, string] => [
+          groups?.href ?? "",
+          groups?.integrity ?? "",
+        ]
+      ),
+      ...page.preload.map((module): [string, string] => [
+        module.address,
+        module.integrity,
+      ]),
+    ]),
     inline,
   };
 };

@@ -220,27 +220,33 @@ export class App extends CoreObject {
   }
 
   /**
-   * Keeps a frame's one-time code (app-hosts.ts), by its hash, with what it
-   * opens, until `grant.until`; codes past theirs go as it does.
+   * Keeps a frame's one-time code and key (app-hosts.ts), each by its hash
+   * and for its own use (`open`, `enter`), with what they open, until
+   * `grant.until`; codes past theirs go as it does.
    */
-  keepFrameCode(hash: string, grant: FrameGrant): void {
+  keepFrameCode(
+    { code, key }: { code: string; key: string },
+    grant: FrameGrant
+  ): void {
     const now = Date.now();
-    for (const [key, kept] of this.ctx.storage.kv.list<FrameGrant>({
+    for (const [kept, held] of this.ctx.storage.kv.list<FrameGrant>({
       prefix: frameCodePrefix,
     })) {
-      if (kept.until <= now) {
-        this.ctx.storage.kv.delete(key);
+      if (held.until <= now) {
+        this.ctx.storage.kv.delete(kept);
       }
     }
-    this.ctx.storage.kv.put(`${frameCodePrefix}${hash}`, grant);
+    this.ctx.storage.kv.put(`${frameCodePrefix}open:${code}`, grant);
+    this.ctx.storage.kv.put(`${frameCodePrefix}enter:${key}`, grant);
   }
 
   /**
-   * What the code whose hash is `hash` opens, once: gone as it is taken,
-   * and undefined for one never kept, taken already or past its time.
+   * What the code (`open`) or key (`enter`) whose hash is `hash` opens,
+   * once: gone as it is taken, and undefined for one never kept, taken
+   * already or past its time.
    */
-  takeFrameCode(hash: string): FrameGrant | undefined {
-    const key = `${frameCodePrefix}${hash}`;
+  takeFrameCode(use: "open" | "enter", hash: string): FrameGrant | undefined {
+    const key = `${frameCodePrefix}${use}:${hash}`;
     const grant = this.ctx.storage.kv.get<FrameGrant>(key);
     if (grant === undefined) {
       return undefined;

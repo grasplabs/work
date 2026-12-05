@@ -4,12 +4,14 @@ import { pageSignedOutPath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { appAddress } from "../src/app-addresses.ts";
 import { testApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
 import {
   cookieOf,
+  enterFrame,
   frameDocument,
   fromFrame,
   loadFrame,
@@ -187,7 +189,10 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
 
   it("gives the frame a cookie only its App's address keeps, which no script reads and a browser keeps under Grasp's site alone", async () => {
     const { builder, app } = await published();
-    const opened = await frameDocument(await builder.api.pages.open(app));
+    const bundle = await builder.api.pages.open(app);
+    const document = await frameDocument(bundle);
+    await document.body?.cancel();
+    const opened = await enterFrame(bundle);
 
     const attributes = (opened.headers.get("set-cookie") ?? "")
       .split(";")
@@ -321,26 +326,110 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     });
   });
 
-  it("forgets what the App kept in this browser before its page runs for a session that didn't keep it", async () => {
+  it("forgets what the App kept in this browser before its page runs for a session that didn't keep it, and enters no open again that its cookie entered already", async () => {
     const { builder, app } = await published();
     const someoneElse = await signedInApi(idp, "admin");
 
     const first = await loadFrame(await builder.api.pages.open(app));
-    const second = await frameDocument(await builder.api.pages.open(app), {
+    // The same session again, with its cookie: entered at its open.
+    const again = await loadFrame(await builder.api.pages.open(app), {
       cookie: first?.cookie ?? "",
     });
-    const secondPage = await second.text();
     // Another person, in the same browser, with the first's cookie still kept.
-    const other = await frameDocument(await someoneElse.api.pages.open(app), {
+    const other = await loadFrame(await someoneElse.api.pages.open(app), {
       cookie: first?.cookie ?? "",
     });
-    const otherPage = await other.text();
 
     expect({
-      first: first?.page.wipe,
-      sameSession: /"wipe":false/u.test(secondPage),
-      otherSession: /"wipe":true/u.test(otherPage),
-    }).toStrictEqual({ first: true, sameSession: true, otherSession: true });
+      first: { entered: first?.page.entered, wipe: first?.wipe },
+      again: { entered: again?.page.entered, wipe: again?.wipe },
+      other: { entered: other?.page.entered, wipe: other?.wipe },
+      // Entered at its open, the document asks for its build's modules as
+      // it is read; otherwise its bootstrap does once it entered.
+      preloadedOnOpen: {
+        first: first?.page.preload.length === 0,
+        again: again?.page.preload.length === 0,
+      },
+    }).toStrictEqual({
+      first: { entered: false, wipe: true },
+      again: { entered: true, wipe: false },
+      other: { entered: false, wipe: true },
+      preloadedOnOpen: { first: false, again: true },
+    });
+  });
+
+  it("opens a document that sets nothing and wipes nothing, whoever's frame opens it from whatever site, and enters only with the page's key from the address itself", async () => {
+    const { builder, app } = await published();
+    const bundle = await builder.api.pages.open(app);
+    const loaded = await loadFrame(await builder.api.pages.open(app));
+    const cookie = loaded?.cookie;
+
+    // Another App's frame sent here with this person's code, on an
+    // install whose Grasp and Apps share a site (`same-site`), or from
+    // another (`cross-site`): the same document, which keeps the cookie
+    // the browser has and wipes nothing.
+    const opened = await routedTo(
+      `${bundle.frame.address}${openPath(bundle.frame.code)}`,
+      { "sec-fetch-dest": "iframe", "sec-fetch-site": "same-site", cookie: "" }
+    );
+    const page = await opened.text();
+    // Only the address's own script enters, with the key: never with the
+    // code its address carries, nor from another origin.
+    const withCode = await enterFrame(bundle, { key: bundle.frame.code });
+    const fromElsewhere = await routedTo(
+      `${bundle.frame.address}/_grasp/enter`,
+      {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-site",
+        cookie: cookie ?? "",
+      },
+      { method: "POST", body: JSON.stringify({ key: bundle.frame.key }) }
+    );
+    const entered = await enterFrame(bundle, { cookie: cookie ?? "" });
+    const twice = await enterFrame(bundle);
+    await Promise.all(
+      [withCode, fromElsewhere, twice].map(async (response) => {
+        await response.body?.cancel();
+      })
+    );
+
+    expect({
+      opened: {
+        status: opened.status,
+        cookie: opened.headers.get("set-cookie"),
+        entered: /"entered":true/u.test(page),
+        wipes: page.includes("indexedDB.databases()"),
+      },
+      withCode: withCode.status,
+      fromElsewhere: fromElsewhere.status,
+      entered: {
+        status: entered.status,
+        cookie: cookieOf(entered).startsWith("__Host-grasp-app="),
+        // The cookie it sent is this session's: nothing goes.
+        answer: await entered.json(),
+      },
+      twice: twice.status,
+    }).toStrictEqual({
+      opened: { status: 200, cookie: null, entered: false, wipes: true },
+      withCode: 403,
+      fromElsewhere: 403,
+      entered: { status: 200, cookie: true, answer: { wipe: false } },
+      twice: 403,
+    });
+  });
+
+  it("gives an App's address as the browser has it, an origin's default port and all", async () => {
+    const { app } = await published();
+    const asSet = testAppsOrigin.replace(".test", ".test:443");
+
+    const address = await appAddress(
+      { ...env, APPS_ORIGIN: asSet },
+      app,
+      false
+    );
+
+    expect(address.origin).toBe(`https://${address.host}`);
+    expect(address.host.endsWith(":443")).toBeFalsy();
   });
 
   it("sends a tab opened at an App's address to the App in Grasp, and answers a host no App has with nothing", async () => {
@@ -409,9 +498,10 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       cookie: forgot.headers.get("set-cookie"),
       cleared: forgot.headers.get("clear-site-data"),
       ancestors: policyOf(forgot).get("frame-ancestors"),
-      // It runs nothing: the browser clears as it reads the headers.
-      scripts: policyOf(forgot).get("script-src"),
-      page,
+      // It clears what the address kept itself too, as Safari ignores
+      // the header in a frame of another site, and says so.
+      wipes: page.includes("indexedDB.databases()"),
+      says: page.includes("grasp:app-forgotten"),
     }).toStrictEqual({
       signedIn: { status: 403, cookie: null, cleared: null },
       status: 200,
@@ -419,42 +509,17 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
         "__Host-grasp-app=; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=0",
       cleared: '"cookies", "storage"',
       ancestors: [clientOrigin],
-      scripts: undefined,
-      page: "<!doctype html>",
+      wipes: true,
+      says: true,
     });
   });
 
-  it("opens a frame only for Grasp's own page, never for the App's own address or another App's, and says nothing of it in a referrer", async () => {
+  it("says nothing of an App's address, nor the code its frame opened with, in a referrer", async () => {
     const { builder, app } = await published();
-    const bundle = await builder.api.pages.open(app);
-    const asked = async (site: string) =>
-      await routedTo(`${bundle.frame.address}${openPath(bundle.frame.code)}`, {
-        "sec-fetch-dest": "iframe",
-        "sec-fetch-site": site,
-      });
+    const opened = await frameDocument(await builder.api.pages.open(app));
+    await opened.body?.cancel();
 
-    // A frame of this App sent here by its own page, and another App's
-    // frame (its address is of the same site): refused, the code kept.
-    const own = await asked("same-origin");
-    const another = await asked("same-site");
-    const opened = await frameDocument(bundle);
-    await Promise.all(
-      [own, another, opened].map(async (response) => {
-        await response.body?.cancel();
-      })
-    );
-
-    expect({
-      own: own.status,
-      another: another.status,
-      opened: opened.status,
-      referrer: opened.headers.get("referrer-policy"),
-    }).toStrictEqual({
-      own: 403,
-      another: 403,
-      opened: 200,
-      referrer: "no-referrer",
-    });
+    expect(opened.headers.get("referrer-policy")).toBe("no-referrer");
   });
 
   it("serves a draft's modules at its draft's address alone, and a published build's at its published address alone", async () => {
@@ -555,6 +620,10 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     const domain = testAppsOrigin.slice(testAppsOrigin.indexOf(".") + 1);
     const hosts = {
       trailingDot: `${host}.`,
+      trailingDots: `${host}..`,
+      moreTrailingDots: `${host}...`,
+      escapedDots: `${host}%2e%2e`,
+      ideographicStops: `${host}\u3002\u3002`,
       extraLabel: `more.${host}`,
       bareDomain: domain,
       emptyLabel: testAppsOrigin.slice("https://*".length),
@@ -579,6 +648,10 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
 
     expect(answered).toStrictEqual({
       trailingDot: [404, 404, 404, 404],
+      trailingDots: [404, 404, 404, 404],
+      moreTrailingDots: [404, 404, 404, 404],
+      escapedDots: [404, 404, 404, 404],
+      ideographicStops: [404, 404, 404, 404],
       extraLabel: [404, 404, 404, 404],
       bareDomain: [404, 404, 404, 404],
       emptyLabel: [404, 404, 404, 404],

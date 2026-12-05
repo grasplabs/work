@@ -15,6 +15,12 @@ import { valueDepth } from "./value-depth.ts";
 export const pageOpenPath = "/_grasp/open";
 
 /**
+ * Where a frame's document, handed its key by Grasp's page, enters its
+ * App's address: core sets the frame's cookie there (core's app-hosts.ts).
+ */
+export const pageEnterPath = "/_grasp/enter";
+
+/**
  * The sandbox an App's page runs in, as its frame (the frontend's
  * page-frame.tsx) and its document's policy (core's security-headers.ts)
  * both give it: scripts, its own origin (the App's address, apart from

@@ -203,7 +203,7 @@ const bundle: PageBundle = {
   name: "Notes",
   version: 1,
   artifact: "artifact",
-  frame: { address: "https://app.example", code: "code" },
+  frame: { address: "https://app.example", code: "code", key: "key" },
   lease: "lease",
 };
 
@@ -1078,7 +1078,7 @@ const answeringOpens = () => {
             app,
             name: "Notes",
             artifact: "artifact",
-            frame: { address: "https://app.example", code: "code" },
+            frame: { address: "https://app.example", code: "code", key: "key" },
             lease: "lease",
             revision: 1,
             refresh: pagesAt(1),
@@ -1287,7 +1287,7 @@ describe("a preview stopped as it leaves the tab's connection", () => {
         app: appIdSchema.parse("notes"),
         name: "Notes",
         artifact: "artifact",
-        frame: { address: "https://app.example", code: "code" },
+        frame: { address: "https://app.example", code: "code", key: "key" },
         lease: "lease",
         revision: 1,
       };
