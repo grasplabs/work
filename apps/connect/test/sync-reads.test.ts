@@ -1106,6 +1106,117 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("drops only the page it discarded, never a later page of its source that core is still taking", async () => {
+    const { id, listener } = await connected();
+    for (let dealId = 1; dealId <= 150; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "x") });
+    }
+    await sync([listener]);
+    const taken = await exports.default.takeConnectorEvents();
+    const [first = "", second = "", ...rest] = taken.map((event) => event.id);
+    await exports.default.ackConnectorEvents({
+      done: [first, ...rest],
+      failed: [],
+    });
+    // One run of core's pump rejects the second part, held at the index's
+    // discard, having read the outbox.
+    const discarding = gate();
+    const held = gate();
+    const rejecting = steeredIndexes({
+      discard: async (own, args) => {
+        discarding.open();
+        await held.passed;
+        return await own(...args);
+      },
+    }).ackConnectorEvents({ done: [], failed: [], rejected: [second] });
+    await discarding.passed;
+    // Another settles it as done meanwhile, which commits the page, and
+    // the sync keeps the next.
+    await exports.default.ackConnectorEvents({ done: [second], failed: [] });
+    later();
+    await sync([listener]);
+    const next = await exports.default.takeConnectorEvents();
+    const [nextFirst = "", ...nextRest] = next.map((event) => event.id);
+    // Core settles the next page's first part, held once it read the
+    // outbox, while the rejecting run goes on.
+    const reached = gate();
+    const settlingHeld = gate();
+    const settling = connectWith({
+      DB: heldDb("batch", reached, settlingHeld),
+    }).ackConnectorEvents({ done: [nextFirst], failed: [] });
+    await reached.passed;
+    held.open();
+    await rejecting;
+    settlingHeld.open();
+    await settling;
+    const early = await indexOf(id).checkpoint("changes");
+    const waiting = await exports.default.takeConnectorEvents();
+    await exports.default.ackConnectorEvents({ done: nextRest, failed: [] });
+    const changes = await indexOf(id).checkpoint("changes");
+    const events = await audit.events();
+    expect({
+      early: early.checkpoint !== null,
+      waiting: waiting.map((event) => event.id),
+      finished: changes.checkpoint !== null,
+      records: wholePage(asCoreReads(next)).records,
+      dropped: events.filter(
+        ({ action }) => action === "connection.events.dropped"
+      ),
+    }).toStrictEqual({
+      early: false,
+      waiting: nextRest,
+      finished: true,
+      records: ids(101, 150),
+      dropped: [],
+    });
+  });
+
+  it("goes on with the rest of core's ack when one source's index can't discard, that source's events waiting as failed ones do", async () => {
+    const one = await connected();
+    const other = await connected();
+    putEach(1, 3);
+    await sync([one.listener, other.listener]);
+    const taken = await exports.default.takeConnectorEvents();
+    const reads = asCoreReads(taken);
+    const of = (connection: string) =>
+      taken
+        .filter((_, at) => reads[at]?.connection === connection)
+        .map((event) => event.id);
+    await steeredIndexes({
+      discard: () => {
+        throw new Error("The index can't be reached");
+      },
+    }).ackConnectorEvents({
+      done: of(one.id),
+      failed: [],
+      rejected: of(other.id),
+    });
+    const [committed, kept] = await Promise.all([
+      indexOf(one.id).checkpoint("changes"),
+      indexOf(other.id).checkpoint("changes"),
+    ]);
+    const left = await env.DB.prepare(
+      "SELECT id, attempts FROM connector_events"
+    ).all();
+    const events = await audit.events();
+    expect({
+      committed: committed.checkpoint !== null,
+      kept: kept.checkpoint !== null,
+      left: left.results,
+      takenNow: await exports.default.takeConnectorEvents(),
+      dropped: events.filter(
+        ({ action }) => action === "connection.events.dropped"
+      ),
+    }).toStrictEqual({
+      committed: true,
+      kept: false,
+      left: of(other.id).map((event) => ({ id: event, attempts: 1 })),
+      // The kept events wait a minute, as a failed one does.
+      takenNow: [],
+      dropped: [],
+    });
+  });
+
   it("sends a page again, losing nothing, when a sync reads its source while core's ack commits it", async () => {
     const { id, listener } = await connected();
     putEach(1, 150);

@@ -67,12 +67,19 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //
 // - A crash between staging and the outbox: the staged page is replaced
 //   by the next stage, read from the same place. Nothing was sent.
-// - A page core never takes in full: one of its events rejected, failed
-//   too often, or dropped with its connection. The index doesn't move: the
-//   ack discards the page (`discardPage`) before the rest of it goes with
-//   the event dropped, so no ack that overlaps it commits it. The same
-//   page is read again from the same place, staged again with a higher
-//   sequence, and its changes sent again.
+// - A page core never takes in full because one of its events was
+//   rejected or failed too often. The index doesn't move: the ack
+//   discards the page (`discardPage`) before the rest of the page's
+//   events go with the one dropped, and no other event of the source, so
+//   no ack that overlaps it commits it. The same page is read again from
+//   the same place, staged again with a higher sequence, and its changes
+//   sent again. An index the ack can't reach drops nothing of its source:
+//   the events wait as failed ones do.
+// - A page dropped with its connection, disconnected (events.ts
+//   `dropDisconnected`): its events go without a discard. That can't
+//   commit it wrongly, since a disconnect is final; connecting again
+//   makes a new connection with its own index, which lists from the
+//   start.
 // - A crash in the ack between removing the page's last events and the
 //   commit, or a commit that fails: the index didn't move, and the page is
 //   read again and sent again: records twice, nothing lost.

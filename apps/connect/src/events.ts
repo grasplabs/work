@@ -31,11 +31,13 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import {
+  oneRow,
   provenanceGroups,
   recordEventIf,
   recordEvents,
   recordEventsIf,
 } from "./audit.ts";
+import type { GuardedChange } from "./audit.ts";
 import type { Connection } from "./connections.ts";
 import { connections, connectorEvents, eventSources } from "./db/schema.ts";
 import {
@@ -1774,14 +1776,20 @@ const outboxKeyOf = (row: Pick<OutboxedRow, "key">) => {
   return { source, event };
 };
 
+/** A sync source, and each event of it in the outbox, by its page. */
+interface OutboxedSync {
+  source: EventSource;
+  outboxed: { id: string; page: string }[];
+}
+
 /**
- * The sync sources (declared-syncs.ts) of `rows`, by ID, each with the
- * IDs of every event of it in the outbox.
+ * The sync sources (declared-syncs.ts) of `rows`, by ID, each with every
+ * event of it in the outbox.
  */
 const syncSourcesOf = async (
   db: D1Database,
   rows: readonly Pick<OutboxedRow, "key">[]
-): Promise<Map<string, { source: EventSource; outboxed: string[] }>> => {
+): Promise<Map<string, OutboxedSync>> => {
   const ids = [...new Set(rows.map((row) => outboxKeyOf(row).source))];
   if (ids.length === 0) {
     return new Map();
@@ -1804,9 +1812,12 @@ const syncSourcesOf = async (
       source.id,
       {
         source,
-        outboxed: outboxed
-          .filter((row) => outboxKeyOf(row).source === source.id)
-          .map(({ id }) => id),
+        outboxed: outboxed.flatMap((row) => {
+          const key = outboxKeyOf(row);
+          return key.source === source.id
+            ? [{ id: row.id, page: pageOfEvent(key.event) }]
+            : [];
+        }),
       },
     ])
   );
@@ -1816,10 +1827,12 @@ const syncSourcesOf = async (
  * Removes the events `done`, and commits the page of each sync source of
  * `doneRows` whose last events they were (declared-syncs.ts), but for one
  * whose page this ack drops (`dropping`). Every event of a page is written
- * in one batch and leaves the outbox one way only: removed as done, or
- * with the rest of its page, dropped, once its index discarded the page
- * (`discardPage`). So a page none of whose events is left was taken whole,
- * unless it was dropped, and then its commit is refused. Whether any is
+ * in one batch and leaves the outbox in one of three ways: removed as
+ * done; with the rest of its page and nothing else, dropped, once its
+ * index discarded the page (`discardPage`); or with its connection,
+ * disconnected for good (`dropDisconnected`). So a page of a connection
+ * still there none of whose events is left was taken whole, unless it was
+ * dropped, and then its commit is refused. Whether any is
  * left is read in the transaction that removes the events: of two acks
  * that settle the parts of one page at once, the later commits it. A
  * commit refused (the page discarded, or the index moved since) is logged:
@@ -1833,7 +1846,7 @@ const commitTakenPages = async (
   env: Env,
   done: readonly string[],
   doneRows: readonly OutboxedRow[],
-  syncs: Map<string, { source: EventSource; outboxed: string[] }>,
+  syncs: Map<string, OutboxedSync>,
   dropping: ReadonlyMap<string, unknown>
 ): Promise<void> => {
   if (done.length === 0) {
@@ -1918,7 +1931,8 @@ const commitTakenPages = async (
  * took every event of it (`commitTakenPages`); one of its events dropped
  * drops the rest of the page with it, in one audit event with how many,
  * once its index discarded the page (`discardPage`), and the page is read
- * again.
+ * again. A source whose index can't discard drops nothing this time: its
+ * events wait as failed ones do, and the rest of the ack goes through.
  */
 export const ackConnectorEvents = async (
   env: Env,
@@ -1931,15 +1945,7 @@ export const ackConnectorEvents = async (
   );
   const db = drizzle(env.DB);
   const now = Date.now();
-  const statements: BatchItem<"sqlite">[] = [];
-  const dropped: AuditEntry[] = [];
-  const remove = (ids: readonly string[]): void => {
-    if (ids.length > 0) {
-      statements.push(
-        db.delete(connectorEvents).where(among(connectorEvents.id, ids))
-      );
-    }
-  };
+  const changes: GuardedChange[] = [];
   const doneRows = await outboxedRows(env.DB, done);
   const refusedRows = await outboxedRows(env.DB, rejected);
   const failedRows = await outboxedRows(env.DB, failed);
@@ -1951,30 +1957,43 @@ export const ackConnectorEvents = async (
     ...refusedRows,
     ...last,
   ]);
-  // Each event dropped, and why: a sync's page goes whole, once a source,
-  // counting the events of it core didn't take.
-  const taken = new Set(done);
-  const dropping = new Map<string, { source: EventSource; pages: string[] }>();
+  // Each event dropped, and why; a sync's by source, its pages going whole.
+  const dropping = new Map<
+    string,
+    {
+      source: EventSource;
+      pages: Set<string>;
+      rows: string[];
+      first: { event: string; detail: Record<string, string | number> };
+    }
+  >();
   const drop = (row: OutboxedRow, detail: Record<string, string | number>) => {
     const { source, event } = outboxKeyOf(row);
     const sync = syncs.get(source);
     if (sync === undefined) {
-      dropped.push(droppedEntry(row.event, detail));
-      remove([row.id]);
+      changes.push({
+        entry: droppedEntry(row.event, detail),
+        from: oneRow,
+        where: sql`1`,
+        writes: [
+          db.delete(connectorEvents).where(eq(connectorEvents.id, row.id)),
+        ],
+      });
       return;
     }
     const page = pageOfEvent(event);
-    const pages = dropping.get(source)?.pages;
-    if (pages !== undefined) {
-      pages.push(page);
+    const of = dropping.get(source);
+    if (of === undefined) {
+      dropping.set(source, {
+        source: sync.source,
+        pages: new Set([page]),
+        rows: [row.id],
+        first: { event: row.event, detail },
+      });
       return;
     }
-    dropping.set(source, { source: sync.source, pages: [page] });
-    const count = sync.outboxed.filter((id) => !taken.has(id)).length;
-    dropped.push(droppedEntry(row.event, { ...detail, count }));
-    statements.push(
-      db.delete(connectorEvents).where(sql`${sourceOfEventSql} = ${source}`)
-    );
+    of.pages.add(page);
+    of.rows.push(row.id);
   };
   for (const row of refusedRows) {
     drop(row, { reason: "invalid" });
@@ -1983,35 +2002,71 @@ export const ackConnectorEvents = async (
     log.error("events.dropped", { attempts: row.attempts + 1 });
     drop(row, { attempts: row.attempts + 1 });
   }
-  // Discarded before any of its events go, a dropped page is never
-  // committed, by this ack or one that overlaps it.
-  await Promise.all(
-    [...dropping.values()].flatMap(({ source, pages }) =>
-      [...new Set(pages)].map(async (page) => {
-        await discardPage(env, source, page);
-      })
-    )
-  );
   const retried = failedRows
     .filter(({ attempts }) => attempts + 1 < maxDeliveryAttempts)
     .map(({ id }) => id);
-  if (retried.length > 0) {
-    statements.push(
-      db
-        .update(connectorEvents)
-        .set({
-          attempts: sql`${connectorEvents.attempts} + 1`,
-          retryAt: sql`${now} + min(60000 * (1 << min(${connectorEvents.attempts}, 6)), ${maxWaitMs})`,
-        })
-        .where(among(connectorEvents.id, retried))
+  // Discarded before any of its events go, a dropped page is never
+  // committed, by this ack or one that overlaps it. A source whose index
+  // can't discard keeps its events, to wait as failed ones do.
+  await Promise.all(
+    [...dropping].map(async ([id, { source, pages, rows }]) => {
+      try {
+        for (const page of pages) {
+          // oxlint-disable-next-line no-await-in-loop -- one page a source, as a rule
+          await discardPage(env, source, page);
+        }
+      } catch (error) {
+        log.error("events.sync_discard_failed", {
+          type: source.type,
+          ...errorFields(error),
+        });
+        dropping.delete(id);
+        retried.push(...rows);
+      }
+    })
+  );
+  // A dropped page's events go, and no other of its source: one of a
+  // later page, kept since this ack read the outbox, waits for its own
+  // ack. The audit event counts those core didn't take as they go.
+  const taken = new Set(done);
+  for (const [id, { pages, first }] of dropping) {
+    const ofPages = (syncs.get(id)?.outboxed ?? [])
+      .filter(({ page }) => pages.has(page))
+      .map((row) => row.id);
+    const untaken = among(
+      connectorEvents.id,
+      ofPages.filter((row) => !taken.has(row))
     );
+    changes.push({
+      entry: droppedEntry(first.event, first.detail),
+      from: connectorEvents,
+      where: untaken,
+      counted: {
+        count: sql`SELECT count(*) FROM ${connectorEvents} WHERE ${untaken}`,
+      },
+      writes: [
+        db.delete(connectorEvents).where(among(connectorEvents.id, ofPages)),
+      ],
+    });
   }
-  const [firstDropped, ...moreDropped] = dropped;
-  const [first, ...rest] = statements;
-  if (firstDropped !== undefined) {
-    await recordEvents(env, [firstDropped, ...moreDropped], statements);
-  } else if (first !== undefined) {
-    await db.batch([first, ...rest]);
+  const retry = db
+    .update(connectorEvents)
+    .set({
+      attempts: sql`${connectorEvents.attempts} + 1`,
+      retryAt: sql`${now} + min(60000 * (1 << min(${connectorEvents.attempts}, 6)), ${maxWaitMs})`,
+    })
+    .where(among(connectorEvents.id, retried));
+  const [first, ...rest] = changes;
+  if (first !== undefined) {
+    await recordEventsIf(env, [
+      {
+        ...first,
+        writes: retried.length === 0 ? first.writes : [...first.writes, retry],
+      },
+      ...rest,
+    ]);
+  } else if (retried.length > 0) {
+    await retry;
   }
   await commitTakenPages(env, done, doneRows, syncs, dropping);
 };

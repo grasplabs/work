@@ -939,6 +939,37 @@ describe("a sync source's index", () => {
     ).resolves.toMatchObject({ changed: [] });
   });
 
+  it("discards only the page it names: an older page's discard, a second one or none staged change nothing", async () => {
+    const index = freshSource();
+    await index().discard("not-a-page");
+    const page = await listing(index, await records(["a"]));
+    const older = await stage(index, page);
+    const newer = await stage(index, {
+      ...page,
+      records: await records(["a", "b"]),
+    });
+    await index().discard(older.pageId);
+    const kept = await index().commit(newer.pageId);
+    const next = await stage(
+      index,
+      await changes(index, await records(["a", "b", "c"]), { checkpoint: "d1" })
+    );
+    await index().discard(next.pageId);
+    await index().discard(next.pageId);
+    const discarded = await index().commit(next.pageId);
+    // Read again from where the index stands: the discarded page's news
+    // is news still.
+    const again = await stage(
+      index,
+      await changes(index, await records(["a", "b", "c"]), { checkpoint: "d1" })
+    );
+    expect({ kept, discarded, again: again.changed }).toStrictEqual({
+      kept: "finished",
+      discarded: "stale",
+      again: ["c"],
+    });
+  });
+
   it("refuses a record without a hash of the expected form, never reading it as a deletion", async () => {
     const index = freshSource();
     await apply(index, await listing(index, await records(["a"])));

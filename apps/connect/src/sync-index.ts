@@ -743,22 +743,20 @@ export class SyncIndex extends DurableObject<Env> {
    * Discards the staged page `pageId`, one the consumer won't take in
    * full, so it is never committed: a commit of it is refused (`stale`)
    * from then on, and the next stage reads from where the index stands.
-   * Whether it was staged; another page, or none, changes nothing.
+   * Another page staged, or none, changes nothing.
    */
-  async discard(pageId: string): Promise<boolean> {
+  async discard(pageId: string): Promise<void> {
     const db = await this.#open();
-    return db.transaction((tx) => {
+    db.transaction((tx) => {
       const page = tx
         .select({ pageId: staged.pageId })
         .from(staged)
         .where(eq(staged.pageId, pageId))
         .get();
-      if (page === undefined) {
-        return false;
+      if (page !== undefined) {
+        tx.delete(staged).run();
+        tx.delete(stagedRecords).run();
       }
-      tx.delete(staged).run();
-      tx.delete(stagedRecords).run();
-      return true;
     });
   }
 
