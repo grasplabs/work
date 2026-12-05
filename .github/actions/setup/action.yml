@@ -121,7 +121,9 @@ runs:
     # dependencies' own build scripts are pnpm-workspace.yaml's allowBuilds.
     # `exports` and `imports` are left out: workspace packages are linked as
     # whole directories and resolved through them at runtime.
+    # Only for a cache restored or saved.
     - id: keys
+      if: inputs.secrets != 'true' && (inputs.cache != 'false' || inputs.save == 'true')
       shell: bash
       run: |
         echo "store-path=$(corepack pnpm store path)" >> "$GITHUB_OUTPUT"

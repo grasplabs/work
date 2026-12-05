@@ -11,7 +11,9 @@
  * `branch_policies` (the branches that may deploy to it, as GitHub lists
  * them) and `can_admins_bypass`, which GitHub reports but whose API to set
  * it isn't documented: what still differs after applying is printed, to be
- * set by hand in the environment's settings.
+ * set by hand in the environment's settings. Staging lets admins bypass its
+ * rules (its one rule: main alone deploys) and production doesn't: the
+ * owner's decision of 5 December 2026.
  *
  * `--check` changes nothing: it reads the environments GitHub has and fails
  * naming each difference from the folder's (CI's nightly `environments`
@@ -100,15 +102,17 @@ const sorted = (environment: Environment): Environment => ({
 /** The environments the folder describes, by name (each file named after its environment). */
 const described = (): Map<string, Environment> =>
   new Map(
-    readdirSync(ENVIRONMENTS_DIR).map((file) => {
-      // SAFETY: the folder's files are reviewed as code, in GitHub's shape;
-      // a field one lacks shows as a difference, never as a pass.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      const environment = JSON.parse(
-        readFileSync(path.join(ENVIRONMENTS_DIR, file), "utf-8")
-      ) as Environment;
-      return [path.basename(file, ".json"), sorted(environment)] as const;
-    })
+    readdirSync(ENVIRONMENTS_DIR)
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => {
+        // SAFETY: the folder's files are reviewed as code, in GitHub's shape;
+        // a field one lacks shows as a difference, never as a pass.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        const environment = JSON.parse(
+          readFileSync(path.join(ENVIRONMENTS_DIR, file), "utf-8")
+        ) as Environment;
+        return [path.basename(file, ".json"), sorted(environment)] as const;
+      })
   );
 
 /** The branches environment `name` lets deploy, with their ids. */
@@ -118,7 +122,9 @@ const branchPolicies = (
 ): { id: number; name: string; type: string }[] =>
   listOf(
     field(
-      api([`repos/${repo}/environments/${name}/deployment-branch-policies`]),
+      api([
+        `repos/${repo}/environments/${encodeURIComponent(name)}/deployment-branch-policies?per_page=100`,
+      ]),
       "branch_policies"
     )
   ).map((policy) => ({
@@ -263,7 +269,7 @@ for (const [name, environment] of environments) {
       "api",
       "--method",
       "PUT",
-      `repos/${repo}/environments/${name}`,
+      `repos/${repo}/environments/${encodeURIComponent(name)}`,
       "--input",
       "-",
     ],
@@ -281,7 +287,7 @@ for (const [name, environment] of environments) {
           "api",
           "--method",
           "DELETE",
-          `repos/${repo}/environments/${name}/deployment-branch-policies/${policy.id}`,
+          `repos/${repo}/environments/${encodeURIComponent(name)}/deployment-branch-policies/${policy.id}`,
         ]);
       }
     }
@@ -296,7 +302,7 @@ for (const [name, environment] of environments) {
             "api",
             "--method",
             "POST",
-            `repos/${repo}/environments/${name}/deployment-branch-policies`,
+            `repos/${repo}/environments/${encodeURIComponent(name)}/deployment-branch-policies`,
             "--input",
             "-",
           ],
@@ -309,7 +315,12 @@ for (const [name, environment] of environments) {
 }
 for (const name of live(repo).keys()) {
   if (!environments.has(name)) {
-    gh(["api", "--method", "DELETE", `repos/${repo}/environments/${name}`]);
+    gh([
+      "api",
+      "--method",
+      "DELETE",
+      `repos/${repo}/environments/${encodeURIComponent(name)}`,
+    ]);
     console.info(`Deleted environment ${name}, which no file describes`);
   }
 }

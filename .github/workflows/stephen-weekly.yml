@@ -42,8 +42,12 @@ jobs:
         with:
           persist-credentials: false
           ref: main
-      # Node.js, node_modules and oxc.wasm (.github/actions/setup).
+      # Node.js, node_modules and oxc.wasm (.github/actions/setup), not from
+      # main's cache: the job holds staging's 1Password token. It runs
+      # core's tests, so it installs with their build scripts and Vite+.
       - uses: ./.github/actions/setup
+        with:
+          cache: false
       # The model's provider key and the eval's settings, from the staging
       # 1Password Environment; a setting left out takes its default, and
       # with no issue named nothing is posted.

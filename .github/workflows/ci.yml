@@ -1101,6 +1101,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          wasm: false
       - id: staging
         uses: ./.github/actions/platform-build
         with:
@@ -1114,11 +1116,13 @@ jobs:
   # Deploy platform's deploy as far as it goes without the account: the
   # builds admin-build handed over, taken by their ids, in a job set up as
   # the deploy is (node_modules from the registry, no install script run:
-  # .github/actions/setup, `secrets`), the build's config filled in as the
-  # deploy fills it (scripts/cf-deploy.ts) with stand-ins for what the
-  # deploy looks up, and cf's dry run of each; wrangler's of the router and
-  # the gateway (production's, which builds no container image). Part of
-  # the required `check` (above).
+  # .github/actions/setup, `secrets`), taken in as the deploy takes them
+  # (scripts/platform-artifact.ts), each Worker's config written as the
+  # deploy writes it (scripts/cf-deploy.ts, which stops when the build's
+  # config isn't the one it should be: a changed Vite plugin shows here)
+  # with stand-ins for what the deploy looks up, and cf's dry run of each;
+  # wrangler's of the router and the gateway (production's, which builds no
+  # container image). Part of the required `check` (above).
   platform-dry-run:
     name: platform-dry-run
     needs: admin-build
@@ -1134,18 +1138,24 @@ jobs:
           secrets: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.admin-build.outputs.staging }},${{ needs.admin-build.outputs.production }}
+          artifact-ids: ${{ needs.admin-build.outputs.staging }}
           path: ${{ runner.temp }}/platform
-          merge-multiple: true
+          skip-decompress: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.admin-build.outputs.production }}
+          path: ${{ runner.temp }}/platform
+          skip-decompress: true
       - run: |
           set -euo pipefail
           for stage in staging production; do
-            tar -xf "$RUNNER_TEMP/platform/platform-$stage.tar"
+            node scripts/platform-artifact.ts "$stage" "$RUNNER_TEMP/platform/platform-$stage.tar"
             for app in deployer admin; do
               (
                 cd "apps/$app"
                 built=.cloudflare/output/v1/workers/default/worker.config.json
-                # Every secret, queue and id there, and an alert mail.
+                # Every secret, queue and id the build names, and an alert
+                # mail.
                 SECRETS_STORE_ID=stand-in ROUTER_HOSTS_ID=stand-in \
                   STORED_SECRETS=$(jq -r '[.env[] | select(.type == "secrets-store-secret") | .secretName] | join(",")' "$built") \
                   QUEUES=$(jq -r '[.triggers[] | select(.type == "queue") | .name] | join(",")' "$built") \
@@ -1372,6 +1382,9 @@ jobs:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

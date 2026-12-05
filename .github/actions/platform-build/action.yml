@@ -3,15 +3,16 @@
 # toolchain: Vite and its plugins. For staging, the package builder's image
 # context (packages/builder/image.ts, with Rolldown) and what the builder's
 # code answers the smoke test's build (scripts/builder-smoke.ts --answer),
-# which the deployed builder must match. All of it in one file, uploaded as
-# an artifact: tar keeps the image context's file times at 0, which keep an
-# unchanged builder's image layers the same.
+# which the deployed builder must match. All of it in one tar file, which
+# keeps the image context's file times at 0 (they keep an unchanged
+# builder's image layers the same), uploaded as it is, not zipped.
 #
 # For a job that holds no secret and can't ask for an OIDC token (Deploy
 # platform's build, and CI's admin-build for every pull request): what the
-# build runs reaches nothing but this artifact. A build knows nothing of
-# the account: the deploy fills that in (scripts/cf-deploy.ts), from the
-# artifact, which it takes by its id.
+# build runs reaches nothing but this artifact. The deploy takes it by its
+# id, as untrusted input (scripts/platform-artifact.ts): only these outputs,
+# and of each Worker's only its code and static files; the Worker's config
+# is the deploy's own (scripts/cf-deploy.ts).
 name: Build the platform
 description: Build the deployer and the admin, and staging's package builder's image context, for a stage, into an artifact
 
@@ -59,10 +60,12 @@ runs:
           built+=(packages/builder/image packages/builder/smoke-answer.json)
         fi
         tar -cf "$RUNNER_TEMP/platform-$STAGE.tar" "${built[@]}"
+    # Named by the file. Kept 7 days: a production deploy waits for a second
+    # person's approval, which can take a weekend.
     - id: upload
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
-        name: platform-${{ inputs.stage }}
         path: ${{ runner.temp }}/platform-${{ inputs.stage }}.tar
+        archive: false
         if-no-files-found: error
-        retention-days: 1
+        retention-days: 7

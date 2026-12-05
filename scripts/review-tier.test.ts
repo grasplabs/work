@@ -88,7 +88,7 @@ describe("ranking a pull request's complexity", () => {
 });
 
 describe("the Security floor", () => {
-  it("marks sign-in, CI and its actions, the release scripts, the repository's rules and environments, what's installed and this classifier as Security", () => {
+  it("marks sign-in, everything under .github, patched dependencies, the scripts that release, deploy or hold secrets, what's installed and this classifier as Security", () => {
     for (const filename of [
       "apps/core/src/auth/claims.ts",
       ".github/workflows/ci.yml",
@@ -97,6 +97,19 @@ describe("the Security floor", () => {
       "scripts/release/upload-release.ts",
       ".github/rulesets/main.json",
       ".github/environments/production.json",
+      ".github/renovate.json5",
+      "patches/esbuild-wasm@0.28.2.patch",
+      "scripts/cf-deploy.ts",
+      "scripts/cf-worker.ts",
+      "scripts/store-secrets.ts",
+      "scripts/store-secrets-lib.ts",
+      "scripts/wrangler-deploy.ts",
+      "scripts/wrangler-deploy-config.ts",
+      "scripts/platform-names.ts",
+      "scripts/platform-artifact.ts",
+      "scripts/builder-smoke.ts",
+      "scripts/model-files.ts",
+      "scripts/github-setup.ts",
       ".github/CODEOWNERS",
       "pnpm-workspace.yaml",
       "pnpm-lock.yaml",
@@ -139,6 +152,9 @@ describe("the Security floor", () => {
       "apps/core/test/permissions.test.ts",
       "apps/core/src/chat-messages.ts",
       "packages/shared/src/audit-log.ts",
+      "scripts/dev.ts",
+      "scripts/release/upload-release.test.ts",
+      "scripts/platform-artifact.test.ts",
     ]) {
       expect(assess([changed(filename, 1)]).security).toBeFalsy();
     }
