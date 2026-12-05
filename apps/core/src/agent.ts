@@ -504,8 +504,6 @@ export interface QuestionBuilt {
   plan: string;
   app?: { id: string; name: string } | undefined;
   workflow?: { id: string; name: string } | undefined;
-  /** The project they were made in, if any. */
-  project?: string | undefined;
 }
 
 /** What a question is about, as core found each by name (`ChatsApi.send`). */
@@ -527,11 +525,7 @@ const makeNoteText = ({ kind }: ChatMake): string =>
   `The person started this chat from "Make something", to make ${kind === "app" ? "an App: a page their team opens" : "a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
 
 /** What the model reads beside Build it: what was made, and building it. */
-export const builtNoteText = ({
-  app,
-  workflow,
-  project,
-}: QuestionBuilt): string => {
+export const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {
   const made = [
     ...(app === undefined
       ? []
@@ -541,7 +535,7 @@ export const builtNoteText = ({
       : [`the workflow ${JSON.stringify(workflow.name)} (${workflow.id})`]),
   ].join(" and ");
   return [
-    `The person said Build it to your plan. Grasp made ${made}${project === undefined ? "" : ` in their project ${project}`}, owned by them. Build them now, as the plan says, without asking more questions.`,
+    `The person said Build it to your plan. Grasp made ${made}, owned by them. Build them now, as the plan says, without asking more questions.`,
     ...(app === undefined
       ? []
       : [
