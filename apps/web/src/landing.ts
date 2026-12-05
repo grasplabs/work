@@ -21,7 +21,8 @@ const behindOn = new WeakSet<object>();
  * what core said as the tab's connection opened, beside who is signed in
  * (`openedBehind`), serves once it is behind, with no call of its own.
  * Core out of reach for it holds nobody: each page then shows its own
- * reads failing.
+ * reads failing. Unless core had just said it isn't behind: asking again
+ * then failing holds them still.
  */
 export const onboardingIsBehind = async (
   core: Pick<CoreConnection, "withSession" | "openedBehind">
@@ -29,9 +30,11 @@ export const onboardingIsBehind = async (
   if (behindOn.has(core)) {
     return true;
   }
+  let opened: boolean | undefined;
   try {
+    opened = await core.openedBehind();
     const behind =
-      (await core.openedBehind()) === true ||
+      opened === true ||
       (await readWithin(
         core,
         async (session) => await session.onboarding.behind()
@@ -41,7 +44,7 @@ export const onboardingIsBehind = async (
     }
     return behind;
   } catch {
-    return true;
+    return opened !== false;
   }
 };
 

@@ -66,6 +66,8 @@ type Answer =
 interface Fake {
   readonly answer: Answer;
   disposed: boolean;
+  /** Whether the page let go of the person's session on it. */
+  sessionDisposed: boolean;
   /** Breaks it, as a dropped socket does. */
   break: () => void;
   /** Breaks it as core does once the session ended (close code 4401). */
@@ -116,6 +118,10 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
       let silent = false;
       const held: (() => void)[] = [];
       const session = {
+        [Symbol.dispose]: () => {
+          // oxlint-disable-next-line no-use-before-define -- set below, before anyone lets go of it
+          fake.sessionDisposed = true;
+        },
         whoami: async () => {
           asked.push("whoami");
           if (typeof answer !== "object") {
@@ -134,6 +140,7 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
       const fake: Fake = {
         answer,
         disposed: false,
+        sessionDisposed: false,
         break: () => {
           broken?.(new Error(socketClosed));
         },
@@ -501,6 +508,20 @@ describe("the tab's one connection to core", () => {
     }).toThrow(AggregateError);
     expect(after.told).toStrictEqual(["signed-out"]);
     expect(ended).toStrictEqual(["page reloads"]);
+  });
+
+  it("lets go of the session core handed out when it then won't say who it is for, and counts nobody signed in", async () => {
+    const { core, opened } = tab([{ userId: "one", gone: true }]);
+
+    const refused = await refusal(core.session());
+
+    expect({
+      refused,
+      sessionDisposed: opened[0]?.sessionDisposed,
+    }).toStrictEqual({
+      refused: "auth.unauthenticated",
+      sessionDisposed: true,
+    });
   });
 
   it("lets go of a connection that answers after the session ended", async () => {

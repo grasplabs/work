@@ -35,8 +35,8 @@ const endedErrors: Readonly<Record<SessionEnded, () => Error>> = {
 const closedError = (): Error =>
   new Error("The page closed its connection to core.");
 
-/** Lets go of a connection, which may be broken already. */
-const disposeQuietly = (core: RpcStub<CoreApi>): void => {
+/** Lets go of a connection or a stub on it, which may be broken already. */
+const disposeQuietly = (core: Disposable): void => {
   try {
     core[Symbol.dispose]();
   } catch {
@@ -82,7 +82,8 @@ const unlessFailed = async <T>(asked: Promise<T>): Promise<T | undefined> => {
  * and core makes it once that result is there. With `withBehind`, whether
  * the company's onboarding is behind it goes in the same round trip, its
  * answer not waited for, so the connection never waits on it. Refused for
- * nobody.
+ * nobody, the session let go of when core handed one out and then refused
+ * to say whose it is.
  */
 const signedIn = async (
   api: RpcStub<CoreApi>,
@@ -92,11 +93,18 @@ const signedIn = async (
   const behind = withBehind
     ? unlessFailed(authenticated.onboarding.behind())
     : undefined;
-  const [session, person] = await Promise.all([
+  const [session, person] = await Promise.allSettled([
     authenticated,
     authenticated.whoami(),
   ]);
-  return { api, session, person, behind };
+  if (session.status === "rejected") {
+    throw session.reason;
+  }
+  if (person.status === "rejected") {
+    disposeQuietly(session.value);
+    throw person.reason;
+  }
+  return { api, session: session.value, person: person.value, behind };
 };
 
 /**
@@ -228,6 +236,15 @@ export interface CoreConnectionOptions {
    * (`endedBySignOut`): a stand-in in tests.
    */
   signedOut?: (api: RpcStub<CoreApi>) => boolean;
+  /**
+   * Whether the tab's first connection asks whether the company's
+   * onboarding is behind it, in the round trip that opens it
+   * (`openedBehind`): where the page the tab opened on asks it at once,
+   * the shell's (app-routes.tsx). Nowhere else: each call of Grasp's staff
+   * is in the client's audit log. Asked as the first connection opens;
+   * never when not given.
+   */
+  asksOnboarding?: () => boolean;
 }
 
 /** The page's time, and whether the tab is in front, for the heartbeat. */
@@ -324,6 +341,7 @@ export class CoreConnection {
   readonly #clock: PageClock;
   readonly #checkHost: () => Promise<HostCheck>;
   readonly #signedOut: (api: RpcStub<CoreApi>) => boolean;
+  readonly #asksOnboarding: () => boolean;
   #closed = false;
   /** Refuses whoever waits for a connection once the connection closed. */
   readonly #closing = new AbortController();
@@ -365,6 +383,7 @@ export class CoreConnection {
     clock = pageClock,
     checkHost = fetchHost,
     signedOut = endedBySignOut,
+    asksOnboarding = () => false,
   }: CoreConnectionOptions) {
     this.#onSessionEnded = onSessionEnded;
     this.#connectCore = connect;
@@ -372,6 +391,7 @@ export class CoreConnection {
     this.#clock = clock;
     this.#checkHost = checkHost;
     this.#signedOut = signedOut;
+    this.#asksOnboarding = asksOnboarding;
   }
 
   /** Whether core answers, as the connection last found ({@link CoreReach}). */
@@ -431,11 +451,15 @@ export class CoreConnection {
   /**
    * Whether the company's onboarding was behind it as the tab's first
    * connection opened, as core said beside who is signed in, waited for as
-   * `api` is: undefined on any later connection, for nobody signed in, and
-   * when core couldn't say.
+   * `api` is. Handed out once: undefined after that, on any later
+   * connection, for nobody signed in, where it wasn't asked
+   * (`asksOnboarding`), and when core couldn't say. Once only, so an
+   * answer that never comes is waited for once, never on every page.
    */
   async openedBehind(signal = deadline()): Promise<boolean | undefined> {
-    const { behind } = await this.#current(signal, {});
+    const connected = await this.#current(signal, {});
+    const { behind } = connected;
+    connected.behind = undefined;
     return behind === undefined
       ? undefined
       : await unlessAborted(behind, signal);
@@ -810,7 +834,10 @@ export class CoreConnection {
         // Whether the onboarding is behind the company on the first only:
         // the shell's first page needs it beside who is signed in.
         // oxlint-disable-next-line no-await-in-loop -- one attempt at a time
-        connected = await answered(api, this.#person === undefined);
+        connected = await answered(
+          api,
+          this.#person === undefined && this.#asksOnboarding()
+        );
       } catch {
         disposeQuietly(api);
         this.#setReach("unreachable");
