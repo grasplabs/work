@@ -61,8 +61,8 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 // - Two proposals at once: the number is taken in the insert itself, one
 //   above the connector's highest, behind a unique index.
 // - An act retried after its answer was lost: answered as done, with no
-//   second event, only when nothing happened since its page, or the one
-//   act since was on its version, with its outcome (`isRetry`).
+//   second event, only when its outcome holds and at most one act
+//   happened since its page (`isRetry`).
 // - Code that imports as it runs, or is larger than a D1 row holds:
 //   refused before it is loaded.
 // - On plain workerd the Worker Loader enforces no CPU limit, so code read
@@ -241,38 +241,25 @@ const madeFrom = (id: string): Record<string, SQL> => ({
 });
 
 /**
- * The connector's state after an act was not made, for telling a retry
- * from a stale act (`isRetry`).
- */
-const connectorStateOf = async (db: ReturnType<typeof drizzle>, id: string) => {
-  const [state] = await db
-    .select({
-      revision: clientConnectors.revision,
-      decidedVersion: clientConnectors.decidedVersion,
-      liveVersion: clientConnectors.liveVersion,
-    })
-    .from(clientConnectors)
-    .where(eq(clientConnectors.id, id));
-  return state;
-};
-
-/**
- * Whether an act on `version` from a page at revision `revision`, not
- * made now, was made already: its outcome holds (`outcomeHolds`), and
- * nothing happened since the page, or the one act since was on this
- * version, so it was this act or one exactly like it, from the same
- * state. Anything else happened since: the act is stale.
+ * Whether an act from a page at revision `revision`, not made now, was
+ * made already: its outcome holds (`outcomeHolds`), read in the same
+ * statement as the connector's revision now (`now`), and at most one act
+ * happened since the page. With none since, the act changed nothing, from
+ * a state that already had its outcome. With one since, that one gave it
+ * its outcome, so it was this act or one exactly like it: an approval
+ * sets the live version, and a withdrawal clears it and touches no other
+ * version's status, so an act on another version leaves this act's
+ * outcome as the page showed it, where it held already. Two or more since:
+ * the act is stale.
  */
 const isRetry = (
-  state: Awaited<ReturnType<typeof connectorStateOf>>,
-  version: string,
+  now: number | undefined,
   revision: number,
   outcomeHolds: boolean
 ): boolean =>
-  state !== undefined &&
+  now !== undefined &&
   outcomeHolds &&
-  (state.revision === revision ||
-    (state.revision === revision + 1 && state.decidedVersion === version));
+  (now === revision || now === revision + 1);
 
 /**
  * Keeps a version of client connector `id` that a builder or an admin
@@ -356,14 +343,14 @@ export const proposeConnectorVersion = async (
     { from: oneRow, where: isNew, counted: { number: nextNumberOf(id) } },
     [
       // Written once (0055's triggers refuse a second row of its ID, even
-      // one that would be ignored): only when it isn't there yet.
+      // one that would be ignored): only with a new version, and only when
+      // it isn't there yet.
       db.insert(clientConnectors).select(
         sql`SELECT ${inColumnOrder(clientConnectors, {
           id: sql`${id}`,
           liveVersion: sql`NULL`,
           revision: sql`0`,
-          decidedVersion: sql`NULL`,
-        })} WHERE NOT EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${id})`
+        })} WHERE ${isNew} AND NOT EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${id})`
       ),
       db.insert(connectorVersions).select(
         sql`SELECT ${inColumnOrder(connectorVersions, {
@@ -432,8 +419,9 @@ export const proposeConnectorVersion = async (
  * its code is still the code whose full hash the admin was shown, and the
  * connector is still at the revision their page showed. The version live
  * before stays approved, superseded. Its event names who proposed it
- * beside who approved it, and what it was approved from (`madeFrom`). The same approval retried after
- * its answer was lost is done, with no second event (`isRetry`).
+ * beside who approved it, and what it was approved from (`madeFrom`).
+ * The same approval retried after its answer was lost is done, with no
+ * second event (`isRetry`).
  *
  * An admin may approve a version they proposed themselves: a company may
  * have one admin. To refuse it, add `ne(connectorVersions.createdBy,
@@ -521,7 +509,6 @@ export const approveConnectorVersion = async (
         .set({
           liveVersion: version,
           revision: sql`${clientConnectors.revision} + 1`,
-          decidedVersion: version,
         })
         .where(and(eq(clientConnectors.id, id), approved)),
     ]
@@ -529,19 +516,17 @@ export const approveConnectorVersion = async (
   if (recorded) {
     return;
   }
-  const [kept] = await db
-    .select({ id: connectorVersions.id })
-    .from(connectorVersions)
-    .where(named);
-  const state = await connectorStateOf(db, id);
-  if (
-    !isRetry(
-      state,
-      version,
-      revision,
-      kept !== undefined && state?.liveVersion === version
+  // One statement: the connector's revision and whether this version is
+  // live, as one state.
+  const [now] = await db
+    .select({ revision: clientConnectors.revision })
+    .from(clientConnectors)
+    .innerJoin(
+      connectorVersions,
+      eq(connectorVersions.id, clientConnectors.liveVersion)
     )
-  ) {
+    .where(and(eq(clientConnectors.id, id), named));
+  if (!isRetry(now?.revision, revision, now !== undefined)) {
     await refuse(
       env,
       person,
@@ -559,8 +544,8 @@ export const approveConnectorVersion = async (
  * Withdrawing the live version leaves the connector with none until an
  * admin approves one: nothing falls back to an older one, which may be
  * what was wrong. All in one transaction with its event, which records
- * what it was withdrawn from (`madeFrom`). The same withdrawal retried after
- * its answer was lost is done, with no second event (`isRetry`).
+ * what it was withdrawn from (`madeFrom`). The same withdrawal retried
+ * after its answer was lost is done, with no second event (`isRetry`).
  */
 export const withdrawConnectorVersion = async (
   env: Env,
@@ -630,7 +615,6 @@ export const withdrawConnectorVersion = async (
         .set({
           liveVersion: sql`CASE WHEN ${clientConnectors.liveVersion} = ${versionId} THEN NULL ELSE ${clientConnectors.liveVersion} END`,
           revision: sql`${clientConnectors.revision} + 1`,
-          decidedVersion: versionId,
         })
         .where(and(eq(clientConnectors.id, id), withdrawn)),
       db
@@ -642,13 +626,18 @@ export const withdrawConnectorVersion = async (
   if (recorded) {
     return;
   }
+  // One statement: the version and its connector's revision, as one state.
   const [row] = await db
     .select({
-      id: connectorVersions.id,
       status: connectorVersions.status,
       createdBy: connectorVersions.createdBy,
+      revision: clientConnectors.revision,
     })
     .from(connectorVersions)
+    .innerJoin(
+      clientConnectors,
+      eq(clientConnectors.id, connectorVersions.connector)
+    )
     .where(numbered);
   // Not theirs to withdraw, whatever its status now.
   if (
@@ -664,11 +653,7 @@ export const withdrawConnectorVersion = async (
       roleErrors.create("role.forbidden")
     );
   }
-  const state = await connectorStateOf(db, id);
-  if (
-    row === undefined ||
-    !isRetry(state, row.id, revision, row.status === "withdrawn")
-  ) {
+  if (!isRetry(row?.revision, revision, row?.status === "withdrawn")) {
     await refuse(
       env,
       person,

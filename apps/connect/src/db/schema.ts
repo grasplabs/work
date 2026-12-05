@@ -341,10 +341,11 @@ export const connectorVersions = sqliteTable(
  * is proposed. Its title is its versions' manifests', never kept here; who
  * made it and when are its first version's. Migration 0055's triggers
  * write it once, with no live version at revision 0 (no second row of its
- * ID, an `INSERT OR REPLACE` too), never change its ID, never delete it
- * while a version is live, and move its live pointer, its revision and
- * the version decided last only together, the revision by one: by an
- * approval or a withdrawal, each audited.
+ * ID, an `INSERT OR REPLACE` too), never change its ID or delete it, and
+ * move its live pointer only as its revision moves, by one: by an
+ * approval or a withdrawal, each audited. A rebuild of this
+ * table drops its triggers: the migration that rebuilds it creates them
+ * again.
  */
 export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
@@ -362,14 +363,6 @@ export const clientConnectors = sqliteTable("client_connectors", {
    * connector moved on from since is stale.
    */
   revision: integer().notNull().default(0),
-  /**
-   * The version the last approval or withdrawal decided on: with the
-   * revision, what tells the retry of an act whose answer was lost (the
-   * one act since its page, on its version) from a later one.
-   */
-  decidedVersion: text("decided_version").references(
-    () => connectorVersions.id
-  ),
 });
 
 /**

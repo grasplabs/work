@@ -41,9 +41,7 @@ CREATE TABLE `client_connectors` (
 	`id` text PRIMARY KEY NOT NULL,
 	`live_version` text,
 	`revision` integer DEFAULT 0 NOT NULL,
-	`decided_version` text,
-	FOREIGN KEY (`live_version`) REFERENCES `connector_versions`(`id`) ON UPDATE no action ON DELETE no action,
-	FOREIGN KEY (`decided_version`) REFERENCES `connector_versions`(`id`) ON UPDATE no action ON DELETE no action
+	FOREIGN KEY (`live_version`) REFERENCES `connector_versions`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
 -- The triggers below are not in `schema.ts`, which drizzle-kit can't
@@ -85,27 +83,25 @@ END;--> statement-breakpoint
 -- and stays approved while it is live: approving sets the status before
 -- the pointer, withdrawing clears the pointer before the status. The
 -- connector is written once, with no pointer at revision 0, keeps its ID,
--- and is never deleted while a version is live. Its pointer, its revision
--- and the version decided last move only together, the revision by one,
--- as an approval or a withdrawal moves them, each with its audit event.
+-- and is never deleted: its versions are kept, and a connector written
+-- again would be back at revision 0, where a page from before could act
+-- again. Its pointer moves only as its revision moves, by one, as an
+-- approval or a withdrawal moves them, each with its audit event.
 CREATE TRIGGER `client_connectors_written_once` BEFORE INSERT ON `client_connectors`
-WHEN NEW.`live_version` IS NOT NULL OR NEW.`revision` IS NOT 0 OR NEW.`decided_version` IS NOT NULL OR EXISTS (SELECT 1 FROM `client_connectors` WHERE `id` = NEW.`id`)
+WHEN NEW.`live_version` IS NOT NULL OR NEW.`revision` IS NOT 0 OR EXISTS (SELECT 1 FROM `client_connectors` WHERE `id` = NEW.`id`)
 BEGIN
 	SELECT RAISE(ABORT, 'a live version is set only by an approval');
 END;--> statement-breakpoint
 CREATE TRIGGER `client_connectors_id_kept` BEFORE UPDATE OF `id` ON `client_connectors`
 BEGIN
-	SELECT RAISE(ABORT, 'a live version is set only by an approval');
+	SELECT RAISE(ABORT, 'client connectors are kept');
 END;--> statement-breakpoint
-CREATE TRIGGER `client_connectors_kept_while_live` BEFORE DELETE ON `client_connectors`
-WHEN OLD.`live_version` IS NOT NULL
+CREATE TRIGGER `client_connectors_kept` BEFORE DELETE ON `client_connectors`
 BEGIN
-	SELECT RAISE(ABORT, 'a live version is set only by an approval');
+	SELECT RAISE(ABORT, 'client connectors are kept');
 END;--> statement-breakpoint
-CREATE TRIGGER `client_connectors_acts` BEFORE UPDATE OF `live_version`, `revision`, `decided_version` ON `client_connectors`
+CREATE TRIGGER `client_connectors_acts` BEFORE UPDATE OF `live_version`, `revision` ON `client_connectors`
 WHEN NEW.`revision` IS NOT OLD.`revision` + 1
-	OR NEW.`decided_version` IS NULL
-	OR NOT EXISTS (SELECT 1 FROM `connector_versions` WHERE `id` = NEW.`decided_version` AND `connector` = NEW.`id`)
 	OR (NEW.`live_version` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `connector_versions` WHERE `id` = NEW.`live_version` AND `connector` = NEW.`id` AND `status` = 'approved'))
 BEGIN
 	SELECT RAISE(ABORT, 'a live version is an approved version of its connector');

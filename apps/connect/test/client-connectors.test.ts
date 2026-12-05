@@ -1035,6 +1035,41 @@ describe("a client connector's versions", () => {
     });
   });
 
+  it("answers an act whose outcome its page already showed as done, recording nothing: approving the live version, withdrawing a withdrawn one", async () => {
+    const builder = someone("builder");
+    const admin = someone("admin");
+    const liveId = clientConnectorId();
+    const withdrawnId = clientConnectorId();
+    const live = await propose(builder, liveId);
+    await approve(admin, liveId, live);
+    await propose(builder, withdrawnId);
+    await withdraw(builder, withdrawnId, 1);
+    const before = await outcomes();
+
+    const answers = [
+      await refusalOf(async () => {
+        await approve(admin, liveId, live);
+      }),
+      await refusalOf(async () => {
+        await withdraw(builder, withdrawnId, 1);
+      }),
+    ];
+
+    expect({
+      answers,
+      live: await liveOf(liveId),
+      revisions: [await revisionOf(liveId), await revisionOf(withdrawnId)],
+      status: await statusesOf(withdrawnId),
+      outcomes: await outcomes(),
+    }).toStrictEqual({
+      answers: ["kept", "kept"],
+      live: live.id,
+      revisions: [1, 1],
+      status: ["withdrawn"],
+      outcomes: before,
+    });
+  });
+
   it("refuses an act sent again after someone else changed the connector, even back to the state its page showed", async () => {
     const builder = someone("builder");
     const adminA = someone("admin");
@@ -1256,7 +1291,7 @@ describe("a client connector's versions", () => {
     });
   });
 
-  it("never changes, replaces or deletes a kept version, writes one only as proposed, and moves a connector's live version only with an act", async () => {
+  it("never changes, replaces or deletes a kept version or its connector, writes a version only as proposed, and moves a connector's live version only with an act", async () => {
     const builder = someone("builder");
     const admin = someone("admin");
     const id = clientConnectorId();
@@ -1266,6 +1301,12 @@ describe("a client connector's versions", () => {
     await approve(admin, id, approved);
     const others = await propose(builder, otherId);
     await approve(admin, otherId, others);
+    // A connector whose live version was withdrawn: written again, it
+    // would be back at revision 0, where a page from before could act.
+    const emptiedId = clientConnectorId();
+    const emptied = await propose(builder, emptiedId);
+    await approve(admin, emptiedId, emptied);
+    await withdraw(admin, emptiedId, 1);
     const insertVersion =
       "INSERT INTO connector_versions (id, connector, code, manifest, provenance, number, status, code_sha256, approved_by, approved_at, created_by, created_at) VALUES (?, ?, 'export default {}', '{}', '{}', ?, ?, ?, ?, ?, 'someone', 0)";
     const statements: [string, ...(string | number | null)[]][] = [
@@ -1333,13 +1374,12 @@ describe("a client connector's versions", () => {
       // the live version's status changed under it, or the pointer moved
       // without its revision.
       [
-        "UPDATE client_connectors SET live_version = ?, revision = revision + 1, decided_version = live_version WHERE id = ?",
+        "UPDATE client_connectors SET live_version = ?, revision = revision + 1 WHERE id = ?",
         proposed.id,
         id,
       ],
       [
-        "UPDATE client_connectors SET live_version = ?, revision = revision + 1, decided_version = ? WHERE id = ?",
-        others.id,
+        "UPDATE client_connectors SET live_version = ?, revision = revision + 1 WHERE id = ?",
         others.id,
         id,
       ],
@@ -1348,9 +1388,10 @@ describe("a client connector's versions", () => {
         approved.id,
       ],
       ["UPDATE client_connectors SET live_version = NULL WHERE id = ?", id],
-      // The connector written again, under another ID, or gone while live.
+      // The connector written again, under another ID, or gone, live or
+      // not.
       [
-        "INSERT OR REPLACE INTO client_connectors (id, live_version, revision, decided_version) VALUES (?, NULL, 0, NULL)",
+        "INSERT OR REPLACE INTO client_connectors (id, live_version, revision) VALUES (?, NULL, 0)",
         id,
       ],
       [
@@ -1359,6 +1400,7 @@ describe("a client connector's versions", () => {
         id,
       ],
       ["DELETE FROM client_connectors WHERE id = ?", id],
+      ["DELETE FROM client_connectors WHERE id = ?", emptiedId],
       [
         "INSERT INTO client_connectors (id, live_version) VALUES (?, ?)",
         clientConnectorId(),
@@ -1377,7 +1419,7 @@ describe("a client connector's versions", () => {
             () => `changed: ${statement}`,
             (error: unknown) =>
               error instanceof Error &&
-              /connector versions never change|a live version is|a client version is written as proposed|CHECK constraint failed/u.test(
+              /connector versions never change|client connectors are kept|a live version is|a client version is written as proposed|CHECK constraint failed/u.test(
                 error.message
               )
           )
@@ -1390,12 +1432,14 @@ describe("a client connector's versions", () => {
       hashes: [row?.code_sha256, second?.code_sha256],
       live: await liveOf(id),
       revision: await revisionOf(id),
+      emptied: await revisionOf(emptiedId),
       numbers: await numbersOf(id),
     }).toStrictEqual({
       refused: statements.map(() => true),
       hashes: [proposed.codeSha256, approved.codeSha256],
       live: approved.id,
       revision: 1,
+      emptied: 2,
       numbers: [1, 2],
     });
   });

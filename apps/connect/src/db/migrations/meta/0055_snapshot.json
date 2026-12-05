@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "983df61e-4574-4063-a237-ec51927034b9",
+  "id": "d20f2642-bdbf-4376-8219-75845d21ce66",
   "prevId": "d3f69ad6-d834-46c8-b4a3-4c0791196617",
   "tables": {
     "ai_provider_keys": {
@@ -252,13 +252,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "decided_version": {
-          "name": "decided_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {},
@@ -269,19 +262,6 @@
           "tableTo": "connector_versions",
           "columnsFrom": [
             "live_version"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "client_connectors_decided_version_connector_versions_id_fk": {
-          "name": "client_connectors_decided_version_connector_versions_id_fk",
-          "tableFrom": "client_connectors",
-          "tableTo": "connector_versions",
-          "columnsFrom": [
-            "decided_version"
           ],
           "columnsTo": [
             "id"
