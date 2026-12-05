@@ -92,30 +92,8 @@ const forget = async (origin: string, signal: AbortSignal): Promise<void> => {
 };
 
 /**
- * Unloads `frame`, one of this page's: its document goes (an App's frame
- * keeps a database open, and would write back what its address forgets),
- * and an empty one takes its place. The element stays, for the page that
- * rendered it to take away as the tab loads again, signed out. Settles
- * once the empty document loaded, or `signal` gave up.
- */
-const unload = async (
-  frame: HTMLIFrameElement,
-  signal: AbortSignal
-): Promise<void> => {
-  const blank = Promise.withResolvers<boolean>();
-  frame.addEventListener("load", () => {
-    blank.resolve(true);
-  });
-  onAbort(signal, () => {
-    blank.resolve(false);
-  });
-  frame.src = "about:blank";
-  await blank.promise;
-};
-
-/**
  * Has every App's address this browser opened forget what it kept here,
- * then forgets them: first every App's frame on this page is unloaded, so
+ * then forgets them: first every App's frame is taken off this page, so
  * none holds what its address keeps open, then each address's page that
  * forgets runs; settles once each said so, or after `forgetMs`. Only after
  * the session ended: those pages forget nothing while it stands.
@@ -124,12 +102,12 @@ export const forgetAppAddresses = async (): Promise<void> => {
   const late = AbortSignal.timeout(forgetMs);
   try {
     // Every frame of this page is an App's: Grasp's own page frames
-    // nothing else (its `frame-src`).
-    await Promise.all(
-      Array.from(document.querySelectorAll("iframe"), async (frame) => {
-        await unload(frame, late);
-      })
-    );
+    // nothing else (its `frame-src`). Taken off the page, its document
+    // goes at once, holding nothing open and asking nobody whether it may
+    // leave; the page loads again once this is done.
+    for (const frame of document.querySelectorAll("iframe")) {
+      frame.remove();
+    }
     await Promise.all(
       remembered().map(async (origin) => {
         await forget(origin, late);

@@ -45,6 +45,11 @@ const AppsAddressView = ({ address }: { address: AppsAddressSettings }) => {
           {t`No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it.`}
         </RowAlert>
       ) : null}
+      {origin !== null && address.sharesSite ? (
+        <RowAlert variant="warning">
+          {t`Apps share a domain with Grasp here, which keeps them less apart from it than a domain of their own would. Whoever installed Grasp can give them one.`}
+        </RowAlert>
+      ) : null}
     </>
   );
 };

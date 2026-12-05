@@ -3480,6 +3480,10 @@ msgstr "Las aplicaciones aún no se pueden abrir porque su dirección no está c
 msgid "Apps it works in"
 msgstr "Apps en las que trabaja"
 
+#: src/settings/apps-address.tsx
+msgid "Apps share a domain with Grasp here, which keeps them less apart from it than a domain of their own would. Whoever installed Grasp can give them one."
+msgstr "Aquí las aplicaciones comparten dominio con Grasp, así que quedan menos separadas de Grasp que en un dominio propio. Quien instaló Grasp puede darles uno propio."
+
 #: src/routes/guest.tsx
 msgid "Apps shared with you"
 msgstr "Apps compartidas contigo"

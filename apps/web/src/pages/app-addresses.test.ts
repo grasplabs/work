@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { forgetAppAddresses, rememberAppAddress } from "./app-addresses.ts";
 
 // Signing out has every App's address this browser opened forget what it
-// kept, every App frame on the page unloaded first, all within one bound
-// (app-addresses.ts). The way it could fail: the frames' unloading uses
-// the whole bound, and an address that never answers then holds sign-out
-// for ever, as an abort that came before it is never told again.
+// kept, every App frame taken off the page first, all within one bound
+// (app-addresses.ts). The ways it could fail: a frame of an App left on
+// the page, holding what its address keeps open; and an address that
+// never answers holding sign-out for ever.
 
 describe("forgetting the Apps' addresses at sign-out", () => {
   afterEach(() => {
@@ -16,23 +16,21 @@ describe("forgetting the Apps' addresses at sign-out", () => {
   });
 
   it(
-    "ends within its bound when an App frame never unloads and an address never answers",
+    "takes every App frame off the page, and ends within its bound when an address never answers",
     { timeout: 15_000 },
     async () => {
       rememberAppAddress("https://quiet.apps.example");
-      // A frame of the page that loads nothing new, however it is sent.
-      const stuck = document.createElement("iframe");
-      Object.defineProperty(stuck, "src", {
-        get: () => "",
-        set: () => {},
-      });
-      document.body.append(stuck);
+      const open = document.createElement("iframe");
+      document.body.append(open);
 
       // Its bound is five seconds of the browser's own clock, which no
       // test's fake timers stand still.
       await forgetAppAddresses();
 
-      expect(localStorage.getItem("grasp.app-addresses")).toBeNull();
+      expect({
+        onPage: open.isConnected,
+        remembered: localStorage.getItem("grasp.app-addresses"),
+      }).toStrictEqual({ onPage: false, remembered: null });
     }
   );
 });
