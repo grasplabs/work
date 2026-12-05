@@ -73,7 +73,10 @@ export const notLoaded = (
   return { state: "refused", message: failureText(error) };
 };
 
-/** The reads `loadFromCore` started that came back without their data. */
+/** Every read `loadFromCore` started, as it handed it on. */
+const reads = new WeakSet<Promise<unknown>>();
+
+/** Those of them that came back without their data. */
 const failed = new WeakSet<Promise<unknown>>();
 
 /**
@@ -99,6 +102,7 @@ export const loadFromCore = <T,>(
   const signal =
     left === undefined ? deadline() : AbortSignal.any([deadline(), left]);
   const { promise, resolve } = Promise.withResolvers<Loaded<T>>();
+  reads.add(promise);
   void (async () => {
     try {
       const data = await readWithin(
@@ -122,11 +126,14 @@ const notLoadedStates = new Set<string>(["offline", "missing", "refused"]);
  * Whether what a route's loader returned holds a read that didn't load:
  * a `Loaded` without its data, or one handed on unawaited that came back
  * so, in it or a field or two down. A preload holding one isn't kept for
- * the click (navigation.ts). A read's data is never looked into.
+ * the click (navigation.ts). A read's data is never looked into. A promise
+ * other than the one `loadFromCore` handed on (a helper's `async` around
+ * it) can't be told while it waits, so it counts as not loaded: the click
+ * reads it again rather than show a failure kept from the pointer.
  */
 export const hasNotLoaded = (value: unknown, depth = 0): boolean => {
   if (value instanceof Promise) {
-    return failed.has(value);
+    return !reads.has(value) || failed.has(value);
   }
   if (typeof value !== "object" || value === null || depth > 2) {
     return false;

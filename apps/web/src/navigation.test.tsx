@@ -167,6 +167,7 @@ const shown = async ({
     "notifications.markRead": () => null,
     "unknownOutcomes.listAll": () => [],
     "onboarding.behind": () => true,
+    "boardReport.read": () => null,
   };
   // Who is signed in, and each call of a page, noted; one the test
   // doesn't answer is refused.
@@ -244,6 +245,16 @@ const shown = async ({
     }),
     component: () => <p>Reports</p>,
   });
+  // One whose loader hands on its read through a helper of its own, as
+  // the Runs page's log once did: a promise `loadFromCore` never saw.
+  const readLog = async () =>
+    await loadFromCore(core, async (reached) => await reached.workflows.runs());
+  const log = createRoute({
+    getParentRoute: () => shell,
+    path: "/log",
+    loader: () => ({ log: { read: readLog() } }),
+    component: () => <p>Log</p>,
+  });
   const pages = [
     placed(projectsRoute, "/projects/", shell),
     placed(inboxRoute, "/inbox", shell),
@@ -253,7 +264,7 @@ const shown = async ({
   const signIn = placed(signInRoute, "/sign-in", top);
   const router = createRouter({
     routeTree: top.addChildren([
-      shell.addChildren([start, reports, ...pages]),
+      shell.addChildren([start, reports, log, ...pages]),
       signIn,
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -395,6 +406,21 @@ describe("going from page to page", () => {
     expect(asked).toStrictEqual(["projects.list", "projects.list"]);
   });
 
+  it("shows a page whose unawaited read loaded as its link was pointed at without reading again", async () => {
+    const { asked, router } = await shown();
+    await act(async () => {
+      await router.preloadRoute({ to: "/reports" });
+    });
+    await settled();
+    await act(async () => {
+      // SAFETY: a page of this test's tree, which the app's routes don't name.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      await router.navigate({ to: "/reports" as never });
+    });
+    await settled();
+    expect(asked).toStrictEqual(["boardReport.read"]);
+  });
+
   it("reads a page's unawaited read again on the click when it didn't load as its link was pointed at", async () => {
     const { asked, router } = await shown({ failing: ["boardReport.read"] });
     await act(async () => {
@@ -409,6 +435,22 @@ describe("going from page to page", () => {
     });
     await settled();
     expect(asked).toStrictEqual(["boardReport.read", "boardReport.read"]);
+  });
+
+  it("reads a page's unawaited read again on the click when a helper of its own handed it on", async () => {
+    const { asked, router } = await shown({ failing: ["workflows.runs"] });
+    await act(async () => {
+      await router.preloadRoute({ to: "/log" });
+    });
+    await settled();
+    expect(asked).toStrictEqual(["workflows.runs"]);
+    await act(async () => {
+      // SAFETY: a page of this test's tree, which the app's routes don't name.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      await router.navigate({ to: "/log" as never });
+    });
+    await settled();
+    expect(asked).toStrictEqual(["workflows.runs", "workflows.runs"]);
   });
 
   it("shows the page's own state when the click comes while a read that then fails is still under way", async () => {
