@@ -16,6 +16,7 @@ import type {
   WorkflowBindingTarget,
 } from "@grasp-os/shared/workflow-resources";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -579,8 +580,26 @@ export const revokeWorkflowBinding = async (
 };
 
 /**
+ * Whether an approval serves workflow `id`'s binding `declared`: it is
+ * active and was given for that exact declaration, whichever version
+ * declares it. Each part a value, or a column of the query it is in.
+ */
+export const servesBinding = (
+  id: string | SQLWrapper,
+  declared: { [Part in keyof PinnedBinding]: PinnedBinding[Part] | SQLWrapper }
+): SQL | undefined =>
+  and(
+    eq(workflowBindingApprovals.workflowResourceId, id),
+    eq(workflowBindingApprovals.alias, declared.alias),
+    eq(workflowBindingApprovals.kind, declared.kind),
+    eq(workflowBindingApprovals.contractId, declared.contractId),
+    eq(workflowBindingApprovals.fingerprint, declared.fingerprint),
+    eq(workflowBindingApprovals.status, "active")
+  );
+
+/**
  * The active approval serving `binding`, one of workflow `id`'s, if there
- * is one: given for that exact declaration, whichever version declares it.
+ * is one (`servesBinding`).
  */
 export const approvalServing = async (
   env: Env,
@@ -590,16 +609,7 @@ export const approvalServing = async (
   const row = await drizzle(env.DB)
     .select()
     .from(workflowBindingApprovals)
-    .where(
-      and(
-        eq(workflowBindingApprovals.workflowResourceId, id),
-        eq(workflowBindingApprovals.alias, binding.alias),
-        eq(workflowBindingApprovals.kind, binding.kind),
-        eq(workflowBindingApprovals.contractId, binding.contractId),
-        eq(workflowBindingApprovals.fingerprint, binding.fingerprint),
-        eq(workflowBindingApprovals.status, "active")
-      )
-    )
+    .where(servesBinding(id, binding))
     .get();
   return row === undefined ? undefined : approvalOf(row);
 };
