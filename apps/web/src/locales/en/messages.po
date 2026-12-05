@@ -9672,7 +9672,7 @@ msgid "Interviews finished, day by day"
 msgstr "Interviews finished, day by day"
 
 #: src/projects/project-view.tsx
-#: src/settings/invitations.tsx
+#: src/settings/invite-trigger.tsx
 msgid "Invite"
 msgstr "Invite"
 
@@ -19769,6 +19769,10 @@ msgid "This chat has become too long. Start a new chat to continue."
 msgstr "This chat has become too long. Start a new chat to continue."
 
 #: src/chat/approval-parts.tsx
+msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
+msgstr "This chat has read private information or something other people wrote. Check every value before you approve it."
+
+#: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "This chat has read private information, and this could share it with others."
 
@@ -23796,10 +23800,6 @@ msgstr "Your version runs on test data that only its builders see."
 #: src/apps/app-workspace.tsx
 msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
 msgstr "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
-
-#: src/apps/test-data.tsx
-msgid "Your version runs on test data, and there is none yet."
-msgstr "Your version runs on test data, and there is none yet."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

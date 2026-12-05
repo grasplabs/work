@@ -32,7 +32,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
 
-import type { ClientAdmin } from "../clients/admin.ts";
+import type { ListedAdmin } from "../clients/admin.ts";
 import { AdminsLoading, WithAdmins } from "./admins.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
@@ -173,7 +173,7 @@ const AppsAskedPage = ({
   admins,
   open,
 }: {
-  admins: readonly ClientAdmin[];
+  admins: readonly ListedAdmin[];
   open: string | undefined;
 }) => {
   const apps = askedApps(admins);
@@ -190,7 +190,7 @@ export const AppsAsked = ({
   admins,
   open,
 }: {
-  admins: Deferred<ClientAdmin[] | null> | undefined;
+  admins: Deferred<ListedAdmin[] | null> | undefined;
   open: string | undefined;
 }) => (
   <WithAdmins

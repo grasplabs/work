@@ -69,8 +69,12 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   read again from the same place, staged again with a higher sequence,
 //   and its changes sent again: records twice, nothing lost.
 // - Two syncs reading one source at once: the first holds the source's
-//   lease until its commit. Should it outlive the lease, the second stages
-//   from the same place, replacing the first's page, whose commit is then
+//   lease until its commit. Should it outlive the lease before it kept its
+//   page, it keeps nothing (events.ts keeps a sync's page only under its
+//   lease) and stages nothing over the second's page (the index keeps the
+//   page of the read whose lease ends later). Should it outlive the lease
+//   after keeping its page, the second stages from the same place once
+//   core took that page, replacing the first's, whose commit is then
 //   `stale`: core gets the page twice, nothing lost.
 // - The source dropped, or its owner's erasure begun, while its page was
 //   read: the batch writes nothing, so the index commits nothing, and a
@@ -277,14 +281,17 @@ const stillReadFor = async (
  * committed since fails the source, and each after it waits an hour,
  * failing nothing more. Neither is taken for a read another overtook
  * since it began: the index gives up nothing of the newer read's listing,
- * and the read is `stale`, counting nothing.
+ * and the read is `stale`, counting nothing. Nor is a page of a read whose
+ * lease, ending at `leaseEnds`, another read took since: the index keeps
+ * the newer read's page (`stale`).
  */
 export const readSyncPage = async (
   env: Env,
   sync: DeclaredEvent,
   source: EventSource,
   connection: Connection,
-  budget: RequestBudget
+  budget: RequestBudget,
+  leaseEnds: number
 ): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
   const index = syncIndex(env, {
     connectionId: source.connectionId,
@@ -342,6 +349,7 @@ export const readSyncPage = async (
   );
   const staged = await index.stage({
     ...began,
+    leaseEnds,
     records: hashed,
     deleted: page.deleted,
     kept: page._meta[droppedIdsMetaKey],

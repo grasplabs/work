@@ -350,9 +350,13 @@ test("an App's open preview takes each write of its draft as core pushes the bui
     await write("Count");
 
     // What the page asks of the App's preview, by method, from the moment
-    // its frame shows.
+    // its frame shows. The frame's start is told to core once it is under
+    // way, without waiting (`started`, page-host.ts), so its report may
+    // pass before the frame shows or after: never counted. Another start
+    // would be a frame opened again, and is.
     const asked: string[] = [];
     let showing = false;
+    let startTold = false;
     const page = await pageOf(builder);
     await page.routeWebSocket("**/rpc", (socket) => {
       const toCore = socket.connectToServer();
@@ -360,7 +364,9 @@ test("an App's open preview takes each write of its draft as core pushes the bui
         const method = /"apps","preview","(?<method>\w+)"/u.exec(
           String(message)
         )?.groups?.method;
-        if (showing && method !== undefined) {
+        if (method === "started" && !startTold) {
+          startTold = true;
+        } else if (showing && method !== undefined) {
           asked.push(method);
         }
         toCore.send(message);
@@ -400,12 +406,10 @@ test("an App's open preview takes each write of its draft as core pushes the bui
     ).toHaveCount(0);
     await expect(frame.getByRole("status")).toHaveText("1 in the App");
 
-    // Of the preview, the page read only what its test data bands show
-    // after each write: no build asked for, no frame opened again.
+    // Of the preview, the page read only whether a write emptied its test
+    // data, after each write: no build asked for, no frame opened again.
     expect(
-      asked.filter(
-        (method) => method !== "testDataEmptied" && method !== "tables"
-      )
+      asked.filter((method) => method !== "testDataEmptied")
     ).toStrictEqual([]);
   } finally {
     core[Symbol.dispose]();
@@ -589,38 +593,6 @@ test("a published App's preview takes its chat's first change in place, and each
     await add.click();
     await expect(contacts).toHaveText(["ADA", "GRACE"], { timeout: 10_000 });
     expect(await sameFrame()).toBe(true);
-  } finally {
-    core[Symbol.dispose]();
-  }
-});
-
-test("a builder's preview says it has no test data until a record is added in it, then no more", async ({
-  pageOf,
-}) => {
-  const { builder } = peopleIn("chatPreview");
-  const { core, api } = apiOf(builder);
-  const name = `Contacts ${crypto.randomUUID().slice(0, 8)}`;
-  try {
-    const app = await api.apps.create({ name });
-    await publishApp(api, app.id, contactsApp);
-    await api.apps.setPicture(app.id, 1, cardPicture);
-    const page = await pageOf(builder);
-    await page.goto(`/apps/${app.id}`);
-    const none = page.getByText(
-      "Your version runs on test data, and there is none yet."
-    );
-    await expect(none).toBeVisible({ timeout: 30_000 });
-    const frame = page
-      .getByRole("region", { name: `${name}, your version` })
-      .frameLocator("iframe");
-    await frame.getByLabel("Contact's name").fill("Ada");
-    await frame.getByRole("button", { name: "Add contact" }).click();
-    await expect(
-      frame.getByRole("list", { name: "Contacts" }).getByRole("listitem")
-    ).toHaveText(["Ada"]);
-    // Added in the preview itself, nothing written to the draft: the band
-    // follows the test data.
-    await expect(none).toHaveCount(0);
   } finally {
     core[Symbol.dispose]();
   }

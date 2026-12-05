@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5a6f960b-d4e0-46cd-9198-ea89cf7d57b2",
+  "id": "6d60e76c-a749-4f7e-a228-0a31bf2035d0",
   "prevId": "66b6f678-9f62-4ee1-9975-dab49869169b",
   "tables": {
     "access_revocations": {
@@ -1015,51 +1015,6 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "app_addresses": {
-      "name": "app_addresses",
-      "columns": {
-        "host": {
-          "name": "host",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "app_id": {
-          "name": "app_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "draft": {
-          "name": "draft",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "app_addresses_app_id_apps_id_fk": {
-          "name": "app_addresses_app_id_apps_id_fk",
-          "tableFrom": "app_addresses",
-          "tableTo": "apps",
-          "columnsFrom": [
-            "app_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -3074,6 +3029,45 @@
             "source_id"
           ],
           "name": "brain_hand_overs_producer_source_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "brain_outside_reads": {
+      "name": "brain_outside_reads",
+      "columns": {
+        "subject_type": {
+          "name": "subject_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "first_read_at": {
+          "name": "first_read_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "brain_outside_reads_subject_type_subject_id_pk": {
+          "columns": [
+            "subject_type",
+            "subject_id"
+          ],
+          "name": "brain_outside_reads_subject_type_subject_id_pk"
         }
       },
       "uniqueConstraints": {},
