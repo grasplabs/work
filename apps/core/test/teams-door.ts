@@ -300,20 +300,26 @@ export const failsOnce = async (
 
 /**
  * Teams throttles (429) every post in `conversation` holding `holding`
- * from now on. Core never learns Teams' `retryAfter` (the Chat SDK's Teams
- * adapter reads none off Microsoft's SDK): it tries a throttled post
- * again after its own pause, a second or two at first, on the real clock
- * (channel-conversation.ts `#later`). A post throttled once (`failsOnce`)
- * may be posted by the time a test looks; one throttled so still waits.
+ * until `letGo` is called. Core never learns Teams' `retryAfter` (the Chat
+ * SDK's Teams adapter reads none off Microsoft's SDK): it tries a
+ * throttled post again after its own pause, a second or two at first, on
+ * the real clock (channel-conversation.ts `#later`). A post throttled once
+ * (`failsOnce`) may be posted by the time a test looks; one throttled so
+ * still waits.
  */
-export const throttles = async (
-  conversation: string,
-  holding: string
-): Promise<void> => {
+export const throttles = async (conversation: string, holding: string) => {
   await providers().fetch(botConnectorThrottleUrl, {
     method: "POST",
     body: JSON.stringify({ conversation, holding }),
   });
+  return {
+    letGo: async () => {
+      await providers().fetch(botConnectorThrottleUrl, {
+        method: "POST",
+        body: JSON.stringify({ conversation }),
+      });
+    },
+  };
 };
 
 /** Until Teams refused a post in `conversation` holding `holding` (`failsOnce`, `throttles`). */

@@ -47,8 +47,9 @@ export const botConnectorFake = (bot: {
   const failing: { conversation: string; holding: string; status: number }[] =
     [];
   /**
-   * Posts Teams throttles (429) every time, by what their body holds:
-   * however often core tries one again, and whatever its clock says.
+   * Posts Teams throttles (429) every time, by what their body holds,
+   * until let go (`unthrottle`): however often core tries one again, and
+   * whatever its clock says.
    */
   const throttled: { conversation: string; holding: string }[] = [];
   /** The posts Teams failed so (`failing`, `throttled`), in order. */
@@ -299,9 +300,17 @@ export const botConnectorFake = (bot: {
     failOnce: (conversation: string, holding: string, status = 502) => {
       failing.push({ conversation, holding, status });
     },
-    /** Teams throttles every post in `conversation` holding `holding` from now on. */
+    /** Teams throttles every post in `conversation` holding `holding`, until `unthrottle`. */
     throttle: (conversation: string, holding: string) => {
       throttled.push({ conversation, holding });
+    },
+    /** Teams takes the posts it throttled in `conversation` again. */
+    unthrottle: (conversation: string) => {
+      throttled.splice(
+        0,
+        throttled.length,
+        ...throttled.filter((each) => each.conversation !== conversation)
+      );
     },
     /** Adds to the roster, `<conversation> <user id>` to each member. */
     setMembers: (next: Record<string, unknown>) => {

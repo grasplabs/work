@@ -387,7 +387,8 @@ export const botConnectorFailOnceUrl =
 /**
  * Where tests make Teams throttle posts: POST `{ conversation, holding }`;
  * the Bot Connector answers 429 to every post in that conversation whose
- * body holds `holding` from then on.
+ * body holds `holding` from then on, until `{ conversation }` alone lets
+ * them through again.
  */
 export const botConnectorThrottleUrl =
   "https://bot-connector-control.test/throttle";
@@ -1112,7 +1113,11 @@ const handler = {
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorThrottleUrl)}) {
       const { conversation, holding } = await request.json();
-      botConnector.throttle(conversation, holding);
+      if (holding === undefined) {
+        botConnector.unthrottle(conversation);
+      } else {
+        botConnector.throttle(conversation, holding);
+      }
       return new Response(null, { status: 204 });
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorHoldUrl)}) {

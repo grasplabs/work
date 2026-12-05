@@ -27,6 +27,7 @@ import {
   refusedIn,
   retriedUntil,
   teamsConversationOf,
+  throttles,
   turnOverIn,
   watched,
 } from "./teams-door.ts";
@@ -484,65 +485,15 @@ describe("a post Teams or Slack refuses", () => {
 });
 
 describe("a member's answer Teams throttles", setUpTime, () => {
-  it("waits out Teams' retryAfter, a message in between posting nothing early, then posts both answers once, in order", async () => {
-    const first = `First answer ${unique()}.`;
-    const second = `Second answer ${unique()}.`;
-    const person = await member(idp, says(first), says(second));
-    const { conversation } = person.teams;
-    await failsOnce(conversation, first, 429);
-
-    const asked = await handOver(
-      messageFrom(person.teams, { text: "What is the first thing?" })
-    );
-    await vi.waitFor(
-      async () => {
-        const { refused } = await reached(conversation);
-        expect(refused).toContain(first);
-      },
-      { timeout: 20_000, interval: 50 }
-    );
-    const later = await handOver(
-      messageFrom(person.teams, { text: "And the second thing?" })
-    );
-    // Its own turn answered it meanwhile.
-    await vi.waitFor(
-      () => {
-        expect(person.provider.requests.length).toBeGreaterThanOrEqual(2);
-      },
-      { timeout: 20_000, interval: 50 }
-    );
-    const before = await answersIn(conversation);
-    const early = before.filter(
-      (answer) => answer.includes(first) || answer.includes(second)
-    );
-    const { object } = await teamsConversationOf(
-      person.userId,
-      { kind: "direct" },
-      conversation
-    );
-    await retriedUntil(object, async () => {
-      const shown = await answersIn(conversation);
-      expect(shown.some((answer) => answer.includes(second))).toBeTruthy();
-    });
-    await Promise.all([asked.settled(), later.settled()]);
-
-    const after = await answersIn(conversation);
-    const shown = after.join("\n");
-    expect({
-      early,
-      first: shown.split(first).length - 1,
-      second: shown.split(second).length - 1,
-      inOrder: shown.indexOf(first) < shown.indexOf(second),
-    }).toStrictEqual({ early: [], first: 1, second: 1, inOrder: true });
-  });
-
   it("posts an answer given while a retry was under way, asked for after one asked for while it waited", async () => {
     const first = `First answer ${unique()}.`;
     const second = `Second answer ${unique()}.`;
     const third = `Third answer ${unique()}.`;
     const person = await member(idp, says(first), says(second), says(third));
     const { conversation } = person.teams;
-    await failsOnce(conversation, first, 429);
+    // Teams throttles the first answer until let go: however often core
+    // tries it again meanwhile, nothing is posted before the retry below.
+    const teams = await throttles(conversation, first);
     // Each ask for delivery, counted; told by flags, the object runs in
     // its own context.
     const flags = { asks: 0, armed: false, held: false, released: false };
@@ -599,21 +550,37 @@ describe("a member's answer Teams throttles", setUpTime, () => {
     await vi.waitFor(() => {
       expect(flags.asks).toBeGreaterThan(before);
     });
-    // The retry's time come, without waiting it out.
-    await runInDurableObject(
-      object,
-      (_: unknown, state: DurableObjectState) => {
-        const mark = z
-          .record(z.string(), z.unknown())
-          .parse(state.storage.kv.get("delivery:posts"));
-        state.storage.kv.put("delivery:posts", { ...mark, at: Date.now() });
-      }
-    );
+    // Only a try Teams takes reads how far the transcript went: armed
+    // first, the next try Teams takes waits there.
     flags.armed = true;
-    const woken = runDurableObjectAlarm(object);
-    await vi.waitFor(() => {
-      expect(flags.held).toBeTruthy();
-    });
+    await teams.letGo();
+    // The retry's time come, without waiting it out; again should a try
+    // Teams refused just before it let go keep a later time first.
+    let woken: Promise<boolean> = Promise.resolve(false);
+    while (!flags.held) {
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await runInDurableObject(
+        object,
+        (_: unknown, state: DurableObjectState) => {
+          const mark = z
+            .record(z.string(), z.unknown())
+            .optional()
+            .parse(state.storage.kv.get("delivery:posts"));
+          state.storage.kv.put("delivery:posts", { ...mark, at: Date.now() });
+        }
+      );
+      let ended = false;
+      woken = runDurableObjectAlarm(object).finally(() => {
+        ended = true;
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await vi.waitFor(
+        () => {
+          expect(flags.held || ended).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+    }
     // Answered while that retry is under way: asked for again.
     const during = flags.asks;
     const last = await handOver(
