@@ -154,9 +154,11 @@ const routeAnswers = async (cookie?: string) => ({
   }),
 });
 
-/** The status Better Auth's list of the organization's teams answers `cookie`. */
-const teamsListed = async (cookie: string): Promise<number> => {
-  const response = await callAuth("/organization/list-teams", cookie);
+/** The status Better Auth's making of a team answers `cookie`. */
+const teamMade = async (cookie: string): Promise<number> => {
+  const response = await callAuth("/organization/create-team", cookie, {
+    name: "Guests",
+  });
   await response.body?.cancel();
   return response.status;
 };
@@ -174,6 +176,7 @@ const recalled = async (personId: string): Promise<string> =>
 describe("a guest", { timeout: 60_000 }, () => {
   it("is answered as nobody signed in by every route but those open to guests, and refused by Better Auth's organization routes", async () => {
     const member = await signedInWithRole(idp, "user");
+    const admin = await signedInWithRole(idp, "admin");
     const guest = await signedInGuest();
 
     const [nobody, asGuest, asMember] = [
@@ -206,7 +209,7 @@ describe("a guest", { timeout: 60_000 }, () => {
         .map(([family]) => family)
     ).toStrictEqual([]);
     await expect(
-      Promise.all([teamsListed(guest.session), teamsListed(member.session)])
+      Promise.all([teamMade(guest.session), teamMade(admin.session)])
     ).resolves.toStrictEqual([403, 200]);
   });
 

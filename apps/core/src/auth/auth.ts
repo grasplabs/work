@@ -1342,8 +1342,7 @@ const createAuth = (
   };
   const auth = betterAuth({
     appName: "Grasp",
-    // The deployment's own address from its config, never the request's:
-    // core is reached on its workers.dev address through the router.
+    // The deployment's own address from its config, never the request's.
     baseURL: config.origin,
     basePath: authBasePath,
     // The SSO plugin calls no IdP on a private address unless it is

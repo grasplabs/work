@@ -40,6 +40,7 @@ import { googleEventsFake } from "./google-events-fake.ts";
 import type { GoogleEventsFake } from "./google-events-fake.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { callTool } from "./tool-calls.ts";
 
 // Google Workspace's connector events: Gmail's history of messages added
 // to the inbox, and a shared drive's changes, read from their recorded
@@ -77,6 +78,17 @@ const reasonOf = (reason: string) =>
         ],
       }
     : { errors: [{ reason }] };
+
+/** Google's 403 for `reason`. */
+const forbiddenFor =
+  (reason: string, headers: Record<string, string> = {}) =>
+  () =>
+    Response.json(
+      {
+        error: { code: 403, status: "PERMISSION_DENIED", ...reasonOf(reason) },
+      },
+      { status: 403, headers }
+    );
 
 /** Finance's shared drive. */
 const financeDrive = "0AFk3nRq9GkTnUk9PVA";
@@ -752,6 +764,161 @@ describe("Google Workspace connector events", () => {
     }).toStrictEqual({
       sources: [[1, 60 * 60_000]],
       paused: "connect.rate_limited",
+    });
+  });
+
+  it("never hold Google's rate limit by its reason alone against the connection, however often it comes, and pause the connection for every caller, so a call on it waits without reaching Google", async () => {
+    const gmail = await connected();
+    await sync([listener(gmail)]);
+    // Google's usual rate limit: a 403 whose reason says so, and no
+    // `retry-after`.
+    refusalOf = () =>
+      Response.json(
+        {
+          error: {
+            code: 403,
+            status: "PERMISSION_DENIED",
+            ...reasonOf("rateLimitExceeded"),
+          },
+        },
+        { status: 403 }
+      );
+    // Each try once the last one's wait, and the connection's pause, are over.
+    const tryWhenDue = async (): Promise<number> => {
+      const due = await stateOf();
+      vi.setSystemTime(
+        Math.max(Date.now() + 60_000, ...due.map(({ poll_at: at }) => at))
+      );
+      const at = Date.now();
+      await sync([listener(gmail)]);
+      return at;
+    };
+    let failedAt = 0;
+    for (let attempt = 1; attempt <= failedLimit; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+      failedAt = await tryWhenDue();
+    }
+    refusalOf = undefined;
+    const failed = await stateOf();
+    const gmailAsked = (): number =>
+      internet.sent.filter(({ host }) => host === "gmail.googleapis.com")
+        .length;
+    const asked = gmailAsked();
+    const list = async () =>
+      await outcome(
+        callTool(gmail, "gmail.users.messages.list", { userId: gmail.address })
+      );
+    const whilePaused = await list();
+    const askedWhilePaused = gmailAsked() - asked;
+    // Google named no wait: the connection waits a minute.
+    later(60_000);
+    await list();
+    const events = await audit.events();
+    const recorded = events
+      .filter(
+        ({ action, target }) =>
+          target?.id === gmail.id &&
+          ["connection.events.refused", "connection.events.failed"].includes(
+            action
+          )
+      )
+      .map(({ action }) => action);
+    expect({
+      sources: failed.map(({ failures, poll_at: at }) => [
+        failures,
+        at - failedAt,
+      ]),
+      recorded,
+      whilePaused,
+      askedWhilePaused,
+      askedAfterPause: gmailAsked() - asked,
+    }).toStrictEqual({
+      // Its back-off, not a refusal's day.
+      sources: [[failedLimit, 60 * 60_000]],
+      recorded: ["connection.events.failed"],
+      whilePaused: "connect.rate_limited",
+      askedWhilePaused: 0,
+      askedAfterPause: 1,
+    });
+  });
+
+  it("take a message's read Gmail rate limits inside a batch, by its reason alone, as a rate limit: pause the connection as long as the part asks, keep the mailbox's place, and read on once the pause is over; one it refuses stays a refusal", async () => {
+    const gmail = await connected();
+    const refused = await connected();
+    const listeners = [listener(gmail), listener(refused)];
+    await sync(listeners);
+    later();
+    google.receive(gmail.address, gmailInvoice(1, Date.now()));
+    google.receive(refused.address, gmailInvoice(2, Date.now()));
+    // Named in the part's own fields: wait five minutes.
+    google.refuse(
+      gmailId(1),
+      forbiddenFor("userRateLimitExceeded", { "retry-after": "300" })
+    );
+    google.refuse(gmailId(2), forbiddenFor("forbidden"));
+    const before = await stateOf();
+    // Each try once the last one's wait, and the connection's pause, are
+    // over: when it was.
+    const syncWhenDue = async (): Promise<number> => {
+      const due = await stateOf();
+      vi.setSystemTime(
+        Math.max(Date.now() + 60_000, ...due.map(({ poll_at: at }) => at))
+      );
+      const at = Date.now();
+      await sync(listeners);
+      return at;
+    };
+    let failedAt = 0;
+    for (let attempt = 1; attempt <= failedLimit; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+      failedAt = await syncWhenDue();
+    }
+    const failed = await stateOf();
+    const pausedUntil = await env.DB.prepare(
+      "SELECT paused_until AS until FROM connection_tokens WHERE connection_id = ?"
+    )
+      .bind(gmail.id)
+      .first<{ until: number }>();
+    const paused = {
+      rateLimited: await outcome(accessTokenFor(env, gmail.id)),
+      refused: await outcome(accessTokenFor(env, refused.id)),
+    };
+    const events = await audit.events();
+    const recorded = events
+      .filter(({ action }) =>
+        ["connection.events.refused", "connection.events.failed"].includes(
+          action
+        )
+      )
+      .map(({ action, target }) => [target?.id === gmail.id, action])
+      .toSorted((one, other) => Number(other[0]) - Number(one[0]));
+    google.refuse(gmailId(1));
+    await syncWhenDue();
+    const mail = await outboxed();
+    expect({
+      cursorKept: failed.map(({ cursor }, index) => [
+        cursor === before[index]?.cursor,
+        failed[index]?.failures,
+      ]),
+      waits: failed.map(({ poll_at: at }) => at - failedAt),
+      pausedFor: (pausedUntil?.until ?? 0) - failedAt,
+      paused,
+      recorded,
+      read: mail.map(({ id }) => id),
+    }).toStrictEqual({
+      cursorKept: [
+        [true, failedLimit],
+        [true, failedLimit],
+      ],
+      // The part's own wait; the refusal's day.
+      waits: [300_000, 24 * 60 * 60_000],
+      pausedFor: 300_000,
+      paused: { rateLimited: "connect.rate_limited", refused: "ok" },
+      recorded: [
+        [true, "connection.events.failed"],
+        [false, "connection.events.refused"],
+      ],
+      read: [gmailId(1)],
     });
   });
 

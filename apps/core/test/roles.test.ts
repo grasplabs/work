@@ -327,6 +327,9 @@ describe("Better Auth routes", () => {
       ],
       ["/organization/leave", { organizationId: "organization" }],
       ["/organization/delete", { organizationId: "organization" }],
+      // Teams are listed by core's own reads alone (`members.teams()`).
+      ["/organization/list-teams"],
+      ["/organization/list-team-members"],
       ["/update-user", { name: "Someone else" }],
       ["/change-email", { newEmail: "x@evil.example" }],
       ["/delete-user", {}],
