@@ -264,7 +264,7 @@ export const reached = async (conversation: string) => {
       .filter(({ type }) => type === "message")
       .map(({ text }) => text),
     asked: asked.filter((key) => key.startsWith(`${conversation} `)),
-    /** What Teams failed of the posts there (`failsOnce`), by what each held. */
+    /** What Teams failed of the posts there (`failsOnce`, `throttles`), by what each held. */
     refused: refused
       .filter((each) => each.conversation === conversation)
       .map(({ holding }) => holding),

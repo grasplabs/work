@@ -11,6 +11,7 @@ import { DeliveryMarks } from "../src/delivery-marks.ts";
 import { keptAnswersOf, pausedReply, readApiStep, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
+import { objectIn } from "./loaded-object.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { unique } from "./sign-in.ts";
 import {
@@ -585,39 +586,41 @@ describe("a member's answer Teams throttles", setUpTime, () => {
     await vi.waitFor(() => {
       expect(flags.asks).toBeGreaterThan(before);
     });
+    // Its turn settled, with delivery asked for as it did
+    // (`AgentConversation`'s `show`); then every delivery asked for by
+    // then goes before its alarm's own (`#delivering`), and Teams has
+    // refused all they tried.
+    await vi.waitFor(async () => {
+      const settled = await runInDurableObject(object, (instance: object) => {
+        const { shown } = z
+          .object({ shown: z.object({ running: z.boolean().optional() }) })
+          .parse(Reflect.get(objectIn(instance), "conversation"));
+        return shown.running === false;
+      });
+      expect(settled).toBeTruthy();
+    });
+    await runInDurableObject(object, async (instance) => {
+      await instance.alarm();
+    });
     const { refused: refusedAfter } = await reached(conversation);
     const triedEarly = refusedAfter.length - refusedBefore.length;
     // Only a try Teams takes reads how far the transcript went: armed
     // first, the next try Teams takes waits there.
     flags.armed = true;
     await teams.letGo();
-    // The retry's time come, without waiting it out; again should a try
-    // Teams refused just before it let go keep a later time first.
-    let woken: Promise<boolean> = Promise.resolve(false);
-    for (let round = 1; !flags.held; round += 1) {
-      if (round > 50) {
-        throw new Error("Expected a retry Teams takes to read the transcript");
+    // The retry's time come, without waiting it out: nothing tried
+    // since the count, the next try is this one.
+    await runInDurableObject(
+      object,
+      (_: unknown, state: DurableObjectState) => {
+        const mark = markSchema.parse(state.storage.kv.get("delivery:posts"));
+        state.storage.kv.put("delivery:posts", { ...mark, at: Date.now() });
       }
-      // oxlint-disable-next-line no-await-in-loop -- one try after another
-      await runInDurableObject(
-        object,
-        (_: unknown, state: DurableObjectState) => {
-          const mark = markSchema.parse(state.storage.kv.get("delivery:posts"));
-          state.storage.kv.put("delivery:posts", { ...mark, at: Date.now() });
-        }
-      );
-      let ended = false;
-      woken = runDurableObjectAlarm(object).finally(() => {
-        ended = true;
-      });
-      // oxlint-disable-next-line no-await-in-loop -- one try after another
-      await vi.waitFor(
-        () => {
-          expect(flags.held || ended).toBeTruthy();
-        },
-        { timeout: 20_000, interval: 20 }
-      );
-    }
+    );
+    const woken = runDurableObjectAlarm(object);
+    await vi.waitFor(() => {
+      expect(flags.held).toBeTruthy();
+    });
     // Answered while that retry is under way: asked for again.
     const during = flags.asks;
     const last = await handOver(
