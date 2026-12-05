@@ -457,8 +457,8 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 
 /** One catalog entry an admin offers or hides, as it came over the wire. */
 const offerSchema = z.discriminatedUnion("source", [
-  // A native app the catalog lists (`requireListed`): a suite of this
-  // release, or an app that signs in with a login.
+  // A native app: a suite of this release, or an app the catalog lists
+  // (`requireListed` in `setOffered`), one that signs in with a login.
   z.strictObject({
     source: z.literal("native"),
     id: appProviderSchema,
@@ -598,27 +598,6 @@ const requireListed = async (
       throw connectionErrors.create("connection.invalid");
     }
     throw error;
-  }
-};
-
-/**
- * Refuses `provider` unless connect's catalog lists it as a native app
- * that signs in with a login (`CatalogEntry.login`), as
- * `connection.invalid`: a login's fields go to no other app, nor to an
- * app the catalog leaves out.
- */
-const requireListedLogin = async (
-  env: Env,
-  provider: string
-): Promise<void> => {
-  const { entries } = await env.CONNECT.catalog();
-  if (
-    !entries.some(
-      ({ source, id, login }) =>
-        source === "native" && id === provider && login !== undefined
-    )
-  ) {
-    throw connectionErrors.create("connection.invalid");
   }
 };
 
@@ -960,9 +939,14 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     }
     const { provider, scope, key, fields } = parsed.data;
     const source = fields === undefined ? "connector" : "native";
-    await (fields === undefined
-      ? requireListed(this.#env, "connector", provider)
-      : requireListedLogin(this.#env, provider));
+    // Fields go only to a native app the catalog lists that is no suite:
+    // one that signs in with a login, whose fields connect checks against
+    // it (an app that signs in with a key takes none). A suite signs in at
+    // its provider.
+    if (fields !== undefined && isSuiteProvider(provider)) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    await requireListed(this.#env, source, provider);
     await requireOffered(this.#env, person, { source, id: provider, scope });
     const { connectionId } = await this.#env.CONNECT.connectWithKey({
       person,
@@ -1234,7 +1218,10 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       if (entry.source === "composio" && !entry.offered) {
         await requireListedToolkit(this.#env, entry.id);
       }
-      if (entry.source === "native") {
+      // A suite is offered or hidden without asking connect, so an admin
+      // can hide one while connect can't load its connector; any other
+      // native app only while the catalog lists it.
+      if (entry.source === "native" && !isSuiteProvider(entry.id)) {
         await requireListed(this.#env, "native", entry.id);
       }
       const db = drizzle(this.#env.DB);

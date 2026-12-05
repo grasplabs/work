@@ -512,12 +512,12 @@ describe("a catalog entry's tools", () => {
       source: "native",
       id: "sample-login",
     });
-    expect(tools.map(({ name, readOnly }) => [name, readOnly])).toStrictEqual(
-      expect.arrayContaining([
-        ["orders.list", true],
-        ["orders.create", false],
-      ])
-    );
+    // Each as read-only or not.
+    expect(
+      ["orders.list", "orders.create"].map(
+        (name) => tools.find((tool) => tool.name === name)?.readOnly
+      )
+    ).toStrictEqual([true, false]);
   });
 
   it("finds no entry that isn't in the catalog", async () => {

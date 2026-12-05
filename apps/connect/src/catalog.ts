@@ -1,4 +1,4 @@
-import { endpointHost, isSuite } from "@grasp-os/runtime/connector";
+import { endpointHost } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import {
   catalogGroupOf,
@@ -109,13 +109,14 @@ const signInOf = (
       login: { fields: [...signIn.fields], account: signIn.account },
     };
   }
-  // `{tenant}` stands only past an endpoint's host (sign-in.ts).
+  // Any other the catalog lists is a suite (`listedRecords`). `{tenant}`
+  // stands only past an endpoint's host (sign-in.ts).
   const signInHost =
     signIn.kind === "oauth2"
       ? endpointHost(signIn.authorizationEndpoint)
       : undefined;
   return {
-    ...(isSuite(record) && { suite: true }),
+    suite: true,
     auth: "managed",
     ...(signInHost === undefined ? {} : { signInHost }),
   };
@@ -709,6 +710,8 @@ export const catalogTools = async (
     if (connector === undefined) {
       throw connectErrors.create("connect.catalog_entry_not_found");
     }
+    // A tool Grasp never runs is none of these: no connector may declare
+    // one (`declarationProblem`).
     return Object.entries(connector.manifest.actions).map(
       ([name, { description, input, readOnly }]) => ({
         name,

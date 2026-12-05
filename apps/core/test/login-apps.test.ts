@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { sampleLoginControlUrl } from "./sample-login-fake.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { testBinding } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 // An app of the release that signs in with a login (`auth.login`), through
 // core: connect's sample login app (its test/fixtures), against its fake
@@ -95,6 +95,11 @@ const failureOf = async (promise: Promise<unknown>): Promise<string> => {
 };
 
 describe("an app that signs in with a login", () => {
+  afterEach(() => {
+    // The console's own methods back, for every test after.
+    vi.restoreAllMocks();
+  });
+
   it(
     "is in the catalog by the names of its fields, its tools listed, and an admin connects it for the company with the fields typed, which reach its login and appear in no answer, error, log, database row or audit event of core's",
     slow,
@@ -272,6 +277,61 @@ describe("an app that signs in with a login", () => {
       expect({ ends, sent: await sentSince() }).toStrictEqual({
         ends: ["role.forbidden", "connection.invalid", "connection.invalid"],
         sent: [],
+      });
+    }
+  );
+
+  it(
+    "waits for an admin to sign in again once its access ran out, and is signed in to again in place with the fields typed",
+    slow,
+    async () => {
+      await vendor();
+      const admin = await signedInApi(idp, "admin");
+      const member = await signedInApi(idp, "user");
+      const fields = { userName: `erp-${unique()}`, password };
+      const connected = await admin.api.connections.connectWithKey({
+        provider: app,
+        scope: "shared",
+        fields,
+        returnTo: "/connectors/native:sample-login",
+      });
+      const connectionId =
+        new URL(connected.url).searchParams.get("connection") ?? "";
+      // As connect leaves it once the app refuses the login it keeps.
+      await connectDb()
+        .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+        .bind(connectionId)
+        .run();
+      const waitingFor = async (who: typeof admin): Promise<unknown[]> => {
+        const { items } = await who.api.waiting.list();
+        return items.flatMap((item) =>
+          item.kind === "signInAgain" && item.connection.id === connectionId
+            ? [item.integration]
+            : []
+        );
+      };
+      const waits = {
+        admin: await waitingFor(admin),
+        member: await waitingFor(member),
+      };
+      const again = await admin.api.connections.connectWithKey({
+        provider: app,
+        scope: "shared",
+        fields,
+        returnTo: "/connectors/native:sample-login?again=1",
+      });
+      const listed = await admin.api.connections.list();
+      expect({
+        waits,
+        again: new URL(again.url).searchParams.get("connection"),
+        status: listed.find(({ id }) => id === connectionId)?.status,
+      }).toStrictEqual({
+        waits: {
+          admin: [{ source: "native", id: app, name: "Sample login app" }],
+          member: [],
+        },
+        again: connectionId,
+        status: "active",
       });
     }
   );

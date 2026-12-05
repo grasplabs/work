@@ -41,7 +41,7 @@ import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
@@ -172,9 +172,10 @@ const styles = stylex.create({
  * to send the browser to. "Try again" starts another attempt while one is
  * still waiting: only the newest attempt counts, so an older one that
  * answers late neither sends the browser away nor ends the wait. `attempt`
- * numbers them, so the waiting row starts over with each. A failure is
- * said in the page's words for its code, or in `wordsOf`'s where it has
- * its own; `onFailed` hears the error of the newest attempt.
+ * numbers them, so the waiting row starts over with each. `onFailed` hears
+ * the error of the newest attempt, and gives the words for it where the
+ * dialog has its own; otherwise it is said in the page's words for its
+ * code.
  */
 const useSignInStart = () => {
   const core = useCore();
@@ -194,13 +195,7 @@ const useSignInStart = () => {
   }, []);
   const begin = async (
     action: (session: Session) => Promise<{ url: string }>,
-    {
-      wordsOf,
-      onFailed,
-    }: {
-      wordsOf?: (error: unknown) => string | undefined;
-      onFailed?: (error: unknown) => void;
-    } = {}
+    onFailed?: (error: unknown) => string | undefined
   ): Promise<void> => {
     newest.current += 1;
     const mine = newest.current;
@@ -217,10 +212,9 @@ const useSignInStart = () => {
       }
     } catch (error) {
       if (current()) {
-        setFailure(wordsOf?.(error) ?? failureText(error));
+        setFailure(onFailed?.(error) ?? failureText(error));
         setSupport(supportOfError(error));
         setBusy(false);
-        onFailed?.(error);
       }
     }
   };
@@ -279,6 +273,7 @@ const MainAction = ({
   busy,
   disabled = false,
   retries = true,
+  form,
   onStart,
   children,
 }: {
@@ -287,6 +282,12 @@ const MainAction = ({
   attempt: number;
   busy: boolean;
   disabled?: boolean;
+  /**
+   * The id of the form it submits, whose submit starts: Enter in any of
+   * its fields presses it, and does nothing while it is disabled. Without
+   * one, pressing it starts.
+   */
+  form?: string;
   /**
    * Whether a start that takes long may be tried again meanwhile. Not
    * where each start makes something of its own, which the first, still
@@ -314,8 +315,10 @@ const MainAction = ({
     <Button
       data-slot="fade-in"
       disabled={disabled}
+      form={form}
       key="ready"
-      onClick={onStart}
+      onClick={form === undefined ? onStart : undefined}
+      type={form === undefined ? "button" : "submit"}
     >
       {children}
     </Button>
@@ -460,67 +463,89 @@ const KeyEntry = ({
   );
 };
 
-/** Whether every field `login` asks for has something typed in it. */
+/** Whether every field of `fields` that is needed has something typed in it. */
 const filledIn = (
-  login: CatalogLogin,
+  fields: readonly ToolkitKeyField[],
   values: Readonly<Record<string, string>>
-): boolean => login.fields.every((name) => (values[name] ?? "") !== "");
+): boolean =>
+  fields.every(
+    ({ name, required }) => !required || (values[name] ?? "") !== ""
+  );
 
 /**
- * The fields a native app's login asks for (`CatalogEntry.login`), one
- * input each, labelled by the name its connector declares, which is not
- * translated: the one that names the account shown as it is typed, every
- * other a password, never filled back in. The values stay in this form
- * until they go to core, and the form never submits itself (Enter
- * connects, through `onSubmit`), so they never reach an address or the
+ * The fields a native app's login asks for (`CatalogEntry.login`), as the
+ * form asks for them: each needed, labelled by the name its connector
+ * declares, which is not translated; the one that names the account shown
+ * as it is typed, every other hidden.
+ */
+const loginFields = (login: CatalogLogin): ToolkitKeyField[] =>
+  login.fields.map((name) => ({
+    name,
+    label: name,
+    description: null,
+    required: true,
+    secret: name !== login.account,
+  }));
+
+/**
+ * What an admin types to connect with more than a key: a Composio
+ * toolkit's fields, as Composio describes each, or a native app's login
+ * fields. A secret one is a password, never filled back in, and offered
+ * to no saved password: the browser may keep it as a new one. The values
+ * stay in this form until they go to core, and the form never submits
+ * itself: its submit (Enter in a field, or the dialog's main action naming
+ * it by `id`) is `onSubmit`, so they never reach an address or the
  * history.
  */
-const LoginEntry = ({
-  login,
+const KeyFields = ({
+  id,
+  fields,
   values,
   disabled,
   onChange,
   onSubmit,
 }: {
-  login: CatalogLogin;
+  id?: string;
+  fields: readonly ToolkitKeyField[];
   values: Readonly<Record<string, string>>;
   disabled: boolean;
   onChange: (name: string, value: string) => void;
-  onSubmit: () => void;
+  onSubmit?: () => void;
 }) => {
   const { t } = useLingui();
   return (
     <form
+      id={id}
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled && filledIn(login, values)) {
-          onSubmit();
+        if (!disabled) {
+          onSubmit?.();
         }
       }}
       {...stylex.props(styles.part)}
     >
-      {login.fields.map((label) => {
-        const secret = label !== login.account;
-        return (
-          <Field key={label}>
-            <FieldLabel>{label}</FieldLabel>
-            <Input
-              autoComplete="off"
-              disabled={disabled}
-              onValueChange={(value) => {
-                onChange(label, value);
-              }}
-              required
-              secret={secret}
-              spellCheck={false}
-              type={secret ? "password" : "text"}
-              value={values[label] ?? ""}
-            />
-            <FieldError match="valueMissing">{t`Fill in ${label}.`}</FieldError>
-          </Field>
-        );
-      })}
+      {fields.map(({ name, label, description, required, secret }) => (
+        <Field key={name}>
+          <FieldLabel>{required ? label : t`${label} (optional)`}</FieldLabel>
+          <Input
+            autoComplete={secret ? "new-password" : "off"}
+            disabled={disabled}
+            onValueChange={(value) => {
+              onChange(name, value);
+            }}
+            required={required}
+            secret={secret}
+            spellCheck={false}
+            type={secret ? "password" : "text"}
+            value={values[name] ?? ""}
+          />
+          {description === null ? null : (
+            <FieldDescription>{description}</FieldDescription>
+          )}
+          <FieldError match="valueMissing">{t`Fill in ${label}.`}</FieldError>
+        </Field>
+      ))}
     </form>
   );
 };
@@ -559,6 +584,8 @@ const NativeConnect = ({
   );
   const [key, setKey] = useState("");
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const fields = login === undefined ? undefined : loginFields(login);
+  const formId = useId();
   const withKey = integration.auth === "key";
   const app = integration.name;
   // Where its sign-in page is, as the catalog names it: any public host
@@ -574,20 +601,17 @@ const NativeConnect = ({
             fields: values,
             returnTo,
           }),
-        {
-          // The app refused what was typed: said so, and kept to be put
-          // right. Anything else clears every field.
-          wordsOf: (error) =>
-            connectionErrors.codeOf(error) === "connection.provider_refused"
-              ? t`${app} didn't accept these sign-in details. Check them and try again.`
-              : undefined,
-          onFailed: (error) => {
-            if (
-              connectionErrors.codeOf(error) !== "connection.provider_refused"
-            ) {
-              setValues({});
-            }
-          },
+        // The app refused what was typed: said so, and kept to be put
+        // right. Anything else clears every field.
+        (error) => {
+          const refused =
+            connectionErrors.codeOf(error) === "connection.provider_refused";
+          if (!refused) {
+            setValues({});
+          }
+          return refused
+            ? t`${app} didn't accept these sign-in details. Check them and try again.`
+            : undefined;
         }
       );
       return;
@@ -651,10 +675,11 @@ const NativeConnect = ({
           attempt={attempt}
           busy={busy}
           disabled={
-            login === undefined
+            fields === undefined
               ? withKey && key === ""
-              : !filledIn(login, values)
+              : !filledIn(fields, values)
           }
+          form={fields === undefined ? undefined : formId}
           onStart={() => {
             void start();
           }}
@@ -675,7 +700,7 @@ const NativeConnect = ({
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeChoice onScope={setScope} scope={scope} />
       ) : null}
-      {login === undefined && withKey ? (
+      {fields === undefined && withKey ? (
         <KeyEntry
           disabled={busy}
           onChange={setKey}
@@ -685,10 +710,11 @@ const NativeConnect = ({
           value={key}
         />
       ) : null}
-      {login === undefined ? null : (
-        <LoginEntry
+      {fields === undefined ? null : (
+        <KeyFields
           disabled={busy}
-          login={login}
+          fields={fields}
+          id={formId}
           onChange={(name, value) => {
             setValues((had) => ({ ...had, [name]: value }));
           }}
@@ -699,57 +725,6 @@ const NativeConnect = ({
         />
       )}
     </Parts>
-  );
-};
-
-/**
- * What an admin types to connect a toolkit with a key, as Composio
- * describes each field: a secret one as a password, never filled back in.
- * The values stay in this form until they go to core, and the form never
- * submits by itself, so they never reach an address or the history.
- */
-const KeyFields = ({
-  fields,
-  values,
-  disabled,
-  onChange,
-}: {
-  fields: readonly ToolkitKeyField[];
-  values: Readonly<Record<string, string>>;
-  disabled: boolean;
-  onChange: (name: string, value: string) => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <form
-      method="post"
-      onSubmit={(event) => {
-        event.preventDefault();
-      }}
-      {...stylex.props(styles.part)}
-    >
-      {fields.map(({ name, label, description, required, secret }) => (
-        <Field key={name}>
-          <FieldLabel>{required ? label : t`${label} (optional)`}</FieldLabel>
-          <Input
-            autoComplete="off"
-            disabled={disabled}
-            onValueChange={(value) => {
-              onChange(name, value);
-            }}
-            required={required}
-            secret={secret}
-            spellCheck={false}
-            type={secret ? "password" : "text"}
-            value={values[name] ?? ""}
-          />
-          {description === null ? null : (
-            <FieldDescription>{description}</FieldDescription>
-          )}
-          <FieldError match="valueMissing">{t`Fill in ${label}.`}</FieldError>
-        </Field>
-      ))}
-    </form>
   );
 };
 
@@ -839,11 +814,7 @@ const useKeyEntry = (id: string, key: boolean) => {
   const loaded = useKeyFields(id, key);
   const [values, setValues] = useState<Record<string, string>>({});
   const fields = loaded?.state === "ready" ? loaded.data : undefined;
-  const filled =
-    !key ||
-    fields?.every(
-      ({ name, required }) => !required || (values[name] ?? "") !== ""
-    ) === true;
+  const filled = !key || (fields !== undefined && filledIn(fields, values));
   const failure =
     loaded === undefined || loaded.state === "ready"
       ? undefined

@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import type { CatalogTool, ComposioToolRule } from "@grasp-os/shared/connect";
+import type {
+  CatalogTool,
+  ComposioToolRule,
+  ListedConnection,
+} from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -15,6 +19,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { canConnect, ConnectDialog } from "./connect-dialog.tsx";
+import { IntegrationItem } from "./integration-item.tsx";
 import { integrationsOf } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { toolWords } from "./tool-choices.ts";
@@ -150,7 +155,9 @@ const settled = async (): Promise<void> => {
 const opened = async (
   integration: Integration | undefined,
   more: Record<string, unknown> = {},
-  who: Identity = admin
+  who: Identity = admin,
+  /** The dialog itself, or the integration's row in a list, which opens it. */
+  shown: "dialog" | "row" = "dialog"
 ): Promise<(string | ComposioToolRule)[][]> => {
   if (integration === undefined) {
     throw new Error("No integration");
@@ -175,7 +182,12 @@ const opened = async (
     ): Promise<T> => await action({ connections }),
   };
   const rootRoute = createRootRoute({
-    component: () => <DialogUnderTest integration={integration} who={who} />,
+    component: () =>
+      shown === "row" ? (
+        <IntegrationItem identity={who} integration={integration} />
+      ) : (
+        <DialogUnderTest integration={integration} who={who} />
+      ),
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -313,6 +325,24 @@ const typed = (): string[] =>
     input instanceof HTMLInputElement ? input.value : ""
   );
 
+/**
+ * Enter in `input`, as a browser takes it (HTML's implicit submission):
+ * its form's default button, the first submit button of the form, is
+ * pressed, unless it is disabled; with none, a form of more than one
+ * field submits nothing.
+ */
+const enter = async (input: HTMLInputElement | null): Promise<void> => {
+  const submit = [...(input?.form?.elements ?? [])].find(
+    (each): each is HTMLButtonElement =>
+      each instanceof HTMLButtonElement && each.type === "submit"
+  );
+  if (submit === undefined || submit.disabled) {
+    await settled();
+    return;
+  }
+  await press(submit);
+};
+
 describe("connecting an app that signs in with a login", () => {
   afterEach(() => {
     act(() => {
@@ -322,19 +352,30 @@ describe("connecting an app that signs in with a login", () => {
     document.body.innerHTML = "";
   });
 
-  const [erp] = integrationsOf(
-    [
-      {
-        ...entry("native", "erp", "Erp"),
-        auth: "key",
-        login: {
-          fields: ["userName", "password", "tenantKey"],
-          account: "userName",
-        },
-      },
-    ],
-    []
-  );
+  const erpEntry = {
+    ...entry("native", "erp", "Erp"),
+    auth: "key" as const,
+    login: {
+      fields: ["userName", "password", "tenantKey"],
+      account: "userName",
+    },
+  };
+  const [erp] = integrationsOf([erpEntry], []);
+
+  /** The company's connection to it, whose access ran out. */
+  const ranOut: ListedConnection = {
+    id: "erp-1",
+    source: "native",
+    provider: "erp",
+    name: "Erp",
+    scope: "shared",
+    status: "needs_reauth",
+    ownerUserId: null,
+    connectedBy: "u1",
+    connectedByName: "Ada",
+    accountName: "erp-user",
+    createdAt: "2026-10-01T00:00:00.000Z",
+  };
 
   const password = "correct horse";
 
@@ -431,6 +472,68 @@ describe("connecting an app that signs in with a login", () => {
     await setDialogOpen(true);
     await settled();
     expect(typed()).toStrictEqual(["", "", ""]);
+  });
+
+  it("connects on Enter in any field once every one is filled, once, and not while one is empty", async () => {
+    const asked: unknown[] = [];
+    await opened(erp, {
+      connectWithKey: async (request: unknown): Promise<{ url: string }> => {
+        asked.push(request);
+        return await Promise.reject(new Error("Not now"));
+      },
+    });
+    await type(field("userName"), "erp-user");
+    await type(field("password"), password);
+    await enter(field("password"));
+    const partly = asked.length;
+    await type(field("tenantKey"), "tenant-secret");
+    await enter(field("userName"));
+    expect({ partly, asked: asked.length }).toStrictEqual({
+      partly: 0,
+      asked: 1,
+    });
+  });
+
+  it("is listed as connecting with sign-in details", async () => {
+    await opened(erp, {}, admin, "row");
+    expect(
+      document.body.textContent.includes("Connects with sign-in details")
+    ).toBeTruthy();
+  });
+
+  it("is signed in to again by an admin from its row, for the company, with the fields typed", async () => {
+    const [expired] = integrationsOf([erpEntry], [ranOut]);
+    const asked: unknown[] = [];
+    await opened(
+      expired,
+      {
+        connectWithKey: async (request: unknown): Promise<{ url: string }> => {
+          asked.push(request);
+          return await Promise.reject(new Error("Not now"));
+        },
+      },
+      admin,
+      "row"
+    );
+    await press(button("Sign in again"));
+    const title = document.body.textContent.includes("Sign in to Erp again");
+    await fillIn();
+    await press(button("Connect Erp"));
+    expect({ title, asked }).toStrictEqual({
+      title: true,
+      asked: [
+        {
+          provider: "erp",
+          scope: "shared",
+          fields: {
+            userName: "erp-user",
+            password,
+            tenantKey: "tenant-secret",
+          },
+          returnTo: "/connectors/native:erp?again=1",
+        },
+      ],
+    });
   });
 
   it("is connected by an admin alone", () => {
