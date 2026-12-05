@@ -34,7 +34,6 @@ import { normalizedEmail } from "../erased-people.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
-import { forgetSlackProfiles } from "./slack.ts";
 import { stephenReachFor } from "./where.ts";
 
 // A person's accounts on chat platforms whose messages carry no Entra
@@ -67,9 +66,7 @@ import { stephenReachFor } from "./where.ts";
 //   link and the account together, and the account is unique per
 //   platform id, so two confirmations can't both win.
 // - Someone removed keeps their chat accounts: removal deletes them
-//   (members.ts), and what the Slack adapter keeps of each, their address
-//   included (`forgetSlackProfiles`), and `personOnChannel` knows active
-//   members only.
+//   (members.ts), and `personOnChannel` knows active members only.
 // - The audit log, append-only, keeps the platform's id for an account:
 //   an event names the account by its own id and its platform, never the
 //   platform's id.
@@ -182,40 +179,6 @@ export const offerChannelLink = async (
     }),
   ]);
   return { path: `${channelLinkPath}#${secret}`, expiresAt };
-};
-
-/**
- * Forgets what the Slack adapter keeps of `userId`'s Slack accounts, their
- * address included (`forgetSlackProfiles`): those linked to them, and
- * those of the links they used. Before their accounts are unlinked for
- * good, which leaves nothing to find them by.
- */
-export const forgetChatProfilesOf = async (
-  env: Env,
-  userId: string
-): Promise<void> => {
-  const db = drizzle(env.DB);
-  const [accounts, links] = await Promise.all([
-    db
-      .select({ platformUserId: channelAccounts.platformUserId })
-      .from(channelAccounts)
-      .where(
-        and(
-          eq(channelAccounts.userId, userId),
-          eq(channelAccounts.platform, "slack")
-        )
-      ),
-    db
-      .select({ platformUserId: channelLinks.platformUserId })
-      .from(channelLinks)
-      .where(
-        and(eq(channelLinks.usedBy, userId), eq(channelLinks.platform, "slack"))
-      ),
-  ]);
-  await forgetSlackProfiles(
-    env,
-    [...accounts, ...links].map(({ platformUserId }) => platformUserId)
-  );
 };
 
 /** Deletes links that stopped working a while ago, used or not. */

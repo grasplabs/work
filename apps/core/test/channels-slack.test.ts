@@ -581,19 +581,29 @@ describe("who gets in from Slack", () => {
     });
   });
 
-  it("forgets what the Slack adapter keeps of someone's account, their address included, once they are removed", async () => {
-    const { userId, slackUser } = await linkedPerson();
-    await post(messageFrom(slackUser));
+  it("leaves no one's address where the Slack adapter keeps who it read: the sender's, nor that of someone they mention", async () => {
+    const { slackUser } = await linkedPerson();
+    const mentioned = `U${unique().toUpperCase()}`;
+    const message = messageFrom(slackUser);
+    message.event.text = `Ask <@${mentioned}> about it`;
+
+    await post(message);
+
     const state = durableObjectState(inJurisdiction(env, env.CHAT_STATE));
-    const kept = await state.get(`slack:user:${slackUser}`);
-    const admin = await signedInApi(idp, "admin");
-
-    await admin.api.members.remove(userId);
-
-    expect({
-      kept: kept !== null,
-      after: await state.get(`slack:user:${slackUser}`),
-    }).toStrictEqual({ kept: true, after: null });
+    const kept = await Promise.all(
+      [slackUser, mentioned].map(
+        async (id) =>
+          await state.get<Record<string, unknown>>(`slack:user:${id}`)
+      )
+    );
+    expect(
+      kept.map((each) =>
+        each === null ? null : { name: each.realName, address: "email" in each }
+      )
+    ).toStrictEqual([
+      { name: `Ada ${slackUser}`, address: false },
+      { name: `Ada ${mentioned}`, address: false },
+    ]);
   });
 
   it("asks what someone first asked once only, though they send two messages at once once linked, the second waiting behind the first", async () => {

@@ -27,14 +27,12 @@
  * for it (`channelCredentialPlaceholder`).
  */
 import { SlackAdapter } from "@chat-adapter/slack";
-import { durableObjectState } from "@grasp-os/chat/state";
 import { platformNameSchema } from "@grasp-os/shared/channel-accounts";
 import { channelCredentialPlaceholder } from "@grasp-os/shared/connect";
 import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";
 import { z } from "zod";
 
-import { inJurisdiction } from "../durable-objects.ts";
 import { connectSend, throughConnect } from "./through-connect.ts";
 
 /** How far a request's timestamp may be from core's clock. */
@@ -126,6 +124,64 @@ const slackLogger: Logger = {
   },
 };
 
+type Send = ReturnType<typeof connectSend>;
+
+/** A `users.info` answer with a profile, whatever else it holds. */
+const profileAnswerSchema = z.looseObject({
+  user: z.looseObject({ profile: z.looseObject({}) }),
+});
+
+/**
+ * `answer` to a request to `url`, with no address in it: a `users.info`
+ * answer loses its profile's `email`. The adapter keeps every profile it
+ * reads in chat state for days, and hands it on with each message; only
+ * the door's own read of a sender needs the address (`slackSenderOf`),
+ * so the adapter never sees one, and no store needs clearing of it.
+ */
+const withoutAddress = async (
+  url: string,
+  answer: Response
+): Promise<Response> => {
+  if (
+    new URL(url).pathname !== "/api/users.info" ||
+    !answer.ok ||
+    answer.headers.get("content-type")?.includes("json") !== true
+  ) {
+    return answer;
+  }
+  const body: unknown = await answer.json();
+  const parsed = profileAnswerSchema.safeParse(body);
+  const headers = new Headers(answer.headers);
+  headers.delete("content-length");
+  if (!parsed.success) {
+    return Response.json(body, { status: answer.status, headers });
+  }
+  const { user } = parsed.data;
+  const { email: _, ...profile } = user.profile;
+  return Response.json(
+    { ...parsed.data, user: { ...user, profile } },
+    { status: answer.status, headers }
+  );
+};
+
+/** Each env's send for the adapter: one function per env, as `connectSend` keeps. */
+const adapterSends = new WeakMap<Env, Send>();
+
+/** How the adapter sends through connect: as `connectSend`, its answers {@link withoutAddress}. */
+const adapterSendOf = (env: Env): Send => {
+  const kept = adapterSends.get(env);
+  if (kept !== undefined) {
+    return kept;
+  }
+  const send = connectSend(env, "slack");
+  const adapterSend: Send = async (input, init) => {
+    const request = new Request(input, init);
+    return await withoutAddress(request.url, await send(request));
+  };
+  adapterSends.set(env, adapterSend);
+  return adapterSend;
+};
+
 /**
  * Slack's adapter for this client's app, every request it is handed checked
  * by {@link verifiedSlackRequest}. Slack's Web API client sends through
@@ -133,10 +189,11 @@ const slackLogger: Logger = {
  * ({@link throughConnect}), which sends it on with the bot's token in
  * place of the placeholder, or refuses it. Connect waits out
  * Slack's rate limits itself, so the client tries nothing again; nor does
- * the adapter stream, which Slack's streaming methods would need.
+ * the adapter stream, which Slack's streaming methods would need. It
+ * never sees anyone's address ({@link withoutAddress}).
  */
 export const slackAdapter = (env: Env): SlackAdapter => {
-  const send = connectSend(env, "slack");
+  const send = adapterSendOf(env);
   return new SlackAdapter({
     webhookVerifier: async (request, body) =>
       await verifiedSlackRequest(env, request, body),
@@ -266,21 +323,4 @@ export const slackSenderOf = async (
     return { kind: "unconfirmed" };
   }
   return { kind: "person", name: nameOf(userId, user), email: email.data };
-};
-
-/**
- * Forgets what the Slack adapter keeps of members `userIds` (its
- * `lookupUser`, under `slack:user:<id>` in chat state, for 8 days): their
- * names and their address. For when their accounts are unlinked for good.
- */
-export const forgetSlackProfiles = async (
-  env: Env,
-  userIds: readonly string[]
-): Promise<void> => {
-  const state = durableObjectState(inJurisdiction(env, env.CHAT_STATE));
-  await Promise.all(
-    [...new Set(userIds)].map(async (userId) => {
-      await state.delete(`slack:user:${userId}`);
-    })
-  );
 };

@@ -55,7 +55,6 @@ import {
 import { banStatements } from "./auth/bans.ts";
 import { signInConfig } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
-import { forgetChatProfilesOf } from "./channels/accounts.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { personOf } from "./connections.ts";
 import {
@@ -351,9 +350,8 @@ const heldAsAdmin = (userId: string): SQL => sql`EXISTS (
  * so a batch that landed already records and revokes nothing again; the
  * database refuses it should it take the company's last admin (migration
  * 0322). Then their team memberships, pins, membership, sign-in code,
- * chat accounts (and first what the Slack adapter keeps of them),
- * notifications and asks still waiting go, each only while they are
- * removed: what a removal made before a failure left goes when
+ * chat accounts, notifications and asks still waiting go, each only while
+ * they are removed: what a removal made before a failure left goes when
  * it is tried again. Returns the revocations it kept.
  */
 const recordRemoval = async (
@@ -372,10 +370,6 @@ const recordRemoval = async (
   );
   const removing = banning(userId);
   const removed = removedSql(userId);
-  // What the Slack adapter keeps of their chat accounts goes before the
-  // accounts do, which leave nothing to find it by; a removal that fails
-  // after is tried again.
-  await forgetChatProfilesOf(env, userId);
   const [keptForAll, keptForSome] = await keepingAnAdmin(
     by,
     retriedBatch(

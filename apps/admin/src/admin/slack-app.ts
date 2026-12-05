@@ -23,7 +23,8 @@ export const slackBotScopes = [
   "im:history",
   "im:read",
   "users:read",
-  // Their address, which the card that confirms a link names their account by.
+  // Their address: a link to sign in by links their account only for the
+  // person signed in to Grasp with it.
   "users:read.email",
 ] as const;
 
