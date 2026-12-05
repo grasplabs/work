@@ -365,7 +365,7 @@ describe("a native connector's call", () => {
     });
   });
 
-  it.each([400, 404])(
+  it.each([400, 404, 503])(
     "is of unknown outcome when its vendor carried out its write and answered %i, and it says it did nothing: a repeat under its key writes nothing",
     async (status) => {
       const send = await sendWith("items.send-said-undone");
