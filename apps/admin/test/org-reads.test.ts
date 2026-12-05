@@ -17,6 +17,7 @@ const client: GridRow = {
   pinnedReleaseId: null,
   lastDeploy: null,
   setup: null,
+  state: { live: true, setup: null, last: null },
   rollout: { failed: null, retried: null, behind: 0, channelStopped: null },
 };
 

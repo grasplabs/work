@@ -1,3 +1,4 @@
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { moduleKey } from "@grasp-os/shared/release";
 import type { WorkerEntry } from "@grasp-os/shared/release";
@@ -700,7 +701,7 @@ describe("provisioning a placed client", () => {
     const early = await codeOf(
       deletePlacedClient(env, staff, clientId, { exportConfirmed: true })
     );
-    await offboardedDaysAgo(clientId, 31);
+    await offboardedDaysAgo(clientId, retentionDays + 1);
     const unconfirmed = await codeOf(
       deletePlacedClient(env, staff, clientId, { exportConfirmed: false })
     );
@@ -754,7 +755,7 @@ describe("provisioning a placed client", () => {
     const first = await importRelease();
     const { account, clientId } = await liveClient(first);
     await offboardPlacedClient(env, staff, clientId);
-    await offboardedDaysAgo(clientId, 31);
+    await offboardedDaysAgo(clientId, retentionDays + 1);
     const files = await resourceOf(clientId, "r2:grasp-os-files");
     account.fullBuckets.add(files.physicalName);
 
@@ -785,7 +786,7 @@ describe("provisioning a placed client", () => {
     // Another client's database under the recorded name: kept.
     const next = await liveClient(first);
     await offboardPlacedClient(env, staff, next.clientId);
-    await offboardedDaysAgo(next.clientId, 31);
+    await offboardedDaysAgo(next.clientId, retentionDays + 1);
     const database = await resourceOf(next.clientId, "d1:grasp-os-core");
     const swapped = next.account.d1.find(
       ({ uuid }) => uuid === database.providerId
@@ -828,7 +829,7 @@ describe("provisioning a placed client", () => {
       // oxlint-disable-next-line no-await-in-loop -- two, in order
       await offboardPlacedClient(env, staff, clientId);
       // oxlint-disable-next-line no-await-in-loop -- two, in order
-      await offboardedDaysAgo(clientId, 31);
+      await offboardedDaysAgo(clientId, retentionDays + 1);
     }
     const files = await resourceOf(misnamed.clientId, "r2:grasp-os-files");
     await db
