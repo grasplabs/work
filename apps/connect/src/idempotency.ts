@@ -337,14 +337,17 @@ export const hashCall = async (
  * When the key was last claimed: its last claim, and never before its
  * first, so a row whose `claimed_at` was never set (0) isn't stale at once.
  */
-const lastClaimOf = (row: Row): number =>
+const lastClaimOf = (row: Pick<Row, "claimedAt" | "createdAt">): number =>
   Math.max(row.claimedAt.getTime(), row.createdAt.getTime());
 
 /**
  * Whether the call `row` records is of unknown outcome now: spent, or
  * claimed by a call past the claim timeout, which died mid-way.
  */
-export const isUnknown = (row: Row, now: number): boolean =>
+export const isUnknown = (
+  row: Pick<Row, "state" | "claimedAt" | "createdAt">,
+  now: number
+): boolean =>
   row.state === "unknown" ||
   (row.state === "running" && now - lastClaimOf(row) >= claimTimeoutMs);
 
@@ -525,6 +528,9 @@ export const idempotencyStore = (
   // key is still claimed by it, so a call a recovery took the key from
   // since, late, can't overwrite the newer claim.
   let mine: Date | undefined;
+  // Whether a send refused before it went out keeps why under the key
+  // (`adopt`), rather than freeing it.
+  let keepsRefusal = false;
   const held = () =>
     and(
       key,
@@ -669,6 +675,18 @@ export const idempotencyStore = (
     },
 
     /**
+     * Takes over the claim a held action's confirmation made as it took it
+     * (pending.ts `takeToSend`), at `at`, for the call that sends it. With
+     * `keepRefusal` (a chat's key connect made), a send refused before it
+     * went out spends the key with why (`release`), so its chat reads it
+     * ended unsent; else the key is freed, as for any call.
+     */
+    adopt: (at: Date, keepRefusal: boolean): void => {
+      mine = at;
+      keepsRefusal = keepRefusal;
+    },
+
+    /**
      * Claims the key again for a recovery of the call `row` records, as it
      * was read: only if it still is (the same state and last claim, the
      * same input), so of two recoveries racing, one goes out and the other
@@ -734,9 +752,25 @@ export const idempotencyStore = (
         })
         .where(held()),
 
-    /** Frees the key: the call is known not to have had its effect. */
-    release: async (): Promise<void> => {
-      await db.delete(idempotentCalls).where(held());
+    /**
+     * Frees the key: the call is known not to have had its effect, for
+     * `reason`. A confirmed call that keeps its refusal (`adopt`) spends
+     * it as declined with that reason instead.
+     */
+    release: async (reason?: string): Promise<void> => {
+      if (!keepsRefusal) {
+        await db.delete(idempotentCalls).where(held());
+        return;
+      }
+      await db
+        .update(idempotentCalls)
+        .set({
+          state: "declined",
+          output: reason ?? "connect.server_unavailable",
+          input: null,
+          origin: null,
+        })
+        .where(held());
     },
 
     /** Spends the key: the call may or may not have had its effect. */

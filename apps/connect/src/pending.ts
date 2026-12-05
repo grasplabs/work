@@ -27,6 +27,7 @@ import type {
   ConnectCall,
   ConnectionPerson,
   HeldCall,
+  HeldOutcome,
   PendingAction,
   PendingReference,
 } from "@grasp-os/shared/connect";
@@ -60,7 +61,7 @@ import type { Column, SQL, Table } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { recordEvents, recordEventsIf } from "./audit.ts";
+import { recordEventIfWith, recordEvents, recordEventsIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
 import { providerName } from "./catalog.ts";
 import type { Connection } from "./connections.ts";
@@ -74,8 +75,10 @@ import {
   pendingActions,
 } from "./db/schema.ts";
 import type { DecidedCall } from "./decisions.ts";
-import { erasureBegan } from "./erased-people.ts";
+import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { heldDeletions } from "./held-deletions.ts";
+import { isUnknown } from "./idempotency.ts";
+import type { Kept } from "./idempotency.ts";
 
 // Side effects that wait for their person (threat model R7). A side
 // effect a person is there for (`interactive`: from chat, or from a person
@@ -100,16 +103,20 @@ import { heldDeletions } from "./held-deletions.ts";
 //
 // A held action is taken once: confirming and declining each delete its
 // row, in one batch with their audit event, only while it is there, so of
-// two decisions made at once exactly one wins (CN7). Confirming runs the
-// call only after that, so a crash in between drops the action rather
-// than running it twice; the call's idempotency key still guards against
-// running it twice as ever. Unlike the reference design, a held action is
-// bound to the one person it acts for (CN8).
+// two decisions made at once exactly one wins (CN7). Unlike the reference
+// design, a held action is bound to the one person it acts for (CN8).
 //
-// A repeat of the call in the moment between a confirmation taking the
-// row and its call claiming the idempotency key finds neither, and is
-// held again. Confirming that one only answers with the first call's
-// stored answer (or its unknown outcome): the key runs it once.
+// Confirming takes the row and claims the call's idempotency key as being
+// sent in that same batch (`takeToSend`), so connect never knows of a held
+// action nowhere: a read finds it waiting, being sent, or ended, by its key
+// (`heldCall`, call.ts `heldOutcome`), and a repeat of the call finds the
+// claim. The call runs only after that, so a crash in between leaves its
+// claim, which past its timeout reads as of unknown outcome, never as
+// not sent. A confirmed call refused before it went out (a tool blocked
+// since, a connection paused) records why under a key connect made for a
+// chat (`keyMadeFor`), its key spent so: the chat reads it ended unsent.
+// Under a caller's own key it frees the key, as any call refused before
+// sending does, so the same call made again is decided afresh.
 //
 // A held write that attaches files (GRA-887) keeps their digests only,
 // as the rest of its input: name, type, size and SHA-256 of each, which is
@@ -558,6 +565,17 @@ const madeKey = (context: HeldContext, id: string): string =>
   context.type === "chat" ? `${context.chatId}:${id}` : id;
 
 /**
+ * Whether held action `row` is a chat's under the key connect made for it
+ * (`madeKey`), by which its chat reads how it ended (`heldCall`).
+ */
+export const keyMadeFor = (row: Row): boolean => {
+  const context = decidedCallOf(row).origin?.context;
+  return (
+    context?.type === "chat" && row.idempotencyKey === madeKey(context, row.id)
+  );
+};
+
+/**
  * Holds a side effect for the person `claims` act for: the reference to
  * it, the one already held for this call if there is one. The same call
  * repeated with the same key finds the same held action; with another
@@ -862,6 +880,111 @@ export const take = async (
   }
 };
 
+/**
+ * Takes the held action `row` its person confirmed and claims its key as
+ * being sent, with its event, in one batch, only while it is there (and
+ * its connection's owner isn't being erased): its row goes and its key's
+ * claim comes in the same transaction (idempotency.ts `claim`, as `kept`
+ * keeps it), so no read ever finds it nowhere. The claim's time, which
+ * its call then holds (`adopt`); undefined when its key had a call before
+ * that this one answers as a repeat. Refused as not found, and recorded,
+ * when a concurrent decision took it first.
+ */
+export const takeToSend = async (
+  env: Env,
+  person: ConnectionPerson,
+  row: HeldAction,
+  kept: Kept,
+  via?: ChatPlatform
+): Promise<Date | undefined> => {
+  const db = drizzle(env.DB);
+  const now = Date.now();
+  const still = sql`${and(
+    eq(pendingActions.id, row.id),
+    sql`NOT ${ownerErased(row.connectionId)}`
+  )}`;
+  const claim = db
+    .insert(idempotentCalls)
+    .select(
+      db
+        .select({
+          subjectType: pendingActions.subjectType,
+          subjectId: pendingActions.subjectId,
+          onBehalfOf: pendingActions.onBehalfOf,
+          connectionId: pendingActions.connectionId,
+          action: pendingActions.action,
+          idempotencyKey: pendingActions.idempotencyKey,
+          inputHash: pendingActions.inputHash,
+          state: sql<"running">`'running'`.as("state"),
+          output: sql<null>`NULL`.as("output"),
+          provenance: sql<null>`NULL`.as("provenance"),
+          createdAt: sql<Date>`${now}`.as("created_at"),
+          claimedAt: sql<Date>`${now}`.as("claimed_at"),
+          // Never recovered: a call its person confirmed is held anew.
+          connectorVersion: sql<null>`NULL`.as("connector_version"),
+          resource: pendingActions.resource,
+          input: sql<string | null>`${kept.input}`.as("input"),
+          origin: sql<string>`${kept.origin}`.as("origin"),
+          listId: sql<string>`${crypto.randomUUID()}`.as("list_id"),
+        })
+        .from(pendingActions)
+        .where(still)
+    )
+    // Freed by its person for one more send of this input: taken again, as
+    // `claim` takes it. Any other call under its key answers this one.
+    .onConflictDoUpdate({
+      target: [
+        idempotentCalls.subjectType,
+        idempotentCalls.subjectId,
+        idempotentCalls.onBehalfOf,
+        idempotentCalls.connectionId,
+        idempotentCalls.action,
+        idempotentCalls.idempotencyKey,
+      ],
+      set: {
+        state: "running",
+        createdAt: new Date(now),
+        claimedAt: sql`max(${now}, ${idempotentCalls.claimedAt} + 1)`,
+        connectorVersion: null,
+        input: sql`excluded.input`,
+        origin: sql`excluded.origin`,
+      },
+      setWhere: sql`${idempotentCalls.state} = 'freed' AND ${idempotentCalls.inputHash} = excluded.input_hash`,
+    })
+    .returning({ claimedAt: idempotentCalls.claimedAt });
+  const {
+    recorded,
+    written: [claimed],
+  } = await recordEventIfWith(env, {
+    entry: decisionEvent(
+      person,
+      "connection.action.confirmed",
+      row.connectionId,
+      detailOf(row),
+      via
+    ),
+    from: pendingActions,
+    where: still,
+    writes: [claim, db.delete(pendingActions).where(still)],
+  });
+  if (!recorded) {
+    await auditRefusedDecision(
+      env,
+      person,
+      "confirm",
+      row.id,
+      "connect.pending_not_found",
+      row,
+      via
+    );
+    throw connectErrors.create("connect.pending_not_found");
+  }
+  const [mine] = z
+    .array(z.object({ claimedAt: z.coerce.date() }))
+    .parse(claimed);
+  return mine?.claimedAt;
+};
+
 /** Whether the held action `row` has ended unconfirmed by `now`. */
 export const hasEnded = (row: HeldAction, now = Date.now()): boolean =>
   row.endsAt !== null && row.endsAt.getTime() <= now;
@@ -983,15 +1106,61 @@ export const pendingActionFor = async (
 };
 
 /**
+ * What a held action spent as declined (`deletion`, call.ts `carryOut`),
+ * with why (`spentAs`), became: declined by its person, ended with its
+ * day, or dropped unsent for any other reason (`failed`, with it).
+ */
+export const declinedAs = (
+  why: string | null
+):
+  | { state: "declined" }
+  | { state: "expired" }
+  | { state: "failed"; reason: string; output: null } => {
+  if (why === null || why === "declined") {
+    return { state: "declined" };
+  }
+  return why === "expired"
+    ? { state: "expired" }
+    : { state: "failed", reason: why, output: null };
+};
+
+/**
+ * How a held action whose key's row is `row` stands, by that row alone
+ * (`HeldOutcome`'s state): being sent while its claim holds; of unknown
+ * outcome once it was spent, or its claim outlived its timeout; declined,
+ * expired, or dropped unsent with why (`failed`), as it was spent
+ * without going out (`deletion`, call.ts `carryOut`).
+ */
+export const heldStateOf = (
+  row: Pick<
+    typeof idempotentCalls.$inferSelect,
+    "state" | "output" | "claimedAt" | "createdAt"
+  >,
+  now: number
+): HeldOutcome["state"] => {
+  if (row.state === "running") {
+    return isUnknown(row, now) ? "unknown" : "sending";
+  }
+  if (row.state === "declined") {
+    return declinedAs(row.output).state;
+  }
+  if (row.state === "freed") {
+    return "resolved";
+  }
+  return row.state;
+};
+
+/**
  * Which call a held action of a chat was (`ConnectApi.heldCall`), for the
- * chat whose agent asked for it. A chat's code has only the ID its held
- * call was answered with, so that finds it: while it waits, the held
- * action itself; once decided, the stored call under the key connect made
- * for it, which carries the chat (`madeKey`). Anything else is not found:
- * another chat's, agent's or person's, one held under its caller's own
- * key, and one taken by a confirmation whose call hasn't claimed its key
- * yet, which a moment later is found. It says nothing of how the call
- * ended: that is read with a capability for the call (`heldOutcome`).
+ * chat whose agent asked for it, and how it stands. A chat's code has only
+ * the ID its held call was answered with, so that finds it: while it
+ * waits, the held action itself; once taken, the stored call under the key
+ * connect made for it, which carries the chat (`madeKey`), and which a
+ * confirmation claims in the very write that takes it (`takeToSend`), so
+ * one of the two is always found. Anything else is not found: another
+ * chat's, agent's or person's, and one held under its caller's own key.
+ * How it stands says nothing the call read: what it answered is read
+ * with a capability for the call (`heldOutcome`).
  */
 export const heldCall = async (
   env: Env,
@@ -1021,28 +1190,39 @@ export const heldCall = async (
       )
     )
     .get();
-  const found =
-    waiting ??
-    (await db
-      .select({
-        connectionId: idempotentCalls.connectionId,
-        resource: idempotentCalls.resource,
-        action: idempotentCalls.action,
-      })
-      .from(idempotentCalls)
-      .where(
-        and(
-          eq(idempotentCalls.idempotencyKey, idempotencyKey),
-          eq(idempotentCalls.subjectType, "agent"),
-          eq(idempotentCalls.subjectId, agentId),
-          eq(idempotentCalls.onBehalfOf, onBehalfOf)
-        )
+  if (waiting !== undefined) {
+    return { ...waiting, idempotencyKey, state: "waiting" };
+  }
+  const taken = await db
+    .select({
+      connectionId: idempotentCalls.connectionId,
+      resource: idempotentCalls.resource,
+      action: idempotentCalls.action,
+      state: idempotentCalls.state,
+      output: idempotentCalls.output,
+      claimedAt: idempotentCalls.claimedAt,
+      createdAt: idempotentCalls.createdAt,
+    })
+    .from(idempotentCalls)
+    .where(
+      and(
+        eq(idempotentCalls.idempotencyKey, idempotencyKey),
+        eq(idempotentCalls.subjectType, "agent"),
+        eq(idempotentCalls.subjectId, agentId),
+        eq(idempotentCalls.onBehalfOf, onBehalfOf)
       )
-      .get());
-  if (found === undefined) {
+    )
+    .get();
+  if (taken === undefined) {
     throw connectErrors.create("connect.pending_not_found");
   }
-  return { ...found, idempotencyKey };
+  return {
+    connectionId: taken.connectionId,
+    resource: taken.resource,
+    action: taken.action,
+    idempotencyKey,
+    state: heldStateOf(taken, Date.now()),
+  };
 };
 
 /**

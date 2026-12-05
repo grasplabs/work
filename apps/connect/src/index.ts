@@ -157,6 +157,7 @@ import {
   takeConnectorEvents,
 } from "./events.ts";
 import { hrConnections, readHr } from "./hr.ts";
+import { keptOf } from "./idempotency.ts";
 import { catalogLogo } from "./logos.ts";
 import {
   addConnector,
@@ -205,6 +206,7 @@ import {
   refuseConfirmation,
   refuseEnded,
   take,
+  takeToSend,
 } from "./pending.ts";
 import type { HeldAction } from "./pending.ts";
 import { beginErasure, erasePersonal } from "./person-erasure.ts";
@@ -914,11 +916,13 @@ export default class Connect
         replayed: true,
         provenance: outcome.result.provenance,
       });
-    } else if (outcome.state === "waiting") {
+    } else if (outcome.state === "waiting" || outcome.state === "sending") {
       await auditCall(this.env, { ...ended, outcome: "held" });
     } else {
       const reason =
-        outcome.state === "declined" ? "connect.declined" : outcome.reason;
+        outcome.state === "declined" || outcome.state === "expired"
+          ? "connect.declined"
+          : outcome.reason;
       await auditCall(this.env, {
         ...ended,
         // A tool's own error is an answer, handed over as a repeat gets it.
@@ -1054,12 +1058,20 @@ export default class Connect
       );
       throw error;
     }
-    await take(this.env, person, held, "confirm", via);
+    // Taken and claimed as being sent in one write: never nowhere.
+    const taken = await takeToSend(
+      this.env,
+      person,
+      held,
+      keptOf(claims, call.input),
+      via
+    );
     try {
       return await this.#carryOutAudited(
         attachments === undefined ? call : { ...call, attachments },
         claims,
-        held
+        held,
+        taken
       );
     } catch (error) {
       // Taken, and failed: said so, so core tells the action's chat. What
@@ -1106,13 +1118,14 @@ export default class Connect
   async #carryOutAudited(
     call: Omit<ConnectCall, "capability">,
     claims: CapabilityClaims,
-    held?: HeldAction
+    held?: HeldAction,
+    taken?: Date
   ): Promise<ConnectResult> {
     const stated = statedOf(call);
     let done: CallDone;
     const progress: CallProgress = {};
     try {
-      done = await carryOut(this.env, claims, call, progress, held);
+      done = await carryOut(this.env, claims, call, progress, held, taken);
     } catch (error) {
       let reason = codeOf(error);
       // Once the key was claimed the call may have gone out: an error that

@@ -147,6 +147,33 @@ export const recordEventsIf = async (
 };
 
 /**
+ * `recordEventsIf` for one change, with what each of its writes gave back
+ * (the rows a `returning` write gave): whether it was recorded, and those.
+ */
+export const recordEventIfWith = async (
+  env: Env,
+  {
+    entry,
+    from,
+    where,
+    writes,
+    counted,
+  }: GuardedChange & {
+    writes: readonly [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]];
+  }
+): Promise<{ recorded: boolean; written: unknown[] }> => {
+  const db = drizzle(env.DB);
+  const [inserted, ...written]: unknown[] = await db.batch([
+    guardedEvent(db, entry, { from, where, counted }),
+    ...writes,
+  ]);
+  return {
+    recorded: Array.isArray(inserted) && inserted.length > 0,
+    written,
+  };
+};
+
+/**
  * Makes `writes`, then records one event only if a row of `from` matches
  * `where`, its `counted` read after them, all in one transaction: for a
  * change whose event says what the writes did (how many rows they took),

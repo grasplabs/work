@@ -60,7 +60,13 @@ import type {
   McpTool,
   McpToolResult,
 } from "./mcp.ts";
-import { heldFilesOf, hold, waitingUnder } from "./pending.ts";
+import {
+  declinedAs,
+  heldFilesOf,
+  hold,
+  keyMadeFor,
+  waitingUnder,
+} from "./pending.ts";
 import type { HeldAction } from "./pending.ts";
 import {
   checkResourceScope,
@@ -461,10 +467,14 @@ export const connectionFor = async (
 };
 
 /**
- * How the held call `claims` name ended, for a caller whose capability for
- * that call is verified: authorised now as the call itself would be, on a
- * connection it may use now, and for the resource the call was for.
- * Throws `connect.pending_not_found` when no such call was held or stored. `pendingActionId` is the held action, while it
+ * How the held call `claims` name stands (`HeldOutcome`), for a caller
+ * whose capability for that call is verified: authorised now as the call
+ * itself would be, on a connection it may use now, and for the resource
+ * the call was for. Read from connect's one record of it: the held action
+ * while it waits, else its key's row, which its confirmation claimed in
+ * the same write that took it (pending.ts `takeToSend`), so it is never
+ * between the two. Throws `connect.pending_not_found` when no such call
+ * was held or stored. `pendingActionId` is the held action, while it
  * waits.
  */
 export const heldOutcome = async (
@@ -501,12 +511,13 @@ export const heldOutcome = async (
     answer = replay(row, row.inputHash, Date.now());
   } catch (error) {
     const reason = connectErrors.codeOf(error);
+    // Declined by its person, ended with its day, or dropped unsent.
     if (reason === "connect.declined") {
-      return { outcome: { state: "declined" } };
+      return { outcome: declinedAs(row.output) };
     }
-    // Confirmed, and being carried out now.
+    // Confirmed, and being sent now.
     if (reason === "connect.call_in_progress") {
-      return { outcome: { state: "waiting" } };
+      return { outcome: { state: "sending" } };
     }
     if (reason === undefined) {
       throw error;
@@ -582,8 +593,13 @@ const unknownRow = async (
 const earlierCall = async (
   store: Store | undefined,
   connection: Connection,
-  progress: CallProgress
+  progress: CallProgress,
+  /** The call holds its claim already: no earlier call to answer it. */
+  claimed = false
 ): Promise<{ stored?: StoredAnswer; recovering?: Row }> => {
+  if (claimed) {
+    return {};
+  }
   try {
     return { stored: await store?.replay(progress) };
   } catch (error) {
@@ -794,6 +810,15 @@ const withFiles = (
   };
 };
 
+/** The error `made` makes, or the one it throws making it. */
+const errorOf = async (made: Promise<Error>): Promise<unknown> => {
+  try {
+    return await made;
+  } catch (error) {
+    return error;
+  }
+};
+
 /**
  * Sends a side effect whose key this call claimed, once, and reads how it
  * ended: its answer, stored with its audit events; the key spent when the
@@ -825,7 +850,7 @@ const sendClaimed = async (
       refusal === "connect.class_changed" ||
       refusal === "connect.server_changed"
     ) {
-      await (recovering ? store.spend() : store.release());
+      await (recovering ? store.spend() : store.release(refusal));
       throw error;
     }
     // ...or the session the call needed (an older revision's handshake, a
@@ -833,8 +858,11 @@ const sendClaimed = async (
     // called (mcp.ts `unsent`). Never on a Composio call: its session
     // started as its tool was looked up, before the key was claimed.
     if (error instanceof McpError && error.unsent) {
-      await (recovering ? store.spend() : store.release());
-      throw await unsentAnswer(env, connection, error);
+      const unsent = await errorOf(unsentAnswer(env, connection, error));
+      await (recovering
+        ? store.spend()
+        : store.release(connectErrors.codeOf(unsent)));
+      throw unsent;
     }
     // However the request failed, it may have reached the tool, and the
     // tool may have acted (mcp.ts `McpError`): the key is spent. Only a
@@ -867,8 +895,11 @@ const sendClaimed = async (
   // happened, and freeing the key would start the horizon of its first
   // claim (and its connector build) afresh.
   if (didNothing(connection.serverKind, done)) {
-    await (recovering ? store.spend() : store.release());
-    throw await notPerformed(env, connection, done);
+    const refused = await errorOf(notPerformed(env, connection, done));
+    await (recovering
+      ? store.spend()
+      : store.release(connectErrors.codeOf(refused)));
+    throw refused;
   }
   // ...or the provider refused it access, and the connection's grant lacks
   // a right of the tool's class: it is marked for its person to reconnect,
@@ -877,7 +908,9 @@ const sendClaimed = async (
   // `uncertainFailure`), so the key is freed, as for a call that did
   // nothing: the same call goes through once they have reconnected.
   if (await refusedForRights(sent, done)) {
-    await (recovering ? store.spend() : store.release());
+    await (recovering
+      ? store.spend()
+      : store.release("connect.connection_inactive"));
     throw connectErrors.create("connect.connection_inactive");
   }
   const answer = answerOf(done);
@@ -1081,21 +1114,26 @@ export const requireHeldFiles = async (
   }
 };
 
+/** The idempotency store of a call of `scope`, if it has a key. */
+const storeOf = (
+  env: Env,
+  scope: ReturnType<typeof scopeOf>,
+  inputHash: string
+): Store | undefined =>
+  scope === undefined ? undefined : idempotencyStore(env.DB, scope, inputHash);
+
 /**
- * Carries out one call whose capability is verified: `claims` say exactly
- * this connection, resource, action and idempotency key, for this subject
- * and person. A side effect a person is there for (a read that visits a
- * web address too, `visitsOf`) is held for the person instead
- * (`pending`), unless it is the held action `held` they just confirmed.
- * Throws a `connect.*` error when it refuses the call or the call fails;
- * `progress` says how far it got.
+ * `carryOut`, under the claim `taken` holds when given: then the call
+ * answers no earlier call, claims nothing again, and always goes out
+ * under it.
  */
-export const carryOut = async (
+const carryOutCall = async (
   env: Env,
   claims: CapabilityClaims,
   call: Omit<ConnectCall, "capability">,
   progress: CallProgress,
-  held?: HeldAction
+  held?: HeldAction,
+  taken?: Store
 ): Promise<CallDone> => {
   const { authority, resource, idempotencyKey } = claims;
   const connection = await connectionFor(env, claims, call.connectionId, held);
@@ -1114,15 +1152,18 @@ export const carryOut = async (
   // out, not even a look at the server's tools.
   const inputHash = await hashCall(resource, input);
   const scope = scopeOf(claims, call);
-  const store =
-    scope === undefined
-      ? undefined
-      : idempotencyStore(env.DB, scope, inputHash);
+  const store = taken ?? storeOf(env, scope, inputHash);
   // Only a side effect has a stored row: one found makes this a repeat
   // (`progress.replayed`), answered or refused as the earlier call ended.
   // One of unknown outcome may yet be recovered (`recovering`), once its
-  // action says how; the same input only, as `replay` checked first.
-  const { stored, recovering } = await earlierCall(store, connection, progress);
+  // action says how; the same input only, as `replay` checked first. A
+  // claim taken over is this call's own.
+  const { stored, recovering } = await earlierCall(
+    store,
+    connection,
+    progress,
+    taken !== undefined
+  );
   if (stored !== undefined) {
     progress.sideEffect = true;
     return { ...stored, sideEffect: true, replayed: true };
@@ -1166,7 +1207,7 @@ export const carryOut = async (
     return { ...heldAnswer, sideEffect, replayed: false, pending };
   }
 
-  if (!sideEffect) {
+  if (!sideEffect && taken === undefined) {
     return {
       ...(await readOnce(
         { env, connection, tool, input, classesOn: claims.classesOn },
@@ -1205,7 +1246,11 @@ export const carryOut = async (
   }
   // Every refusal is behind: only now may a token be read.
   const server = await open();
-  const earlier = await store.claim(progress, release, keptOf(claims, input));
+  // A claim taken over is this call's already.
+  const earlier =
+    taken === undefined
+      ? await store.claim(progress, release, keptOf(claims, input))
+      : undefined;
   if (earlier !== undefined) {
     return { ...earlier, sideEffect, replayed: true };
   }
@@ -1214,4 +1259,40 @@ export const carryOut = async (
   // but for connect's own refusal before sending (`sendClaimed`).
   progress.claimed = true;
   return { ...(await sendClaimed(sent, server)), sideEffect };
+};
+
+/**
+ * Carries out one call whose capability is verified: `claims` say exactly
+ * this connection, resource, action and idempotency key, for this subject
+ * and person. A side effect a person is there for (a read that visits a
+ * web address too, `visitsOf`) is held for the person instead
+ * (`pending`), unless it is the held action `held` they just confirmed.
+ * Throws a `connect.*` error when it refuses the call or the call fails;
+ * `progress` says how far it got.
+ */
+export const carryOut = async (
+  env: Env,
+  claims: CapabilityClaims,
+  call: Omit<ConnectCall, "capability">,
+  progress: CallProgress,
+  held?: HeldAction,
+  /** When the confirmation that took `held` claimed its key (`takeToSend`). */
+  taken?: Date
+): Promise<CallDone> => {
+  const scope = scopeOf(claims, call);
+  if (held === undefined || taken === undefined || scope === undefined) {
+    return await carryOutCall(env, claims, call, progress, held);
+  }
+  // The claim its confirmation made: this call sends under it, and one
+  // refused before it went out ends it with why (`adopt`).
+  const store = idempotencyStore(env.DB, scope, held.inputHash);
+  store.adopt(taken, keyMadeFor(held));
+  try {
+    return await carryOutCall(env, claims, call, progress, held, store);
+  } catch (error) {
+    if (progress.claimed !== true) {
+      await store.release(connectErrors.codeOf(error) ?? "internal");
+    }
+    throw error;
+  }
 };

@@ -795,6 +795,7 @@ describe("a side effect from chat", () => {
         resource: null,
         action: "mail.send",
         idempotencyKey: `chat-1:${id}`,
+        state: "waiting",
       },
       whileWaiting: { state: "waiting" },
       others: others.map(() => "connect.pending_not_found"),
@@ -842,6 +843,96 @@ describe("a side effect from chat", () => {
       declined: [
         { action: "mail.archive", output: "declined", provenance: null },
       ],
+    });
+  });
+
+  it("is never nowhere as its confirmation takes it: read between its taking and its send, it is being sent, and it is sent once", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const { idempotencyKey: _key, ...call } = mail(connectionId);
+    const sent = await hold(inChat(anna), call);
+    const id = sent.pending?.id ?? "";
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id,
+    };
+    // The confirmation's call stops at its first look at the server, after
+    // the action was taken: the moment the chat once read as nowhere.
+    const gate = { reached: false, open: false };
+    server.listGate = async () => {
+      if (gate.reached) {
+        return;
+      }
+      gate.reached = true;
+      await vi.waitFor(
+        () => {
+          if (!gate.open) {
+            throw new Error("Not yet");
+          }
+        },
+        { timeout: 10_000, interval: 1 }
+      );
+    };
+    const confirming = confirm(anna, await heldFor(anna));
+    await vi.waitFor(() => {
+      if (!gate.reached) {
+        throw new Error("Not yet");
+      }
+    });
+    const between = await exports.default.heldCall(chat);
+    const read = await readOutcome(inChat(anna), between, {});
+    gate.open = true;
+    const confirmed = await confirming;
+    const after = await exports.default.heldCall(chat);
+    expect({
+      between: between.state,
+      read,
+      confirmed: confirmed.output,
+      after: after.state,
+      ran: server.ran.length,
+    }).toStrictEqual({
+      between: "sending",
+      read: { state: "sending" },
+      confirmed: '{"sent":"ben@acme.test"}',
+      after: "done",
+      ran: 1,
+    });
+  });
+
+  it("confirmed, and refused before it went out, says why it wasn't sent: never nowhere, never sent", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const { idempotencyKey: _key, ...call } = mail(connectionId);
+    const sent = await hold(inChat(anna), call);
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id: sent.pending?.id ?? "",
+    };
+    // The server turns connect's look at its tools away, once the action
+    // was taken.
+    server.refuseList = true;
+    const refused = await outcome(confirm(anna, await heldFor(anna)));
+    const held = await exports.default.heldCall(chat);
+    expect({
+      refused,
+      state: held.state,
+      read: await readOutcome(inChat(anna), held, {}),
+      ran: server.ran.length,
+    }).toStrictEqual({
+      refused: "connect.server_unavailable",
+      state: "failed",
+      read: {
+        state: "failed",
+        reason: "connect.server_unavailable",
+        output: null,
+      },
+      ran: 0,
     });
   });
 
