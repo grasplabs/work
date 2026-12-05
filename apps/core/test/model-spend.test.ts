@@ -21,7 +21,7 @@ import {
   jsonWorkflowAppsOf,
   startedBy,
 } from "./json-workflow-apps.ts";
-import { runQuarterHourTasks } from "./maintenance.ts";
+import { runDailyTasks } from "./maintenance.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import {
@@ -630,7 +630,7 @@ describe("model spend", { timeout: 60_000 }, () => {
     await drizzle(env.DB).insert(modelUsage).values(kept);
     await drizzle(env.DB).insert(modelUsage).values(gone);
 
-    await runQuarterHourTasks({}, new Date(now));
+    await runDailyTasks({}, new Date(now));
     const rows = await usageRows(month);
 
     expect(rows.map(({ id }) => id)).toStrictEqual([kept.id]);
