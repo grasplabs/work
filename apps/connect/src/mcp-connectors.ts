@@ -53,6 +53,7 @@ import type { ConnectorRow } from "./connector-providers.ts";
 import { manifestIn, releaseOf } from "./connectors.ts";
 import {
   connections,
+  connectionToolChoices,
   connectionTools,
   connectorBlockedTools,
   connectors,
@@ -765,15 +766,25 @@ const currentList = async (
         )
     );
   }
+  // What each tool may do was chosen for the tool listed then: a tool the
+  // list no longer holds loses its choice, so one listed again by its name,
+  // which may be another tool, starts unchosen (tool-choices.ts). Only a
+  // list read whole gets here: one that failed, even in part, threw above.
+  const choicesUnlisted = sql`${connectionToolChoices.connectionId} = ${connection.id} AND ${connectionToolChoices.tool} NOT IN (SELECT "listed"."value" FROM json_each(${JSON.stringify(tools.map(({ name }) => name))}) AS "listed")`;
   const writes = [
     db
       .delete(connectionTools)
       .where(and(eq(connectionTools.connectionId, connection.id), asAsked)),
     ...inserts,
+    // Before `read`, which moves what `asAsked` compares.
+    db
+      .delete(connectionToolChoices)
+      .where(sql`${choicesUnlisted} AND ${asAsked}`),
     read,
   ] as const;
   // Recorded once, exactly when the list it read is kept: a first read
-  // too, as every tool it adds is callable from then on.
+  // too, as every tool it adds is callable from then on. The choices it
+  // clears are counted before they are, in the same transaction.
   const [recorded] = await recordEventsIf(env, [
     {
       entry: connectionEvent(null, "connector.tools.changed", connection.id, {
@@ -783,6 +794,9 @@ const currentList = async (
       }),
       from: connections,
       where: asAsked,
+      counted: {
+        choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesUnlisted}`,
+      },
       writes,
     },
   ]);

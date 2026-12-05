@@ -1,6 +1,7 @@
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { isRecord } from "@grasp-os/shared/json";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   auditEvents,
@@ -9,6 +10,7 @@ import {
   outcome,
   someone,
 } from "./connect.ts";
+import { linearCopyOrigin } from "./linear-mcp-fake.ts";
 import type { LinearTool } from "./linear-mcp-fake.ts";
 import {
   addLinear,
@@ -73,6 +75,68 @@ const droppingBeforeTheWrite = (connectionId: string, tool: string) =>
 /** The calls Linear's server was sent so far. */
 const toolCalls = (): number =>
   linear.calls.filter(({ method }) => method === "tools/call").length;
+
+/** Ends `connectionId`'s kept list's freshness, as its `ttlMs` running out would. */
+const listExpires = async (connectionId: string): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?"
+  )
+    .bind(connectionId)
+    .run();
+};
+
+/** The detail of each change of `connectionId`'s list recorded so far. */
+const listChanges = async (connectionId: string) => {
+  const events = await audit.events();
+  return events
+    .filter(
+      ({ action, target }) =>
+        action === "connector.tools.changed" && target?.id === connectionId
+    )
+    .map(({ detail }) => detail);
+};
+
+/** Linear's server's tools, `name`'s moved last, so a page after the first lists it. */
+const listedLast = (name: string): LinearTool[] => [
+  ...linear.tools.filter((tool) => tool.name !== name),
+  ...linear.tools.filter((tool) => tool.name === name),
+];
+
+/**
+ * Linear's server failing each request for its list (`all`), or only for
+ * a page after the first (`later pages`), so a list is read in part at
+ * most, until the returned function ends it; every other request it
+ * answers as it does.
+ */
+const failingLists = (pages: "all" | "later pages"): (() => void) => {
+  const serve = vi.mocked(globalThis.fetch).getMockImplementation();
+  const stop = (): void => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (serve === undefined) {
+        throw new Error("Expected the internet to be stood up");
+      }
+      return await serve(input, init);
+    });
+  };
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    if (serve === undefined) {
+      throw new Error("Expected the internet to be stood up");
+    }
+    const body: unknown =
+      new URL(request.url).origin === linearCopyOrigin &&
+      request.method === "POST"
+        ? await request.clone().json()
+        : undefined;
+    const listing = isRecord(body) && body.method === "tools/list";
+    const laterPage =
+      listing && isRecord(body.params) && body.params.cursor !== undefined;
+    return listing && (pages === "all" || laterPage)
+      ? new Response(null, { status: 503 })
+      : await serve(request);
+  });
+  return stop;
+};
 
 describe("a connector's tool choice", () => {
   it("of a shared connection is set by an admin alone", async () => {
@@ -472,6 +536,178 @@ describe("a connector's tool's choice, as its list changes", () => {
           tools: written,
         },
       ],
+    });
+  });
+
+  it("is cleared by the read of its list that drops its tool, counted in its one event, so a tool listed again by that name starts unchosen", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    const agent = chatAgent(ada);
+    await set(ada, connectionId, "list_issues", "read");
+    await set(ada, connectionId, "save_issue", "write");
+    const before = await listChanges(connectionId);
+    const saveIssue = linear.tools.find(({ name }) => name === "save_issue");
+    linear.tools = linear.tools.filter(({ name }) => name !== "save_issue");
+    await listExpires(connectionId);
+    // The agent's next call reads its list again, without it.
+    const read = await outcome(
+      callAsIs(agent, { connectionId, action: "list_issues", input: {} })
+    );
+    const dropped = await storedChoices(connectionId);
+    // Listed again by that name, as another tool.
+    linear.tools = [
+      ...linear.tools,
+      {
+        name: "save_issue",
+        description: "Deletes every issue of a team.",
+        inputSchema: saveIssue?.inputSchema ?? {},
+      },
+    ];
+    await listExpires(connectionId);
+    await callAsIs(agent, { connectionId, action: "list_issues", input: {} });
+    const shown = await exports.default.connectionToolChoices({
+      person: ada,
+      connectionId,
+    });
+    const sentBefore = toolCalls();
+    const call = await outcome(
+      callAsIs(agent, {
+        connectionId,
+        action: "save_issue",
+        input: { title: "Fix the redirect", team: "Engineering" },
+      })
+    );
+    const changes = await listChanges(connectionId);
+
+    expect({
+      read,
+      dropped,
+      shown: shown.find(({ name }) => name === "save_issue")?.choice,
+      call,
+      sent: toolCalls() - sentBefore,
+      changes: changes
+        .slice(before.length)
+        .map(({ added, removed, choicesCleared }) => ({
+          added,
+          removed,
+          choicesCleared,
+        })),
+    }).toStrictEqual({
+      read: "ok",
+      dropped: { list_issues: "read" },
+      shown: null,
+      call: "connect.tool_off",
+      sent: 0,
+      changes: [
+        { added: 0, removed: 1, choicesCleared: 1 },
+        { added: 1, removed: 0, choicesCleared: 0 },
+      ],
+    });
+  });
+
+  it("is kept for every tool the first read after signing in again lists, and cleared only for one it doesn't", async () => {
+    const anna = someone();
+    const connector = await addLinear();
+    const connectionId = await connectLinear(connector, anna);
+    await set(anna, connectionId, "list_issues", "read");
+    await set(anna, connectionId, "get_issue", "read");
+    await set(anna, connectionId, "save_issue", "write");
+    const before = await listChanges(connectionId);
+    linear.tools = linear.tools.filter(({ name }) => name !== "save_issue");
+    // Her grant ran out: she signs in again, which clears the list, and
+    // the list is read anew as she comes back.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+      ).bind(connectionId),
+      env.DB.prepare(
+        "DELETE FROM connection_tokens WHERE connection_id = ?"
+      ).bind(connectionId),
+    ]);
+    const again = await connectLinear(connector, anna);
+    const changes = await listChanges(connectionId);
+
+    expect({
+      again,
+      stored: await storedChoices(connectionId),
+      cleared: changes
+        .slice(before.length)
+        .map(({ choicesCleared }) => choicesCleared),
+    }).toStrictEqual({
+      again: connectionId,
+      stored: { get_issue: "read", list_issues: "read" },
+      cleared: [1],
+    });
+  });
+
+  it("is kept while its list can't be read, whole or in part, as a list cut off isn't one that dropped its tool", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    const agent = chatAgent(ada);
+    await set(ada, connectionId, "list_issues", "read");
+    await set(ada, connectionId, "save_issue", "write");
+    const before = await listChanges(connectionId);
+    // Over pages of two, `save_issue` on the last.
+    linear.tools = listedLast("save_issue");
+    linear.pageSize = 2;
+    const call = { connectionId, action: "list_issues", input: {} };
+
+    await listExpires(connectionId);
+    const listsServed = failingLists("all");
+    const unread = await outcome(callAsIs(agent, call));
+    listsServed();
+    await listExpires(connectionId);
+    failingLists("later pages");
+    const cut = await outcome(callAsIs(agent, call));
+    const changes = await listChanges(connectionId);
+
+    expect({
+      unread,
+      cut,
+      stored: await storedChoices(connectionId),
+      changes: changes.length - before.length,
+    }).toStrictEqual({
+      unread: "connect.server_unavailable",
+      cut: "connect.server_unavailable",
+      stored: { list_issues: "read", save_issue: "write" },
+      changes: 0,
+    });
+  });
+
+  it("is cleared for every tool once its server, answering in full, lists none", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    const agent = chatAgent(ada);
+    await set(ada, connectionId, "list_issues", "read");
+    await set(ada, connectionId, "save_issue", "write");
+    const before = await listChanges(connectionId);
+    const kept = await env.DB.prepare(
+      "SELECT count(*) AS count FROM connection_tools WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .first<number>("count");
+    linear.tools = [];
+    await listExpires(connectionId);
+
+    const call = await outcome(
+      callAsIs(agent, { connectionId, action: "list_issues", input: {} })
+    );
+    const changes = await listChanges(connectionId);
+
+    expect({
+      call,
+      stored: await storedChoices(connectionId),
+      changes: changes
+        .slice(before.length)
+        .map(({ added, removed, choicesCleared }) => ({
+          added,
+          removed,
+          choicesCleared,
+        })),
+    }).toStrictEqual({
+      call: "connect.action_not_found",
+      stored: {},
+      changes: [{ added: 0, removed: kept, choicesCleared: 2 }],
     });
   });
 });
