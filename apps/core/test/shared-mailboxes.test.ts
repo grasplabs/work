@@ -274,7 +274,7 @@ describe("a shared mailbox", setUpTime, () => {
  */
 const calling = (name: string, action: string, input: unknown) =>
   codeStep(
-    `export default async (self, env) => { try { return (await env.connections.call(${JSON.stringify(name)}, ${JSON.stringify(action)}, ${JSON.stringify(input)})).output; } catch (error) { return error.code ?? error.message; } };`
+    `export default async (self, env) => { try { return (await env.connectionsCall({ connection: ${JSON.stringify(name)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output; } catch (error) { return error.code ?? error.message; } };`
   );
 
 describe("a company connection's own mailbox", setUpTime, () => {
