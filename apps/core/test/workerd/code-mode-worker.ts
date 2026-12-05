@@ -69,7 +69,7 @@ const cases: Record<string, Case> = {
   },
 };
 
-/** One case: how it ended, what the model would read, what streamed. */
+/** One case: how it ended, what the model would read, how many lines it kept. */
 const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
   const cancel = new AbortController();
   if (cancelAfterMs !== undefined) {
@@ -77,7 +77,6 @@ const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
       cancel.abort();
     }, cancelAfterMs);
   }
-  const streamed: string[] = [];
   const started = Date.now();
   const run: CodeRun = await runCode(
     env.LOADER,
@@ -86,9 +85,6 @@ const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
     {
       signal: cancel.signal,
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      onOutput: (line) => {
-        streamed.push(line);
-      },
     }
   );
   const text = describeRun(run);
@@ -100,7 +96,7 @@ const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
     ms: Date.now() - started,
     bytes: utf8Bytes(text),
     cut: typeof result === "object" && result !== null && "cut" in result,
-    streamed: streamed.length,
+    logged: run.logs.length,
   };
 };
 
