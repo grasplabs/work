@@ -2,6 +2,7 @@ import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -23,6 +24,7 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askHolding,
@@ -51,6 +53,7 @@ import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
   callOf,
+  functionIdOf,
   liveNotes,
   notesFiles,
   noteTitles,
@@ -59,9 +62,11 @@ import {
   word,
   writesNote,
 } from "./notes-app.ts";
+import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { leave } from "./runs.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
+import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat writes for others once it used something only its person
 // may read (GRA-1843, private-reads.ts, held-app-calls.ts), through real
@@ -1635,6 +1640,169 @@ describe("what a chat writes after reading an App that kept what the Brain drew 
         },
         fromUpload: {
           kept: [uploaded.statement],
+          answers: ["written"],
+          titles: [uploadTitle],
+        },
+      });
+    }
+  );
+});
+
+describe("what a chat writes after reading an App a workflow wrote what the Brain drew from outside into", () => {
+  it(
+    "holds the write after a query of an App a workflow, granted no Brain, wrote a recalled connection's passage into, its run marked as having taken in outside data and kept only as how it ended; and not after one it wrote an upload's passage into",
+    slow,
+    async () => {
+      const builder = await signedInApi(idp, "builder");
+      const acting = {
+        userId: builder.userId,
+        role: "builder" as const,
+        teams: [],
+        staff: false,
+      };
+      const company = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const connected = await supplierMemory(
+        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
+        { kind: "connection", connectionId: company.id }
+      );
+      const uploaded = await supplierMemory(
+        { producer: "upload", id: crypto.randomUUID() },
+        { kind: "everyone" }
+      );
+      /**
+       * A fresh Notes App, a workflow of the builder's that recalls
+       * `supplier` from the Brain by default and writes the first passage
+       * it is handed as a note through a grant on `notes.create`, run to
+       * its end; then a chat that reads the App's notes and writes one of
+       * its own.
+       */
+      const copiesWritten = async (supplier: string, title: string) => {
+        const notes = await liveNotes(builder);
+        const create = await functionIdOf(notes.app, "notes.create");
+        const workflow = await createWorkflowResource(
+          env,
+          acting,
+          `recall-${unique()}`
+        );
+        await publishDefinition(
+          env,
+          acting,
+          workflow.id,
+          JSON.stringify({
+            $schema: workflowSchemaUrl,
+            args: { kind: "object", fields: { question: { kind: "string" } } },
+            returns: { kind: "object", fields: { note: { kind: "string" } } },
+            result: { note: { $expr: "made" } },
+            // No permission to read the Brain: it reads by default.
+            permissions: {
+              apps: {
+                notes: {
+                  app: notes.app,
+                  functions: { [create]: "notes.create" },
+                },
+              },
+            },
+            steps: [
+              {
+                id: "recalled",
+                type: "call",
+                brain: "brain",
+                action: "recall",
+                args: {
+                  question: { $expr: "args.question" },
+                  budget: { tokens: 800 },
+                },
+              },
+              {
+                id: "made",
+                type: "call",
+                app: "notes",
+                function: create,
+                args: { title: { $expr: "recalled.items[0].text" } },
+              },
+            ],
+          })
+        );
+        await requestGranted(idp, builder, {
+          subject: { type: "workflow", workflowId: workflow.id },
+          object: { type: "app", appId: notes.app, function: create },
+          actions: ["call"],
+          binding: `NOTES_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
+        });
+        const { runId } = await builder.api.workflowResources.start(
+          workflow.id,
+          // By its own word alone: "Supplier" would find the other's too.
+          {
+            expected: 1,
+            args: { question: supplier.replace("Supplier ", "") },
+            key: unique(),
+          }
+        );
+        const run = await vi.waitFor(
+          async () => {
+            const read = await builder.api.workflowResources.run(
+              workflow.id,
+              runId
+            );
+            expect(read.endedAt).not.toBeNull();
+            return read;
+          },
+          { timeout: 30_000, interval: 100 }
+        );
+        const marked = await env.DB.prepare(
+          "SELECT outside_data_at IS NOT NULL AS marked FROM workflow_resource_runs WHERE id = ?"
+        )
+          .bind(runId)
+          .first<{ marked: number }>();
+        // One chat at a time: the fake provider answers the last one made.
+        const chat = await notesChat(copiesNotes(notes, title), { builder });
+        await requestGranted(idp, builder, {
+          subject: chat.chats.agent,
+          object: { type: "app", appId: notes.app },
+          actions: ["read"],
+          binding: "WRITTEN",
+        });
+        // Words none of the Brain's passages hold: its recall before the
+        // question hands over nothing, so only the App's answer can mark
+        // the chat.
+        await chat.ask("Copy over one note.");
+        return {
+          status: run.status,
+          runId,
+          outsideData: marked?.marked === 1,
+          written: await noteTitles(builder.userId, notes.app, notes.release),
+          answers: await answers(chat.chats.stub, chat.chat.id),
+          titles: await chat.titles(),
+        };
+      };
+      const fromConnection = await copiesWritten(
+        connected.supplier,
+        `from-connection-${unique()}`
+      );
+      const uploadTitle = `from-upload-${unique()}`;
+      const fromUpload = await copiesWritten(uploaded.supplier, uploadTitle);
+      const { runId: connectionRun, ...connection } = fromConnection;
+      const { runId: _uploadRun, ...upload } = fromUpload;
+
+      expect({
+        connection,
+        kept: await keptOnceHandedOver(builder.userId, connectionRun),
+        upload,
+      }).toStrictEqual({
+        connection: {
+          status: "completed",
+          outsideData: true,
+          written: [connected.statement],
+          answers: ["held"],
+          titles: [],
+        },
+        kept: "Workflow run completed.",
+        upload: {
+          status: "completed",
+          outsideData: false,
+          written: [uploaded.statement],
           answers: ["written"],
           titles: [uploadTitle],
         },

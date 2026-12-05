@@ -86,8 +86,8 @@ const brainRead = async (
       {
         ...caller,
         keep: async (pack) => {
-          noteRecalled(sources, pack.items);
           await markBrainOutsideRead(env, app, pack.items);
+          noteRecalled(sources, pack.items);
         },
       },
       args[0]
@@ -102,8 +102,8 @@ const brainRead = async (
       {
         ...caller,
         keep: async (restsOn) => {
-          noteRecalled(sources, restsOn.versions);
           await markBrainOutsideRead(env, app, restsOn.versions);
+          noteRecalled(sources, restsOn.versions);
         },
         ...(appUsers === undefined ? {} : { appUsers }),
       },
