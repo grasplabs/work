@@ -239,6 +239,35 @@ describe("an organization's Monitoring", () => {
     });
   });
 
+  it("says a database it has but Cloudflare gave no size for can't be read, and leaves its storage out of the estimate", async () => {
+    const { container } = await openMonitoring(
+      readOf({
+        databaseNames: ["grasp-os-connect", "grasp-os-core"],
+        databases: { state: "read", value: [] },
+      })
+    );
+
+    const cost = partOf(container, "What it costs");
+    expect({
+      rows: tableOf(container, "Databases"),
+      estimate: partOf(container, "Databases").includes(", in part"),
+      resource: tableOf(container, "What it costs").some(
+        ([name]) => name === "Databases (in part)"
+      ),
+      missing: cost.includes(
+        "Not included, as Cloudflare couldn’t give it now: Databases: Storage of Connect."
+      ),
+    }).toStrictEqual({
+      rows: [
+        ["Connect", "Not read", "0", "0", "0"],
+        ["Core", "252 MB", "0", "0", "0"],
+      ],
+      estimate: true,
+      resource: true,
+      missing: true,
+    });
+  });
+
   it("names a kind of store on both Workers apart, and says what it has from what is provisioned, never from a quiet read", async () => {
     const { container } = await openMonitoring(
       readOf({

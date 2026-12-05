@@ -15,7 +15,8 @@
  * deployer never sends: what the API makes of one isn't known) likewise.
  * A dataset a test fails refuses its whole query too, with no data and an
  * error whose path names it, as the API answers a query one of whose
- * datasets it can't serve. An R2 bucket in a jurisdiction is named with it
+ * datasets it can't serve; one a test fails alone answers null, with
+ * such an error, beside the others' data. An R2 bucket in a jurisdiction is named with it
  * in front (`eu_<name>`): samples a test adds are named so, and only a
  * query that asks by that name finds them.
  */
@@ -42,8 +43,10 @@ export interface AnalyticsState {
   databaseSize: Sample[];
   fileStorage: Sample[];
   fileOperations: Sample[];
-  /** The aliases it fails beside the others. */
+  /** The aliases that refuse their whole query. */
   failing: Set<string>;
+  /** The aliases it fails on their own: null, with an error naming them, while the rest answer. */
+  failingAlone: Set<string>;
 }
 
 export const emptyAnalytics = (): AnalyticsState => ({
@@ -56,6 +59,7 @@ export const emptyAnalytics = (): AnalyticsState => ({
   fileStorage: [],
   fileOperations: [],
   failing: new Set(),
+  failingAlone: new Set(),
 });
 
 const variablesSchema = z.object({
@@ -336,6 +340,9 @@ export const answerAnalytics = (
       failing[0],
     ]);
   }
+  const alone = named.filter(([name]) =>
+    account.analytics.failingAlone.has(name)
+  );
   return Response.json({
     data: {
       viewer: {
@@ -343,18 +350,26 @@ export const answerAnalytics = (
           Object.fromEntries(
             named.map(([name, alias]) => [
               name,
-              groupsOf(
-                alias,
-                account.analytics,
-                variables,
-                filterOf(query, name, given),
-                byHour
-              ),
+              account.analytics.failingAlone.has(name)
+                ? null
+                : groupsOf(
+                    alias,
+                    account.analytics,
+                    variables,
+                    filterOf(query, name, given),
+                    byHour
+                  ),
             ])
           ),
         ],
       },
     },
-    errors: null,
+    errors:
+      alone.length === 0
+        ? null
+        : alone.map(([name]) => ({
+            message: `too many groups for ${name}`,
+            path: ["viewer", "accounts", 0, name],
+          })),
   });
 };

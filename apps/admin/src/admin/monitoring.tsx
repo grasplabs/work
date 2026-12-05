@@ -625,9 +625,16 @@ const Costs = ({ estimate }: { estimate: CostEstimate }) => {
     .filter(({ dollars: each }) => each !== null)
     .toSorted((one, other) => (other.dollars ?? 0) - (one.dollars ?? 0));
   const missing = estimate.resources.flatMap(({ resource, parts }) =>
-    parts
-      .filter(({ dollars: each }) => each === null)
-      .map(({ label }) => `${resourceWords[resource]}: ${label}`)
+    parts.flatMap(({ label, dollars: each, missing: unknown }) => {
+      if (each === null) {
+        return [`${resourceWords[resource]}: ${label}`];
+      }
+      return unknown === undefined
+        ? []
+        : [
+            `${resourceWords[resource]}: ${label} of ${unknown.map(storeWords).join(", ")}`,
+          ];
+    })
   );
   const total = estimate.total === 0 ? 1 : estimate.total;
   return (

@@ -235,10 +235,10 @@ export interface ApiCall {
   carriesSecrets?: boolean;
 }
 
-/** What a GraphQL query answered: its data, and the datasets that failed beside it. */
+/** What a GraphQL query answered: its data, and the datasets that failed beside it, each with what Cloudflare said. */
 export interface GraphqlAnswer<T> {
   data: T;
-  failed: ReadonlySet<string>;
+  failed: ReadonlyMap<string, string>;
 }
 
 /** A result, with the page of a list it is. */
@@ -539,10 +539,16 @@ export const cloudflareApi = ({
           answer.errors.map(({ message }) => ({ code: 0, message }))
         );
       }
-      return {
-        data: schema.parse(answer.data),
-        failed: new Set(fields.filter((field) => field !== undefined)),
-      };
+      const failed = new Map<string, string>();
+      for (const { path, message } of answer.errors) {
+        const field = failedField(path) ?? "";
+        const before = failed.get(field);
+        failed.set(
+          field,
+          before === undefined ? message : `${before}; ${message}`
+        );
+      }
+      return { data: schema.parse(answer.data), failed };
     }
     const wait = retryable(call, status, attempt)
       ? waitBefore(attempt, waited)

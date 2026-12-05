@@ -583,8 +583,16 @@ export const organizationMonitoring = async (
     answered.push(
       ...Object.entries(account).filter(([, rows]) => rows !== undefined)
     );
-    for (const name of answer.value.failed) {
-      failed.add(name);
+    // Answered beside a dataset Cloudflare failed: that one is unread,
+    // and why is logged, as for a query refused whole.
+    for (const [dataset, message] of answer.value.failed) {
+      failed.add(dataset);
+      log.warn("monitoring.unread", {
+        clientId,
+        resource,
+        dataset,
+        message: message.slice(0, 500),
+      });
     }
   }
   const datasets: Datasets = {

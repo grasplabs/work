@@ -108,6 +108,8 @@ export const operationClass = (action: string): "a" | "b" | "free" => {
 export interface CostPart {
   label: string;
   dollars: number | null;
+  /** What it has that the read gave no figure for: left out of `dollars`, never priced as nothing. */
+  missing?: string[];
 }
 
 /** The resources an organization pays for, as the page names them. */
@@ -119,7 +121,7 @@ export interface ResourceCost {
   parts: CostPart[];
   /** The parts read, summed; null when none was. */
   dollars: number | null;
-  /** Some part couldn't be read: `dollars` leaves it out. */
+  /** Some part, or something in it, couldn't be read: `dollars` leaves it out. */
   partial: boolean;
 }
 
@@ -185,6 +187,36 @@ const stored = (
 ): number | null =>
   bytes === null ? null : (bytes / gigabyte) * price * (days / monthDays);
 
+/**
+ * What storing each of `provisioned` costs at `price` per GB-month for
+ * `days`, from its last row in `rows`: one with no row is unknown, not
+ * free, so it is left out and named as missing; none at all, or `rows`
+ * not read, is a part not read.
+ */
+const storedOf = <Row extends { at: string }>(
+  label: string,
+  rows: readonly Row[] | null,
+  of: (row: Row) => string,
+  bytes: (row: Row) => number,
+  provisioned: readonly string[],
+  price: number,
+  days: number
+): CostPart => {
+  if (rows === null) {
+    return { label, dollars: null };
+  }
+  const last = lastOf(rows, of);
+  const held = new Set(last.map(of));
+  const missing = provisioned.filter((name) => !held.has(name));
+  return provisioned.length > 0 && missing.length === provisioned.length
+    ? { label, dollars: null }
+    : {
+        label,
+        dollars: stored(sum(last, bytes), price, days),
+        ...(missing.length === 0 ? {} : { missing }),
+      };
+};
+
 /** `parts` as a resource's cost. */
 const resourceOf = (resource: Resource, parts: CostPart[]): ResourceCost => {
   const read = parts.flatMap(({ dollars }) =>
@@ -194,7 +226,9 @@ const resourceOf = (resource: Resource, parts: CostPart[]): ResourceCost => {
     resource,
     parts,
     dollars: read.length === 0 ? null : sum(read, (each) => each),
-    partial: read.length < parts.length,
+    partial:
+      read.length < parts.length ||
+      parts.some(({ missing }) => missing !== undefined),
   };
 };
 
@@ -284,32 +318,26 @@ export const costOf = (read: MonitoringRead): CostEstimate => {
           prices.databases.rowsWritten
         ),
       },
-      {
-        label: "Storage",
-        dollars: stored(
-          heldAtEnd(
-            rowsOf(read.databaseSize),
-            (row) => row.database,
-            (row) => row.bytes
-          ),
-          prices.databases.storedGbMonth,
-          days
-        ),
-      },
+      storedOf(
+        "Storage",
+        rowsOf(read.databaseSize),
+        (row) => row.database,
+        (row) => row.bytes,
+        read.databaseNames,
+        prices.databases.storedGbMonth,
+        days
+      ),
     ]),
     resourceOf("files", [
-      {
-        label: "Storage",
-        dollars: stored(
-          heldAtEnd(
-            rowsOf(read.fileStorage),
-            (row) => row.store,
-            (row) => row.bytes
-          ),
-          prices.files.storedGbMonth,
-          days
-        ),
-      },
+      storedOf(
+        "Storage",
+        rowsOf(read.fileStorage),
+        (row) => row.store,
+        (row) => row.bytes,
+        read.storeNames,
+        prices.files.storedGbMonth,
+        days
+      ),
       {
         label: "Writes and lists",
         dollars: perMillion(operationsOf("a"), prices.files.classA),

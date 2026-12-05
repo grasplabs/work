@@ -488,6 +488,45 @@ describe("an organization's Monitoring", () => {
     });
   });
 
+  it("leaves a dataset Cloudflare fails beside the others' data unread, and logs what Cloudflare said of it", async () => {
+    const acme = await livePlacedClient(
+      cloudflare,
+      await placedRelease("feat(core): monitor a dataset failed alone")
+    );
+    await samplesOf(acme, hoursBack(3));
+    acme.account.analytics.failingAlone.add("databaseSize");
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const read = await readMonitoring(acme.clientId, "day");
+
+    expect({
+      databaseSize: read?.databaseSize,
+      databases: read?.databases.state,
+      files: read?.fileStorage.state,
+      logged: warned.mock.calls
+        .flat()
+        .filter(
+          (line) =>
+            z.object({ event: z.literal("monitoring.unread") }).safeParse(line)
+              .success
+        ),
+    }).toStrictEqual({
+      databaseSize: { state: "unread" },
+      databases: "read",
+      files: "read",
+      logged: [
+        {
+          event: "monitoring.unread",
+          clientId: acme.clientId,
+          resource: "databases",
+          dataset: "databaseSize",
+          message: "too many groups for databaseSize",
+        },
+      ],
+    });
+    warned.mockRestore();
+  });
+
   it("leaves its Durable Objects' use unread when a Worker's settings can't be read, and reads the rest", async () => {
     const acme = await livePlacedClient(
       cloudflare,

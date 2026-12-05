@@ -217,6 +217,42 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
     ).toStrictEqual(["a", "b", "free", "a"]);
   });
 
+  it("leaves out the storage of a database or bucket it has but the read gave no figure for, never pricing it as nothing", () => {
+    const read = readOf({
+      databaseNames: ["grasp-os-connect", "grasp-os-core"],
+      storeNames: ["grasp-os-files"],
+      databaseSize: {
+        state: "read",
+        value: [{ at, database: "grasp-os-core", bytes: 2_000_000_000 }],
+      },
+    });
+
+    const estimate = costOf(read);
+    const resource = (name: string) =>
+      estimate.resources.find(({ resource: each }) => each === name);
+    const storage = (name: string) =>
+      resource(name)?.parts.find(({ label }) => label === "Storage");
+
+    // 2 GB × $0.75 × 7/30 for the one it has a figure for; none for the files.
+    expect({
+      databases: storage("databases"),
+      databasesPartial: resource("databases")?.partial,
+      files: storage("files"),
+      filesPartial: resource("files")?.partial,
+      partial: estimate.partial,
+    }).toStrictEqual({
+      databases: {
+        label: "Storage",
+        dollars: 0.35,
+        missing: ["grasp-os-connect"],
+      },
+      databasesPartial: true,
+      files: { label: "Storage", dollars: null },
+      filesPartial: true,
+      partial: true,
+    });
+  });
+
   it("leaves out what couldn't be read, and says the total is partial", () => {
     const read = readOf({
       scripts: 2,
