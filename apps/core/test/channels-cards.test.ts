@@ -251,6 +251,7 @@ const outcomes: PressOutcome[] = [
   "stoppedUnavailable",
   "stoppedConnection",
   "stoppedNotAllowed",
+  "stoppedUnsupported",
   "stoppedApp",
   "unknownOutcome",
   "expired",

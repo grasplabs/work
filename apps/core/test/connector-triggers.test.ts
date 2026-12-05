@@ -449,7 +449,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     expect(counts).toStrictEqual([0, 0, 0, 1]);
   });
 
-  it("tell their owners, once, when connect stops hearing where they listen, and nobody else", async () => {
+  it("tell their owners, once, when connect stops hearing where they listen, and why, and nobody else", async () => {
     const admin = await person("admin");
     const other = await person("admin");
     const workflow = await filing(admin);
@@ -476,10 +476,33 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       },
       "connect"
     );
+    // Its reads kept failing: the service isn't switched on for Grasp,
+    // as connect's own tests show it records that (google-events.test.ts,
+    // declared-events.test.ts), or for a cause that says nothing more.
+    const failed = (serviceOff: boolean) =>
+      createAuditEvent(
+        {
+          actor: { type: "system" },
+          action: "connection.events.failed",
+          target: { type: "connection", id: shared },
+          detail: {
+            type: "m365.mail.received",
+            resource: "mailbox-ben",
+            status: 403,
+            failures: 10,
+            ...(serviceOff ? { serviceOff: true } : {}),
+          },
+        },
+        "connect"
+      );
+    const serviceOff = failed(true);
+    const otherwise = failed(false);
     await inConnectOutbox(stopped);
+    await inConnectOutbox(serviceOff);
+    await inConnectOutbox(otherwise);
     await drainAuditOutboxesNoticing(env);
-    // A drain cut short hands the same event over again.
-    await noticeSources(env, [stopped]);
+    // A drain cut short hands the same events over again.
+    await noticeSources(env, [stopped, serviceOff, otherwise]);
     // The same action recorded by anyone but connect tells nobody.
     await noticeSources(env, [
       createAuditEvent(
@@ -494,23 +517,28 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     ]);
 
     const logged = await allEvents();
+    const told = await stopsToldTo(admin);
+    const notice = {
+      id: "",
+      type: "events_stopped",
+      connection: shared,
+      event: "m365.mail.received",
+      resource: "mailbox-ben",
+      at: "",
+      read: false,
+    };
     expect({
-      inLog: logged.some(({ id }) => id === stopped.id),
-      owner: await stopsToldTo(admin),
+      inLog: [stopped, serviceOff, otherwise].map(({ id }) =>
+        logged.some((event) => event.id === id)
+      ),
+      owner: told.toSorted((a, b) => a.reason.localeCompare(b.reason)),
       other: await stopsToldTo(other),
     }).toStrictEqual({
-      inLog: true,
+      inLog: [true, true, true],
       owner: [
-        {
-          id: "",
-          type: "events_stopped",
-          connection: shared,
-          event: "m365.mail.received",
-          resource: "mailbox-ben",
-          reason: "refused",
-          at: "",
-          read: false,
-        },
+        { ...notice, reason: "failed" },
+        { ...notice, reason: "refused" },
+        { ...notice, reason: "service_off" },
       ],
       other: [],
     });

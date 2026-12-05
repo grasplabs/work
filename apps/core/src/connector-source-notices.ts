@@ -13,7 +13,8 @@ import { listenersOf } from "./workflows/connector-events.ts";
 // reads kept failing; or that it is leaving out records of a source that
 // don't fit what its connector declares, so their triggers start nothing
 // for them. Connect records each as it happens (`connection.events.refused`
-// or `connection.events.failed`, or each poll's `connection.events.read` or
+// or `connection.events.failed`, marked `serviceOff` when the service isn't
+// switched on for Grasp, or each poll's `connection.events.read` or
 // `connection.events.dropped` with `droppingSince`, when its source began
 // leaving records out: connect's events.ts), and can't reach core; its audit
 // events reach core as the clock drains connect's outbox, and that is
@@ -62,6 +63,23 @@ const dropActions = new Set([
   "connection.events.dropped",
 ]);
 
+/**
+ * Why `event`, a stop, says connect stopped hearing its source: a
+ * failure connect marked as the service not switched on for Grasp
+ * (events.ts `failRead`) is `service_off`; one without the mark, as every
+ * failure recorded before connect marked them, `failed`.
+ */
+const stopReasonOf = (
+  event: AuditEvent
+): "refused" | "failed" | "service_off" | undefined => {
+  const reason = Object.hasOwn(stopReasons, event.action)
+    ? stopReasons[event.action]
+    : undefined;
+  return reason === "failed" && event.detail?.serviceOff === true
+    ? "service_off"
+    : reason;
+};
+
 /** What connect says of a source, as its audit event says it. */
 interface Heard {
   /** What names its notices, with each person: the same however often it is handed over. */
@@ -71,7 +89,7 @@ interface Heard {
   type: string;
   resource: string | null;
   /** It stopped hearing it, and why; or it began leaving records out. */
-  reason: "refused" | "failed" | "dropping";
+  reason: "refused" | "failed" | "service_off" | "dropping";
 }
 
 /** What `event` says of a source that tells its listeners, if anything. */
@@ -79,12 +97,7 @@ const heardOf = (event: AuditEvent): Heard | undefined => {
   const { type, resource, droppingSince } = event.detail ?? {};
   const dropping =
     dropActions.has(event.action) && typeof droppingSince === "number";
-  let reason: Heard["reason"] | undefined = Object.hasOwn(
-    stopReasons,
-    event.action
-  )
-    ? stopReasons[event.action]
-    : undefined;
+  let reason: Heard["reason"] | undefined = stopReasonOf(event);
   if (dropping) {
     reason = "dropping";
   }

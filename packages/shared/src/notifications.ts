@@ -77,7 +77,10 @@ export interface TriggerWorkflowChangedNotification {
  * mailbox, a drive): the provider refused access (`refused`: connect then
  * asks only daily, until the connection is signed in to again or its
  * access is given back), or its reads kept failing (`failed`: connect
- * goes on trying). Their triggers there start nothing new meanwhile.
+ * goes on trying), as the service isn't switched on for Grasp
+ * (`service_off`: no change to the connection helps, only Grasp's
+ * support) or for another cause. Their triggers there start nothing new
+ * meanwhile.
  */
 export interface EventsStoppedNotification {
   id: string;
@@ -88,7 +91,7 @@ export interface EventsStoppedNotification {
   event: string;
   /** The part of the connection (a mailbox, a drive); null for the account's own. */
   resource: string | null;
-  reason: "refused" | "failed";
+  reason: "refused" | "failed" | "service_off";
   /** When connect stopped hearing it (ISO 8601). */
   at: string;
   read: boolean;

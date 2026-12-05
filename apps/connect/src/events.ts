@@ -977,6 +977,21 @@ const failuresAfter = (
     : source.failures + 1;
 
 /**
+ * What the audit log records of a source's failures in a row: the status
+ * it last failed with, and that the service isn't switched on for Grasp,
+ * so the inbox says no change to the connection helps (core's
+ * connector-source-notices.ts). Never so of a refusal (`failRead`).
+ */
+const failedDetail = (
+  sourceError: SourceError | undefined,
+  failures: number
+): Record<string, number | boolean> => ({
+  ...(sourceError?.status === undefined ? {} : { status: sourceError.status }),
+  failures,
+  ...(sourceError?.serviceOff === true ? { serviceOff: true } : {}),
+});
+
+/**
  * A read that failed, or whose result couldn't be kept: the source waits
  * longer, or as long as the provider asked, and starts over when its
  * cursor is gone (from its last read, where the provider can). Its
@@ -1039,12 +1054,7 @@ const failRead = async (
       sourceEntry(
         refused ? "connection.events.refused" : "connection.events.failed",
         source,
-        {
-          ...(sourceError?.status === undefined
-            ? {}
-            : { status: sourceError.status }),
-          failures,
-        }
+        failedDetail(sourceError, failures)
       ),
       { from: eventSources, where: held },
       [update]
