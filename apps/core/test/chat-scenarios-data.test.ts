@@ -1123,7 +1123,7 @@ export const closed = query({
 
       const [step] = await codeResults(chats.stub, chat.id);
       const plain: unknown = expect.stringMatching(
-        /^Error: Something went wrong\. Try again, and contact Grasp support if it keeps happening\.\n/u
+        /^Script error:\nError: Something went wrong\. Try again, and contact Grasp support if it keeps happening\.\n/u
       );
       const { result } = await callAppFunction(
         env,

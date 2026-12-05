@@ -143,7 +143,7 @@ describe("chat agent", () => {
             action === "agent.call" &&
             actor.type === "agent" &&
             actor.onBehalfOf === personId &&
-            detail.method === "connectionsSearch"
+            detail.method === "connections.search"
         );
         expect(
           refused.map(({ detail }) => [
@@ -152,7 +152,7 @@ describe("chat agent", () => {
             detail.reason,
           ])
         ).toStrictEqual([
-          ["connectionsSearch", "refused", "agent.input_invalid"],
+          ["connections.search", "refused", "agent.input_invalid"],
         ]);
       },
       { timeout: 10_000, interval: 50 }
@@ -742,7 +742,7 @@ describe("chat agent code run retention", () => {
     });
   });
 
-  it("keeps no open lease after many runs, whether they complete, throw or fail to load", async () => {
+  it("keeps no open lease after many runs, whether they complete or throw, a script that isn't JavaScript among them", async () => {
     const kinds = [
       "console.log((await tools.chatInfo()).chatId); return 1;",
       "await tools.chatInfo(); throw new Error('nope');",
@@ -786,8 +786,8 @@ describe("chat agent code run retention", () => {
     ).toStrictEqual(
       [
         ...Array.from({ length: 20 }, () => "completed"),
-        ...Array.from({ length: 10 }, () => "load_failed"),
-        ...Array.from({ length: 10 }, () => "threw"),
+        // A script that isn't JavaScript fails as any script that throws.
+        ...Array.from({ length: 20 }, () => "threw"),
       ].toSorted(byText)
     );
   });
