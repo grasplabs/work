@@ -4,6 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { signedInSession } from "../src/auth/identity.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { reconnectCloseCode, sessionEndedCloseCode } from "../src/rpc.ts";
@@ -12,6 +13,7 @@ import {
   recheckedEvery,
   sessionRecheckMs,
 } from "../src/session-check.ts";
+import { countingRequests } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
@@ -463,6 +465,92 @@ describe("sessions end", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("are read again on an open connection with the person's membership beside the session, not after it", async () => {
+    const { db, asked, order } = countingRequests();
+    const phone = await signedIn(idp, "microsoft", entraPerson(acmeTenant));
+    // The date held: the reading runs out only when the test moves it.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const connection = await openRpc(phone, { coreEnv: { ...env, DB: db } });
+    using session = connection.core.authenticate();
+    const { userId } = await session.whoami();
+    // Its socket to the person's object open, so nothing drops the
+    // reading but its age.
+    await untilConnected(userId, 1);
+    await session.whoami();
+    vi.setSystemTime(Date.now() + sessionRecheckMs);
+    asked.length = 0;
+    order.length = 0;
+
+    const after = await session.whoami();
+
+    // The session, then its person (Better Auth's two), and the membership
+    // in one batch, sent before the session was answered: not waiting for it.
+    const at = (step: RegExp): number =>
+      order.findIndex((entry) => step.test(entry));
+    const membershipSent = at(/^sent a batch of 2$/u);
+    const sessionAnswered = at(/^answered select .* from "sessions" /u);
+    expect({
+      after,
+      asked: asked.length,
+      membershipSent: membershipSent >= 0,
+      beforeSessionAnswered: membershipSent < sessionAnswered,
+    }).toMatchObject({
+      after: { userId },
+      asked: 3,
+      membershipSent: true,
+      beforeSessionAnswered: true,
+    });
+  });
+
+  it("aren't anyone's when they belong to someone other than whose they were", async () => {
+    const own = await signedIn(idp, "microsoft", entraPerson(acmeTenant));
+    const other = await whoami(
+      await signedIn(idp, "microsoft", entraPerson(acmeTenant))
+    );
+    const headers = new Headers({ cookie: own });
+    const { userId } = await whoami(own);
+
+    expect({
+      theirs: await signedInSession(env, headers, { of: userId }),
+      someoneElses: await signedInSession(env, headers, { of: other.userId }),
+    }).toMatchObject({
+      theirs: { person: { userId } },
+      someoneElses: undefined,
+    });
+  });
+
+  it("reach nothing more on a connection whose session now belongs to someone else, once its reading is a few seconds old", async () => {
+    const phone = await signedIn(idp, "microsoft", entraPerson(acmeTenant));
+    const other = await whoami(
+      await signedIn(idp, "microsoft", entraPerson(acmeTenant))
+    );
+    // The date held: the reading runs out only when the test moves it.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const connection = await openRpc(phone);
+    using session = connection.core.authenticate();
+    const { userId } = await session.whoami();
+    // The session's row moved to someone else, with nothing told.
+    await env.DB.prepare("UPDATE sessions SET user_id = ? WHERE user_id = ?")
+      .bind(other.userId, userId)
+      .run();
+
+    vi.setSystemTime(Date.now() + sessionRecheckMs);
+
+    expect({
+      after: await outcome(session.whoami()),
+      closed: await connection.closed,
+    }).toStrictEqual({
+      after: "auth.unauthenticated",
+      closed: sessionEndedCloseCode,
+    });
   });
 });
 
