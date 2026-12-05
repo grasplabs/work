@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appAddress } from "../src/app-addresses.ts";
+import { frameCodesSweptPerOpen } from "../src/frame-codes.ts";
 import { frameKey } from "../src/page-frame.ts";
 import { testApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -73,6 +74,17 @@ export const Route = createFileRoute("/")({ component: Desk });
 `,
   }
 );
+
+/** Statuses in order. */
+const byNumber = (a: number, b: number): number => a - b;
+
+/** How many codes past their minute core holds, any test's. */
+const expiredCodes = async (): Promise<number> =>
+  (await env.DB.prepare(
+    "SELECT count(*) AS left FROM app_frame_codes WHERE expires_at <= ?"
+  )
+    .bind(Date.now())
+    .first<number>("left")) ?? 0;
 
 /** A builder's App, published with `files`. */
 const published = async () => {
@@ -1232,6 +1244,63 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     });
   });
 
+  it("takes a code, a key and a seal once, however many ask for it at the same moment", async () => {
+    const { builder, app } = await published();
+    const bundle = await builder.api.pages.open(app);
+
+    const opens = await Promise.all([
+      openedStatus(bundle),
+      openedStatus(bundle),
+    ]);
+    const enters = await Promise.all([enterFrame(bundle), enterFrame(bundle)]);
+    const [seal] = await Promise.all(
+      enters.map(async (response) =>
+        response.ok
+          ? sealSchema.parse(await response.json()).seal
+          : await response.body?.cancel()
+      )
+    );
+    const seals = await Promise.all([
+      enteredStatus(sealFrame(bundle, seal ?? "")),
+      enteredStatus(sealFrame(bundle, seal ?? "")),
+    ]);
+
+    expect({
+      opens: opens.toSorted(byNumber),
+      enters: enters.map(({ status }) => status).toSorted(byNumber),
+      seals: seals.toSorted(byNumber),
+    }).toStrictEqual({
+      opens: [200, 403],
+      enters: [200, 403],
+      seals: [200, 403],
+    });
+  });
+
+  it("sweeps a bounded number of codes past their minute at each open, never a whole burst at once", async () => {
+    const { builder, app } = await published();
+    const long = Date.now() - 120_000;
+    await env.DB.batch(
+      Array.from({ length: frameCodesSweptPerOpen + 50 }, (_, index) =>
+        env.DB.prepare(
+          "INSERT INTO app_frame_codes (hash, use, app_id, grant, expires_at) VALUES (?, 'enter', ?, '{}', ?)"
+        ).bind(`swept-${app}-${index}`, app, long)
+      )
+    );
+    const before = await expiredCodes();
+    await builder.api.pages.open(app);
+    const afterOne = await expiredCodes();
+    await builder.api.pages.open(app);
+    const afterTwo = await expiredCodes();
+
+    expect({
+      swept: before - afterOne,
+      thenSwept: afterOne - afterTwo,
+    }).toStrictEqual({
+      swept: frameCodesSweptPerOpen,
+      thenSwept: Math.min(afterOne, frameCodesSweptPerOpen),
+    });
+  });
+
   it("takes a build away from nobody for a module it never listed", async () => {
     const { builder, app } = await published();
     const someoneElse = await signedInApi(idp, "admin");
@@ -1251,14 +1320,18 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       `${previewEntry.origin}/_app/${modulePartsOf(previewEntry.href).scope}/${unknown}.js`,
       previewFrame?.cookie ?? ""
     );
+    // Read before anyone opens again, which would stage a dropped one anew.
+    const publishedKept = (await env.FILES.head(frameKey(scope))) !== null;
+    const previewKept =
+      (await env.FILES.head(frameKey(preview.artifact))) !== null;
     // Someone else opens it all the same, from the build as it was staged.
     const theirs = await loadFrame(await someoneElse.api.pages.open(app));
 
     expect({
       asked,
       askedOfPreview,
-      published: (await env.FILES.head(frameKey(scope))) !== null,
-      preview: (await env.FILES.head(frameKey(preview.artifact))) !== null,
+      published: publishedKept,
+      preview: previewKept,
       theirs: await statusFromFrame(
         theirs?.page.entry ?? "",
         theirs?.cookie ?? ""

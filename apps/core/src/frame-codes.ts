@@ -1,6 +1,6 @@
 import { sha256Hex, toBase64Url } from "@grasp-os/shared/encoding";
 import type { AppId } from "@grasp-os/shared/ids";
-import { and, eq, gt, lte } from "drizzle-orm";
+import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -38,8 +38,15 @@ const grantSchema = z.strictObject({
 const db = (env: Pick<Env, "DB">) => drizzle(env.DB);
 
 /**
+ * How many codes past their minute one open sweeps at most: a burst of
+ * old ones is swept over the opens that follow, never all by one.
+ */
+export const frameCodesSweptPerOpen = 100;
+
+/**
  * Keeps an open's code and its key (each by its hash) for `grant`, and
- * sweeps every code past its minute.
+ * sweeps up to `frameCodesSweptPerOpen` codes past their minute, found by
+ * the index on `expires_at`.
  */
 export const keepFrameCodes = async (
   env: Pick<Env, "DB">,
@@ -54,7 +61,18 @@ export const keepFrameCodes = async (
     expiresAt: grant.until,
   };
   await kept.batch([
-    kept.delete(appFrameCodes).where(lte(appFrameCodes.expiresAt, Date.now())),
+    kept
+      .delete(appFrameCodes)
+      .where(
+        inArray(
+          appFrameCodes.hash,
+          kept
+            .select({ hash: appFrameCodes.hash })
+            .from(appFrameCodes)
+            .where(lte(appFrameCodes.expiresAt, Date.now()))
+            .limit(frameCodesSweptPerOpen)
+        )
+      ),
     kept.insert(appFrameCodes).values([
       { hash: code, use: "open", key, ...shared },
       { hash: key, use: "enter", ...shared },
