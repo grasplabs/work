@@ -1498,8 +1498,8 @@ const meaningOf = async (
     return { meaning: { model: embedded.model, vector: embedded.vector } };
   }
   if (embedded.kind === "files_missing") {
-    // Every recall goes so until the files are there: each isolate says
-    // that once as it starts (`warmQuestionEmbedder`), and a deployment without
+    // Every recall goes so until the files are there: the clock says that
+    // at each start (`warmQuestionEmbedder`), and a deployment without
     // them fails its probe, so a warning per recall would say nothing new.
     // Staff still count each one.
     return { withoutMeaning: "failed" };

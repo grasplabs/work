@@ -25,8 +25,8 @@ import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
 import { eraseOwedDrafts } from "./draft-erasures.ts";
 import { inJurisdiction, objectEnv } from "./durable-objects.ts";
+import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
-import { startIsolateOnce } from "./isolate-start.ts";
 import { retryDisconnects } from "./members.ts";
 import { sweepModelUsage } from "./model-usage.ts";
 import { settleOnboardingBrain } from "./onboarding/new-brain.ts";
@@ -34,6 +34,7 @@ import { rescanPackages } from "./packages/rescan.ts";
 import { sweepPageFrames } from "./page-frame.ts";
 import { sweepBuilds } from "./pages.ts";
 import { retryErasures } from "./person-erasure.ts";
+import { recordPlatformUpdateOnce } from "./platform-updates.ts";
 import { sweepReleases } from "./release-retention.ts";
 import { completeOwedErasures } from "./shared-reads.ts";
 import { reconcileSkills } from "./skill-shares.ts";
@@ -306,6 +307,15 @@ export const report: ClockReport = (event, task, error) => {
   log.error(event, { task, ...errorFields(error) });
 };
 
+/** The question embedder warmed (`warmQuestionEmbedder`), a failure logged. */
+const warmed = async (env: Env): Promise<void> => {
+  try {
+    await warmQuestionEmbedder(env);
+  } catch (error) {
+    log.error("embed.warm_failed", errorFields(error));
+  }
+};
+
 /** The client's one clock for core. */
 export class Clock extends ClockObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -315,13 +325,25 @@ export class Clock extends ClockObject<Env> {
   protected readonly clockTasks = clockTasks;
   protected report = report;
 
+  /** Whether this start of the clock warmed the question embedder. */
+  #warmed = false;
+
   /**
-   * Starts this isolate first, if nothing has (src/isolate-start.ts): the
-   * clock's work may be the first an isolate does, as on a deployment
-   * nobody uses, and the Brain's work it runs needs the embedder's model.
+   * Before the tasks: the version this isolate runs recorded, if nothing
+   * in it has (src/platform-updates.ts), as on a deployment nobody uses
+   * the clock's alarm may be the first thing an isolate does; and, once
+   * each time the clock starts (a deploy restarts it), the question
+   * embedder warmed, its model's files copied first on-prem, so neither
+   * the first question nor the Brain's work it runs waits for them
+   * (src/embedder.ts). A warm-up that fails is logged; the clock's next
+   * start tries again.
    */
   override async alarm(): Promise<void> {
-    startIsolateOnce(this.env, this.ctx);
+    recordPlatformUpdateOnce(this.env, this.ctx);
+    if (!this.#warmed) {
+      this.#warmed = true;
+      this.ctx.waitUntil(warmed(this.env));
+    }
     await super.alarm();
   }
 }

@@ -11,8 +11,9 @@ import { platformVersions } from "./db/core/schema.ts";
 // Platform updates in the client's Activity: every version the admin
 // deploys carries a `PLATFORM_CHANGE` var (@grasp-os/shared/platform-change)
 // saying who changed what. A version runs only in isolates that start
-// with it, so each isolate, as it starts (isolate-start.ts), inserts the
-// version it runs (the `CF_VERSION_METADATA` binding) into
+// with it, so an isolate, the first time it sees a version
+// (`recordPlatformUpdateOnce`: at a request, entry.ts, or its clock's
+// alarm, clock.ts), inserts it (the `CF_VERSION_METADATA` binding) into
 // `platform_versions`, one row per version ever recorded, and stores
 // `platform.updated` in the same batch only if that insert added the row.
 // So each version is recorded at most once, however many isolates see it
@@ -28,8 +29,8 @@ import { platformVersions } from "./db/core/schema.ts";
 // Where there is no version metadata (plain workerd, on-prem), nothing is
 // recorded. Nor is anything while `platform_versions` doesn't exist yet
 // (a version deployed before its migration ran): that is logged once per
-// isolate as a warning, and the first isolate to start after the
-// migration records the version it runs.
+// isolate as a warning, and the first isolate to see the version after
+// the migration records it.
 
 /** What recording platform updates needs. */
 export type PlatformUpdateEnv = Pick<Env, "DB" | "PLATFORM_CHANGE"> &
@@ -71,7 +72,7 @@ const record = async (
 
 /**
  * Records the running version as `platform.updated` if it has never been
- * recorded. Each isolate calls it as it starts (isolate-start.ts).
+ * recorded (`recordPlatformUpdateOnce`).
  */
 export const recordPlatformUpdate = async (
   env: PlatformUpdateEnv
@@ -105,4 +106,36 @@ export const recordPlatformUpdate = async (
       log.warn("platform.update.table_missing", errorFields(error));
     }
   }
+};
+
+/** The version this isolate recorded, or is recording; none yet. */
+let seen: string | undefined;
+
+/**
+ * Records the version this isolate runs (`recordPlatformUpdate`), in the
+ * background, the first time the isolate sees it: a request, or its
+ * clock's alarm, whichever comes first. A record that fails is logged and
+ * tried again at the next. No version metadata (plain workerd) records
+ * nothing.
+ */
+export const recordPlatformUpdateOnce = (
+  env: PlatformUpdateEnv,
+  ctx: Pick<ExecutionContext, "waitUntil">
+): void => {
+  const version = env.CF_VERSION_METADATA?.id;
+  if (version === undefined || version === "" || version === seen) {
+    return;
+  }
+  seen = version;
+  const run = async (): Promise<void> => {
+    try {
+      await recordPlatformUpdate(env);
+    } catch (error) {
+      if (seen === version) {
+        seen = undefined;
+      }
+      log.error("platform.update_failed", errorFields(error));
+    }
+  };
+  ctx.waitUntil(run());
 };

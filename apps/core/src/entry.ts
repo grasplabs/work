@@ -73,7 +73,6 @@ import {
 import { docsResponse } from "./docs.ts";
 import { errorReportResponse } from "./error-reports.ts";
 import { errorResponse } from "./errors.ts";
-import { startIsolateOnce } from "./isolate-start.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
 import { hearResponse } from "./onboarding/hear.ts";
 import { interviewResponse } from "./onboarding/links.ts";
@@ -89,6 +88,7 @@ import {
   pageModuleResponse,
 } from "./page-frame.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
+import { recordPlatformUpdateOnce } from "./platform-updates.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
@@ -544,7 +544,7 @@ const respond = async (
     if (checked.ok) {
       installBuiltinsOnce(env, ctx);
       ensureClockOnce(env, ctx);
-      startIsolateOnce(env, ctx);
+      recordPlatformUpdateOnce(env, ctx);
       const response = await route(checked.request, env, requestId, ctx);
       return { response, level: "info" };
     }

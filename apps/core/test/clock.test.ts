@@ -1,3 +1,4 @@
+import { routerSecretHeader } from "@grasp-os/shared/router";
 import { clockLeaseMs, clockPeriods } from "@grasp-os/workerflow/clock";
 import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 import {
@@ -10,6 +11,8 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clock, clockStarter, clockTasks } from "../src/clock.ts";
+import { questionEmbedderOf } from "../src/embedder.ts";
+import worker from "../src/index.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
 
 // The client's clock (src/clock.ts) runs core's maintenance on its own
@@ -156,6 +159,14 @@ const minutes = namesOf("minute");
 const quarterHours = namesOf("quarterHour");
 const days = namesOf("day");
 const all = [...minutes, ...quarterHours, ...days];
+
+/** Whether the question embedder has its model loaded, by its own record. */
+const loaded = async (): Promise<boolean> =>
+  await runInDurableObject(
+    questionEmbedderOf(env),
+    (_, state) =>
+      state.storage.sql.exec("SELECT 1 FROM loaded_model").toArray().length > 0
+  );
 
 /** The cleanups due next at the start of the day after `now`. */
 const dueTomorrow = async (now: number): Promise<string[]> => {
@@ -479,6 +490,43 @@ describe("the client's clock", () => {
       await expect(stateOf(slowOne)).resolves.toMatchObject({
         runningSince: null,
       });
+    });
+  });
+
+  it("warms the question embedder at its first alarm each time it starts, and no request does", async () => {
+    at(freshTime());
+    // The question embedder holds no model, as one never asked: it loads
+    // it at its next question.
+    await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+      state.storage.sql.exec("DELETE FROM loaded_model");
+    });
+    await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+      state.abort("evicted");
+    }).catch(() => "evicted");
+
+    // A request warms nothing.
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+      new Request("https://core/health", {
+        headers: { [routerSecretHeader]: env.ROUTER_SECRET },
+      }),
+      env,
+      ctx
+    );
+    await response.body?.cancel();
+    await waitOnExecutionContext(ctx);
+    const afterRequest = await loaded();
+
+    // The clock starts again, as a deploy restarts it; its first alarm
+    // warms it.
+    await runInDurableObject(stub(), (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+    await alarm();
+
+    expect(afterRequest).toBeFalsy();
+    await vi.waitFor(async () => {
+      await expect(loaded()).resolves.toBeTruthy();
     });
   });
 
