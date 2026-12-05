@@ -695,8 +695,8 @@ export const codeParts = (
 export interface CodeRunEnd {
   status: CodeRunStatus;
   readFrom: OutsideRead[];
-  /** The calls the run held for its person, as held: its turn waits on them. */
-  held: string[];
+  /** The call the run held for its person, if any: its turn waits on it. */
+  held?: string;
   /**
    * Ended `revoked` because whether a permission was revoked couldn't be
    * read as it ended: withheld the same, though nothing was revoked.

@@ -2108,16 +2108,23 @@ export class Workspace extends CoreObject {
   /**
    * Starts the turn in which `personId`'s own chat's agent hears how the
    * changes they decided went (`ChatSession.followUp`), with `model` at its
-   * effort: as `continueTurn` starts one.
+   * effort, as turn `turnId`, which the write names: as `continueTurn`
+   * starts one.
    */
   async followUp(
     chatId: unknown,
     personId: string,
-    model: TurnModel
+    model: TurnModel,
+    turnId: string
   ): Promise<void> {
     const chat = this.#graspChat(chatId, personId);
     await this.#whileTaken(chat.id, async () => {
-      await this.#session(chat.id).followUp(personId, listedOf(chat), model);
+      await this.#session(chat.id).followUp(
+        personId,
+        listedOf(chat),
+        model,
+        turnId
+      );
     });
   }
 

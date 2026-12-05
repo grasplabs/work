@@ -250,7 +250,6 @@ const openChat = async (
         await Promise.resolve({
           status: runs.revoked.has(runId) ? "revoked" : status,
           readFrom: [],
-          held: [],
         }),
     },
     assets: env.ASSETS,
@@ -1134,7 +1133,7 @@ describe("a restart", () => {
         open: async () => await Promise.resolve("run-1"),
         of: async () => await Promise.resolve("run-1"),
         close: async (_runId, status) =>
-          await Promise.resolve({ status, readFrom: [], held: [] }),
+          await Promise.resolve({ status, readFrom: [] }),
       },
     });
     const submitted = chat.submit("Read", [

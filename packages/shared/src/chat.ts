@@ -1547,14 +1547,23 @@ export interface HeldAppCall {
 }
 
 /** The signed-in person's chats with the organization's agent. */
-/** A code step that waits on the person's decision on the calls it held. */
+/**
+ * A code step that waits on the person's decision on the calls it held,
+ * or, once they no longer wait, the chat's last such step, as it went.
+ */
 export interface ChatHeldStep {
   /** The step's call, which `decide` names. */
   step: string;
   calls: {
     /** The held action's ID, as connect holds it (`ChatWaitingKinds.action`). */
     id: string;
-    state: "waiting" | "decided";
+    /**
+     * How it stands: waiting; decided, and being carried out; then, as
+     * connect answered it, run (`done`) or not (`declined`): what really
+     * happened, whatever the decision said, as a decline that came after
+     * the Inbox sent it.
+     */
+    state: "waiting" | "decided" | "done" | "declined";
     /** Why it waits again: its confirmation was refused as it ran. */
     reason: string | null;
   }[];

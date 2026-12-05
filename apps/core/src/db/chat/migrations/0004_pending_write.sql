@@ -6,9 +6,8 @@ CREATE TABLE `pending_write` (
 	`turn_id` text NOT NULL,
 	`state` text NOT NULL,
 	`decision` text,
+	`tell` text,
 	`reason` text,
 	`answer` text,
-	`notes` integer NOT NULL,
-	`follows` integer NOT NULL,
 	CONSTRAINT "pending_write_one" CHECK("pending_write"."slot" = 1)
 );

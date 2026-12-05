@@ -330,9 +330,9 @@ export interface ConversationSurface {
   /**
    * Starts the turn in which the conversation's agent hears how the
    * changes its person decided went (`ChatHost.followUp`), with `model`
-   * at its effort, where the conversation's turns start.
+   * at its effort, as turn `turnId`, where the conversation's turns start.
    */
-  followUp: (model: TurnModel) => Promise<void>;
+  followUp: (model: TurnModel, turnId: string) => Promise<void>;
   /**
    * What the conversation is, as the record that holds it says now
    * (`factsOrNone`): its person, where it came through and its thread;
@@ -592,8 +592,8 @@ export class AgentConversation {
       parked: (step) => {
         this.#surface.parked?.(step);
       },
-      followUp: (model) => {
-        this.#ctx.waitUntil(this.#followUpOwed(model));
+      followUp: async (model, turnId) => {
+        await this.#followUpOwed(model, turnId);
       },
       heldChanged: () => {
         this.#bump("held");
@@ -974,10 +974,11 @@ export class AgentConversation {
   /** Ends a code run of the chat's own turn (`endTurnRun`). */
   async #endRun(runId: string, status: CodeRunStatus): Promise<CodeRunEnd> {
     const { ended, unchecked } = await this.#endCodeRun(runId, status);
+    const held = this.runs.held(runId);
     return {
       status: ended,
       readFrom: ended === "revoked" ? [] : this.runs.readFrom(runId),
-      held: this.runs.held(runId),
+      ...(held === undefined ? {} : { held }),
       ...(unchecked ? { unchecked } : {}),
     };
   }
@@ -2294,7 +2295,7 @@ export class AgentConversation {
             this.#drop(opening);
           });
           // Armed before anything runs, as for any call that can start work.
-          await this.#arm(opening.wake());
+          await this.#arm(opening.nextWake());
         } catch (error) {
           if (harness !== undefined) {
             await this.#closeOpening(harness);
@@ -2476,12 +2477,12 @@ export class AgentConversation {
    */
   async work<T>(call: (harness: ChatHarness) => Promise<T> | T): Promise<T> {
     const harness = await this.#harness();
-    await this.#arm({ ...harness.wake(), active: true });
+    await this.#arm({ ...harness.nextWake(), active: true });
     try {
       return await call(harness);
     } finally {
       if (this.#current === harness) {
-        await this.#arm(harness.wake());
+        await this.#arm(harness.nextWake());
         // No turn left unsettled: whatever failed before is behind it.
         if (harness.activeTurn() === undefined) {
           this.#ctx.storage.kv.delete(storageFailuresKey);
@@ -2655,11 +2656,13 @@ export class AgentConversation {
     chat: TurnChat,
     listed: TurnListed,
     question: Question,
-    options: { key?: string; continues?: true; followsUp?: true },
+    {
+      turnId = crypto.randomUUID(),
+      ...options
+    }: { turnId?: string; key?: string; continues?: true; followsUp?: true },
     started: PromiseWithResolvers<boolean>,
     ended: TurnEnded
   ): void {
-    const turnId = crypto.randomUUID();
     let underWay = false;
     this.#ctx.waitUntil(
       (async () => {
@@ -2872,9 +2875,9 @@ export class AgentConversation {
    * how the changes its person decided went: logged should it fail, the
    * note of how they went kept for the next turn.
    */
-  async #followUpOwed(model: TurnModel): Promise<void> {
+  async #followUpOwed(model: TurnModel, turnId: string): Promise<void> {
     try {
-      await this.#surface.followUp(model);
+      await this.#surface.followUp(model, turnId);
     } catch (error) {
       log.warn("chat.follow_up_failed", {
         chatId: this.ref().chatId,
@@ -2887,12 +2890,15 @@ export class AgentConversation {
    * Starts the turn in which `chat`'s agent hears how the changes its
    * person decided went (`decide`), with `model` at its effort: a turn of
    * its own, as `continueTurn` starts one, that asks nothing new, the note
-   * of how they went (`ChatHarness.decide`) before it. Never queued.
+   * of how they went (`ChatHarness.decide`) before it. Never queued. As
+   * turn `turnId`, which the write names: a start asked again is that
+   * turn, never a second one.
    */
   async followUp(
     chat: TurnChat,
     listed: TurnListed,
     model: TurnModel,
+    turnId: string,
     ended: TurnEnded
   ): Promise<void> {
     const text = (await this.transcript.lastQuestion()) ?? "";
@@ -2902,7 +2908,7 @@ export class AgentConversation {
       chat,
       listed,
       { model: asked, ...(effort === undefined ? {} : { effort }), text },
-      { continues: true, followsUp: true },
+      { turnId, continues: true, followsUp: true },
       started,
       ended
     );
@@ -3166,10 +3172,10 @@ export class AgentConversation {
 
   /**
    * Whether a turn of the chat works now: one this object prepares or
-   * runs, or pi's, unless pi's only waits on its person
-   * (`ChatHarness.waitsOnPerson`): that one never keeps its chat from
-   * being deleted or its person from being erased, which stop it and
-   * decline what still waits. What its person's object asks before it
+   * runs, or pi's. A turn that ended with its step waiting on its person
+   * is over, so it never keeps its chat from being deleted or its person
+   * from being erased, which stop and decline what still waits, and wait
+   * for a write being sent (`erase`). What its person's object asks before it
    * refuses for a chat its list shows running (workspace.ts
    * `#healRunning`), as a restart just as a turn began leaves the list
    * told so with nothing under way; its list is told again too. None for
@@ -3180,8 +3186,7 @@ export class AgentConversation {
       return false;
     }
     const works = await this.work(
-      (harness) =>
-        harness.activeTurn() !== undefined && !harness.waitsOnPerson()
+      (harness) => harness.activeTurn() !== undefined
     );
     const underWay = this.live !== undefined || works;
     if (!underWay) {
@@ -3237,6 +3242,9 @@ export class AgentConversation {
         // the object then resets, and the erase is asked again.
         await this.#withinOrReset(async () => {
           await harness.abort();
+          // The write it carries out goes to its end first, a send in
+          // flight included: nothing of it writes once the chat is gone.
+          await harness.carried();
           await harness.close();
         });
       } catch {

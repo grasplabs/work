@@ -226,7 +226,7 @@ export class ChatSession extends ConversationObject {
     // from the transcript and the step, as the page reads them.
     // The changes its last turn waited on were carried out: its Workspace
     // starts the turn that hears how they went, as it starts every turn.
-    followUp: async (model) => {
+    followUp: async (model, turnId) => {
       const { workspaceId, chatId } = this.conversation.ref();
       const personId = this.conversation.transcript.facts?.personId;
       if (personId === undefined) {
@@ -235,7 +235,8 @@ export class ChatSession extends ConversationObject {
       await workspace(this.ownEnv, workspaceId).followUp(
         chatId,
         personId,
-        model
+        model,
+        turnId
       );
     },
     factsOf: async (ref) =>
@@ -1025,12 +1026,14 @@ export class ChatSession extends ConversationObject {
   /**
    * Starts the turn in which `personId`'s own chat's agent hears how the
    * changes they decided went (`AgentConversation.followUp`), with `model`
-   * at its effort: resolves once pi has it, as `continueTurn` does.
+   * at its effort, as turn `turnId`: resolves once pi has it, as
+   * `continueTurn` does.
    */
   async followUp(
     personId: string,
     listed: TurnListed,
-    model: TurnModel
+    model: TurnModel,
+    turnId: string
   ): Promise<void> {
     await this.conversation.ownChat(personId);
     const chat = await this.conversation.turnChat(personId);
@@ -1038,6 +1041,7 @@ export class ChatSession extends ConversationObject {
       chat,
       listed,
       model,
+      turnId,
       this.#turnEnded(chat.ref.chatId)
     );
   }

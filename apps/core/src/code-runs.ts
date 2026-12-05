@@ -5,7 +5,6 @@ import type {
 } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 
-import { declineHeld } from "./agent-connections.ts";
 import { auditToolCall, isRunRefusal, requireOpenRun } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
@@ -119,7 +118,7 @@ const described = (
             ? { status: end.status, ...(text === "" ? {} : { result: text }) }
             : { status: end.status, error: text },
           end.readFrom,
-          end.held.map((id) => ({ held: id, status: "waiting" }))
+          end.held === undefined ? [] : [{ held: end.held, status: "waiting" }]
         ),
       },
     ],
@@ -179,17 +178,17 @@ export const codeRunHooks = ({
         }
         return result;
       }
-      const runId =
-        call.name === CODEMODE_TOOL_NAME ? await runs.of(call.id) : undefined;
+      if (call.name !== CODEMODE_TOOL_NAME) {
+        return result;
+      }
+      const runId = await runs.of(call.id);
       if (runId === undefined) {
         return result;
       }
+      // A run a revocation closed waits on nothing: the write it held was
+      // ended with it, and is declined in connect from its record
+      // (pending-write.ts `end`).
       const end = await runs.close(runId, statusOf(result, ended(call.id)));
-      // A run a revocation closed waits on nothing: what it held is
-      // declined in connect, where nothing would answer it any more.
-      if (end.status === "revoked") {
-        await declineHeld(env, scope.personId, end.held);
-      }
       // A stopped script's call ends as pi ends it: nothing of the script
       // reaches the model.
       if (end.status === "cancelled") {

@@ -4,14 +4,16 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatSession } from "../src/durable-objects.ts";
-import { declinedBy } from "../src/held-steps.ts";
+import { declinedBy, declinedFor } from "../src/held-steps.ts";
+import type { Change } from "../src/pending-write.ts";
 import { chatOf, conversationIn, testRunOpening } from "./agent-chat.ts";
 
 // The one write of a chat that waits for its person's OK, as its record
 // keeps it (src/pending-write.ts), and the run that held it (src/chat-
 // code-runs.ts). These tests start from the races a check before a write
 // would lose: two writes held at once, two decisions at once, a message
-// that lands just after an approval, and a run whose lease outlives it.
+// that lands while an approval is sent and its confirmation refused, an
+// ending after connect confirmed, and a run whose lease outlives it.
 
 /** A chat of its own, its object's tables made, and its person. */
 const chatFor = async () => {
@@ -34,8 +36,22 @@ const heldBy = (runId: string, turnId = "turn") => ({
   turnId,
 });
 
+/** What a test reads of a write, as a change of it found or left it. */
+const shown = ({ took, row }: Change) => ({
+  took,
+  state: row?.state,
+  decision: row?.decision,
+  tell: row?.tell,
+});
+
+/** A write's answer, as connect gave it once carried out. */
+const answer = (id: string) => ({
+  held: { id, action: "mail.send", output: null },
+  readFrom: [],
+});
+
 describe("a chat's pending write", () => {
-  it("is one at a time: another write is refused while it stands, of any run or turn, and takes its place once it ended", async () => {
+  it("is one at a time: another write is refused while it stands, of any run or turn, and takes its place once it is closed", async () => {
     const { object } = await chatFor();
 
     const seen = await runInDurableObject(object, (instance) => {
@@ -45,23 +61,25 @@ describe("a chat's pending write", () => {
         write.hold(first),
         write.hold(heldBy("run-2")),
         write.hold(heldBy("run-3", "another turn")),
-      ];
-      write.decide(first.id, first.step, { decision: "decline" });
-      const carrying = write.take()?.state;
-      const whileCarried = write.hold(heldBy("run-2"));
-      write.done(first.id, { held: [], readFrom: [] });
-      write.noted(first.id);
+      ].map(({ took }) => took);
+      write.decide(first.id, first.step, declinedFor("person"));
+      const carrying = write.take().row?.state;
+      const whileCarried = write.hold(heldBy("run-2")).took;
+      write.done(first.id, answer(first.id));
+      const whileDone = write.hold(heldBy("run-2")).took;
+      write.close(first.id);
       // Its own run holds none again; another run takes its place.
-      const again = write.hold(heldBy("run-1"));
+      const again = write.hold(heldBy("run-1")).took;
       const next = heldBy("run-2");
       const after = write.hold(next);
       return {
         held,
         carrying,
         whileCarried,
+        whileDone,
         again,
-        after,
-        now: write.get()?.id === next.id && write.get()?.state,
+        after: { took: after.took, id: after.row?.id, state: after.row?.state },
+        next: next.id,
       };
     });
 
@@ -69,9 +87,10 @@ describe("a chat's pending write", () => {
       held: [true, false, false],
       carrying: "carrying",
       whileCarried: false,
+      whileDone: false,
       again: false,
-      after: true,
-      now: "waiting",
+      after: { took: true, id: seen.next, state: "waiting" },
+      next: seen.next,
     });
   });
 
@@ -82,31 +101,29 @@ describe("a chat's pending write", () => {
       const { write } = conversationIn(instance);
       const held = heldBy("run-1");
       write.hold(held);
-      const first = write.decide(held.id, held.step, {
-        decision: "approve",
-        inputHash: "hash",
-      });
-      const second = write.decide(held.id, held.step, { decision: "decline" });
-      const elsewhere = write.decide(held.id, undefined, {
-        decision: "settled",
-      });
-      return {
-        first: first?.state,
-        second,
-        elsewhere,
-        decision: write.get()?.decision,
-      };
+      return [
+        write.decide(held.id, held.step, {
+          decision: "approve",
+          inputHash: "hash",
+        }),
+        write.decide(held.id, held.step, declinedFor("person")),
+        write.decide(held.id, undefined, declinedFor("settled")),
+      ].map(shown);
     });
 
-    expect(seen).toStrictEqual({
-      first: "approved",
-      second: undefined,
-      elsewhere: undefined,
+    const approved = {
+      state: "approved",
       decision: { decision: "approve", inputHash: "hash" },
-    });
+      tell: "turn",
+    };
+    expect(seen).toStrictEqual([
+      { took: true, ...approved },
+      { took: false, ...approved },
+      { took: false, ...approved },
+    ]);
   });
 
-  it("keeps an approval that came just before the person's message: the message only takes back the turn that would follow", async () => {
+  it("declines an approval its person's message lands on before connect confirmed it, and never turns it back into one", async () => {
     const { object } = await chatFor();
 
     const seen = await runInDurableObject(object, (instance) => {
@@ -117,41 +134,74 @@ describe("a chat's pending write", () => {
         decision: "approve",
         inputHash: "hash",
       });
-      const kept = write.writtenInstead(declinedBy("Actually, wait."));
-      return {
-        state: kept?.state,
-        decision: kept?.decision,
-        follows: kept?.follows,
-      };
+      write.take();
+      // The message lands while connect sends it.
+      const ended = write.end({
+        decision: declinedBy("Actually, wait."),
+        tell: "note",
+      });
+      // Connect refused the confirmation: it never waits again, nor is it
+      // approved again by a decision that comes late.
+      const again = write.waitAgain(approved.id, "run-2", "permission.denied");
+      const late = write.decide(approved.id, approved.step, {
+        decision: "approve",
+        inputHash: "hash",
+      });
+      return { ended: shown(ended), again: shown(again), late: late.took };
     });
 
+    const declined = {
+      state: "carrying",
+      decision: {
+        decision: "decline",
+        by: "words",
+        words: "Actually, wait.",
+      },
+      tell: "note",
+    };
     expect(seen).toStrictEqual({
-      state: "approved",
-      decision: { decision: "approve", inputHash: "hash" },
-      follows: false,
+      ended: { took: true, ...declined },
+      again: { took: false, ...declined },
+      late: false,
     });
   });
 
-  it("declines a write that still waits once its person writes instead, with their words", async () => {
+  it("ends a write that waits as declined, with what ended it and what that tells the agent, but none connect confirmed already", async () => {
     const { object } = await chatFor();
 
     const seen = await runInDurableObject(object, (instance) => {
       const { write } = conversationIn(instance);
-      write.hold(heldBy("run-1"));
-      const declined = write.writtenInstead(declinedBy("Not now."));
+      const held = heldBy("run-1", "turn-1");
+      write.hold(held);
+      const otherTurn = write.end(
+        { decision: declinedFor("stop"), tell: "nothing" },
+        { turnId: "turn-2" }
+      ).took;
+      const stopped = write.end(
+        { decision: declinedFor("stop"), tell: "nothing" },
+        { turnId: "turn-1" }
+      );
+      write.take();
+      write.done(held.id, answer(held.id));
+      const afterDone = write.end({
+        decision: declinedBy("Not now."),
+        tell: "note",
+      });
       return {
-        state: declined?.state,
-        decision: declined?.decision,
-        notes: declined?.notes,
-        follows: declined?.follows,
+        otherTurn,
+        stopped: shown(stopped),
+        afterDone: shown(afterDone),
       };
     });
 
+    const stopped = {
+      decision: { decision: "decline", by: "stop" },
+      tell: "nothing",
+    };
     expect(seen).toStrictEqual({
-      state: "declined",
-      decision: { decision: "decline", reason: "Not now." },
-      notes: true,
-      follows: false,
+      otherTurn: false,
+      stopped: { took: true, state: "declined", ...stopped },
+      afterDone: { took: false, state: "done", ...stopped },
     });
   });
 });

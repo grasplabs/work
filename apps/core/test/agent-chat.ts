@@ -49,7 +49,7 @@ import {
   isChannelWorkspace,
   personOfWorkspace,
 } from "../src/personal-workspace.ts";
-import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
+import { actionsIn, standing, stepIn, waitsOf } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
 import { objectIn } from "./loaded-object.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
@@ -190,9 +190,8 @@ export const heldStepIn = async (
   object: DurableObjectStub<ChatSession>,
   personId: string
 ): Promise<ChatHeldStep | null> =>
-  await runInDurableObject(
-    object,
-    async (instance) => await conversationIn(instance).heldStep(personId)
+  await runInDurableObject(object, async (instance) =>
+    standing(await conversationIn(instance).heldStep(personId))
   );
 
 /**

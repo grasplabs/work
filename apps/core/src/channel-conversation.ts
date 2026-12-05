@@ -247,7 +247,7 @@ export class ChannelConversation extends ConversationObject {
     // The changes its last turn waited on were carried out: the turn that
     // hears how they went starts here, in the language and for the
     // request its question was asked in.
-    followUp: async (model) => {
+    followUp: async (model, turnId) => {
       const personId = this.conversation.transcript.facts?.personId;
       if (personId === undefined) {
         return;
@@ -258,6 +258,7 @@ export class ChannelConversation extends ConversationObject {
         chat,
         { title: "", make: null },
         model,
+        turnId,
         (_turnId, end) => {
           this.#ended(key, end);
         }
@@ -893,7 +894,7 @@ export class ChannelConversation extends ConversationObject {
           return false;
         }
         mark(
-          harness.activeTurn() !== undefined && !harness.waitsOnPerson(),
+          harness.activeTurn() !== undefined,
           saved.map(({ memory }) => memory.memory)
         );
         return true;

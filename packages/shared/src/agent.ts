@@ -19,6 +19,8 @@ export const agentErrors = defineErrorFamily({
     "This chat used something only its person can read, so a write to an App waits for them to confirm it, which they can do only in a chat in Grasp or in their direct message with you. Nothing was written: tell them they can do it there.",
   "agent.held_call_failed":
     "The App ran into a problem with this change, so it may not have been made. Check the App.",
+  "agent.held_not_cancelled":
+    "The change that was waiting couldn't be cancelled. Try again.",
   // Making and changing the company's agents (agents.ts).
   "agent.record_invalid":
     "The agent's name, job or picture can't be used. Check them and try again.",

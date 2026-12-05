@@ -118,11 +118,10 @@ const sessionOf = (chat: Awaited<ReturnType<typeof setUp>>["chat"]) =>
 const writeIn = async (chat: Awaited<ReturnType<typeof setUp>>["chat"]) =>
   await runInDurableObject(sessionOf(chat), (_instance, state) =>
     state.storage.sql
-      .exec<{ state: string; follows: number }>(
-        "SELECT state, follows FROM pending_write"
+      .exec<{ state: string; tell: string | null; by: string | null }>(
+        "SELECT state, tell, coalesce(json_extract(decision, '$.by'), json_extract(decision, '$.decision')) AS by FROM pending_write"
       )
       .toArray()
-      .map((row) => ({ state: row.state, follows: row.follows === 1 }))
       .at(0)
   );
 
@@ -145,6 +144,14 @@ const oneDecided: unknown = expect.arrayContaining(["decided", "duplicate"]);
 
 /** What a call that ran answered, whatever it was. */
 const answered: unknown = expect.anything();
+
+/** How many calls reached the mail server's send (`mail.did`). */
+const sentCalls = async (mail: {
+  did: () => Promise<{ calls: number }>;
+}): Promise<number> => {
+  const { calls } = await mail.did();
+  return calls;
+};
 
 const approve = ({ id, inputHash }: PendingAction) => ({
   id,
@@ -270,7 +277,8 @@ describe("a step that held calls", setUpTime, () => {
     await toldNow(told, ["waiting"]);
     await person.api.chats.decide(chat.chat.id, step.step, [approve(one)]);
     await endOf(chat, asked);
-    await toldNow(told, null);
+    // No longer waiting: as it went.
+    await toldNow(told, ["done"]);
 
     await expect(
       heldStepOf(person.api.chats, chat.chat.id)
@@ -300,7 +308,7 @@ describe("a step that held calls", setUpTime, () => {
     // the step reads it (pending-actions.ts `tellChat`).
     await person.api.pendingActions.decline(one.id);
     await endOf(chat, asked);
-    await toldNow(told, null);
+    await toldNow(told, ["declined"]);
 
     expect({
       waitedAgain: told().some(
@@ -538,8 +546,9 @@ describe("a step that held calls", setUpTime, () => {
     await toldNow(told, ["waiting"]);
     const requests = chat.provider.requests.length;
     const stopped = await person.api.chats.cancel(chat.chat.id);
-    // Its pages are sent the step again: it no longer waits.
-    await toldNow(told, null);
+    // Its pages are sent the step again: it no longer waits, and its card
+    // says it was declined.
+    await toldNow(told, ["declined"]);
 
     expect({
       outcome: waiting.outcome,
@@ -580,6 +589,57 @@ describe("a step that held calls", setUpTime, () => {
       listed: [],
       inConnect: null,
       sent: { calls: 0, sent: [] },
+    });
+  });
+
+  it("is deleted while its approved call is being sent only once that send ended: sent once, nothing left in connect", async () => {
+    const { person, mail, chat } = await setUpWith(
+      ["slow"],
+      sendStep(mails.slice(0, 1)),
+      says("Sent.")
+    );
+    const waiting = await chat.ask("Send Ben the mail.");
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held call");
+    }
+    await person.api.chats.decide(chat.chat.id, step.step, [approve(held)]);
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    // Deleted while the mail server has the send: the delete stops it,
+    // and waits for what connect does with it before anything goes.
+    const deleting = settledOutcome(person.api.chats.remove(chat.chat.id));
+    await vi.waitFor(
+      async () => {
+        await expect(writeIn(chat)).resolves.toMatchObject({
+          state: "carrying",
+          by: "stop",
+        });
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await mail.release();
+    const deleted = await deleting;
+
+    expect({
+      outcome: waiting.outcome,
+      deleted,
+      listed: await person.api.chats.list(),
+      waiting: await inboxHeld(person),
+      calls: await sentCalls(mail),
+    }).toStrictEqual({
+      outcome: "waiting",
+      deleted: "ok",
+      listed: [],
+      waiting: [],
+      calls: 1,
     });
   });
 
@@ -647,10 +707,11 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("hands on what a call answered when the person writes instead just as the Inbox confirms it", async () => {
-    const { person, mail, chat } = await setUp(
+  it("hands on what a call answered when the person writes instead once the Inbox's confirmation took it, as it is sent", async () => {
+    const { person, mail, chat } = await setUpWith(
+      ["slow"],
       sendStep(mails.slice(0, 1)),
-      says("Done.")
+      says("It went out.")
     );
     const asked = await chat.ask("Send Ben the mail.");
     const {
@@ -659,41 +720,92 @@ describe("a step that held calls", setUpTime, () => {
     if (held === undefined) {
       throw new Error("Expected a held call");
     }
-    // At the same moment: the confirmation takes the call in connect, and
-    // the message declines it in the step. One of them decides it.
-    const [confirmed] = await Promise.all([
-      settledOutcome(
-        person.api.pendingActions.confirm(held.id, held.inputHash)
-      ),
-      person.api.chats.send(chat.chat.id, { text: "Actually, wait.", model }),
-    ]);
-    await endOf(chat, asked);
+    // The Inbox's confirmation takes the call in connect: the mail server
+    // has it.
+    const confirming = settledOutcome(
+      person.api.pendingActions.confirm(held.id, held.inputHash)
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    // Only then does the person write instead: their message declines it
+    // in the chat, after connect took it.
+    const writing = chat.ask("Actually, wait.");
+    await vi.waitFor(
+      async () => {
+        await expect(writeIn(chat)).resolves.toMatchObject({ by: "words" });
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await mail.release();
+    const [confirmed, next] = await Promise.all([confirming, writing]);
 
-    const did = await mail.did();
-    // What the model is told is what happened, whichever came first.
+    // What the model is told is what happened: it was sent.
     expect({
-      calls: did.calls,
+      outcome: asked.outcome,
+      confirmed,
+      next: next.answer,
+      held: decidedHeld(chat.provider),
+      calls: await sentCalls(mail),
+      write: await writeIn(chat),
+    }).toStrictEqual({
+      outcome: "waiting",
+      confirmed: "ok",
+      next: "It went out.",
+      held: [{ id: held.id, action: "mail.send", output: answered }],
+      calls: 1,
+      write: { state: "closed", tell: "note", by: "words" },
+    });
+  });
+
+  it("shows a call its person declined in the chat as sent, when the Inbox's confirmation had taken it, and tells the agent so", async () => {
+    const { person, mail, chat } = await setUpWith(
+      ["slow"],
+      sendStep(mails.slice(0, 1)),
+      says("It went out.")
+    );
+    const told = await stepsTold(person, chat.chat.id);
+    const asked = await chat.ask("Send Ben the mail.");
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held call");
+    }
+    const confirming = settledOutcome(
+      person.api.pendingActions.confirm(held.id, held.inputHash)
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    // The press of Decline in the chat lands once connect took it.
+    const pressed = await person.api.chats.decide(chat.chat.id, step.step, [
+      decline(held),
+    ]);
+    await mail.release();
+    const confirmed = await confirming;
+    await endOf(chat, asked);
+    // The card says what happened, whatever was pressed.
+    await toldNow(told, ["done"]);
+
+    expect({
+      pressed: pressed.decided.map(({ outcome }) => outcome),
       confirmed,
       held: decidedHeld(chat.provider),
-    }).toStrictEqual(
-      did.calls === 1
-        ? {
-            calls: 1,
-            confirmed: "ok",
-            held: [{ id: held.id, action: "mail.send", output: answered }],
-          }
-        : {
-            calls: 0,
-            confirmed: "connect.pending_not_found",
-            held: [
-              {
-                id: held.id,
-                action: "mail.send",
-                notRun: "the person wrote instead: Actually, wait.",
-              },
-            ],
-          }
-    );
+      calls: await sentCalls(mail),
+    }).toStrictEqual({
+      pressed: ["decided"],
+      confirmed: "ok",
+      held: [{ id: held.id, action: "mail.send", output: answered }],
+      calls: 1,
+    });
   });
 
   it("refuses a decision on a call no step waits on, and declines it", async () => {
@@ -1012,7 +1124,7 @@ describe("a step that held calls", setUpTime, () => {
     const writing = chat.ask("Did Ben get it?");
     await vi.waitFor(
       async () => {
-        await expect(writeIn(chat)).resolves.toMatchObject({ follows: false });
+        await expect(writeIn(chat)).resolves.toMatchObject({ tell: "note" });
       },
       { timeout: 20_000, interval: 50 }
     );
@@ -1033,8 +1145,9 @@ describe("a step that held calls", setUpTime, () => {
       held: [{ id: held.id, action: "mail.send", output: answered }],
       calls: 1,
       notes: 1,
-      // Told in the turn the person's message started: none follows.
-      write: { state: "noted", follows: false },
+      // Told in the turn the person's message started: none follows. Their
+      // message came after the send went out: it stands as sent.
+      write: { state: "closed", tell: "note", by: "words" },
     });
   });
 
@@ -1063,8 +1176,10 @@ describe("a step that held calls", setUpTime, () => {
     await mail.release();
     await vi.waitFor(
       async () => {
-        await expect(writeIn(chat)).resolves.toMatchObject({
-          state: "dropped",
+        await expect(writeIn(chat)).resolves.toStrictEqual({
+          state: "closed",
+          tell: "nothing",
+          by: "revocation",
         });
       },
       { timeout: 20_000, interval: 50 }
@@ -1109,13 +1224,15 @@ describe("a step that held calls", setUpTime, () => {
     if (held === undefined) {
       throw new Error("Expected a held call");
     }
-    // Decided in the Inbox while the turn still runs: kept, and carried
-    // out only once the turn is over.
+    // Decided in the Inbox while the turn still runs: kept, as connect
+    // settled it, and carried out (read from connect) only once the turn
+    // is over.
     await person.api.pendingActions.confirm(held.id, held.inputHash);
     await vi.waitFor(
       async () => {
         await expect(writeIn(chat)).resolves.toMatchObject({
-          state: "approved",
+          state: "declined",
+          by: "settled",
         });
       },
       { timeout: 20_000, interval: 50 }

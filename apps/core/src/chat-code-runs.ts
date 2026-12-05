@@ -22,13 +22,14 @@ import {
   toolEvents,
 } from "./db/chat/schema.ts";
 import { inList } from "./db/d1.ts";
+import { declinedFor } from "./held-steps.ts";
 import {
   brainMemoryOf,
   brainMemoryPrefix,
   outsideReadOf,
 } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import type { PendingWrite } from "./pending-write.ts";
+import type { PendingWrite, WriteEnding } from "./pending-write.ts";
 
 // A chat's code runs, kept in the chat's own object (chat-session.ts):
 // each run's lease, which its stubs answer to and its writes are admitted
@@ -139,6 +140,15 @@ const mailedSchema = z.array(z.string());
  * pruned, while the model still carries what it read.
  */
 const outsideReadKey = "outside-read";
+
+/**
+ * How a revocation ends the write a run held: declined, and the agent
+ * told nothing, as what it rests on is gone.
+ */
+const revoked: WriteEnding = {
+  decision: declinedFor("revocation"),
+  tell: "nothing",
+};
 
 /** The code runs of the chat whose object holds `db`. */
 export class ChatCodeRuns {
@@ -316,9 +326,9 @@ export class ChatCodeRuns {
   }
 
   /** The write run `runId` held for its person, if any (`keepHeld`). */
-  held(runId: string): string[] {
-    const held = this.#write.ofRun(runId);
-    return held === undefined ? [] : [held.id];
+  held(runId: string): string | undefined {
+    const held = this.#write.get();
+    return held?.runId === runId ? held.id : undefined;
   }
 
   /**
@@ -327,7 +337,7 @@ export class ChatCodeRuns {
    * `codeSection`), whatever became of the write since.
    */
   #waits(runId: string): boolean {
-    return this.#write.ofRun(runId) !== undefined;
+    return this.held(runId) !== undefined;
   }
 
   /**
@@ -350,6 +360,7 @@ export class ChatCodeRuns {
     }
     if (
       !this.#write.hold({ id: z.uuid().parse(id), step: callId, runId, turnId })
+        .took
     ) {
       return "waits";
     }
@@ -447,9 +458,9 @@ export class ChatCodeRuns {
   /**
    * Closes run `runId`, open, because a permission of its agent was
    * revoked after it opened: none of its calls or writes is admitted from
-   * then on, and the write it held, not yet carrying out, waits on nothing
-   * (dropped) in the same step, so no turn waits on it. `false` when it
-   * was closed already.
+   * then on, and the write it held is ended in the same step, declined as
+   * revoked, so no turn waits on it and connect declines it
+   * (pending-write.ts `end`). `false` when it was closed already.
    */
   revoke(runId: string): boolean {
     if (this.openedAt(runId) === undefined) {
@@ -458,13 +469,13 @@ export class ChatCodeRuns {
     this.#closeLease(runId, "revoked");
     // The call that found the revocation records it: later calls aren't.
     this.#leases.set(runId, { closed: "revoked", reported: true });
-    this.#write.dropOfRun(runId);
+    this.#write.end(revoked, { runId });
     return true;
   }
 
   /**
    * Records run `runId`, which ended as `ended`, as revoked after all, and
-   * drops the write it held in the same transaction (`revoke`).
+   * ends the write it held in the same transaction (`revoke`).
    */
   markRevoked(runId: string, ended: CodeRunStatus): void {
     this.#storage.transactionSync(() => {
@@ -473,7 +484,7 @@ export class ChatCodeRuns {
         .set({ status: "revoked" })
         .where(and(eq(codeRuns.id, runId), eq(codeRuns.status, ended)))
         .run();
-      this.#write.dropOfRun(runId);
+      this.#write.end(revoked, { runId });
     });
   }
 

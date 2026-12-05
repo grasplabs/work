@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "092a03f1-2cd6-45ff-a50f-4ddfe24a3b20",
+  "id": "41f6a23f-9e5d-47bd-ae89-97f8ff0fa00b",
   "prevId": "80b2e57b-7c39-42e9-8504-f610795cf03b",
   "tables": {
     "answers": {
@@ -413,6 +413,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "tell": {
+          "name": "tell",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "reason": {
           "name": "reason",
           "type": "text",
@@ -425,20 +432,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false,
-          "autoincrement": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "follows": {
-          "name": "follows",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
           "autoincrement": false
         }
       },

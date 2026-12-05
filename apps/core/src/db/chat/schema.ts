@@ -211,21 +211,29 @@ export const pendingWriteStates = [
   "declined",
   "carrying",
   "done",
-  "noted",
-  "dropped",
+  "closed",
 ] as const;
 
 export type PendingWriteState = (typeof pendingWriteStates)[number];
 
 /**
+ * What a write's end tells the chat's agent (pending-write.ts): a note and
+ * a turn of its own that hears it (`turn`), the note alone, which the turn
+ * the person's message started hears (`note`), or nothing (`nothing`).
+ */
+export const pendingWriteTells = ["turn", "note", "nothing"] as const;
+
+export type PendingWriteTell = (typeof pendingWriteTells)[number];
+
+/**
  * The one write of the chat that waits for its person's OK, and how it
  * went (pending-write.ts): one row at most, by its fixed key (`slot`), so
  * the chat never has two. The held action as connect holds it (`id`), the
- * code step and run that held it and the turn they ran in; the person's
- * decision once it comes, why it waits again after a refused
- * confirmation, and what it answered once carried out; whether the agent
- * is told of it (`notes`) and a turn follows (`follows`), which a stop
- * or the person's message takes back.
+ * code step and run that held it and the turn they ran in; how it was
+ * decided or ended (`decision`) and what that tells the chat's agent
+ * (`tell`), set together by whatever decided or ended it; why it waits
+ * again after a refused confirmation, and what it answered once carried
+ * out.
  */
 export const pendingWrite = sqliteTable(
   "pending_write",
@@ -237,10 +245,9 @@ export const pendingWrite = sqliteTable(
     turnId: text("turn_id").notNull(),
     state: text({ enum: pendingWriteStates }).notNull(),
     decision: text({ mode: "json" }).$type<HeldDecisionValue>(),
+    tell: text({ enum: pendingWriteTells }),
     reason: text(),
     answer: text({ mode: "json" }).$type<PendingWriteAnswer>(),
-    notes: integer({ mode: "boolean" }).notNull(),
-    follows: integer({ mode: "boolean" }).notNull(),
   },
   (table) => [check("pending_write_one", sql`${table.slot} = 1`)]
 );

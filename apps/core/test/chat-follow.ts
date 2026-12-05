@@ -228,13 +228,27 @@ export const packageRequestsOf = async (
   chatId: string
 ): Promise<DependencyRequest[]> => await foundOf(chats, chatId, "packages");
 
-/** The code step of chat `chatId` that waits on its held calls, if one does (`foundOf`). */
+/**
+ * `step` while it still stands, some call of it waiting or being carried
+ * out; none once core says how each went (`done`, `declined`), as it
+ * says of the chat's last step once that no longer waits.
+ */
+export const standing = (
+  step: ChatHeldStep | null | undefined
+): ChatHeldStep | null =>
+  step?.calls.some(
+    ({ state }) => state === "waiting" || state === "decided"
+  ) === true
+    ? step
+    : null;
+
+/** The code step of chat `chatId` that waits on its held calls, if one does (`foundOf`, `standing`). */
 export const heldStepOf = async (
   chats: Watching,
   chatId: string
 ): Promise<ChatHeldStep | null> => {
   const [step] = await foundOf(chats, chatId, "step");
-  return step ?? null;
+  return standing(step);
 };
 
 /** The writes to Apps held in chat `chatId` that wait (`foundOf`). */
@@ -250,10 +264,10 @@ export const heldStartsIn = async (
 ): Promise<ChatWaitingKinds["start"][]> =>
   await foundOf(chats, chatId, "start");
 
-/** The step that waits in `waits`, if one does and could be read. */
+/** The step that waits in `waits`, if one does and could be read (`standing`). */
 export const stepIn = (waits: ChatWaits): ChatHeldStep | null => {
   const read = waitingOf(waits, "step");
-  return "found" in read ? (read.found[0] ?? null) : null;
+  return "found" in read ? standing(read.found[0]) : null;
 };
 
 /** What connect holds of the step's calls in `waits`; none while it couldn't be read. */

@@ -1,5 +1,6 @@
-import type { Storage, StorageWrite } from "@earendil-works/pi-durable";
+import type { Storage, StorageWrite, Wake } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
+import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
@@ -35,6 +36,20 @@ export interface HostGates {
    * opened again reads what was stored, `reopen`).
    */
   stored?: (batches: readonly (readonly StorageWrite[])[]) => void;
+  /**
+   * The object's SQL as pi's storage blanks a settled script's calls in it
+   * (settled-calls.ts), read at each open of the storage.
+   */
+  sql?: (sql: SqlStorage) => SqlStorage;
+  /** What the Harness reaches besides the object's own env, such as connect. */
+  env?: Partial<Env>;
+  /** Before the host starts the turn that follows a write (`ChatHost.followUp`). */
+  followUp?: () => Promise<void>;
+}
+
+/** A turn the Harness asked its host to start to tell the agent of a write. */
+export interface FollowUp extends TurnModel {
+  turnId: string;
 }
 
 /** Whether `batches` hold a submission under a request ID starting `prefix`. */
@@ -62,13 +77,19 @@ export interface HostedHarness {
   reopen: () => Promise<ChatHarness>;
   conversation: AgentConversation;
   /** The turns it asked the host to start to tell the agent of a write. */
-  followUps: TurnModel[];
+  followUps: FollowUp[];
   /** Waits for everything it handed the host to keep up (`waitUntil`). */
   settled: () => Promise<void>;
   /** A turn of the chat's person asking `text`, as its object starts one. */
   request: (text: string) => Promise<TurnRequest>;
   /** How many notes of a decided write (`<decided>`) pi's log keeps. */
   decidedNotes: () => number;
+  /** The wake the Harness last armed its host with, if any (`ChatHost.arm`). */
+  armed: () => Wake | undefined;
+  /** Each step the chat showed as how it stood changed (`ChatHost.heldChanged`). */
+  shown: () => (ChatHeldStep | null)[];
+  /** The object's SQL, to read what it keeps. */
+  sql: SqlStorage;
 }
 
 /** `storage`, telling `gates` of each commit once it is stored (`stored`). */
@@ -102,9 +123,16 @@ export const withHostedHarness = async <T>(
 ): Promise<T> =>
   await runInDurableObject(object, async (instance, state) => {
     const conversation = conversationIn(instance);
-    const ownEnv = withOwnObject(env, state, objectIn(instance));
+    const ownEnv = withOwnObject(
+      gates.env === undefined ? env : { ...env, ...gates.env },
+      state,
+      objectIn(instance)
+    );
     const work: Promise<unknown>[] = [];
-    const followUps: TurnModel[] = [];
+    const followUps: FollowUp[] = [];
+    const armed: Wake[] = [];
+    const shown: (ChatHeldStep | null)[] = [];
+    let opened: ChatHarness | undefined;
     const host: ChatHost = {
       storage: async () =>
         gatedStorage(
@@ -112,12 +140,14 @@ export const withHostedHarness = async <T>(
             await openDurableObjectSqliteStorage(state.storage, {
               prefix: piTablePrefix,
             }),
-            state.storage.sql
+            gates.sql?.(state.storage.sql) ?? state.storage.sql
           ),
           gates
         ),
-      arm: () => {
-        // The test wakes nothing: it waits for what it started.
+      arm: (wake) => {
+        // The test wakes nothing: it waits for what it started, and reads
+        // when the object would wake (`armed`).
+        armed.push(wake);
       },
       waitUntil: (started) => {
         work.push(started);
@@ -145,14 +175,18 @@ export const withHostedHarness = async <T>(
       parked: () => {
         // Nobody follows the chat.
       },
-      followUp: (asked) => {
-        followUps.push(asked);
+      followUp: async (asked, turnId) => {
+        await gates.followUp?.();
+        followUps.push({ ...asked, turnId });
       },
       captured: async () => {
         // Nothing is delivered to the Brain.
       },
       heldChanged: () => {
-        // Nobody follows the chat.
+        // As a page following the chat reads it again.
+        if (opened !== undefined) {
+          shown.push(opened.heldStep());
+        }
       },
       own: {
         openRun: (turnId, opening) =>
@@ -169,10 +203,13 @@ export const withHostedHarness = async <T>(
     };
     const name = state.id.name ?? state.id.toString();
     let harness = await ChatHarness.open(host, name, ownEnv);
+    opened = harness;
     const reopen = async (): Promise<ChatHarness> => {
       await harness.close();
       await harness.closed;
+      opened = undefined;
       harness = await ChatHarness.open(host, name, ownEnv);
+      opened = harness;
       harness.resume();
       return harness;
     };
@@ -207,6 +244,9 @@ export const withHostedHarness = async <T>(
         reopen,
         conversation,
         followUps,
+        armed: () => armed.at(-1),
+        shown: () => shown,
+        sql: state.storage.sql,
         settled,
         request,
       });

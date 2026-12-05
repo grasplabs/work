@@ -102,7 +102,12 @@ import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
-import { carryOutDecided, declinedBy, heldEndsTurn } from "./held-steps.ts";
+import {
+  carryOutDecided,
+  declinedBy,
+  declinedFor,
+  heldEndsTurn,
+} from "./held-steps.ts";
 import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
@@ -112,6 +117,7 @@ import type {
   PendingWrite,
   PendingWriteAnswer,
   PendingWriteRow,
+  WriteEnding,
 } from "./pending-write.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
 import { recallForTurn, turnRecallTool } from "./turn-recall.ts";
@@ -147,8 +153,8 @@ export interface ChatHost {
   /** Opens the storage pi keeps the chat in, again for each open. */
   storage: () => Promise<Storage>;
   /**
-   * Wakes the host when `wake` says, to `resume`: pi's `onWake`, and the
-   * Harness's own retry of a sync that failed (`ChatHarness.wake`).
+   * Wakes the host when `wake` says, to `resume`: only ever what
+   * `ChatHarness.nextWake` says, pi's own wake with the Harness's.
    */
   arm: (wake: Wake) => void;
   /** Keeps the host up until `work` settles: work no call waits on. */
@@ -200,9 +206,11 @@ export interface ChatHost {
   /**
    * The changes the chat's last turn waited on were decided and carried
    * out: starts the turn in which its agent hears how they went, with
-   * `model` at its effort (`ChatHarness.decide`).
+   * `model` at its effort (`ChatHarness.decide`), as turn `turnId`, which
+   * the write names, so a start asked again is the same turn. Settles once
+   * it started, or couldn't.
    */
-  followUp: (model: TurnModel) => void;
+  followUp: (model: TurnModel, turnId: string) => Promise<void>;
   /**
    * A settled turn's capture for the Brain, with when the chat said
    * its answer: delivered at least once, so a retried call or a retire
@@ -474,8 +482,91 @@ const retryPolicy = (asked: boolean): Partial<ConversationRetryPolicy> =>
 // was (pi doesn't count it): it asks the model only after the request,
 // which pi reserves first and which reads this policy at once.
 
-/** How soon the object wakes to sync again after a sync failed. */
+/**
+ * How soon the object wakes to sync again after a sync failed, and to go
+ * on with a write that is owed (`nextWakeOf`).
+ */
 const syncRetryMs = 15_000;
+
+/** The states in which a write is owed: its carrying out goes on. */
+const owedStates: ReadonlySet<string> = new Set([
+  "approved",
+  "declined",
+  "carrying",
+  "done",
+]);
+
+/**
+ * When a chat's object next wakes: when pi does (`wake`, `Harness.wake`),
+ * and soon, while the chat's write is owed (decided, carried out or done,
+ * not yet closed), or its transcript is behind (`behind`). The one wake
+ * the object is ever armed with (`ChatHarness.nextWake`), so no path takes
+ * the alarm away while a write is owed: a restart, or a carrying out that
+ * failed, is taken up again by it (`ChatHarness.resume`).
+ */
+const nextWakeOf = (
+  wake: Wake,
+  write: PendingWriteRow | undefined,
+  behind: boolean
+): Wake => {
+  const owed = write !== undefined && owedStates.has(write.state);
+  if (!owed && !behind) {
+    return wake;
+  }
+  const soon = Date.now() + syncRetryMs;
+  return { ...wake, at: Math.min(wake.at ?? soon, soon) };
+};
+
+/** A write its person stopped: declined, and the agent told nothing. */
+const stoppedByPerson: WriteEnding = {
+  decision: declinedFor("stop"),
+  tell: "nothing",
+};
+
+/** A write its turn's guard stopped: declined, the agent told nothing. */
+const guardStop: WriteEnding = {
+  decision: declinedFor("guard"),
+  tell: "nothing",
+};
+
+/** A write its person wrote `text` instead of deciding: declined with it. */
+const writtenOver = (text: string): WriteEnding => ({
+  decision: declinedBy(text),
+  tell: "note",
+});
+
+/**
+ * A write whose carrying out lost its authority as it ran: declined from
+ * then on, and the agent told nothing of it.
+ */
+const revokedWhileCarried: WriteEnding = {
+  decision: declinedFor("revocation"),
+  tell: "nothing",
+};
+
+/**
+ * The ID of the turn that follows write `id` once its agent was told how
+ * it went: the write's own, beside its note's (`decided:<id>`), so the
+ * turn is started once however often its start is asked
+ * (`ChatHarness.#tell`).
+ */
+const followUpOf = (id: string): string => `follows:${id}`;
+
+/**
+ * How write `write` stands as its chat shows it (`ChatHeldStep`): once
+ * connect confirmed it, by what connect answered.
+ */
+const shownStateOf = (
+  write: PendingWriteRow
+): ChatHeldStep["calls"][number]["state"] => {
+  if (write.state === "waiting") {
+    return "waiting";
+  }
+  if (write.answer === null) {
+    return "decided";
+  }
+  return "notRun" in write.answer.held ? "declined" : "done";
+};
 
 /**
  * Most a turn pi runs may go without pi committing anything (a word, a
@@ -1282,7 +1373,7 @@ const recordOf = (
  * redacted.
  */
 const decidedNote = ({ held, readFrom }: PendingWriteAnswer): string =>
-  `<decided>\nThe person decided the changes your code asked their OK for. How each went, as data:\n${describeRun({ status: "completed" }, readFrom, held)}\n</decided>`;
+  `<decided>\nThe person decided the changes your code asked their OK for. How each went, as data:\n${describeRun({ status: "completed" }, readFrom, [held])}\n</decided>`;
 
 /**
  * How a decision on held call `id` was taken: as the write's record took
@@ -1612,6 +1703,8 @@ export class ChatHarness {
     const registry = createRegistry();
     const pi = createModels();
     const asked: Asked = { since: false };
+    // Set once open: whether its transcript is behind, for its wake.
+    const current: { harness?: ChatHarness } = {};
     const harness = await Harness.open(
       storage,
       {
@@ -1632,7 +1725,13 @@ export class ChatHarness {
           ...restartLimitOf(env),
         }),
         identity: { attribution: null },
-        onWake: host.arm,
+        // pi's own wake, with what the chat owes (`nextWakeOf`): never pi's
+        // alone, which knows nothing of the chat's write.
+        onWake: (wake) => {
+          const behind =
+            current.harness !== undefined && current.harness.#behind;
+          host.arm(nextWakeOf(wake, host.own.write.get(), behind));
+        },
         // What crashes ended: a turn's run, its request or a step, cut off
         // too often; the turn then ends with why (`#endOf`).
         onReport: (report) => {
@@ -1660,6 +1759,7 @@ export class ChatHarness {
       pi,
       asked
     );
+    current.harness = opened;
     // Before pi is watched: only the sync that watch starts moves it.
     const shown = await harness.snapshot(ShownDoc, context);
     opened.#shownThrough = shown?.after ?? null;
@@ -1765,27 +1865,13 @@ export class ChatHarness {
   }
 
   /**
-   * When the object next needs to wake: when the Harness does
-   * (`Harness.wake`), and, while the transcript is behind (`#behind`) or
-   * a decided write waits to be carried out, soon enough to go on, so a
-   * chat never stays shown busy.
+   * When the object next needs to wake (`nextWakeOf`): when the Harness
+   * does, and soon while the chat's write is owed or its transcript is
+   * behind (`#behind`), so a chat never stays shown busy and no write is
+   * left owed.
    */
-  wake(): Wake {
-    const wake = this.#harness.wake();
-    // A decided write not yet carried out and told is too: should a
-    // restart cut that off, the object wakes to take it up again
-    // (`resume`).
-    const write = this.#write.get();
-    const owed =
-      write !== undefined &&
-      write.state !== "waiting" &&
-      isOpenWrite(write) &&
-      write.turnId !== this.#active;
-    if (!this.#behind && !owed) {
-      return wake;
-    }
-    const retry = Date.now() + syncRetryMs;
-    return { ...wake, at: Math.min(wake.at ?? retry, retry) };
+  nextWake(): Wake {
+    return nextWakeOf(this.#harness.wake(), this.#write.get(), this.#behind);
   }
 
   /**
@@ -1804,12 +1890,13 @@ export class ChatHarness {
   ): Promise<TurnEnd | TurnWaiting> {
     const end = await this.#follow(request, taken);
     // A turn whose write stands, and goes on once it is decided: the turn
-    // that follows tells the agent how it went.
+    // that follows tells the agent how it went. One that ended any other
+    // way (stopped, written over) is the turn's end.
     const write = this.#write.get();
     if (
       write?.turnId !== request.turnId ||
-      !write.follows ||
-      !isOpenWrite(write)
+      !isOpenWrite(write) ||
+      (write.tell !== null && write.tell !== "turn")
     ) {
       return end;
     }
@@ -2081,7 +2168,8 @@ export class ChatHarness {
    * with its end is recorded (`#record`): at once when nothing waits on it,
    * else by its `run` once it returns, with what that needs. The write its
    * code held ends with it as it ended (`#endWrite`), in the same commit,
-   * and one decided meanwhile is carried out once it settled.
+   * and one decided or ended meanwhile is carried out once it settled,
+   * the object's wake set for it first (`nextWake`).
    */
   async #settle(
     turnId: string,
@@ -2102,7 +2190,9 @@ export class ChatHarness {
       ) {
         return null;
       }
-      const write = end === undefined ? undefined : this.#endWrite(turnId, end);
+      if (end !== undefined) {
+        this.#endWrite(turnId, end);
+      }
       turn.ended = true;
       turn.request = JSON.stringify({ ...settling, context: { skills: [] } });
       if (end !== undefined && end.stopped === undefined) {
@@ -2113,7 +2203,7 @@ export class ChatHarness {
         await tx.doc(CaptureDoc, turnId, owed);
         turn.captureOwed = true;
       }
-      return { request: settling, write };
+      return { request: settling };
     }, context);
     const request = settled?.request ?? null;
     // A `run` frees its claim however its record stood; the sync only the
@@ -2122,17 +2212,16 @@ export class ChatHarness {
       this.#active = undefined;
     }
     this.#syncSoon();
-    if (settled?.write?.state === "dropped") {
-      // Nothing waits on it in connect either.
-      await declineHeld(this.#env, settled.request.scope.personId, [
-        settled.write.id,
-      ]);
-    }
+    // Owed from here on, whatever happens to this object: its wake set.
+    this.#host.arm(this.nextWake());
     // Decided while its turn ran (in the Inbox, by a stop): carried out
-    // now it is over; one its stop declined before the turn is done, so
-    // nothing of it is left waiting in connect once it is.
+    // now it is over; one ended so the agent is told nothing (a stop, its
+    // guard, a revocation) before the turn is done, so nothing of it is
+    // left waiting in connect once it is, as far as connect can be reached
+    // now (the alarm goes on with it otherwise). One told in a turn of its
+    // own goes on after, as that turn starts once this one is done.
     const carrying = this.#carryOn();
-    if (settled?.write?.state === "declined") {
+    if (this.#write.get()?.tell === "nothing") {
       await carrying;
     } else {
       this.#host.waitUntil(carrying);
@@ -2151,18 +2240,17 @@ export class ChatHarness {
 
   /**
    * Ends the write turn `turnId`'s code held as the turn ended (`end`), in
-   * the caller's commit: one its person stopped is declined, the agent
-   * told nothing and no turn following (`PendingWrite.stop`); one its
-   * guard stopped (a revocation, its person gone, overdue) is dropped, as
-   * its authority is in doubt; one of a turn that ended any other way
-   * still waits on its person. The write as it stands after, if this
-   * changed it.
+   * the caller's commit: one its person stopped, or its guard did (a
+   * revocation, its person gone, overdue), is declined, and the agent told
+   * nothing (`PendingWrite.end`); one of a turn that ended any other way
+   * still waits on its person.
    */
-  #endWrite(turnId: string, end: TurnEnd): PendingWriteRow | undefined {
+  #endWrite(turnId: string, end: TurnEnd): void {
     if (end.stopped !== undefined) {
-      return this.#write.dropOfTurn(turnId);
+      this.#write.end(guardStop, { turnId });
+    } else if (end.outcome === "cancelled") {
+      this.#write.end(stoppedByPerson, { turnId });
     }
-    return end.outcome === "cancelled" ? this.#write.stop(turnId) : undefined;
   }
 
   /**
@@ -2400,17 +2488,23 @@ export class ChatHarness {
    * of what the first request waits for, and it waits no longer for the
    * admission. The Workspace admitted the same model by the same rules
    * just before (workspace.ts `#turn`). A context that must withhold more
-   * does so first (`withhold`), before the recall reads it.
+   * does so first (`withhold`), before the recall reads it. A new turn
+   * never starts over a write that still stands: written instead of
+   * deciding it, the person's question declines it, and the turn starts
+   * only once connect confirmed that, hearing how it went first; refused
+   * (`agent.held_not_cancelled`) while connect can't be reached.
    */
   async #submit(request: TurnRequest): Promise<Submission> {
     if (this.#running) {
       throw agentErrors.create("agent.busy");
     }
     this.#stopped = undefined;
-    // Written instead of deciding: the write the last turn waits on is
-    // declined with it, and the turn hears that before the question.
-    if (request.continues?.decided !== true) {
-      await this.#writtenInstead(request.question.text);
+    // The turn that follows a write (`#tell`) goes on from it, done.
+    if (
+      request.continues?.decided !== true &&
+      !(await this.#writtenInstead(request.question.text))
+    ) {
+      throw agentErrors.create("agent.held_not_cancelled");
     }
     const continues = request.continues !== undefined;
     // Where a continue's own entries begin: after the chat's newest now.
@@ -2710,8 +2804,12 @@ export class ChatHarness {
       await opening.opened.promise;
     }
     // Written instead of deciding the write the turn held: declined first,
-    // so the run that answers it reads that before the question.
-    await this.#writtenInstead(question.text);
+    // so the run that answers it reads that before the question; refused
+    // while connect can't confirm it, unless the script that held it still
+    // runs, as the run's round then declines it (`#endsHere`).
+    if (!(await this.#writtenInstead(question.text)) && !this.#scriptRuns()) {
+      throw agentErrors.create("agent.held_not_cancelled");
+    }
     if (this.#open !== turnId) {
       return false;
     }
@@ -2960,27 +3058,21 @@ export class ChatHarness {
   ): Promise<ChatHeldDecided[]> {
     const unheld: string[] = [];
     const decided = decisions.map(({ id, ...decision }): ChatHeldDecided => {
-      const took = this.#write.decide(
+      const { took, row } = this.#write.decide(
         id,
         step,
         decision.decision === "approve"
           ? { decision: "approve", inputHash: decision.inputHash }
-          : { decision: "decline" }
+          : declinedFor("person")
       );
-      if (took !== undefined) {
+      if (took) {
         return decidedOf(id, "decided");
       }
-      // Read in the same step as the write that didn't take: what it found.
-      const found = this.#write.get();
-      if (found?.id === id) {
-        return decidedOf(
-          id,
-          found.step === step && found.state !== "dropped"
-            ? "duplicate"
-            : "closed"
-        );
+      // What the change found: decided already, or another write.
+      if (row?.id === id) {
+        return decidedOf(id, row.step === step ? "duplicate" : "closed");
       }
-      if (isOpenWrite(found)) {
+      if (isOpenWrite(row)) {
         return decidedOf(id, "closed");
       }
       unheld.push(id);
@@ -2999,56 +3091,53 @@ export class ChatHarness {
    * its day ended (`expired`). Nothing when no write waits on it.
    */
   heldDecided(id: string, expired = false): void {
-    const took = this.#write.decide(id, undefined, {
-      decision: expired ? "expired" : "settled",
-    });
-    if (took !== undefined) {
+    const decided = declinedFor(expired ? "expired" : "settled");
+    if (this.#write.decide(id, undefined, decided).took) {
       this.#wentOn();
     }
   }
 
   /**
-   * The write the chat's code held, while it still stands, as its chat
-   * shows it: once its turn is over, as only then does it wait on its
-   * person.
+   * The write the chat's code held, as its chat shows it, once its turn is
+   * over, as only then does it wait on its person: waiting; decided, until
+   * connect confirmed it; then as it went, from what connect answered, not
+   * from the decision (a decline that came after the Inbox sent it shows it
+   * sent): `done` where it ran, `declined` where it didn't.
    */
   heldStep(): ChatHeldStep | null {
     const write = this.#write.get();
-    return write === undefined ||
-      !isOpenWrite(write) ||
-      write.turnId === this.#active
-      ? null
-      : {
-          step: write.step,
-          calls: [
-            {
-              id: write.id,
-              state: write.state === "waiting" ? "waiting" : "decided",
-              reason: write.reason,
-            },
-          ],
-        };
+    if (write === undefined || write.turnId === this.#active) {
+      return null;
+    }
+    return {
+      step: write.step,
+      calls: [
+        { id: write.id, state: shownStateOf(write), reason: write.reason },
+      ],
+    };
   }
 
   /**
-   * The write was decided: kept so a restart loses none (the alarm wakes
-   * the object for it, `wake`), shown, and carried out.
+   * The write was decided: owed from here on (the alarm wakes the object
+   * for it, `nextWake`), shown, and carried out.
    */
   #wentOn(): void {
-    this.#host.arm(this.wake());
+    this.#host.arm(this.nextWake());
     this.#showParked();
     this.#host.waitUntil(this.#carryOn());
   }
 
   /**
-   * Carries out the chat's decided write, one carrying out at a time: only
-   * the write that starts it (`PendingWrite.take`) starts one, so a
-   * caller whose decision came while another ran waits for it, then
-   * carries its own out. Not that of the turn under way, unless `inTurn`
+   * Carries out the chat's owed write (`#carryOut`), one carrying out at a
+   * time: only the change that starts it (`PendingWrite.take`) starts one,
+   * so a caller that came while another ran waits for it, then goes on
+   * with what is left. Not that of the turn under way, unless `inTurn`
    * (the person wrote in it instead), and then not while the script that
    * held it still runs, as a run of its step would answer that script's
    * calls: once its round is over (`#endsHere`). One a restart cut off,
-   * carrying or done, is taken up again here.
+   * carrying or done, is taken up again here. One whose carrying out
+   * failed (connect out of reach) stays as it is, owed, the object's wake
+   * set to try again (`nextWake`, `resume`).
    */
   async #carryOn(inTurn = false): Promise<void> {
     for (;;) {
@@ -3062,15 +3151,19 @@ export class ChatHarness {
         }
         continue;
       }
-      const held = this.#write.get();
-      if (inTurn && held !== undefined && this.#host.own.isOpen(held.runId)) {
+      if (inTurn && this.#scriptRuns()) {
         return;
       }
-      const taken = this.#write.take(inTurn ? undefined : this.#active);
-      if (taken === undefined) {
+      const except = inTurn ? undefined : this.#active;
+      const { took, row } = this.#write.take(except);
+      const resumes =
+        row !== undefined &&
+        (row.state === "carrying" || row.state === "done") &&
+        row.turnId !== except;
+      if (row === undefined || !(took || resumes)) {
         return;
       }
-      const carrying = this.#carryOut(taken);
+      const carrying = this.#carryOut(row.id);
       // Set with nothing awaited since the take: any caller after it waits.
       this.#inFlight = carrying;
       try {
@@ -3081,55 +3174,65 @@ export class ChatHarness {
           chatSession: this.#name,
           ...errorFields(error),
         });
-        // Taken up again by the alarm (`wake`, `resume`), not here.
+        // Owed still: woken soon to go on (`resume`).
+        try {
+          this.#host.arm(this.nextWake());
+        } catch {
+          // pi failed: its host opens it again, which goes on as it opens.
+        }
         return;
       } finally {
         if (this.#inFlight === carrying) {
           this.#inFlight = undefined;
         }
       }
-      // One that went no further (its turn's request gone) is left as it
-      // is, for the alarm, never taken again here at once.
-      const now = this.#write.get();
-      if (now?.id === taken.id && now.state === taken.state) {
+    }
+  }
+
+  /** Whether the script that held the chat's write still runs. */
+  #scriptRuns(): boolean {
+    const held = this.#write.get();
+    return held !== undefined && this.#host.own.isOpen(held.runId);
+  }
+
+  /**
+   * Carries write `id` out as far as it goes: each attempt while it is
+   * carried out (`#carry`), as many as it takes, then, once done, the
+   * agent told (`#tell`), until it is closed, or waits again. Each step
+   * moves it on, or throws.
+   */
+  async #carryOut(id: string): Promise<void> {
+    for (;;) {
+      const write = this.#write.get();
+      if (write?.id !== id) {
         return;
       }
-    }
-  }
-
-  /**
-   * Carries out `write`, taken (`carrying`) or done already: connect runs
-   * or declines it as decided (held-steps.ts `carryOutDecided`), in a run
-   * that carries on the step's, which rests on what that one read. One
-   * whose confirmation was refused as it ran waits again, with why. One
-   * whose run lost its authority hands nothing on: dropped, declined in
-   * connect, and the agent told nothing. Once done, the agent is told how
-   * it went (`#tell`).
-   */
-  async #carryOut(write: PendingWriteRow): Promise<void> {
-    if (write.state === "carrying") {
-      const done = await this.#carry(write);
-      this.#showParked();
-      if (done !== undefined) {
-        await this.#tell(done);
+      if (write.state === "carrying") {
+        // oxlint-disable-next-line no-await-in-loop -- one attempt after another
+        await this.#carry(write);
+      } else if (write.state === "done") {
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await this.#tell(write);
+      } else {
+        return;
       }
-      return;
-    }
-    if (write.state === "done" && write.answer !== null) {
-      await this.#tell({ ...write, answer: write.answer });
+      this.#showParked();
     }
   }
 
   /**
-   * Has connect carry out `write`, as `carrying`: the write done, with its
-   * answer; none when it waits again or was dropped.
+   * One attempt at carrying `write` out, as it stands decided now
+   * (held-steps.ts `carryOutDecided`), in a run that carries on the
+   * step's, which rests on what that one read: done once connect answered
+   * it; an approval whose confirmation was refused waits again, with why,
+   * unless it was ended meanwhile, which the next attempt declines. A run
+   * that lost its authority as it ran ends the write as revoked: whatever
+   * connect answered, the agent is told nothing.
    */
-  async #carry(
-    write: PendingWriteRow
-  ): Promise<(PendingWriteRow & { answer: PendingWriteAnswer }) | undefined> {
+  async #carry(write: PendingWriteRow): Promise<void> {
     const request = await this.#requestNow();
-    if (request === undefined) {
-      return undefined;
+    if (request === undefined || write.decision === null) {
+      throw new Error("The write has no turn, or no decision, to go on from");
     }
     const { scope } = request;
     const { own } = this.#host;
@@ -3146,7 +3249,7 @@ export class ChatHarness {
         this.#env,
         { ...scope, runId },
         write.id,
-        write.decision ?? { decision: "decline" },
+        write.decision,
         (work) => {
           this.#host.waitUntil(work);
         }
@@ -3155,56 +3258,52 @@ export class ChatHarness {
       ended = await own.endRun(runId, "completed");
     }
     if (ended.status === "revoked") {
-      // Nothing waits on it any more, in connect either.
-      this.#write.dropCarrying(write.id);
-      await declineHeld(this.#env, scope.personId, [write.id]);
-      return undefined;
+      this.#write.end(revokedWhileCarried, { id: write.id });
     }
     if ("refused" in carried) {
       this.#write.waitAgain(write.id, runId, carried.refused);
-      return undefined;
+      return;
     }
-    const answer = { held: [carried.answer], readFrom: ended.readFrom };
-    return this.#write.done(write.id, answer)
-      ? { ...write, state: "done", answer }
-      : undefined;
+    this.#write.done(write.id, {
+      held: carried.answer,
+      readFrom: ended.readFrom,
+    });
   }
 
   /**
-   * Tells the chat's agent how `write`, done, went: the note, under a
-   * request ID of the write's own, so a retry writes none twice, and
-   * only while it is owed, read in the commit that admits it, which a
-   * stop's commit on pi's line comes either before or after (`abort`).
-   * Then noted, once, and the turn that follows started, when one does
-   * and none runs.
+   * Tells the chat's agent how `write`, done, went, as it is owed
+   * (`tell`): the note, under a request ID of the write's own, so a retry
+   * writes none twice; then, for a write decided while no turn ran, the
+   * turn that follows, keyed by the write too (`followUpOf`), and only
+   * while the chat's last turn is still the write's: once that turn
+   * started, it is the chat's last. Then closed. Each step done again
+   * after a restart comes to the same.
    */
-  async #tell(
-    write: PendingWriteRow & { answer: PendingWriteAnswer }
-  ): Promise<void> {
-    await this.#conversation.commit(async (tx) => {
-      const now = this.#write.get();
-      if (now?.id === write.id && now.state === "done" && now.notes) {
+  async #tell(write: PendingWriteRow): Promise<void> {
+    const { answer } = write;
+    if (write.tell !== "nothing" && answer !== null) {
+      await this.#conversation.commit(async (tx) => {
         await this.#conversation.admit(
           tx,
-          noteOf(decidedNote(write.answer), `decided:${write.id}`)
+          noteOf(decidedNote(answer), `decided:${write.id}`)
+        );
+      }, context);
+    }
+    if (write.tell === "turn" && this.#active === undefined) {
+      const request = await this.#requestNow();
+      if (request?.turnId === write.turnId) {
+        const { model, effort, key } = request.question;
+        await this.#host.followUp(
+          {
+            model,
+            ...(effort === undefined ? {} : { effort }),
+            ...(key === undefined ? {} : { key }),
+          },
+          followUpOf(write.id)
         );
       }
-    }, context);
-    const noted = this.#write.noted(write.id);
-    this.#showParked();
-    if (noted?.follows !== true || this.#active !== undefined) {
-      return;
     }
-    const request = await this.#requestNow();
-    if (request?.turnId !== noted.turnId) {
-      return;
-    }
-    const { model, effort, key } = request.question;
-    this.#host.followUp({
-      model,
-      ...(effort === undefined ? {} : { effort }),
-      ...(key === undefined ? {} : { key }),
-    });
+    this.#write.close(write.id);
   }
 
   /** The chat's last turn's request, as its record keeps it. */
@@ -3214,17 +3313,30 @@ export class ChatHarness {
   }
 
   /**
-   * The person wrote `text` instead of deciding the write that stands:
-   * one that waits is declined with their words, one decided keeps its
-   * decision (`PendingWrite.writtenInstead`); either way it is carried out
-   * now, or the carrying out under way is waited for, so the run that
-   * answers them reads how it went first, and no turn follows it.
+   * The person wrote `text` instead of deciding the write that stands: it
+   * is declined with their words, as a decline from then on if it is being
+   * carried out (`PendingWrite.end`), and carried out to its end now, or
+   * the carrying out under way waited for, so the run that answers them
+   * reads how it went first, and no turn follows it. Whether it reached
+   * its end: false while connect couldn't be reached, or the script that
+   * held it still runs.
    */
-  async #writtenInstead(text: string): Promise<void> {
-    if (this.#write.writtenInstead(declinedBy(text)) === undefined) {
-      return;
+  async #writtenInstead(text: string): Promise<boolean> {
+    if (this.#write.end(writtenOver(text)).took) {
+      this.#showParked();
     }
-    this.#showParked();
+    await this.#carryOn(true);
+    const row = this.#write.get();
+    return row === undefined || row.state === "done" || row.state === "closed";
+  }
+
+  /**
+   * Carries the chat's write as far as it goes now (`#carryOn`), the one
+   * being carried out included: what an erase waits for, so nothing of it
+   * writes once the chat is gone. What connect still holds of a chat is
+   * declined as it is deleted (`deleteOutside`).
+   */
+  async carried(): Promise<void> {
     await this.#carryOn(true);
   }
 
@@ -3234,12 +3346,11 @@ export class ChatHarness {
    * hasn't submitted its question yet, as it does; and pi's run stopped
    * only while that turn is the chat's, so a stop that comes late, or is
    * sent again, never stops the question after it. Either way the write
-   * that stands (of turn `turnId` alone, when given) is declined, the agent
-   * told nothing and no turn following (`PendingWrite.stop`), in the
-   * commit of the stop: a note of it either came before, or reads that and
-   * is never written (`#tell`). One being sent goes on, as connect has
-   * it. The words of the questions queued into it that the stop dropped,
-   * oldest first.
+   * that stands (of turn `turnId` alone, when given) is ended, declined
+   * and the agent told nothing (`PendingWrite.end`), in the commit of the
+   * stop; one being sent goes on, as a decline from then on, as connect
+   * has it. The words of the questions queued into it that the stop
+   * dropped, oldest first.
    */
   async abort(turnId?: string): Promise<string[]> {
     await this.#conversation.commit(async (tx) => {
@@ -3247,7 +3358,7 @@ export class ChatHarness {
         const stopped = await tx.doc(StoppedDoc);
         stopped.turnId = turnId;
       }
-      this.#write.stop(turnId);
+      this.#write.end(stoppedByPerson, turnId === undefined ? {} : { turnId });
     }, context);
     this.#showParked();
     // Declined in connect before the stop answers, while no turn runs (as
@@ -3307,10 +3418,17 @@ export class ChatHarness {
 
   /**
    * Whether turn `request`'s code held a write for its person that still
-   * stands: the turn ends with it.
+   * stands: the turn ends with it, and the agent's calls after it in the
+   * turn are refused. Not one ended so the agent is told nothing (its
+   * run's permission revoked, say): the turn goes on past it.
    */
   #holds(request: TurnRequest): boolean {
-    return this.#write.heldIn(request.turnId);
+    const write = this.#write.get();
+    return (
+      write?.turnId === request.turnId &&
+      isOpenWrite(write) &&
+      write.tell !== "nothing"
+    );
   }
 
   /**
@@ -3731,7 +3849,7 @@ export class ChatHarness {
           // Woken soon to sync again, even with nothing else to do.
           this.#behind = true;
           try {
-            this.#host.arm(this.wake());
+            this.#host.arm(this.nextWake());
           } catch {
             // pi failed: its host opens it again, which syncs as it opens.
           }

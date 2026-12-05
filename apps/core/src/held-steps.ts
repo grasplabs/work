@@ -58,22 +58,46 @@ const outcomeWaitMs = 250;
 const reasonMaxChars = 200;
 
 /**
- * A decision: run it with the input the person saw (`approve`), don't
- * (`decline`, with what they wrote instead when their message declined
- * it), or read how connect ended it (`settled`): decided outside the chat,
- * on a Teams card or in the Inbox; or ended there with its day
- * (`expired`), which connect keeps as declined.
+ * Why a write was declined, as its record keeps it (pending-write.ts):
+ * its person declined it (`person`) or wrote instead (`words`, with what
+ * they wrote); they stopped its turn (`stop`); its turn's guard stopped
+ * it (`guard`); a permission it rests on was revoked (`revocation`); its
+ * day ended (`expired`), which connect keeps as declined; or connect
+ * decided it elsewhere, a Teams card or the Inbox (`settled`), how it
+ * ended there read from connect.
  */
-export interface HeldDecisionValue {
-  decision: "approve" | "decline" | "settled" | "expired";
-  inputHash?: string;
-  reason?: string;
-}
+export type DeclinedBy =
+  | "person"
+  | "words"
+  | "stop"
+  | "guard"
+  | "revocation"
+  | "expired"
+  | "settled";
+
+/**
+ * A decision on a held call: run it with the input the person saw
+ * (`approve`), or don't (`decline`), with why (`by`) and, when the person
+ * wrote instead, their words.
+ */
+export type HeldDecisionValue =
+  | { decision: "approve"; inputHash: string }
+  | { decision: "decline"; by: DeclinedBy; words?: string };
+
+/** A decline of a held call (`HeldDecisionValue`). */
+export type HeldDecline = Extract<HeldDecisionValue, { decision: "decline" }>;
+
+/** A decline of a held call, for why `by`. */
+export const declinedFor = (by: Exclude<DeclinedBy, "words">): HeldDecline => ({
+  decision: "decline",
+  by,
+});
 
 /** `message` as a decision, for a message that declined the step's call. */
-export const declinedBy = (message: string): HeldDecisionValue => ({
+export const declinedBy = (message: string): HeldDecline => ({
   decision: "decline",
-  reason: message.slice(0, reasonMaxChars),
+  by: "words",
+  words: message.slice(0, reasonMaxChars),
 });
 
 /**
@@ -93,10 +117,10 @@ interface Decider {
 }
 
 /**
- * What the call of a step comes to: an answer, or a wait again, with why
- * when its confirmation was refused.
+ * What the call of a step comes to: an answer, or, for an approval whose
+ * confirmation was refused, a wait again, with why.
  */
-type Carried = { answer: HeldAnswer } | { refused: string | null };
+type Carried = { answer: HeldAnswer } | { refused: string };
 
 /** Why a call was refused, in core's words. */
 const reasonOf = (error: unknown): string =>
@@ -275,7 +299,9 @@ const approved = async (
 /**
  * Declines the held action `held` in connect, then answers `answer`; or,
  * when connect had it decided meanwhile (a press elsewhere took it, and
- * it may have run), as it ended there.
+ * it may have run), as it ended there. A decline connect couldn't take
+ * throws: the write is declined again later, until connect says the
+ * action no longer waits.
  */
 const declined = async (
   env: Env,
@@ -290,71 +316,80 @@ const declined = async (
     : await storedAnswer(env, scope, held.id, waitUntil, held.action),
 });
 
+/** What the agent reads of a call declined for why `by`, but its words. */
+const notRunBy: Record<Exclude<DeclinedBy, "words" | "expired">, string> = {
+  person: "the person declined it",
+  stop: "the person stopped it",
+  guard: "its turn was stopped before it was decided",
+  revocation: "a permission it rests on was revoked",
+  settled: "the person declined it",
+};
+
+/** The answer of the held call `id`, of `action`, declined as `decided` says. */
+const notRunOf = (
+  id: string,
+  action: string,
+  decided: HeldDecline
+): HeldAnswer => {
+  if (decided.by === "expired") {
+    return expired(id, action);
+  }
+  return {
+    id,
+    action,
+    notRun:
+      decided.by === "words"
+        ? `the person wrote instead: ${decided.words ?? ""}`
+        : notRunBy[decided.by],
+  };
+};
+
 /**
- * Carries out the held call `id` of a step as its person decided it
- * (`decided`): its answer, or why it waits again.
+ * Carries out the held call `id` of a step as it was decided (`decided`):
+ * its answer, or, for an approval whose confirmation was refused, why it
+ * waits again. A call connect no longer holds ended there, here or
+ * elsewhere: as it ended, said as ended with its day when that is why it
+ * was declined.
  */
 const carryOut = async (
   env: Env,
   scope: AgentScope,
   decider: Decider,
   id: string,
-  { decision, inputHash, reason }: HeldDecisionValue,
+  decided: HeldDecisionValue,
   waitUntil: (work: Promise<unknown>) => void
 ): Promise<Carried> => {
   const held = await env.CONNECT.pendingAction({
     person: decider.person,
     id,
   });
-  // Ended with its day, as connect ended it as it was asked to run it
-  // elsewhere (a Teams card, a page of the release before). Connect keeps
-  // such a call as declined, which is never said as the person's choice;
-  // one a press took meanwhile is as it ended.
-  if (decision === "expired") {
-    if (held !== null) {
-      return await declined(
-        env,
-        scope,
-        decider.person,
-        held,
-        expired(id, held.action),
-        waitUntil
-      );
-    }
-    const ended = await storedAnswer(env, scope, id, waitUntil);
-    return { answer: "notRun" in ended ? expired(id, ended.action) : ended };
-  }
-  // Decided in connect already, here or anywhere: as it ended there.
   if (held === null) {
-    return { answer: await storedAnswer(env, scope, id, waitUntil) };
+    const ended = await storedAnswer(env, scope, id, waitUntil);
+    return {
+      answer:
+        decided.decision === "decline" &&
+        decided.by === "expired" &&
+        "notRun" in ended
+          ? expired(id, ended.action)
+          : ended,
+    };
   }
-  if (decision === "approve") {
+  if (decided.decision === "approve") {
     return await approved(
       env,
       scope,
       decider,
       held,
-      inputHash ?? "",
+      decided.inputHash,
       waitUntil
     );
-  }
-  if (decision === "settled") {
-    // Told decided while connect still holds it: it waits on.
-    return { refused: null };
   }
   return await declined(
     env,
     scope,
     decider.person,
     held,
-    {
-      id,
-      action: held.action,
-      notRun:
-        reason === undefined
-          ? "the person declined it"
-          : `the person wrote instead: ${reason}`,
-    },
+    notRunOf(id, held.action, decided),
     waitUntil
   );
 };

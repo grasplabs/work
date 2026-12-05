@@ -1,13 +1,16 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import type { TurnEnd, TurnWaiting } from "../src/chat-harness.ts";
 import { idp, restyled, setUp as setUpBuilds } from "./agent-builds-harness.ts";
 import {
   chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
+  conversationIn,
   decidedHeld,
   decidedNotes,
   decidedTurnEnded,
@@ -44,6 +47,19 @@ mockIdpWith(idp);
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
+/** A gate that holds nothing. */
+const nothing = async (): Promise<void> => {
+  await Promise.resolve();
+};
+
+/** How many calls reached the mail server's send (`mail.did`). */
+const sentCalls = async (mail: {
+  did: () => Promise<{ calls: number }>;
+}): Promise<number> => {
+  const { calls } = await mail.did();
+  return calls;
+};
+
 /** A send of a mail to Ben, as a script calls it. */
 const send = (subject: string) =>
   `tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: ${JSON.stringify(subject)} } })`;
@@ -79,6 +95,78 @@ const setUp = async (plan: MailAnswer[], ...replies: ProviderReply[]) => {
   const mail = await mailFor(chat.agent, plan);
   return { person, chat, mail };
 };
+
+/**
+ * A person's chat, answered by `replies`, with a mail connection its agent
+ * was granted by an admin: the grant, to revoke.
+ */
+const setUpGranted = async (...replies: ProviderReply[]) => {
+  const person = await signedInApi(idp, "user");
+  const admin = await signedInApi(idp, "admin");
+  const chat = await chatOf(person.userId, ...replies);
+  const mail = await mailConnection([], mailWithSearch, {
+    audience: "everyone",
+  });
+  const grant = await requestGranted(idp, admin, {
+    subject: chat.agent,
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["mail.send", "mail.search"],
+    binding: "MAIL",
+  });
+  return { person, admin, chat, mail, grant };
+};
+
+/**
+ * Connect, as the chat's Harness reaches it, with `before` awaited before
+ * each call of its `method`, which may throw in the call's place.
+ */
+const connectBefore = (
+  method: string,
+  before: () => Promise<void>
+): Env["CONNECT"] =>
+  new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      return name === method && typeof value === "function"
+        ? async (...args: unknown[]): Promise<unknown> => {
+            await before();
+            return await Reflect.apply(value, target, args);
+          }
+        : value;
+    },
+  });
+
+/** Connect failing its next `times` calls of `method`, as one out of reach does. */
+const connectFailing = (method: string, times: number) => {
+  const left = { times };
+  return {
+    left,
+    CONNECT: connectBefore(method, async () => {
+      await Promise.resolve();
+      if (left.times > 0) {
+        left.times -= 1;
+        throw new Error("Connect is out of reach");
+      }
+    }),
+  };
+};
+
+/**
+ * The ID of pi's first entry that holds `text`, if any: a note told the
+ * agent (`grasp.note`), or, with `note` false, any other.
+ */
+const firstEntry = (
+  hosted: HostedHarness,
+  text: string,
+  note: boolean
+): number | null =>
+  hosted.sql
+    .exec<{ id: number | null }>(
+      "SELECT min(id) AS id FROM pi_entries WHERE record LIKE ? AND (json_extract(record, '$.kind') = 'grasp.note') = ?",
+      `%${text}%`,
+      note ? 1 : 0
+    )
+    .one().id;
 
 /** Declines the step the chat waits on, and waits for the turn after. */
 const declined = async (
@@ -273,11 +361,21 @@ const writeOf = (hosted: HostedHarness) => {
     ? undefined
     : {
         state: write.state,
-        notes: write.notes,
-        follows: write.follows,
+        by:
+          write.decision?.decision === "decline"
+            ? write.decision.by
+            : write.decision?.decision,
+        tell: write.tell,
         answered: write.answer !== null,
       };
 };
+
+/** How each call of the step the chat shows stands (`ChatHarness.heldStep`). */
+const shownOf = (hosted: HostedHarness) =>
+  hosted
+    .harness()
+    .heldStep()
+    ?.calls.map(({ state }) => state) ?? null;
 
 describe(
   "a change held for its person, as the chat's Harness takes a stop",
@@ -302,12 +400,12 @@ describe(
             // turn now, before the turn does.
             if (
               stopping === undefined &&
-              hosted.conversation.write.ofRun(runId) !== undefined
+              hosted.conversation.write.get()?.runId === runId
             ) {
               stopping = hosted.harness().abort(asked.turnId);
               // Until the stop is kept, as nothing of it is awaited here.
               await vi.waitFor(() => {
-                if (hosted.conversation.write.get()?.follows !== false) {
+                if (hosted.conversation.write.get()?.tell !== "nothing") {
                   throw new Error("The stop isn't kept yet");
                 }
               });
@@ -319,7 +417,7 @@ describe(
           return {
             outcome: end.outcome,
             write: writeOf(hosted),
-            step: hosted.harness().heldStep(),
+            step: shownOf(hosted),
             notes: hosted.decidedNotes(),
             followUps: hosted.followUps,
           };
@@ -337,8 +435,9 @@ describe(
         sent: await mail.did(),
       }).toStrictEqual({
         outcome: "cancelled",
-        write: { state: "noted", notes: false, follows: false, answered: true },
-        step: null,
+        write: { state: "closed", by: "stop", tell: "nothing", answered: true },
+        // The card says it was declined.
+        step: ["declined"],
         notes: 0,
         followUps: [],
         next: "Not sent.",
@@ -378,7 +477,7 @@ describe(
             decided: decided.map(({ outcome }) => outcome),
             stopped,
             write: writeOf(hosted),
-            step: hosted.harness().heldStep(),
+            step: shownOf(hosted),
             notes: hosted.decidedNotes(),
             followUps: hosted.followUps,
           };
@@ -396,9 +495,9 @@ describe(
         outcome: "waiting",
         decided: ["decided"],
         stopped: [],
-        // Carried out, as connect had it, and its record says so.
-        write: { state: "noted", notes: false, follows: false, answered: true },
-        step: null,
+        // Carried out, as connect had it, and its record and card say so.
+        write: { state: "closed", by: "stop", tell: "nothing", answered: true },
+        step: ["done"],
         notes: 0,
         followUps: [],
         next: "Asked after the stop.",
@@ -453,7 +552,7 @@ describe(
         sent,
       }).toStrictEqual({
         stopped: [],
-        write: { state: "noted", notes: false, follows: false, answered: true },
+        write: { state: "closed", by: "stop", tell: "nothing", answered: true },
         notes: 0,
         followUps: [],
         next: "Asked after the stop.",
@@ -499,9 +598,374 @@ describe(
       expect({ ...seen, sent }).toStrictEqual({
         restarted: true,
         cut: "done",
-        write: { state: "noted", notes: true, follows: true, answered: true },
+        write: { state: "closed", by: "approve", tell: "turn", answered: true },
         notes: 1,
         followUps: 1,
+        sent: 1,
+      });
+    });
+  }
+);
+
+describe(
+  "a change held for its person, as what ends it meets connect",
+  setUpTime,
+  () => {
+    it("is declined in connect, never waits again and tells the agent nothing, when its person stops it as connect refuses its confirmation", async () => {
+      const { person, admin, mail, chat, grant } = await setUpGranted(
+        sendStep,
+        says("Asked after the stop.")
+      );
+      const held = await heldOnHost(person, chat);
+      // Its permission goes: connect refuses the confirmation.
+      await admin.api.permissions.revoke(grant);
+      let refusing = nothing;
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        {
+          env: {
+            CONNECT: connectBefore("refuseConfirmation", async () => {
+              await refusing();
+            }),
+          },
+        },
+        async (hosted) => {
+          let stopped: string[] | undefined;
+          refusing = async () => {
+            // Its person stops as connect refuses it, once.
+            refusing = nothing;
+            stopped = await hosted.harness().abort();
+          };
+          await hosted.harness().decide(chat.personId, held.step, held.approve);
+          const from = hosted.shown().length;
+          await hosted.settled();
+          return {
+            stopped,
+            write: writeOf(hosted),
+            step: shownOf(hosted),
+            waitedAgain: hosted
+              .shown()
+              .slice(from)
+              .some(
+                (step) =>
+                  step?.calls.some(({ state }) => state === "waiting") === true
+              ),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps,
+          };
+        }
+      );
+
+      expect({
+        ...seen,
+        waiting: await inboxHeld(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        stopped: [],
+        write: { state: "closed", by: "stop", tell: "nothing", answered: true },
+        // The card says it was declined.
+        step: ["declined"],
+        waitedAgain: false,
+        notes: 0,
+        followUps: [],
+        waiting: [],
+        sent: 0,
+      });
+    });
+
+    it("is declined in connect when its person writes as connect refuses its confirmation, and their turn starts only once it is, hearing it", async () => {
+      const { person, admin, mail, chat, grant } = await setUpGranted(
+        sendStep,
+        says("Left it.")
+      );
+      const held = await heldOnHost(person, chat);
+      await admin.api.permissions.revoke(grant);
+      let refusing = nothing;
+      const words = "Never mind, leave it.";
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        {
+          env: {
+            CONNECT: connectBefore("refuseConfirmation", async () => {
+              await refusing();
+            }),
+          },
+        },
+        async (hosted) => {
+          let asking: Promise<TurnEnd | TurnWaiting> | undefined;
+          let inPi: number | null | undefined;
+          refusing = async () => {
+            refusing = nothing;
+            // The person writes as connect refuses it.
+            asking = hosted.harness().run(await hosted.request(words));
+            await vi.waitFor(() => {
+              if (hosted.conversation.write.get()?.tell !== "note") {
+                throw new Error("Not written over yet");
+              }
+            });
+            inPi = firstEntry(hosted, words, false);
+          };
+          await hosted.harness().decide(chat.personId, held.step, held.approve);
+          await hosted.settled();
+          const end = await asking;
+          const note = firstEntry(hosted, "<decided>", true);
+          const question = firstEntry(hosted, words, false);
+          return {
+            inPi,
+            outcome: end?.outcome,
+            answer: end?.answer,
+            heardFirst: note !== null && question !== null && note < question,
+            write: writeOf(hosted),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps,
+          };
+        }
+      );
+
+      expect({
+        ...seen,
+        heard: decidedHeld(chat.provider),
+        waiting: await inboxHeld(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        // Their question wasn't in pi while the write stood.
+        inPi: null,
+        outcome: "answered",
+        answer: "Left it.",
+        heardFirst: true,
+        write: { state: "closed", by: "words", tell: "note", answered: true },
+        notes: 1,
+        followUps: [],
+        heard: [
+          {
+            id: held.approve[0]?.id,
+            action: "mail.send",
+            notRun: `the person wrote instead: ${words}`,
+          },
+        ],
+        waiting: [],
+        sent: 0,
+      });
+    });
+
+    it("refuses its person's question plainly while connect can't decline the write it writes over, and declines it once connect answers", async () => {
+      const { person, mail, chat } = await setUp([], sendStep);
+      await heldOnHost(person, chat);
+      const connect = connectFailing("declineAction", 1);
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        { env: { CONNECT: connect.CONNECT } },
+        async (hosted) => {
+          const refused = await hosted
+            .harness()
+            .run(await hosted.request("Leave it."))
+            .then(
+              () => "asked",
+              (error: unknown) =>
+                error instanceof Error ? error.message : String(error)
+            );
+          // Declined again, the alarm's way (`nextWake`), not the turn's.
+          await hosted.settled();
+          return {
+            refused,
+            failed: connect.left.times === 0,
+            write: writeOf(hosted),
+            notes: hosted.decidedNotes(),
+          };
+        }
+      );
+
+      expect({
+        ...seen,
+        waiting: await inboxHeld(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        refused:
+          "The change that was waiting couldn't be cancelled. Try again.",
+        failed: true,
+        write: { state: "closed", by: "words", tell: "note", answered: true },
+        // Kept for the agent's next turn.
+        notes: 1,
+        waiting: [],
+        sent: 0,
+      });
+    });
+
+    it("is declined in connect, though connect fails the first decline, when its turn's guard stops the turn while it waits", async () => {
+      const { person, mail, chat } = await setUp(
+        [],
+        codeStep(
+          `const [sent] = await Promise.all([${send("One")}, ${heldSearch}.catch(() => null)]); return sent.pending?.id ?? null;`
+        )
+      );
+      const connect = connectFailing("declineAction", 1);
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        { env: { CONNECT: connect.CONNECT } },
+        async (hosted) => {
+          const asking = hosted
+            .harness()
+            .run(await hosted.request("Send Ben the mail."))
+            .catch(() => {});
+          // The change waits, and the script still runs at the mail server.
+          await vi.waitFor(
+            async () => {
+              await expect(mail.holding()).resolves.toBeTruthy();
+              expect(hosted.conversation.write.get()?.state).toBe("waiting");
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+          // Its guard stops the turn (here: given up on as lost).
+          await hosted.harness().setUpStored(true);
+          const cut = writeOf(hosted);
+          await mail.release();
+          await asking;
+          // Woken again, as its alarm does (`nextWake`): it goes on.
+          await hosted.reopen();
+          await hosted.settled();
+          return {
+            failed: connect.left.times === 0,
+            cut,
+            write: writeOf(hosted),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps,
+          };
+        }
+      );
+
+      expect({
+        ...seen,
+        waiting: await inboxHeld(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        failed: true,
+        cut: {
+          state: "carrying",
+          by: "guard",
+          tell: "nothing",
+          answered: false,
+        },
+        write: {
+          state: "closed",
+          by: "guard",
+          tell: "nothing",
+          answered: true,
+        },
+        notes: 0,
+        followUps: [],
+        waiting: [],
+        sent: 0,
+      });
+    });
+
+    it("keeps its object waking while a write decided after its turn is owed, so one a restart cut off before it was carried out goes on", async () => {
+      const { person, mail, chat } = await setUp([], sendStep);
+      const held = await heldOnHost(person, chat);
+      const [approved] = held.approve;
+      if (approved === undefined) {
+        throw new Error("Expected a held change");
+      }
+      // Decided, and the object restarts before anything else of it ran.
+      await runInDurableObject(
+        chatObjectOf(chat.stub, chat.chat.id),
+        (instance) => {
+          conversationIn(instance).write.decide(approved.id, held.step, {
+            decision: "approve",
+            inputHash: approved.inputHash,
+          });
+        }
+      );
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        {},
+        async (hosted) => {
+          // Opened again: pi has nothing due, the chat's write is, and the
+          // object is armed for it: nothing here wakes it by hand.
+          const armed = hosted.armed();
+          // Its alarm goes off.
+          await hosted.reopen();
+          await hosted.settled();
+          return {
+            armed: typeof armed?.at === "number",
+            write: writeOf(hosted),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps.length,
+          };
+        }
+      );
+
+      expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
+        armed: true,
+        write: {
+          state: "closed",
+          by: "approve",
+          tell: "turn",
+          answered: true,
+        },
+        notes: 1,
+        followUps: 1,
+        sent: 1,
+      });
+    });
+
+    it("starts the turn that follows a write once, and writes its note once, though the object restarts between the two", async () => {
+      const { person, mail, chat } = await setUp([], sendStep);
+      const held = await heldOnHost(person, chat);
+      const gates: HostGates = {};
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        gates,
+        async (hosted) => {
+          let restarted = false;
+          gates.followUp = async () => {
+            // The note is kept: the object restarts as the turn starts.
+            if (!restarted) {
+              restarted = true;
+              await hosted.harness().close();
+              throw new Error("The object restarted");
+            }
+          };
+          await hosted.harness().decide(chat.personId, held.step, held.approve);
+          await hosted.settled();
+          const cut = { write: writeOf(hosted), notes: hosted.decidedNotes() };
+          await hosted.reopen();
+          await hosted.settled();
+          return {
+            restarted,
+            cut,
+            write: writeOf(hosted),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps.map(({ turnId }) => turnId),
+          };
+        }
+      );
+
+      expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
+        restarted: true,
+        cut: {
+          write: {
+            state: "done",
+            by: "approve",
+            tell: "turn",
+            answered: true,
+          },
+          notes: 1,
+        },
+        write: {
+          state: "closed",
+          by: "approve",
+          tell: "turn",
+          answered: true,
+        },
+        notes: 1,
+        // Keyed by the write: asked again, the same turn.
+        followUps: [`follows:${held.approve[0]?.id ?? ""}`],
         sent: 1,
       });
     });
