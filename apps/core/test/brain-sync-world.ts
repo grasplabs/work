@@ -500,21 +500,23 @@ export const listFoldersNow = async (connectionId: string): Promise<void> => {
 };
 
 /**
- * `connectionId`'s daily work due at `time` and not before: each place's
- * relist, and the daily listing of its folders. Otherwise each is due at
- * a time of day hashed from the connection's ID (`nextRelistAt`), which
- * is random in tests: anywhere in the next day, so now and then within a
- * test's first minutes. For a test whose world holds only until the day
- * is up.
+ * `connectionId`'s next daily work due at `time` and not before: each
+ * place's relist, and the daily listing of its folders, unless it is due
+ * or under way already. Otherwise each is due at a time of day hashed
+ * from its connection's ID, sync and place together (`nextRelistAt`),
+ * read on a fake clock that starts at the wall clock (`later`): anywhere
+ * in the day after the test's first run, or after a relist ends, so now
+ * and then within a test's next minutes, whatever the ID. For a test
+ * whose world holds only until the day is up.
  */
 export const dailyWorkAt = async (
   connectionId: string,
   time: number
 ): Promise<void> => {
   await env.DB.prepare(
-    "UPDATE brain_sync_sources SET relist_at = CASE WHEN place = ':places' THEN relist_at ELSE ?1 END, due_at = CASE WHEN place = ':places' THEN ?1 ELSE due_at END WHERE connection_id = ?2"
+    "UPDATE brain_sync_sources SET relist_at = CASE WHEN place <> ':places' AND relisting = 0 AND relist_at > ?1 THEN ?2 ELSE relist_at END, due_at = CASE WHEN place = ':places' AND due_at > ?1 THEN ?2 ELSE due_at END WHERE connection_id = ?3"
   )
-    .bind(time, connectionId)
+    .bind(clockAt(), time, connectionId)
     .run();
 };
 

@@ -18,6 +18,8 @@ import {
   feedPage,
   finds,
   later,
+  clockAt,
+  dailyWorkAt,
   sync,
   ownSourcesOnly,
   parkWorkerSources,
@@ -25,11 +27,21 @@ import {
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 
-const day = async () => {
-  later(24 * 60 * 60 * 1000);
+/** A day: by then every source's daily relist is due. */
+const dayMs = 24 * 60 * 60 * 1000;
+
+/**
+ * A day on, and runs through it: its relists then, and the next ones a
+ * day on again (`dailyWorkAt`), never at the time of day their hash gives
+ * them once a relist ends, which may be within these runs.
+ */
+const day = async (connectionId: string) => {
+  later(dayMs);
   for (let run = 0; run < 5; run += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one run after another
     await sync();
+    // oxlint-disable-next-line no-await-in-loop -- one run after another
+    await dailyWorkAt(connectionId, clockAt() + dayMs);
     later(pollMs);
   }
 };
@@ -56,10 +68,10 @@ describe("native sync", () => {
       const owner = await signedInApi(idp, "user");
       const marks = { x: markerOf(), y: markerOf(), z: markerOf() };
       const quiet = { changes: [], next: "q", more: false };
-      const { world, fetchedOf } = await connectSampleFeed(owner, {
-        "": quiet,
-        q: quiet,
-      });
+      const { connectionId, world, fetchedOf } = await connectSampleFeed(
+        owner,
+        { "": quiet, q: quiet }
+      );
       await world({
         places: ["a", "b"],
         folders: {
@@ -95,11 +107,15 @@ describe("native sync", () => {
       });
       later(pollMs);
       await sync();
+      // Each day's relists on that day, not at the time of day a hash and
+      // the wall clock give them (`dailyWorkAt`, `day`): this counts what
+      // each day's relist fetches.
+      await dailyWorkAt(connectionId, clockAt() + dayMs);
       later(pollMs);
       await sync();
-      await day();
+      await day(connectionId);
       const askedFirstDay = await fetchedOf("b");
-      await day();
+      await day(connectionId);
 
       expect({
         a: await fetchedOf("a"),
@@ -141,7 +157,10 @@ describe("native sync", () => {
         wentFile: markerOf(),
       };
       const quiet = { changes: [], next: "q", more: false };
-      const { world } = await connectSampleFeed(owner, { "": quiet, q: quiet });
+      const { connectionId, world } = await connectSampleFeed(owner, {
+        "": quiet,
+        q: quiet,
+      });
       const message = (version: string) =>
         mailItem("a/m", `Mail ${marks.message}`, { version });
       const first = mailItem("a/m/1", `File ${marks.first}`, {
@@ -182,6 +201,10 @@ describe("native sync", () => {
       await set();
       later(pollMs);
       await sync();
+      // Its relist a day on, not at the time of day a hash and the wall
+      // clock give it (`dailyWorkAt`): the listing doesn't name the
+      // message that went, which is to be read before it goes.
+      await dailyWorkAt(connectionId, clockAt() + dayMs);
       later(pollMs);
       await sync();
       const found = async () => ({
@@ -193,7 +216,7 @@ describe("native sync", () => {
       });
       const before = await found();
       // A day on: the names-only relist, and runs after it.
-      later(24 * 60 * 60 * 1000);
+      later(dayMs);
       await sync();
       later(pollMs);
       await sync();

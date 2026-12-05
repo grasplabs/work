@@ -176,8 +176,9 @@ describe("native sync", () => {
       await set();
       later(pollMs);
       await sync();
-      // Its relists a day on, not at the time of day its random ID hashes
-      // to: a's listing names only `kept`, true only by then. A relist of
+      // Its relists a day on, not at the time of day a hash and the wall
+      // clock give them (`dailyWorkAt`): a's listing names only `kept`,
+      // true only by then. A relist of
       // a before then takes out what b is to bring back before b has it;
       // one of b has b read before a, which the steps below rely on.
       await dailyWorkAt(connectionId, clockAt() + dayMs);
