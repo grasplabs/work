@@ -296,6 +296,15 @@ describe("a reply's authentication", () => {
       quotedLocal: routing('spf=pass smtp.mailfrom="first last"@acme.test').spf,
       // U+212A KELVIN SIGN lower-cases to an ASCII `k`.
       kelvin: routing("dmarc=none header.from=\u212Araken.com").dmarc,
+      emptyLabel: routing("dmarc=pass header.from=acme..test").dmarc,
+      // Past RFC 1035's 63 octets a label, 253 a name.
+      longLabel: routing(`dmarc=pass header.from=${"a".repeat(64)}.test`).dmarc,
+      longName: routing(
+        `dmarc=pass header.from=${Array.from({ length: 4 }, () => "a".repeat(63)).join(".")}.test`
+      ).dmarc,
+      // An IP address is no domain, however it is written.
+      ipAddress: routing("spf=pass smtp.mailfrom=a@192.0.2.1").spf,
+      ipAddressHex: routing("dkim=pass header.d=0x7f.1").dkim,
     }).toStrictEqual({
       hyphen: { result: "pass", domain: null },
       nullSender: { result: "none", domain: null },
@@ -305,6 +314,79 @@ describe("a reply's authentication", () => {
       quotedDomain: { result: "pass", domain: null },
       quotedLocal: { result: "pass", domain: "acme.test" },
       kelvin: { result: "none", domain: null },
+      emptyLabel: { result: "pass", domain: null },
+      longLabel: { result: "pass", domain: null },
+      longName: { result: "pass", domain: null },
+      ipAddress: { result: "pass", domain: null },
+      ipAddressHex: { result: "pass", domain: null },
+    });
+  });
+
+  it("reports an international domain as its A-labels, only when nothing would rewrite it", () => {
+    const of = (domain: string) =>
+      routing(`dmarc=pass header.from=${domain}`).dmarc?.domain;
+
+    expect({
+      uLabels: of("bücher.test"),
+      aLabels: of("XN--BCHER-KVA.test"),
+      // Another script's look-alike is its own domain.
+      cyrillic: of("\u0430cme.test"),
+      dotlessI: of("\u0131nfo.test"),
+      // Forms IDNA's mapping turns into another domain's: never read so.
+      fullWidth: of("\uFF41cme.test"),
+      fullWidthDot: of("acme\uFF0Etest"),
+      ideographicDot: of("acme\u3002test"),
+      longS: of("\u017Fecure.test"),
+      softHyphen: of("ac\u00ADme.test"),
+      percentEncoded: of("ac%6De.test"),
+      withPath: of("acme.test/x"),
+      withPort: of("acme.test:25"),
+      upperCase: of("B\u00DCCHER.test"),
+      decomposed: of("bu\u0308cher.test"),
+      mixedForms: of("bücher.xn--p1ai"),
+      // A domain in ASCII is read by the host name grammar alone, never
+      // decoded: equal to itself alone, as in DNS, whatever a parser
+      // makes of its `xn--` label.
+      undecodable: of("XN--A.test"),
+      // Beside U-labels, a label written as an A-label is refused, one the
+      // parser can decode or not.
+      mixedUndecodable: of("bücher.xn--a"),
+      // A last label WHATWG's host parser reads as a number.
+      hexLastLabel: of("acme.0x1f"),
+      // Past the 253 octets of any A-label: refused.
+      overLong: of(
+        `${Array.from({ length: 5400 }, (_, at) => String.fromCodePoint(0x4e_00 + at)).join("")}.test`
+      ),
+      // Characters IDNA reads two ways (UTS 46 6).
+      sharpS: of("straße.test"),
+      finalSigma: of("\u03C3\u03C2.test"),
+      joiner: of("\u0915\u094D\u200D\u0937.test"),
+      // Right-to-left and left-to-right in one label (RFC 5893).
+      mixedDirection: of("a\u05D0.test"),
+    }).toStrictEqual({
+      uLabels: "xn--bcher-kva.test",
+      aLabels: "xn--bcher-kva.test",
+      cyrillic: "xn--cme-5cd.test",
+      dotlessI: "xn--nfo-iua.test",
+      fullWidth: null,
+      fullWidthDot: null,
+      ideographicDot: null,
+      longS: null,
+      softHyphen: null,
+      percentEncoded: null,
+      withPath: null,
+      withPort: null,
+      upperCase: null,
+      decomposed: null,
+      mixedForms: null,
+      undecodable: "xn--a.test",
+      mixedUndecodable: null,
+      hexLastLabel: null,
+      overLong: null,
+      sharpS: null,
+      finalSigma: null,
+      joiner: null,
+      mixedDirection: null,
     });
   });
 
@@ -331,11 +413,27 @@ describe("a reply's authentication", () => {
         "dkim=pass header.d=sender.test; dkim=fail header.d=x.test"
       ),
       lookalike: of("dkim=pass header.d=notacme.test"),
+      international: reportOf(
+        `${trustedAuthservId}; dkim=pass header.d=sender.test; dkim=pass header.d=xn--bcher-kva.test`,
+        "ben@mail.bücher.test"
+      ).dkim,
+      // The signature's domain written in U-labels: its A-labels.
+      internationalULabels: reportOf(
+        `${trustedAuthservId}; dkim=pass header.d=sender.test; dkim=pass header.d=bücher.test`,
+        "ben@mail.xn--bcher-kva.test"
+      ).dkim,
+      internationalLookalike: reportOf(
+        `${trustedAuthservId}; dkim=pass header.d=sender.test; dkim=pass header.d=acme.test`,
+        "ben@mail.\uFF41cme.test"
+      ).dkim,
     }).toStrictEqual({
       aligned: { result: "pass", domain: "acme.test" },
       alignedFailing: { result: "fail", domain: "acme.test" },
       unaligned: { result: "pass", domain: "sender.test" },
       lookalike: { result: "pass", domain: "notacme.test" },
+      international: { result: "pass", domain: "xn--bcher-kva.test" },
+      internationalULabels: { result: "pass", domain: "xn--bcher-kva.test" },
+      internationalLookalike: { result: "pass", domain: "sender.test" },
     });
   });
 

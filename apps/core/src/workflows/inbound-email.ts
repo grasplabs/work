@@ -43,7 +43,7 @@ import { triggerResources } from "../db/core/schema.ts";
 import { mailInbox } from "../mail.ts";
 import {
   authenticationOf,
-  domainOf as domainNameOf,
+  domainOf,
   envelopeVouched,
 } from "./authentication-results.ts";
 import type { Authentication } from "./authentication-results.ts";
@@ -478,21 +478,22 @@ const textOfHtml = (full: string): string => {
  * `authentication`, its DMARC verdict kept only when the run's `from` is
  * the message's one From mailbox (`ReadMail`'s `from`, by RFC 5322's
  * grammar, never a mended reading), whole, with one `@`, at the domain
- * DMARC judged. Otherwise which From Email Routing judged, or which domain
- * `from` names, the run can't tell, and DMARC itself names no one domain
- * for it (RFC 7489 6.6.1): several From headers or mailboxes, a group,
- * none the grammar reads (the run then gets the envelope sender, or no
- * one), an
- * address cut to fit, another domain. One `@`, though a quoted local part
- * may hold one (`"boss@bank.test"@evil.test`): a run reading `from` up to
- * its first `@` would take the wrong domain.
+ * DMARC judged, both read as A-labels by one rule (`domainOf`), so a
+ * lookalike form never stands in for the domain. Otherwise which From
+ * Email Routing judged, or which domain `from` names, the run can't tell,
+ * and DMARC itself names no one domain for it (RFC 7489 6.6.1): several
+ * From headers or mailboxes, a group, none the grammar reads (the run then
+ * gets the envelope sender, or no one), an address cut to fit, a domain
+ * the rule reads as none, another domain. One `@`, though a
+ * quoted local part may hold one (`"boss@bank.test"@evil.test`): a run
+ * reading `from` up to its first `@` would take the wrong domain.
  */
 const dmarcOfFrom = (
   from: Address | null,
   authentication: Authentication
 ): Authentication => {
   const address = from?.address ?? "";
-  const domain = domainNameOf(address);
+  const domain = domainOf(address);
   const ofFrom =
     address.length <= maxFieldLength &&
     address.indexOf("@") === address.lastIndexOf("@") &&
