@@ -41,7 +41,7 @@ export const shardFileOf = (spec: TestSpecification): ShardFile => ({
   project: spec.project.name,
   group: spec.project.config.sequence.groupOrder,
   // `fileParallelism: false` resolves to one worker.
-  serial: spec.project.config.maxWorkers === 1,
+  workers: spec.project.config.maxWorkers,
   browser: spec.project.config.browser.enabled,
   seconds: secondsOf(spec),
 });
