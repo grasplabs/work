@@ -76,6 +76,7 @@
     "oxlint": "catalog:",
     "secretlint": "catalog:",
     "semver": "catalog:",
+    "tar": "catalog:",
     "typescript": "catalog:",
     "ultracite": "catalog:",
     "vite-plus": "catalog:",
