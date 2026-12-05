@@ -19,6 +19,7 @@ import { origin } from "./stack.ts";
 // - A frame whose cookie is gone stays broken.
 // - What an App kept stays for the next person who opens it in the same
 //   browser.
+// - An App's short link (`/<link>`) no longer opens it.
 
 /**
  * A page that says what this address kept (`kept`), keeps its own address
@@ -144,12 +145,12 @@ test("an App and its draft each keep what they keep apart, reach nothing of Gras
     publishedAddress ?? ""
   );
 
-  // Its cookie gone from this browser: the next open gives it one again,
-  // and, as the address can't tell whose session kept what it holds, it
-  // forgets it first.
-  await page.context().clearCookies({
-    domain: new URL(publishedAddress ?? "").hostname,
-  });
+  // Its cookie gone from this browser, as clearing cookies does (Firefox
+  // clears an App's, kept for Grasp's page alone, only with all of them):
+  // signed in again, the next open gives it one again, and, as the address
+  // can't tell whose session kept what it holds, it forgets it first.
+  await page.context().clearCookies();
+  await signInTo(page.context(), builder);
   const reopened = await publishedOn(page, app);
   await expect(reopened.getByRole("status", { name: "Kept" })).toHaveText(
     "nothing"
@@ -157,11 +158,12 @@ test("an App and its draft each keep what they keep apart, reach nothing of Gras
   expect(new URL(publishedAddress ?? "").origin).not.toBe(origin);
 });
 
-test("what an App kept in a browser never reaches the next person who opens it there", async ({
+test("what an App kept in a browser never reaches the next person who opens it there, through its short link too", async ({
   pageOf,
 }) => {
   const { builder, user } = peopleIn("appPage");
   const app = await keeperOf(builder);
+  const link = `keeper-${crypto.randomUUID().slice(0, 8)}`;
   const { core, api } = apiOf(builder);
   try {
     await api.apps.members.add(app, {
@@ -169,6 +171,7 @@ test("what an App kept in a browser never reaches the next person who opens it t
       id: user.userId,
       role: "user",
     });
+    await api.apps.setLink(app, link);
   } finally {
     core[Symbol.dispose]();
   }
@@ -186,7 +189,11 @@ test("what an App kept in a browser never reaches the next person who opens it t
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(person).toHaveCount(0);
   await signInTo(page.context(), user);
-  const theirs = await publishedOn(page, app);
+  // Through the App's short link, as a person shares it: to the App in
+  // Grasp, and its frame at the App's own address.
+  await page.goto(`/${link}`);
+  await expect(page).toHaveURL(new RegExp(`/apps/${app}$`, "u"));
+  const theirs = await shown(page.frameLocator('iframe[title="App"]'));
 
   await expect(theirs.getByRole("status", { name: "Kept" })).toHaveText(
     "nothing"
