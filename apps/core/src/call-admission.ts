@@ -40,7 +40,9 @@ import type { LeasedBuild, Standing } from "./page-delivery.ts";
 // resource request (`authorize`), the build's delivery before the answer
 // (`delivering`), and every check of a call that outlives its request (a
 // stream's relay, a keyed action's answer). The snapshot is the call's
-// alone, never kept past the call that read it. A page's call reads it
+// alone, never kept past the call that read it, but for the live queries
+// of one page, which share one read after they asked for it, within a
+// second (query-subscriptions.ts `#look`). A page's call reads it
 // as it arrives (page-calls.ts), a streaming action's once its body has,
 // so between it and the call's first gate lies only core's own work, of
 // milliseconds, unless the release had to be verified from storage, which
