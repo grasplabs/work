@@ -24,8 +24,8 @@ import type { CodeRunStatus } from "./code-run-statuses.ts";
 // as every result is (`describeRun`): redacted, cut, with what it read
 // from, or nothing of a run a revocation closed. A script that made a
 // change waiting for the person ends the turn with it (held-steps.ts
-// `heldEndsTurn`, pending-write.ts): the person decides,
-// and the model hears of it in the chat's next message.
+// `heldEndsTurn`, pending-write.ts): the person decides, and the model
+// hears what became of it in the chat's next turn.
 
 /** What a script's run needs: whom it acts for, and the chat's runs. */
 export interface CodeRunDeps {
@@ -223,9 +223,9 @@ export const codeRunHooks = ({
       if (runId === undefined) {
         return scrubbed(result);
       }
-      // A run a revocation closed waits on nothing: the write it held was
-      // ended with it, and is declined in connect from its record
-      // (pending-write.ts `end`).
+      // A run a revocation closed hands nothing on: the write it held is
+      // declined in connect as far as it can be reached
+      // (agent-conversation.ts `#heldRevoked`).
       const end = await runs.close(runId, statusOf(result, ended(call.id)));
       // A stopped script's call ends as pi ends it: nothing of the script
       // reaches the model.

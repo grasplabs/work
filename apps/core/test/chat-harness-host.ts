@@ -199,6 +199,8 @@ export const withHostedHarness = async <T>(
         isOpen: (runId) => conversation.runs.openedAt(runId) !== undefined,
         turnGuard: async (person) => await conversation.turnGuard(person),
         write: conversation.write,
+        keepHeldAnswer: (step, answered) =>
+          conversation.runs.keepHeldAnswer(step, answered).readFrom,
       },
     };
     const name = state.id.name ?? state.id.toString();

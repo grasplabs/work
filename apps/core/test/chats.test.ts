@@ -45,7 +45,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
-import { actionsIn, heldStepOf, stepIn } from "./chat-follow.ts";
+import { actionsIn, stepIn } from "./chat-follow.ts";
 import { connectionIn } from "./contexts.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -96,14 +96,10 @@ const person = async () => {
 };
 type Person = Awaited<ReturnType<typeof person>>;
 
-/**
- * Decides a waiting step's calls as `decisions` say; with `waitsWith`,
- * once its call waits again with that reason.
- */
+/** Decides a waiting step's calls as `decisions` say: how each was taken. */
 type Decide = (
-  decisions: Parameters<Person["chats"]["decide"]>[2],
-  waitsWith?: string
-) => Promise<void>;
+  decisions: Parameters<Person["chats"]["decide"]>[1]
+) => Promise<string[]>;
 
 /** The object that holds `someone`'s chats. */
 const objectOf = ({ userId }: { userId: string }) =>
@@ -831,20 +827,19 @@ describe("chats", () => {
         const waits = now?.waits;
         expect({
           running: now?.running,
-          step: waits && stepIn(waits)?.calls.map(({ state }) => state),
+          step: waits && stepIn(waits)?.calls.length,
           actions: waits && actionsIn(waits).map(({ action }) => action),
         }).toStrictEqual({
           running: false,
-          step: ["waiting"],
+          step: 1,
           actions: ["mail.send"],
         });
       },
       { timeout: 10_000 }
     );
-    const { step, held } = await waitingStep(ann, chat.id);
+    const { held } = await waitingStep(ann, chat.id);
     await ann.chats.decide(
       chat.id,
-      step.step,
       held.map(({ id }) => ({ id, decision: "decline" as const }))
     );
     await vi.waitFor(
@@ -860,12 +855,17 @@ describe("chats", () => {
 
   it.each([
     {
-      ended: "confirmed, after a confirmation for another input waited again",
+      ended: "confirmed, after a confirmation for another input was refused",
       plan: [],
       decide: async (decide: Decide, held: PendingAction) => {
-        // Refused, for another input than the one shown: it waits again.
-        await decide([approve({ id: held.id, inputHash: "0".repeat(64) })]);
-        await decide([approve(held)], "connect.pending_changed");
+        // Refused, for another input than the one shown: it still waits.
+        const refused = await decide([
+          approve({ id: held.id, inputHash: "0".repeat(64) }),
+        ]);
+        if (refused[0] !== "refused") {
+          throw new Error("Expected the other input refused");
+        }
+        await decide([approve(held)]);
       },
       told: { action: "mail.send", output: anAnswer },
       calls: 1,
@@ -955,7 +955,6 @@ describe("chats", () => {
       const chat = await startedChat(ann, "Outcomes");
       await ann.chats.send(chat.id, { text: "Send Ben the invoice.", model });
       const {
-        step,
         held: [held],
       } = await waitingStep(ann, chat.id);
       if (held === undefined) {
@@ -963,21 +962,9 @@ describe("chats", () => {
       }
       const asked = gateway.requests.length;
 
-      await decide(async (decisions, waitsWith) => {
-        const now =
-          waitsWith === undefined
-            ? step
-            : await vi.waitFor(
-                async () => {
-                  const read = await heldStepOf(ann.chats, chat.id);
-                  if (read === null || read.calls[0]?.reason !== waitsWith) {
-                    throw new Error("Not waiting again yet");
-                  }
-                  return read;
-                },
-                { timeout: 20_000, interval: 50 }
-              );
-        await ann.chats.decide(chat.id, now.step, decisions);
+      await decide(async (decisions) => {
+        const { decided } = await ann.chats.decide(chat.id, decisions);
+        return decided.map((each) => each.outcome);
       }, held);
       await vi.waitFor(
         () => {

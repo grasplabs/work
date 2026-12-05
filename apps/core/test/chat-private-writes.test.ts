@@ -1040,12 +1040,12 @@ describe("what a chat writes for others once it used something only its person m
         person,
         { id: chats.id, stub: chats.stub, chat, provider: chats.provider },
         ask("Send ben@acme.test the invoice."),
-        async ({ step, held: [sent] }) => {
+        async ({ held: [sent] }) => {
           markedWhileHeld = await chatObjectOf(
             chats.stub,
             chat.id
           ).isPrivateRead();
-          await person.api.chats.decide(chat.id, step.step, [
+          await person.api.chats.decide(chat.id, [
             {
               id: sent?.id ?? "",
               decision: "approve",

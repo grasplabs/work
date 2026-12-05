@@ -374,9 +374,9 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       person,
       { id: chats.id, stub: chats.stub, chat, provider: chats.provider },
       ask("Go on."),
-      async ({ step, held: [held] }) => {
+      async ({ held: [held] }) => {
         before = { sent: await mail.did(), held: held?.input };
-        await person.api.chats.decide(chat.id, step.step, [
+        await person.api.chats.decide(chat.id, [
           {
             id: held?.id ?? "",
             decision: "approve",

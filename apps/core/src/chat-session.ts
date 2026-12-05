@@ -224,8 +224,8 @@ export class ChatSession extends ConversationObject {
     },
     // A settled turn, a step that waits and what a turn said are shown
     // from the transcript and the step, as the page reads them.
-    // The changes its last turn waited on were carried out: its Workspace
-    // starts the turn that hears how they went, as it starts every turn.
+    // What became of the write its last turn waited on is known: its
+    // Workspace starts the turn that hears it, as it starts every turn.
     followUp: async (model, turnId) => {
       const { workspaceId, chatId } = this.conversation.ref();
       const personId = this.conversation.transcript.facts?.personId;
@@ -1024,9 +1024,9 @@ export class ChatSession extends ConversationObject {
   }
 
   /**
-   * Starts the turn in which `personId`'s own chat's agent hears how the
-   * changes they decided went (`AgentConversation.followUp`), with `model`
-   * at its effort, as turn `turnId`: resolves once pi has it, as
+   * Starts the turn in which `personId`'s own chat's agent hears what
+   * became of the write it waited on (`AgentConversation.followUp`), with
+   * `model` at its effort, as turn `turnId`: resolves once pi has it, as
    * `continueTurn` does.
    */
   async followUp(
@@ -1675,8 +1675,8 @@ export class ChatSession extends ConversationObject {
     await this.conversation.note(...args);
   }
 
-  async decide(...args: Parameters<AgentConversation["decide"]>) {
-    return await this.conversation.decide(...args);
+  async heldAt(...args: Parameters<AgentConversation["heldAt"]>) {
+    return await this.conversation.heldAt(...args);
   }
 
   async turnUnderWay(...args: Parameters<AgentConversation["turnUnderWay"]>) {

@@ -110,9 +110,15 @@ export type CallState =
   | { is: "declined" }
   /** It waited past its end. */
   | { is: "expired" }
-  /** The step ended without it (stopped, or a message instead). */
+  /**
+   * Not done, as far as the page knows: a decision of it here didn't go
+   * through, or what became of it can't be read, and it waits no more.
+   */
   | { is: "ended" }
-  /** Decided elsewhere (another tab, the Inbox), as what isn't known here. */
+  /**
+   * It waits no more, decided as isn't known here: in another tab, the
+   * Inbox, by a stop or a message.
+   */
   | { is: "decided" };
 
 /** One held call as the card shows it. */

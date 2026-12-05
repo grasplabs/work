@@ -16,6 +16,7 @@ import {
   chatObjectOf,
   chatOf,
   codeStep,
+  declinedByPerson,
   heldStepIn,
   model,
   pausedReply,
@@ -396,10 +397,9 @@ describe("a result a chat can no longer read", setUpTime, () => {
       { timeout: 20_000, interval: 50 }
     );
     const from = provider.requests.length;
-    await object.decide(
+    await declinedByPerson(
       person.userId,
-      step.step,
-      step.calls.map(({ id }) => ({ id, decision: "decline" }))
+      step.calls.map(({ id }) => id)
     );
     await turnEnded(asked);
 

@@ -38,18 +38,20 @@ import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
 import { turnStopError } from "../src/chat-turn.ts";
 import type { Question } from "../src/chat-turn.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { memberOf } from "../src/connections.ts";
 import {
   channelConversation,
   chatSession,
   conversation,
   workspace,
 } from "../src/durable-objects.ts";
+import { declinePendingAction } from "../src/pending-actions.ts";
 import {
   channelWorkspaceId,
   isChannelWorkspace,
   personOfWorkspace,
 } from "../src/personal-workspace.ts";
-import { actionsIn, standing, stepIn, waitsOf } from "./chat-follow.ts";
+import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
 import { objectIn } from "./loaded-object.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
@@ -190,9 +192,29 @@ export const heldStepIn = async (
   object: DurableObjectStub<ChatSession>,
   personId: string
 ): Promise<ChatHeldStep | null> =>
-  await runInDurableObject(object, async (instance) =>
-    standing(await conversationIn(instance).heldStep(personId))
+  await runInDurableObject(
+    object,
+    async (instance) => await conversationIn(instance).heldStep(personId)
   );
+
+/**
+ * Declines each of `ids` as their person `personId` does in the Inbox
+ * (pending-actions.ts `declinePendingAction`): connect drops them, and
+ * tells the chat each was held in.
+ */
+export const declinedByPerson = async (
+  personId: string,
+  ids: readonly string[]
+): Promise<void> => {
+  const member = await memberOf(env, personId);
+  if (member === null) {
+    throw new Error(`${personId} is no member`);
+  }
+  for (const id of ids) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another, as pressed
+    await declinePendingAction(env, member.identity, id);
+  }
+};
 
 /**
  * The turn the chat on `object` runs, as its own object holds it
@@ -427,7 +449,6 @@ interface HeldDecider {
     chats: Parameters<typeof waitsOf>[0] & {
       decide: (
         chatId: string,
-        step: string,
         decisions: { id: string; decision: "decline" }[]
       ) => Promise<unknown>;
     };
@@ -752,10 +773,9 @@ export const askSettled = async (
     },
     { timeout: 20_000, interval: 50 }
   );
-  await object.decide(
+  await declinedByPerson(
     chat.personId,
-    step.step,
-    step.calls.map(({ id }) => ({ id, decision: "decline" }))
+    step.calls.map(({ id }) => id)
   );
   await decidedTurnEnded(chat, heard);
   return asked;
@@ -802,10 +822,9 @@ export const askDeclining = async (
     person,
     chat,
     chat.ask(text),
-    async ({ step, held }) =>
+    async ({ held }) =>
       await person.api.chats.decide(
         chat.chat.id,
-        step.step,
         held.map(({ id }) => ({ id, decision: "decline" as const }))
       ),
     count

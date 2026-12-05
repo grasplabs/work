@@ -46,12 +46,12 @@ import { requireWorkContext } from "./work-contexts.ts";
 
 /**
  * Tells the chat a held action came from that connect decided it
- * (`Workspace.heldDecided`), so the step that waits on it reads how it
- * ended and goes on (held-steps.ts): only that chat's own person's
- * decision. Right after the decision, which connect keeps: the two can't
- * be one write. A failure is logged, and the decision stands. Only for a
- * decision made outside the chat: a Teams card, or the Inbox, which
- * confirms through `pendingActions.confirm`.
+ * (`Workspace.heldDecided`), so it reads how it ended and stops waiting
+ * on it (chat-harness.ts `#react`): only that chat's own person's
+ * decision, whichever way it came (the chat's card, the Inbox, a Teams
+ * card). Right after the decision, which connect keeps: the two can't be
+ * one write. A failure is logged, and the decision stands: the chat asks
+ * connect after it as it opens, and as its person writes.
  */
 const tellChat = async (
   env: Env,
@@ -65,7 +65,7 @@ const tellChat = async (
   const { workspaceId, chatId } = held.context;
   try {
     // Again should the object reset under the call (`callObject`): told
-    // twice, the step reads the same decision once (`Workspace.heldDecided`).
+    // twice, the chat reacts once (`Workspace.heldDecided`).
     await callObject(async () => {
       // A chat app's conversation, straight to its object, which checks
       // it is the person's (channel-conversation.ts).
@@ -73,7 +73,7 @@ const tellChat = async (
         await channelConversation(env, { workspaceId, chatId }).heldDecided(
           userId,
           held.id,
-          outcome === "expired"
+          outcome
         );
         return;
       }
@@ -98,8 +98,7 @@ const tellChat = async (
  * with the input they were shown (`request.inputHash`): refused like any
  * call once the App's or agent's permission is gone, its context is
  * gone, or the person has left, and the action keeps waiting
- * (unless its binding is stale). What `confirmPendingAction` and a step
- * whose held calls its person decided in the chat (held-steps.ts) run.
+ * (unless its binding is stale). What `confirmPendingAction` runs.
  */
 export const confirmHeld = async (
   env: Env,
@@ -221,7 +220,9 @@ const withServiceWordsCut = (error: unknown): unknown => {
  * the input they were shown (`inputHash`): its answer, as the call would
  * have had it. Refused like any call once the App's or agent's permission
  * is gone, its context is gone, or the person has left; and by
- * connect for anyone the action doesn't wait for, which it records. The chat's step that waits on it is told (`tellChat`).
+ * connect for anyone the action doesn't wait for, which it records. The
+ * chat that waits on it is told (`tellChat`). What the Inbox, a Teams card
+ * and the chat's own card all confirm through.
  */
 export const confirmPendingAction = async (
   env: Env,
@@ -259,7 +260,7 @@ export const confirmPendingAction = async (
  * Drops the held action `id` for the signed-in person it waits for: it
  * never runs. Connect refuses anyone the action doesn't wait for, and
  * records it, on the chat platform the person declined on (`via`) if any.
- * The chat's step that waits on it is told (`tellChat`).
+ * The chat that waits on it is told (`tellChat`).
  */
 export const declinePendingAction = async (
   env: Env,

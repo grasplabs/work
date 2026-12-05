@@ -109,8 +109,8 @@ type Chat = Awaited<ReturnType<typeof chatOf>>;
 
 /**
  * Approves the one call the step `asked` in `chat` holds, once `meanwhile`
- * ran (the person left an audience, say), then declines it as it waits
- * again: why its confirmation was refused, and the call, once the turn
+ * ran (the person left an audience, say), then declines it as it still
+ * waits: why its confirmation was refused, and the call, once the turn
  * ended.
  */
 const refusedOnApproval = async (
@@ -122,29 +122,26 @@ const refusedOnApproval = async (
   const waiting = await asked;
   expect(waiting.outcome).toBe("waiting");
   const {
-    step,
     held: [held],
   } = await waitingStep(person, chat.chat.id);
   if (held === undefined) {
     throw new Error("Expected a held call");
   }
   await meanwhile();
-  await person.api.chats.decide(chat.chat.id, step.step, [
+  const {
+    decided: [approved],
+  } = await person.api.chats.decide(chat.chat.id, [
     { id: held.id, decision: "approve", inputHash: held.inputHash },
   ]);
-  const again = stepIn(
-    await waitsOf(
-      person.api.chats,
-      chat.chat.id,
-      (now) => typeof stepIn(now)?.calls[0]?.reason === "string"
-    )
-  );
   const heard = decidedNotes(chat.provider).length;
-  await person.api.chats.decide(chat.chat.id, again?.step ?? "", [
+  await person.api.chats.decide(chat.chat.id, [
     { id: held.id, decision: "decline" },
   ]);
   await decidedTurnEnded(chat, heard);
-  return { held, refused: again?.calls[0]?.reason };
+  return {
+    held,
+    refused: approved?.outcome === "refused" ? approved.reason : undefined,
+  };
 };
 
 /**
@@ -183,7 +180,6 @@ const decliningEach = async (
     // oxlint-disable-next-line no-await-in-loop -- one step at a time
     await person.api.chats.decide(
       chat.chat.id,
-      step.step,
       step.calls.map(({ id }) => ({ id, decision: "decline" as const }))
     );
   }
@@ -297,11 +293,10 @@ describe("a chat's connections", setUpTime, () => {
       person,
       chat,
       chat.ask("Find the mail about the contract."),
-      async ({ step, held: waiting }) => {
+      async ({ held: waiting }) => {
         held = waiting.map(({ input }) => input);
         await person.api.chats.decide(
           chat.chat.id,
-          step.step,
           waiting.map(({ id }) => ({ id, decision: "decline" as const }))
         );
       }
@@ -786,7 +781,6 @@ describe("a chat's connections", setUpTime, () => {
 
     const asked = await chat.ask("Find the invoice.");
     const {
-      step,
       held: [held],
     } = await waitingStep(person, chat.chat.id, 1);
     // Confirmed where the step isn't told (its chat's object refuses to
@@ -804,7 +798,7 @@ describe("a chat's connections", setUpTime, () => {
     }
     // The permission for that resource goes; one for another stays.
     await admin.api.permissions.revoke(invoices);
-    await person.api.chats.decide(chat.chat.id, step.step, [
+    await person.api.chats.decide(chat.chat.id, [
       {
         id: held?.id ?? "",
         decision: "approve",
@@ -823,7 +817,7 @@ describe("a chat's connections", setUpTime, () => {
       held: [
         {
           id: held?.id,
-          action: "",
+          action: "mail.search",
           error: "connect.outcome_unknown",
           output: null,
         },
@@ -1114,9 +1108,9 @@ describe("a chat's connections", setUpTime, () => {
       waiting: [fromWeb?.id],
     });
     // Settled: the web chat's is declined, and its turn goes on too.
-    const { step } = await waitingStep(person, chat.chat.id);
+    await waitingStep(person, chat.chat.id);
     const heard = decidedNotes(chat.provider).length;
-    await person.api.chats.decide(chat.chat.id, step.step, [
+    await person.api.chats.decide(chat.chat.id, [
       { id: fromWeb?.id ?? "", decision: "decline" },
     ]);
     await expect(decidedTurnEnded(chat, heard)).resolves.toBe("Not sent.");
@@ -1350,14 +1344,14 @@ describe(
         person,
         chat,
         chat.ask("Find the mail, then send the invoice."),
-        async ({ step, held: [waiting] }) => {
+        async ({ held: [waiting] }) => {
           const { sent: did } = await mail.did();
           held = {
             connectionId: waiting?.connectionId,
             action: waiting?.action,
             did,
           };
-          await person.api.chats.decide(chat.chat.id, step.step, [
+          await person.api.chats.decide(chat.chat.id, [
             { id: waiting?.id ?? "", decision: "decline" },
           ]);
         }
@@ -1851,7 +1845,7 @@ describe("a chat's reads", setUpTime, () => {
       person,
       chat,
       chat.ask("Find it, then look it up in the shared mailbox."),
-      async ({ step, held }) => {
+      async ({ held }) => {
         before = {
           // Warned on its card: the chat read what only its person may read.
           held: held.map(({ connectionId, action, visits, warning }) => ({
@@ -1865,7 +1859,6 @@ describe("a chat's reads", setUpTime, () => {
         };
         await person.api.chats.decide(
           chat.chat.id,
-          step.step,
           held.map(({ id }) => ({ id, decision: "decline" as const }))
         );
       }
@@ -1928,7 +1921,7 @@ describe("a chat's reads", setUpTime, () => {
       person,
       chat,
       chat.ask("Look up the invoice."),
-      async ({ step, held: [held] }) => {
+      async ({ held: [held] }) => {
         const listed = await inboxHeld(person);
         before = {
           ran: await web.ran(),
@@ -1941,7 +1934,7 @@ describe("a chat's reads", setUpTime, () => {
             others: listed.length - 1,
           },
         };
-        await person.api.chats.decide(chat.chat.id, step.step, [
+        await person.api.chats.decide(chat.chat.id, [
           {
             id: held?.id ?? "",
             decision: "approve",

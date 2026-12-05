@@ -244,9 +244,9 @@ export class ChannelConversation extends ConversationObject {
       this.#stopTyping();
       this.#deliver();
     },
-    // The changes its last turn waited on were carried out: the turn that
-    // hears how they went starts here, in the language and for the
-    // request its question was asked in.
+    // What became of the write its last turn waited on is known: the turn
+    // that hears it starts here, in the language and for the request its
+    // question was asked in.
     followUp: async (model, turnId) => {
       const personId = this.conversation.transcript.facts?.personId;
       if (personId === undefined) {

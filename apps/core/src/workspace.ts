@@ -2082,12 +2082,10 @@ export class Workspace extends CoreObject {
 
   /**
    * Tells `personId`'s own chat that connect decided a call it had held
-   * for them (pending-actions.ts), so the code step that waits on it reads
-   * how it ended and goes on (`ChatSession.heldDecided`): from connect,
-   * but for a call that ended with its day, which connect keeps as
-   * declined. Told twice, the step reads it once. Once every change the
-   * chat's last turn waits on is decided, the turn that hears how they went
-   * starts (`followUp`).
+   * for them (pending-actions.ts), so it reads how it ended and stops
+   * waiting on it (`ChatSession.heldDecided`): `outcome`, as connect told
+   * it. Told twice, the chat reacts once, and starts the turn that hears
+   * it (`followUp`) once.
    */
   async heldDecided(
     chatId: unknown,
@@ -2101,15 +2099,15 @@ export class Workspace extends CoreObject {
       throw agentErrors.create("agent.chat_not_found");
     }
     await this.#toSession(chat.id, async (session) => {
-      await session.heldDecided(personId, id, outcome === "expired");
+      await session.heldDecided(personId, id, outcome);
     });
   }
 
   /**
-   * Starts the turn in which `personId`'s own chat's agent hears how the
-   * changes they decided went (`ChatSession.followUp`), with `model` at its
-   * effort, as turn `turnId`, which the write names: as `continueTurn`
-   * starts one.
+   * Starts the turn in which `personId`'s own chat's agent hears what
+   * became of the write it waited on (`ChatSession.followUp`), with
+   * `model` at its effort, as turn `turnId`, which the write names: as
+   * `continueTurn` starts one.
    */
   async followUp(
     chatId: unknown,

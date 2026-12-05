@@ -723,9 +723,9 @@ const keptForChatApp = async (
  * one whose audience is one team or nobody (GRA-2322). One connect no
  * longer names marks it too, failing closed.
  */
-const markIfNotEveryones = async (
+export const markIfNotEveryones = async (
   env: Env,
-  scope: AgentScope,
+  scope: Omit<AgentScope, "runId">,
   connectionId: string
 ): Promise<void> => {
   const [owner] = await connectionOwnersOf(env, [connectionId]);
@@ -813,7 +813,7 @@ const ungrantedHeld = async (
   }
 };
 
-/** A held call of a chat's agent, as its step reads how it ended. */
+/** A held call of a chat's agent, as its chat reads how it ended. */
 export interface HeldRead {
   outcome: HeldOutcome;
   connectionId: string;
@@ -823,6 +823,23 @@ export interface HeldRead {
 }
 
 /**
+ * Which call the held action `id` of the chat of `scope` was, as connect
+ * keeps it: only one this chat's agent made for its person.
+ */
+export const heldCallOf = async (
+  env: Env,
+  scope: Omit<AgentScope, "runId">,
+  id: string
+) =>
+  await env.CONNECT.heldCall({
+    agentId: scope.agentId,
+    onBehalfOf: scope.personId,
+    workspaceId: scope.workspaceId,
+    chatId: scope.chatId,
+    id,
+  });
+
+/**
  * How the held call `id` of the chat of `scope` ended, as connect keeps
  * it by its key: only for a call this chat's agent made for its person
  * (connect finds no other), and authorised exactly as that call would be
@@ -830,21 +847,15 @@ export interface HeldRead {
  * connection and that same resource, checked and signed as any call's
  * (`signedCall`), or with no grant while its person still uses the
  * connection so (`ungrantedHeld`). Connect records it, as it records a
- * call. Read by the step that waited on it (held-steps.ts), never by the
- * chat's code.
+ * call. Read by the chat that waited on it (held-steps.ts
+ * `connectionAnswer`), never by the chat's code.
  */
 export const heldReadOf = async (
   env: Env,
-  scope: AgentScope,
+  scope: Omit<AgentScope, "runId">,
   id: string
 ): Promise<HeldRead> => {
-  const held = await env.CONNECT.heldCall({
-    agentId: scope.agentId,
-    onBehalfOf: scope.personId,
-    workspaceId: scope.workspaceId,
-    chatId: scope.chatId,
-    id,
-  });
+  const held = await heldCallOf(env, scope, id);
   // A permission the agent holds for exactly that call, as it is now.
   const grants = await connectionGrants(env, scope);
   const grant = grants.find(
@@ -885,51 +896,6 @@ export const heldReadOf = async (
 };
 
 /**
- * Keeps what the held call `id` of the chat of `scope` answered once its
- * person decided it, as a direct call's answer is kept: the chat marked
- * first, as nothing that holds the answer runs unmarked, then its source
- * recorded with the run that hands it on (`scope.runId`), and a read of
- * what it returned kept in the Brain, when the step knows its input. A
- * run that ended since keeps nothing, and the answer must not be handed on.
- * The chat shows the call once, by its connection, however often its
- * answer is kept (`ChatCodeRuns.recordToolCall`, by `held`).
- */
-export const keepHeldAnswer = async (
-  env: Env,
-  scope: AgentScope,
-  answered: {
-    id: string;
-    connectionId: string;
-    action: string;
-    read: string;
-    input?: unknown;
-    result?: ConnectResult;
-  },
-  inBackground: (work: Promise<unknown>) => void
-): Promise<void> => {
-  const readAt = new Date();
-  await markIfNotEveryones(env, scope, answered.connectionId);
-  await recordSources(env, scope, [answered.connectionId], [answered.read]);
-  const { result, input } = answered;
-  if (result !== undefined && input !== undefined) {
-    inBackground(
-      captureRead(env, scope, answered.connectionId, answered.action, input, {
-        result,
-        readAt,
-      })
-    );
-  }
-  await recordToolCall(env, scope, {
-    method: "connections.call",
-    detail: {
-      connectionId: answered.connectionId,
-      action: answered.action,
-      held: answered.id,
-    },
-  });
-};
-
-/**
  * Declines the held action `id` in connect for `person`: whether this
  * declined it, rather than a decision made meanwhile, which connect keeps.
  */
@@ -947,6 +913,28 @@ export const declineIn = async (
     }
     return false;
   }
+};
+
+/**
+ * Declines the held action `id` in connect for `personId`, a member: its
+ * action, or `undefined` when it no longer waited (decided, or being
+ * carried out). Throws when connect can't be reached, or they are no
+ * longer a member, for whom nothing is declined.
+ */
+export const declineInConnect = async (
+  env: Env,
+  personId: string,
+  id: string
+): Promise<string | undefined> => {
+  const decider = await memberOf(env, personId);
+  if (decider === null) {
+    throw permissionErrors.create("permission.person_inactive");
+  }
+  const held = await env.CONNECT.pendingAction({ person: decider.person, id });
+  if (held === null || !(await declineIn(env, decider.person, id))) {
+    return undefined;
+  }
+  return held.action;
 };
 
 /**

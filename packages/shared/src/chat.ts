@@ -1546,26 +1546,17 @@ export interface HeldAppCall {
   expiresAt: string;
 }
 
-/** The signed-in person's chats with the organization's agent. */
 /**
- * A code step that waits on the person's decision on the calls it held,
- * or, once they no longer wait, the chat's last such step, as it went.
+ * The code step whose write to an outside system the chat waits on its
+ * person's decision on: its call, which connect holds
+ * (`ChatWaitingKinds.action`), decided through `ChatsApi.decide`.
  */
 export interface ChatHeldStep {
-  /** The step's call, which `decide` names. */
+  /** The step's tool call. */
   step: string;
   calls: {
     /** The held action's ID, as connect holds it (`ChatWaitingKinds.action`). */
     id: string;
-    /**
-     * How it stands: waiting; decided, and being carried out; then, as
-     * connect answered it, run (`done`) or not (`declined`): what really
-     * happened, whatever the decision said, as a decline that came after
-     * the Inbox sent it.
-     */
-    state: "waiting" | "decided" | "done" | "declined";
-    /** Why it waits again: its confirmation was refused as it ran. */
-    reason: string | null;
   }[];
 }
 
@@ -1581,7 +1572,7 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
 ]);
 export type ChatHeldDecision = z.infer<typeof chatHeldDecisionSchema>;
 
-/** How one decision was taken (`ChatsApi.decide`). */
+/** How one decision was taken (`ChatsApi.decide`): refused, with why, as an error's code. */
 export type ChatHeldDecided =
   | { id: string; outcome: "decided" | "duplicate" }
   | { id: string; outcome: "refused"; reason: string };
@@ -1595,6 +1586,7 @@ export interface ChatHeldAnswer {
   at: number;
 }
 
+/** The signed-in person's chats with the organization's agent. */
 export interface ChatsApi {
   /**
    * The models a question may name, the default first, with the efforts
@@ -1719,18 +1711,18 @@ export interface ChatsApi {
    */
   sendNow: (chatId: string) => Promise<void>;
   /**
-   * Decides calls the chat's code step `step` waits on: one press, or
-   * Approve all and Decline all. Each answers at once, before anything is
-   * carried out: `decided`, `duplicate` for one decided already (another
-   * press, another tab: not an error, the decision that stands holds), or
-   * `refused` with core's reason. Once every call of the step is decided,
-   * the step runs those approved, with the input the person was shown
-   * (`inputHash`), and the agent goes on in the same turn. `at`: the
-   * change of what waits whose read first shows them (`ChatWaits.at`).
+   * Decides the write the chat waits on (`ChatWaits.step`), as the Inbox
+   * decides one: with connect, which takes it once whoever decides it,
+   * runs one approved with the input the person was shown (`inputHash`),
+   * and the chat then tells its agent in a turn of its own. Each answers
+   * once connect did: `decided`, `duplicate` for one decided already
+   * (another press, another tab, the Inbox: not an error, the decision
+   * that stands holds), or `refused` with why, for one that still waits
+   * (its permission gone, its input changed) or whose send failed. `at`:
+   * the change of what waits whose read first shows it (`ChatWaits.at`).
    */
   decide: (
     chatId: string,
-    step: string,
     decisions: ChatHeldDecision[]
   ) => Promise<ChatHeldAnswer>;
   /**

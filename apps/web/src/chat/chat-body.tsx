@@ -141,15 +141,13 @@ const continuesNow = (
 const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
   stopped === null ? null : failureText(stopped, "own");
 
-/** The steps whose calls wait for the person's OK now (`ChatHeldStep`), by their call's ID. */
+/** The step whose call waits for the person's OK now (`ChatHeldStep`), by its call's ID. */
 const heldStepsOf = (waits: ChatWaits | undefined): ReadonlySet<string> => {
   const steps = waits === undefined ? undefined : waitingOf(waits, "step");
   return new Set(
     steps === undefined || !("found" in steps)
       ? []
-      : steps.found
-          .filter(({ calls }) => calls.some(({ state }) => state === "waiting"))
-          .map(({ step }) => step)
+      : steps.found.map(({ step }) => step)
   );
 };
 
@@ -178,8 +176,8 @@ const useForYou = ({
     // A held App write confirmed: the agent reads how it ended and goes
     // on, in a turn the person's own message starts, as for approved
     // packages: the decision itself reaches it as a note (GRA-2224). A
-    // held connection write needs none: the step that held it waits for it
-    // and goes on in the same turn.
+    // held connection write needs none: the chat goes on by itself in a
+    // turn that hears what became of it.
     onConfirmed: () => {
       if (!view.running) {
         void ask(t`Confirmed. Carry on.`);
