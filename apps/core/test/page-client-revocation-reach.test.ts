@@ -132,7 +132,6 @@ const recalledTeam = async (opened: Opened, team: string) => {
   return await followedList(opened, pages, lease);
 };
 
-/** A shared connection `audience` may use, granted to the opened App. */
 /** A shared connection only team `team` may use. */
 const teamsConnection = async (team: string): Promise<string> => {
   const { id } = await mailConnection([], ["mail.send"], {

@@ -226,7 +226,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       left,
       // One for each page's revocations, one for the every-App row, and
       // the clock's of what is a day old.
-      fewDrops: drops <= pages + 2,
+      fewDrops: drops >= pages && drops <= pages + 2,
     }).toStrictEqual({ toldEach: true, left: 0, fewDrops: true });
   });
 
