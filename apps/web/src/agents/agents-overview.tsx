@@ -1,5 +1,6 @@
 import type {
   Agent,
+  AgentDetails,
   AgentSettings,
   AgentUsage,
   AgentWake,
@@ -59,12 +60,8 @@ import type { AgentsTab } from "./tabs.tsx";
 
 /** What an admin's read adds to the agents: every agent, and what core keeps of each. */
 export interface ManagedAgents {
-  /** Every agent, the company's first one first. */
-  agents: readonly Agent[];
-  /** Each agent's reach and classes but the first's, by its ID. */
-  settings: Readonly<Record<string, AgentSettings>>;
-  /** Each agent's wake-ups, by its ID. */
-  wakes: Readonly<Record<string, readonly AgentWake[]>>;
+  /** Every agent, the company's first one first, with its settings and wake-ups. */
+  agents: readonly AgentDetails[];
   /** What each agent used of the models this month, by its ID; none where core didn't say. */
   usage: Readonly<Record<string, AgentUsage>>;
   teams: StephenReach["teams"];
@@ -125,8 +122,8 @@ const shownOf = (managed: ManagedAgents): Shown[] => {
       state: agent.state,
       first: agent.id === first?.id,
       model: agent.model,
-      settings: managed.settings[agent.id],
-      wakes: managed.wakes[agent.id] ?? [],
+      settings: agent.settings ?? undefined,
+      wakes: agent.wakes,
       usage: managed.usage[agent.id],
     },
   }));

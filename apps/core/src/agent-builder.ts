@@ -1,7 +1,12 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { ownAgentsMax } from "@grasp-os/shared/agent-limits";
 import { agentAudienceSchema, agentInputSchema } from "@grasp-os/shared/agents";
-import type { Agent, AgentSaid, AgentSettings } from "@grasp-os/shared/agents";
+import type {
+  Agent,
+  AgentDetails,
+  AgentSaid,
+  AgentSettings,
+} from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
   companyToolClasses,
@@ -25,6 +30,7 @@ import type { SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { agentAudienceOf } from "./agent-reach.ts";
+import { wakeOf } from "./agent-wakes.ts";
 import {
   agentOfRow,
   changeableAgent,
@@ -611,22 +617,14 @@ const requireOwnSettings = async (
 };
 
 /**
- * Whom the agent `agentId` reaches and for whom it has each class, for
- * admins to read. Throws `agent.settings_elsewhere` for the first agent
- * and `agent.unknown`. A class or a reach without a row reads as the
- * layer above it, as the gates read it (agent-reach.ts); one that can't
- * be read, as nobody.
+ * Whom an agent reaches and for whom it has each class, from its rows. A
+ * class or a reach without a row reads as the layer above it, as the
+ * gates read it (agent-reach.ts); one that can't be read, as nobody.
  */
-export const readAgentSettings = async (
-  env: Env,
-  agentId: unknown
-): Promise<AgentSettings> => {
-  const id = await requireOwnSettings(env, agentId);
-  const db = drizzle(env.DB);
-  const [whole, rows] = await Promise.all([
-    db.select().from(agentReach).where(eq(agentReach.agentId, id)).get(),
-    db.select().from(agentToolClasses).where(eq(agentToolClasses.agentId, id)),
-  ]);
+const settingsOf = (
+  whole: typeof agentReach.$inferSelect | undefined,
+  rows: readonly (typeof agentToolClasses.$inferSelect)[]
+): AgentSettings => {
   const stored = new Map(rows.map((row) => [row.toolClass, row]));
   return {
     on: whole?.on ?? true,
@@ -643,6 +641,92 @@ export const readAgentSettings = async (
       };
     }),
   };
+};
+
+/**
+ * `agent` with its settings and wake-ups, from its rows: none for a
+ * person's own, which has neither, and no settings for the first agent,
+ * whose are Settings › Stephen's.
+ */
+const detailsOf = (
+  agent: Agent,
+  reach: typeof agentReach.$inferSelect | undefined,
+  classes: readonly (typeof agentToolClasses.$inferSelect)[],
+  wakes: readonly (typeof agentWakes.$inferSelect)[]
+): AgentDetails =>
+  agent.ownerId === null
+    ? {
+        ...agent,
+        settings: agent.id === firstAgentId ? null : settingsOf(reach, classes),
+        wakes: wakes.map(wakeOf),
+      }
+    : { ...agent, settings: null, wakes: [] };
+
+/** Wake-ups the oldest first, as an agent's pages list them. */
+const oldestFirst = [asc(agentWakes.madeAt), asc(agentWakes.id)];
+
+/**
+ * Every agent of the company, as `listAgents` has them, each with whom it
+ * reaches and its wake-ups, for its admins: each table read once for all
+ * of them, never once an agent. Only the company's agents have such rows;
+ * a deleted one's left are passed over.
+ */
+export const listAgentDetails = async (
+  env: Env,
+  identity: Identity
+): Promise<AgentDetails[]> => {
+  requireAdmin(identity);
+  const db = drizzle(env.DB);
+  const [listed, reach, classes, wakes] = await Promise.all([
+    listAgents(env),
+    db.select().from(agentReach),
+    db.select().from(agentToolClasses),
+    db
+      .select()
+      .from(agentWakes)
+      .orderBy(...oldestFirst),
+  ]);
+  const reachOf = new Map(reach.map((row) => [row.agentId, row]));
+  const classesOf = Map.groupBy(classes, (row) => row.agentId);
+  const wakesOf = Map.groupBy(wakes, (row) => row.agentId);
+  return listed.map((agent) =>
+    detailsOf(
+      agent,
+      reachOf.get(agent.id),
+      classesOf.get(agent.id) ?? [],
+      wakesOf.get(agent.id) ?? []
+    )
+  );
+};
+
+/**
+ * The agent `agentId` with whom it reaches and its wake-ups, for whoever
+ * may change it (`changeableAgent`): its owner, or the company's admins
+ * for one of the company's. Refused as `changeableAgent` refuses.
+ */
+export const readAgentDetails = async (
+  env: Env,
+  identity: Identity,
+  agentId: unknown
+): Promise<AgentDetails> => {
+  const agent = await changeableAgent(env, identity, agentId);
+  if (agent.ownerId !== null) {
+    return detailsOf(agent, undefined, [], []);
+  }
+  const db = drizzle(env.DB);
+  const [reach, classes, wakes] = await Promise.all([
+    db.select().from(agentReach).where(eq(agentReach.agentId, agent.id)).get(),
+    db
+      .select()
+      .from(agentToolClasses)
+      .where(eq(agentToolClasses.agentId, agent.id)),
+    db
+      .select()
+      .from(agentWakes)
+      .where(eq(agentWakes.agentId, agent.id))
+      .orderBy(...oldestFirst),
+  ]);
+  return detailsOf(agent, reach, classes, wakes);
 };
 
 /**

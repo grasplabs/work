@@ -68,21 +68,17 @@ export const saveFirstInstructions = async (
 /**
  * The agent `agentId`'s instruction file for its page's editor, and what
  * its New agent page couldn't save, taken only along with the file: the
- * file undefined where it isn't the person's to read (`readable` false)
- * or can't be read now, and what was typed then left waiting for the
- * next read, never dropped behind an editor that isn't shown.
+ * file undefined where core refuses it to the person or can't read it
+ * now, and what was typed then left waiting for the next read, never
+ * dropped behind an editor that isn't shown.
  */
 export const agentInstructionsFor = async (
   session: { instructions: Pick<InstructionsApi, "read"> },
-  agentId: string,
-  readable: boolean
+  agentId: string
 ): Promise<{
   instructions: InstructionFileText | null | undefined;
   unsaved: UnsavedInstructions | undefined;
 }> => {
-  if (!readable) {
-    return { instructions: undefined, unsaved: undefined };
-  }
   let instructions: InstructionFileText | null;
   try {
     instructions = await session.instructions.read({

@@ -117,7 +117,7 @@ describe("a person's own agent offered to the company", slow, () => {
     const byUser = await outcome(user.api.connections.adoptAgent(mine.id));
     await admin.api.connections.adoptAgent(mine.id);
     const companys = await admin.api.connections.agents();
-    const settings = await admin.api.connections.agentSettings(mine.id);
+    const { settings } = await admin.api.connections.agent(mine.id);
     const documents = await admin.api.connections.agentDocuments(mine.id);
     const ownersNow = await ann.api.connections.ownAgents();
 
@@ -131,9 +131,9 @@ describe("a person's own agent offered to the company", slow, () => {
           offeredAt,
           state,
         ]),
-      reaches: settings.audience,
+      reaches: settings?.audience,
       classes: [
-        ...new Set(settings.classes.map(({ audience }) => audience.who)),
+        ...new Set(settings?.classes.map(({ audience }) => audience.who)),
       ],
       documents: documents.map(({ name }) => name),
       ownersNow: ownersNow.map(({ id }) => id),
@@ -170,11 +170,11 @@ describe("a person's own agent offered to the company", slow, () => {
     });
 
     const again = await outcome(admin.api.connections.adoptAgent(mine.id));
-    const settings = await admin.api.connections.agentSettings(mine.id);
+    const { settings } = await admin.api.connections.agent(mine.id);
 
     expect({
       again,
-      readOwn: settings.classes.find(
+      readOwn: settings?.classes.find(
         ({ toolClass }) => toolClass === "read-own"
       )?.audience,
     }).toStrictEqual({
