@@ -18,15 +18,16 @@ import { z } from "zod";
 import { CoreConnection } from "../core-connection.ts";
 import { coreStandIn } from "../test-core.ts";
 import type { FrameTarget } from "./page-bridge.ts";
-import { runPage } from "./page-host.ts";
+import { runPage, runPreview } from "./page-host.ts";
 import type { PageState } from "./page-host.ts";
 
-// An App's page opening in its frame, on a stand-in core that records each
-// thing it is asked, in order: core opens the build, the frame's document
-// loads and boots, and the page's first call goes over the frame's own
-// way to its App (`pages.frame`). That way is asked for as core opened the
-// build, beside the frame's document, so the first call never waits a
-// round for it.
+// An App's page, or a preview of its draft, opening in its frame, on a
+// stand-in core that records each thing it is asked, in order: core opens
+// the build, the frame's document loads and boots, and the page's first
+// call goes over the frame's own way to its App (`pages.frame`). For a
+// leased build that way is asked for as core opened it, beside the
+// frame's document, so the first call never waits a round for it; a
+// version of a draft opened read-only has no lease, and asks nothing.
 
 const bundle: PageBundle = {
   app: appIdSchema.parse("notes"),
@@ -57,17 +58,41 @@ const atRoot = {
   },
 };
 
+/** The App's name, which shows nowhere here. */
+const onOpened = (): void => {
+  // Nothing shows it.
+};
+
 const stops: (() => void)[] = [];
 
 /**
  * Ada's tab on a stand-in core whose `pages.frame` answers as `frame`
- * says (its `n`th ask, from 1), with what core was asked, in order.
+ * says (its `n`th ask, from 1), and whose preview of the draft has
+ * `previewLease`, with what core was asked, in order.
  */
-const tabOn = (frame: (n: number) => Promise<void>) => {
+const tabOn = (frame: (n: number) => Promise<void>, previewLease?: string) => {
   const asked: string[] = [];
   let frames = 0;
   const session = {
     whoami: async () => await Promise.resolve({ userId: "ada" }),
+    apps: {
+      preview: {
+        open: async () => {
+          asked.push("apps.preview.open");
+          return await Promise.resolve({
+            app: bundle.app,
+            name: bundle.name,
+            artifact: bundle.artifact,
+            frameToken: bundle.frameToken,
+            revision: 1,
+            ...(previewLease === undefined ? {} : { lease: previewLease }),
+          });
+        },
+        started: async () => {
+          await Promise.resolve();
+        },
+      },
+    },
     pages: {
       open: async () => {
         asked.push("pages.open");
@@ -117,11 +142,12 @@ const tabOn = (frame: (n: number) => Promise<void>) => {
 };
 
 /**
- * The page opened in a frame on `core`: its frame, its states, and a way
- * to boot it as a browser's would (its document says it listens, then its
- * page says it mounted), which gives the frame's end of the page's bridge.
+ * The App's page, or with `preview` its draft's, opened in a frame on
+ * `core`: its frame, its states, and a way to boot it as a browser's would
+ * (its document says it listens, then its page says it mounted), which
+ * gives the frame's end of the page's bridge.
  */
-const opening = (core: CoreConnection) => {
+const opening = (core: CoreConnection, preview = false) => {
   const frame = document.createElement("iframe");
   document.body.append(frame);
   const handed =
@@ -129,21 +155,30 @@ const opening = (core: CoreConnection) => {
   const frameWindow = { postMessage: handed };
   Object.defineProperty(frame, "contentWindow", { value: frameWindow });
   const states: PageState[] = [];
+  const onState = (state: PageState): void => {
+    states.push(state);
+  };
   stops.push(
-    runPage(
-      frame,
-      core,
-      bundle.app,
-      (state) => {
-        states.push(state);
-      },
-      () => {
-        // Its name shows nowhere here.
-      },
-      confirmNothing,
-      confirmNothing,
-      atRoot
-    )
+    preview
+      ? runPreview(
+          frame,
+          core,
+          { app: bundle.app },
+          atRoot.location,
+          onState,
+          onOpened,
+          "opened"
+        )
+      : runPage(
+          frame,
+          core,
+          bundle.app,
+          onState,
+          onOpened,
+          confirmNothing,
+          confirmNothing,
+          atRoot
+        )
   );
   const tell = (data: Record<string, unknown>): void => {
     window.dispatchEvent(
@@ -259,6 +294,55 @@ describe("an App's page opening", () => {
       failed: false,
       stopped: ["pages.open", "pages.frame lease", "frame closed"],
       stoppedStates: [],
+    });
+  });
+
+  it("asks for a draft's preview's way to its App as core opens it, and none for a version opened read-only, which has no lease", async () => {
+    const leased = tabOn(async () => {
+      await Promise.resolve();
+    }, "draft-lease");
+    const draft = opening(leased.core, true);
+    await vi.waitFor(() => {
+      expect(draft.frame.getAttribute("src")).not.toBeNull();
+    });
+    await vi.waitFor(() => {
+      expect(leased.asked).toContain("pages.frame draft-lease");
+    });
+    // Its document asked for, the frame not booted yet.
+    const beforeBoot = [...leased.asked];
+    const draftTarget = await draft.boot();
+    const answered = await draftTarget.callFunction("first");
+
+    const unleased = tabOn(async () => {
+      await Promise.resolve();
+    });
+    const version = opening(unleased.core, true);
+    const versionTarget = await (async () => {
+      await vi.waitFor(() => {
+        expect(version.frame.getAttribute("src")).not.toBeNull();
+      });
+      return await version.boot();
+    })();
+    const refused: unknown = await versionTarget
+      .callFunction("first")
+      .catch((error: unknown) =>
+        typeof error === "object" && error !== null && "code" in error
+          ? error.code
+          : String(error)
+      );
+
+    expect({
+      beforeBoot,
+      leased: leased.asked,
+      answered,
+      unleased: unleased.asked,
+      refused,
+    }).toStrictEqual({
+      beforeBoot: ["apps.preview.open", "pages.frame draft-lease"],
+      leased: ["apps.preview.open", "pages.frame draft-lease", "call first"],
+      answered: { result: { ok: true, value: 1 } },
+      unleased: ["apps.preview.open"],
+      refused: "app.preview_outdated",
     });
   });
 });
