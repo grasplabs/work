@@ -140,7 +140,10 @@ export const withHostedHarness = async <T>(
             await openDurableObjectSqliteStorage(state.storage, {
               prefix: piTablePrefix,
             }),
-            gates.sql?.(state.storage.sql) ?? state.storage.sql
+            {
+              sql: gates.sql?.(state.storage.sql) ?? state.storage.sql,
+              kv: state.storage.kv,
+            }
           ),
           gates
         ),

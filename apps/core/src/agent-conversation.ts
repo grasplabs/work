@@ -1,6 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { SessionFailed } from "@earendil-works/pi-durable";
-import type { Wake } from "@earendil-works/pi-durable";
+import type { Storage, Wake } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -537,12 +537,7 @@ export class AgentConversation {
     };
     this.#host = {
       storage: async () =>
-        forgettingSettledCalls(
-          await openDurableObjectSqliteStorage(this.#ctx.storage, {
-            prefix: piTablePrefix,
-          }),
-          this.#ctx.storage.sql
-        ),
+        forgettingSettledCalls(await this.#piStorage(), this.#ctx.storage),
       arm: (wake) => {
         this.#ctx.waitUntil(
           (async () => {
@@ -624,6 +619,13 @@ export class AgentConversation {
       // No run is open as the object wakes: a restart ended each.
       this.runs.closeInterrupted();
     }
+  }
+
+  /** pi's storage of the chat, as it keeps it in the object's SQLite. */
+  async #piStorage(): Promise<Storage> {
+    return await openDurableObjectSqliteStorage(this.#ctx.storage, {
+      prefix: piTablePrefix,
+    });
   }
 
   /**
@@ -2160,7 +2162,9 @@ export class AgentConversation {
       this.#viewer ??= {
         opened: (async () => {
           const { openViewer: open } = await import("./chat-harness.ts");
-          return await open(await this.#host.storage());
+          // Read alone: pi runs nothing, so nothing is blanked first
+          // (settled-calls.ts).
+          return await open(await this.#piStorage());
         })(),
         reads: 0,
         retired: false,

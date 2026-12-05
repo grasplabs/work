@@ -406,6 +406,40 @@ describe("a chat's script", () => {
     expect(seen).toStrictEqual({ outcome: "answered", cut: 1, after: 0 });
   });
 
+  it("looks, as pi's storage opens, only at the tasks since the first an open before found unsettled, never at one settled before it", async () => {
+    const chat = await heldChat(
+      'const query = ["given", "at", "rest"].join("-"); const { output } = await tools.connectionsCall({ connection: "HOLD", action: "mail.search", input: { query } }); return output.messages.length;'
+    );
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      {},
+      async (hosted) => {
+        /** How many of pi's tasks of a script's calls keep what it gave them. */
+        const given = (): number =>
+          hosted.sql
+            .exec<{ calls: number }>(
+              "SELECT count(*) AS calls FROM pi_tasks WHERE json_extract(record, '$.input.kind') = 'nested' AND json_extract(record, '$.input.call.arguments') LIKE '%given-at-rest%'"
+            )
+            .one().calls;
+        await hosted.harness().run(await hosted.request("Run it."));
+        await hosted.settled();
+        // Opened again once every task settled: each was looked at.
+        await hosted.reopen();
+        const settled = given();
+        // A call settled before then keeps its arguments again: no open
+        // after reads it.
+        hosted.sql.exec(
+          `UPDATE pi_tasks SET record = json_set(record, '$.input.call.arguments', json('{"query":"given-at-rest"}')) WHERE json_extract(record, '$.input.kind') = 'nested'`
+        );
+        await hosted.reopen();
+        return { settled, unread: given() };
+      }
+    );
+
+    expect(seen).toStrictEqual({ settled: 0, unread: 1 });
+  });
+
   it("ends a script at the chat's wall clock, whatever it printed before, and the chat goes on", async () => {
     const chat = await heldChat(
       `console.log("Waiting"); ${heldCall}; return "late";`,
