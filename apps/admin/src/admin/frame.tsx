@@ -389,6 +389,18 @@ const inboxGroups = (
   });
 
 /**
+ * Whether Stripe couldn't be read for the summaries now: the Inbox then
+ * lacks what is overdue, and says so.
+ */
+const billingUnread = (summaries: readonly ClientSummary[]): boolean =>
+  summaries.some((entry) => {
+    if (entry.state === "answered") {
+      return entry.billing.state === "unread";
+    }
+    return entry.state === "older" && entry.admin.billing.state === "unread";
+  });
+
+/**
  * An organization's sections, as a level of the sidebar while one of its
  * pages is open, each with how many of `needs` wait there.
  */
@@ -730,6 +742,13 @@ const SidebarBody = ({
           >
             {view === "inbox" && summaries !== null && groups.length === 0 ? (
               <AppShellNavEmpty>Nothing needs Grasp.</AppShellNavEmpty>
+            ) : null}
+            {view === "inbox" &&
+            summaries !== null &&
+            billingUnread(summaries) ? (
+              <AppShellNavEmpty>
+                Stripe can’t be read now, so overdue invoices may be missing.
+              </AppShellNavEmpty>
             ) : null}
           </AppShellNav>
         </AppShellSwitch>

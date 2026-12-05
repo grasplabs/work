@@ -22,7 +22,7 @@ import { useRouter } from "@tanstack/react-router";
 import { Suspense } from "react";
 import type { ReactElement } from "react";
 
-import type { ClientAdmin } from "../clients/admin.ts";
+import type { ListedAdmin } from "../clients/admin.ts";
 import { useSettled } from "./settled.tsx";
 import type { Deferred } from "./settled.tsx";
 
@@ -33,7 +33,7 @@ const styles = stylex.create({
 });
 
 /** What a page shows of the organizations, given them. */
-type ShowAdmins = (admins: readonly ClientAdmin[]) => ReactElement;
+type ShowAdmins = (admins: readonly ListedAdmin[]) => ReactElement;
 
 /** Where the organizations will be, until they are in. */
 export const AdminsLoading = () => (
@@ -74,7 +74,7 @@ const Settled = ({
   admins,
   children,
 }: {
-  admins: Deferred<ClientAdmin[] | null>;
+  admins: Deferred<ListedAdmin[] | null>;
   children: ShowAdmins;
 }) => {
   const read = useSettled(admins);
@@ -88,7 +88,7 @@ export const WithAdmins = ({
   fallback,
 }: {
   /** The page's read of them; none while only preloaded, which reads nothing. */
-  admins: Deferred<ClientAdmin[] | null> | undefined;
+  admins: Deferred<ListedAdmin[] | null> | undefined;
   children: ShowAdmins;
   /** What shows until they are in: a skeleton unless given. */
   fallback?: ReactElement;

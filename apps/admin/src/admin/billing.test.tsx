@@ -172,16 +172,10 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     const acme = gridRow();
     const { container } = await openAdmin("/", {
       fetchClientGrid: [acme],
-      fetchClientAdmins: [
-        answeredAdmin({
-          client: acme,
-          billing: { state: "read", customerId, account: late },
-        }),
-      ],
       fetchClientSummaries: [
         answeredSummary({
           client: acme,
-          billing: { state: "read", customerId, account: late },
+          billing: { state: "read", account: { overdue: late.overdue } },
         }),
       ],
     });
@@ -199,6 +193,36 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     expect(overdue?.getAttribute("href")).toBe(
       `/organizations/${acme.id}/details?tab=contract`
     );
+  });
+
+  it("says in the Inbox when Stripe can't be read, beside what else needs Grasp", async () => {
+    const acme = gridRow();
+    const { container } = await openAdmin("/", {
+      fetchClientGrid: [acme],
+      fetchClientSummaries: [
+        answeredSummary({
+          client: acme,
+          needs: [{ kind: "lead", count: 1 }],
+          billing: { state: "unread", error: "no_answer" },
+        }),
+      ],
+    });
+    const inbox = [
+      ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((tab) => tab.textContent?.includes("Inbox"));
+    await act(() => {
+      inbox?.click();
+    });
+    await settle();
+    const sidebar =
+      container.querySelector('[data-slot="sidebar"]')?.textContent ?? "";
+
+    expect({
+      note: sidebar.includes(
+        "Stripe can’t be read now, so overdue invoices may be missing."
+      ),
+      listed: sidebar.includes(acme.name),
+    }).toStrictEqual({ note: true, listed: true });
   });
 
   it("shows an overdue invoice in Billing and among what needs Grasp", async () => {

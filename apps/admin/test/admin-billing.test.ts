@@ -14,7 +14,6 @@ import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import { setStripeCustomerFn } from "../src/billing/functions.ts";
-import { stripeReadTools } from "../src/billing/stripe.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
 import {
   fetchClientAdmin,
@@ -24,7 +23,7 @@ import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
 import { auditEvents, orgLinks } from "../src/db/schema.ts";
 import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { daysFrom, fakeStripeMcp } from "./stripe-mcp.ts";
+import { daysFrom, fakeStripe } from "./stripe-fake.ts";
 
 const token = "test-deployer-token-admin-billing-7d2e41";
 /** A restricted key, as Stripe makes them; never a real one. */
@@ -32,7 +31,7 @@ const stripeKey = "rk_test_console_billing_fake_key_4f1c";
 
 const cloudflare = mockCloudflare(token);
 mockAccess();
-const stripe = fakeStripeMcp(stripeKey);
+const stripe = fakeStripe(stripeKey);
 
 const db = adminDatabase(env.DB);
 const adminDb = adminOwnDatabase(env.ADMIN_DB);
@@ -333,7 +332,7 @@ describe("an organization's billing, with Stripe's key", () => {
     ).toStrictEqual({ invoices: ["NK-0002", "NK-0001"], open: 0 });
   });
 
-  it("calls only the read tools on its list, though Stripe's server lists write tools too", async () => {
+  it("only reads Stripe, and only the customer it is linked to", async () => {
     const clientId = await liveClient();
     const customerId = "cus_NoordkadeTools1";
     stripe.customers.set(customerId, late(customerId).held);
@@ -341,23 +340,15 @@ describe("an organization's billing, with Stripe's key", () => {
     await link(clientId, customerId);
     await adminOf(clientId);
 
-    const called = stripe.called.map(({ tool }) => tool);
-    const allowed: readonly string[] = stripeReadTools;
     expect({
-      some: called.length > 0,
-      outside: called.filter((tool) => !allowed.includes(tool)),
-      each: [...new Set(called)].toSorted(),
-      // Every read names this customer, and only it.
-      customers: [
-        ...new Set(
-          stripe.called.map(({ input }) => input.customer ?? input.id)
-        ),
-      ],
+      writes: stripe.writes,
+      asked: stripe.asked.toSorted(),
     }).toStrictEqual({
-      some: true,
-      outside: [],
-      each: [...stripeReadTools].toSorted(),
-      customers: [customerId],
+      writes: 0,
+      asked: [
+        `/customers/${customerId}?expand[]=subscriptions`,
+        `/invoices?customer=${customerId}&limit=24`,
+      ],
     });
   });
 
