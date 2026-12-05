@@ -17,7 +17,7 @@
  * first, which brings its instance back. Core's objects all run in this
  * isolate, so its namespaces' `get` and `getByName` note each one as it
  * is reached. An object no file has reached since a reset is still empty
- * from it, and so is one reached that never kept anything (`stored`).
+ * from it, and so is one reached that was never made (`stored`).
  */
 import {
   listDurableObjectIds,
@@ -93,24 +93,27 @@ noteOn("get", (namespace, id) => namespace.idFromString(String(id)));
 noteOn("getByName", (namespace, name) => namespace.idFromName(String(name)));
 
 /**
- * The objects reached since the last reset that keep anything: storage
- * of their own, rows or an alarm. A stub is noted as it is made, called
- * or not, and one never called has nothing to reset and no alarm to
- * clear: waking it only makes it. A file can reach many so: one with a
- * thousand Apps (page-client-revocation-every-app.test.ts) made 1,764
- * stubs, 14 of them objects with storage, and waking them all kept the
- * isolate busy past the clean-up hook's 10 s on a loaded runner.
+ * The objects reached since the last reset that were ever made: those the
+ * test pool lists, each object activated in this process, which a reset
+ * leaves on disk, emptied. A stub is noted as it is made, called or not,
+ * and an object never made has nothing to reset and no alarm to clear:
+ * waking it only makes it. A file can reach many so: one with a thousand
+ * Apps (page-client-revocation-every-app.test.ts) made 1,764 stubs, 14
+ * of them objects ever made, and waking them all kept the isolate busy
+ * past the clean-up hook's 10 s on a loaded runner. Only the namespaces
+ * reached are asked, each looked up in the env, so the env must be as
+ * configured (configured-env.ts).
  */
 const stored = async (): Promise<
   { namespace: DurableObjectNamespace; id: DurableObjectId }[]
 > => {
+  const objects = [...reached.entries()];
+  const asked = [...new Set(objects.map(([, { namespace }]) => namespace))];
   const listed = await Promise.all(
-    namespaces.map(async (namespace) => await listDurableObjectIds(namespace))
+    asked.map(async (namespace) => await listDurableObjectIds(namespace))
   );
-  const kept = new Set(listed.flat().map((id) => id.toString()));
-  return [...reached.entries()].flatMap(([key, object]) =>
-    kept.has(key) ? [object] : []
-  );
+  const made = new Set(listed.flat().map((id) => id.toString()));
+  return objects.flatMap(([key, object]) => (made.has(key) ? [object] : []));
 };
 
 /**
@@ -120,7 +123,7 @@ const stored = async (): Promise<
  */
 export const wakeTimeoutMs = 5000;
 
-/** Brings back the instance of every object reached since the last reset that keeps anything, and of every database and bucket. */
+/** Brings back the instance of every object reached since the last reset that was ever made, and of every database and bucket. */
 const wakeStorage = async (): Promise<void> => {
   const objects = await stored();
   const wakes = Promise.allSettled([
@@ -149,7 +152,7 @@ const wakeStorage = async (): Promise<void> => {
 
 /**
  * Deletes the alarm of every object reached since the last reset that
- * keeps anything (an alarm is kept in its storage, `stored`), as a
+ * was ever made (one never made has none, `stored`), as a
  * file's tests end. A change to many of core's objects sets their alarm
  * for later, a person's own Brain store's a minute on (packages/brain-next
  * store.ts `#armAlarm`), and nothing in a file's tests runs or clears it.
