@@ -144,7 +144,7 @@ const routeAnswers = async (cookie?: string) => ({
   brainExport: await got(brainOwnExportPath, cookie),
   organizationLogo: await got(organizationLogoPath("0".repeat(64)), cookie),
   chatPicture: await got(chatFilePath("chat-none", "file-none"), cookie),
-  appPicture: await got(appPicturePath("app-none", 1), cookie),
+  appPicture: await got(appPicturePath("app-none", 1, "picture-none"), cookie),
   errorReport: await posted(errorReportPath, cookie, {
     message: "Broken",
   }),
