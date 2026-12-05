@@ -15,6 +15,7 @@ const file = "apps/example/wrangler.jsonc";
 const compliant = `{
   // A Worker.
   "name": "example",
+  "workers_dev": false,
   "preview_urls": false,
   "observability": {
     "redact_query_string": true,
@@ -29,6 +30,7 @@ const compliant = `{
 const configWith = (changes: Record<string, unknown>): string =>
   JSON.stringify({
     name: "example",
+    workers_dev: false,
     preview_urls: false,
     observability: {
       redact_query_string: true,
@@ -68,6 +70,29 @@ describe("wrangler config rules", () => {
       missing: [`${file}: set preview_urls to false.`],
       on: [`${file}: set preview_urls to false.`],
       envOn: [`${file} (env staging): set preview_urls to false.`],
+      envOff: [],
+    });
+  });
+
+  it("refuse a config without workers_dev false, and an env that turns its workers.dev address on", () => {
+    expect({
+      missing: wranglerConfigErrors(
+        file,
+        configWith({ workers_dev: undefined })
+      ),
+      on: wranglerConfigErrors(file, configWith({ workers_dev: true })),
+      envOn: wranglerConfigErrors(
+        file,
+        configWith({ env: { staging: { workers_dev: true } } })
+      ),
+      envOff: wranglerConfigErrors(
+        file,
+        configWith({ env: { staging: { workers_dev: false } } })
+      ),
+    }).toStrictEqual({
+      missing: [`${file}: set workers_dev to false.`],
+      on: [`${file}: set workers_dev to false.`],
+      envOn: [`${file} (env staging): set workers_dev to false.`],
       envOff: [],
     });
   });
@@ -633,25 +658,42 @@ describe("migration order", () => {
 const adminFile = "apps/admin/wrangler.jsonc";
 const deployerFile = "apps/deployer/wrangler.jsonc";
 
-/** Access vars naming application `aud` of the tests' team. */
-const access = (aud: string) => ({
+/**
+ * Access vars naming application `aud` of the tests' team, and MCP
+ * application `mcp` unless it is undefined.
+ */
+const access = (aud: string, mcp: string | undefined) => ({
   CF_ACCESS_AUD: aud,
   CF_ACCESS_ISS: "https://grasp-test.cloudflareaccess.com",
+  ...(mcp === undefined ? {} : { CF_ACCESS_MCP_AUD: mcp }),
 });
+
+/** An MCP application's tag in each stage, none where unset. */
+interface McpAud {
+  production?: string;
+  staging?: string;
+}
+
+/** The admin MCP's Access applications, in each stage. */
+const mcpAud = { production: "mcp-aud", staging: "mcp-staging-aud" };
 
 /** The admin's Access applications, in each stage. */
 const adminAud = { production: "admin-aud", staging: "admin-staging-aud" };
 
-/** A config binding `services` and naming Access application `aud` in each stage. */
+/**
+ * A config binding `services` and naming Access application `aud`, and
+ * MCP application `mcp`, in each stage.
+ */
 const binding = (
   name: string,
   services: { production: string[]; staging: string[] },
-  aud: { production: string; staging: string }
+  aud: { production: string; staging: string },
+  mcp: McpAud = mcpAud
 ) =>
   JSON.stringify({
     name,
     workers_dev: false,
-    vars: { STAGE: "production", ...access(aud.production) },
+    vars: { STAGE: "production", ...access(aud.production, mcp.production) },
     services: services.production.map((service) => ({
       binding: "BOUND",
       service,
@@ -660,7 +702,7 @@ const binding = (
     env: {
       staging: {
         name: `${name}-staging`,
-        vars: { STAGE: "staging", ...access(aud.staging) },
+        vars: { STAGE: "staging", ...access(aud.staging, mcp.staging) },
         services: services.staging.map((service) => ({
           binding: "BOUND",
           service,
@@ -671,19 +713,25 @@ const binding = (
   });
 
 /** The admin, binding the deployer in each stage. */
-const adminBinding = (aud: { production: string; staging: string }) =>
+const adminBinding = (
+  aud: { production: string; staging: string },
+  mcp: McpAud = mcpAud
+) =>
   binding(
     "grasp-admin",
     {
       production: ["grasp-deployer"],
       staging: ["grasp-deployer-staging"],
     },
-    aud
+    aud,
+    mcp
   );
 
 /** The deployer, binding nothing it is called by. */
-const deployerBinding = (aud: { production: string; staging: string }) =>
-  binding("grasp-deployer", { production: [], staging: [] }, aud);
+const deployerBinding = (
+  aud: { production: string; staging: string },
+  mcp: McpAud = mcpAud
+) => binding("grasp-deployer", { production: [], staging: [] }, aud, mcp);
 
 describe("the deployer's callers", () => {
   it("accept the admin alone binding the deployer, which verifies the admin's Access application in each stage", () => {
@@ -733,14 +781,41 @@ describe("the deployer's callers", () => {
     ]);
   });
 
-  it("refuse a platform Worker binding another stage's Workers, or one with a workers.dev address", () => {
+  it("hold the deployer to the admin's MCP application, set in each stage and never the pages' one", () => {
+    const errorsOf = (admin: McpAud, deployer: McpAud) =>
+      deployerErrors([
+        { file: adminFile, text: adminBinding(adminAud, admin) },
+        { file: deployerFile, text: deployerBinding(adminAud, deployer) },
+      ]);
+    expect({
+      unset: errorsOf({}, {}),
+      empty: errorsOf({ production: "", staging: "" }, {}),
+      wrong: errorsOf(
+        { production: "admin-aud", staging: "mcp-staging-aud" },
+        { production: "admin-aud" }
+      ),
+    }).toStrictEqual({
+      unset: [
+        `${adminFile} (production): set vars.CF_ACCESS_MCP_AUD, the production admin's Access application's.`,
+        `${adminFile} (staging): set vars.CF_ACCESS_MCP_AUD, the staging admin's Access application's.`,
+      ],
+      empty: [
+        `${adminFile} (production): set vars.CF_ACCESS_MCP_AUD, the production admin's Access application's.`,
+        `${adminFile} (staging): set vars.CF_ACCESS_MCP_AUD, the staging admin's Access application's.`,
+      ],
+      wrong: [
+        `${adminFile} (production): vars.CF_ACCESS_MCP_AUD is the pages' application's: the MCP needs its own.`,
+        `${deployerFile} (staging): vars.CF_ACCESS_MCP_AUD is undefined, not the admin's mcp-staging-aud.`,
+      ],
+    });
+  });
+
+  it("refuse a platform Worker binding another stage's Workers", () => {
     const crossed = JSON.stringify({
       ...JSON.parse(router()),
-      workers_dev: true,
       services: [{ binding: "BOUND", service: "grasp-deployer-staging" }],
     });
     expect(platformNameErrors(routerFile, crossed)).toStrictEqual([
-      `${routerFile}: set workers_dev to false: a platform Worker has no workers.dev address.`,
       `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-gateway.`,
     ]);
   });

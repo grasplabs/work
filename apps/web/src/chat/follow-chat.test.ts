@@ -167,38 +167,6 @@ describe("a chat as the page shows it", () => {
       now: ["2026-12-01T09:00:01.000Z"],
     });
   });
-
-  it("shows a running step's output as it grows, starts afresh for another step, and drops it once none runs", () => {
-    const first = applyUpdate(
-      emptyView,
-      update({ output: { callId: "a", from: 0, text: "one" } })
-    );
-    const grown = applyUpdate(
-      first,
-      update({ output: { callId: "a", from: 3, text: "\ntwo" } })
-    );
-    const other = applyUpdate(
-      grown,
-      update({ output: { callId: "b", from: 0, text: "three" } })
-    );
-    const kept = applyUpdate(other, update({ output: undefined }));
-    const done = applyUpdate(kept, update({ output: null }));
-
-    expect([
-      first.output,
-      grown.output,
-      other.output,
-      kept.output,
-      done.output,
-    ]).toStrictEqual([
-      { callId: "a", text: "one" },
-      { callId: "a", text: "one\ntwo" },
-      { callId: "b", text: "three" },
-      // An update that leaves it out leaves it as it was.
-      { callId: "b", text: "three" },
-      null,
-    ]);
-  });
 });
 
 /** What core keeps for a watch, until the page lets go of it. */

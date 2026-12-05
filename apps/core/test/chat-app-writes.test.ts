@@ -156,9 +156,9 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
 const replyStep = (input: Record<string, unknown>, read = true) =>
   codeStep(
     `export default async (self, env) => {
-      ${read ? 'await env.connections.call("MAIL", "MAIL_READ", { query: "Q3" });' : ""}
+      ${read ? 'await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "Q3" } });' : ""}
       try {
-        const { pending } = await env.connections.call("MAIL", "MAIL_REPLY", ${JSON.stringify(input)});
+        const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(input)} });
         return pending === null ? "not held" : "held";
       } catch (error) {
         return error.message;
@@ -418,8 +418,8 @@ describe("a chat app's writes", setUpTime, () => {
       "teams",
       codeStep(
         `export default async (self, env) => {
-          await env.connections.call("INBOX", "list_issues", { limit: 1 });
-          const { pending } = await env.connections.call("MAIL", "MAIL_REPLY", ${JSON.stringify(reply)});
+          await env.connectionsCall({ connection: "INBOX", action: "list_issues", input: { limit: 1 } });
+          const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(reply)} });
           return pending === null ? "not held" : "held";
         };`
       ),
@@ -490,8 +490,8 @@ describe("a chat app's writes", setUpTime, () => {
       "teams",
       codeStep(
         `export default async (self, env) => {
-          await env.connections.call("CRM", "CRM_LIST_CONTACTS", {});
-          const { pending } = await env.connections.call("MAIL", "MAIL_REPLY", ${JSON.stringify(first)});
+          await env.connectionsCall({ connection: "CRM", action: "CRM_LIST_CONTACTS", input: {} });
+          const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(first)} });
           return pending === null ? "not held" : "held";
         };`
       ),

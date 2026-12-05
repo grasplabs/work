@@ -7,9 +7,9 @@ import { teamMembers, teams } from "./db/core/schema.ts";
 
 /**
  * The organization's teams by name, each with its members' user IDs, in
- * one read. For an admin's list of teams (Settings › Members): Better
- * Auth's own `list-team-members` answers only someone in the team, and
- * an admin manages teams they aren't in. The caller checks the role.
+ * one read. For an admin's list of teams (Settings › Members), teams
+ * they aren't in included: core serves none of Better Auth's own team
+ * lists (auth/routes.ts). The caller checks the role.
  */
 export const teamsWithMembers = async (
   env: Env

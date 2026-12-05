@@ -154,10 +154,7 @@ const askGrasp = async (
   title: string,
   prompt: string
 ): Promise<string | null> => {
-  const [models, efforts] = await Promise.all([
-    session.chats.models(),
-    session.chats.efforts(),
-  ]);
+  const { models, efforts } = await session.chats.offered();
   if (models.length === 0) {
     return null;
   }

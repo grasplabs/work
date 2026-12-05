@@ -131,10 +131,12 @@ export interface CardCall {
   addresses?: readonly string[];
   /**
    * What to warn of while it waits: the chat read what only its person may
-   * read, and this could pass it on (`privateRead`), or where it came from
+   * read, and this could pass it on (`privateRead`); a write to an App,
+   * held as the chat read that or what others wrote (`privateOrOutside`:
+   * core's private-reads.ts `mustConfirmForOthers`); or where it came from
    * couldn't be checked (`unknown`).
    */
-  warning?: "privateRead" | "unknown";
+  warning?: "privateRead" | "privateOrOutside" | "unknown";
   /** When it ends unanswered (ISO 8601), if it does. */
   endsAt?: string;
   /** Its values, those a draft shows left out; none while its input is withheld. */
@@ -200,7 +202,7 @@ export const EndsAt = ({ at }: { at: string }) => {
 export const WarningLine = ({
   warning,
 }: {
-  warning: "privateRead" | "unknown";
+  warning: "privateRead" | "privateOrOutside" | "unknown";
 }) => (
   <p {...stylex.props(styles.warn)}>
     <span aria-hidden="true" {...stylex.props(styles.warnIcon)}>
@@ -212,12 +214,19 @@ export const WarningLine = ({
           This chat has read private information, and this could share it with
           others.
         </Trans>
-      ) : (
+      ) : null}
+      {warning === "privateOrOutside" ? (
+        <Trans>
+          This chat has read private information or something other people
+          wrote. Check every value before you approve it.
+        </Trans>
+      ) : null}
+      {warning === "unknown" ? (
         <Trans>
           Where this came from couldn&apos;t be checked. Look at it closely
           before you approve it.
         </Trans>
-      )}
+      ) : null}
     </span>
   </p>
 );

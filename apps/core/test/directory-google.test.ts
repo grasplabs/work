@@ -111,10 +111,10 @@ const failureNow = async (): Promise<string | null | undefined> => {
   return now?.failure;
 };
 
-/** When `userId` was suspended, and by what. */
+/** Whether `userId` is banned, and why. */
 const suspensionOf = async (userId: string) =>
   await env.DB.prepare(
-    "SELECT suspended_at IS NOT NULL AS suspended, suspended_by AS suspendedBy FROM members WHERE user_id = ?"
+    "SELECT banned AS suspended, ban_reason AS suspendedBy FROM users WHERE id = ?"
   )
     .bind(userId)
     .first<{ suspended: number; suspendedBy: string | null }>();

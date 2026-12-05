@@ -23,6 +23,7 @@ import { reasonOf } from "../../deployer/src/releases/import-refusals.ts";
 import { importReleases } from "../../deployer/src/releases/import.ts";
 import { recordEnd } from "../../deployer/src/rollout/deploy.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
+import { mockGitHub } from "../../deployer/test/github.ts";
 import { client } from "../../deployer/test/hosting.ts";
 import {
   buildRelease,
@@ -183,7 +184,7 @@ const runImport = async (now: Date) => {
     // Failed imports are logged; the tests read the alerts instead.
   });
   try {
-    return await importReleases(env.RELEASES, db, { now });
+    return await importReleases(env.RELEASES, db, "production", { now });
   } finally {
     errors.mockRestore();
   }
@@ -225,6 +226,7 @@ describe("staff alerts", () => {
     await db.delete(alertChannels);
   });
   mockAccess();
+  mockGitHub();
   useStoreSecrets({ deployer: "test-deployer-token-alerts-3c9e" });
 
   it("tells each channel that's on of a release that didn't import, once however often it fails, and once of its import", async () => {
@@ -910,7 +912,7 @@ CREATE TABLE t (id TEXT);`,
       // Logged; the test reads the alert.
     });
     try {
-      await importReleases(store, db);
+      await importReleases(store, db, "production");
     } finally {
       errors.mockRestore();
     }

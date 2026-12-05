@@ -3,7 +3,6 @@ import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/chat";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
-import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
@@ -24,14 +23,15 @@ import { messages as dutch } from "../locales/nl/messages.po";
 import { coreStandIn } from "../test-core.ts";
 import {
   appPage,
-  callFunction,
   failureOf,
   fileRefusal,
+  holdFrame,
   previewPage,
   previewTarget,
 } from "./page-host.ts";
 import type {
   DraftTellings,
+  FrameHold,
   FrameLocation,
   PageOpening,
   PageState,
@@ -39,9 +39,8 @@ import type {
 import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 
-// The page relaying a page's function call to core: whatever comes back
-// that isn't core's JSON reaches the page as a coded error, never as
-// what the response held.
+// The page relaying a frame's calls, streams and live queries to core,
+// on the tab's connection, as the frame's own way to its App.
 
 const outcome = async (call: Promise<unknown>): Promise<unknown> => {
   try {
@@ -82,84 +81,25 @@ const noNavigation: PageOpening = {
   },
 };
 
-/** The frame's lease, and the person it was opened for. */
-const frame = { lease: "lease", person: "person" };
-
-describe("a page's function call through the page", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
+/**
+ * The frame's way to its App for a leased build, as the frame's start
+ * makes it (page-host.ts `runFrame`), let go of with `cleanups`; none
+ * without a lease.
+ */
+const heldFor = (
+  link: FrameLink,
+  { app, lease }: { app: string; lease?: string | undefined },
+  cleanups: (() => void)[] = []
+): FrameHold | undefined => {
+  if (lease === undefined) {
+    return undefined;
+  }
+  const hold = holdFrame(link, { app: appIdSchema.parse(app), lease });
+  cleanups.push(() => {
+    hold.close();
   });
-
-  it("answers core's JSON, and turns anything else into a coded error", async () => {
-    const responses = [
-      Response.json({ result: { ok: true, value: 1 } }),
-      Response.json(
-        { code: "page.unreviewed", message: "Not approved." },
-        { status: 403 }
-      ),
-      new Response("<html>Bad gateway</html>", { status: 502 }),
-      new Response("<html>a proxy's page</html>", { status: 200 }),
-    ];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => await Promise.resolve(responses.shift()))
-    );
-    const results = [];
-    for (let call = 0; call < 4; call += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one response after another
-      results.push(await outcome(callFunction("app", frame, "{}")));
-    }
-    expect(results).toStrictEqual([
-      { answered: { result: { ok: true, value: 1 } } },
-      { code: "page.unreviewed" },
-      { code: "internal.unexpected" },
-      { code: "internal.unexpected" },
-    ]);
-  });
-
-  it("passes on how long core said to wait, and nothing else of its details", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          await Promise.resolve(
-            Response.json(
-              {
-                code: "page.rate_limited",
-                message: "Too much at once.",
-                details: { retryAfterMs: 500, requestId: "r1" },
-              },
-              { status: 429 }
-            )
-          )
-      )
-    );
-    const refused = await callFunction(
-      "app",
-      { lease: "lease", person: "person" },
-      "{}"
-    ).catch((error: unknown) => error);
-    expect(refused).toMatchObject({
-      code: "page.rate_limited",
-      details: { retryAfterMs: 500 },
-    });
-    // Nothing else of what core said: not its request ID.
-    expect(refused).not.toMatchObject({ details: { requestId: "r1" } });
-  });
-
-  it("turns a request that never reached core into a coded error", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        await Promise.resolve();
-        throw new TypeError("Failed to fetch");
-      })
-    );
-    await expect(
-      outcome(callFunction("app", frame, "{}"))
-    ).resolves.toStrictEqual({ code: "internal.unexpected" });
-  });
-});
+  return hold;
+};
 
 // Core stands in here as one connection, signed in as Ada, whose frames'
 // `delivery` answers as the test says, and as the HTTP answers to
@@ -169,11 +109,13 @@ describe("a page's function call through the page", () => {
  * The tab's connection to a stand-in core, each connection it makes
  * signed in as Ada, with what `parts` makes for it beside: the `n`th
  * connection made (from 1), and `broke`, which breaks it as a socket that
- * drops does. A frame's link on it, and how many connections it made.
+ * drops does. A frame's link on it, how many connections it made, and how
+ * many times it was asked whether it still answers (`ping`).
  */
 const tabAsAda = (
   parts: (n: number, broke: () => void) => Record<string, unknown>
 ) => {
+  let pings = 0;
   let made = 0;
   const core = new CoreConnection({
     onSessionEnded: () => {
@@ -190,6 +132,10 @@ const tabAsAda = (
       };
       return coreStandIn({
         authenticate: async () => await Promise.resolve(session),
+        ping: async () => {
+          pings += 1;
+          return await Promise.resolve("pong");
+        },
         onRpcBroken: (onBroken) => {
           broken = onBroken;
         },
@@ -198,11 +144,13 @@ const tabAsAda = (
     watchPage: () => {
       // The page never comes back here.
     },
+    // A tab in front, which connects again at once.
+    clock: { now: () => Date.now(), visible: () => true },
   });
   const joined = tabLink(core, () => {
     // Never ends here.
   });
-  return { ...joined, connections: () => made };
+  return { ...joined, connections: () => made, pings: () => pings };
 };
 
 /** A link to core signed in as Ada, whose frames' `delivery` calls `present`. */
@@ -289,6 +237,7 @@ const runningPage = async (
   const { running } = source.connect(
     link,
     bundle,
+    heldFor(link, bundle, cleanups),
     () => {
       // Core never refuses the build here.
     },
@@ -306,6 +255,148 @@ const runningPage = async (
   };
   return { cleanups, pushed };
 };
+
+/**
+ * The notes App's page for Ada on a tab whose `n`th connection's frames
+ * answer a call as `call` does, given `broke`, which breaks that
+ * connection as a socket that drops does: the frame's target, and how
+ * many connections the tab made.
+ */
+const callingPage = (
+  call: (n: number, broke: () => void, request: string) => Promise<unknown>
+) => {
+  const tab = tabAsAda((n, broke) => ({
+    pages: {
+      frame: async () =>
+        await Promise.resolve({
+          call: async (request: string) => await call(n, broke, request),
+          close: async () => {
+            await Promise.resolve();
+          },
+          [Symbol.dispose]: () => {
+            // Nothing to let go of.
+          },
+        }),
+      watchVersion: async () =>
+        await Promise.resolve({
+          release: async () => {
+            await Promise.resolve();
+          },
+        }),
+    },
+  }));
+  const { target } = appPage(
+    bundle.app,
+    confirmNothing,
+    confirmNoLink,
+    noNavigation
+  ).connect(
+    tab.link,
+    bundle,
+    heldFor(tab.link, bundle),
+    () => {
+      // Core never refuses the build here.
+    },
+    []
+  );
+  return { target, connections: tab.connections, pings: tab.pings };
+};
+
+describe("a page's function call through the page", () => {
+  it("goes over the frame's own way to its App on the tab's connection: core's answer, its failure in the page's words, and a refusal with its code and how long to wait", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const answers: (() => unknown)[] = [
+      () => ({
+        result: {
+          ok: false,
+          error: { code: "data.access_denied", message: "Core's English." },
+        },
+      }),
+      () => {
+        throw Object.assign(new Error("Too much at once."), {
+          code: "page.rate_limited",
+          details: { retryAfterMs: 500 },
+        });
+      },
+    ];
+    const sent: string[] = [];
+    const { target } = callingPage(async (_n, _broke, request) => {
+      sent.push(request);
+      await Promise.resolve();
+      return answers.shift()?.();
+    });
+    const answered = await target.callFunction("first");
+    const refused: unknown = await target
+      .callFunction("second")
+      .catch((error: unknown) => error);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    expect({ sent, answered }).toStrictEqual({
+      sent: ["first", "second"],
+      answered: {
+        result: {
+          ok: false,
+          error: {
+            code: "data.access_denied",
+            message: "Je hebt geen toegang tot deze gegevens.",
+          },
+        },
+      },
+    });
+    expect(refused).toMatchObject({
+      code: "page.rate_limited",
+      details: { retryAfterMs: 500 },
+    });
+  });
+
+  it("keeps the tab's connection checked while a call is on its way, so a socket that dies under it without saying so is let go of", async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const answers = [
+      async () => await Promise.resolve({ result: { ok: true, value: [] } }),
+      async () => await answer.promise,
+    ];
+    const { target, pings } = callingPage(
+      async () => await answers.shift()?.()
+    );
+    // The page's first read, on the connection it made.
+    await target.callFunction("read");
+    const before = pings();
+    const calling = target.callFunction("save");
+    // Asked at once whether it still answers, while the call waits.
+    await vi.waitFor(() => {
+      expect(pings()).toBeGreaterThan(before);
+    });
+    answer.resolve({ result: { ok: true, value: "saved" } });
+    await expect(calling).resolves.toStrictEqual({
+      result: { ok: true, value: "saved" },
+    });
+  });
+
+  it("hands the frame a call whose connection dropped as one whose answer was lost, with no code, and sends the next on the connection made again", async () => {
+    const sent: { connection: number; request: string }[] = [];
+    const { target, connections } = callingPage(async (n, broke, request) => {
+      sent.push({ connection: n, request });
+      await Promise.resolve();
+      if (n === 1) {
+        // The socket drops before core's answer comes back.
+        broke();
+        throw new Error("Peer closed WebSocket: 1006");
+      }
+      return { result: { ok: true, value: "saved" } };
+    });
+    const lost = await outcome(target.callFunction("save under key"));
+    // The frame's client sends it again under its key.
+    const resent = await target.callFunction("save under key");
+    expect({ lost, resent, sent, connections: connections() }).toStrictEqual({
+      lost: { code: undefined },
+      resent: { result: { ok: true, value: "saved" } },
+      sent: [
+        { connection: 1, request: "save under key" },
+        { connection: 2, request: "save under key" },
+      ],
+      connections: 2,
+    });
+  });
+});
 
 describe("a page core refuses to open", () => {
   // As the refusal reaches the page over the connection: its code, with
@@ -412,6 +503,7 @@ describe("a running page as its App's version changes", () => {
     ).connect(
       link,
       bundle,
+      heldFor(link, bundle, cleanups),
       (reason) => {
         refused.push(reason);
       },
@@ -553,6 +645,7 @@ describe("a running page whose query core refuses for its build", () => {
     const { target } = source.connect(
       link,
       bundle,
+      heldFor(link, bundle, cleanups),
       (reason) => {
         stopped.resolve(reason);
       },
@@ -628,6 +721,7 @@ describe("where in the App a frame is, as the page carries it", () => {
     ).connect(
       link,
       bundle,
+      heldFor(link, bundle, cleanups),
       () => {
         // Core never refuses the build here.
       },
@@ -670,20 +764,15 @@ const value = (title: string) => ({ ok: true, value: [title] });
 const previewOver = (answer: unknown, lease: string | null = "lease") => {
   const reports: string[] = [];
   const watches: { released: boolean }[] = [];
-  const calls: { path: string; lease: string | null }[] = [];
+  const calls: { app: string; lease: string; request: string }[] = [];
   const asked = { reports, watches, calls };
   const relays: ((push: unknown) => Promise<unknown>)[] = [];
-  vi.stubGlobal(
-    "fetch",
-    async (path: string, init: RequestInit): Promise<Response> => {
-      asked.calls.push({
-        path,
-        lease: new Headers(init.headers).get(pageLeaseHeader),
-      });
-      return await Promise.resolve(Response.json(answer));
-    }
-  );
-  const frameApi = {
+  /** The frame core gave the page for `app` under `leased`. */
+  const frameApi = (app: string, leased: string) => ({
+    call: async (request: string) => {
+      asked.calls.push({ app, lease: leased, request });
+      return await Promise.resolve(answer);
+    },
     watchQuery: async (
       _request: string,
       relay: (push: unknown) => Promise<unknown>
@@ -704,7 +793,7 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
     [Symbol.dispose]: () => {
       // Nothing held.
     },
-  };
+  });
   const session = {
     apps: {
       preview: {
@@ -719,11 +808,17 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
         },
       },
     },
-    pages: { frame: async () => await Promise.resolve(frameApi) },
+    pages: {
+      frame: async (app: string, leased: string) =>
+        await Promise.resolve(frameApi(app, leased)),
+    },
   };
   const link = {
     session: async () => await Promise.resolve(session),
     person: async () => await Promise.resolve("ada"),
+    keepAlive: () => () => {
+      // Nothing to let go of.
+    },
   };
   let problems = 0;
   let answered = 0;
@@ -734,9 +829,15 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
   const asLink = link as unknown as FrameLink;
   const { lease: _bundleLease, ...unleased } = bundle;
+  const opened = {
+    ...unleased,
+    revision: 1,
+    ...(lease === null ? {} : { lease }),
+  };
   const target = previewTarget(
     asLink,
-    { ...unleased, revision: 1, ...(lease === null ? {} : { lease }) },
+    opened,
+    heldFor(asLink, opened),
     atRoot,
     {
       problem: () => {
@@ -805,7 +906,7 @@ describe("a preview's frame as its draft changes", () => {
       unleasedCalls: unleased.asked.calls,
     }).toStrictEqual({
       answered: { result: { ok: true, value: null } },
-      calls: [{ path: "/api/app-functions/notes", lease: "lease" }],
+      calls: [{ app: "notes", lease: "lease", request: "{}" }],
       refused: "app.preview_outdated",
       unleasedCalls: [],
     });
@@ -1014,6 +1115,7 @@ const previewFollowing = async (link: FrameLink, tellings: DraftTellings) => {
   const { target } = source.connect(
     link,
     opened,
+    heldFor(link, opened, cleanups),
     () => {
       // Core never refuses the build here.
     },
@@ -1185,18 +1287,16 @@ describe("a preview stopped as it leaves the tab's connection", () => {
       const joined = tabLink(core, () => {
         // Never ends here.
       });
-      const target = previewTarget(
-        joined.link,
-        {
-          app: appIdSchema.parse("notes"),
-          name: "Notes",
-          artifact: "artifact",
-          frameToken: "token",
-          lease: "lease",
-          revision: 1,
-        },
-        atRoot
-      );
+      const opened = {
+        app: appIdSchema.parse("notes"),
+        name: "Notes",
+        artifact: "artifact",
+        frameToken: "token",
+        lease: "lease",
+        revision: 1,
+      };
+      const hold = holdFrame(joined.link, opened);
+      const target = previewTarget(joined.link, opened, hold, atRoot);
       using toFrame = new RpcStub(async () => {
         await Promise.resolve();
       });
@@ -1208,7 +1308,7 @@ describe("a preview stopped as it leaves the tab's connection", () => {
       });
       // Stopped: it leaves the connection first, then lets go of what it held.
       joined.leave();
-      target.close();
+      hold.close();
       // Rejections nobody handled are told after the turns that made them.
       await wait(0);
       expect({ unhandled, connected: core.connected }).toStrictEqual({

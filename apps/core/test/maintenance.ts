@@ -39,6 +39,23 @@ export const runQuarterHourTasks = async (
 };
 
 /**
+ * Runs the clock's daily cleanups once, as its alarm does, on an env with
+ * `changes`, for the time `at` (now by default).
+ */
+export const runDailyTasks = async (
+  changes: Partial<Env> = {},
+  at = new Date()
+): Promise<void> => {
+  await runClockTasks(
+    { ...env, ...changes },
+    clockTasks,
+    "day",
+    at.getTime(),
+    report
+  );
+};
+
+/**
  * Runs the one clock task `name` for its slot at `at`, as its alarm does,
  * on an env with `changes`: its failure fails the caller, where the clock
  * would only report it.

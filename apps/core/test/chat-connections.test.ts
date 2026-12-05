@@ -63,7 +63,7 @@ const asks = (
   actions: string[] = ["mail.search"]
 ) =>
   tries(
-    `env.connections.request(${JSON.stringify({
+    `env.requestConnection(${JSON.stringify({
       connectionId,
       actions,
       binding,
@@ -74,7 +74,7 @@ const asks = (
 /** Searching mail through the connection named `binding`. */
 const searches = (binding = "MAIL") =>
   tries(
-    `env.connections.call("${binding}", "mail.search", { query: "invoice" }).then(({ output }) => output)`
+    `env.connectionsCall({ connection: "${binding}", action: "mail.search", input: { query: "invoice" } }).then(({ output }) => output)`
   );
 
 /** A mail connection `owner` holds as their personal one. */
@@ -182,7 +182,7 @@ const statusOf = async (id: string): Promise<string | undefined> => {
 /** Whether `userId`'s removal still waits for the disconnect retry. */
 const pending = async (userId: string): Promise<boolean> => {
   const row = await env.DB.prepare(
-    "SELECT disconnected_at FROM member_removals WHERE user_id = ?"
+    "SELECT disconnected_at FROM users WHERE id = ?"
   )
     .bind(userId)
     .first<{ disconnected_at: number | null }>();
@@ -243,7 +243,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       searches(),
       says("That chat can't."),
       tries(
-        `env.connections.call("MAIL", "mail.send", { to: "ben@acme.test", subject: "Invoice" })`
+        `env.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } })`
       ),
       says("I may only search.")
     );
@@ -358,7 +358,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       asks(mail.id, "MAIL", ["mail.send", "mail.search"]),
       says("It waits for you."),
       tries(
-        `env.connections.call("MAIL", "mail.send", ${JSON.stringify(invoice)})`
+        `env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoice)} })`
       ),
       says("Sent."),
       searches(),
@@ -509,8 +509,8 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       person.userId,
       codeStep(
         `export default async (self, env) => {
-          const named = (await env.connections.available()).filter(({ connectionId }) => connectionId === ${JSON.stringify(shared.id)}).map(({ scope, decidedBy }) => ({ scope, decidedBy }));
-          const asked = await env.connections.request({ connectionId: ${JSON.stringify(shared.id)}, actions: ["mail.search"], binding: "SHARED", reason: "To find the invoice." }).then(({ binding }) => binding, (error) => error.message);
+          const named = (await env.connectionsAvailable()).filter(({ connectionId }) => connectionId === ${JSON.stringify(shared.id)}).map(({ scope, decidedBy }) => ({ scope, decidedBy }));
+          const asked = await env.requestConnection({ connectionId: ${JSON.stringify(shared.id)}, actions: ["mail.search"], binding: "SHARED", reason: "To find the invoice." }).then(({ binding }) => binding, (error) => error.message);
           return JSON.stringify({ named, asked });
         };`
       ),
@@ -548,8 +548,8 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       person.userId,
       codeStep(
         `export default async (self, env) => {
-          const tried = async (ask) => { try { return (await env.connections.request({ reason: "To help.", actions: ["mail.search"], ...ask })).binding; } catch (error) { return error.message; } };
-          const available = await env.connections.available();
+          const tried = async (ask) => { try { return (await env.requestConnection({ reason: "To help.", actions: ["mail.search"], ...ask })).binding; } catch (error) { return error.message; } };
+          const available = await env.connectionsAvailable();
           return {
             available: available.filter(({ connectionId }) => [${JSON.stringify(mine.id)}, ${JSON.stringify(theirs.id)}, ${JSON.stringify(gone.id)}].includes(connectionId)),
             theirs: await tried({ connectionId: ${JSON.stringify(theirs.id)}, binding: "THEIRS" }),
@@ -727,7 +727,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const mine = await personalMail(person.userId);
     const ask = (binding: string, actions: string[]) =>
-      `env.connections.request({ connectionId: ${JSON.stringify(mine.id)}, actions: ${JSON.stringify(actions)}, binding: "${binding}", reason: "To help." }).then(({ binding }) => binding, (error) => error.message)`;
+      `env.requestConnection({ connectionId: ${JSON.stringify(mine.id)}, actions: ${JSON.stringify(actions)}, binding: "${binding}", reason: "To help." }).then(({ binding }) => binding, (error) => error.message)`;
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
@@ -872,7 +872,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
         "UPDATE permissions SET status = 'active', revoked_by = NULL, revoked_at = NULL WHERE id = ?"
       ).bind(id),
       env.DB.prepare(
-        "UPDATE member_removals SET disconnected_at = NULL WHERE user_id = ?"
+        "UPDATE users SET disconnected_at = NULL WHERE id = ?"
       ).bind(person.userId),
     ]);
     // Someone else removed then too, whose revoke fails every time: a
@@ -884,7 +884,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
         "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, 'Removed', ?, 1, ?, ?)"
       ).bind(broken, `${broken}@acme.test`, now, now),
       env.DB.prepare(
-        "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
       ).bind(broken, now),
       env.DB.prepare(
         "INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, workspace_id, chat_id) VALUES (?, 'agent', ?, 'connection', ?, 'not json', 'BROKEN', 'active', ?, ?, ?, ?)"
@@ -914,9 +914,9 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       env.DB.prepare("DELETE FROM permissions WHERE requested_by = ?").bind(
         broken
       ),
-      env.DB.prepare("DELETE FROM member_removals WHERE user_id = ?").bind(
-        broken
-      ),
+      env.DB.prepare(
+        "UPDATE users SET banned = 0, ban_reason = NULL, banned_at = NULL WHERE id = ?"
+      ).bind(broken),
     ]);
     expect(seen).toMatchObject({
       status: "revoked",

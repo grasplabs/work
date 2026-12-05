@@ -48,6 +48,7 @@ import {
   sentToOf,
   signedInAs,
 } from "./interview-link.ts";
+import { objectIn } from "./loaded-object.ts";
 import {
   agree,
   anonymous,
@@ -384,7 +385,7 @@ const byTheAlarm = async (done: () => Promise<boolean>): Promise<void> => {
     // oxlint-disable-next-line no-await-in-loop -- one run at a time, as the timer runs it
     await answeringWith(claimsReply([zendeskClaim]), async () => {
       await runInDurableObject(onboardingStore(env), async (instance) => {
-        await Onboarding.prototype.alarm.call(instance);
+        await Onboarding.prototype.alarm.call(objectIn(instance));
       });
     });
     // oxlint-disable-next-line no-await-in-loop -- one run at a time

@@ -499,6 +499,29 @@ export const listFoldersNow = async (connectionId: string): Promise<void> => {
     .run();
 };
 
+/**
+ * Every daily relist of `connectionId` at `time`: each place's own, and
+ * its places listing's next listing (`due_at`, as it has no relist).
+ * Each comes at a time of day of its own, from a hash of the connection's
+ * random ID (`nextRelistAt`): anywhere in the day after it was listed, so
+ * now and then within the minutes a test's clock moves. Set right after a
+ * test's first run, before any of them can come due; a test lists or
+ * relists on purpose (`listFoldersNow`, a day on) as it means to.
+ */
+export const relistsAt = async (
+  connectionId: string,
+  time: number
+): Promise<void> => {
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE brain_sync_sources SET relist_at = ? WHERE connection_id = ? AND place <> ':places'"
+    ).bind(time, connectionId),
+    env.DB.prepare(
+      "UPDATE brain_sync_sources SET due_at = ? WHERE connection_id = ? AND place = ':places'"
+    ).bind(time, connectionId),
+  ]);
+};
+
 /** The end of a dropped place's erase: its source deleted (`eraseDroppedPlace`). */
 export const placeGoneStatement = /^delete from "brain_sync_sources"/u;
 

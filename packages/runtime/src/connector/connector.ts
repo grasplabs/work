@@ -12,27 +12,28 @@ export {
   auth,
   defineConnector,
   page,
-  sync,
   tool,
   toolContractOf,
   withNativeSyncs,
 } from "./define.ts";
-export { event } from "./event.ts";
+export { event, sync } from "./event.ts";
 export type {
   ConnectorEvent,
   EventDeclaration,
   EventOccurrence,
   EventPoll,
+  SyncArgs,
+  SyncDeclaration,
+  SyncMode,
+  SyncPage,
 } from "./event.ts";
 export type {
   AccountDeclaration,
   AddressesDeclaration,
   AttachedFile,
   CatalogDeclaration,
-  Checkpoint,
   ConnectorAuth,
   ConnectorDeclaration,
-  ConnectorReader,
   ConnectorTool,
   DefinedConnector,
   IdTokenDeclaration,
@@ -40,7 +41,6 @@ export type {
   McpDeclaration,
   OAuth2Declaration,
   RightsDeclaration,
-  SyncDeclaration,
   ToolArgs,
   ToolCall,
   ToolDeclaration,
@@ -122,6 +122,8 @@ export {
   syncNameSchema,
   syncParamsSchema,
   syncPlacesParamsSchema,
+  isWhole,
+  syncPollResultSchemaOf,
 } from "./manifest.ts";
 export type {
   ActionDescribe,
@@ -135,6 +137,7 @@ export type {
   Route,
   SyncManifest,
   SyncParams,
+  SyncPollResult,
 } from "./manifest.ts";
 export type { DeclaredShapes, DeclaredToolShapes } from "./declared.ts";
 export {
@@ -144,6 +147,7 @@ export {
   confirmedMetaKey,
   declarationMethod,
   droppedEventsMetaKey,
+  droppedIdsMetaKey,
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
@@ -176,7 +180,10 @@ export {
   stampHeader,
   stampMetaKey,
   stampPattern,
+  syncEventMetaKey,
   syncMethod,
+  syncModeMetaKey,
+  syncModes,
   syncPlacesMethod,
 } from "./protocol.ts";
 export type { EgressKind } from "./protocol.ts";

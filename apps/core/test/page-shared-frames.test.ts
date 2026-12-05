@@ -1,13 +1,7 @@
 import type { FunctionReference, ReferenceKind } from "@grasp-os/runtime/app";
 import { GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -22,8 +16,7 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles } from "./notes-client-app.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // A tab's App frames on the one connection they share (spec 11.2), each
 // through its own way to its App (`pages.frame`), as the page's page
@@ -169,7 +162,7 @@ const requestOf = (
     args: input,
   });
 
-/** A session client whose calls go to core's function route, as the page relays them. */
+/** A session client whose calls go over a frame of its own on the person's connection, as the page relays them. */
 const callingClient = (
   { app, lease }: { app: string; lease: string },
   person: Person
@@ -179,25 +172,8 @@ const callingClient = (
       await Promise.resolve();
       throw new Error("This client only calls.");
     },
-    call: async (request) => {
-      const response = await routed(`${appFunctionPath}/${app}`, {
-        method: "POST",
-        headers: {
-          origin: clientOrigin,
-          "content-type": "application/json",
-          cookie: person.session,
-          [pageLeaseHeader]: lease,
-          [pagePersonHeader]: person.userId,
-        },
-        body: request,
-      });
-      const answer: unknown = await response.json();
-      if (response.ok) {
-        return answer;
-      }
-      const payload = errorPayloadSchema.parse(answer);
-      throw Object.assign(new Error(payload.message), { code: payload.code });
-    },
+    call: async (request) =>
+      await person.api.pages.frame(app, lease).call(request),
   };
   return new GraspClient(transport);
 };

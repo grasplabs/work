@@ -50,6 +50,7 @@ describe("a step's status", () => {
         writing: true,
         running: true,
         recovered: false,
+        held: false,
       })
     ).toBe("writing");
     expect(
@@ -58,13 +59,20 @@ describe("a step's status", () => {
         writing: false,
         running: true,
         recovered: false,
+        held: false,
       })
     ).toBe("running");
   });
 
   it("is done, failed, or retried when a later step recovered", () => {
     expect(
-      stepStatusOf({ result, writing: false, running: true, recovered: false })
+      stepStatusOf({
+        result,
+        writing: false,
+        running: true,
+        recovered: false,
+        held: false,
+      })
     ).toBe("done");
     expect(
       stepStatusOf({
@@ -72,6 +80,7 @@ describe("a step's status", () => {
         writing: false,
         running: false,
         recovered: false,
+        held: false,
       })
     ).toBe("failed");
     expect(
@@ -80,6 +89,7 @@ describe("a step's status", () => {
         writing: false,
         running: false,
         recovered: true,
+        held: false,
       })
     ).toBe("retried");
   });
@@ -91,6 +101,7 @@ describe("a step's status", () => {
         writing: false,
         running: false,
         recovered: false,
+        held: false,
       })
     ).toBe("stopped");
   });

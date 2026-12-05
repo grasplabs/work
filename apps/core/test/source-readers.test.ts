@@ -2805,7 +2805,7 @@ const groupsReadOf = async (connectionId: string) => {
 /** `userId` suspended (`at`) as the directory's read suspends someone (GRA-2056), or lifted (null). */
 const suspendedAt = async (userId: string, at: number | null) => {
   await env.DB.prepare(
-    "UPDATE members SET suspended_at = ?, suspended_by = ? WHERE user_id = ?"
+    "UPDATE users SET banned = ?1 IS NOT NULL, ban_reason = ?2, banned_at = ?1 WHERE id = ?3"
   )
     .bind(at, at === null ? null : "directory", userId)
     .run();

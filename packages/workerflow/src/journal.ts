@@ -239,7 +239,9 @@ export interface RunRow extends Record<string, SqlStorageValue> {
   error_retention_ms: number;
   /**
    * When the ended run is purged: its end plus its retention, written in
-   * the transaction that wrote the end. Null while it hasn't ended, and
+   * the transaction that wrote the end, and moved on with the run's clock
+   * by a test's `advanceClock`, so it stays when it was on the wall
+   * clock. Null while it hasn't ended, and
    * cleared by a restart, so no run that runs, waits, is paused or rolls
    * back is ever purged.
    */

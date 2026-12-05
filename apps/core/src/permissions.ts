@@ -5,7 +5,7 @@ import type {
   AuditEntry,
 } from "@grasp-os/shared/audit";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import { appIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";
+import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, PermissionId, TriggerId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -55,7 +55,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { tellKept } from "./access-revocations.ts";
+import { revocationsOf, tellKept } from "./access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -67,8 +67,7 @@ import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
-import { madeSensitiveByGrant, widenedByGrant } from "./data-policy.ts";
-import type { Grantee } from "./data-policy.ts";
+import { widenedByGrant } from "./data-policy.ts";
 import {
   apps,
   auditOutbox,
@@ -1321,13 +1320,7 @@ export const grantPermission = async (
     reviewedApp === undefined
       ? undefined
       : sql`(SELECT ${apps.currentVersion} FROM ${apps} WHERE ${apps.id} = ${reviewedApp}) IS ${version}`;
-  let widened: Grantee | undefined;
-  if (isApp) {
-    widened = { type: "app", appId: appIdSchema.parse(found.subjectId) };
-  } else if (found.subjectType === "workflow") {
-    widened = { type: "workflow", workflowId: found.subjectId };
-  }
-  const [[granted], , madeSensitive] = await auditedBatch(env, db, [
+  const [[granted], , reached] = await auditedBatch(env, db, [
     db
       .update(permissions)
       .set({ status: "active", grantedBy: by.userId, grantedAt: new Date() })
@@ -1342,37 +1335,36 @@ export const grantPermission = async (
       )
       .returning(),
     outboxedEventWhere(db, event, sql`changes() > 0`),
-    // The Apps whose data it makes sensitive again, read before that
-    // happens below: their open connections are told to look again.
-    madeSensitiveByGrant(db, widened, storedEvent(event.id)),
+    // What an App, a workflow or a trigger is granted reaches every App
+    // that may hold what it reads (app-provenance.ts), which then shuts to
+    // whoever it is shared with who can't read it, and to its guests:
+    // every App's open connections look again, as for a team left. An
+    // agent's reaches no App.
+    revocationsOf(
+      db,
+      undefined,
+      null,
+      found.subjectType === "agent" ? sql`0` : storedEvent(event.id)
+    ),
     // Who may start or follow a workflow changed: starts decided before
     // are refused (workflow-starts.ts).
     ...(found.objectType === "workflow"
       ? [workflowGenerationMoved(db, found.objectId, storedEvent(event.id))]
       : []),
-    // More access for an App is more for every App that reaches it
-    // through workflows: their data, if an admin had said it may go to
-    // code Grasp didn't serve, is sensitive again, and their data policy
-    // moves on (data-policy.ts). More for a workflow is
-    // more for every App that starts it, or a workflow that binds it.
-    ...(isApp
-      ? widenedByGrant(
+    // More access for an App, a workflow or a trigger is more for every
+    // App that may hold its data, read as the grant lands: their data, if
+    // an admin had said it may go to code Grasp didn't serve, is
+    // sensitive again, and their data policy moves on (data-policy.ts).
+    // An agent's reaches no App.
+    ...(found.subjectType === "agent"
+      ? []
+      : widenedByGrant(
           db,
           by,
-          { type: "app", appId: appIdSchema.parse(found.subjectId) },
+          { kind: found.subjectType, id: found.subjectId },
           storedEvent(event.id),
           { permission: found.id }
-        )
-      : []),
-    ...(found.subjectType === "workflow"
-      ? widenedByGrant(
-          db,
-          by,
-          { type: "workflow", workflowId: found.subjectId },
-          storedEvent(event.id),
-          { permission: found.id }
-        )
-      : []),
+        )),
   ]);
   if (!granted) {
     await requireStillAdmin(env, by);
@@ -1386,7 +1378,7 @@ export const grantPermission = async (
     }
     throw permissionErrors.create("permission.not_requested");
   }
-  await tellKept(env, madeSensitive);
+  await tellKept(env, reached);
   const permission = toPermission(granted);
   await tellPolicyChanged(env, permission.subject);
   await tellChat(env, permission, "granted");

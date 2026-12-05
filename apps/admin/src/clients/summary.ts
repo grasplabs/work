@@ -1,7 +1,8 @@
 /**
  * Every client's summary, as the admin's sidebar and Inbox show it: what
  * each core answers at `adminSummaryPath` (core's src/admin-summary.ts),
- * counts and dates only, beside what its Stripe customer says is overdue.
+ * counts and dates only, beside what its Stripe customer says is overdue,
+ * read from Stripe once for every client (`listBillings`).
  * Asked as the grid asks for the onboarding summary (onboarding.ts):
  * through the router (src/clients/admin-call.ts), signed with the key
  * both derive from the client's admin call secret, here for the summary's
@@ -37,12 +38,12 @@ import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
-import type { Billing } from "../billing/billing.ts";
+import { listBillings } from "../billing/billing.ts";
+import type { ListBilling } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminCaller } from "./admin-call.ts";
-import { clientAdmins, defaultAdminReadOptions } from "./admin.ts";
-import type { AdminReadOptions, ClientAdmin } from "./admin.ts";
+import { defaultAdminReadOptions, readSnapshot } from "./admin.ts";
+import type { AdminReadOptions, ListedAnswer } from "./admin.ts";
 import { answeredByCore } from "./core-address.ts";
 
 const encoder = new TextEncoder();
@@ -53,8 +54,8 @@ export type ClientSummary =
       client: GridRow;
       state: "answered";
       summary: AdminSummary;
-      /** What it pays and whether it is paid, as Stripe says, or why that isn't read. */
-      billing: Billing;
+      /** What Stripe says is overdue, or why that isn't read. */
+      billing: ListBilling;
     }
   | {
       client: GridRow;
@@ -64,7 +65,7 @@ export type ClientSummary =
        * there stays readable until it updates.
        */
       state: "older";
-      admin: Extract<ClientAdmin, { state: "answered" }>;
+      admin: ListedAnswer;
     }
   | { client: GridRow; state: "not_deployed" | "unreachable" };
 
@@ -279,44 +280,49 @@ export const clientSummaries = async (
   coreOf: AdminCaller | null,
   options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientSummary[]> => {
-  const db = adminDatabase(env.ADMIN_DB);
   const known = rows.filter(({ status }) => status !== "offboarded");
-  const [key, links] = await Promise.all([stripeKey(env), stripeLinks(db)]);
-  // Each client's deadline starts inside its turn, not here.
-  return await eachLimited(
-    known,
-    options.concurrency,
-    async (client): Promise<ClientSummary> => {
+  // Each client's deadline starts inside its turn, not here. Stripe is read
+  // beside them all, once, and each client's billing joined to it after.
+  const [read, listed] = await Promise.all([
+    eachLimited(known, options.concurrency, async (client) => {
       if (client.status !== "active") {
-        return { client, state: "not_deployed" };
+        return null;
       }
-      const [summary, billing] = await Promise.all([
-        summaryOf(coreOf, client, options.timeoutMs),
-        billingOf({
-          key,
-          customerId: links.get(client.id) ?? null,
-          clientId: client.id,
-          timeoutMs: options.timeoutMs,
-        }),
-      ]);
-      if (summary === "older") {
-        // As before the summary: its full snapshot, read as `staff`, whom
-        // its audit log records, for this client alone. Not read either, it
-        // is a client whose core didn't answer.
-        const [admin] = await clientAdmins(
-          env,
-          staff,
-          [client],
-          coreOf,
-          options
-        );
-        return admin?.state === "answered"
-          ? { client, state: "older", admin }
-          : { client, state: "unreachable" };
-      }
-      return summary === null
-        ? { client, state: "unreachable" }
-        : { client, state: "answered", summary, billing };
+      const summary = await summaryOf(coreOf, client, options.timeoutMs);
+      // As before the summary: its full snapshot, read as `staff`, whom
+      // its audit log records, for this client alone.
+      return summary === "older"
+        ? await readSnapshot(
+            { coreOf, staff, timeoutMs: options.timeoutMs },
+            client
+          )
+        : summary;
+    }),
+    listBillings(env, adminDatabase(env.ADMIN_DB), options.timeoutMs),
+  ]);
+  return known.map((client, index): ClientSummary => {
+    const answer = read[index] ?? null;
+    if (client.status !== "active") {
+      return { client, state: "not_deployed" };
     }
-  );
+    // Not read, or an older core whose snapshot wasn't read either: a
+    // client whose core didn't answer.
+    if (answer === null || "error" in answer) {
+      return { client, state: "unreachable" };
+    }
+    const billing = listed(client.id);
+    return "snapshot" in answer
+      ? {
+          client,
+          state: "older",
+          admin: {
+            client,
+            state: "answered",
+            snapshot: answer.snapshot,
+            at: answer.at.toISOString(),
+            billing,
+          },
+        }
+      : { client, state: "answered", summary: answer, billing };
+  });
 };

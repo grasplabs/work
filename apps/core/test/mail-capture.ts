@@ -10,6 +10,7 @@ import { runInDurableObject } from "cloudflare:test";
 
 import type { Onboarding } from "../src/onboarding/store.ts";
 import { holdAlarmOf } from "./interview-link.ts";
+import { objectIn } from "./loaded-object.ts";
 
 /** A store, as a test reaches it. */
 type Store = DurableObjectStub<Onboarding>;
@@ -35,7 +36,7 @@ export const setStoreEnv = async (
   vars: Record<string, unknown>
 ): Promise<Record<string, unknown>> =>
   await runInDurableObject(store, (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The Onboarding object has no env");
     }

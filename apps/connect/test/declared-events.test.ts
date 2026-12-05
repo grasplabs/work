@@ -924,7 +924,7 @@ describe("events a connector declares", () => {
     await env.DB.prepare(
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
       INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at)
-      SELECT 'held-' || i, 'held-' || i, ?, '{}', 0, ?, ? FROM n`
+      SELECT 'held-' || i, json_array('held', i), ?, '{}', 0, ?, ? FROM n`
     )
       .bind(outboxMax, relay.id, Date.now(), Date.now())
       .run();
@@ -1242,6 +1242,25 @@ describe("events a connector declares", () => {
       waiting: [],
       after: [`4@${encodeURIComponent("2026-12-02T09:02:00Z")}`],
     });
+  });
+
+  it("wait out the app being unavailable as long as it says", async () => {
+    const { listeners } = await primedRelay();
+    relayAnswers = [
+      {
+        error: {
+          code: -32_603,
+          message: "Down for maintenance",
+          data: { code: "unavailable", retryAfterSeconds: 120 },
+        },
+      },
+    ];
+    await sync(listeners);
+    const source = await theSource();
+
+    expect([source.poll_at - Date.now(), source.failures]).toStrictEqual([
+      120_000, 1,
+    ]);
   });
 
   it.each([

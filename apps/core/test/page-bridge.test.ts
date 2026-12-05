@@ -23,7 +23,7 @@ import {
   stageFrame,
   sweepPageFrames,
 } from "../src/page-frame.ts";
-import { PageFrameRpc, PagesRpc } from "../src/pages-rpc.ts";
+import { PagesRpc } from "../src/pages-rpc.ts";
 import { versionPages } from "../src/pages.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -1515,7 +1515,7 @@ export const Route = createFileRoute("/")({ component: Notes });
     });
   });
 
-  it("serves no call of an App's server through a frame, nor on the connection", async () => {
+  it("serves an App's functions only as a frame's call of one request as text: none on the connection itself, and nothing else runs", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
     const raw = await openRawRpc(builder.session);
@@ -1526,7 +1526,15 @@ export const Route = createFileRoute("/")({ component: Notes });
       ["pages", "frame"],
       [app, ""],
     ]);
-    const called = rawOutcome(
+    // A request that isn't text: refused before core reads it.
+    const notText = rawOutcome(
+      await raw.pull(
+        raw.push(["pipeline", frame, ["call"], [[["addNote", "Call Acme"]]]])
+      )
+    );
+    // A name and its arguments, as a server's own method would take them:
+    // only a request the page's client writes is a call, and this is none.
+    const named = rawOutcome(
       await raw.pull(
         raw.push(["pipeline", frame, ["call"], ["addNote", [["Call Acme"]]]])
       )
@@ -1534,11 +1542,20 @@ export const Route = createFileRoute("/")({ component: Notes });
     raw.close();
 
     expect({
-      called:
-        typeof called === "object" && called !== null && "answered" in called,
+      notText,
+      named: z
+        .object({
+          answered: z.object({
+            result: z.object({ error: z.object({ code: z.string() }) }),
+          }),
+        })
+        .parse(named).answered.result.error.code,
       connection: "call" in PagesRpc.prototype,
-      frame: "call" in PageFrameRpc.prototype,
-    }).toStrictEqual({ called: false, connection: false, frame: false });
+    }).toStrictEqual({
+      notText: "page.invalid",
+      named: "contract.invalid_request",
+      connection: false,
+    });
   });
 
   it("refuses a value a key every object has carries in, a prototype and an error's own among them", async () => {

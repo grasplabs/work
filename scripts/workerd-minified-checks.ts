@@ -16,6 +16,12 @@
  *   bundled as core is, calls a real target's method and fails unless the
  *   view would be audited under its target's surface with the ID its
  *   parameter is named for.
+ * - Every class: a worker binds every Durable Object class core's
+ *   wrangler.jsonc binds, as the bundle exports it, and wakes one object of
+ *   each on plain workerd, where each loads its own code as its first
+ *   object is made (apps/core/src/lazy-object.ts). Its test fails naming
+ *   every class whose object didn't come up, with what it answered: a
+ *   class whose code fails to load, or that waits for ever as it loads.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -71,6 +77,43 @@ export default {
 `;
 
 /**
+ * A test that wakes one object of each of `bindings` and calls a method
+ * none has: each that answers so loaded its class and made its object,
+ * within a deadline.
+ */
+const objectsTest = (
+  bindings: readonly string[]
+): string => `export * from "./index.js";
+
+const bindings = ${JSON.stringify(bindings)};
+/** How long one object may take to come up. */
+const deadlineMs = 10_000;
+
+export default {
+  async test(_controller, env) {
+    const failed = [];
+    await Promise.all(
+      bindings.map(async (binding) => {
+        const answer = await Promise.race([
+          env[binding].getByName("minified-check").noSuchMethod().then(
+            () => "answered a method it doesn't have",
+            (error) => String(error?.message ?? error)
+          ),
+          new Promise((resolve) => setTimeout(() => resolve("no answer in time"), deadlineMs)),
+        ]);
+        if (!answer.includes("does not implement the method")) {
+          failed.push(\`\${binding}: \${answer}\`);
+        }
+      })
+    );
+    if (failed.length > 0) {
+      throw new Error(\`core's bundle has objects that don't come up: \${failed.join("; ")}\`);
+    }
+  },
+};
+`;
+
+/**
  * apps/core/minified-staff-audit.ts bundled into `out`/bundle as core is
  * bundled (apps/core/bundle.ts), with its settings.
  */
@@ -88,6 +131,12 @@ const bundleStaffAuditCheck = async (out: string): Promise<void> => {
  */
 export const checkMinified = async (out: string): Promise<void> => {
   writeFileSync(path.join(out, "names.test.js"), namesTest);
+  const objects = bundling.durable_objects.bindings;
+  writeFileSync(
+    path.join(out, "objects.test.js"),
+    objectsTest(objects.map(({ name }) => name))
+  );
+  mkdirSync(path.join(out, "objects-storage"), { recursive: true });
   await bundleStaffAuditCheck(path.join(out, "staff-audit-check"));
   const auditDir = path.join(out, "staff-audit-check", "bundle");
   const capnp = path.join(out, "minified-checks.capnp");
@@ -99,6 +148,8 @@ const config :Workerd.Config = (
   services = [
     (name = "names", worker = .names),
     (name = "staff-audit", worker = .staffAudit),
+    (name = "objects", worker = .objects),
+    (name = "objects-storage", disk = (path = "${path.join(out, "objects-storage")}", writable = true)),
   ],
 );
 
@@ -107,6 +158,30 @@ const names :Workerd.Worker = ${worker([
       `(name = "index.js", esModule = embed "index.js")`,
       ...bundledModules(out),
     ])};
+
+const objects :Workerd.Worker = (
+  modules = [${[
+    `(name = "objects.test.js", esModule = embed "objects.test.js")`,
+    `(name = "index.js", esModule = embed "index.js")`,
+    ...bundledModules(out),
+  ].join(", ")}],
+  compatibilityDate = "${bundling.compatibility_date}",
+  compatibilityFlags = ${JSON.stringify(bundling.compatibility_flags)},
+  durableObjectNamespaces = [${objects
+    .map(
+      ({ class_name: name }) =>
+        `(className = "${name}", uniqueKey = "${name}", enableSql = true)`
+    )
+    .join(", ")}],
+  durableObjectStorage = (localDisk = "objects-storage"),
+  bindings = [${[
+    ...objects.map(
+      ({ name, class_name: className }) =>
+        `(name = "${name}", durableObjectNamespace = "${className}")`
+    ),
+    `(name = "DURABLE_OBJECT_JURISDICTION", text = "none")`,
+  ].join(", ")}],
+);
 
 const staffAudit :Workerd.Worker = ${worker([
       `(name = "index.js", esModule = embed "staff-audit-check/bundle/index.js")`,

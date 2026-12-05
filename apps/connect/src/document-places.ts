@@ -1,3 +1,4 @@
+import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
 import {
   placeErrors,
@@ -73,7 +74,11 @@ const googleHost = "www.googleapis.com";
 
 /** Each provider's API, sent the token: only on its own host, over HTTPS. */
 const graph = readFromProvider({ name: "Microsoft Graph", hosts: [graphHost] });
-const googleDrive = { name: "Google Drive", hosts: [googleHost] };
+const googleDrive = {
+  name: "Google Drive",
+  hosts: [googleHost],
+  errors: googleErrors,
+};
 const drive = readFromProvider(googleDrive);
 const driveBytes = bytesFromProvider(googleDrive);
 
@@ -481,7 +486,8 @@ const sharePointBytes = async (
     signal: AbortSignal.timeout(downloadTimeoutMs),
   });
   if (!response.ok) {
-    const paused = await pausedFor("SharePoint", access, response);
+    // Microsoft names a rate limit by its status and headers alone.
+    const paused = await pausedFor("SharePoint", access, response, false);
     throw new SourceError(`SharePoint answered ${response.status}`, {
       status: response.status,
       ...(paused === undefined

@@ -8,13 +8,7 @@ import { decisionErrors } from "@grasp-os/shared/decisions";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { authErrors, errorPayloadSchema } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
-import {
-  appFunctionPath,
-  pageErrors,
-  pageLeaseHeader,
-  pageLimits,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { pageErrors, pageLimits } from "@grasp-os/shared/pages";
 import type {
   PageBundle,
   PreviewStart,
@@ -26,7 +20,7 @@ import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
-import { answerInWords, codeText, inWords } from "../error-words.ts";
+import { answerInWords, inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
 import { inTime, StageTimeoutError } from "./frame-stages.ts";
@@ -86,8 +80,8 @@ import type { FrameLink } from "./tab-link.ts";
 //
 // A frame is for the person its page's connection was first made for
 // (core-connection.ts). When the browser's session turns out to be someone
-// else's (a connection made again, or a function call core refused with
-// `auth.principal_changed`), or ends, the frame is stopped and emptied,
+// else's (a connection made again, or a streaming call or file request core
+// refused with `auth.principal_changed`), or ends, the frame is stopped and emptied,
 // so nothing the page held for the first person, such as their data or
 // a save it would send again, is left on the page or sent as the next.
 //
@@ -294,7 +288,13 @@ type FrameApi = Awaited<ReturnType<Session["pages"]["frame"]>>;
  * `close` lets go of it, and core of everything the frame followed
  * through it; nothing is asked for once it is closed.
  */
-interface FrameHold {
+export interface FrameHold {
+  /**
+   * Asks core for it now, ahead of the frame's first call, which then
+   * finds it asked (`use`). One refused is asked again by that call, which
+   * hears why.
+   */
+  ask: () => void;
   use: <T>(run: (frame: FrameApi) => Promise<T>) => Promise<T>;
   /**
    * Sends one of the frame's plain requests as the link's person: `send`
@@ -305,6 +305,8 @@ interface FrameHold {
   asPerson: <T>(send: (person: string) => Promise<T>) => Promise<T>;
   /** The link's session, refused as `person` is. */
   session: () => Promise<Session>;
+  /** One call of the frame's App over `use`, its connection kept checked meanwhile. */
+  call: (request: string) => Promise<unknown>;
   close: () => void;
 }
 
@@ -324,7 +326,7 @@ const letGo = async (frame: Promise<FrameApi>): Promise<void> => {
   }
 };
 
-const holdFrame = (
+export const holdFrame = (
   link: FrameLink,
   { app, lease }: Pick<PageBundle, "app" | "lease">
 ): FrameHold => {
@@ -369,15 +371,25 @@ const holdFrame = (
     const { frame } = held;
     return await whileOpen(async () => await frame);
   };
+  const inFrame: FrameHold["use"] = async (run) => {
+    const frame = await current();
+    if (closed) {
+      throw frameClosedError();
+    }
+    // In this same turn, as `asPerson`: nothing stops the frame between.
+    return await run(frame);
+  };
   return {
-    use: async (run) => {
-      const frame = await current();
-      if (closed) {
-        throw frameClosedError();
-      }
-      // In this same turn, as `asPerson`: nothing stops the frame between.
-      return await run(frame);
+    ask: () => {
+      void (async () => {
+        try {
+          await current();
+        } catch {
+          // The frame's first call asks again, and hears why.
+        }
+      })();
     },
+    use: inFrame,
     asPerson: async (send) => {
       if (closed) {
         throw frameClosedError();
@@ -390,6 +402,17 @@ const holdFrame = (
       return await send(person);
     },
     session: async () => await whileOpen(async () => await link.session()),
+    call: async (request) => {
+      // A socket that dies under the call without saying so is let go of
+      // (`FrameLink.keepAlive`), and the call fails as one whose answer
+      // was lost, which the frame's client sends again under its key.
+      const checked = link.keepAlive();
+      try {
+        return await inFrame(async (frame) => await frame.call(request));
+      } finally {
+        checked();
+      }
+    },
     close: () => {
       closed = true;
       const last = held;
@@ -443,7 +466,7 @@ const refusalCodeOf = async (response: Response): Promise<unknown> => {
  * What core's answer to one of a frame's file requests means for the
  * frame: someone else's session (`principal-changed`), a refusal for the
  * build it runs (`build`, which the page then asks core about at once, as
- * for a function call), or nothing.
+ * for a refused call), or nothing.
  */
 export const fileRefusal = async (
   response: Response
@@ -464,68 +487,6 @@ export const fileRefusal = async (
 const refusedForBuild = (error: unknown): boolean => {
   const code = pageErrors.codeOf(error);
   return code === "page.unreviewed" || code === "page.revoked";
-};
-
-/**
- * A failure that isn't core's refusal (offline, a cut connection, a
- * proxy's page), as the frame gets it: a coded error, never what was
- * thrown or what the response held.
- */
-const callFailed = (): Error =>
-  Object.assign(new Error("The call failed."), {
-    code: "internal.unexpected",
-  });
-
-/**
- * Calls one of `app`'s functions with `request`, as the frame sent it,
- * for the build `lease` names and the person the frame was opened for
- * (core's page-calls.ts): a plain request, so core bounds its
- * bytes as it reads them. Core's answer, or its refusal as an error with
- * its code: `auth.principal_changed` when the browser's session is no
- * longer `person`'s.
- */
-export const callFunction = async (
-  app: string,
-  { lease, person }: { lease: string; person: string },
-  request: string
-): Promise<unknown> => {
-  let response: Response;
-  let answer: unknown;
-  try {
-    response = await fetch(`${appFunctionPath}/${encodeURIComponent(app)}`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "content-type": "application/json",
-        [pageLeaseHeader]: lease,
-        [pagePersonHeader]: person,
-      },
-      body: request,
-    });
-    answer = await response.json();
-  } catch {
-    throw callFailed();
-  }
-  if (response.ok) {
-    // An App function's own failure comes back in a 200 answer.
-    return answerInWords(answer);
-  }
-  const payload = errorPayloadSchema.safeParse(answer);
-  if (!payload.success) {
-    throw callFailed();
-  }
-  // Of the details, only how long to wait before asking again: what the
-  // page's client needs to wait for its budget.
-  const retryAfterMs = payload.data.details?.retryAfterMs;
-  throw Object.assign(
-    new Error(codeText(payload.data.code, payload.data.message)),
-    {
-      code: payload.data.code,
-      ...(typeof retryAfterMs === "number"
-        ? { details: { retryAfterMs } }
-        : {}),
-    }
-  );
 };
 
 /** What core pushes a query's subscriber: a refusal ends it. */
@@ -660,11 +621,13 @@ const appTarget = (
       void checkDeliveryNow(hold, refused);
     }
   };
-  const framed = async <T>(
-    run: (frame: FrameApi) => Promise<T>
-  ): Promise<T> => {
+  /**
+   * What `send`, of the frame's way to its App, answers: its failure as
+   * the frame gets it, core asked about the build once it refused it.
+   */
+  const refusing = async <T>(send: () => Promise<T>): Promise<T> => {
     try {
-      return await hold.use(run);
+      return await send();
     } catch (error) {
       if (refusedForBuild(error)) {
         // The frame gets the refusal as it is; whether to stop it is
@@ -680,6 +643,8 @@ const appTarget = (
       throw inWords(error);
     }
   };
+  const framed = async <T>(run: (frame: FrameApi) => Promise<T>): Promise<T> =>
+    await refusing(async () => await hold.use(run));
   /**
    * One of the frame's plain requests, as the link's person: it waits for
    * a connection being made again, which fails when it is someone else's,
@@ -701,9 +666,7 @@ const appTarget = (
   };
   return {
     callFunction: async (request) =>
-      await plain(
-        async (person) => await callFunction(app, { lease, person }, request)
-      ),
+      answerInWords(await refusing(async () => await hold.call(request))),
     streamFunction: async (what, request, onFrame, onEnded) =>
       await plain(
         async (person) =>
@@ -878,7 +841,8 @@ const releaseWatch = async (
  * A preview of the App's draft: what its page reports to the agent; it
  * starts no workflow run, finds none, and follows none. Its function
  * calls, streams and live queries go where every page's go, under the
- * bundle's lease, which names the App's draft (core's page-calls.ts): they
+ * bundle's lease, through `frameHold` (made as the frame's start asked
+ * for it), which names the App's draft (core's page-calls.ts): they
  * run on the draft as it is, on the App's preview's test data. A version of the draft opened read-only has no lease:
  * nothing it calls runs (`app.preview_outdated`).
  *
@@ -889,14 +853,15 @@ const releaseWatch = async (
 export const previewTarget = (
   link: FrameLink,
   bundle: PreviewBundle,
+  frameHold: FrameHold | undefined,
   location: FrameLocation,
   follow?: PreviewFollow
-): FrameTarget & { moved: (at: PreviewAt) => void; close: () => void } => {
+): FrameTarget & { moved: (at: PreviewAt) => void } => {
   const { app, lease } = bundle;
   const hold =
-    lease === undefined
+    lease === undefined || frameHold === undefined
       ? undefined
-      : { lease, frame: holdFrame(link, { app, lease }) };
+      : { lease, frame: frameHold };
   /** The frame's hold and lease: a version opened read-only calls nothing. */
   const leased = (): { lease: string; frame: FrameHold } => {
     if (hold === undefined) {
@@ -994,15 +959,13 @@ export const previewTarget = (
         }
       }
     },
-    close: () => {
-      hold?.frame.close();
-    },
     callFunction: async (request) => {
-      const held = leased();
-      const answer = await held.frame.asPerson(
-        async (person) =>
-          await callFunction(app, { lease: held.lease, person }, request)
-      );
+      let answer: unknown;
+      try {
+        answer = answerInWords(await leased().frame.call(request));
+      } catch (error) {
+        throw inWords(error);
+      }
       if (failedByDraft(answer)) {
         follow?.problem();
       }
@@ -1086,8 +1049,17 @@ export const previewTarget = (
   };
 };
 
-/** Which build a frame runs, and the App's name to show around it. */
-type FrameCode = Pick<PageBundle, "name" | "artifact" | "frameToken">;
+/**
+ * Which build a frame runs, of which App, the App's name to show around
+ * it, and core's lease for it, if it has one (a version of a draft opened
+ * read-only has none).
+ */
+type FrameCode = Pick<
+  PageBundle,
+  "app" | "name" | "artifact" | "frameToken"
+> & {
+  lease?: string | undefined;
+};
 
 /** What a frame's bridge reaches, and what runs once its page does. */
 interface Connected {
@@ -1116,13 +1088,15 @@ interface FrameSource<Bundle extends FrameCode> {
   /** The tab's connection, which the frame goes over (`tabLink`). */
   core: CoreConnection;
   /**
-   * What the frame's bridge reaches on the tab's `link`: `refused` stops
+   * What the frame's bridge reaches on the tab's `link`, through `hold`,
+   * the frame's way to its App for a leased build: `refused` stops
    * the frame (core no longer hands its build the data, or the browser's
    * session is someone else's), and `cleanups` stop what it starts.
    */
   connect: (
     link: FrameLink,
     bundle: Bundle,
+    hold: FrameHold | undefined,
     refused: (reason: Refused) => void,
     cleanups: (() => void)[],
     /**
@@ -1262,6 +1236,20 @@ const runFrame = <Bundle extends FrameCode>(
     if (stopped.signal.aborted) {
       return;
     }
+    // The frame's way to its App, for a leased build: asked for now,
+    // beside the frame's document, so the frame's first call finds it
+    // asked rather than wait a round for it.
+    const { lease } = bundle;
+    const hold =
+      lease === undefined
+        ? undefined
+        : holdFrame(link, { app: bundle.app, lease });
+    if (hold !== undefined) {
+      cleanups.push(() => {
+        hold.close();
+      });
+      hold.ask();
+    }
     let running: Connected["running"];
     const started = await startFrame(frame, bundle, stopped.signal, {
       ready: () => {
@@ -1276,6 +1264,7 @@ const runFrame = <Bundle extends FrameCode>(
         const connected = source.connect(
           link,
           bundle,
+          hold,
           refused,
           cleanups,
           acts.take
@@ -1372,14 +1361,14 @@ export const appPage = (
 ): Omit<FrameSource<PageBundle>, "core"> => ({
   openMs: pageLimits.openMs,
   open: async (session) => await session.pages.open(app),
-  connect: (link, bundle, refused, cleanups, acted = () => false) => {
-    const hold = holdFrame(link, bundle);
-    cleanups.push(() => {
-      hold.close();
-    });
+  connect: (link, bundle, hold, refused, cleanups, acted = () => false) => {
+    // A page's build is always leased (`PageBundle.lease`), so held.
+    if (hold === undefined) {
+      throw new Error("A page's frame is held for its lease.");
+    }
     // A request of core's own channels (files, links), as the page sends
-    // it: one refused as someone else's, or for the build, is handled as
-    // a function call's is.
+    // it: one refused as someone else's stops the frame, and one refused
+    // for the build has the page ask core about it.
     const coreFetch = async (
       path: string,
       init: RequestInit
@@ -1401,8 +1390,7 @@ export const appPage = (
       target: appTarget(bundle, refused, hold, confirm, opening, acted),
       // Core's file channel, under the page's lease, with the person's
       // session: a plain request of the page's own origin, naming the
-      // person the frame is for. One core refuses as someone else's, or
-      // for the build, is handled as a function call's is.
+      // person the frame is for, refused as `coreFetch` handles it.
       files: fileChannel({
         app,
         lease: bundle.lease,
@@ -1552,11 +1540,9 @@ export const previewPage = (
         await session.apps.preview.open(app, point, version),
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
-      connect: (link, bundle, _refused, cleanups) => {
+      connect: (link, bundle, hold, _refused, cleanups) => {
         if (bundle.refresh === undefined || tellings === undefined) {
-          const target = previewTarget(link, bundle, location);
-          cleanups.push(target.close);
-          return { target };
+          return { target: previewTarget(link, bundle, hold, location) };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
         const updates = new PreviewUpdates(
@@ -1586,7 +1572,7 @@ export const previewPage = (
           }
         );
         ({ health } = updates);
-        const target = previewTarget(link, bundle, location, {
+        const target = previewTarget(link, bundle, hold, location, {
           problem: () => {
             updates.problem();
           },
@@ -1616,7 +1602,6 @@ export const previewPage = (
         cleanups.push(() => {
           tellings.listener = undefined;
           updates.close();
-          target.close();
         });
         return { target };
       },

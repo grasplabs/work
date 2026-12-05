@@ -27,9 +27,11 @@
  * for it (`channelCredentialPlaceholder`).
  */
 import { SlackAdapter } from "@chat-adapter/slack";
+import { platformNameSchema } from "@grasp-os/shared/channel-accounts";
 import { channelCredentialPlaceholder } from "@grasp-os/shared/connect";
 import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";
+import { z } from "zod";
 
 import { connectSend, throughConnect } from "./through-connect.ts";
 
@@ -122,6 +124,64 @@ const slackLogger: Logger = {
   },
 };
 
+type Send = ReturnType<typeof connectSend>;
+
+/** A `users.info` answer with a profile, whatever else it holds. */
+const profileAnswerSchema = z.looseObject({
+  user: z.looseObject({ profile: z.looseObject({}) }),
+});
+
+/**
+ * `answer` to a request to `url`, with no address in it: a `users.info`
+ * answer loses its profile's `email`. The adapter keeps every profile it
+ * reads in chat state for days, and hands it on with each message; only
+ * the door's own read of a sender needs the address (`slackSenderOf`),
+ * so the adapter never sees one, and no store needs clearing of it.
+ */
+const withoutAddress = async (
+  url: string,
+  answer: Response
+): Promise<Response> => {
+  if (
+    new URL(url).pathname !== "/api/users.info" ||
+    !answer.ok ||
+    answer.headers.get("content-type")?.includes("json") !== true
+  ) {
+    return answer;
+  }
+  const body: unknown = await answer.json();
+  const parsed = profileAnswerSchema.safeParse(body);
+  const headers = new Headers(answer.headers);
+  headers.delete("content-length");
+  if (!parsed.success) {
+    return Response.json(body, { status: answer.status, headers });
+  }
+  const { user } = parsed.data;
+  const { email: _, ...profile } = user.profile;
+  return Response.json(
+    { ...parsed.data, user: { ...user, profile } },
+    { status: answer.status, headers }
+  );
+};
+
+/** Each env's send for the adapter: one function per env, as `connectSend` keeps. */
+const adapterSends = new WeakMap<Env, Send>();
+
+/** How the adapter sends through connect: as `connectSend`, its answers {@link withoutAddress}. */
+const adapterSendOf = (env: Env): Send => {
+  const kept = adapterSends.get(env);
+  if (kept !== undefined) {
+    return kept;
+  }
+  const send = connectSend(env, "slack");
+  const adapterSend: Send = async (input, init) => {
+    const request = new Request(input, init);
+    return await withoutAddress(request.url, await send(request));
+  };
+  adapterSends.set(env, adapterSend);
+  return adapterSend;
+};
+
 /**
  * Slack's adapter for this client's app, every request it is handed checked
  * by {@link verifiedSlackRequest}. Slack's Web API client sends through
@@ -129,10 +189,11 @@ const slackLogger: Logger = {
  * ({@link throughConnect}), which sends it on with the bot's token in
  * place of the placeholder, or refuses it. Connect waits out
  * Slack's rate limits itself, so the client tries nothing again; nor does
- * the adapter stream, which Slack's streaming methods would need.
+ * the adapter stream, which Slack's streaming methods would need. It
+ * never sees anyone's address ({@link withoutAddress}).
  */
 export const slackAdapter = (env: Env): SlackAdapter => {
-  const send = connectSend(env, "slack");
+  const send = adapterSendOf(env);
   return new SlackAdapter({
     webhookVerifier: async (request, body) =>
       await verifiedSlackRequest(env, request, body),
@@ -146,4 +207,120 @@ export const slackAdapter = (env: Env): SlackAdapter => {
       requestInterceptor: (config) => throughConnect(config, send),
     },
   });
+};
+
+/**
+ * A Slack member as `users.info` answers for them (Slack's user object),
+ * as far as the door reads it: their names, their address and whether
+ * Slack confirmed it, and what kind of account it is.
+ */
+const slackUserSchema = z.object({
+  ok: z.literal(true),
+  user: z.object({
+    name: z.string().optional(),
+    real_name: z.string().optional(),
+    deleted: z.boolean().optional(),
+    is_bot: z.boolean().optional(),
+    is_restricted: z.boolean().optional(),
+    is_ultra_restricted: z.boolean().optional(),
+    is_stranger: z.boolean().optional(),
+    is_external: z.boolean().optional(),
+    is_email_confirmed: z.boolean().optional(),
+    profile: z
+      .object({
+        real_name: z.string().optional(),
+        display_name: z.string().optional(),
+        email: z.string().optional(),
+      })
+      .optional(),
+  }),
+});
+
+/**
+ * Who a Slack sender is, as the door decides whether to send them a link:
+ * one of the company's own people, with their name and the address Slack
+ * confirmed for them; or why not. `notAPerson`: a bot, or a deactivated
+ * account. `noAddress`: Slack gave none (the client's Slack app may not
+ * read addresses). `unconfirmed`: they never confirmed it. `failed`: Slack
+ * couldn't be asked.
+ */
+export type SlackSender =
+  | { kind: "person"; name: string; email: string }
+  | {
+      kind:
+        | "guest"
+        | "otherCompany"
+        | "notAPerson"
+        | "noAddress"
+        | "unconfirmed"
+        | "failed";
+    };
+
+const nameMaxLength = 100;
+
+/**
+ * What to call them: their real name, else their display name, else their
+ * handle, else their id, as one line cut to what a name may be, so a name
+ * never keeps a link from being sent.
+ */
+const nameOf = (
+  userId: string,
+  user: z.infer<typeof slackUserSchema>["user"]
+): string => {
+  const name =
+    [
+      user.real_name,
+      user.profile?.real_name,
+      user.profile?.display_name,
+      user.name,
+    ]
+      .map((each) => (each ?? "").replaceAll(/\p{Cc}+/gu, " ").trim())
+      .find((each) => each !== "") ?? userId;
+  return platformNameSchema.parse(name.slice(0, nameMaxLength));
+};
+
+/** Who Slack says `userId` is, read with `users.info` through connect, as the bot. */
+export const slackSenderOf = async (
+  env: Env,
+  userId: string
+): Promise<SlackSender> => {
+  let answer: unknown;
+  try {
+    const response = await connectSend(env, "slack")(
+      "https://slack.com/api/users.info",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${channelCredentialPlaceholder}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ user: userId }).toString(),
+      }
+    );
+    answer = response.ok ? await response.json() : undefined;
+  } catch {
+    answer = undefined;
+  }
+  const parsed = slackUserSchema.safeParse(answer);
+  if (!parsed.success) {
+    return { kind: "failed" };
+  }
+  const { user } = parsed.data;
+  if (user.deleted === true || user.is_bot === true) {
+    return { kind: "notAPerson" };
+  }
+  if (user.is_stranger === true || user.is_external === true) {
+    return { kind: "otherCompany" };
+  }
+  if (user.is_restricted === true || user.is_ultra_restricted === true) {
+    return { kind: "guest" };
+  }
+  const email = z.email().safeParse(user.profile?.email);
+  if (!email.success) {
+    return { kind: "noAddress" };
+  }
+  if (user.is_email_confirmed !== true) {
+    return { kind: "unconfirmed" };
+  }
+  return { kind: "person", name: nameOf(userId, user), email: email.data };
 };

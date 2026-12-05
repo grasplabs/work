@@ -143,6 +143,68 @@ const keyOf = (node: ExpressionNode): string | number => {
 const identifier = (name: string): Code => ({ type: "Identifier", name });
 
 /**
+ * The parameter a guard (`bound`) holds its value under. No root or
+ * callback parameter can take it, as none starts with `$`; a guard inside
+ * another's rest holds its own value under it, which only that rest reads.
+ */
+const heldName = "$value";
+
+/** `value == null ? void 0 : rest`. */
+const present = (value: Code, rest: Code): Code => ({
+  type: "Conditional",
+  test: {
+    type: "Binary",
+    operator: "==",
+    left: value,
+    right: { type: "Null" },
+  },
+  // `void 0`, not `undefined`: a callback's parameter may be named
+  // `undefined`.
+  consequent: {
+    type: "Unary",
+    operator: "void",
+    argument: { type: "Number", value: 0 },
+  },
+  alternate: rest,
+});
+
+/**
+ * `rest` if `value` is a value, `undefined` if it is null or undefined:
+ * `($value => $value == null ? void 0 : rest)(value)`, `rest` reading
+ * `value` as `$value`. `value` is evaluated once and written once.
+ */
+const bound = (value: Code, rest: Code): Code => ({
+  type: "Call",
+  callee: {
+    type: "Arrow",
+    params: [heldName],
+    body: present(identifier(heldName), rest),
+  },
+  arguments: [value],
+});
+
+/**
+ * Whether `code` is a name and fields read from it (`args.a?.b[0]`), no
+ * call: what TypeScript narrows where a test reads it, and what reads
+ * nothing but its fields when read again.
+ */
+const isReference = (code: Code): boolean => {
+  let at = code;
+  for (;;) {
+    if (at.type === "Identifier") {
+      return true;
+    }
+    if (at.type === "Member" || at.type === "Index") {
+      at = at.object;
+    } else if (at.type === "Parenthesized") {
+      at = at.expression;
+    } else {
+      return false;
+    }
+  }
+};
+
+/**
  * A read of one of the roots: `steps.extract.output.total` is root
  * `steps` and path `["extract", "output", "total"]`, up to its first
  * call or computed step. What a caller holds an expression's reads to
@@ -330,9 +392,13 @@ class Lowering {
 
   /**
    * The base of the chain `node` and its links, from the base out. With
-   * `parentheses`, a chain in parentheses is a base of its own: `(a?.b).c`
-   * reads `.c` of what `a?.b` gives, `undefined` included, and throws
-   * there.
+   * `parentheses`, a chain in parentheses is a base of its own where a
+   * link without `?.` follows it: `(a?.b).c` reads `.c` of what `a?.b`
+   * gives, `undefined` included, and throws there. Before a `?.` the
+   * parentheses change nothing (`(a?.b)?.c` reads as `a?.b?.c`: what
+   * short-circuits inside gives `undefined`, which the `?.` short-circuits
+   * on), so the chain goes on through them, and TypeScript narrows it
+   * whole.
    */
   private linksOf(
     node: Expression,
@@ -341,7 +407,12 @@ class Lowering {
     const links: Link[] = [];
     let base = node;
     for (;;) {
-      if (parentheses && base !== node && this.parenthesized.has(base)) {
+      if (
+        parentheses &&
+        base !== node &&
+        this.parenthesized.has(base) &&
+        links[0]?.optional !== true
+      ) {
         return { base, links };
       }
       if (base.type === "MemberExpression") {
@@ -414,43 +485,45 @@ class Lowering {
    * `links` applied to `value`, in order, as JavaScript reads them: a `?.`
    * short-circuits the rest natively. A field of an inherited function's
    * name is `$own(value, "name")`, a call, which a `?.` before it can't
-   * short-circuit past: from such a `?.` on, the chain is
-   * `(value == null ? undefined : <the rest>)`, so it reads exactly as
-   * JavaScript would. An expression is pure, so reading `value` twice
-   * reads the same.
+   * short-circuit past. So each `?.` before such a field is guarded, and
+   * the chain reads exactly as JavaScript would:
+   *
+   * - While the chain is still a reference (`isReference`: `args.a?.b`),
+   *   its `?.` stay native and one test covers them all, on the
+   *   reference before the last of them: `(args.a == null ? void 0 :
+   *   <the rest on args.a?.b>)` (`present`), which TypeScript narrows,
+   *   so the rest may read `args.a.b` again as the source did.
+   * - From then on, each value is bound once:
+   *   `($value => $value == null ? void 0 : <the rest on $value>)(value)`
+   *   (`bound`), evaluated once and written once.
+   *
+   * Only the reference is written twice, once a chain, and it holds no
+   * call: the code grows by the same length with each link, never
+   * doubling with each `?.`.
    */
   private links(value: Code, links: readonly Link[]): Code {
+    const lastOwn = links.findLastIndex((link) => isOwnLink(link));
+    // The reference the one test reads, if any; the values bound after it,
+    // outermost first.
+    let tested: Code | undefined;
+    const held: Code[] = [];
     let applied = value;
     for (const [index, link] of links.entries()) {
-      const rest = links.slice(index);
-      if (link.optional && rest.some((each) => isOwnLink(each))) {
-        return {
-          type: "Parenthesized",
-          expression: {
-            type: "Conditional",
-            test: {
-              type: "Binary",
-              operator: "==",
-              left: applied,
-              right: { type: "Null" },
-            },
-            // `void 0`, not `undefined`: a callback's parameter may be
-            // named `undefined`.
-            consequent: {
-              type: "Unary",
-              operator: "void",
-              argument: { type: "Number", value: 0 },
-            },
-            alternate: this.links(applied, [
-              { ...link, optional: false },
-              ...links.slice(index + 1),
-            ]),
-          },
-        };
+      const guarded = link.optional && index <= lastOwn;
+      if (guarded && held.length === 0 && isReference(applied)) {
+        tested = applied;
+        applied = this.link(applied, link);
+      } else if (guarded) {
+        held.push(applied);
+        applied = this.link(identifier(heldName), { ...link, optional: false });
+      } else {
+        applied = this.link(applied, link);
       }
-      applied = this.link(applied, link);
     }
-    return applied;
+    for (const heldValue of held.toReversed()) {
+      applied = bound(heldValue, applied);
+    }
+    return tested === undefined ? applied : present(tested, applied);
   }
 
   /** `link` applied to `value`. */

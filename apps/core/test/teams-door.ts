@@ -37,6 +37,7 @@ import {
   teamsBot,
 } from "./connect-providers.ts";
 import type { Idp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -319,7 +320,10 @@ export const turnOverIn = async (
     async () => {
       await kept();
       const live = await runInDurableObject(object, (instance: object) => {
-        const conversation: unknown = Reflect.get(instance, "conversation");
+        const conversation: unknown = Reflect.get(
+          objectIn(instance),
+          "conversation"
+        );
         return typeof conversation === "object" && conversation !== null
           ? Reflect.get(conversation, "live") !== undefined
           : true;
@@ -759,7 +763,7 @@ export const conversationAnswered = async (turn: {
 
 /** An object's env, as a test reaches into it. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The object has no env");
   }

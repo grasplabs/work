@@ -6,6 +6,8 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { auditedBatch } from "../audit-outbox.ts";
 import { eraseSources, runSource } from "../brain-next-origins.ts";
+import { sweptBoth, sweptNothing } from "../cleanup.ts";
+import type { Swept } from "../cleanup.ts";
 import {
   workflowResourceParams,
   workflowStartReceipts,
@@ -38,7 +40,8 @@ import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
 // - the engine's record, by the engine itself: every run is created with
 //   the retention as its instance's own (engine.ts), which covers every
 //   way an instance ends (completed, terminated, errored);
-// - the rest by the 15-minute clock (`sweepWorkflowStartDetails`): a start
+// - the rest by the clock's daily cleanup (`sweepWorkflowStartDetails`),
+//   again a minute on while a run leaves more than it may clear: a start
 //   receipt's input and the parameter values it froze, once it was
 //   admitted that long ago and the run it admitted, if any, ended that
 //   long ago (the run reads them from the receipt until it ends:
@@ -248,7 +251,7 @@ const unnamedSql = (runId: SQLiteColumn): SQL =>
  * that froze its key is admitted only while it keeps its evidence
  * (workflow-starts.ts), so none of them is named again meanwhile.
  */
-const keptEvidenceReleased = async (env: Env): Promise<void> => {
+const keptEvidenceReleased = async (env: Env): Promise<Swept> => {
   const db = drizzle(env.DB);
   const picked = await db
     .select({ runId: keptRunEvidence.runId })
@@ -257,18 +260,21 @@ const keptEvidenceReleased = async (env: Env): Promise<void> => {
     .orderBy(asc(keptRunEvidence.runId))
     .limit(releasedPerSweep);
   if (picked.length === 0) {
-    return;
+    return sweptNothing;
   }
   const ids = JSON.stringify(picked.map(({ runId }) => runId));
   const released = (runId: SQLiteColumn): SQL =>
     sql`${runId} IN (SELECT value FROM json_each(${ids})) AND ${unnamedSql(runId)}`;
-  await db.batch([
+  const deleted = await db.batch([
     db.delete(runBrainVersions).where(released(runBrainVersions.runId)),
     db.delete(runBrainMemories).where(released(runBrainMemories.runId)),
     db.delete(runChatSources).where(released(runChatSources.runId)),
     db.delete(runStateWriters).where(released(runStateWriters.runId)),
     db.delete(keptRunEvidence).where(released(keptRunEvidence.runId)),
   ]);
+  // What the last statement deleted: the marks, one a run released.
+  const marks = deleted.at(-1)?.meta.changes ?? 0;
+  return { done: marks, full: marks === releasedPerSweep };
 };
 
 /**
@@ -431,9 +437,9 @@ const paramValuesRemoved = async (
   db: DrizzleD1Database,
   before: Date,
   now: Date
-): Promise<void> => {
+): Promise<Swept> => {
   const params = workflowResourceParams;
-  await db
+  const removed = await db
     .update(params)
     .set({ values: null, valuesRemovedAt: now })
     .where(
@@ -449,6 +455,10 @@ const paramValuesRemoved = async (
           ORDER BY replaced.set_at
           LIMIT ${startDetailsPerSweep})`
     );
+  return {
+    done: removed.meta.changes,
+    full: removed.meta.changes === startDetailsPerSweep,
+  };
 };
 
 /**
@@ -468,9 +478,10 @@ export const sweepWorkflowStartDetails = async (
   env: Env,
   before: Date,
   now: Date
-): Promise<void> => {
+): Promise<Swept> => {
   const db = drizzle(env.DB);
   let swept = 0;
+  let rest = sweptNothing;
   let after: DueStart | undefined;
   // What follows the starts needs neither connect nor the Brain: it runs
   // even when a page of starts failed on one of them.
@@ -491,19 +502,21 @@ export const sweepWorkflowStartDetails = async (
       after = page.at(-1);
     }
   } finally {
-    await paramValuesRemoved(db, before, now);
+    const values = await paramValuesRemoved(db, before, now);
     // The snapshots no start or test run names any more.
-    await orphanedSnapshotsRemoved(db);
+    const snapshots = await orphanedSnapshotsRemoved(db);
     // And the evidence kept of runs no key of what workflows keep names.
-    await keptEvidenceReleased(env);
+    const evidence = await keptEvidenceReleased(env);
+    rest = sweptBoth(values, sweptBoth(snapshots, evidence));
   }
+  return sweptBoth({ done: swept, full: swept === startDetailsPerSweep }, rest);
 };
 
 /**
  * Removes what core keeps of what independent workflows' runs read, once
  * the run retention before `now` is over (`sweepWorkflowStartDetails`).
  */
-export const sweepRunDetails = async (env: Env, now: Date): Promise<void> => {
+export const sweepRunDetails = async (env: Env, now: Date): Promise<Swept> => {
   const before = new Date(now.getTime() - runRetentionDays * dayMs);
-  await sweepWorkflowStartDetails(env, before, now);
+  return await sweepWorkflowStartDetails(env, before, now);
 };

@@ -49,7 +49,7 @@ import { routeMember } from "./staff-audit.ts";
 // page-picture.ts, app-picture-samples.ts) and hands core the bytes
 // (`setPicture`). Each picture is its own object in the files bucket under
 // a new ID (`pictureKey`); the version's row names it, and only that one is
-// served.
+// served, at a path with its ID (`appPicturePath`), so a browser keeps it.
 //
 // Threat model:
 // - Data in the picture: the prompt holds the sealed manifest's declared
@@ -74,7 +74,10 @@ import { routeMember } from "./staff-audit.ts";
 // - Reading it: only someone signed in who may open the App (`appFor`),
 //   Grasp staff as an admin, their asking audited (`routeMember`); guests
 //   are nobody to it. Removing the App deletes its pictures
-//   (app-removal.ts).
+//   (app-removal.ts). Each browser keeps what it was shown (`private`,
+//   never a shared cache): someone who lost the App can still find a
+//   picture they saw in their own browser's files, but the overview no
+//   longer names it, and it shows made-up records, never the App's data.
 // - Going unrecorded: each set is one audit event in the batch that names
 //   it.
 
@@ -186,7 +189,7 @@ export const setPicture = async (
     }
     throw appErrors.create("app.conflict");
   }
-  return appPicturePath(app, version);
+  return appPicturePath(app, version, picture);
 };
 
 /** The picture `version` of App `app` has, or null while it has none. */
@@ -223,9 +226,9 @@ export const deletePictures = async (env: Env, app: AppId): Promise<void> => {
   }
 };
 
-/** `/api/app-pictures/<app>/<version>`: a picture of an App version. */
+/** `/api/app-pictures/<app>/<version>/<picture>`: a picture of an App version. */
 const picturePattern = new RegExp(
-  `^${appPicturesPrefix}(?<app>[^/]+)/(?<version>[1-9]\\d{0,8})$`,
+  `^${appPicturesPrefix}(?<app>[^/]+)/(?<version>[1-9]\\d{0,8})/(?<picture>[^/]+)$`,
   "u"
 );
 
@@ -260,8 +263,9 @@ const mayOpen = async (
 
 /**
  * The picture of an App version, to a signed-in member who may open the
- * App, as the type core found, never kept by the browser. Anyone not
- * signed in is told to; anyone else, and any version without one, is not
+ * App, as the type core found, kept by their browser: the path names the
+ * picture, so what it serves never changes. Anyone not signed in is told
+ * to; anyone else, and any picture the version doesn't name, is not
  * found. Undefined for any other path.
  */
 export const appPictureResponse = async (
@@ -278,7 +282,8 @@ export const appPictureResponse = async (
     errorResponse(404, requestErrors.create("request.not_found"), requestId);
   const app = decoded(match.app ?? "");
   const version = Number(match.version);
-  if (request.method !== "GET" || app === undefined) {
+  const picture = decoded(match.picture ?? "");
+  if (request.method !== "GET" || app === undefined || picture === undefined) {
     return notFound();
   }
   const person = await routeMember(
@@ -305,9 +310,9 @@ export const appPictureResponse = async (
     .get();
   // The one the row names now, never another set's.
   const kept =
-    row?.picture === null || row?.picture === undefined
-      ? null
-      : await env.FILES.get(pictureKey(id, version, row.picture));
+    row?.picture === picture
+      ? await env.FILES.get(pictureKey(id, version, picture))
+      : null;
   // Its type as it was found, kept with these very bytes.
   const type = kept?.httpMetadata?.contentType;
   if (kept === null || type === undefined || !isPictureType(type)) {
@@ -320,7 +325,7 @@ export const appPictureResponse = async (
     headers: {
       "content-type": type,
       "content-length": String(kept.size),
-      "cache-control": "private, no-store",
+      "cache-control": "private, max-age=31536000, immutable",
     },
   });
 };

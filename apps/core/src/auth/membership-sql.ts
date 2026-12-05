@@ -4,7 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { accounts, memberRemovals, members } from "../db/core/schema.ts";
+import { accounts, members, users } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { staffAccessOnSql } from "../staff-access.ts";
 import { providerIds, signInConfig } from "./config.ts";
@@ -16,21 +16,44 @@ import { providerIds, signInConfig } from "./config.ts";
 /** The deployment's one organization, seeded by migration 0318. */
 export const organizationId = "organization";
 
+/** `users`, as `notBanned` reads it: apart from any caller's. */
+const standingUser = alias(users, "standing_user");
+
 /**
- * That an admin hasn't removed `userId` (an ID, or the column holding one)
- * from the organization, as a SQL condition. A removal is kept after the
- * membership goes, so every read and write of a membership checks it:
- * nothing brings a removed person back.
+ * That `userId` (an ID, or the column holding one) isn't banned, as a SQL
+ * condition: neither removed by an admin nor suspended by the directory
+ * (Better Auth's admin plugin's `banned`, auth/bans.ts). A ban
+ * outlives the membership a removal deletes, so nothing brings a removed
+ * person back.
  */
-export const notRemoved = (
+export const notBanned = (
   userId: string | SQLiteColumn | SQL
 ): SQL => sql`NOT EXISTS (
-  SELECT 1 FROM ${memberRemovals}
-  WHERE ${memberRemovals.organizationId} = ${organizationId}
-    AND ${memberRemovals.userId} = ${userId}
+  SELECT 1 FROM ${users} AS ${standingUser}
+  WHERE ${standingUser.id} = ${userId} AND ${standingUser.banned}
 )`;
 
-/** `members`, as `mayAct` reads it for a suspension or a guest: apart from any caller's. */
+/**
+ * That an admin removed `userId` (an ID, or the column holding one), as
+ * a SQL condition: banned for good (`removed`), the one ban the
+ * directory never lifts. What erasure needs first (person-erasure.ts).
+ */
+export const removedSql = (
+  userId: string | SQLiteColumn | SQL
+): SQL => sql`EXISTS (
+  SELECT 1 FROM ${users} AS ${standingUser}
+  WHERE ${standingUser.id} = ${userId} AND ${standingUser.banned}
+    AND ${standingUser.banReason} = 'removed'
+)`;
+
+/**
+ * That a row of `users` is someone an admin removed (`removedSql`), as a
+ * condition on that row itself, which the removal index serves
+ * (`users_ban_idx`).
+ */
+export const removedUser: SQL = sql`${users.banReason} = 'removed' AND ${users.banned}`;
+
+/** `members`, as `mayAct` reads it for a guest: apart from any caller's. */
 const standingMembership = alias(members, "standing_membership");
 
 /**
@@ -38,20 +61,17 @@ const standingMembership = alias(members, "standing_membership");
  * in the organization now, as a SQL condition: the one check everything
  * that decides so shares (sign-in, every RPC, Apps, agents and workflows
  * acting for them, Teams and Slack, the counts of a team's people, the
- * Brain's readers, sharing and the people directory). Neither removed by
- * an admin (`notRemoved`, which alone serves removal itself, erasure's
- * "removed first" and the directory's tie), nor suspended
- * (`members.suspended_at`, directory-suspensions.ts), nor a guest
- * (roles.ts `guestRole`): someone outside the company, who is never
- * someone in it.
+ * Brain's readers, sharing and the people directory). Not banned
+ * (`notBanned`: removed by an admin, or suspended by the directory), nor
+ * a guest (roles.ts `guestRole`): someone outside the company, who is
+ * never someone in it.
  */
 export const mayAct = (userId: string | SQLiteColumn | SQL): SQL =>
-  sql`${notRemoved(userId)} AND NOT EXISTS (
+  sql`${notBanned(userId)} AND NOT EXISTS (
     SELECT 1 FROM ${members} AS ${standingMembership}
     WHERE ${standingMembership.organizationId} = ${organizationId}
       AND ${standingMembership.userId} = ${userId}
-      AND (${standingMembership.suspendedAt} IS NOT NULL
-        OR ${standingMembership.role} = ${guestRole})
+      AND ${standingMembership.role} = ${guestRole}
   )`;
 
 /** `members`, as `activeMember` reads it: apart from any caller's. */
@@ -143,21 +163,20 @@ export const activeMember = (
 
 /**
  * That `userId` is a member an admin hasn't removed, whether or not they
- * may act now, as a SQL condition: for removal itself and the directory's
- * tie (`notRemoved`).
+ * may act now, as a SQL condition: for the directory's tie, which holds a
+ * suspended member too. A removal bans first, then deletes the
+ * membership, so a membership a failed removal left counts as none.
  */
-export const memberNotRemoved = (
-  userId: string | SQLiteColumn | SQL,
-  withRoles?: readonly string[]
-): SQL => memberWhile(userId, withRoles, notRemoved);
+export const keptMember = (userId: string | SQLiteColumn | SQL): SQL =>
+  memberWhile(userId, undefined, (user) => sql`NOT ${removedSql(user)}`);
 
 /**
  * That `userId` is a guest now, as a SQL condition: a membership with the
- * role `guest` (roles.ts `guestRole`) that an admin hasn't removed. The
- * one check a guest's way in reads: who is sent a code to sign in with,
- * and whom a code signs in (auth/guest-codes.ts). A guest is never
- * suspended: the directory suspends only members tied to its accounts, and
- * a guest holds no account at all.
+ * role `guest` (roles.ts `guestRole`), not banned. The one check a
+ * guest's way in reads: who is sent a code to sign in with, and whom a
+ * code signs in (auth/guest-codes.ts). The directory never bans a guest:
+ * it bans only members tied to its accounts, and a guest holds no account
+ * at all.
  */
 export const guestNow = (userId: string | SQLiteColumn | SQL): SQL =>
-  memberWhile(userId, [guestRole], notRemoved);
+  memberWhile(userId, [guestRole], notBanned);
