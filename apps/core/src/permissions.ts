@@ -56,7 +56,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { revocationsOf, tellKept } from "./access-revocations.ts";
-import { appsHolding } from "./app-provenance.ts";
+import { appsHolding, graphLinksOf, graphLinksSql } from "./app-provenance.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -1261,6 +1261,12 @@ const requireServedFunction = async (env: Env, row: Row): Promise<void> => {
 };
 
 /**
+ * How many times a grant walks the graph again when another grant added a
+ * link to it first (`grantPermission`): a few admins granting at once.
+ */
+const grantRetries = 3;
+
+/**
  * Grants a requested permission, the admin's own request included. Only
  * from requested: an active or revoked one is refused, so a revoke is for
  * good. Audited with who asked for it.
@@ -1321,59 +1327,85 @@ export const grantPermission = async (
     reviewedApp === undefined
       ? undefined
       : sql`(SELECT ${apps.currentVersion} FROM ${apps} WHERE ${apps.id} = ${reviewedApp}) IS ${version}`;
-  const widened = await appsHolding(env, found);
-  const [[granted], , reached] = await auditedBatch(env, db, [
-    db
-      .update(permissions)
-      .set({ status: "active", grantedBy: by.userId, grantedAt: new Date() })
-      .where(
-        and(
-          eq(permissions.id, found.id),
-          eq(permissions.status, "requested"),
-          stillAdminSql(env, by),
-          stillReviewed,
-          noBindingClash
+  // Lands the grant, and classifies the Apps it widens (`widened`, read
+  // under the graph's `links`), only while the graph gained no link since
+  // they were read: so the Apps it classifies are those it reaches as it
+  // lands, never fewer.
+  const landed = async (links: number, widened: readonly AppId[]) =>
+    await auditedBatch(env, db, [
+      db
+        .update(permissions)
+        .set({ status: "active", grantedBy: by.userId, grantedAt: new Date() })
+        .where(
+          and(
+            eq(permissions.id, found.id),
+            eq(permissions.status, "requested"),
+            stillAdminSql(env, by),
+            stillReviewed,
+            noBindingClash,
+            sql`${graphLinksSql} = ${links}`
+          )
         )
-      )
-      .returning(),
-    outboxedEventWhere(db, event, sql`changes() > 0`),
-    // What an App, a workflow or a trigger is granted reaches every App
-    // that may hold what it reads (app-provenance.ts), which then shuts to
-    // whoever it is shared with who can't read it, and to its guests:
-    // every App's open connections look again, as for a team left. An
-    // agent's reaches no App.
-    revocationsOf(
-      db,
-      undefined,
-      null,
-      found.subjectType === "agent" ? sql`0` : storedEvent(event.id)
-    ),
-    // Who may start or follow a workflow changed: starts decided before
-    // are refused (workflow-starts.ts).
-    ...(found.objectType === "workflow"
-      ? [workflowGenerationMoved(db, found.objectId, storedEvent(event.id))]
-      : []),
-    // More access for an App, a workflow or a trigger is more for every
-    // App that may hold its data: their data, if an admin had said it may
-    // go to code Grasp didn't serve, is sensitive again, and their data
-    // policy moves on (data-policy.ts).
-    ...widenedByGrant(db, by, widened, storedEvent(event.id), {
-      grantedTo: found.subjectId,
-      permission: found.id,
-    }),
-  ]);
-  if (!granted) {
+        .returning(),
+      outboxedEventWhere(db, event, sql`changes() > 0`),
+      // What an App, a workflow or a trigger is granted reaches every App
+      // that may hold what it reads (app-provenance.ts), which then shuts
+      // to whoever it is shared with who can't read it, and to its
+      // guests: every App's open connections look again, as for a team
+      // left. An agent's reaches no App.
+      revocationsOf(
+        db,
+        undefined,
+        null,
+        found.subjectType === "agent" ? sql`0` : storedEvent(event.id)
+      ),
+      // Who may start or follow a workflow changed: starts decided before
+      // are refused (workflow-starts.ts).
+      ...(found.objectType === "workflow"
+        ? [workflowGenerationMoved(db, found.objectId, storedEvent(event.id))]
+        : []),
+      // More access for an App, a workflow or a trigger is more for every
+      // App that may hold its data: their data, if an admin had said it
+      // may go to code Grasp didn't serve, is sensitive again, and their
+      // data policy moves on (data-policy.ts).
+      ...widenedByGrant(db, by, widened, storedEvent(event.id), {
+        grantedTo: found.subjectId,
+        permission: found.id,
+      }),
+    ]);
+  /**
+   * Grants it under the graph as it is now, and again, `left` more times,
+   * when another grant added a link first. Refused as `app.conflict` past
+   * that, or when the version reviewed is no longer current or no longer
+   * gives the function its ID.
+   */
+  const grantWithin = async (
+    left: number
+  ): Promise<{
+    granted: Row;
+    reached: Awaited<ReturnType<typeof landed>>[2];
+  }> => {
+    const links = await graphLinksOf(env);
+    const [[granted], , reached] = await landed(
+      links,
+      await appsHolding(env, found)
+    );
+    if (granted) {
+      return { granted, reached };
+    }
     await requireStillAdmin(env, by);
     await requireNoBindingClash(env, found);
-    // Still requested: then the version reviewed is no longer current,
-    // or no longer gives the function its ID.
     await requireServedFunction(env, found);
     const now = await findRow(env, found.id);
-    if (now?.status === "requested") {
-      throw appErrors.create("app.conflict");
+    if (now?.status !== "requested") {
+      throw permissionErrors.create("permission.not_requested");
     }
-    throw permissionErrors.create("permission.not_requested");
-  }
+    if (left > 0 && (await graphLinksOf(env)) !== links) {
+      return await grantWithin(left - 1);
+    }
+    throw appErrors.create("app.conflict");
+  };
+  const { granted, reached } = await grantWithin(grantRetries);
   await tellKept(env, reached);
   const permission = toPermission(granted);
   await tellPolicyChanged(env, permission.subject);

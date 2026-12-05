@@ -314,6 +314,26 @@ const edgesOfGrant = ({
 };
 
 /**
+ * How many grants were ever given on a workflow or an App, as SQL: every
+ * row that can make an edge (`edgesOfGrant`). A permission is never
+ * deleted, nor its `granted_at` cleared, so this only grows, and it grows
+ * whenever the graph gains an edge: a walk read under one count holds
+ * while the count does (`grantPermission`). Through
+ * `permissions_object_idx`, reading each such row once.
+ */
+export const graphLinksSql = sql<number>`(SELECT count(*) FROM ${permissions}
+  WHERE ${permissions.objectType} IN ('workflow', 'app')
+    AND ${permissions.grantedAt} IS NOT NULL)`;
+
+/** The graph's links now (`graphLinksSql`). */
+export const graphLinksOf = async (env: Env): Promise<number> => {
+  const { links } = await drizzle(env.DB).get<{ links: number }>(
+    sql`SELECT ${graphLinksSql} AS links`
+  );
+  return links;
+};
+
+/**
  * The edges of one level of the graph, from and to `frontier` (its Apps,
  * workflows and triggers), every grant ever given (`edgesOfGrant`): each
  * `from` may hold the data of `to`. By node of the frontier: each node's

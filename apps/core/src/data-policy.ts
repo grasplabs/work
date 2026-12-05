@@ -9,7 +9,11 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { auditOutbox, pagePolicies } from "./db/core/schema.ts";
+import {
+  apps as appsTable,
+  auditOutbox,
+  pagePolicies,
+} from "./db/core/schema.ts";
 import { inList, uuidSql } from "./db/d1.ts";
 
 // What an App's data is to code Grasp didn't serve (@grasp-os/shared/
@@ -42,9 +46,8 @@ export const generationSql = (app: AppId): SQL =>
  *   not, so no classification an admin read before the grant lands after
  *   it.
  *
- * Read before the batch, `apps` misses an App only through a grant that
- * lands meanwhile, and that grant's own batch names it: whatever it adds
- * reaches an App only through its own subject.
+ * `apps` is read before the batch, so the grant lands only while the
+ * graph it was read from gained no link (`grantPermission`).
  */
 export const widenedByGrant = (
   db: DrizzleD1Database,
@@ -57,8 +60,12 @@ export const widenedByGrant = (
     return [];
   }
   const now = new Date();
+  // Those not removed, as the batch lands: a removed App still carries
+  // reach through its links (`appsHolding`), but takes nothing new
+  // (migration 0170's triggers) and has no data to classify.
+  const isLive = sql`${inList(appsTable.id, apps)} AND ${appsTable.removedAt} IS NULL`;
   const ordinary = sql`${pagePolicies.output} = 'ordinary'
-    AND ${inList(pagePolicies.appId, apps)}
+    AND ${pagePolicies.appId} IN (SELECT ${appsTable.id} FROM ${appsTable} WHERE ${isLive})
     AND ${condition}`;
   const detail = JSON.stringify({
     output: "sensitive",
@@ -88,7 +95,7 @@ export const widenedByGrant = (
       .insert(pagePolicies)
       // The table's columns, in its order.
       .select(
-        sql`SELECT value, 'sensitive', 1 FROM json_each(${JSON.stringify(apps)}) WHERE ${condition}`
+        sql`SELECT ${appsTable.id}, 'sensitive', 1 FROM ${appsTable} WHERE ${isLive} AND ${condition}`
       )
       .onConflictDoUpdate({
         target: pagePolicies.appId,
