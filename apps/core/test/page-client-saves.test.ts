@@ -135,6 +135,8 @@ const testReads = (opened: Opened) => {
     }),
   });
   const pushed: unknown[] = [];
+  // The frame that follows the list, and makes the saves.
+  const frame = {};
   const subscription = queries.subscribe(
     reader,
     opened.app,
@@ -142,14 +144,20 @@ const testReads = (opened: Opened) => {
     requestOf(apiOf(opened.release).list, { pagination: {} }),
     new RpcStub((push: QuerySnapshotPush) => {
       pushed.push(push.result);
-    })
+    }),
+    undefined,
+    frame
   );
   /** What the store's notes are at now, as a commit names it. */
   const committed = async () => ({
     storeId,
     generations: await store.generations(storeId, ["notes"]),
   });
-  return { queries, state, pushed, subscription, committed };
+  /** Waits as core does before it answers the frame's save. */
+  const settled = async () => {
+    await queries.settled(opened.app, await committed(), frame);
+  };
+  return { state, pushed, subscription, settled };
 };
 
 describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
@@ -271,7 +279,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
 
     const { client } = clientFor(opened);
     await client.mutation(api.create, { title: "New" });
-    await reads.queries.settled(opened.app, await reads.committed());
+    await reads.settled();
     const pushedWhenSettled = reads.pushed.length;
     reads.state.budget.open = true;
 
@@ -295,7 +303,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     // A commit no watch hears of.
     reads.state.value = "after";
     await silentlyRetitle(opened, "Silent");
-    await reads.queries.settled(opened.app, await reads.committed());
+    await reads.settled();
     const pushedWhenSettled = [...reads.pushed];
     await reads.subscription.release();
 

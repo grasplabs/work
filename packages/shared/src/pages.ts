@@ -476,7 +476,7 @@ export interface PageFrameApi {
    * idempotency key, as JSON text), run on what the frame's lease names
    * as the person. Answers core's `{ result }` whatever the function
    * answered; rejects with core's refusal of the call itself. A
-   * mutation's commit is answered only once every query this connection
+   * mutation's commit is answered only once every query this frame
    * follows that read a table it changed has had its result read again,
    * and pushed and taken if it changed (`watchQuery`): a page that awaits
    * the call shows the change by then.

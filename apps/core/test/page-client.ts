@@ -83,8 +83,8 @@ export type Pages = Opened["pages"];
  * What the page does with a call the frame sends (apps/web's
  * page-host.ts): sends it over the frame's way to its App on the page's
  * connection, opened with the page's lease, answers core's answer, and
- * rejects a refusal with its code; and follows a query over the
- * connection it holds then (`watchQuery`), the callback's disposal
+ * rejects a refusal with its code; and follows a query over that same
+ * frame (`watchQuery`), as the page's frame does, the callback's disposal
  * telling the client core let go of it. A call whose connection broke
  * under it rejects with no code, as an answer lost; given `connectAgain`,
  * the next call goes over the connection it makes, as the page connects
@@ -108,9 +108,8 @@ export const pageTransport = (
         (push: unknown): unknown => onSnapshot(push),
         { [Symbol.dispose]: onLost }
       );
-      const subscription = await connection
-        .frame(app, lease)
-        .watchQuery(request, callback);
+      frame ??= connection.frame(app, lease);
+      const subscription = await frame.watchQuery(request, callback);
       return {
         release: () => {
           // oxlint-disable-next-line promise/prefer-await-to-then -- not awaited here

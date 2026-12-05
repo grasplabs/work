@@ -138,6 +138,19 @@ import { followObject } from "./upstream.ts";
 //   When the store won't take the watch (discarded, at its bound) nothing
 //   more is pushed, and core lets go of the page's callbacks, which tells
 //   the page to follow again, from a fresh read, later.
+// - A page's save answered before the page shows it, so what was there
+//   before shows once more after the page awaited it: core answers a
+//   frame's mutation only once every query of the App that frame follows
+//   that read a table its commit changed took a push of a read at or
+//   past the commit, or read the same (`settled`), as Convex's client
+//   resolves a mutation only once its query set is past the commit. The
+//   page's taking is its callback's answer, which the page gives once its
+//   frame holds the push. A query idle with a read older than the commit
+//   is read again at once, whether or not the store told of it yet. Never
+//   a wait of its own: a query closed, released, failed or deferred
+//   (waiting for budget, after torn reads, behind the connection's
+//   bound) holds nothing up, and its next push shows the change as any
+//   other's does; a lost connection closes every query of it.
 // - Ordering and staleness after a reconnect: a new subscription starts
 //   from a fresh read; the page orders pushes by subscription and
 //   revision, so an older connection's late push is dropped.
@@ -309,6 +322,11 @@ interface Listener {
   released: boolean;
   /** Told once it is let go of, however that happens. */
   readonly ended: (() => void) | undefined;
+  /**
+   * The frame that follows it (pages-rpc.ts), whose own mutations wait
+   * for it (`settled`).
+   */
+  readonly holder: object | undefined;
 }
 
 /** One query read for the subscriptions that share it. */
@@ -391,6 +409,8 @@ interface Evaluation {
 interface Settling {
   readonly app: AppId;
   readonly commit: Commit;
+  /** The frame that made the mutation (`Listener.holder`). */
+  readonly holder: object;
   readonly included: Map<Evaluation, number>;
   readonly settle: () => void;
 }
@@ -861,7 +881,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
      * refusal, a store that can't be watched): what holds it for a frame
      * forgets it then (pages-rpc.ts).
      */
-    ended?: () => void
+    ended?: () => void,
+    /** The frame that follows it, whose mutations wait for it (`settled`). */
+    holder?: object
   ): Subscription {
     // A paginated list's pages count as one query (`listKeyOf`), so a
     // long list isn't cut off by the queries a connection follows; every
@@ -890,6 +912,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       behindBytes: 0,
       released: false,
       ended,
+      holder,
     };
     evaluation.listeners.add(listener);
     this.#count += 1;
@@ -919,9 +942,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   }
 
   /**
-   * Resolves once the page shows `commit`, a mutation of App `app` this
-   * connection's page made, in every query it follows that read a table
-   * the commit changed: what core waits for before it answers the call
+   * Resolves once frame `holder` shows `commit`, a mutation of App `app`
+   * it made, in every query it follows that read a table the commit
+   * changed: what core waits for before it answers the frame's call
    * (pages-rpc.ts), so a page that awaits a mutation shows its change
    * when it resumes (see the header). Each such query either took a
    * push of a read at or past the commit, or read the same, or stops
@@ -929,9 +952,10 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * for budget, or after torn reads, or behind the connection's bound),
    * and then the change shows with its next push, as any other's does.
    * One idle with a read older than the commit is read again now, never
-   * waiting for the store to tell of it.
+   * waiting for the store to tell of it. Another frame's queries never
+   * hold it up, nor does this frame's taking of anything else.
    */
-  async settled(app: AppId, commit: Commit): Promise<void> {
+  async settled(app: AppId, commit: Commit, holder: object): Promise<void> {
     if (Object.keys(commit.generations).length === 0) {
       return;
     }
@@ -939,6 +963,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     this.#settling.add({
       app,
       commit,
+      holder,
       included: new Map(),
       settle: () => {
         resolve(null);
@@ -969,7 +994,11 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * reading it again when it is idle with a read older than the commit.
    */
   #holdsUp(settling: Settling, evaluation: Evaluation): boolean {
+    const followers = [...evaluation.listeners].filter(
+      (listener) => listener.holder === settling.holder
+    );
     if (
+      followers.length === 0 ||
       evaluation.closed ||
       evaluation.app !== settling.app ||
       evaluation.timer !== undefined
@@ -1011,7 +1040,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       settling.included.set(evaluation, included);
     }
     const seq = included;
-    return [...evaluation.listeners].some(
+    return followers.some(
       (listener) =>
         !(listener.released || listener.behind) && listener.taken < seq
     );

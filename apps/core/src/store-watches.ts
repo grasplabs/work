@@ -36,9 +36,9 @@ import {
 //   above, so the write is told then. Nothing durable is needed.
 // - A telling twice, or late: a socket is told only of a table it read at
 //   an older generation than the one now, and takes that generation as
-//   told, so each write is told once. A telling a read already saw only
-//   reads the query again, whose answer is the same and pushes nothing
-//   (query-subscriptions.ts `#publish`).
+//   told, so each write is told once. A telling the query's latest read
+//   already saw reads nothing again (query-subscriptions.ts `#storeTold`),
+//   and one a read under way saw is read once (`#missedWhatWasTold`).
 // - A table a query read is dropped or renamed while its socket is down:
 //   as core opens it again, a table it read that the store no longer
 //   holds is told, and the query read again.
