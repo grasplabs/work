@@ -20008,6 +20008,7 @@ msgid "This service can't be connected yet: Grasp still has to set it up. Contac
 msgstr "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support."
 
 #: src/error-words.ts
+#: src/inbox/items.ts
 msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
 msgstr "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
 
