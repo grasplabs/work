@@ -127,7 +127,7 @@ const answer = (
       host: "localhost",
       port: routedCorePort,
       // Core's certificate is the origin's, for `localhost`: an App's
-      // address (`<label>.localhost`) in the Host header would otherwise be
+      // address (`<label>.apps.localhost`) in the Host header would otherwise be
       // the name Node asks the TLS handshake for, and checks it against.
       servername: "localhost",
       method: request.method,

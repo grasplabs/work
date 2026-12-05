@@ -78,9 +78,9 @@ const usualHosts = usualHostProviders(process.env.PLATFORM_AI_USUAL_HOSTS);
 /**
  * The Apps' addresses core gives the frames it opens behind this dev
  * server (`APPS_ORIGIN`, scripts/dev.ts): each its own origin below
- * `localhost`, at core's own port.
+ * `apps.localhost`, at core's own port.
  */
-const devApps = appsFrameSource("http://*.localhost:8787");
+const devApps = appsFrameSource("http://*.apps.localhost:8787");
 
 const devPolicy = (origin: string, pathname: string): string => {
   const production = isInterviewPagePath(pathname)

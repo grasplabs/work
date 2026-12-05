@@ -13,6 +13,7 @@ import { deletePictures } from "./app-pictures.ts";
 import { appFor } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import {
+  appAddresses,
   appIntegrations,
   appMembers,
   projectItems,
@@ -97,7 +98,7 @@ const removedSql = (app: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${apps.removedAt} IS NOT NULL)`;
 
 /**
- * The statements that end App `appId`'s grants, bindings, members and
+ * The statements that end App `appId`'s grants, bindings, members, addresses and
  * hand-added integrations, each only once the batch's first statement
  * removed it (`removedSql`), for the remover `revoker` names.
  */
@@ -149,6 +150,8 @@ const endedWith = (
         )
       ),
     db.delete(appMembers).where(and(eq(appMembers.appId, appId), gone)),
+    // Its addresses answer nothing from now on (app-hosts.ts).
+    db.delete(appAddresses).where(and(eq(appAddresses.appId, appId), gone)),
     // Out of every project too: a removed App takes no project's room.
     db
       .delete(projectItems)

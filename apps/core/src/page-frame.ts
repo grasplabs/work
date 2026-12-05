@@ -70,7 +70,7 @@ import { pageFramePolicy } from "./security-headers.ts";
 //
 // Two things run code put together as the page runs, beside it, for the
 // packages that need them (security-headers.ts): a worker started from a
-// `blob:` or `data:` address, and WebAssembly. So a change to the App's
+// `blob:` address, and WebAssembly. So a change to the App's
 // server can change what those run, not only the data the page shows: the
 // build's hash doesn't pin the code they run. What it costs is that audit
 // property, not the boundary. Neither reaches further than the page can
@@ -378,13 +378,25 @@ const isStagedMac = async (
   );
 };
 
-/** What a staged module's MAC covers: whose, where it is kept, and its bytes. */
+/** Whose a staged module is: an App's, at its draft's address or its published one. */
+export interface ModuleOwner {
+  app: string;
+  draft: boolean;
+}
+
+/** How a module's or manifest's `customMetadata` names its address: `draft` or `published`. */
+const addressMark = (draft: boolean): string => (draft ? "draft" : "published");
+
+/**
+ * What a staged module's MAC covers: whose, at which of its addresses (its
+ * draft's, `draft`, or its published one), where it is kept, and its bytes.
+ */
 const moduleSubject = async (
-  app: string,
+  { app, draft }: ModuleOwner,
   scope: string,
   hash: string,
   bytes: Uint8Array
-): Promise<Json> => [app, scope, hash, await sha256HexOfBytes(bytes)];
+): Promise<Json> => [app, draft, scope, hash, await sha256HexOfBytes(bytes)];
 
 /**
  * The most bytes of one staged module, or of a build's manifest: no more
@@ -442,11 +454,12 @@ const modulesPrefix = "page-modules/";
  * where its modules are kept: `3` keeps modules by scope, `4` the kit's
  * by the set a build loads, `5` names the kit's files
  * (`kitFileResponse`), `6` keeps a published build per App
- * (`publishedFrame`) with each module's MAC over its App. What is left
+ * (`publishedFrame`) with each module's MAC over its App, `7` binds each
+ * module and manifest to the App's published or draft address. What is left
  * under an older key goes with the sweep (`sweepPageFrames`), which reads
  * the whole prefix.
  */
-const frameManifestFormat = 6;
+const frameManifestFormat = 7;
 
 export const frameKey = (artifact: string): string =>
   `${framesPrefix}${artifact}.v${frameManifestFormat}.json`;
@@ -468,8 +481,7 @@ const modulePath = new RegExp(
 );
 
 /** One module to stage: whose, where it is kept, and its bytes. */
-interface StagedModule {
-  app: string;
+interface StagedModule extends ModuleOwner {
   scope: string;
   hash: string;
   bytes: Uint8Array;
@@ -477,7 +489,7 @@ interface StagedModule {
 
 /**
  * Puts `body`, a module of App `app`'s, at `key` with `mac`, core's MAC
- * over it, and the App it is for (which serving reads first), unless it is kept
+ * over it, and the App and address it is for (which serving reads first), unless it is kept
  * there already: under that very MAC (one made with a key since rotated
  * is put anew, or it would be refused as corrupt on every serve), and,
  * `held`, marked so (`heldMark`), or else recently enough that the sweep
@@ -491,8 +503,8 @@ const keep = async (
     mac,
     held,
     now,
-    app,
-  }: { mac: string; held: boolean; now: Date; app: string }
+    owner,
+  }: { mac: string; held: boolean; now: Date; owner: ModuleOwner }
 ): Promise<void> => {
   const kept = await env.FILES.head(key);
   if (
@@ -505,7 +517,12 @@ const keep = async (
     return;
   }
   await env.FILES.put(key, body, {
-    customMetadata: { mac, app, ...(held ? { held: heldMark } : {}) },
+    customMetadata: {
+      mac,
+      app: owner.app,
+      address: addressMark(owner.draft),
+      ...(held ? { held: heldMark } : {}),
+    },
   });
 };
 
@@ -578,30 +595,31 @@ export const stageModules = async (
     throw oversizedBuild();
   }
   await allInOrder(
-    modules.map(async ({ app, scope, hash, bytes }) => {
+    modules.map(async ({ app, draft, scope, hash, bytes }) => {
+      const owner = { app, draft };
       const mac = await stagedMac(
         env,
         modulePurpose,
-        await moduleSubject(app, scope, hash, bytes)
+        await moduleSubject(owner, scope, hash, bytes)
       );
       await keep(env, moduleKey(scope, hash), bytes, {
         mac,
         held,
         now,
-        app,
+        owner,
       });
     })
   );
 };
 
-/** App `app`'s modules of `code`, kept under `scope` at their addresses. */
+/** `owner`'s modules of `code`, kept under `scope` at their addresses. */
 export const appModules = (
   { modules, addresses }: Pick<FrameCode, "modules" | "addresses">,
-  app: string,
+  owner: ModuleOwner,
   scope: string
 ): StagedModule[] =>
   Object.entries(modules).map(([name, code]) => ({
-    app,
+    ...owner,
     scope,
     hash: addresses[name] ?? "",
     bytes: encoder.encode(code),
@@ -954,7 +972,8 @@ const stageAll = async (
   }
 ): Promise<void> => {
   const held = scope !== artifact;
-  const app = appModules(code, owner, scope);
+  // A preview's build is the draft's, served on its address alone.
+  const app = appModules(code, { app: owner, draft: preview }, scope);
   await stageModules(env, app, { now, held });
   const manifest: FrameManifest = {
     entry: code.entry,
@@ -987,6 +1006,7 @@ const stageAll = async (
       // Whose it is, so a module missing from under it drops it only on
       // its own App's address (`pageModuleResponse`).
       app: owner,
+      address: addressMark(preview),
       ...(held ? { held: heldMark } : {}),
     },
   });
@@ -1202,17 +1222,21 @@ const dropCorrupt = async (
 
 /**
  * App `app`'s module at `url`, as its frame imports it on the App's own
- * address (app-hosts.ts), or null when the path isn't one: only bytes
- * core's MAC says it kept there for that App. One staged for another App
- * is a 404 and stays as it is, so no App's frame can delete another's;
+ * address (app-hosts.ts), its draft's (`draft`) or its published one, or
+ * null when the path isn't one: only bytes core's MAC says it kept there
+ * for that App at that address. One staged for another App, or for the
+ * App's other address (a draft's on the published one), is a 404 and
+ * stays as it is, so no App's frame can delete another's;
  * one of the App's own that isn't as core staged it is deleted
  * (`dropCorrupt`), and so is the manifest of one that is missing.
  */
 export const pageModuleResponse = async (
   env: Env,
-  app: string,
+  owner: ModuleOwner,
   url: URL
 ): Promise<Response | null> => {
+  const { app } = owner;
+  const address = addressMark(owner.draft);
   const { scope, hash } = modulePath.exec(url.pathname)?.groups ?? {};
   if (scope === undefined || hash === undefined) {
     // Under the modules' path but no module's address: nothing, rather
@@ -1226,13 +1250,20 @@ export const pageModuleResponse = async (
     // can't delete only what is old): the build's manifest goes too, when
     // it is this App's, so the next open stages the build again.
     const manifest = await env.FILES.head(frameKey(scope));
-    if (manifest?.customMetadata?.app === app) {
+    if (
+      manifest?.customMetadata?.app === app &&
+      manifest.customMetadata.address === address
+    ) {
       await env.FILES.delete(frameKey(scope));
     }
     return refused(404);
   }
-  if (module.customMetadata?.app !== app) {
-    // Another App's, or none's: not read, and left as it is.
+  if (
+    module.customMetadata?.app !== app ||
+    module.customMetadata.address !== address
+  ) {
+    // Another App's, its other address's, or none's: not read, and left
+    // as it is.
     await module.body.cancel();
     return refused(404);
   }
@@ -1248,7 +1279,7 @@ export const pageModuleResponse = async (
     !(await isStagedMac(
       env,
       modulePurpose,
-      await moduleSubject(app, scope, hash, bytes),
+      await moduleSubject(owner, scope, hash, bytes),
       module.customMetadata.mac
     ))
   ) {
@@ -1454,8 +1485,8 @@ export const pageModuleResponse = async (
 //   or won't reach the document: an element not in it, which WebKit
 //   follows too, or an event kept inside a shadow root) isn't dispatched,
 //   and `click()` and `dispatchEvent` answer as for a cancelled click, so
-//   a package's "save as file" fails quietly, as downloads always did
-//   here (no `allow-downloads`). A link to a part of this document still
+//   a package's "save as file" fails quietly: this guard cancels a
+//   download link's click as any other's, whatever the sandbox allows. A link to a part of this document still
 //   scrolls there and moves focus as a browser does (to the part if it
 //   takes focus, else away, with the selection at the part, where
 //   Chromium and Firefox start the next Tab), found as a browser finds
@@ -1500,9 +1531,19 @@ export const storageWipe = `async () => {
       sessionStorage.clear();
     })(),
     (async () => {
-      for (const { name } of await indexedDB.databases()) {
-        indexedDB.deleteDatabase(name);
-      }
+      // Each deletion settles once it is done, refused or blocked by
+      // another tab's open connection (which it then waits out).
+      await Promise.allSettled(
+        (await indexedDB.databases()).map(
+          ({ name }) =>
+            new Promise((settle) => {
+              const deleting = indexedDB.deleteDatabase(name);
+              deleting.onsuccess = settle;
+              deleting.onerror = settle;
+              deleting.onblocked = settle;
+            })
+        )
+      );
     })(),
     (async () => {
       for (const name of await caches.keys()) {
@@ -1558,6 +1599,9 @@ for (const name of ${JSON.stringify(pagePeerInterfaces)}) {
 // whole domain the Apps' addresses share, and reach every App's.
 lock(Document.prototype, "cookie", { get: () => "", set: () => {} });
 lock(window, "cookieStore", { value: undefined, writable: false });
+// No service worker either: one would keep answering for the App's
+// address after the App changed (core answers it no script anyway).
+lock(Navigator.prototype, "serviceWorker", { get: () => undefined });
 const refusedNames = new Set(${JSON.stringify(pageNestedDocuments)});
 const nestedInterfaces = ${JSON.stringify(pageNestedInterfaces)}.flatMap((name) => {
   const found = Object.getOwnPropertyDescriptor(window, name)?.value;
@@ -1612,8 +1656,8 @@ if (enforced) {
   trustedTypes.createPolicy("default", {
     __proto__: null,
     createHTML: (text) => (markupAllowed(text) ? text : null),
-    createScriptURL: (address) =>
-      apply(startsWith, address, ["blob:"]) || apply(startsWith, address, ["data:"]) ? address : null,
+    // As \`worker-src\`: a worker from \`blob:\` alone.
+    createScriptURL: (address) => (apply(startsWith, address, ["blob:"]) ? address : null),
   });
 }
 const refuse = () => {
@@ -2127,8 +2171,8 @@ const scriptJson = (value: unknown): string =>
 // modules' directory, which takes them: a preview's frame that takes
 // updates has the preview's scope, shared by every write of its draft.
 // Only a frame both staged as a preview's build (`preview`, under core's
-// MAC) and framed with a token core made for taking updates
-// (`updatingFrameAccess`, the draft as it is now alone) is served with a
+// MAC) and opened with a code core made for taking updates
+// (app-hosts.ts `openFrame`, the draft as it is now alone) is served with a
 // directory other than its own build's; a version opened read-only is
 // staged in a scope of its own (`previewFrame`). The ways it could fail,
 // and what closes each:
@@ -2313,6 +2357,8 @@ export interface FrameDocument {
   artifact: string;
   /** Framed to take the draft's updates: a preview of the draft as it is now. */
   updates: boolean;
+  /** Whether the App's address is its draft's: only a preview's build opens there, and only there. */
+  draft: boolean;
   /** Whether what the App's address kept in this browser goes before the page runs. */
   wipe: boolean;
   /** The page's language (its `lang`). */
@@ -2339,6 +2385,10 @@ export const pageFrameResponse = async (
   if (manifest === undefined || manifest === null) {
     // None, or not one core staged for this build: it runs nothing.
     return refused(404);
+  }
+  if (manifest.preview !== document.draft) {
+    // A draft's build on the published address, or the reverse.
+    return refused(403);
   }
   if (manifest.scope !== frame && !(manifest.preview && document.updates)) {
     // Its modules sit in a scope shared with other builds (a preview's,

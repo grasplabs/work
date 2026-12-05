@@ -402,6 +402,12 @@ const webhookResponse = async (
 };
 
 /** Routes a request that has passed the router-secret check. */
+/** Grasp's own host name, where sign-in is configured. */
+const graspHostOf = (env: Env): string | undefined => {
+  const origin = signInConfig(env)?.origin;
+  return origin === undefined ? undefined : new URL(origin).hostname;
+};
+
 const route = async (
   request: Request,
   env: Env,
@@ -411,8 +417,9 @@ const route = async (
   const url = new URL(request.url);
   const { pathname } = url;
   // An App's own address answers only what an App's frame asks
-  // (app-hosts.ts), and nothing of Grasp's.
-  if (isAppHost(env, url.host)) {
+  // (app-hosts.ts), and nothing of Grasp's; nor does anything else on or
+  // under the Apps' domain.
+  if (isAppHost(env, url.host, graspHostOf(env))) {
     return await appHostResponse(env, request, url);
   }
   if (pathname === "/health") {
@@ -600,7 +607,7 @@ export const handleRequest = async (
     origin: signInConfig(env)?.origin ?? url.origin,
     apps: appsOrigin === undefined ? undefined : appsFrameSource(appsOrigin),
     usual: usualHostsOf(env),
-    app: isAppHost(env, url.host),
+    app: isAppHost(env, url.host, graspHostOf(env)),
   });
   return tagged;
 };

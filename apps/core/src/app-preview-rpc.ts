@@ -67,7 +67,7 @@ import type { SessionCheck } from "./session-check.ts";
 // Opening the draft as it is now builds nothing here: the App's preview
 // object built each change as it came, and keeps the last build that
 // built (app-preview.ts `opened`). What this adds is each viewer's own:
-// their frame token and lease.
+// their frame's code and lease.
 
 /** The queries a picture's page read: a page's handful, by their names. */
 const namesSchema = z.array(z.string().min(1).max(256)).max(32);

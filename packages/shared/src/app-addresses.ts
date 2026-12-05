@@ -20,7 +20,7 @@ import { toBase32 } from "./encoding.ts";
 // - On-prem, the install's one wildcard name, `https://*.apps.example.com`:
 //   one DNS record and one certificate for it, from the install's own
 //   resolver and certificate authority.
-// - Locally, `http://*.localhost:<core's port>`, which every browser and
+// - Locally, `http://*.apps.localhost:<core's port>`, which every browser and
 //   Node resolve to this machine by themselves.
 //
 // Nothing reads an App from its address: core looks the whole host up in
@@ -107,19 +107,31 @@ export const appsFrameSource = (appsOrigin: string): string | undefined => {
 };
 
 /**
- * Whether `host` (a URL's `host`, its port included) has the shape of an
- * App's address under `appsOrigin`: one label where its `*` is. Which App,
- * if any, only core's table says.
+ * The domain every App's address under `appsOrigin` is below:
+ * `graspusercontent.com` for `https://*-acme.graspusercontent.com`, or
+ * undefined when it isn't one core takes.
  */
-export const isAppsHost = (appsOrigin: string, host: string): boolean => {
-  const parts = partsOf(appsOrigin);
-  if (parts === undefined) {
-    return false;
-  }
-  const suffix = `${parts.rest}${parts.port}`;
-  const label = host.slice(0, host.length - suffix.length);
+export const appsDomainOf = (appsOrigin: string): string | undefined =>
+  partsOf(appsOrigin)?.domain.slice(1);
+
+/**
+ * Whether `host` (a URL's `host`) is on or under the domain every App's
+ * address under `appsOrigin` is below, whatever its port, a trailing dot
+ * or a label taken away or added: `graspusercontent.com` and anything
+ * below it for `https://*-acme.graspusercontent.com`. Everything there is
+ * the Apps' (core's app-hosts.ts), which answers only an App's exact
+ * address; nothing there reaches Grasp's own routes. Which App, if any,
+ * only core's table says.
+ */
+export const isUnderAppsDomain = (
+  appsOrigin: string,
+  host: string
+): boolean => {
+  const domain = appsDomainOf(appsOrigin);
+  const hostname = host.toLowerCase().replace(/:\d*$/u, "").replace(/\.$/u, "");
   return (
-    host.endsWith(suffix) && label.length > 0 && /^[a-z0-9-]+$/u.test(label)
+    domain !== undefined &&
+    (hostname === domain || hostname.endsWith(`.${domain}`))
   );
 };
 

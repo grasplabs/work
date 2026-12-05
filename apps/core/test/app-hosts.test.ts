@@ -35,8 +35,14 @@ import { callAuth, signedInApi } from "./sign-in.ts";
 //   address, or another site, can use: modules served to a request that
 //   isn't the address's own, or without the cookie of a session that
 //   stands.
+// - A cookie that outlives the person's right to the App: unshared,
+//   demoted from building it, the App archived or removed.
 // - An App's address serving another App's modules, or letting another
-//   App's frame delete them.
+//   App's frame delete them; a published address serving its draft's.
+// - Another App's frame opening this address with someone's code, or
+//   making it forget what it kept under a person still signed in.
+// - Anything on or under the Apps' domain reaching Grasp's own routes,
+//   where no router stands in front (on-prem).
 // - A frame whose policy lets it reach anything but its own address, be
 //   framed by anything but Grasp, or run anything but its build.
 // - What an App kept in this browser reaching the next person who opens it.
@@ -376,29 +382,206 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     expect(asked.status).toBe(403);
   });
 
-  it("forgets, at sign-out, the cookie and what the App kept, for Grasp's own page alone to ask", async () => {
+  it("forgets, at sign-out, the cookie and what the App kept, only once the session its cookie names has ended", async () => {
     const { builder, app } = await published();
-    const opened = await builder.api.pages.open(app);
-    const { address } = opened.frame;
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const address = new URL(frame?.page.entry ?? "").origin;
+    const forget = async (): Promise<Response> =>
+      await routedTo(`${address}${pageSignedOutPath}`, {
+        "sec-fetch-dest": "iframe",
+        cookie: frame?.cookie ?? "",
+      });
 
-    const forgot = await routedTo(`${address}${pageSignedOutPath}`, {
-      "sec-fetch-dest": "iframe",
-    });
+    // Another App's frame sent here while the person is signed in.
+    const signedIn = await forget();
+    await signedIn.body?.cancel();
+    await callAuth("/sign-out", builder.session, {});
+    const forgot = await forget();
     const page = await forgot.text();
 
     expect({
+      signedIn: {
+        status: signedIn.status,
+        cookie: signedIn.headers.get("set-cookie"),
+        cleared: signedIn.headers.get("clear-site-data"),
+      },
       status: forgot.status,
       cookie: forgot.headers.get("set-cookie"),
+      cleared: forgot.headers.get("clear-site-data"),
       ancestors: policyOf(forgot).get("frame-ancestors"),
-      wipes: page.includes("indexedDB.databases()"),
-      says: page.includes("grasp:app-forgotten"),
+      // It runs nothing: the browser clears as it reads the headers.
+      scripts: policyOf(forgot).get("script-src"),
+      page,
     }).toStrictEqual({
+      signedIn: { status: 403, cookie: null, cleared: null },
       status: 200,
       cookie:
         "__Host-grasp-app=; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=0",
+      cleared: '"cookies", "storage"',
       ancestors: [clientOrigin],
-      wipes: true,
-      says: true,
+      scripts: undefined,
+      page: "<!doctype html>",
+    });
+  });
+
+  it("opens a frame only for Grasp's own page, never for the App's own address or another App's, and says nothing of it in a referrer", async () => {
+    const { builder, app } = await published();
+    const bundle = await builder.api.pages.open(app);
+    const asked = async (site: string) =>
+      await routedTo(`${bundle.frame.address}${openPath(bundle.frame.code)}`, {
+        "sec-fetch-dest": "iframe",
+        "sec-fetch-site": site,
+      });
+
+    // A frame of this App sent here by its own page, and another App's
+    // frame (its address is of the same site): refused, the code kept.
+    const own = await asked("same-origin");
+    const another = await asked("same-site");
+    const opened = await frameDocument(bundle);
+    await Promise.all(
+      [own, another, opened].map(async (response) => {
+        await response.body?.cancel();
+      })
+    );
+
+    expect({
+      own: own.status,
+      another: another.status,
+      opened: opened.status,
+      referrer: opened.headers.get("referrer-policy"),
+    }).toStrictEqual({
+      own: 403,
+      another: 403,
+      opened: 200,
+      referrer: "no-referrer",
+    });
+  });
+
+  it("serves a draft's modules at its draft's address alone, and a published build's at its published address alone", async () => {
+    const { builder, app } = await published();
+    const user = await signedInApi(idp, "user");
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const draft = await loadFrame(await builder.api.apps.preview.open(app));
+    const live = await loadFrame(await user.api.pages.open(app));
+    const draftEntry = new URL(draft?.page.entry ?? "");
+    const liveEntry = new URL(live?.page.entry ?? "");
+
+    expect({
+      // The draft's code, which the preview's scope names, asked at the
+      // published address by someone who uses the App.
+      draftOnPublished: await statusFromFrame(
+        `${liveEntry.origin}${draftEntry.pathname}`,
+        live?.cookie ?? ""
+      ),
+      publishedOnDraft: await statusFromFrame(
+        `${draftEntry.origin}${liveEntry.pathname}`,
+        draft?.cookie ?? ""
+      ),
+      draft: await statusFromFrame(draftEntry.href, draft?.cookie ?? ""),
+      published: await statusFromFrame(liveEntry.href, live?.cookie ?? ""),
+    }).toStrictEqual({
+      draftOnPublished: 404,
+      publishedOnDraft: 404,
+      draft: 200,
+      published: 200,
+    });
+  });
+
+  it("refuses a cookie from before at the next request once its person may no longer use the App there, and an App removed has no address", async () => {
+    const { builder, app } = await published();
+    const [user, maker] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "builder"),
+    ]);
+    const share = async (who: { userId: string }, role: "user" | "builder") => {
+      await builder.api.apps.members.add(app, {
+        type: "person",
+        id: who.userId,
+        role,
+      });
+    };
+    await share(user, "user");
+    await share(maker, "builder");
+    const used = await loadFrame(await user.api.pages.open(app));
+    const built = await loadFrame(await maker.api.apps.preview.open(app));
+    const own = await loadFrame(await builder.api.pages.open(app));
+    const statuses = async () => ({
+      used: await statusFromFrame(used?.page.entry ?? "", used?.cookie ?? ""),
+      built: await statusFromFrame(
+        built?.page.entry ?? "",
+        built?.cookie ?? ""
+      ),
+      own: await statusFromFrame(own?.page.entry ?? "", own?.cookie ?? ""),
+    });
+    const before = await statuses();
+    // Unshared, and a builder who now only uses it: their draft's frame.
+    await builder.api.apps.members.remove(app, {
+      type: "person",
+      id: user.userId,
+    });
+    await share(maker, "user");
+    const lost = await statuses();
+    await builder.api.apps.archive(app);
+    const archived = await statuses();
+    await builder.api.apps.remove(app);
+    const removed = await statuses();
+    const tab = await routedTo(new URL(own?.page.entry ?? "").origin, {
+      "sec-fetch-dest": "document",
+    });
+
+    expect({
+      before,
+      lost,
+      archived: archived.own,
+      removed: removed.own,
+      tab: tab.status,
+    }).toStrictEqual({
+      before: { used: 200, built: 200, own: 200 },
+      lost: { used: 403, built: 403, own: 200 },
+      archived: 403,
+      removed: 404,
+      tab: 404,
+    });
+  });
+
+  it("answers nothing of Grasp's on or under the Apps' domain, as an install with no router in front gets: only an App's exact address", async () => {
+    const { builder, app } = await published();
+    const opened = await builder.api.pages.open(app);
+    const { host } = new URL(opened.frame.address);
+    const domain = testAppsOrigin.slice(testAppsOrigin.indexOf(".") + 1);
+    const hosts = {
+      trailingDot: `${host}.`,
+      extraLabel: `more.${host}`,
+      bareDomain: domain,
+      emptyLabel: testAppsOrigin.slice("https://*".length),
+    };
+    const paths = ["/health", "/api/auth/get-session", "/rpc", "/"];
+    const answered = Object.fromEntries(
+      await Promise.all(
+        Object.entries(hosts).map(async ([name, asked]) => {
+          const statuses = await Promise.all(
+            paths.map(async (path) => {
+              const response = await routedTo(`https://${asked}${path}`, {
+                "sec-fetch-dest": "document",
+              });
+              await response.body?.cancel();
+              return response.status;
+            })
+          );
+          return [name, statuses] as const;
+        })
+      )
+    );
+
+    expect(answered).toStrictEqual({
+      trailingDot: [404, 404, 404, 404],
+      extraLabel: [404, 404, 404, 404],
+      bareDomain: [404, 404, 404, 404],
+      emptyLabel: [404, 404, 404, 404],
     });
   });
 

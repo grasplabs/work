@@ -3,6 +3,7 @@ import {
   sha256Hex,
   toBase64Url,
 } from "@grasp-os/shared/encoding";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
@@ -14,21 +15,24 @@ import {
   pageSandbox,
   pageSignedOutPath,
 } from "@grasp-os/shared/pages";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { parseCookies } from "better-auth/cookies";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { appAddress, appAtHost } from "./app-addresses.ts";
+import { decidedFunctionRoles, functionRoleReads } from "./app-access.ts";
+import { appAddress, appAtHost, appsDomainOf } from "./app-addresses.ts";
 import { signInConfig } from "./auth/config.ts";
-import { sessions } from "./db/core/schema.ts";
+import { memberFrom, memberReads } from "./auth/identity.ts";
+import { guestNow } from "./auth/membership-sql.ts";
+import { apps, sessions } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { appHost } from "./durable-objects.ts";
 import {
   kitFileResponse,
   pageFrameResponse,
   pageModuleResponse,
-  storageWipe,
 } from "./page-frame.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the
@@ -48,15 +52,32 @@ import {
 // and `Partitioned`, so browsers that block third-party cookies keep it
 // for this App's address under Grasp's site alone, and no script reads
 // it. It names the person and the session, under core's MAC over those
-// and the host, and has no time of its own: every request it carries reads
-// the session's row, so it holds exactly as long as the session, and
-// signing out of Grasp ends it on every App's address at once.
+// and the host, and has no time of its own: every request it carries is
+// checked again as an open is (`mayUse`): the session still signed in,
+// its person still a member (or a guest, on a published address), the
+// App neither archived nor removed, and their role in it still a user's
+// on its published address or a builder's on its draft's. So it holds
+// exactly as long as the session and the role, and signing out of Grasp
+// ends it on every App's address at once.
 //
 // The ways in, and what closes each:
 //
 // - A code seen twice, or late: taken as it is used, a minute at most,
-//   only on its own host, only for its own session, which must still be
-//   signed in.
+//   only on its own host, only for its own session, whose person must
+//   still be let in (`mayUse`).
+// - Another App's frame opening this address with a code (a colluding
+//   member's, to plant their cookie here): a frame's navigation of its own
+//   comes from its App's address, which the browser says (`Sec-Fetch-Site`
+//   `same-origin`, or `same-site` from another App's), and is refused;
+//   only Grasp's own page opens one. Where Grasp's address and the Apps'
+//   share a site (an install on its own premises may set them up so),
+//   `same-site` can't tell the two apart and is let through.
+// - Another App's frame sending this address's frame to its page that
+//   forgets, to wipe it under a person still signed in: that page forgets
+//   only once the session its cookie names has ended.
+// - A person unshared, demoted, or the App archived or removed, with a
+//   cookie from before: refused at the next request (`mayUse`); a removed
+//   App has no address at all (app-removal.ts).
 // - Another App's frame, or a page of another site, asking this address:
 //   every request but a document's must be the address's own
 //   (`Sec-Fetch-Site: same-origin`); a document only through a code,
@@ -153,7 +174,7 @@ const cookieSession = async (
   }
 };
 
-/** Whether `userId`'s session `sessionId` is signed in now. */
+/** Whether `userId`'s session `sessionId` is signed in now: for the page that forgets, once it has ended. */
 const sessionStands = async (
   env: Env,
   { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
@@ -169,6 +190,94 @@ const sessionStands = async (
       )
     );
   return found !== undefined;
+};
+
+/**
+ * The reads `mayUse` decides from, for `userId`'s session `sessionId` in
+ * App `app`, in one batch, so of one snapshot and one round trip: the
+ * session, if signed in now; their membership (identity.ts); whether
+ * they are a guest now and whether the App is removed; and what their
+ * role in the App is decided from (app-access.ts).
+ */
+const callerReads = async (
+  env: Env,
+  { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">,
+  app: AppId
+) => {
+  const db = drizzle(env.DB);
+  return await db.batch([
+    db
+      .select({ staff: sessions.staff, interview: sessions.interview })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          eq(sessions.userId, userId),
+          gt(sessions.expiresAt, new Date())
+        )
+      ),
+    memberReads(env, db, userId)[0],
+    db
+      .select({
+        removedAt: apps.removedAt,
+        guest: sql<number>`${guestNow(userId)}`,
+      })
+      .from(apps)
+      .where(eq(apps.id, app)),
+    ...functionRoleReads(env, db, userId, app),
+  ]);
+};
+
+/**
+ * Whether `caller`'s session may still use App `app` at its address (its
+ * draft's, `draft`), as an open of it decides (pages-rpc.ts,
+ * app-preview-rpc.ts), on what `callerReads` read: the session signed in
+ * and its person still who it was signed in as, a member (Grasp's staff
+ * while they may be here) or, at the published address alone, a guest
+ * (identity.ts `sessionPerson`); the App not removed nor archived; and
+ * their role in it a user's at least (app-access.ts, which also refuses
+ * one it was shared with while it read what they can't), a builder's at
+ * its draft's address. Checked on every request on the App's address.
+ */
+const mayUse = async (
+  env: Env,
+  caller: Pick<FrameGrant, "userId" | "sessionId">,
+  { app, draft }: { app: AppId; draft: boolean }
+): Promise<boolean> => {
+  const [session, membership, kept, ...read] = await callerReads(
+    env,
+    caller,
+    app
+  );
+  const [signedIn] = session;
+  const [row] = kept;
+  if (
+    signedIn === undefined ||
+    signedIn.interview ||
+    row === undefined ||
+    row.removedAt !== null
+  ) {
+    return false;
+  }
+  const member = memberFrom(caller.userId, membership, read[1]);
+  let person: Pick<Identity, "userId" | "role" | "guest"> | undefined;
+  if (member !== undefined) {
+    person = member.staff === signedIn.staff ? member : undefined;
+  } else if (row.guest === 1 && !signedIn.staff && !draft) {
+    person = { userId: caller.userId, role: "user", guest: true };
+  }
+  if (person === undefined) {
+    return false;
+  }
+  try {
+    const roles = await decidedFunctionRoles(env, person, app, read);
+    return !draft || roles.appBuilder;
+  } catch (error) {
+    if (isExpectedError(error)) {
+      return false;
+    }
+    throw error;
+  }
 };
 
 /**
@@ -277,8 +386,7 @@ const openResponse = async (
   env: Env,
   request: Request,
   url: URL,
-  app: AppId,
-  host: string
+  { app, draft, host }: { app: AppId; draft: boolean; host: string }
 ): Promise<Response> => {
   const code = url.searchParams.get("code") ?? "";
   const grant =
@@ -288,7 +396,7 @@ const openResponse = async (
   if (
     grant === undefined ||
     grant.host !== url.host ||
-    !(await sessionStands(env, grant))
+    !(await mayUse(env, grant, { app, draft }))
   ) {
     log.info("app_host.open_refused", { appId: app });
     return refusal(403);
@@ -300,6 +408,7 @@ const openResponse = async (
     frame: grant.frame,
     artifact: grant.artifact,
     updates: grant.updates,
+    draft,
     wipe: before?.sessionId !== grant.sessionId,
     language: url.searchParams.get("lang") ?? "",
   });
@@ -321,6 +430,45 @@ const isOwn = (request: Request): boolean =>
   request.headers.get("sec-fetch-site") === "same-origin";
 
 /**
+ * How many trailing labels two hosts share: `2` for `grasp.example.com`
+ * and `apps.example.com`, `0` for `joingrasp.app` and
+ * `graspusercontent.com`.
+ */
+const sharedLabels = (one: string, other: string): number => {
+  const ones = one.split(".").toReversed();
+  const others = other.split(".").toReversed();
+  let shared = 0;
+  while (shared < ones.length && ones[shared] === others[shared]) {
+    shared += 1;
+  }
+  return shared;
+};
+
+/**
+ * Whether Grasp's own page, at `host`, may be what opened a frame whose
+ * request says it came from `site` (`Sec-Fetch-Site`): from another site,
+ * or from its own where Grasp's address and the Apps' domain (`appsDomain`)
+ * share one (two trailing labels or more, as a registrable domain is,
+ * which an install may set up). Never from the App's own address, whose
+ * frame went there itself, nor from the same site as it where Grasp's is
+ * another: another App's frame.
+ */
+const openedByGrasp = (
+  site: string | null,
+  host: string,
+  appsDomain: string | undefined
+): boolean => {
+  if (site === "cross-site") {
+    return true;
+  }
+  return (
+    site === "same-site" &&
+    appsDomain !== undefined &&
+    sharedLabels(new URL(host).hostname, appsDomain) >= 2
+  );
+};
+
+/**
  * What any App's address answers, whether an App has it or not: its
  * page that forgets, its check page, and the kit's files, public and the
  * same on every App's address, for its own frame alone to ask for.
@@ -329,17 +477,30 @@ const isOwn = (request: Request): boolean =>
 const anyAppsAnswer = async (
   env: Env,
   request: Request,
-  pathname: string,
+  url: URL,
   host: string
 ): Promise<Response | undefined> => {
+  const { pathname } = url;
   const dest = request.headers.get("sec-fetch-dest");
   if (pathname === pageSignedOutPath && dest === "iframe") {
-    // Anyone's to ask: it only forgets.
-    return await scriptDocument(
-      `(${storageWipe})().then(() => parent.postMessage("grasp:app-forgotten", ${JSON.stringify(host)}));`,
-      host,
-      { "set-cookie": setCookie("", 0) }
-    );
+    // Only once the session its cookie names has ended (sign-out ends it
+    // first): another App's frame sent here wipes nothing of a person
+    // still signed in.
+    const session = await cookieSession(env, request, url.host);
+    if (session !== undefined && (await sessionStands(env, session))) {
+      return refusal(403);
+    }
+    // A document of nothing, which runs nothing: the browser forgets
+    // what the address kept as it reads the headers.
+    return new Response("<!doctype html>", {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": `sandbox; default-src 'none'; frame-ancestors ${host}`,
+        "set-cookie": setCookie("", 0),
+        "clear-site-data": '"cookies", "storage"',
+        "cache-control": "no-store",
+      },
+    });
   }
   if (pathname === pageCheckPath && dest === "iframe") {
     return await scriptDocument(
@@ -364,15 +525,20 @@ const ownAnswer = async (
   env: Env,
   request: Request,
   url: URL,
-  { app, host }: { app: AppId; host: string }
+  { app, draft, host }: { app: AppId; draft: boolean; host: string }
 ): Promise<Response> => {
   const dest = request.headers.get("sec-fetch-dest");
   if (dest === "document") {
     return topLevelAnswer(host, app);
   }
   if (url.pathname === pageOpenPath && dest === "iframe") {
-    return request.method === "GET"
-      ? await openResponse(env, request, url, app, host)
+    return request.method === "GET" &&
+      openedByGrasp(
+        request.headers.get("sec-fetch-site"),
+        host,
+        appsDomainOf(env)
+      )
+      ? await openResponse(env, request, url, { app, draft, host })
       : refusal(403);
   }
   // Everything else is the frame's own: never another origin's request.
@@ -380,10 +546,10 @@ const ownAnswer = async (
     return refusal(isOwn(request) ? 404 : 403);
   }
   const session = await cookieSession(env, request, url.host);
-  if (session === undefined || !(await sessionStands(env, session))) {
+  if (session === undefined || !(await mayUse(env, session, { app, draft }))) {
     return refusal(403);
   }
-  return (await pageModuleResponse(env, app, url)) ?? refusal(404);
+  return (await pageModuleResponse(env, { app, draft }, url)) ?? refusal(404);
 };
 
 /**
@@ -401,12 +567,12 @@ export const appHostResponse = async (
   if (host === undefined || request.headers.has("service-worker")) {
     return refusal(403);
   }
-  const answer = await anyAppsAnswer(env, request, url.pathname, host);
+  const answer = await anyAppsAnswer(env, request, url, host);
   if (answer !== undefined) {
     return answer;
   }
   const found = await appAtHost(env, url.host);
   return found === undefined
     ? refusal(404)
-    : await ownAnswer(env, request, url, { app: found.app, host });
+    : await ownAnswer(env, request, url, { ...found, host });
 };

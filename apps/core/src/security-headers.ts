@@ -246,7 +246,7 @@ export interface ServedAt {
  * On an App's address, every answer keeps the policy its route set (a
  * frame's document names its build's scripts), and one without gets a
  * frame's that runs nothing; none is read by another origin
- * (`Cross-Origin-Resource-Policy`). On Grasp's own, everything on the
+ * (`Cross-Origin-Resource-Policy`), and none sends a referrer. On Grasp's own, everything on the
  * path of catalog logos gets its policy (`catalogLogoPolicy`), and the
  * rest the frontend's, the docs' answers their own.
  */
@@ -260,6 +260,9 @@ export const setSecurityHeaders = (
       headers.set("content-security-policy", pageFramePolicy());
     }
     headers.set("cross-origin-resource-policy", "same-origin");
+    // Nothing of an App's address leaves in a `Referer`: not the one-time
+    // code a frame opens with, nor the address to another site.
+    headers.set("referrer-policy", "no-referrer");
   } else if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
     headers.set("content-security-policy", catalogLogoPolicy);
   } else if (isFileContentPath(url.pathname)) {

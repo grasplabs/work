@@ -1,8 +1,9 @@
 import {
   appLabel,
   appOriginOf,
+  appsDomainOf as domainOf,
   appsOriginSchema,
-  isAppsHost,
+  isUnderAppsDomain,
 } from "@grasp-os/shared/app-addresses";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -26,17 +27,34 @@ export const appsOriginOf = (
   return parsed.success ? parsed.data : undefined;
 };
 
+/** The domain the deployment's Apps' addresses are below, when it has them. */
+export const appsDomainOf = (
+  env: Pick<Env, "APPS_ORIGIN">
+): string | undefined => {
+  const appsOrigin = appsOriginOf(env);
+  return appsOrigin === undefined ? undefined : domainOf(appsOrigin);
+};
+
 /**
- * Whether `host` (a URL's `host`) has the shape of an App's address on
- * this deployment: its requests go to the Apps' routes (app-hosts.ts),
- * which answer one only once its host is found in `app_addresses`.
+ * Whether `host` (a URL's `host`) is the Apps' on this deployment: on or
+ * under the domain their addresses are below (`isUnderAppsDomain`), and
+ * not Grasp's own host name (`grasp`, whatever the port), which a local
+ * deployment serves at `localhost` with its Apps below it. Its requests go to the Apps' routes
+ * alone (app-hosts.ts), which answer one only once its host is found in
+ * `app_addresses`, and nothing else: an install on its own premises has
+ * no router in front to keep anything else of the domain from core.
  */
 export const isAppHost = (
   env: Pick<Env, "APPS_ORIGIN">,
-  host: string
+  host: string,
+  grasp: string | undefined
 ): boolean => {
   const appsOrigin = appsOriginOf(env);
-  return appsOrigin !== undefined && isAppsHost(appsOrigin, host);
+  return (
+    appsOrigin !== undefined &&
+    host.replace(/:\d*$/u, "") !== grasp &&
+    isUnderAppsDomain(appsOrigin, host)
+  );
 };
 
 /** An App's address, and whether it runs the App's draft. */
