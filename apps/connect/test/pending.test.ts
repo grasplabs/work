@@ -17,6 +17,7 @@ import {
   idempotentCalls,
   pendingActions,
 } from "../src/db/schema.ts";
+import { declineChatActions } from "../src/pending.ts";
 import {
   addConnection,
   agentFor,
@@ -33,6 +34,7 @@ import {
 } from "./connect.ts";
 import type { Call, Signed } from "./connect.ts";
 import { fakeMcpServer } from "./mcp-server.ts";
+import { racingDb } from "./racing-db.ts";
 
 // Side effects held until the person they act for confirms them (threat
 // model R7, CN7, CN8, CN15). The ways it can fail come first: a write
@@ -524,6 +526,58 @@ describe("a side effect from chat", () => {
         .map(({ detail }) => detail)
     ).toStrictEqual([
       { pendingActionId: held.id, reason: "connect.pending_not_found" },
+    ]);
+  });
+
+  it("left when its chat is forgotten is declined with the chat's others, and one its person decides meanwhile stays as they decided it, recorded as theirs alone", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const calls = [
+      mail(connectionId, "ben@acme.test"),
+      mail(connectionId, "cleo@acme.test"),
+    ];
+    for (const call of calls) {
+      // oxlint-disable-next-line no-await-in-loop -- held one after the other
+      await hold(inChat(anna), call);
+    }
+    const [pressed] = await waitingFor(anna);
+    const confirmed = calls.find(
+      ({ idempotencyKey }) => idempotencyKey === pressed?.idempotencyKey
+    );
+    if (pressed === undefined || confirmed === undefined) {
+      throw new Error("Expected held actions");
+    }
+    // Anna presses Confirm on one card once the sweep has read the chat's
+    // held actions, before it declines any of them.
+    let decided: Promise<ConnectResult> | undefined;
+    const declined = await declineChatActions(
+      {
+        ...env,
+        DB: racingDb(async () => {
+          decided ??= confirm(anna, pressed);
+          await decided;
+        }),
+      },
+      // The chat `chatOrigin` names.
+      { person: anna, workspaceId: "workspace-1", chatId: "chat-1" }
+    );
+    expect({
+      declined,
+      ran: server.ran,
+      waiting: await waitingFor(anna),
+    }).toStrictEqual({
+      declined: 1,
+      ran: [{ tool: "mail.send", input: confirmed.input }],
+      waiting: [],
+    });
+    // Anna's confirmation and what the sweep declined, and no refusal:
+    // nobody was refused anything.
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.action.confirmed", actor: "person", outcome: null },
+      { action: "connection.call", actor: "agent", outcome: "ok" },
+      { action: "connection.action.declined", actor: "person", outcome: null },
     ]);
   });
 
