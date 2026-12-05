@@ -4,6 +4,7 @@ import type {
   ToolExecutionResult,
 } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
+import { z } from "zod";
 
 import { auditToolCall, isRunRefusal, requireOpenRun } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
@@ -97,6 +98,23 @@ const waits = (end: CodeRunEnd): boolean =>
   end.held.length > 0 && end.status !== "revoked";
 
 /**
+ * pi's details of a script, each call it lists without its arguments:
+ * those quote what the script read, which the chat keeps only where an
+ * erasure or a revocation reaches it (the run's result), never beside it.
+ */
+const piCalls = z.object({ calls: z.array(z.record(z.string(), z.unknown())) });
+
+const withoutCallArgs = (details: object): object => {
+  const listed = piCalls.safeParse(details);
+  return listed.success
+    ? {
+        ...details,
+        calls: listed.data.calls.map(({ args: _args, ...call }) => call),
+      }
+    : details;
+};
+
+/**
  * The model's view of the script `result` of run `runId`, which ended as
  * `end`: described as every result is, and the turn ended where it held
  * changes for the person.
@@ -111,7 +129,7 @@ const described = (
     typeof result.details === "object" &&
     result.details !== null &&
     !Array.isArray(result.details)
-      ? result.details
+      ? withoutCallArgs(result.details)
       : {};
   return {
     output: [
