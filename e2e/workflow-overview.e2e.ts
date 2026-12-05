@@ -34,7 +34,7 @@ const made = async (
   const { core, api } = apiOf(person);
   try {
     const name = `overview-${crypto.randomUUID().slice(0, 8)}`;
-    const { id } = await api.workflowResources.create(name, undefined, title);
+    const { id } = await api.workflowResources.create(name, title);
     const subject = { kind: "workflow", id } as const;
     const draft = await api.workflowResources.edit(id, {
       revision: 0,

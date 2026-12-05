@@ -378,7 +378,7 @@ describe("Chat's page from Make something", () => {
 
   it("offers an App's blueprints, each filling the box with a sentence naming it, and makes nothing", async () => {
     const { asked } = await shown(
-      { kind: "app", project: "project-1" },
+      { kind: "app" },
       { kind: "app", blueprints: [blueprint] }
     );
     const offered = ideas();
@@ -516,10 +516,7 @@ describe("Chat's page from Make something", () => {
   });
 
   it("makes the chat with what to make, which it keeps, on the first question", async () => {
-    const { asked, nameOf } = await shown({
-      kind: "app",
-      project: "project-1",
-    });
+    const { asked, nameOf } = await shown({ kind: "app" });
 
     await act(async () => {
       typeInPrompt(box(), "Track the month-end close");
@@ -533,7 +530,7 @@ describe("Chat's page from Make something", () => {
 
     expect({ asked, open: nameOf(activeChat() ?? "") }).toStrictEqual({
       asked: [
-        'create Track the month-end close {"kind":"app","project":"project-1"}',
+        'create Track the month-end close {"kind":"app"}',
         "send chat-1 Track the month-end close",
       ],
       // The chat it made opens, over the page.
