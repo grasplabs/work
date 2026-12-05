@@ -12574,6 +12574,10 @@ msgstr "Sin servir"
 msgid "Not set"
 msgstr "Sin definir"
 
+#: src/settings/apps-address.tsx
+msgid "Not set up"
+msgstr "Sin configurar"
+
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Aún no compartido"
@@ -17085,6 +17089,7 @@ msgid "Something to fix first"
 msgstr "Hay algo que corregir antes"
 
 #: src/frame/page-states.tsx
+#: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
 msgid "Something went wrong."
 msgstr "Algo ha salido mal."
@@ -19863,10 +19868,6 @@ msgstr "No se pudo comprobar esta página"
 #: src/pages/frame-failure.tsx
 msgid "This page couldn't load"
 msgstr "No se pudo cargar esta página"
-
-#: src/pages/frame-failure.tsx
-msgid "This page couldn't open. Try again."
-msgstr "Esta página no se pudo abrir. Vuelve a intentarlo."
 
 #: src/frame/page-states.tsx
 #: src/interview-routes.tsx

@@ -386,9 +386,10 @@ export const PageFailed = ({
   trying?: boolean;
   /**
    * Reads again what failed. Given a Promise, Try again works until it
-   * settles and says Loaded, or Not loaded when it rejects.
+   * settles and says Loaded, or Not loaded when it rejects. Without it,
+   * no Try again: nothing the person does here would help.
    */
-  onRetry: () => Promise<void> | void;
+  onRetry?: (() => Promise<void> | void) | undefined;
   /** A quiet way on beside Try again: Go to Chat, Fix with Grasp. */
   wayOn?: ReactNode;
   /** Whether Grasp can be reached; the line is left out without it. */
@@ -440,14 +441,16 @@ export const PageFailed = ({
         <div {...stylex.props(styles.actions)}>
           {/* Its words for each state keep their room, so the button is as
               wide at rest as while it works (#2503's "Not loaded"). */}
-          <Button
-            errorText={t`Not loaded`}
-            loadingText={t`Trying again`}
-            onClick={onRetry}
-            successText={t`Loaded`}
-          >
-            {t`Try again`}
-          </Button>
+          {onRetry === undefined ? null : (
+            <Button
+              errorText={t`Not loaded`}
+              loadingText={t`Trying again`}
+              onClick={onRetry}
+              successText={t`Loaded`}
+            >
+              {t`Try again`}
+            </Button>
+          )}
           {wayOn}
         </div>
         {children}

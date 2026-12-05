@@ -226,6 +226,7 @@ const LiveApp = ({
       {opens ? (
         <PageFrame
           app={id}
+          name={app.name}
           at={address.at}
           // The App's bar holds the page's heading, its name.
           embedded

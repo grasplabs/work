@@ -12574,6 +12574,10 @@ msgstr "Niet bediend"
 msgid "Not set"
 msgstr "Niet ingesteld"
 
+#: src/settings/apps-address.tsx
+msgid "Not set up"
+msgstr "Niet ingesteld"
+
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Nog niet gedeeld"
@@ -17085,6 +17089,7 @@ msgid "Something to fix first"
 msgstr "Eerst iets oplossen"
 
 #: src/frame/page-states.tsx
+#: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
 msgid "Something went wrong."
 msgstr "Er ging iets mis."
@@ -19863,10 +19868,6 @@ msgstr "Deze pagina kon niet worden gecontroleerd"
 #: src/pages/frame-failure.tsx
 msgid "This page couldn't load"
 msgstr "Deze pagina kon niet laden"
-
-#: src/pages/frame-failure.tsx
-msgid "This page couldn't open. Try again."
-msgstr "Deze pagina kon niet geopend worden. Probeer het opnieuw."
 
 #: src/frame/page-states.tsx
 #: src/interview-routes.tsx

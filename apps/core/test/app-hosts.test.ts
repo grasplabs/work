@@ -24,7 +24,7 @@ import {
   routedTo,
 } from "./page-frames.ts";
 import { clientOrigin, testAppsOrigin } from "./sign-in-config.ts";
-import { callAuth, signedInApi } from "./sign-in.ts";
+import { callAuth, openRpc, signedInApi, signedInWithRole } from "./sign-in.ts";
 
 // Every App's frame at the App's own address (app-hosts.ts), from its
 // threat model. Who may open it is decided where the page opens it, over
@@ -960,6 +960,24 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     expect({ whenUnshared, whenSignedOut }).toStrictEqual({
       whenUnshared: refused,
       whenSignedOut: refused,
+    });
+  });
+
+  it("tells an admin where Apps open on an install on its own premises alone, never where Grasp hosts it", async () => {
+    const admin = await signedInWithRole(idp, "admin");
+    const asked = async (profile: string | undefined) => {
+      const { core } = await openRpc(admin.session, {
+        coreEnv: { ...env, RUNTIME_PROFILE: profile },
+      });
+      return await core.authenticate().orgSettings.appsAddress();
+    };
+
+    expect({
+      onPremises: await asked("workerd"),
+      hosted: await asked("cloudflare"),
+    }).toStrictEqual({
+      onPremises: { origin: testAppsOrigin },
+      hosted: null,
     });
   });
 

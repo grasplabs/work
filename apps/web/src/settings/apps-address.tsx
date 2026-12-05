@@ -3,7 +3,9 @@ import { pageCheckPath } from "@grasp-os/shared/pages";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -21,6 +23,22 @@ import { controlStyles } from "./styles.ts";
 // that an App's address is reached and trusted. The check frames the
 // address's own page that says so (core's app-hosts.ts), as an App's frame
 // is opened: nothing leaves the install. Nothing here changes the address.
+
+const styles = stylex.create({
+  // The address, then the check under it, both on the row's control edge,
+  // as a choice and its teams are (stephen-audience.tsx).
+  control: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
+    minWidth: 0,
+    width: "100%",
+    flexBasis: "content",
+  },
+  // The check at the control's end, as a row's actions sit
+  // (directory-placement.tsx).
+  action: { alignSelf: "flex-end" },
+});
 
 /** How long the check waits for an App's address to answer. */
 const checkMs = 10_000;
@@ -75,34 +93,46 @@ const AppsAddressView = ({ address }: { address: AppsAddressSettings }) => {
   const { t } = useLingui();
   const [check, setCheck] = useState<"idle" | "checking" | boolean>("idle");
   const { origin } = address;
+  const label = t`Address for Apps`;
+  const help = t`Every App opens at an address below this one`;
   if (origin === null) {
     return (
-      <RowAlert variant="warning">
-        {t`No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it.`}
-      </RowAlert>
+      <>
+        <SettingRow help={help} label={label}>
+          <Input
+            style={controlStyles.fill}
+            disabled
+            size="sm"
+            value={t`Not set up`}
+          />
+        </SettingRow>
+        <RowAlert variant="warning">
+          {t`No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it.`}
+        </RowAlert>
+      </>
     );
   }
   const name = wildcardOf(origin);
   return (
     <>
-      <SettingRow
-        help={t`Every App opens at an address below this one`}
-        label={t`Address for Apps`}
-      >
-        <Input style={controlStyles.fill} readOnly size="sm" value={name} />
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={check === "checking"}
-          onClick={() => {
-            setCheck("checking");
-            void (async () => {
-              setCheck(await reachesApps(origin));
-            })();
-          }}
-        >
-          {t`Check from this browser`}
-        </Button>
+      <SettingRow help={help} label={label}>
+        <div {...stylex.props(styles.control)}>
+          <Input style={controlStyles.fill} readOnly size="sm" value={name} />
+          <Button
+            variant="outline"
+            size="sm"
+            style={styles.action}
+            disabled={check === "checking"}
+            onClick={() => {
+              setCheck("checking");
+              void (async () => {
+                setCheck(await reachesApps(origin));
+              })();
+            }}
+          >
+            {t`Check from this browser`}
+          </Button>
+        </div>
       </SettingRow>
       {check === true ? (
         <RowAlert variant="success">

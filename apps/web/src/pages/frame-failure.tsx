@@ -83,8 +83,11 @@ const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
   unsupported: msg`This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari.`,
   "no-cookie": msg`Apps can't open while your browser blocks all cookies from other sites. Set your browser back to its standard cookie setting, then try again.`,
   "no-address": msg`Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company.`,
-  unknown: msg`This page couldn't open. Try again.`,
+  unknown: msg`Something went wrong.`,
 };
+
+/** What trying again can't help, until someone sets something up. */
+const noRetry: ReadonlySet<FailureReason> = new Set(["no-address"]);
 
 /** What a preview's draft broke, rather than the browser or someone's access. */
 const draftFailures: ReadonlySet<FailureReason> = new Set([
@@ -108,8 +111,9 @@ const previewStarts: ReadonlySet<FailureReason> = new Set([
 
 /**
  * The frame's failed or signed-out `state` (`preview` when it shows a
- * draft), with Try again (`onRetry`), and Fix with Grasp (`onFix`) when
- * given and the draft caused it.
+ * draft), with Try again (`onRetry`) unless trying again can't help
+ * (`noRetry`), and Fix with Grasp (`onFix`) when given and the draft
+ * caused it.
  */
 export const FrameFailure = ({
   state,
@@ -144,7 +148,7 @@ export const FrameFailure = ({
   return (
     <PageFailed
       heading="h2"
-      onRetry={onRetry}
+      onRetry={noRetry.has(reason) ? undefined : onRetry}
       reason={
         preview && reason === "broken"
           ? t`The draft has errors. Ask Grasp in the chat to fix them.`

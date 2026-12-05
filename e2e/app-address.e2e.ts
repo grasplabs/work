@@ -258,7 +258,7 @@ test("a frame closed before it finished forgetting what the last person kept lea
   });
   await page.goto(`/apps/${app}/full`);
   await expect(
-    page.getByText("This page couldn't open. Try again.", { exact: true })
+    page.getByRole("heading", { name: "This page couldn't load" })
   ).toBeVisible({ timeout: 30_000 });
   await page.unroute("**/_grasp/entered");
   // What it hadn't got to yet is still at the address.
