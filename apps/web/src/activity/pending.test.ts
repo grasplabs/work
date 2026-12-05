@@ -7,8 +7,10 @@ import {
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { Permission } from "@grasp-os/shared/permissions";
+import { i18n } from "@lingui/core";
 import { describe, expect, it } from "vite-plus/test";
 
+import { messages as dutch } from "../locales/nl/messages.po";
 import {
   objectOf,
   requestAsker,
@@ -200,5 +202,31 @@ describe("a schedule trigger asking to start its workflow", () => {
       connectionAsker:
         "Connection trigger for invoice-approval (A deal is won)",
     });
+  });
+
+  it("names a connection's trigger by Grasp's own event in the page's language, and by any other as the trigger kept it", () => {
+    const declared = triggered("connector");
+    const mail: Permission = {
+      ...declared,
+      trigger: {
+        kind: "connector",
+        schedule: null,
+        event: "m365.mail.received",
+        connection: { connectionId: "connection-ms", resource: null },
+        source: null,
+        eventAction: "users.messages.list",
+        eventDescription: "New mail arrives in a mailbox",
+      },
+    };
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const askers = [mail, declared].map((each) =>
+      requestAsker(each, directory, now)
+    );
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    expect(askers).toStrictEqual([
+      "Verbindingstrigger voor invoice-approval (Er komt nieuwe e-mail binnen in een postvak)",
+      "Verbindingstrigger voor invoice-approval (A deal is won)",
+    ]);
   });
 });

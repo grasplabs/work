@@ -82,6 +82,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 import { z } from "zod";
 
+import { eventNameOf } from "../connections/event-names.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
 import { codeOf, failureText } from "../error-words.ts";
@@ -709,7 +710,7 @@ const refusalWords: Readonly<Partial<Record<string, MessageDescriptor>>> = {
 
 /**
  * The event a connection's trigger starts on, from what its connection
- * reports (`offered`), each in its connector's own words: while they are
+ * reports (`offered`), each in words (`eventNameOf`): while they are
  * read, a list that waits; when they couldn't be read just now, that,
  * and a way to ask again (`onRetry`); when core refused them, why, and
  * nothing to ask again; when there are none, that, so another connection
@@ -755,7 +756,7 @@ const EventField = ({
         disabled={events === undefined}
         items={(events ?? []).map(({ type, description }) => ({
           value: type,
-          label: description,
+          label: eventNameOf(type, description),
         }))}
         onValueChange={(value) => {
           onChoose(value ?? "");
@@ -955,9 +956,7 @@ const ConnectionTriggerFields = ({
         </Field>
       )}
       <Field>
-        <FieldLabel>
-          {t`The run's input fields, each from the event as a JSON Pointer, as JSON`}
-        </FieldLabel>
+        <FieldLabel>{t`What each run gets from the event`}</FieldLabel>
         <Textarea
           mono
           onValueChange={onMapping}
@@ -965,6 +964,9 @@ const ConnectionTriggerFields = ({
           spellCheck={false}
           value={mapping}
         />
+        <FieldDescription>
+          {t`For each of the workflow's input fields, the place in the event its value comes from, as JSON. A place is a path such as /payload/subject (a JSON Pointer).`}
+        </FieldDescription>
       </Field>
     </>
   );
@@ -1231,7 +1233,7 @@ const AddTrigger = ({
                   </Field>
                   <Field>
                     <FieldLabel>
-                      {t`The run's input fields, each from the message as a JSON Pointer, as JSON`}
+                      {t`What each run gets from the message`}
                     </FieldLabel>
                     <Textarea
                       mono
@@ -1240,6 +1242,9 @@ const AddTrigger = ({
                       spellCheck={false}
                       value={mapping}
                     />
+                    <FieldDescription>
+                      {t`For each of the workflow's input fields, the place in the message its value comes from, as JSON. A place is a path such as /subject (a JSON Pointer).`}
+                    </FieldDescription>
                   </Field>
                 </>
               ) : null}

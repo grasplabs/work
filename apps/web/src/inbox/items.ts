@@ -20,6 +20,7 @@ import { plural, t } from "@lingui/core/macro";
 
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
 import type { PendingRequests } from "../activity/pending.tsx";
+import { eventNameOf } from "../connections/event-names.ts";
 import {
   connectionLabel,
   integrationKey,
@@ -519,9 +520,12 @@ const droppedEventsItems = (
       return [];
     }
     const { at, resource } = notification;
-    // The connector's words for it, as the person's trigger keeps them;
-    // its type once they have none there.
-    const event = notification.description ?? notification.event;
+    // One of the release's own events in the page's language; any other in
+    // the connector's words, as the person's trigger keeps them; its type
+    // once they have none there.
+    const event =
+      eventNameOf(notification.event, notification.description) ??
+      notification.event;
     const account = notifications.accounts?.get(notification.connection);
     const name = account?.name ?? undefined;
     return [

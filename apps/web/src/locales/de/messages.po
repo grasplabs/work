@@ -2049,6 +2049,14 @@ msgstr "Ein Modellaufruf wurde abgelehnt"
 msgid "A new advisory affects the packages of {name}"
 msgstr "Ein neuer Sicherheitshinweis betrifft die Pakete von {name}"
 
+#: src/connections/event-names.ts
+msgid "A new file is created in a drive"
+msgstr "Eine neue Datei wird in einem Laufwerk erstellt"
+
+#: src/connections/event-names.ts
+msgid "A new file is created in a shared drive"
+msgstr "Eine neue Datei wird in einem geteilten Laufwerk erstellt"
+
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Ein neuer Datensatz beginnt mit"
@@ -8079,6 +8087,14 @@ msgstr "Für jedes Element"
 msgid "For each meeting today, list who is coming and their role."
 msgstr "Listen Sie für jedes Meeting heute auf, wer kommt und mit welcher Rolle."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "For each of the workflow's input fields, the place in the event its value comes from, as JSON. A place is a path such as /payload/subject (a JSON Pointer)."
+msgstr "Für jedes Eingabefeld des Workflows die Stelle im Ereignis, aus der sein Wert stammt, als JSON. Eine Stelle ist ein Pfad wie /payload/subject (ein JSON Pointer)."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "For each of the workflow's input fields, the place in the message its value comes from, as JSON. A place is a path such as /subject (a JSON Pointer)."
+msgstr "Für jedes Eingabefeld des Workflows die Stelle in der Nachricht, aus der sein Wert stammt, als JSON. Eine Stelle ist ein Pfad wie /subject (ein JSON Pointer)."
+
 #: src/agents/agent-templates.ts
 msgid "For each one left, draft a short, friendly reminder in the client's own language, with the invoice number, the amount and the due date."
 msgstr "Entwerfen Sie für jede verbleibende Rechnung eine kurze, freundliche Erinnerung in der Sprache des Kunden, mit Rechnungsnummer, Betrag und Fälligkeitsdatum."
@@ -11750,6 +11766,10 @@ msgstr "Neues Feld"
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Neuer Schlüssel"
+
+#: src/connections/event-names.ts
+msgid "New mail arrives in a mailbox"
+msgstr "Neue E-Mail geht in einem Postfach ein"
 
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
@@ -19036,14 +19056,6 @@ msgstr "Der Lauf ist nicht gestartet, weil Grasp nicht prüfen konnte, was der W
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "Der Lauf wurde gestartet. Er steht bei den Läufen des Workflows."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the event as a JSON Pointer, as JSON"
-msgstr "Die Eingabefelder des Laufs, jedes aus dem Ereignis als JSON Pointer, als JSON"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the message as a JSON Pointer, as JSON"
-msgstr "Die Eingabefelder des Laufs, jedes aus der Nachricht als JSON Pointer, als JSON"
-
 #: src/workflows/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "Die eigenen Dateien des Laufs"
@@ -21982,6 +21994,14 @@ msgstr "Was möchten Sie erledigen?"
 #: src/brain/goals-editor.tsx
 msgid "What does the board want to reach?"
 msgstr "Was will die Geschäftsführung erreichen?"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the event"
+msgstr "Was jeder Lauf aus dem Ereignis erhält"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the message"
+msgstr "Was jeder Lauf aus der Nachricht erhält"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."

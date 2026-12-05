@@ -1,4 +1,5 @@
 import { segmentValuePattern } from "@grasp-os/runtime/connector";
+import type { OwnEventType } from "@grasp-os/shared/connect";
 import { z } from "zod";
 
 import {
@@ -302,8 +303,8 @@ const fileCreated: EventKind = {
   },
 };
 
-/** Microsoft 365's event types. */
-export const microsoftEventKinds: Readonly<Record<string, EventKind>> = {
+/** Microsoft 365's event types, each one of the release's own. */
+export const microsoftEventKinds = {
   "m365.mail.received": mailReceived,
   "m365.file.created": fileCreated,
-};
+} satisfies Readonly<Partial<Record<OwnEventType, EventKind>>>;
