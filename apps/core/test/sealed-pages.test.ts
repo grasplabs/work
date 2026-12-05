@@ -789,46 +789,38 @@ export const Route = createFileRoute("/")({ component: Desk });
     expect(frame.integrity).toStrictEqual(expected);
   });
 
-  it("hashes a module at an open once when it imports none of the App's others, which is then served as stored, and twice when it does", async () => {
+  it("serves a frame's document without reading or hashing any of its modules: each is checked as it is served", async () => {
     const { builder, app } = await published();
     const bundle = await builder.api.pages.open(app);
-    const frame = await loadFrame(bundle);
-    if (frame === null) {
-      throw new Error("An opened page has a frame");
-    }
-    const query = new URL(frame.page.entry).search;
-    const appModules = Object.entries(frame.modules).filter(([name]) =>
-      name.startsWith("app~")
-    );
-    // Served with the frame's token in an import of the App's others.
-    const rewritten = appModules.filter(([, code]) => code.includes(query));
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     const hashes = vi
       .spyOn(crypto.subtle, "digest")
       .mockImplementation(
         async (algorithm, data) => await digest(algorithm, data)
       );
-    let sha384Hashes: number;
+    const get = env.FILES.get.bind(env.FILES);
+    const reads = vi
+      .spyOn(env.FILES, "get")
+      .mockImplementation(async (key, options) => await get(key, options));
+    let read: { sha384: number; modules: number };
     try {
-      // The frame opened again: its document checks every module.
       const document = await frameDocument(bundle);
       await document.text();
-      sha384Hashes = hashes.mock.calls.filter(
-        ([algorithm]) =>
-          (typeof algorithm === "string" ? algorithm : algorithm.name) ===
-          "SHA-384"
-      ).length;
+      read = {
+        sha384: hashes.mock.calls.filter(
+          ([algorithm]) =>
+            (typeof algorithm === "string" ? algorithm : algorithm.name) ===
+            "SHA-384"
+        ).length,
+        modules: reads.mock.calls.filter(([key]) =>
+          key.startsWith("page-modules/")
+        ).length,
+      };
     } finally {
       hashes.mockRestore();
+      reads.mockRestore();
     }
-    expect({
-      // Both kinds are in the App, so both are counted.
-      both: rewritten.length > 0 && rewritten.length < appModules.length,
-      sha384: sha384Hashes,
-    }).toStrictEqual({
-      both: true,
-      sha384: appModules.length + rewritten.length,
-    });
+    expect(read).toStrictEqual({ sha384: 0, modules: 0 });
   });
 
   it("refuses a staged module changed in R2, and stages it again from the sealed bytes at the next open", async () => {
