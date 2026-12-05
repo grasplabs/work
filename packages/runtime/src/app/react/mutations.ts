@@ -16,8 +16,9 @@ type FunctionCallable<Reference, Options = SubmitOptions> = (
 /**
  * The mutation `reference` names, as a stable function: each call is one
  * logical submission, resolving with the declared result once the host
- * confirms its commit. A call's `optimisticUpdate` shows its expected
- * result at once (`MutationOptions`).
+ * confirms its commit and the page's live queries show it. A call's
+ * `optimisticUpdate` shows its expected result at once
+ * (`MutationOptions`).
  */
 export const useMutation = <Reference extends MutationReference>(
   reference: Reference
