@@ -871,10 +871,14 @@ const servedIntegrity = async (
         await module.body.cancel();
       } else {
         const bytes = new Uint8Array(await module.arrayBuffer());
-        if ((await moduleIntegrity(bytes)) === integrity[hash]) {
+        const stored = await moduleIntegrity(bytes);
+        if (stored === integrity[hash]) {
+          // One that imports none of the App's others is served as it is
+          // stored (`withQuery`), so its integrity is the one just checked.
+          const served = withQuery(bytes, query);
           return [
             hash,
-            await moduleIntegrity(withQuery(bytes, query)),
+            served === bytes ? stored : await moduleIntegrity(served),
           ] as const;
         }
       }
