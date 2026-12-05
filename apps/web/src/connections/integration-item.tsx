@@ -44,6 +44,9 @@ const StateBadge = ({ integration }: { integration: Integration }) => {
   if (integration.listed && !integration.offered) {
     return <Badge>{t`Not offered`}</Badge>;
   }
+  if (integration.login !== undefined) {
+    return <Badge>{t`Connects with sign-in details`}</Badge>;
+  }
   if (integration.auth === "key") {
     return <Badge>{t`Connects with a key`}</Badge>;
   }
@@ -69,7 +72,7 @@ const ItemAction = ({
   const again = integration.connections.find(
     (connection) =>
       connection.status === "needs_reauth" &&
-      canReconnect(connection, integration.offered, identity)
+      canReconnect(connection, integration, identity)
   );
   if (state === "shared" || state === "personal") {
     return (

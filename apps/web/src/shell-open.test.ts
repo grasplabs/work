@@ -18,7 +18,7 @@ import {
 } from "vite-plus/test";
 
 import { CoreConnection, loadCoreStatus } from "./core-connection.ts";
-import { Route as ProjectsRoute } from "./routes/_shell.projects.index.tsx";
+import { Route as AppsRoute } from "./routes/_shell.apps.index.tsx";
 import { Route as ShellRoute } from "./routes/_shell.tsx";
 import { Route as WaitingRoute } from "./routes/waiting.tsx";
 
@@ -150,9 +150,9 @@ class CoreSide extends RpcTarget {
     return this.#in("aiProviders");
   }
 
-  /** The Projects page's, as any page's read. */
-  get projects(): CoreSide {
-    return this.#in("projects");
+  /** The Apps page's, as any page's read. */
+  get apps(): CoreSide {
+    return this.#in("apps");
   }
 
   async behind(): Promise<boolean> {
@@ -160,11 +160,13 @@ class CoreSide extends RpcTarget {
     return await this.#core.behind();
   }
 
+  async overview(): Promise<unknown[]> {
+    this.#note(`${this.#namespace}.overview`);
+    return await Promise.resolve([]);
+  }
+
   async list(): Promise<unknown> {
     this.#note(`${this.#namespace}.list`);
-    if (this.#namespace === "projects") {
-      return await Promise.resolve([]);
-    }
     const { promise, resolve } = Promise.withResolvers<null>();
     setTimeout(() => {
       resolve(null);
@@ -191,7 +193,7 @@ class CoreSide extends RpcTarget {
 
 /**
  * Opens a tab on `path` against `core`, cold, through the shell's own
- * route and the Projects page's under it, and the wait's: what core was
+ * route and the Apps page's under it, and the wait's: what core was
  * asked and when, when the page could show, and where the tab ended up;
  * and the tab's router and connection, to go on with. Its connection asks
  * whether the onboarding is behind the company as it opens unless `shell`
@@ -200,7 +202,7 @@ class CoreSide extends RpcTarget {
  */
 const openTab = async (
   core: Core,
-  { path = "/projects", shell: onShell = true, settleMs = 1000 } = {}
+  { path = "/apps", shell: onShell = true, settleMs = 1000 } = {}
 ) => {
   const asked: Asked = [];
   const opened = Date.now();
@@ -225,7 +227,7 @@ const openTab = async (
   });
   const root = createRootRouteWithContext<{ core: CoreConnection }>()();
   const { beforeLoad: check, loader: shellLoader } = ShellRoute.options;
-  const { loader: pageLoader } = ProjectsRoute.options;
+  const { loader: pageLoader } = AppsRoute.options;
   const { beforeLoad: waitingCheck } = WaitingRoute.options;
   if (typeof shellLoader !== "function" || typeof pageLoader !== "function") {
     throw new TypeError("The shell and the page read with a loader.");
@@ -250,7 +252,7 @@ const openTab = async (
     shell.addChildren([
       createRoute({
         getParentRoute: () => shell,
-        path: "/projects",
+        path: "/apps",
         loader: async (): Promise<unknown> =>
           // SAFETY: what the page's loader reads: the tab's connection.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -287,7 +289,7 @@ const openTab = async (
     asked,
     /** When the page's own read reached core, in round trips after the tab opened. */
     pageReadAfter:
-      ((asked.find(({ call }) => call === "projects.list")?.at ?? Number.NaN) -
+      ((asked.find(({ call }) => call === "apps.overview")?.at ?? Number.NaN) -
         oneWayMs) /
       (2 * oneWayMs),
     shownAt,
@@ -306,7 +308,7 @@ const openTab = async (
  */
 const goOn = async (
   tab: Awaited<ReturnType<typeof openTab>>,
-  to?: "/" | "/projects"
+  to?: "/" | "/apps"
 ) => {
   const from = tab.asked.length;
   const started = Date.now();
@@ -354,7 +356,7 @@ describe("a tab opened on a page of the shell", () => {
       pageReadAfter: 1,
       whoami: 1,
       first: ["authenticate", "onboarding.behind", "whoami"],
-      at: "/projects",
+      at: "/apps",
     });
   });
 
@@ -379,7 +381,7 @@ describe("a tab opened on a page of the shell", () => {
       shownAt: admin.shownAt,
       providersBesidePage:
         providersAsked ===
-        admin.asked.find(({ call }) => call === "projects.list")?.at,
+        admin.asked.find(({ call }) => call === "apps.overview")?.at,
       providersStillOut:
         admin.shownAt !== undefined &&
         providersAsked !== undefined &&
@@ -421,7 +423,7 @@ describe("a tab opened on a page of the shell", () => {
     expect([admin.at, member.at, failing.at]).toStrictEqual([
       "/setup",
       "/waiting",
-      "/projects",
+      "/apps",
     ]);
   });
 

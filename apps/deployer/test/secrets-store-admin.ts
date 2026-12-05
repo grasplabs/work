@@ -59,14 +59,12 @@ export const adminSecrets = (tokens: {
   [env.CLIENT_KEY, "test-client-key"],
   [env.ADMIN_KEY, "test-admin-key"],
   [env.ENTRA_CLIENT_SECRET, "entra-secret"],
-  [env.MICROSOFT_CLIENT_SECRET, "microsoft-secret"],
   [env.GOOGLE_CLIENT_SECRET, "google-secret"],
   [env.COMPOSIO_API_KEY, "composio-key"],
   [env.APP_OAUTH_CLIENTS, "{}"],
-  // Grasp's OpenAI and KugelAudio keys, which the platform AI's defaults
-  // use; the other providers' empty, as a store nobody put them in reads.
+  // Grasp's OpenAI key, which the platform AI's transcription uses; the
+  // other providers' empty, as a store nobody put them in reads.
   [env.OPENAI_API_KEY, "grasp-openai-key"],
-  [env.KUGELAUDIO_API_KEY, "grasp-kugelaudio-key"],
   [env.ELEVENLABS_API_KEY, ""],
   [env.ANTHROPIC_API_KEY, ""],
   [env.MISTRAL_API_KEY, ""],

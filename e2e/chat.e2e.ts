@@ -1129,7 +1129,7 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
 
   // On another page it is still open, on the same chat; a new chat starts
   // afresh.
-  await page.goto("/projects");
+  await page.goto("/workflows");
   await expect(
     messages.getByRole("article", { name: "You" }).first()
   ).toContainText(question);

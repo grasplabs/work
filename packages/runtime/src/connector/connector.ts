@@ -76,6 +76,7 @@ export {
   contractSchemaOf,
   failure,
   invalidCode,
+  isWriteMethod,
   lookUp,
   recoveryOf,
   runFailure,

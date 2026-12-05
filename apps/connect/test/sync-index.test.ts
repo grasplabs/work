@@ -68,6 +68,7 @@ const listing = async (
     deleted: [],
     checkpoint,
     hasMore: !last,
+    leaseEnds: 0,
   };
 };
 
@@ -86,6 +87,7 @@ const changes = async (
     deleted,
     checkpoint,
     hasMore: false,
+    leaseEnds: 0,
   };
 };
 
@@ -419,6 +421,21 @@ describe("a sync source's index", () => {
     // Only the page staged last commits.
     await expect(
       commitEach(index, [first.pageId, second.pageId])
+    ).resolves.toStrictEqual(["stale", "committed"]);
+  });
+
+  it("keeps the page a newer read staged in place of one an older read stages after it", async () => {
+    const index = freshSource();
+    const page = await listing(index, await records(["a", "b"]), {
+      checkpoint: "p2",
+    });
+    const newer = await stage(index, { ...page, leaseEnds: 2 });
+    await expect(
+      index().stage({ ...page, leaseEnds: 1 })
+    ).resolves.toStrictEqual({ outcome: "stale" });
+    const later = await stage(index, { ...page, leaseEnds: 3 });
+    await expect(
+      commitEach(index, [newer.pageId, later.pageId])
     ).resolves.toStrictEqual(["stale", "committed"]);
   });
 

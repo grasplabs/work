@@ -109,7 +109,7 @@ test("a builder makes an App from what they want done, shares it with their team
     .getByRole("button", { name: "Manage" })
     .click();
   const sharing = page.getByRole("dialog", { name: `Share ${appPlanned}` });
-  await sharing.getByLabel("Add people, teams or projects").click();
+  await sharing.getByLabel("Add people or teams").click();
   await page
     .getByRole("option", { name: "Person" })
     .filter({ hasText: userIdEnd })

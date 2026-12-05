@@ -20,7 +20,6 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import {
   accessRevocations,
   apps,
-  appMembers,
   teamMembers,
   teams,
 } from "./db/core/schema.ts";
@@ -528,13 +527,6 @@ export const retryAccessRevocations = async (env: Env): Promise<void> => {
     );
   }
 };
-
-/**
- * The Apps shared with project `projectId`: what everyone in it may lose
- * when someone leaves it, or it is deleted (projects.ts).
- */
-export const appsSharedWithProject = (projectId: string): SQL =>
-  sql`${apps.id} IN (SELECT ${appMembers.appId} FROM ${appMembers} WHERE ${appMembers.memberType} = 'project' AND ${appMembers.memberId} = ${projectId})`;
 
 /**
  * Keeps, in a team change's batch, the revocation a team left needs: one

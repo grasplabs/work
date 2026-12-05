@@ -1331,11 +1331,18 @@ describe("events a connector declares", () => {
     expect({
       first: [first.failures, firstWait],
       failed: [failed.cursor, failed.failures, failed.poll_at - Date.now()],
-      recorded: recorded.map(({ action }) => action),
+      recorded: recorded.map(({ action, detail }) => ({ action, detail })),
     }).toStrictEqual({
       first: [1, 60 * 60_000],
       failed: ["relay-cursor", failedLimit, 60 * 60_000],
-      recorded: ["connection.events.failed"],
+      // Saying the service isn't switched on, for the inbox to say what to
+      // do (core's connector-source-notices.ts).
+      recorded: [
+        {
+          action: "connection.events.failed",
+          detail: { type: relayWon, failures: failedLimit, serviceOff: true },
+        },
+      ],
     });
   });
 
