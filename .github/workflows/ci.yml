@@ -21,15 +21,17 @@
 # runs them again, so its title and description, which become the commit
 # on main, are checked as they stood then (an edit after that isn't). The
 # test shards, the e2e stack and its parts, and the admin's journeys run
-# on the merge queue, a run by hand and the nightly run. A full run is 74
-# jobs, within the account's 60 concurrent runners because the e2e jobs
-# start only once e2e-build is done, when the quick jobs have ended: at 78
-# the most running at once was 56 (run 44331739408, November 2026). Two
-# full runs at once don't fit: a pull request's full run beside the
-# queue's leaves the later one's jobs waiting for runners, minutes at a
-# time (November 2026). That is accepted rather than fewer test shards,
-# which took a shard past four minutes: a pull request gets one full run,
-# on its final head, so it happens about once per merge.
+# in the merge queue, a run by hand and the nightly run, never on a pull
+# request's head. A full run is 74 jobs, within the account's 60
+# concurrent runners because the e2e jobs start only once e2e-build is
+# done, when the quick jobs have ended: at 78 the most running at once was
+# 56 (run 44331739408, November 2026). The queue builds two entries at
+# once (.github/rulesets/main.json), so two full runs can share the 60
+# runners and the later one's jobs wait for a runner. That is accepted
+# rather than fewer test shards, which took a shard past four minutes, or
+# a queue that builds one entry at a time: each run then started only
+# when the one before ended, and pull requests waited three hours and
+# more to merge (December 2026).
 #
 # A full run runs everything at once: every test project, every journey,
 # the builds. Only `check`, and the e2e jobs on e2e-build's stack, wait
