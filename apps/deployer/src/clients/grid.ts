@@ -90,9 +90,14 @@ const recordedClients = async (db: AdminDatabase, only?: string) => {
     releasesOf.set(clientId, runs);
   }
   return rows.map(({ operation, ...row }) => {
-    const runs = releasesOf.get(row.id) ?? new Set();
-    const [one = null] = runs.size === 1 ? runs : [];
     const state = operationStateOf(row.status, operation ?? undefined);
+    // Taken back, what's on record of its Workers is stopped: it runs
+    // nothing until its release is up again.
+    const runs =
+      state.setup === "returning"
+        ? new Set<string | null>()
+        : (releasesOf.get(row.id) ?? new Set());
+    const [one = null] = runs.size === 1 ? runs : [];
     return {
       ...row,
       state,
@@ -231,9 +236,23 @@ const stoppedChannels = async (
   );
 };
 
-/** Where client `row`'s rollout stands (`GridRow["rollout"]`). */
+/** A rollout with nothing of it: no failure, nothing behind, nothing stopped. */
+const noRollout: GridRow["rollout"] = {
+  failed: null,
+  retried: null,
+  behind: 0,
+  channelStopped: null,
+};
+
+/**
+ * Where client `row`'s rollout stands (`GridRow["rollout"]`): nowhere
+ * while it's taken back, as no rollout reaches it until it's live again.
+ */
 const rolloutOf = (
-  row: Pick<GridRow, "id" | "channel" | "pinnedReleaseId" | "release"> & {
+  row: Pick<
+    GridRow,
+    "id" | "channel" | "pinnedReleaseId" | "release" | "state"
+  > & {
     running: readonly string[];
   },
   {
@@ -249,11 +268,14 @@ const rolloutOf = (
     stopped: ReadonlyMap<Channel, string>;
     built: ReadonlyMap<string, number>;
   }
-): GridRow["rollout"] => ({
-  ...failedOf(row, row.release, failed.get(row.id), targets, current),
-  behind: releasesBehind(built, row.running, targetOf(row, targets)),
-  channelStopped: stopped.get(row.channel) ?? null,
-});
+): GridRow["rollout"] =>
+  row.state.setup === "returning"
+    ? noRollout
+    : {
+        ...failedOf(row, row.release, failed.get(row.id), targets, current),
+        behind: releasesBehind(built, row.running, targetOf(row, targets)),
+        channelStopped: stopped.get(row.channel) ?? null,
+      };
 
 /** What `task` answers, or `fallback` when it throws, logged as `event`. */
 const orElse = async <T>(

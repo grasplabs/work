@@ -115,6 +115,7 @@ import {
   releaseRun,
   stillHolds,
 } from "../runners.ts";
+import type { HeldClient } from "../runners.ts";
 import { clientInventory, destinationOf, placementOf } from "./inventory.ts";
 import type { ClientPlacement, ClientResource } from "./inventory.ts";
 import {
@@ -524,14 +525,21 @@ export const offboardPlacedClient = async (
  * nothing can come back), and onto a release it can take (`assertCanGo`).
  * The release is its pin's or its channel's, else the one its Workers ran
  * together, else its operation's: Workers split between releases by a
- * take-back that stopped part way still go back.
+ * take-back that stopped part way still go back. Also answers the change
+ * the take-back starts on its operation (`changeOf`), as of that read.
  */
 const takeBackOf = async (
   env: Env,
   db: AdminDatabase,
   clientId: string,
   now: Date
-): Promise<{ releaseId: string; when: SQL }> => {
+): Promise<{
+  releaseId: string;
+  when: SQL;
+  operation: { id: string; change: number };
+  previousReleaseId: string | null;
+  what: "release" | "settings";
+}> => {
   const { status, offboardedAt } = await placedClientOf(db, clientId);
   if (status !== "offboarded" || offboardedAt === null) {
     throw new OffboardingError(
@@ -572,6 +580,17 @@ const takeBackOf = async (
     (workers === undefined ? null : runningRelease(workers)) ??
     operation.releaseId;
   await assertReleaseCanGo(db, env.RELEASES, clientId, releaseId);
+  // What it goes on from, as a live client's release does
+  // (`startClientRelease`): onto the release it ran, what ran before that;
+  // onto another, what every Worker ran, else what ran before.
+  const before =
+    (workers === undefined ? null : runningRelease(workers)) ??
+    operation.previousReleaseId;
+  const same = releaseId === operation.releaseId;
+  let previousReleaseId = before === releaseId ? null : before;
+  if (same) {
+    ({ previousReleaseId } = operation);
+  }
   return {
     releaseId,
     when: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${and(
@@ -581,9 +600,67 @@ const takeBackOf = async (
     )}) AND NOT EXISTS (SELECT 1 FROM ${clientResources} WHERE ${and(
       eq(clientResources.clientId, clientId),
       isNotNull(clientResources.deletedAt)
+    )}) AND EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${and(
+      eq(clientProvisions.id, operation.id),
+      eq(clientProvisions.change, operation.change)
     )})`,
+    operation: { id: operation.id, change: operation.change },
+    previousReleaseId,
+    what: same ? "settings" : "release",
   };
 };
+
+/**
+ * The change taking client `clientId` back starts on its operation, as
+ * runner `held` and `staff`, at `now`: the next change, on `releaseId`,
+ * going from no step, run by `held`. Written in the batch that claims it,
+ * so a client being taken back never carries what its operation did
+ * before: not a step, an error or a done of it, and never its change
+ * number, so the restore point taken before migrating is the take-back's
+ * own (`snapshot`). Only while `held` holds it, the operation as read.
+ */
+const changeOf = (
+  db: AdminDatabase,
+  {
+    held,
+    staff,
+    now,
+    releaseId,
+    operation,
+    previousReleaseId,
+    what,
+  }: {
+    held: HeldClient;
+    staff: Staff;
+    now: Date;
+    releaseId: string;
+    operation: { id: string; change: number };
+    previousReleaseId: string | null;
+    what: "release" | "settings";
+  }
+) =>
+  db
+    .update(clientProvisions)
+    .set({
+      releaseId,
+      previousReleaseId,
+      status: "running",
+      step: null,
+      error: null,
+      runId: held.runId,
+      change: operation.change + 1,
+      what,
+      startedBy: staff.email,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(clientProvisions.id, operation.id),
+        eq(clientProvisions.change, operation.change),
+        stillHolds(held)
+      )
+    );
 
 /**
  * Takes offboarded placed client `clientId` back, as `staff`, while its
@@ -593,8 +670,9 @@ const takeBackOf = async (
  * refused (`already_running`) while anything else holds it, a deletion or
  * an offboarding included; in that batch, and only while it can still be
  * taken back, it's recorded provisioning again, its offboarding cleared,
- * and audited (`client.take_back`). Holding it, the attempt goes to its
- * release as any provisioning does (`startClientProvision`): having been
+ * its operation's next change started on its release (`changeOf`), and
+ * audited (`client.take_back`). Holding it, the attempt goes on with that
+ * change as any provisioning does (`startClientProvision`): having been
  * live, as a live client goes to a release. It's active once that's done;
  * until then, its Setup shows how far it got, with its retry, and the
  * reconciler resumes it as any client being provisioned. Should staff
@@ -608,7 +686,12 @@ export const takeBackPlacedClient = async (
 ): Promise<string> => {
   const db = adminDatabase(env.DB);
   const client = await placedClientOf(db, clientId);
-  const { releaseId, when } = await takeBackOf(env, db, clientId, now);
+  const { releaseId, when, ...change } = await takeBackOf(
+    env,
+    db,
+    clientId,
+    now
+  );
   return await startAttempt(
     env,
     staff,
@@ -630,6 +713,7 @@ export const takeBackPlacedClient = async (
               stillHolds(held)
             )
           ),
+        changeOf(db, { held, staff, now, releaseId, ...change }),
       ],
     }
   );

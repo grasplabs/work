@@ -133,7 +133,8 @@ const Offboarding = ({ view }: { view: ClientHostingView }) => {
     return (
       <FormStack>
         <Text>
-          {`Offboarding stops its Grasp at once. Everyone is signed out: an open page stops working at its next action. Its people can't reach it, and nothing of it runs or sends anything. Only its data stays stored, which still costs a little, for ${retentionDays} days; until then it can be taken back. After that, someone at Grasp deletes it from Platform's Offboarded page.`}
+          {/* Never live, it has nothing to take back. */}
+          {`Offboarding stops its Grasp at once. Everyone is signed out: an open page stops working at its next action. Its people can't reach it, and nothing of it runs or sends anything. Only its data stays stored, which still costs a little, for ${retentionDays} days${view.state.setup === "first" ? "." : "; until then it can be taken back."} After that, someone at Grasp deletes it from Platform's Offboarded page.`}
         </Text>
         <Field orientation="horizontal">
           <Checkbox

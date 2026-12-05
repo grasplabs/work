@@ -563,10 +563,11 @@ export const hasBeenLive = (
 /**
  * What client status `status` and its operation `operation` mean together
  * (`OperationState`): whether it's live, whether a first setup or a take-back
- * is under way, and how its last change stands. Provisioned again after it
- * was live, a done operation is the change from before, not this one: its
- * own is yet to run, from no step. Every view reads this; none works out
- * what an operation means from its status itself.
+ * is under way, and how its last change stands. A take-back starts its own
+ * change in the batch that claims it (src/hosting/offboarding.ts), so a
+ * client being provisioned never carries a change from before. Every view
+ * reads this; none works out what an operation means from its status
+ * itself.
  */
 export const operationStateOf = (
   status: "provisioning" | "active" | "offboarded",
@@ -582,14 +583,14 @@ export const operationStateOf = (
   if (status === "provisioning") {
     setup = hasBeenLive(operation) ? "returning" : "first";
   }
-  let last: OperationState["last"] = null;
-  if (operation !== undefined) {
-    last =
-      setup !== null && operation.status === "done"
-        ? { state: "running", step: null }
-        : { state: operation.status, step: operation.step };
-  }
-  return { live: status === "active", setup, last };
+  return {
+    live: status === "active",
+    setup,
+    last:
+      operation === undefined
+        ? null
+        : { state: operation.status, step: operation.step },
+  };
 };
 
 /**
@@ -1963,9 +1964,11 @@ const observedDatabases = async (
  * Travel bookmark now (src/cloudflare/d1-bookmark.ts), kept in `progress`
  * by database (`bookmarks`) with the change and release it was taken
  * before. One kept for this change already stands: a retry after a
- * migration partly ran keeps the one from before it. A client still
- * being provisioned, and a database with no migration recorded yet, have
- * nothing to keep: neither has served anyone. Cloudflare giving
+ * migration partly ran keeps the one from before it; a take-back is a
+ * change of its own (src/hosting/offboarding.ts), so it takes its own. A
+ * client that has never been live (`hasBeenLive`), and a database with no
+ * migration recorded yet, have nothing to keep: neither has served
+ * anyone. Cloudflare giving
  * none stops the step (`snapshot_unavailable`), and so the migrations
  * after it. It is for a person to restore data with, never the admin:
  * migrations are expand only, and stay.
@@ -1977,7 +1980,7 @@ const snapshot = async (
 ): Promise<void> => {
   const { api, db } = context;
   const { operation } = loaded;
-  // Still being provisioned, it has served nobody: nothing to keep.
+  // Never live, it has served nobody: nothing to keep.
   const databases = loaded.client.unpublished
     ? new Map<string, string>()
     : await observedDatabases(context, loaded, inventory);

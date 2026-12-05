@@ -55,10 +55,8 @@ export interface OperationState {
    */
   setup: "first" | "returning" | null;
   /**
-   * Its last change as it stands for the client now: done, going, or
-   * failed, and the last step it finished (null before the first). One
-   * taken back whose run hasn't started yet is going, from no step: the
-   * operation's done is its change from before. Null before it has one.
+   * Its last change: done, going, or failed, and the last step it
+   * finished (null before the first). Null before it has one.
    */
   last: {
     state: "running" | "done" | "failed";

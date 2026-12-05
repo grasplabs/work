@@ -33,10 +33,12 @@ import {
   takeBackPlacedClient,
 } from "../src/hosting/offboarding.ts";
 import { hasBeenLive, provisionOf } from "../src/hosting/operation.ts";
+import { getClientHosting } from "../src/hosting/placement.ts";
 import { provisioningProgress } from "../src/hosting/progress.ts";
 import { reconcileClient } from "../src/hosting/reconcile.ts";
 import { stoppedWords } from "../src/hosting/stopped.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
+import { startingMs } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import type { AccountState, ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -319,9 +321,47 @@ const laterRelease = await placedRelease(
 /** Whether `call` uploads, or takes secrets off, the script `script`. */
 const isUploadOf = (script: string) => (call: ApiCall) =>
   call.method === "PUT" && call.path.endsWith(`/scripts/${script}`);
+/** Whether `call` runs the later release's migration. */
+const isMigration = (call: ApiCall) =>
+  call.path.endsWith("/query") &&
+  JSON.stringify(call.body).includes("0001_people.sql");
 const isSessionsDelete = (call: ApiCall) =>
   call.path.endsWith("/query") &&
   JSON.stringify(call.body).includes("DELETE FROM sessions");
+
+/** What client `clientId`'s Setup, hosting, progress and grid row show of it. */
+const stuckViews = async (clientId: string) => {
+  const shown = await getProvisioning(env, clientId);
+  const progress = await provisioningProgress(env, clientId);
+  const hosting = await getClientHosting(env, clientId);
+  const [row] = await clientGrid(env, clientId);
+  const setup = await getClientSetup(env, clientId, new Date());
+  return {
+    phase: shown?.phase,
+    stopped: shown?.stopped,
+    state: shown?.state,
+    progress: { state: progress?.state, code: progress?.code },
+    returning: progress?.returning,
+    hosting: {
+      last: hosting?.state.last,
+      error: hosting?.operation?.error,
+      run: hosting?.run,
+      going: hosting?.going,
+    },
+    // Its steps while it's taken back: its databases updated, no admins
+    // to invite.
+    steps: progress?.lines.map(({ id, label }) =>
+      id === "storage" ? label : id
+    ),
+    grid: {
+      setup: row?.setup,
+      lastDeploy: row?.lastDeploy?.status,
+      release: row?.release,
+      rollout: row?.rollout,
+    },
+    deploy: setup?.deploy,
+  };
+};
 
 /** What `promise` was refused with, as its code, or `done`. */
 const codeOf = async (promise: Promise<unknown>): Promise<string> => {
@@ -639,12 +679,17 @@ describe("taking an organization back", () => {
     await onChannel(withSessions);
     const client = await livePlacedClient(cloudflare, withSessions);
     const scripts = await scriptsOf(client.clientId);
+    // Its secrets by name as it ran, for a take-back to give back.
+    const secrets = {
+      core: runsNow(client.account, scripts.core).secrets,
+      connect: runsNow(client.account, scripts.connect).secrets,
+    };
     await offboardPlacedClient(env, staff, client.clientId);
-    return { client, scripts };
+    return { client, scripts, secrets };
   };
 
   it("provisions it again onto its channel's release, snapshotting its databases before migrating them, as one live before; it's active once that's done", async () => {
-    const { client, scripts } = await offboardedClient();
+    const { client, scripts, secrets } = await offboardedClient();
     const before = holdings(client.account);
     // Its channel moved on while it was offboarded, to a release with a
     // migration its database hasn't had.
@@ -670,8 +715,11 @@ describe("taking an organization back", () => {
       takenBack: await audited(client.clientId, "client.take_back"),
       run: run.status,
       snapshotFirst: bookmark !== -1 && bookmark < migration,
-      core: { tag: core.tag, secrets: core.secrets.length > 0 },
-      connect: runsNow(client.account, scripts.connect).tag,
+      core: { tag: core.tag, secrets: core.secrets },
+      connect: {
+        tag: runsNow(client.account, scripts.connect).tag,
+        secrets: runsNow(client.account, scripts.connect).secrets,
+      },
       routed: (await routedTo(client.clientId)) !== null,
       holdings: holdings(client.account),
       standing: await standing(client.clientId),
@@ -680,8 +728,9 @@ describe("taking an organization back", () => {
       takenBack: { count: 1, by: staff.email },
       run: "complete",
       snapshotFirst: true,
-      core: { tag: laterRelease, secrets: true },
-      connect: laterRelease,
+      // Every secret it had before it was offboarded, by name, given back.
+      core: { tag: laterRelease, secrets: secrets.core },
+      connect: { tag: laterRelease, secrets: secrets.connect },
       routed: true,
       holdings: before,
       standing: { status: "active", offboarded: false },
@@ -810,28 +859,50 @@ describe("taking an organization back", () => {
     });
   });
 
-  it("resumes one whose run never started after its claim, its operation still done from before: Setup says it stopped, and the reconciler completes it", async () => {
-    const { client, scripts } = await offboardedClient();
-    // A deploy of it that failed before it was offboarded.
-    await db.insert(clientDeploys).values({
-      clientId: client.clientId,
+  it("resumes one whose run never started after its claim, a failed change of it from before offboarding shown nowhere: its Setup, hosting and the grid say it stopped, and the reconciler completes it", async () => {
+    await onChannel(withSessions);
+    const client = await livePlacedClient(cloudflare, withSessions);
+    const scripts = await scriptsOf(client.clientId);
+    // Live, a settings apply of it failed, and then it was offboarded.
+    cloudflare.failNext(isUploadOf(scripts.core), "400-uncoded");
+    const applied = await applySettings(env, staff, client.clientId);
+    await ended(adminWorkflows.applyClient, applied);
+    const failedBefore = await provisionOf(db, client.clientId);
+    await offboardPlacedClient(env, staff, client.clientId);
+    // And a rollout's deploy of it had failed before that.
+    const deployed = {
       releaseId: withSessions,
       runId: "before-offboarding",
-      status: "failed",
+      status: "failed" as const,
       error: "probe_release_mismatch",
       startedAt: new Date(),
-    });
-    // What the take-back's batch writes, its run then never started: an
-    // isolate that died right after it.
+    };
     await db
-      .update(clients)
-      .set({ status: "provisioning", offboardedAt: null })
-      .where(eq(clients.id, client.clientId));
-    const shown = await getProvisioning(env, client.clientId);
-    const progress = await provisioningProgress(env, client.clientId);
-    const [row] = await clientGrid(env, client.clientId);
-    const setup = await getClientSetup(env, client.clientId, new Date());
+      .insert(clientDeploys)
+      .values({ clientId: client.clientId, ...deployed })
+      .onConflictDoUpdate({ target: clientDeploys.clientId, set: deployed });
+    // Its take-back's batch lands, and its run never starts: an isolate
+    // that died right after it.
+    let held = true;
+    const never = Promise.withResolvers<undefined>();
+    await using _runs = followAdminRuns(async () => {
+      if (held) {
+        await never.promise;
+      }
+    });
+    void takeBackPlacedClient(env, staff, client.clientId);
+    await vi.waitFor(async () => {
+      const now = await standing(client.clientId);
+      expect(now.status).toBe("provisioning");
+    });
+    // A minute on, its claim no run took is gone.
+    await db
+      .update(clientRuns)
+      .set({ claimedAt: new Date(Date.now() - 2 * startingMs) })
+      .where(eq(clientRuns.clientId, client.clientId));
+    const stuck = await stuckViews(client.clientId);
 
+    held = false;
     const reconciled = await reconcileClient(env, client.clientId);
     const [claim] = await db
       .select({ runId: clientRuns.runId })
@@ -841,21 +912,12 @@ describe("taking an organization back", () => {
       adminWorkflows.provisionPlacedClient,
       claim?.runId ?? ""
     );
-
     const live = await provisioningProgress(env, client.clientId);
 
     expect({
-      phase: shown?.phase,
-      stopped: progress?.state,
-      state: shown?.state,
-      returning: [progress?.returning, live?.returning],
-      // Its steps while it's taken back: its databases updated, no admins
-      // to invite.
-      steps: progress?.lines.map(({ id, label }) =>
-        id === "storage" ? label : id
-      ),
-      grid: { setup: row?.setup, lastDeploy: row?.lastDeploy?.status },
-      deploy: setup?.deploy,
+      failedBefore: failedBefore?.status,
+      ...stuck,
+      returning: [stuck.returning, live?.returning],
       reconciled,
       run: run.status,
       core: runsNow(client.account, scripts.core).tag,
@@ -864,15 +926,24 @@ describe("taking an organization back", () => {
       lines: live?.lines.map(({ label }) => label).slice(1, 2),
       admins: live?.lines.at(-1)?.id,
     }).toStrictEqual({
+      failedBefore: "failed",
       phase: "failed",
-      stopped: "needs_attention",
-      // Its operation done from before: its own change is yet to run.
+      // Its own change, from no step, its run gone: nothing of the apply.
+      stopped: { step: "validated", error: "run_gone" },
       state: {
         live: false,
         setup: "returning",
         last: { state: "running", step: null },
       },
+      // Lost before its first step, as any attempt that never ran.
+      progress: { state: "needs_attention", code: "attempt_lost: validated" },
       returning: [true, false],
+      hosting: {
+        last: { state: "running", step: null },
+        error: null,
+        run: "gone",
+        going: false,
+      },
       steps: [
         "reserve",
         "Updating its databases",
@@ -880,7 +951,17 @@ describe("taking an organization back", () => {
         "reachable",
         "publish",
       ],
-      grid: { setup: { state: "stopped" }, lastDeploy: "running" },
+      grid: {
+        setup: { state: "stopped" },
+        lastDeploy: "running",
+        release: null,
+        rollout: {
+          failed: null,
+          retried: null,
+          behind: 0,
+          channelStopped: null,
+        },
+      },
       deploy: null,
       reconciled: "resumed",
       run: "complete",
@@ -888,6 +969,40 @@ describe("taking an organization back", () => {
       standing: { status: "active", offboarded: false },
       lines: ["Creating its databases and file storage"],
       admins: "admins",
+    });
+  });
+
+  it("takes a restore point of its own before migrating, taken back onto the release a failed take-back of it was on", async () => {
+    const { client } = await offboardedClient();
+    await onChannel(laterRelease);
+    // Its first take-back stops at its migration, after its restore point.
+    cloudflare.failNext(isMigration, "400-uncoded");
+    const first = await takeBackPlacedClient(env, staff, client.clientId);
+    await ended(adminWorkflows.provisionPlacedClient, first);
+    const stoppedAt = await provisionOf(db, client.clientId);
+    // Offboarded again, then taken back onto that release once more.
+    await offboardPlacedClient(env, staff, client.clientId);
+    const callsBefore = cloudflare.calls.length;
+
+    const second = await takeBackPlacedClient(env, staff, client.clientId);
+    const run = await ended(adminWorkflows.provisionPlacedClient, second);
+    const calls = cloudflare.calls.slice(callsBefore);
+    const bookmark = calls.findIndex(({ path }) =>
+      path.endsWith("/time_travel/bookmark")
+    );
+    const migration = calls.findIndex(isMigration);
+    const after = await provisionOf(db, client.clientId);
+
+    expect({
+      stoppedAt: { status: stoppedAt?.status, release: stoppedAt?.releaseId },
+      run: run.status,
+      snapshotFirst: bookmark !== -1 && bookmark < migration,
+      change: after?.change,
+    }).toStrictEqual({
+      stoppedAt: { status: "failed", release: laterRelease },
+      run: "complete",
+      snapshotFirst: true,
+      change: (stoppedAt?.change ?? 0) + 1,
     });
   });
 

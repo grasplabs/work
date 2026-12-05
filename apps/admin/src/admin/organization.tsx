@@ -289,17 +289,32 @@ const useReadAgain = (): { busy: boolean; readAgain: () => void } => {
   };
 };
 
-/** What an unread section is titled: not set up, kept out, or not answering. */
+/** What an unread section is titled: not set up, being taken back, kept out, or not answering. */
 const titleOf = (
-  error: Extract<ClientAdmin, { state: "unreachable" }>["error"],
+  admin: Extract<ClientAdmin, { state: "unreachable" }>,
   name: string
 ): string => {
+  const { error } = admin;
   if (error === "not_deployed") {
-    return `${name} isn’t set up yet`;
+    return admin.client.state.setup === "returning"
+      ? `${name} is being taken back`
+      : `${name} isn’t set up yet`;
   }
   return error === "staff_access_off"
     ? `${name} has turned Grasp staff access off`
     : `${name}’s Grasp didn’t answer`;
+};
+
+/** Where its Setup button goes, in words: its setting up, its take-back, or its Setup. */
+const setupWords = (
+  admin: Extract<ClientAdmin, { state: "unreachable" }>
+): string => {
+  if (admin.error !== "not_deployed") {
+    return "Open its Setup";
+  }
+  return admin.client.state.setup === "returning"
+    ? "See how taking it back goes"
+    : "See how its setting up goes";
 };
 
 /**
@@ -321,7 +336,7 @@ const UnreadSection = ({
     <Empty>
       <EmptyHeader>
         <EmptyMedia icon={unset ? ClockIcon : CircleAlertIcon} variant="icon" />
-        <EmptyTitle level={2}>{titleOf(admin.error, name)}</EmptyTitle>
+        <EmptyTitle level={2}>{titleOf(admin, name)}</EmptyTitle>
         <EmptyDescription>
           {section === "overview"
             ? `${unreadWhy(admin)} Its Setup shows what the admin itself knows, and what to do.`
@@ -333,7 +348,7 @@ const UnreadSection = ({
           {/* The page's one primary action: a link that looks like a button, announced as the link it is. */}
           <Button asChild>
             <Link params={{ clientId }} to={sectionTo.setup}>
-              {unset ? "See how its setting up goes" : "Open its Setup"}
+              {setupWords(admin)}
             </Link>
           </Button>
           {unset ? null : (
@@ -454,6 +469,9 @@ const StatusLine = ({
       : `${client.release} on ${channelWords[client.channel]}`;
   let standing: Standing = "unreachable";
   let facts: ReactNode[] = [];
+  // Taken back, its page says so, where the lists of every organization
+  // count it with those being set up.
+  const returning = client.state.setup === "returning";
   if (admin.state === "answered") {
     if (view === null) {
       return null;
@@ -470,8 +488,8 @@ const StatusLine = ({
   } else if (admin.error === "not_deployed") {
     standing = "not_deployed";
     facts = [
-      client.state.setup === "returning"
-        ? "Being taken back: its release isn’t live yet"
+      returning
+        ? "Its release isn’t live yet"
         : "Its first release isn’t live yet",
       release,
     ];
@@ -481,7 +499,11 @@ const StatusLine = ({
   const shown = facts.filter((fact) => fact !== null);
   return (
     <span {...stylex.props(styles.status)}>
-      <Badge variant={standingTones[standing]}>{standingWords[standing]}</Badge>
+      <Badge variant={standingTones[standing]}>
+        {standing === "not_deployed" && returning
+          ? "Being taken back"
+          : standingWords[standing]}
+      </Badge>
       <Text as="span" color="muted" size="sm">
         {shown.map((fact, index) => (
           // The facts keep their order: their place names them.

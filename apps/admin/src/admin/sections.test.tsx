@@ -141,6 +141,12 @@ const waitingAdmin = unread(waitingRow, "not_deployed");
 const offRow = gridRow({ id: "off", name: "Off" });
 const offAdmin = unread(offRow, "staff_access_off");
 
+/** The organization header's standing, while it's taken back, and facts, as one line. */
+const headerLine = (): string | null =>
+  [...document.querySelectorAll("main [data-slot=badge]")]
+    .find((badge) => badge.textContent === "Being taken back")
+    ?.closest("span:not([data-slot=badge])")?.textContent ?? null;
+
 /** What `section` of `client` says, its core not read as `admin` has it. */
 const sectionOf = async (
   client: GridRow,
@@ -441,29 +447,54 @@ describe("an organization's sections without its core", () => {
     }
   );
 
-  it("says one being taken back isn't live yet as taken back, not as its first release", async () => {
-    const returning = gridRow({
-      id: "back",
-      name: "Back",
-      status: "provisioning",
-      state: {
-        live: false,
-        setup: "returning",
-        last: { state: "running", step: null },
-      },
-    });
-    const { main } = await openAt(
+  /** Back, being taken back, as the deployer's grid has it: no release, no rollout. */
+  const returning = gridRow({
+    id: "back",
+    name: "Back",
+    status: "provisioning",
+    release: null,
+    state: {
+      live: false,
+      setup: "returning",
+      last: { state: "running", step: null },
+    },
+  });
+
+  it("says on its page that one being taken back is, in its header and in each section, not that it isn't set up", async () => {
+    const overview = await openAt(
       returning,
       unread(returning, "not_deployed"),
       ""
     );
+    const overviewSays = overview.main();
+    const header = headerLine();
+    const details = await openAt(
+      returning,
+      unread(returning, "not_deployed"),
+      "/details"
+    );
+    const detailsSays = details.main();
 
     expect({
-      takenBack: main().includes(
-        "Being taken back: its release isn’t live yet"
+      header,
+      title: overviewSays.includes("Back is being taken back"),
+      why: detailsSays.includes(
+        "Its Grasp is being taken back, so there is nothing of it to read yet."
       ),
-      first: main().includes("Its first release isn’t live yet"),
-    }).toStrictEqual({ takenBack: true, first: false });
+      button: detailsSays.includes("See how taking it back goes"),
+      setUp: [overviewSays, detailsSays].some(
+        (says) =>
+          says.includes("isn’t set up yet") ||
+          says.includes("isn’t deployed yet") ||
+          says.includes("Its first release")
+      ),
+    }).toStrictEqual({
+      header: "Being taken backIts release isn’t live yet",
+      title: true,
+      why: true,
+      button: true,
+      setUp: false,
+    });
   });
 
   it("opens the Setup of an organization whose core didn't answer: the admin's own record, read whatever its core does", async () => {

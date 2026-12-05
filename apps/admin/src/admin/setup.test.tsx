@@ -456,8 +456,8 @@ const bot = {
 
 describe("an organization being taken back", () => {
   /**
-   * Its hosting while its take-back's run hasn't started: its operation
-   * done from before, which the deployer reads as its change yet to run.
+   * Its hosting while its take-back's run hasn't started: the change its
+   * claim started, going from no step, its run gone.
    */
   const hosting: ClientHostingView = {
     clientId: acme.id,
@@ -483,7 +483,8 @@ describe("an organization being taken back", () => {
     },
     suggestedReleaseId: "26.11.38",
     notStarted: null,
-    run: null,
+    // As the deployer answers it once its claim's minute passed with no run.
+    run: "gone",
     going: false,
   };
 
@@ -594,7 +595,34 @@ describe("an organization being taken back", () => {
     }).toStrictEqual({ runsNow: true, lastDeploy: false, runsThis: false });
   });
 
-  it("offers Retry now in its hosting while its take-back's run hasn't started, its operation done from before", async () => {
+  it("promises a take-back when offboarding only one that went live", async () => {
+    const offboardingSays = async (state: ClientHostingView["state"]) => {
+      await openSetup(setupOf(), "settings", {
+        fetchClientHosting: { ...hosting, state },
+      });
+      return partOf("hosting") ?? "";
+    };
+    const live = await offboardingSays({
+      live: true,
+      setup: null,
+      last: { state: "done", step: "route" },
+    });
+    const neverLive = await offboardingSays({
+      live: false,
+      setup: "first",
+      last: { state: "failed", step: "core" },
+    });
+
+    expect({
+      live: live.includes("until then it can be taken back"),
+      neverLive: neverLive.includes("taken back"),
+      neverLiveKept: neverLive.includes(
+        "Only its data stays stored, which still costs a little, for 90 days. After that,"
+      ),
+    }).toStrictEqual({ live: true, neverLive: false, neverLiveKept: true });
+  });
+
+  it("offers Retry now in its hosting while its take-back's run hasn't started", async () => {
     await takenBack("needs_attention", "settings");
     const shown = partOf("hosting") ?? "";
 
