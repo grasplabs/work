@@ -1,11 +1,14 @@
 /**
- * On-prem smoke run: bundles core as it ships, minified, checks the bundle
- * still does what it did (workerd-minified-checks.ts), and serves it on plain workerd
+ * On-prem smoke run, of a built release (`vp run release:build --out
+ * <dir>`, then `vp run smoke:workerd <dir>`): writes core as the release
+ * ships it, minified, checks the bundle still does what it did
+ * (workerd-minified-checks.ts), and serves it on plain workerd
  * (no Wrangler, no Miniflare), checks it answers, and waits for its built-in
  * content to install: it fails on any failure core or workerd logs before
  * that. Then opens the frontend through the on-prem profile's assets
- * service, and delivers signed raw mail to core's ingress, as the router
- * does in the cloud and a mail bridge on-prem. Connect, built as it ships,
+ * service, over the static files the release build left in apps/web/dist,
+ * and delivers signed raw mail to core's ingress, as the router
+ * does in the cloud and a mail bridge on-prem. Connect, as the release ships it,
  * runs beside core with an install's three networks (workerd-smoke-config
  * .ts), and the run waits for core's clock to reach it over core's
  * `CONNECT` binding: every task of core's clock run, those that call
@@ -14,7 +17,7 @@
  * Keeps the code on-prem ready: only platform APIs that also run on
  * workerd.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -38,7 +41,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { z } from "zod";
 
-import { bundleCore } from "../apps/core/bundle.ts";
 import { brotliTwinPath } from "../packages/compiler/src/brotli.ts";
 import { compilerAssets, kitFilePath } from "../packages/compiler/src/kit.ts";
 import {
@@ -50,6 +52,7 @@ import {
 import type { RawMail } from "../packages/shared/src/mail-ingress.ts";
 import { pageKitPath } from "../packages/shared/src/page-limits.ts";
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
+import { verifyRelease, writeWorkerModules } from "./release/manifest-lib.ts";
 import { writeAssetsService } from "./workerd-assets.ts";
 import { d1DatabasesOf, writeD1Service } from "./workerd-d1.ts";
 import { bundledModules, checkMinified } from "./workerd-minified-checks.ts";
@@ -87,22 +90,19 @@ const CLOCKS_TIMEOUT_MS = 60_000;
  * be complete.
  */
 const knownGaps: KnownGap[] = [];
-const core = path.dirname(coreWranglerConfig);
-const connect = path.dirname(connectWranglerConfig);
+const [releaseDir] = process.argv.slice(2);
+if (releaseDir === undefined) {
+  throw new Error("Usage: node scripts/workerd-smoke.ts <release dir>");
+}
 const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
-// Connect's bundle, in a directory of its own beside core's.
+// Connect's modules, in a directory of their own beside core's.
 const connectOut = path.join(out, "connect");
 
-// The same build and bundle core's release runs, so what's served below
-// is what ships. First: bundling core empties `out`.
-execFileSync("vp", ["run", "build"], { cwd: core, stdio: "inherit" });
-await bundleCore(out);
-// And connect's, which its release bundles with Wrangler's dry run.
-execFileSync("vp", ["run", "build"], { cwd: connect, stdio: "inherit" });
-execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", connectOut], {
-  cwd: connect,
-  stdio: "inherit",
-});
+// Core's and connect's modules as the release ships them, each checked
+// against its manifest, so what's served below is what ships.
+const built = await verifyRelease(releaseDir);
+writeWorkerModules(built, "core", out);
+writeWorkerModules(built, "connect", connectOut);
 
 // A port nothing listens on now, picked by the OS and closed again for
 // workerd to take, so no other server answers the health check.
@@ -134,7 +134,7 @@ writeD1Service(out, [
   ...d1DatabasesOf(connectWranglerConfig),
 ]);
 // And its R2 service, and its assets service (over apps/web/dist, which
-// `vp run --filter @grasp-os/web build` fills and core's build adds the
+// the release build fills with the frontend and core's build adds the
 // compiler to).
 writeR2Service(out);
 writeAssetsService(out);

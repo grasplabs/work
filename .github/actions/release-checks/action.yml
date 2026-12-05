@@ -1,0 +1,50 @@
+# What a built release must pass before it lands, run on the release a job
+# built or took over: release (for a pull request, on its own build) and
+# release-checks (in the merge queue, on e2e-build's, the release the
+# journeys run on). Each reads the release directory; the smoke run also
+# serves the static files and the compiler's version the build left in the
+# checkout (apps/web/dist, packages/compiler/dist).
+name: Release checks
+description: Core's startup and its size, core bundled again, core and connect on plain workerd, and Code Mode on plain workerd, for a built release
+
+inputs:
+  release:
+    description: "The release directory (release:build's --out)"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Core's startup, timed on the bundle just built, against its budget
+    # (scripts/release/startup-time.ts): every request and socket that
+    # meets a new isolate waits for it, so a change that makes core start
+    # much slower fails here. First and alone: nothing else on the runner
+    # takes its CPU.
+    - shell: bash
+      run: vp run release:startup "$RELEASE"
+      env:
+        RELEASE: ${{ inputs.release }}
+    # And the JavaScript core imports as it starts, by its size against
+    # its budget (scripts/release/startup-size.ts): what Cloudflare
+    # compiles and runs at startup, the same figure on every runner.
+    - shell: bash
+      run: vp run release:startup-size "$RELEASE"
+      env:
+        RELEASE: ${{ inputs.release }}
+    # Core bundled again, into another directory, must come out byte for
+    # byte as the release built it (scripts/release/core-bundle-repeat.ts):
+    # main publishes only what the merge queue's build of the commit
+    # shipped.
+    - shell: bash
+      run: vp run release:core-repeat "$RELEASE"
+      env:
+        RELEASE: ${{ inputs.release }}
+    # The release's core and connect on plain workerd, the on-prem profile
+    # (scripts/workerd-smoke.ts).
+    - shell: bash
+      run: vp run smoke:workerd "$RELEASE"
+      env:
+        RELEASE: ${{ inputs.release }}
+    # Code Mode's executor, with a Worker Loader, on plain workerd.
+    - shell: bash
+      run: vp run smoke:code-mode
