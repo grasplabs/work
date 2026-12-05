@@ -36,6 +36,7 @@ import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
 import { aloneInTheStore, answering, answeringWith } from "./interview-link.ts";
 import { makeLive } from "./live-version.ts";
+import { objectIn } from "./loaded-object.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
@@ -409,7 +410,7 @@ const inWorkspace = async (userId: string, table: string): Promise<number> =>
 
 /** The env a Durable Object instance runs with. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The object has no env");
   }

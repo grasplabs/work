@@ -23,6 +23,7 @@ import {
 } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import { objectIn } from "./loaded-object.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { runObject, whileEngineRefuses } from "./runs.ts";
 import { putArtifact } from "./sealed-apps.ts";
@@ -312,7 +313,8 @@ export const holdNotifications = async (
   id: string,
   released: Promise<null>
 ): Promise<void> => {
-  await runInDurableObject(runObject(id), (instance: object) => {
+  await runInDurableObject(runObject(id), (held: object) => {
+    const instance = objectIn(held);
     const notify: unknown = Reflect.get(instance, "notify");
     if (typeof notify !== "function") {
       throw new TypeError("The run's object takes no notifications");

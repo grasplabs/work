@@ -39,6 +39,7 @@ import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -1436,7 +1437,10 @@ describe("a turn a restart cuts off", () => {
         const outcome = await runInDurableObject(
           session(),
           async (instance) => {
-            const conversation: unknown = Reflect.get(instance, "conversation");
+            const conversation: unknown = Reflect.get(
+              objectIn(instance),
+              "conversation"
+            );
             if (!(conversation instanceof AgentConversation)) {
               throw new TypeError("No conversation in the chat's object");
             }
