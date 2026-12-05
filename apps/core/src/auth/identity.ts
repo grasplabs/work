@@ -162,7 +162,7 @@ export const memberOf = async (
 
 /**
  * `userId` as someone a thing may name to do or own something later (a
- * decision's decider, whom a workflow, App or project is shared with, whom
+ * decision's decider, whom a workflow or App is shared with, whom
  * a wake-up works for): an active member's role; `"staff"` for one of
  * Grasp's staff, who have no presence of their own in the company and so
  * may be named for nothing, however they act now; `undefined` for anyone

@@ -11,9 +11,9 @@ import { chatMessageOf } from "./chat-messages.ts";
 // Finding a person's chat by what was said in it (`ChatsApi.search`): the
 // words of their questions and of Grasp's answers, as plain text. Code,
 // its results and what the model thought stay out: they were never said.
-// A chat matches when every word searched for is in its title, its
-// project's name or what was said; one found only by what was said shows
-// the stretch around where it was said.
+// A chat matches when every word searched for is in its title or what
+// was said; one found only by what was said shows the stretch around
+// where it was said.
 
 /**
  * Longest stretch of one message a search looks through, in characters:

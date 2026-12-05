@@ -116,7 +116,6 @@ describe("the Workflows page", buildTime, () => {
     // Called what its owner named it, beside the name that is its key.
     const workflow = await owner.api.workflowResources.create(
       `intake-${unique()}`,
-      undefined,
       "Invoice intake"
     );
     await owner.api.workflowResources.members.add(workflow.id, {

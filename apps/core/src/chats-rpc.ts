@@ -61,8 +61,6 @@ import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
 import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
-import { requireProjectRole } from "./project-access.ts";
-import { makeInProject } from "./projects.ts";
 import { objectDrafted } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -292,6 +290,17 @@ const keptInChat = async (
   }
 };
 
+/**
+ * The chat `start` names, as its object makes it (`startChat`): from
+ * "Make something", what it came to make, for a builder.
+ */
+const startOf = (person: Identity, { key, title, make }: ChatStart) => {
+  if (make !== undefined) {
+    requireBuilder(person);
+  }
+  return { key, title, make, by: actorOf(person) };
+};
+
 export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
@@ -369,25 +378,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * The chat `start` names, as its object makes it (`startChat`): from
-   * "Make something", what it came to make, for a builder, and the
-   * project, for a builder of it, checked now: Build it makes things
-   * there.
-   */
-  async #startOf(person: Identity, { key, title, make }: ChatStart) {
-    if (make !== undefined) {
-      requireBuilder(person);
-      if (make.project !== undefined) {
-        await requireProjectRole(this.#env, person, make.project, "builder");
-      }
-    }
-    return { key, title, make, by: actorOf(person) };
-  }
-
-  /**
    * Makes chat `chatId`, which `start` names, unless that start made it
-   * already: what it is checked for (`#startOf`) only for a new one, as
-   * its project may be gone since the first call made it.
+   * already: what it is checked for (`startOf`) only for a new one.
    */
   async #start(
     person: Identity,
@@ -396,11 +388,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   ): Promise<void> {
     const chats = this.#chatsOf(person.userId);
     if (!(await chats.chatStartedWith(chatId, person.userId, start.key))) {
-      await chats.startChat(
-        chatId,
-        person.userId,
-        await this.#startOf(person, start)
-      );
+      await chats.startChat(chatId, person.userId, startOf(person, start));
     }
   }
 
@@ -438,9 +426,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      // Only while they are in the project: once out, its chats are no
-      // longer listed by it, though each stays theirs in their own list.
-      await this.#requireProjects(person, parsed.data);
       return await this.#chatsOf(person.userId).chats(
         person.userId,
         parsed.data
@@ -457,7 +442,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (typeof query !== "string" || !parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      await this.#requireProjects(person, parsed.data);
       // Only the signed-in person's own object, and only their chats in it:
       // nobody searches another person's, an admin no more than anyone.
       return await this.#chatsOf(person.userId).searchChats(
@@ -466,23 +450,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         parsed.data
       );
     });
-  }
-
-  /**
-   * Refuses (`project.not_found`) a read of the person's chats by a
-   * project they aren't in: filed in it (`project`), or not
-   * (`notInProject`).
-   */
-  async #requireProjects(
-    person: Parameters<typeof requireProjectRole>[1],
-    { project, notInProject }: { project?: string; notInProject?: string }
-  ): Promise<void> {
-    for (const named of [project, notInProject]) {
-      if (named !== undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- at most two, in turn
-        await requireProjectRole(this.#env, person, named, "user");
-      }
-    }
   }
 
   async summary(chatId: string): Promise<ChatSummary> {
@@ -567,27 +534,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async unarchive(chatId: string): Promise<void> {
     await this.#archive(chatId, false);
-  }
-
-  async setProject(chatId: string, project: string | null): Promise<void> {
-    await withPerson(this.#check, async (person) => {
-      const id = await this.#idOf(chatId);
-      if (project !== null && typeof project !== "string") {
-        throw agentErrors.create("agent.invalid_request");
-      }
-      // Only in a project they are in now; out of one, wherever they are.
-      const access =
-        project === null
-          ? undefined
-          : await requireProjectRole(this.#env, person, project, "user");
-      const filed = access?.project.id ?? null;
-      await this.#chatsOf(person.userId).setChatProject(
-        id,
-        person.userId,
-        filed,
-        actorOf(person)
-      );
-    });
   }
 
   /** Archives the person's own chat, or brings it back (`archived` false). */
@@ -803,16 +749,15 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * Build it (`ChatsApi.build`): takes the chat's plan once, makes what it
    * lists, each through the same paths as anywhere (`createApp`, or
    * `createFromBlueprint` for an App part that names one,
-   * `createWorkflowResource`, in the project the chat was started with),
-   * then asks the chat's agent to build them, in the person's words, about
+   * `createWorkflowResource`), then asks the chat's agent to build them, in the person's words, about
    * the App (or the workflow, without one), told what was made. Each is
    * kept as the chat's work the moment it is made (`keptInChat`), so
    * its page finds this chat (`forSubject`) whatever happens next. A plan
    * whose connections aren't all there yet makes nothing and stays to
    * build once they are: nothing is promised and then left out. What the
-   * first make refuses (the person's role, the project's) leaves the plan
-   * to build again. A later failure (the next make, filing one in the
-   * project, or the turn not starting) leaves what was made, as any App
+   * first make refuses (the person's role) leaves the plan to build again.
+   * A later failure (the next make, or the turn not starting) leaves what
+   * was made, as any App
    * or workflow stays until a person removes it, and the plan taken: the
    * chat keeps Build it with what was made all the same, and why it
    * stopped (`ChatSession.keepBuilt`), and what was made is answered.
@@ -832,10 +777,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const { plan: callId, ...asked } = parsed.data;
       const chats = this.#chatsOf(person.userId);
       const session = chatSession(this.#env, chat);
-      // What it was started to make, which stays with its row in the list.
-      const { make } = await chats.chatSummary(id, person.userId);
       const plan = await session.takePlan(person.userId, callId);
-      const project = make?.project;
       const appPart = plan.parts.find(({ kind }) => kind === "app");
       const workflowPart = plan.parts.find(({ kind }) => kind === "workflow");
       const made: ChatBuilt = {};
@@ -847,79 +789,53 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         if (appPart !== undefined) {
           const named = { name: appPart.name, description: appPart.does };
           const { blueprint } = appPart;
-          await makeInProject(
+          const { app } =
+            blueprint === undefined
+              ? { app: await createApp(this.#env, person, named) }
+              : await createFromBlueprint(this.#env, person, blueprint, named);
+          // Known as made at once: what fails after it leaves it made.
+          made.app = { id: app.id, name: app.name };
+          await keptInChat(
             this.#env,
-            person,
-            project,
-            "app",
+            madeIn,
+            { kind: "app", id: app.id },
             async () => {
-              const started =
-                blueprint === undefined
-                  ? { app: await createApp(this.#env, person, named) }
-                  : await createFromBlueprint(
-                      this.#env,
-                      person,
-                      blueprint,
-                      named
-                    );
-              const { app } = started;
-              // Known as made at once: a filing that fails leaves it made.
-              made.app = { id: app.id, name: app.name };
-              await keptInChat(
-                this.#env,
-                madeIn,
-                { kind: "app", id: app.id },
-                async () => {
-                  await keepMadeInObject(
-                    await appDraftedAt(this.#env, app.id),
-                    person,
-                    { ...chat, turnId: null, callId }
-                  );
-                }
+              await keepMadeInObject(
+                await appDraftedAt(this.#env, app.id),
+                person,
+                { ...chat, turnId: null, callId }
               );
-              return app;
-            },
-            ({ id: appId }) => appId
+            }
           );
         }
         if (workflowPart !== undefined) {
-          await makeInProject(
+          // Called what the plan named it, where that is a title; a name
+          // that isn't one leaves it by its own name.
+          const title = workflowTitleSchema.safeParse(workflowPart.name);
+          const workflow = await createWorkflowResource(
             this.#env,
             person,
-            project,
-            "workflow",
+            workflowNameOf(workflowPart.name),
+            title.success ? title.data : undefined
+          );
+          made.workflow = { id: workflow.id, name: workflowPart.name };
+          await keptInChat(
+            this.#env,
+            madeIn,
+            { kind: "workflow", id: workflow.id },
             async () => {
-              // Called what the plan named it, where that is a title;
-              // a name that isn't one leaves it by its own name.
-              const title = workflowTitleSchema.safeParse(workflowPart.name);
-              const workflow = await createWorkflowResource(
+              const drafted = await objectDrafted(
                 this.#env,
                 person,
-                workflowNameOf(workflowPart.name),
-                title.success ? title.data : undefined
+                "workflow",
+                workflow.id
               );
-              made.workflow = { id: workflow.id, name: workflowPart.name };
-              await keptInChat(
-                this.#env,
-                madeIn,
-                { kind: "workflow", id: workflow.id },
-                async () => {
-                  const drafted = await objectDrafted(
-                    this.#env,
-                    person,
-                    "workflow",
-                    workflow.id
-                  );
-                  await keepMadeInObject(drafted, person, {
-                    ...chat,
-                    turnId: null,
-                    callId,
-                  });
-                }
-              );
-              return workflow;
-            },
-            ({ id: workflowId }) => workflowId
+              await keepMadeInObject(drafted, person, {
+                ...chat,
+                turnId: null,
+                callId,
+              });
+            }
           );
         }
       } catch (error) {
@@ -929,11 +845,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         }
         failure = error;
       }
-      const built = {
-        plan: callId,
-        ...made,
-        ...(project === undefined ? {} : { project }),
-      };
+      const built = { plan: callId, ...made };
       if (failure === undefined) {
         try {
           await chats.send(id, person.userId, {

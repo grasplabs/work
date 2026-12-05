@@ -27,7 +27,6 @@ import type {
 import { listAppWorkflowBindings } from "./app-workflow-bindings.ts";
 import { askableFor } from "./channels/askable-workflows.ts";
 import { EventSourcesRpc } from "./event-sources-rpc.ts";
-import { makeInProject } from "./projects.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -119,23 +118,11 @@ export class WorkflowResourcesRpc
     return this.#sources;
   }
 
-  async create(
-    name: string,
-    project?: string,
-    title?: string
-  ): Promise<WorkflowResource> {
+  async create(name: string, title?: string): Promise<WorkflowResource> {
     return await withPerson(
       this.#check,
       async (person) =>
-        await makeInProject(
-          this.#env,
-          person,
-          project,
-          "workflow",
-          async () =>
-            await createWorkflowResource(this.#env, person, name, title),
-          ({ id }) => id
-        )
+        await createWorkflowResource(this.#env, person, name, title)
     );
   }
 
