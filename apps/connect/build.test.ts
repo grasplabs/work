@@ -26,7 +26,13 @@ import type {
 import { afterAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { buildConnectors, importRefusal, oldKitConnector } from "./build.ts";
+import {
+  buildConnectors,
+  connectorEntries,
+  importRefusal,
+  oldKitConnector,
+  refuseUnwordedEvents,
+} from "./build.ts";
 
 // Connect's build holds a connector to its recorded vendor answers
 // (fixtures.json beside its entry): each case replayed on workerd, in the
@@ -864,6 +870,22 @@ describe(
       ).rejects.toThrow(
         "suite serves an MCP server under another connector's provider"
       );
+    });
+
+    it("refuses a connector the release ships that declares an event the web doesn't word, and builds the same connector for a test", async () => {
+      // Connect's sample CRM declares two events, neither one of the
+      // release's own types, and a sync, which is no event to word.
+      const deals = path.join(
+        import.meta.dirname,
+        "test/fixtures/sample-deals/connector.ts"
+      );
+      await expect(refuseUnwordedEvents([deals])).rejects.toThrow(
+        "declares the event sample-deals/deal.won, which isn't one of ownEventTypes"
+      );
+      await expect(buildRelease([deals], [])).resolves.toBeUndefined();
+      await expect(
+        refuseUnwordedEvents(connectorEntries())
+      ).resolves.toBeUndefined();
     });
   }
 );

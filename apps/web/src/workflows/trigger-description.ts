@@ -8,6 +8,8 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, select } from "@lingui/core/macro";
 
+import { eventNameOf } from "../connections/event-names.ts";
+
 // What starts a trigger's runs, in words: one wording for the workflow's
 // Triggers tab and for an admin deciding what a trigger asked for
 // (activity/pending.tsx), from what the trigger is (`TriggerSummary`).
@@ -108,9 +110,10 @@ export const triggerDescription = (
   }
   if (kind === "connector") {
     const { where, account, person } = placeValues(connection);
-    // What its connector says happened, in the connector's own words
-    // (English), as the trigger kept it when it was made.
-    const event = summary.eventDescription;
+    // What its connector says happened: one of the release's own events in
+    // the page's language, any other in the connector's own words as the
+    // trigger kept them when it was made.
+    const event = eventNameOf(summary.event, summary.eventDescription);
     if (event === null) {
       return i18n._(
         msg`When ${select(where, {

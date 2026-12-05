@@ -61,7 +61,7 @@ import type {
   DeclaredShapes,
   Fixtures,
 } from "@grasp-os/runtime/connector";
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import { ownEventTypes, urlConnectorIdSchema } from "@grasp-os/shared/connect";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
@@ -69,6 +69,7 @@ import { build, defaultClientConditions } from "vite-plus";
 import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
+import { typesDeclaredBy } from "./src/declared-types.ts";
 import {
   callTimeoutMs,
   McpError,
@@ -1102,6 +1103,38 @@ export const connectorManifests = async (
 };
 
 /**
+ * Refuses the connectors the release ships, at `entries` (connectorEntries:
+ * never a test's), for an event one declares that isn't one of the
+ * release's own types (`ownEventTypes`), which the web words in the page's
+ * language: any other would read in English on every page. Each event goes
+ * by its type as connect names a declared one (`typesDeclaredBy`); a sync
+ * is no event. Reads each manifest as buildConnectors does, in an isolate
+ * that reaches nothing (`readConnector`). The type is the manifest's
+ * name and an event's, which their schemas hold to lowercase words: no
+ * line break, so no quoting.
+ */
+export const refuseUnwordedEvents = async (
+  entries: readonly string[]
+): Promise<void> => {
+  const ownTypes: readonly string[] = ownEventTypes;
+  const builder = await connectorBuilder();
+  const reads = await eachOf(entries, async (entry) => {
+    const { manifest } = await readConnector(builder, entry);
+    return { entry, manifest };
+  });
+  for (const { entry, manifest } of reads) {
+    const unworded = typesDeclaredBy(manifest).find(
+      (type) => !ownTypes.includes(type)
+    );
+    if (unworded !== undefined) {
+      throw new Error(
+        `${entry} declares the event ${unworded}, which isn't one of ownEventTypes: add it there, and its words in the web's connections/event-names.ts`
+      );
+    }
+  }
+};
+
+/**
  * Builds the connectors at `entries` into `outFile`. Each one's manifest
  * comes from its bundled module, as it answers in an isolate that reaches
  * nothing (`readConnector`), so the manifest and the tools can't drift
@@ -1200,5 +1233,7 @@ export const buildConnectors = async (
 };
 
 if (import.meta.main) {
-  await buildConnectors(connectorEntries(), connectorsFile);
+  const entries = connectorEntries();
+  await refuseUnwordedEvents(entries);
+  await buildConnectors(entries, connectorsFile);
 }

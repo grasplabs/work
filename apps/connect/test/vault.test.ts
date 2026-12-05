@@ -3,11 +3,15 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
 import { finishConnection, resealFlows } from "../src/oauth.ts";
-import { accessTokenFor, resealTokens } from "../src/tokens.ts";
+import {
+  accessTokenFor,
+  grantedScopesOf,
+  resealTokens,
+} from "../src/tokens.ts";
 import { VaultError, vaultFor } from "../src/vault.ts";
 import {
   agentFor,
@@ -95,6 +99,49 @@ const refreshedElsewhere = async (connectionId: string): Promise<string> => {
     })
     .where(eq(connectionTokens.connectionId, connectionId));
   return theirs;
+};
+
+/** The grant `connectionId`'s tokens hold now, as its answer listed it, less `right`. */
+const grantLess = async (
+  connectionId: string,
+  right: string
+): Promise<string> =>
+  ((await grantedScopesOf(env, connectionId)) ?? "")
+    .split(" ")
+    .filter((each) => each !== right)
+    .join(" ");
+
+/** Google's right to change mail, which a consent by default asks. */
+const gmailModify = "https://www.googleapis.com/auth/gmail.modify";
+
+/** The details of the events that marked `connectionId` for connecting again. */
+const marksOf = async (connectionId: string) => {
+  const events = await audit.events();
+  return events
+    .filter(
+      ({ action, target }) =>
+        action === "connection.needs_reauth" && target?.id === connectionId
+    )
+    .map(({ detail }) => detail);
+};
+
+/**
+ * The `oauth.renewal_lost_rights` lines connect logs from now on in the
+ * test: each a connection marked for the rights its renewal lost.
+ */
+const lostRightsLogged = (): unknown[] => {
+  const lines: unknown[] = [];
+  vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+    if (
+      typeof line === "object" &&
+      line !== null &&
+      "event" in line &&
+      line.event === "oauth.renewal_lost_rights"
+    ) {
+      lines.push(line);
+    }
+  });
+  return lines;
 };
 
 /** Waits until connect has sent its refresh to the provider. */
@@ -346,6 +393,124 @@ describe("refreshing", () => {
     expect(
       audited.filter(({ action }) => action === "connection.needs_reauth")
     ).toStrictEqual([]);
+  });
+
+  it("that two calls wait on, coming back with less than the grant held, marks the connection once", async () => {
+    const connectionId = await connected("microsoft");
+    providers.state.refreshGranted = await grantLess(
+      connectionId,
+      "Mail.ReadWrite"
+    );
+    const logged = lostRightsLogged();
+    await expire(connectionId);
+    const provider = Promise.withResolvers<Response>();
+    providers.state.refresh = async () => await provider.promise;
+    const first = outcome(accessTokenFor(env, connectionId));
+    await refreshSent();
+    const second = outcome(accessTokenFor(env, connectionId));
+    provider.resolve(new Response(null, { status: 200 }));
+    expect({
+      first: await first,
+      second: await second,
+      refreshes: providers.tokenRequests("refresh_token").length,
+      status: await statusOf(connectionId),
+      tokens: await tokenRow(connectionId),
+      marks: await marksOf(connectionId),
+      logged,
+    }).toStrictEqual({
+      first: "connect.connection_inactive",
+      second: "connect.connection_inactive",
+      refreshes: 1,
+      status: "needs_reauth",
+      tokens: undefined,
+      marks: [{ provider: "microsoft", reason: "scopes_changed" }],
+      logged: [
+        {
+          event: "oauth.renewal_lost_rights",
+          provider: "microsoft",
+          // With what it took in.
+          lost: "mail.read mail.readwrite",
+        },
+      ],
+    });
+  });
+
+  it("that loses to one elsewhere (its lease lapsed), coming back with less than the grant held, gives the stored token and revokes nothing", async () => {
+    const person = someone();
+    const connectionId = await connected("google", person);
+    providers.state.refreshGranted = await grantLess(connectionId, gmailModify);
+    const logged = lostRightsLogged();
+    await expire(connectionId);
+    const provider = Promise.withResolvers<Response>();
+    providers.state.refresh = async () => await provider.promise;
+    const refreshing = accessTokenFor(env, connectionId);
+    await refreshSent();
+    const theirs = await refreshedElsewhere(connectionId);
+    provider.resolve(new Response(null, { status: 200 }));
+    await expect(refreshing).resolves.toBe(theirs);
+    // Revoking what it got would revoke the grant the winner's tokens are
+    // from: Google revokes a grant as a whole.
+    expect({
+      revoked: providers.revocations(),
+      grantHolds: providers.grantHolds(ownAccount(person, "google")),
+      status: await statusOf(connectionId),
+      marks: await marksOf(connectionId),
+      logged,
+    }).toStrictEqual({
+      revoked: [],
+      grantHolds: true,
+      status: "active",
+      marks: [],
+      // Nothing was marked, so nothing says rights were lost.
+      logged: [],
+    });
+  });
+
+  it("still under way when its connection was reconnected, coming back with less than the old grant held, leaves the new tokens and their grant be", async () => {
+    const person = someone();
+    const account = ownAccount(person, "google");
+    const connectionId = await connected("google", person);
+    providers.state.refreshGranted = await grantLess(connectionId, gmailModify);
+    const logged = lostRightsLogged();
+    await expire(connectionId);
+    const provider = Promise.withResolvers<Response>();
+    providers.state.refresh = async () => await provider.promise;
+    const refreshing = accessTokenFor(env, connectionId);
+    await refreshSent();
+    // Meanwhile a refresh elsewhere (this one's lease lapsed) heard the
+    // grant was gone, and the person connected the account again.
+    const db = drizzle(env.DB);
+    await db
+      .delete(connectionTokens)
+      .where(eq(connectionTokens.connectionId, connectionId));
+    await db
+      .update(connections)
+      .set({ status: "needs_reauth" })
+      .where(eq(connections.id, connectionId));
+    await expect(connectAccount(providers, person, account)).resolves.toBe(
+      connectionId
+    );
+    const reconnected = providers.state.issued.findLast((token) =>
+      token.startsWith("access")
+    );
+    // The old grant's narrower renewal arrives now: it isn't about these
+    // tokens.
+    provider.resolve(new Response(null, { status: 200 }));
+    await expect(refreshing).resolves.toBe(reconnected);
+    expect({
+      revoked: providers.revocations(),
+      grantHolds: providers.grantHolds(account),
+      status: await statusOf(connectionId),
+      marks: await marksOf(connectionId),
+      logged,
+    }).toStrictEqual({
+      revoked: [],
+      grantHolds: true,
+      status: "active",
+      marks: [],
+      // Nothing was marked, so nothing says rights were lost.
+      logged: [],
+    });
   });
 
   it("still under way when its connection was reconnected leaves the new tokens be", async () => {

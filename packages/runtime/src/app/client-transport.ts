@@ -13,11 +13,13 @@ export interface ClientTransport {
    * Follows the query `request` names: `onSnapshot` gets each
    * push of core's (`{ revision, result }`), and `onLost` is called once
    * core, or the connection to it, let go of the subscription. Resolves
-   * with what releases it, or rejects as `call` does.
+   * with what releases it, or rejects as `call` does. Core takes a push
+   * as shown once what `onSnapshot` returned settles (a mutation's answer
+   * waits for that); the client shows it before it returns.
    */
   watch: (
     request: string,
-    onSnapshot: (push: unknown) => void,
+    onSnapshot: (push: unknown) => unknown,
     onLost: () => void
   ) => Promise<{ release: () => void }>;
   /**

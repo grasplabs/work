@@ -676,10 +676,10 @@ describe("threat model", () => {
       "connect.connection_inactive"
     );
     await expect(statusOf(lost)).resolves.toBe("needs_reauth");
-    // Named with the prefix, it is held.
+    // Named with the prefix, it is held, as is the class's right it held.
     const other = someone();
     const kept = await connect(other, accountOf(other));
-    app.options.renewed = `openid ${sampleTenantScopePrefix}Account.Read`;
+    app.options.renewed = `openid ${sampleTenantScopePrefix}Account.Read ${sampleTenantScopePrefix}Items.ReadWrite`;
     await expire(kept);
     await expect(outcome(listItems(kept, other))).resolves.toBe("ok");
   });
