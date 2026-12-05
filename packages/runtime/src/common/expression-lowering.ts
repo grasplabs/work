@@ -143,6 +143,44 @@ const keyOf = (node: ExpressionNode): string | number => {
 const identifier = (name: string): Code => ({ type: "Identifier", name });
 
 /**
+ * The parameter a guard (`guarded`) holds its value under. No root or
+ * callback parameter can take it, as none starts with `$`; a guard inside
+ * another's rest holds its own value under it, which only that rest reads.
+ */
+const heldName = "$value";
+
+/**
+ * `rest` if `value` is a value, `undefined` if it is null or undefined:
+ * `($value => $value == null ? void 0 : rest)(value)`, `rest` reading
+ * `value` as `$value`. `value` is evaluated once and written once.
+ */
+const guarded = (value: Code, rest: Code): Code => ({
+  type: "Call",
+  callee: {
+    type: "Arrow",
+    params: [heldName],
+    body: {
+      type: "Conditional",
+      test: {
+        type: "Binary",
+        operator: "==",
+        left: identifier(heldName),
+        right: { type: "Null" },
+      },
+      // `void 0`, not `undefined`: a callback's parameter may be named
+      // `undefined`.
+      consequent: {
+        type: "Unary",
+        operator: "void",
+        argument: { type: "Number", value: 0 },
+      },
+      alternate: rest,
+    },
+  },
+  arguments: [value],
+});
+
+/**
  * A read of one of the roots: `steps.extract.output.total` is root
  * `steps` and path `["extract", "output", "total"]`, up to its first
  * call or computed step. What a caller holds an expression's reads to
@@ -415,40 +453,26 @@ class Lowering {
    * short-circuits the rest natively. A field of an inherited function's
    * name is `$own(value, "name")`, a call, which a `?.` before it can't
    * short-circuit past: from such a `?.` on, the chain is
-   * `(value == null ? undefined : <the rest>)`, so it reads exactly as
-   * JavaScript would. An expression is pure, so reading `value` twice
-   * reads the same.
+   * `($value => $value == null ? void 0 : <the rest on $value>)(value)`
+   * (`guarded`), so it reads exactly as JavaScript would, each value
+   * before a `?.` evaluated once and written once: the code grows by the
+   * same length with each link, never doubling with each `?.`.
    */
   private links(value: Code, links: readonly Link[]): Code {
+    const lastOwn = links.findLastIndex((link) => isOwnLink(link));
+    // The values guarded so far, outermost first.
+    const held: Code[] = [];
     let applied = value;
     for (const [index, link] of links.entries()) {
-      const rest = links.slice(index);
-      if (link.optional && rest.some((each) => isOwnLink(each))) {
-        return {
-          type: "Parenthesized",
-          expression: {
-            type: "Conditional",
-            test: {
-              type: "Binary",
-              operator: "==",
-              left: applied,
-              right: { type: "Null" },
-            },
-            // `void 0`, not `undefined`: a callback's parameter may be
-            // named `undefined`.
-            consequent: {
-              type: "Unary",
-              operator: "void",
-              argument: { type: "Number", value: 0 },
-            },
-            alternate: this.links(applied, [
-              { ...link, optional: false },
-              ...links.slice(index + 1),
-            ]),
-          },
-        };
+      if (link.optional && index <= lastOwn) {
+        held.push(applied);
+        applied = this.link(identifier(heldName), { ...link, optional: false });
+      } else {
+        applied = this.link(applied, link);
       }
-      applied = this.link(applied, link);
+    }
+    for (const guardedValue of held.toReversed()) {
+      applied = guarded(guardedValue, applied);
     }
     return applied;
   }

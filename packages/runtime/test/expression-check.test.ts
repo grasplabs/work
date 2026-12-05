@@ -500,6 +500,24 @@ describe("splicing into the generated code", () => {
   });
 });
 
+/** `args` in `count` parentheses, each closed by `?.at`: `((args)?.at)?.at`. */
+const nestedLinks = (count: number): string =>
+  `${"(".repeat(count)}args${")?.at".repeat(count)}`;
+
+/** `args` read through `?.at` `count` times: `args?.at?.at`. */
+const flatLinks = (count: number): string => `args${"?.at".repeat(count)}`;
+
+/** The distinct lengths each further link adds to the code, from 1 to 17 links. */
+const growth = (source: (count: number) => string): number[] => [
+  ...new Set(
+    Array.from(
+      { length: 16 },
+      (_, at) =>
+        generated(source(at + 2)).length - generated(source(at + 1)).length
+    )
+  ),
+];
+
 describe("the code generated from an expression", () => {
   it("reads and calls as plain JavaScript, printed from its tree", () => {
     expect(generated("args.lines.map((line) => line.amount).at(-1)")).toBe(
@@ -547,6 +565,65 @@ describe("the code generated from an expression", () => {
       after: "threw",
       shortCircuited: undefined,
     });
+  });
+
+  it("evaluates what stands before each `?.` once, in the order written", () => {
+    const log: string[] = [];
+    const args = {
+      get a() {
+        log.push("a");
+        return {
+          at: {
+            get b() {
+              log.push("b");
+              return { at: { c: 1 } };
+            },
+          },
+        };
+      },
+    };
+    expect({
+      read: evaluated("args.a?.at.b?.at.c", args),
+      nested: evaluated("((args.a)?.at.b)?.at.c", args),
+      log,
+    }).toStrictEqual({ read: 1, nested: 1, log: ["a", "b", "a", "b"] });
+  });
+
+  it("short-circuits every `?.` of a chain past such fields as JavaScript does", () => {
+    const thrown = (source: string, args: unknown): string => {
+      try {
+        evaluated(source, args);
+        return "read";
+      } catch {
+        return "threw";
+      }
+    };
+    expect({
+      first: evaluated("args.a?.at.b?.at.c", { a: null }),
+      second: evaluated("args.a?.at.b?.at.c", { a: { at: { b: null } } }),
+      read: evaluated("args.a?.at.b?.at.c", {
+        a: { at: { b: { at: { c: 2 } } } },
+      }),
+      missing: thrown("args.a?.at.b?.at.c", { a: {} }),
+      parenthesized: thrown("(args.a?.at).b", { a: null }),
+      inner: evaluated("((args.a)?.at)?.at", { a: null }),
+      called: evaluated("args.list?.at(0)?.at", { list: [{ at: 3 }] }),
+    }).toStrictEqual({
+      first: undefined,
+      second: undefined,
+      read: 2,
+      missing: "threw",
+      parenthesized: "threw",
+      inner: undefined,
+      called: 3,
+    });
+  });
+
+  it("writes code that grows by the same length with each `?.` link, never doubling", () => {
+    expect({
+      nested: growth(nestedLinks).length,
+      flat: growth(flatLinks).length,
+    }).toStrictEqual({ nested: 1, flat: 1 });
   });
 
   it("short-circuits such a chain to undefined whatever a callback's parameter is named", () => {
