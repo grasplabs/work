@@ -1,4 +1,5 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
+import { z } from "zod";
 
 type Message = string | Buffer;
 
@@ -128,6 +129,122 @@ export const requestIn = (
 };
 
 /**
+ * What listens on a page's connections to core: told each call the page
+ * makes, and each message core sends, which it may take to send later
+ * (`true`).
+ */
+interface Listener {
+  opened?: (connection: WebSocketRoute) => void;
+  sent: (connection: WebSocketRoute, id: number, text: string) => void;
+  received: (
+    connection: WebSocketRoute,
+    message: Message,
+    id: number | undefined
+  ) => boolean;
+}
+
+/** Each page's listeners, on the one route to core it has (`listen`). */
+const listening = new WeakMap<Page, Listener[]>();
+
+/**
+ * Has `listener` hear `page`'s connections to core: those it opens from
+ * now on, so before it opens the page. One route a page, which every
+ * listener shares: a second route would take the page's connections from
+ * the first.
+ */
+const listen = async (page: Page, listener: Listener): Promise<void> => {
+  const known = listening.get(page);
+  if (known !== undefined) {
+    known.push(listener);
+    return;
+  }
+  const listeners = [listener];
+  listening.set(page, listeners);
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    for (const each of listeners) {
+      each.opened?.(socket);
+    }
+    let calls = 0;
+    socket.onMessage((message) => {
+      const text = String(message);
+      if (makesCall.test(text)) {
+        calls += 1;
+        for (const each of listeners) {
+          each.sent(socket, calls, text);
+        }
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const id = answered(message);
+      // Every listener hears it, whichever takes it.
+      const taken = listeners
+        .map((each) => each.received(socket, message, id))
+        .includes(true);
+      if (!taken) {
+        socket.send(message);
+      }
+    });
+  });
+};
+
+/** How core answered a call: with its value, or by refusing it. */
+export type Answer = "resolve" | "reject";
+
+/**
+ * Waits on core's answers to `page`'s calls, from the moment it opens:
+ * `answerTo` runs an action, then waits until core answered the first
+ * call naming `call` (as Cap'n Web writes a method's path, such as
+ * `["members","remove"]`) the page made during it. A step then waits on
+ * what its own action asked of core, never on something on the page that
+ * may already be true, or for as long as a guess.
+ */
+export const coreAnswers = async (page: Page) => {
+  const waiting: {
+    call: string;
+    made?: { connection: WebSocketRoute; id: number };
+    answered: (answer: Answer) => void;
+  }[] = [];
+  await listen(page, {
+    sent: (connection, id, text) => {
+      const asked = waiting.find(
+        (each) => each.made === undefined && text.includes(each.call)
+      );
+      if (asked !== undefined) {
+        asked.made = { connection, id };
+      }
+    },
+    received: (connection, message, id) => {
+      const at = waiting.findIndex(
+        ({ made }) => made?.connection === connection && made.id === id
+      );
+      const done = waiting[at];
+      if (id !== undefined && done !== undefined) {
+        waiting.splice(at, 1);
+        const [kind] = z
+          .tuple([z.string()])
+          .rest(z.unknown())
+          .parse(JSON.parse(String(message)));
+        done.answered(kind === "reject" ? "reject" : "resolve");
+      }
+      return false;
+    },
+  });
+  return {
+    answerTo: async (
+      call: string,
+      action: () => Promise<void>
+    ): Promise<Answer> => {
+      const { promise, resolve } = Promise.withResolvers<Answer>();
+      waiting.push({ call, answered: resolve });
+      await action();
+      return await promise;
+    },
+  };
+};
+
+/**
  * Holds back core's answers to the page's calls that name `call` (as Cap'n
  * Web writes a method's path, such as `["members","list"]`), from `hold`
  * until `release`. The calls themselves reach core, and everything else on
@@ -143,39 +260,46 @@ export const callGate = async (
   let stalled = 0;
   let made = 0;
   const connections: Connection[] = [];
-  await page.routeWebSocket("**/rpc", (socket) => {
-    const server = socket.connectToServer();
+  /** This gate's own of each connection the page opened. */
+  const of = (socket: WebSocketRoute): Connection => {
+    const known = connections.find(({ page: each }) => each === socket);
+    if (known !== undefined) {
+      return known;
+    }
     const connection: Connection = {
       page: socket,
       held: new Set(),
       waiting: [],
     };
     connections.push(connection);
-    let calls = 0;
-    socket.onMessage((message) => {
-      const text = String(message);
-      if (makesCall.test(text)) {
-        calls += 1;
-        if (text.includes(call)) {
-          made += 1;
-        }
-        if (holding && text.includes(call)) {
-          connection.held.add(calls);
-          stalled += 1;
-        }
+    return connection;
+  };
+  await listen(page, {
+    opened: (socket) => {
+      of(socket);
+    },
+    sent: (socket, id, text) => {
+      const connection = of(socket);
+      if (text.includes(call)) {
+        made += 1;
       }
-      server.send(message);
-    });
-    server.onMessage((message) => {
-      const id = answered(message);
+      if (holding && text.includes(call)) {
+        connection.held.add(id);
+        stalled += 1;
+      }
+    },
+    received: (socket, message, id) => {
+      const connection = of(socket);
       if (id !== undefined && connection.held.has(id)) {
         connection.waiting.push({ message, answer: true });
-      } else if (pushes && id === undefined && connection.held.size > 0) {
-        connection.waiting.push({ message, answer: false });
-      } else {
-        socket.send(message);
+        return true;
       }
-    });
+      if (pushes && id === undefined && connection.held.size > 0) {
+        connection.waiting.push({ message, answer: false });
+        return true;
+      }
+      return false;
+    },
   });
   return {
     hold: () => {
