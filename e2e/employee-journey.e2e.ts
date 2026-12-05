@@ -111,7 +111,11 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   // Nothing of it is kept in core, nor on the page opened again.
   await expect.poll(async () => await personIn(person)).toBeUndefined();
   await page.reload();
-  await expect(page.getByRole("heading").first()).toBeVisible();
+  // Opened again, it starts over, at the language: what it shows is read,
+  // then counted.
+  await expect(
+    page.getByRole("heading", { name: "Pick your language" })
+  ).toBeVisible();
   await expect(page.getByText(said)).toHaveCount(0);
   expect({
     failed: played.failed,
