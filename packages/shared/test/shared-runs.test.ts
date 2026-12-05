@@ -27,9 +27,12 @@ const holdIsolate = (ms: number): void => {
 
 describe("work shared across requests", () => {
   it("starts one replacement for an abandoned run, however many wait on it", async () => {
-    // Another request's build, abandoned: it never notes an end.
+    // Another request's build, abandoned: it never notes an end, and its
+    // time is up already. The replacement's time is long next to its own
+    // wait, so the waiters share it however late their timers run.
+    const longMs = 1000;
     const runs = new Map<string, SharedRun<string>>([
-      ["build", { started: Date.now(), abandonAfterMs }],
+      ["build", { started: Date.now() - longMs, abandonAfterMs: longMs }],
     ]);
     let starts = 0;
     const start = async (): Promise<string> => {
@@ -41,7 +44,7 @@ describe("work shared across requests", () => {
     const answers = await Promise.all(
       Array.from(
         { length: 10 },
-        async () => await sharedRun(runs, "build", abandonAfterMs, start)
+        async () => await sharedRun(runs, "build", longMs, start)
       )
     );
 
