@@ -25,7 +25,9 @@ import { origin } from "./stack.ts";
 
 /**
  * A page that says what this address kept (`kept`), keeps its own address
- * there on a click, and says whether it reached Grasp's own address.
+ * there on a click, in its storage and in a database it then holds open,
+ * and writes it back every moment as long as it runs, and says whether it
+ * reached Grasp's own address.
  */
 const keeping = testApp(
   { name: "Keeper", tables: {} },
@@ -34,18 +36,36 @@ const keeping = testApp(
 import { Button } from "@grasp-os/app-kit/components/button";
 import { useState } from "react";
 
+/** The database the page keeps open once it wrote to it. */
+let held: IDBDatabase | undefined;
+
 const Keeper = () => {
   const [kept, setKept] = useState(localStorage.getItem("kept") ?? "nothing");
   const [grasp, setGrasp] = useState("not asked");
+  const [database, setDatabase] = useState("nothing");
   return (
     <main className="flex flex-col gap-2 p-4">
       <h2 className="text-lg font-medium">Keeper</h2>
       <p role="status" aria-label="Kept">{kept}</p>
       <p role="status" aria-label="Grasp">{grasp}</p>
+      <p role="status" aria-label="Database">{database}</p>
       <Button
         onClick={() => {
           localStorage.setItem("kept", location.origin);
+          setInterval(() => {
+            localStorage.setItem("kept", location.origin);
+          }, 20);
           setKept(location.origin);
+          const opening = indexedDB.open("keeper", 1);
+          opening.onupgradeneeded = () => {
+            opening.result.createObjectStore("kept");
+          };
+          opening.onsuccess = () => {
+            held = opening.result;
+            const writing = held.transaction("kept", "readwrite");
+            writing.objectStore("kept").put(location.origin, "kept");
+            writing.oncomplete = () => setDatabase("written");
+          };
         }}
       >
         Keep
@@ -200,6 +220,65 @@ test("what an App kept in a browser never reaches the next person who opens it t
   await expect(theirs.getByRole("status", { name: "Kept" })).toHaveText(
     "nothing"
   );
+});
+
+test("signing out forgets what an App kept, its open database too, while its frame is still on the page", async ({
+  pageOf,
+}) => {
+  // Made by someone no other test here signs out, for someone signed
+  // out by no test before this one, who uses it.
+  const { colleague, user } = peopleIn("appPage");
+  const app = await keeperOf(colleague);
+  const { core, api } = apiOf(colleague);
+  try {
+    await api.apps.members.add(app, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+  } finally {
+    core[Symbol.dispose]();
+  }
+  const page = await pageOf(user);
+  await page.goto(`/apps/${app}`);
+  const frame = await shown(page.frameLocator('iframe[title="App"]'));
+  await frame.getByRole("button", { name: "Keep" }).click();
+  await expect(frame.getByRole("status", { name: "Database" })).toHaveText(
+    "written"
+  );
+  const address = new URL(
+    page
+      .frames()
+      .find((each) => each.url().includes("/_grasp/open"))
+      ?.url() ?? ""
+  ).origin;
+
+  // Signed out with the App's frame, and its database, still open.
+  const person = page.getByRole("button", { name: /^Person /u });
+  await person.click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(person).toHaveCount(0);
+
+  // What the App's address holds now, read at its own origin, under
+  // Grasp's page as its frames are: its check page reads nothing itself.
+  await page.evaluate((check) => {
+    const reader = document.createElement("iframe");
+    reader.src = check;
+    document.body.append(reader);
+  }, `${address}/_grasp/check`);
+  await expect
+    .poll(() => page.frames().some((each) => each.url().startsWith(address)))
+    .toBeTruthy();
+  const reader = page.frames().find((each) => each.url().startsWith(address));
+  const left = await reader?.evaluate(async () => {
+    const databases = await indexedDB.databases();
+    return {
+      databases: databases.map(({ name }) => name),
+      storage: localStorage.length,
+    };
+  });
+
+  expect(left).toStrictEqual({ databases: [], storage: 0 });
 });
 
 test("an admin of an install on its own premises checks from their browser that Apps' addresses are reached", async ({

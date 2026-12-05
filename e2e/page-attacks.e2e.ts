@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
 import type { Socket } from "node:dgram";
 import { once } from "node:events";
@@ -680,6 +681,90 @@ test("a page can't make another App's address forget what it kept, nor open it w
     })),
     entered: [],
   });
+});
+
+/**
+ * What a frame of the same address beside an App's (a draft's card
+ * picture beside its preview, the same origin) puts on the App frame's
+ * window once its document began: a listener in the capture phase that
+ * notes every key a message carries.
+ */
+const sibling = `addEventListener("message", (event) => {
+  if (typeof event.data?.key === "string") {
+    window.heardKey = true;
+  }
+}, true);
+window.listening = true;`;
+
+test("a frame of the same address beside an App's never hears the key the page hands it", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(builder);
+  // The listener added to the App frame's own document, just after its
+  // start-up script, as a sibling of the same origin could add it; the
+  // document's policy names it, as it names the start-up script.
+  const hash = `'sha256-${createHash("sha256").update(sibling).digest("base64")}'`;
+  await page.route("**/_grasp/open?*", async (route) => {
+    // As the browser asks, which an intercepted request leaves out.
+    const response = await route.fetch({
+      headers: {
+        ...route.request().headers(),
+        "sec-fetch-dest": "iframe",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    const html = await response.text();
+    const policy = response.headers()["content-security-policy"] ?? "";
+    // Its length and encoding are the original's, which the new body
+    // isn't.
+    const headers = Object.fromEntries(
+      Object.entries(response.headers()).filter(
+        ([name]) => name !== "content-length" && name !== "content-encoding"
+      )
+    );
+    await route.fulfill({
+      status: response.status(),
+      headers: {
+        ...headers,
+        "content-security-policy": policy.replace(
+          "script-src ",
+          `script-src ${hash} `
+        ),
+      },
+      body: html.replace("</head>", `<script>${sibling}</script></head>`),
+    });
+  });
+  await open(page, pagePath(attacking, "/drawn"));
+  const appPage = page.frameLocator('iframe[title="App"]');
+  await expect(appPage.getByRole("heading", { name: "Drawn" })).toBeVisible({
+    timeout: 30_000,
+  });
+  const frame = page.frames().find((each) => each !== page.mainFrame());
+
+  expect(
+    await frame?.evaluate(() => ({
+      listening: Reflect.get(window, "listening") === true,
+      heard: Reflect.get(window, "heardKey") === true,
+    }))
+  ).toStrictEqual({ listening: true, heard: false });
+});
+
+test("a frame its App's address doesn't let in is stopped at once, and the page says so rather than wait out its time", async ({
+  pageOf,
+}) => {
+  const page = await pageOf(builder);
+  // A key past its minute, as in a tab long in the background.
+  await page.route("**/_grasp/enter", async (route) => {
+    await route.fulfill({ status: 403, body: "Not allowed" });
+  });
+  await open(page, pagePath(probing));
+
+  // Its own failure, not the one a frame that never started gets.
+  await expect(
+    page.getByText("This page couldn't open. Try again.", { exact: true })
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(timedOut, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("a page that sends more than its port takes is stopped, and the page says so", async ({
