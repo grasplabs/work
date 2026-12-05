@@ -52,7 +52,6 @@ const providers = fakeProviders();
 let google: GoogleEventsFake = googleEventsFake();
 /** Whether Google fails every request for where a mailbox or drive stands. */
 let positionsFail = false;
-/** Google's refusal of every read, by its URL, while it refuses them. */
 /** Google's refusal of a request, if it refuses that one. */
 let refusalOf: ((url: URL) => Response | undefined) | undefined;
 const internet = fakeInternet(async (request, url) => {

@@ -2186,7 +2186,6 @@ const keptOf = async ({ id }: Connection) => {
   return { tokens: tokens.length, owed: owed.map(({ reason }) => reason) };
 };
 
-/** What a refused tool said: its code, and the reason it passed on. */
 /** The IDs a list tool's output lists, in its order. */
 const idsOf = (output: unknown): string[] =>
   z
@@ -2194,6 +2193,7 @@ const idsOf = (output: unknown): string[] =>
     .parse(output)
     .items.map(({ id }) => id);
 
+/** What a refused tool said: its code, and the reason it passed on. */
 const refusalOf = (output: unknown) => {
   const { error } = z
     .object({ error: z.object({ code: z.string(), message: z.string() }) })
@@ -2294,7 +2294,7 @@ describe("the Google Workspace connector, refused by Google", () => {
     });
   });
 
-  it("answers Drive switched off by the company's Workspace settings as such, never asks to connect again, and Gmail and Calendar still work", async () => {
+  it("answers Drive switched off by the company's Workspace settings as such, with Google's reason, while the same connection goes on reading Gmail and Calendar", async () => {
     const connection = await connected();
     // Drive's answer when the customer's Workspace admins switched Drive
     // apps off: the company's setting, not Grasp's, nor the grant's.
