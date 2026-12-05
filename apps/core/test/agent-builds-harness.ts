@@ -72,7 +72,7 @@ export default workflow("intake", { params: {}, input: v.object({ invoice: v.str
 };
 
 /** Code that finds the App the agent builds, by its name, as `app`. */
-export const findApp = `const [app] = (await env.apps.list()).filter(({ name }) => name === ${JSON.stringify(appName)});`;
+export const findApp = `const [app] = (await env.appsList()).filter(({ name }) => name === ${JSON.stringify(appName)});`;
 
 /** What a code step returned, as JSON. */
 export const returned = (text: string | undefined): unknown =>
@@ -253,7 +253,7 @@ export const createdApp = async (
 
 /** Code that writes `changes` into the draft of `app`. */
 export const writing = (changes: Record<string, string>): string =>
-  `await env.build.write(app.id, ${JSON.stringify(changes)}, { revision: (await env.build.files(app.id)).revision })`;
+  `await env.buildWrite({ app: app.id, changes: ${JSON.stringify(changes)}, revision: (await env.buildFiles({ app: app.id })).revision })`;
 
 /** A write or a create refused for the workflows it would add, naming them. */
 export const noWorkflows = (issues: string[]) => ({

@@ -38,7 +38,7 @@ import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { readDocs, searchDocs } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
-import { dedicatedTools } from "./agent-tools.ts";
+import { directTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
   aboutNotes,
@@ -96,7 +96,7 @@ import { questionKind } from "./chat-entries.ts";
 
 /** What a chat's turn runs with: the tools' APIs, whom they act for, and its guards. */
 export interface ChatAgent {
-  /** The chat's object's env, which serves the turn's APIs (`AgentApi.serve`). */
+  /** The chat's object's env, which runs the turn's capabilities. */
   env: Env;
   apis: readonly AgentApi[];
   /** What the model reads besides the instructions: memory, skills, channel, App. */
@@ -881,7 +881,7 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
  * read them), `executeCode` in our locked isolate, `readApi`, the docs'
- * tools in a chat that builds, the dedicated tools the chat's APIs allow, the thinking tool where it may,
+ * tools in a chat that builds, the direct tools the chat's APIs allow, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every
  * request and compaction.
@@ -896,13 +896,15 @@ export const chatAgent = (agent: ChatAgent): Extension => {
       ? chatAskLimits.questions
       : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
+  // The files its runs and tools may write over, as this chat knows them.
+  const known = filesKnownIn(agent.history);
   const tools: ToolRegistration[] = [
-    executeCode(agent),
+    executeCode(agent, known),
     readApi(apis),
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),
-    ...dedicatedTools({ env, apis, scope, runs }, agent.history),
+    ...directTools({ env, apis, scope, runs, known }),
     ...(agent.thinking === undefined ? [] : [agent.thinking]),
     ...(agent.remember === undefined ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's

@@ -9656,7 +9656,7 @@ msgid "Interviews finished, day by day"
 msgstr "Entrevistas terminadas, día a día"
 
 #: src/projects/project-view.tsx
-#: src/settings/invitations.tsx
+#: src/settings/invite-trigger.tsx
 msgid "Invite"
 msgstr "Invitar"
 
@@ -19232,10 +19232,6 @@ msgstr "La ejecución del flujo de trabajo que lo preguntó ha terminado, así q
 msgid "The workflow stopped with an error of its own."
 msgstr "El flujo de trabajo se detuvo con un error propio."
 
-#: src/settings/event-sources.tsx
-msgid "The workflows couldn't be loaded. Reload the page to try again."
-msgstr "No se han podido cargar los workflows. Vuelve a cargar la página para intentarlo de nuevo."
-
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Todavía se están borrando sus datos. Vuelve a intentarlo dentro de un minuto."
@@ -19747,6 +19743,10 @@ msgstr "Esta cuenta de chat está vinculada a otra persona. Esa persona debe des
 #: src/error-words.ts
 msgid "This chat has become too long. Start a new chat to continue."
 msgstr "Este chat se ha hecho demasiado largo. Empieza un chat nuevo para continuar."
+
+#: src/chat/approval-parts.tsx
+msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
+msgstr "Este chat ha leído información privada o algo que escribieron otras personas. Revisa cada valor antes de aprobarlo."
 
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."

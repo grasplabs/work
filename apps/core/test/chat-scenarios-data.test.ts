@@ -121,7 +121,7 @@ const chatThatRead = async (
   const asked = { question: topic, budget: { tokens: 800 } };
   const provider = await fakeProvider(
     codeStep(
-      `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" | ");`
+      `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" | ");`
     ),
     says("Noted."),
     ...after
@@ -468,9 +468,9 @@ const callsApp = (
   input: unknown = {}
 ) =>
   codeStep(
-    `export default async (self, env) => await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+    `export default async (self, env) => await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
       callOf(release, path, input)
-    )}]).stream());`
+    )}) });`
   );
 
 /** A code step returning what `notes` answers for `path` (its titles). */
@@ -1329,7 +1329,11 @@ export const known = action({
       });
       const { chat, ask: question } = await chats.newChat();
 
-      await question(`What does ${supplier} want?`);
+      // A question that names nothing the Brain knows: the recall before
+      // it hands over none of the memory, so the chat has read nothing
+      // from outside yet and the App's action runs rather than wait for
+      // the person (private-reads.ts).
+      await question("Look it up.");
 
       const known: unknown = expect.objectContaining({
         result: { ok: true, value: [statement] },

@@ -22,7 +22,7 @@ import {
   settles,
 } from "./json-workflow-apps.ts";
 import type { Person } from "./json-workflow-apps.ts";
-import { runMinuteTasks, runQuarterHourTasks } from "./maintenance.ts";
+import { runMinuteTasks, runDailyTasks } from "./maintenance.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { routed, unique } from "./sign-in.ts";
@@ -947,7 +947,7 @@ describe(
           const before = await kept();
 
           // Past every run's retention (the deployment's 30 days).
-          await runQuarterHourTasks({}, new Date(Date.now() + 31 * day));
+          await runDailyTasks({}, new Date(Date.now() + 31 * day));
 
           expect({
             before,

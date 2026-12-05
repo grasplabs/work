@@ -158,22 +158,44 @@ const listed = async (
   };
 };
 
+/**
+ * The deals updated since `since`, from Pipedrive's `page`. A time
+ * Pipedrive no longer answers changes from (`since_expired`, as a vendor
+ * expires a change token) can't be gone on from: the sync starts over.
+ */
+const changesFrom = async (api: Api, since: string, page?: string) => {
+  try {
+    return await api.get("/deals", {
+      query: {
+        status: "open,won,lost,deleted",
+        updated_since: since,
+        sort_by: "update_time",
+        sort_direction: "asc",
+        limit: perPage,
+        cursor: page,
+      },
+      returns: DealsAnswer,
+    });
+  } catch (error) {
+    if (error instanceof ToolError && error.reason === "since_expired") {
+      throw new ToolError("Pipedrive no longer answers changes from then", {
+        code: "restart",
+      });
+    }
+    throw error;
+  }
+};
+
 /** A page of the changes since `position`'s time. */
 const changed = async (
   api: Api,
   { since, changes }: Changes
 ): Promise<SyncPage<typeof Deal>> => {
-  const { data = [], additional_data: more } = await api.get("/deals", {
-    query: {
-      status: "open,won,lost,deleted",
-      updated_since: since,
-      sort_by: "update_time",
-      sort_direction: "asc",
-      limit: perPage,
-      cursor: changes?.page,
-    },
-    returns: DealsAnswer,
-  });
+  const { data = [], additional_data: more } = await changesFrom(
+    api,
+    since,
+    changes?.page
+  );
   // Pipedrive writes every time alike (`2026-12-01T09:00:00Z`), so times
   // compare as text.
   let latest = changes?.latest ?? since;

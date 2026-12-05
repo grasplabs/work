@@ -29,6 +29,7 @@ import {
 } from "../src/releases/import.ts";
 import type { ImportStore } from "../src/releases/import.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
+import { mockGitHub } from "./github.ts";
 import {
   buildRelease,
   nextReleaseId,
@@ -37,6 +38,8 @@ import {
   putManifest,
 } from "./releases.ts";
 import type { TestRelease } from "./releases.ts";
+
+mockGitHub();
 
 const db = adminDatabase(env.DB);
 
@@ -85,7 +88,7 @@ const runImport = async (
     // Failed imports are logged; the tests read the result instead.
   });
   try {
-    return await importReleases(store, db, options);
+    return await importReleases(store, db, "production", options);
   } finally {
     errors.mockRestore();
   }
@@ -698,23 +701,24 @@ CREATE TABLE t (id TEXT);`,
     expect({
       blobs: first.blobs.size,
       firstImported: firstRun.imported.includes(first.id),
-      // Its manifest and each blob, read once: nothing imported holds them;
-      // and the manifest of the release imported before it.
+      // Its manifest, its two proofs and each blob, read once: nothing
+      // imported holds them; and the manifest of the release imported
+      // before it.
       firstRequests: firstReads + firstHeads,
       secondImported: secondRun.imported.includes(second.id),
       fresh: fresh.length,
-      // Its manifest, the first's, and its new blobs read; the rest by
-      // their heads alone.
+      // Its manifest and its two proofs, the first's manifest, and its new
+      // blobs read; the rest by their heads alone.
       secondReads: allReads(reads) - firstReads,
       freshReadOnce: fresh.every((key) => reads.get(key) === 1),
       secondHeads: allReads(heads) - firstHeads,
     }).toStrictEqual({
       blobs: 1154,
       firstImported: true,
-      firstRequests: 1156,
+      firstRequests: 1158,
       secondImported: true,
       fresh: 76,
-      secondReads: 78,
+      secondReads: 80,
       freshReadOnce: true,
       secondHeads: 1154 - 76,
     });
@@ -1098,7 +1102,11 @@ CREATE TABLE t (id TEXT);`,
       },
     });
 
-    const died = await importReleases(store, adminDatabase(dying)).then(
+    const died = await importReleases(
+      store,
+      adminDatabase(dying),
+      "production"
+    ).then(
       () => false,
       () => true
     );

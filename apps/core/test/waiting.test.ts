@@ -1,9 +1,11 @@
 import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
+import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { chatOf, codeStep, says } from "./agent-chat.ts";
-import { endEarlierChatGrants } from "./apps.ts";
+import { endEarlierChatGrants, outlook, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { countingRequests } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import {
   decidingWorkflow,
@@ -13,7 +15,14 @@ import {
   startedBy,
 } from "./json-workflow-apps.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
-import { outcome, signedInApi } from "./sign-in.ts";
+import { seededWorkflows } from "./seeded-workflows.ts";
+import {
+  openRpc,
+  outcome,
+  signedInApi,
+  signedInWithRole,
+  unique,
+} from "./sign-in.ts";
 
 // What waits on a person, in one feed (waiting-rpc.ts). Its threat model
 // comes first: an item reaches someone it doesn't wait on (another
@@ -57,7 +66,7 @@ const heldMail = async (person: Person, admin: Person) => {
   const chat = await chatOf(
     person.userId,
     codeStep(
-      `export default async (self, env) => await env.connections.call("MAIL", "mail.send", ${JSON.stringify(invoiceMail)});`
+      `export default async (self, env) => await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoiceMail)} });`
     ),
     says("It waits for you to approve it.")
   );
@@ -215,6 +224,137 @@ describe("what waits", slow, () => {
       urgent: true,
       verdicts: [],
       builder: [],
+    });
+  });
+
+  it("puts a live workflow's binding no admin approved before the organization's admins alone, urgent, never before the builder who owns it", async () => {
+    const [admin, builder, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "user"),
+    ]);
+    const {
+      workflows: [workflow],
+    } = await seededWorkflows(builder.userId, [
+      { bindings: [{ alias: "approver", kind: "decision", contract: "ask" }] },
+    ]);
+    const waiting = await itemsOf(admin, "bindingApproval");
+
+    expect({
+      admin: waiting.filter(
+        ({ pending }) => pending.workflow.id === workflow?.id
+      ),
+      builder: await itemsOf(builder, "bindingApproval"),
+      member: await itemsOf(member, "bindingApproval"),
+    }).toStrictEqual({
+      admin: [
+        {
+          kind: "bindingApproval",
+          id: `bindingApproval:${workflow?.id}:1`,
+          at: null,
+          urgent: true,
+          waitsOn: { type: "admin" },
+          verdicts: [],
+          pending: {
+            workflow,
+            version: 1,
+            bindings: [
+              {
+                alias: "approver",
+                kind: "decision",
+                contractId: "ask",
+                offered: [],
+              },
+            ],
+          },
+        },
+      ],
+      builder: [],
+      member: [],
+    });
+  });
+
+  it("asks connect for no catalog while no connection waits to be signed in to again, and reads the Apps only to say which version a request approves", async () => {
+    const admin = await signedInWithRole(idp, "admin");
+    const builder = await signedInApi(idp, "builder");
+    const { db, asked } = countingRequests();
+    const connect: string[] = [];
+    const counted: Env = {
+      ...env,
+      DB: db,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          const value: unknown = Reflect.get(target, name);
+          // An RPC stub's method, called on the stub: never its `bind`,
+          // which the stub would take for a method of connect's.
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown => {
+                connect.push(String(name));
+                return Reflect.apply(value, target, args);
+              }
+            : value;
+        },
+      }),
+    };
+    const { core } = await openRpc(admin.session, { coreEnv: counted });
+    const api = core.authenticate();
+    /** What one read of the feed asked of connect and of the Apps. */
+    const read = async () => {
+      asked.length = 0;
+      connect.length = 0;
+      const { items } = await api.waiting.list();
+      return {
+        items,
+        catalog: connect.includes("catalog"),
+        // The Apps themselves, not a permission's check that its App is
+        // still there.
+        apps: asked.some((statement) =>
+          /^select [^()]* from "apps"/u.test(statement)
+        ),
+      };
+    };
+    const quiet = await read();
+    // An App of the builder's, live at version 1, asks for mail.
+    const app = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Orders', '', ?, ?)"
+      ).bind(app, builder.userId, Date.now()),
+      env.DB.prepare(
+        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
+      ).bind(app, builder.userId, Date.now()),
+    ]);
+    await standInLive(app);
+    const { id } = await builder.api.permissions.request(
+      outlook(app, `MAIL_${unique().toUpperCase()}`)
+    );
+    const requested = await read();
+    await api.waiting.settle({
+      kind: "permissionRequest",
+      id,
+      verdict: "reject",
+    });
+
+    expect({
+      quiet: {
+        requests: quiet.items.filter(
+          ({ kind }) => kind === "permissionRequest"
+        ),
+        catalog: quiet.catalog,
+        apps: quiet.apps,
+      },
+      requested: {
+        reviewed: requested.items.flatMap((item) =>
+          item.kind === "permissionRequest" && item.request.id === id
+            ? [item.reviewedVersion]
+            : []
+        ),
+        catalog: requested.catalog,
+        apps: requested.apps,
+      },
+    }).toStrictEqual({
+      quiet: { requests: [], catalog: false, apps: false },
+      requested: { reviewed: [1], catalog: false, apps: true },
     });
   });
 

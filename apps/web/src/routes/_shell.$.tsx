@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_shell/$")({
   loader: async ({ context: { core }, params }) => {
     const link = appLinkSchema.safeParse(params._splat);
     if (!link.success) {
-      return;
+      return { state: "missing" } as const;
     }
     const opened = await loadFromCore(
       core,
@@ -28,5 +28,8 @@ export const Route = createFileRoute("/_shell/$")({
         params: { app: opened.data.app },
       });
     }
+    // Not found, or not read: kept as read, so a read that didn't load as
+    // its link was pointed at is read again on the click (navigation.ts).
+    return opened;
   },
 });

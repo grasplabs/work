@@ -9656,7 +9656,7 @@ msgid "Interviews finished, day by day"
 msgstr "Interviews finished, day by day"
 
 #: src/projects/project-view.tsx
-#: src/settings/invitations.tsx
+#: src/settings/invite-trigger.tsx
 msgid "Invite"
 msgstr "Invite"
 
@@ -19232,10 +19232,6 @@ msgstr "The workflow run that asked this has ended, so this decision has closed.
 msgid "The workflow stopped with an error of its own."
 msgstr "The workflow stopped with an error of its own."
 
-#: src/settings/event-sources.tsx
-msgid "The workflows couldn't be loaded. Reload the page to try again."
-msgstr "The workflows couldn't be loaded. Reload the page to try again."
-
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Their data is still being erased. Try again in a minute."
@@ -19747,6 +19743,10 @@ msgstr "This chat account is linked to someone else. They need to unlink it firs
 #: src/error-words.ts
 msgid "This chat has become too long. Start a new chat to continue."
 msgstr "This chat has become too long. Start a new chat to continue."
+
+#: src/chat/approval-parts.tsx
+msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
+msgstr "This chat has read private information or something other people wrote. Check every value before you approve it."
 
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."

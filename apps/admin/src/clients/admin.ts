@@ -22,13 +22,16 @@
  * The admin holds no client data (@grasp-os/shared/onboarding-summary):
  * nothing of a snapshot, nor when one was read, is kept.
  *
- * Beside its core, each deployed client's customer in Grasp's Stripe is
- * read, when one is linked and Secrets Store has the key
- * (src/billing/billing.ts): in the same turn, within the same deadline, so
- * its billing never holds up the snapshot or another client. So is its
- * company in Grasp's Attio, with
- * its people and deals, when a company is linked and Secrets Store has
- * Attio's key (src/crm/crm.ts).
+ * Beside the cores, what Stripe and Attio hold is read for what each page
+ * shows of it, never once for each client on a list: a Worker request may
+ * only make so many requests out, and a list of every client grows. A
+ * list of every organization (`clientAdmins`) reads Stripe once for what
+ * is overdue at every client (`listBillings`, src/billing/billing.ts), and
+ * nothing of Attio, which no list shows. An organization's own page
+ * (`clientAdmin`) reads its customer in Grasp's Stripe and its company in
+ * Grasp's Attio, with its people and deals, when they are linked and
+ * Secrets Store has the keys (src/billing/billing.ts, src/crm/crm.ts):
+ * beside its core, within the same deadline, so neither holds it up.
  */
 import "@tanstack/react-start/server-only";
 import {
@@ -56,8 +59,13 @@ import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import { billingOf, stripeKey, stripeLinks } from "../billing/billing.ts";
-import type { Billing } from "../billing/billing.ts";
+import {
+  billingOf,
+  listBillings,
+  stripeKey,
+  stripeLinks,
+} from "../billing/billing.ts";
+import type { Billing, ListBilling } from "../billing/billing.ts";
 import { attioKey, attioLinks, crmOf } from "../crm/crm.ts";
 import type { Crm } from "../crm/crm.ts";
 import { adminDatabase } from "../db/act.ts";
@@ -94,25 +102,37 @@ export type AdminReadError =
   | "timeout"
   | "no_answer";
 
-/** One client's admin snapshot, or why it isn't here and since when. */
+/** A client whose core didn't answer, and why. */
+export interface UnreadAdmin {
+  client: GridRow;
+  state: "unreachable";
+  error: AdminReadError;
+}
+
+/** One client whose core answered, as a list of every organization reads it. */
+export interface ListedAnswer {
+  /** The client, as the grid shows it. */
+  client: GridRow;
+  state: "answered";
+  snapshot: AdminSnapshot;
+  /** When its core answered. */
+  at: string;
+  /** What Stripe says is overdue, or why that isn't read. */
+  billing: ListBilling;
+}
+
+/** One client as a list of every organization reads it, or why it isn't here. */
+export type ListedAdmin = ListedAnswer | UnreadAdmin;
+
+/** One client's admin snapshot as its own page reads it, or why it isn't here. */
 export type ClientAdmin =
-  | {
-      /** The client, as the grid shows it. */
-      client: GridRow;
-      state: "answered";
-      snapshot: AdminSnapshot;
-      /** When its core answered. */
-      at: string;
+  | (Omit<ListedAnswer, "billing"> & {
       /** What it pays and whether it is paid, as Stripe says, or why that isn't read. */
       billing: Billing;
       /** Its company, people and deals, as Attio says, or why that isn't read. */
       crm: Crm;
-    }
-  | {
-      client: GridRow;
-      state: "unreachable";
-      error: AdminReadError;
-    };
+    })
+  | UnreadAdmin;
 
 /** What asking a client's core for its snapshot takes. */
 export interface AdminSnapshotRequestOptions {
@@ -213,7 +233,7 @@ export type ReadOutcome =
  * Client `row`'s snapshot, asked of its core within `timeoutMs` from when
  * this is called, never throwing.
  */
-const readClient = async (
+export const readSnapshot = async (
   { coreOf, staff, timeoutMs }: ReadSources,
   row: GridRow
 ): Promise<ReadOutcome> => {
@@ -274,16 +294,24 @@ export const defaultAdminReadOptions: AdminReadOptions = {
  * as not answering in time, with what it last answered in the page if
  * the page has it (src/admin/org-reads.ts).
  */
-export const pageReadOptions: AdminReadOptions = {
-  concurrency: 1,
-  timeoutMs: 3000,
-};
+export const pageTimeoutMs = 3000;
+
+/** What a read of `row`'s core came to, as a list or a page tells it. */
+const unread = (
+  client: GridRow,
+  outcome: ReadOutcome | undefined
+): UnreadAdmin => ({
+  client,
+  state: "unreachable",
+  error:
+    outcome !== undefined && "error" in outcome ? outcome.error : "no_answer",
+});
 
 /**
  * Each of `rows` (the grid, as the deployer answers it) but those
  * offboarded, with its admin snapshot as its core answers `staff` now, or
- * as not reachable now. Never throws for a client; every one is in the
- * answer.
+ * as not reachable now, and what Stripe says is overdue there, read once
+ * for them all. Never throws for a client; every one is in the answer.
  */
 export const clientAdmins = async (
   env: Env,
@@ -291,66 +319,91 @@ export const clientAdmins = async (
   rows: readonly GridRow[],
   coreOf: AdminCaller | null,
   options: AdminReadOptions = defaultAdminReadOptions
-): Promise<ClientAdmin[]> => {
+): Promise<ListedAdmin[]> => {
   if (staff.email === "") {
     throw new Error("Reading clients' admin snapshots takes a staff member");
   }
-  const db = adminDatabase(env.ADMIN_DB);
   const known = rows.filter(({ status }) => status !== "offboarded");
-  const [key, links, attio, companyLinks] = await Promise.all([
-    stripeKey(env),
-    stripeLinks(db),
-    attioKey(env),
-    attioLinks(db),
-  ]);
   const sources: ReadSources = {
     coreOf,
     staff,
     timeoutMs: options.timeoutMs,
   };
   // Each client's deadline starts inside its turn, not here: time spent
-  // waiting for a turn isn't counted against it.
-  const read = await eachLimited(
-    known,
-    options.concurrency,
-    async (row) =>
-      await Promise.all([
-        readClient(sources, row),
-        // Only a deployed client's page is shown, so only its billing is read.
-        row.status === "active"
-          ? billingOf({
-              key,
-              customerId: links.get(row.id) ?? null,
-              clientId: row.id,
-              timeoutMs: options.timeoutMs,
-            })
-          : null,
-        row.status === "active"
-          ? crmOf({
-              key: attio,
-              recordId: companyLinks.get(row.id) ?? null,
-              clientId: row.id,
-              timeoutMs: options.timeoutMs,
-            })
-          : null,
-      ])
-  );
-  return known.map((client, index): ClientAdmin => {
-    const [outcome, billing, crm] = read[index] ?? [];
-    if (outcome !== undefined && "snapshot" in outcome) {
-      return {
-        client,
+  // waiting for a turn isn't counted against it. Stripe is read beside
+  // them all, once.
+  const [read, listed] = await Promise.all([
+    eachLimited(
+      known,
+      options.concurrency,
+      async (row) => await readSnapshot(sources, row)
+    ),
+    listBillings(env, adminDatabase(env.ADMIN_DB), options.timeoutMs),
+  ]);
+  return known.map((client, index): ListedAdmin => {
+    const outcome = read[index];
+    return outcome !== undefined && "snapshot" in outcome
+      ? {
+          client,
+          state: "answered",
+          snapshot: outcome.snapshot,
+          at: outcome.at.toISOString(),
+          billing: listed(client.id),
+        }
+      : unread(client, outcome);
+  });
+};
+
+/**
+ * Client `row` (the grid's, as the deployer answers it) as its own page
+ * reads it: its admin snapshot as its core answers `staff` now, with its
+ * customer in Stripe and its company in Attio, each read for it alone
+ * within the page's deadline (`pageTimeoutMs`); or as not reachable now.
+ * Never throws for the client.
+ */
+export const clientAdmin = async (
+  env: Env,
+  staff: Staff,
+  row: GridRow,
+  coreOf: AdminCaller | null
+): Promise<ClientAdmin> => {
+  if (staff.email === "") {
+    throw new Error("Reading a client's admin snapshot takes a staff member");
+  }
+  if (row.status !== "active") {
+    // Only a deployed client's page is shown, so only its core is asked.
+    return unread(row, { error: "not_deployed" });
+  }
+  const db = adminDatabase(env.ADMIN_DB);
+  const [key, links, attio, companyLinks] = await Promise.all([
+    stripeKey(env),
+    stripeLinks(db),
+    attioKey(env),
+    attioLinks(db),
+  ]);
+  const [outcome, billing, crm] = await Promise.all([
+    readSnapshot({ coreOf, staff, timeoutMs: pageTimeoutMs }, row),
+    billingOf({
+      key,
+      customerId: links.get(row.id) ?? null,
+      clientId: row.id,
+      timeoutMs: pageTimeoutMs,
+    }),
+    crmOf({
+      key: attio,
+      recordId: companyLinks.get(row.id) ?? null,
+      clientId: row.id,
+      timeoutMs: pageTimeoutMs,
+    }),
+  ]);
+  return "snapshot" in outcome
+    ? {
+        client: row,
         state: "answered",
         snapshot: outcome.snapshot,
         at: outcome.at.toISOString(),
-        billing: billing ?? { state: "not_linked" },
-        crm: crm ?? { state: "not_linked" },
-      };
-    }
-    return {
-      client,
-      state: "unreachable",
-      error: outcome?.error ?? "no_answer",
-    };
-  });
+        billing,
+        crm,
+      }
+    : unread(row, outcome);
 };

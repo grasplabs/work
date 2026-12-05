@@ -5,7 +5,7 @@ import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 // this browser for each person, so the next question, on any page and
 // after a reload, asks as the last one did. Only what they chose is kept;
 // what applies is worked out against what core offers now
-// (`chats.models()`, `chats.efforts()`), so a model no longer allowed, or
+// (`chats.offered()`), so a model no longer allowed, or
 // an effort the model doesn't take, falls back to the default.
 
 /** What a person last chose, as far as they chose it. */

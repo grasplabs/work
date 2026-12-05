@@ -125,19 +125,16 @@ const RefusedLink = ({ reason }: { reason: ChannelLinkRefusal }) => {
 const OpenLink = ({
   secret,
   platform,
-  platformUserId,
-  name,
+  name: account,
 }: {
   secret: string;
   platform: string;
-  platformUserId: string;
-  name: string | null;
+  name: string;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
   const app = chatPlatformName(platform);
-  const account = name ?? platformUserId;
   const link = async (): Promise<void> => {
     const outcome = { linked: false };
     await run(async ({ channelAccounts }) => {
@@ -385,7 +382,6 @@ const PendingChatLink = ({ chat }: { chat: Loaded<ChatAccounts> }) => {
     <OpenLink
       name={preview.offer.name}
       platform={preview.offer.platform}
-      platformUserId={preview.offer.platformUserId}
       secret={secret}
     />
   );

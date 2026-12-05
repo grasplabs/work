@@ -391,7 +391,14 @@ export const channelLinks = sqliteTable(
     secretHash: text("secret_hash").primaryKey(),
     platform: text().notNull(),
     platformUserId: text("platform_user_id").notNull(),
-    name: text(),
+    /** Whose account it is, as the platform names it: shown before linking. */
+    name: text().notNull(),
+    /**
+     * A keyed hash of the address the platform confirmed for the account
+     * (channels/accounts.ts), never the address: only the person signed in
+     * with it opens and takes the link.
+     */
+    emailHash: text("email_hash").notNull(),
     createdAt: timestamp("created_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     /** Set once, by the sign-in it linked, with whose. */
@@ -2105,6 +2112,27 @@ export const brainDefaultReads = sqliteTable(
 );
 
 /**
+ * Each App or workflow the Brain handed what it kept of a connection
+ * (brain-next-origins.ts `connectionOfSource`: a passage of a
+ * connection's record, a memory drawn from one), granted or by default,
+ * from the first such read on (resource-brain.ts, workflows/
+ * brain-calls.ts): written before what it read is handed over, never
+ * removed, as what it read may stay in its data. What a reader of it
+ * then takes may carry what a third party wrote (app-provenance.ts
+ * `outsideHeld`). One that only ever read what the company wrote
+ * (uploads, interviews, its own notes) has no row.
+ */
+export const brainOutsideReads = sqliteTable(
+  "brain_outside_reads",
+  {
+    subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    firstReadAt: timestamp("first_read_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.subjectType, table.subjectId] })]
+);
+
+/**
  * Every version of the Brain a run's recalls handed it (workflows/
  * run-evidence.ts), by its source as its producer names it and its
  * number, with the permission to read the Brain it came through:
@@ -2984,7 +3012,7 @@ export const agentWakes = sqliteTable(
  * The documents an admin gave an agent to answer from
  * (agent-documents.ts): the text core read from each file, never the file
  * itself, which nothing keeps. The agent reads the text in any chat it
- * answers (`env.chat.readDocument`). Gone with the agent.
+ * answers, as its code read it. Gone with the agent.
  */
 export const agentDocuments = sqliteTable(
   "agent_documents",
@@ -3263,7 +3291,7 @@ export const improvementSignals = sqliteTable(
 );
 
 /**
- * Every version of core the clock has seen running (src/platform-updates.ts),
+ * Every version of core an isolate has seen running (src/platform-updates.ts),
  * each recorded once: the insert of a version not here is audited as
  * `platform.updated` in the same batch.
  */

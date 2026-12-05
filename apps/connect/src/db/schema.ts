@@ -22,7 +22,10 @@ const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 /**
  * A read of an account's groups under way (reader-groups.ts): when it
  * started, the account and the address it reads for, the groups found so
- * far, the members still to ask, and the next page of the first of them.
+ * far, the members still to ask, and the next page of the first of them;
+ * and how many of its turns in a row its vendor rate limited
+ * (`throttled`), and when it is due again after the last of them
+ * (`retryAt`, epoch milliseconds; null when it isn't waiting).
  */
 export interface ReaderGroupsReading {
   startedAt: number;
@@ -31,6 +34,8 @@ export interface ReaderGroupsReading {
   found: string[];
   pending: string[];
   page: string | null;
+  throttled: number;
+  retryAt: number | null;
 }
 
 /**
@@ -121,7 +126,8 @@ export const connections = sqliteTable(
     /**
      * When a turn of a read of the account's groups was last taken, whole
      * or not: one is due again only once the connection's access token was
-     * minted after it, or while a read is under way (reader-groups.ts).
+     * minted after it, or while a read is under way and not waiting out
+     * its vendor's rate limit (reader-groups.ts).
      */
     readerGroupsTriedAt: timestamp("reader_groups_tried_at"),
     /**
@@ -979,7 +985,9 @@ export const callChanges = sqliteTable(
  * that failed in a row, each waiting longer. `read_at` is when the last
  * read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
- * last lost its cursor, until it has one again. `dropping_since` is when
+ * last lost its cursor, until it has one again; for a sync's source, when
+ * it last lost its place, until the listing it then reads from the start
+ * finishes (src/declared-syncs.ts). `dropping_since` is when
  * its polls began leaving out records that don't fit its event, until a
  * poll keeps what it reads with none left out: the owners of its triggers
  * are told once each time it is set, as they listen (core's

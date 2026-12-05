@@ -367,6 +367,58 @@ export const whenLetGo = async (follower: Follower) => {
 };
 
 /**
+ * What `follower` was last sent once core let go of it, under a held
+ * clock (held-clock.ts): what let go of it was told, never a session
+ * reading running out.
+ */
+export const whenCleared = async (follower: Follower) => {
+  await eventually(() => {
+    expect(follower.state.released).toBeTruthy();
+  });
+  return {
+    last: titlesOf(follower.received.at(-1)),
+    released: follower.state.released,
+  };
+};
+
+/**
+ * The App hosts' namespace as a connection sees it that counts in `told`
+ * every revocation it tells a host of, each told as it is.
+ */
+export const countedRevocations = (
+  namespace: Env["APPS"],
+  told: { count: number }
+): Env["APPS"] =>
+  new Proxy(namespace, {
+    get: (target, property): unknown => {
+      if (property === "getByName") {
+        return (name: string) =>
+          new Proxy(target.getByName(name), {
+            get: (stub, method): unknown => {
+              const value: unknown = Reflect.get(stub, method);
+              if (typeof value !== "function") {
+                return value;
+              }
+              // As `unreachableRevocations`: called through, never bound.
+              return (...args: unknown[]): unknown => {
+                if (method === "accessRevoked") {
+                  told.count += 1;
+                }
+                return Reflect.apply(value, stub, args);
+              };
+            },
+          });
+      }
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      const bound: unknown = value.bind(target);
+      return bound;
+    },
+  });
+
+/**
  * What a removed person's page is left with: its query refused as signed
  * out, or its whole connection ended as signed out (`closed`), which the
  * tab answers by stopping every page on it (core-connection.ts), whichever

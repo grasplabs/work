@@ -71,6 +71,14 @@ const lines = {
     fr: "Votre entreprise ne m’a pas encore activé pour vous. Si vous souhaitez m’utiliser, contactez votre administrateur.",
     es: "Tu empresa todavía no me ha activado para ti. Si quieres usarme, pregunta a tu administrador.",
   },
+  /** Someone whose account the chat app doesn't say the address of, so no link can be sent. */
+  cantLinkYet: {
+    en: "I can't link your account to Grasp yet. Ask your admin for help.",
+    nl: "Ik kan je account nog niet aan Grasp koppelen. Vraag je beheerder om hulp.",
+    de: "Ich kann Ihr Konto noch nicht mit Grasp verknüpfen. Wenden Sie sich an Ihren Admin.",
+    fr: "Je ne peux pas encore relier votre compte à Grasp. Demandez de l’aide à votre administrateur.",
+    es: "Todavía no puedo vincular tu cuenta a Grasp. Pide ayuda a tu administrador.",
+  },
   /** Someone Grasp hasn't seen yet, above the sign-in button. */
   signIn: {
     en: "I don't know you yet. Sign in to Grasp once with your work account, and I'll answer you right after.",
@@ -367,13 +375,17 @@ const lines = {
     fr: "Laisser {connection} visiter {hosts} ?",
     es: "¿Dejar que {connection} visite {hosts}?",
   },
-  /** Why a write to an App waits for them, under its title. */
-  heldPrivate: {
-    en: "This uses something only you can read.",
-    nl: "Dit gebruikt iets wat alleen jij kunt lezen.",
-    de: "Hierfür wird etwas verwendet, das nur Sie lesen können.",
-    fr: "Cela utilise quelque chose que vous seul pouvez lire.",
-    es: "Esto usa algo que solo tú puedes leer.",
+  /**
+   * Why a write to an App waits for them, under its title: the
+   * conversation read what only they may read, or what others wrote
+   * (private-reads.ts `mustConfirmForOthers`).
+   */
+  heldAfterRead: {
+    en: "In this conversation I read something only you can read or something other people wrote. Check every value before you confirm.",
+    nl: "In dit gesprek heb ik iets gelezen wat alleen jij kunt lezen of wat andere mensen schreven. Controleer elke waarde voordat je bevestigt.",
+    de: "In diesem Gespräch habe ich etwas gelesen, das nur Sie lesen können oder das andere geschrieben haben. Prüfen Sie jeden Wert, bevor Sie bestätigen.",
+    fr: "Dans cette conversation, j’ai lu quelque chose que vous seul pouvez lire ou que d’autres personnes ont écrit. Vérifiez chaque valeur avant de confirmer.",
+    es: "En esta conversación he leído algo que solo tú puedes leer o que escribieron otras personas. Revisa cada valor antes de confirmar.",
   },
   /** The label of a write to an App's exact request, as it will be sent. */
   heldAppRequest: {

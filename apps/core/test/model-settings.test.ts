@@ -16,7 +16,11 @@ import {
   jsonWorkflowAppsOf,
   startedBy,
 } from "./json-workflow-apps.ts";
-import { connectModels, fakeProviderFor } from "./model-provider.ts";
+import {
+  connectModels,
+  countingEnv,
+  fakeProviderFor,
+} from "./model-provider.ts";
 import { recordedUsage } from "./model-usage.ts";
 import {
   openRpc,
@@ -147,25 +151,39 @@ describe("model settings", { timeout: 60_000 }, () => {
     );
   });
 
-  it("offer the organization's chosen models, its default first, to admins and in chat", async () => {
+  it("offer the organization's chosen models, its default first, to admins and in chat, with one read of its providers and its settings", async () => {
     await choose(euModel, anthropic);
     const coreEnv = envWith();
     await expect(settingsIn(coreEnv)).resolves.toMatchObject({
       models: [euModel, anthropic],
     });
     const { session } = await signedInWithRole(idp, "user");
-    const { core } = await openRpc(session, { coreEnv });
-    await expect(core.authenticate().chats.models()).resolves.toStrictEqual([
-      euModel,
-      anthropic,
-    ]);
+    const { count, countedEnv } = countingEnv(coreEnv);
+    const { core } = await openRpc(session, { coreEnv: countedEnv });
+    const api = core.authenticate();
+    // The session checked first, as the page has by the time it asks.
+    await api.whoami();
+    const before = structuredClone(count);
+
+    const { models: offered } = await api.chats.offered();
+
+    expect({
+      offered,
+      settings: count.settings - before.settings,
+      connect: count.connect.slice(before.connect.length),
+    }).toStrictEqual({
+      offered: [euModel, anthropic],
+      settings: 1,
+      connect: ["aiProviderRoutes"],
+    });
   });
 
   it("tell chat the efforts each chosen model takes, and none for one that doesn't think", async () => {
     const { session } = await signedInWithRole(idp, "user");
     const efforts = async (coreEnv: Env) => {
       const { core } = await openRpc(session, { coreEnv });
-      return await core.authenticate().chats.efforts();
+      const { efforts: taken } = await core.authenticate().chats.offered();
+      return taken;
     };
 
     await choose(...chosen, "anthropic/claude-opus-4-8");
@@ -189,22 +207,14 @@ describe("model settings", { timeout: 60_000 }, () => {
     });
   });
 
-  it("tell every member what people call each chosen model", async () => {
-    await choose(anthropic, mistral);
-    const { session } = await signedInWithRole(idp, "user");
-    const { core } = await openRpc(session, { coreEnv: envWith() });
-    await expect(core.authenticate().chats.names()).resolves.toStrictEqual({
-      [anthropic]: "Claude Sonnet 4.5 (latest)",
-      [mistral]: "Mistral Large 3",
-    });
-  });
-
   it("give every role the organization's default model, and none until it chose one", async () => {
     await choose(anthropic, euModel);
     const coreEnv = envWith();
     const { session } = await signedInWithRole(idp, "user");
     const { core } = await openRpc(session, { coreEnv });
-    const [chat] = await core.authenticate().chats.models();
+    const {
+      models: [chat],
+    } = await core.authenticate().chats.offered();
     const rolesWith = async () => roleIn(await modelSettings(envWith()));
 
     const roles = { chat, ...(await rolesWith()) };

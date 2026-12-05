@@ -4,14 +4,15 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { preloadScript } from "../../apps/web/boot-preload.ts";
 import { fixtureBuild, info } from "./fixture-release.ts";
-import { collectModules } from "./hash-lib.ts";
+import { collectAssets, collectModules } from "./hash-lib.ts";
 import {
   generateManifest,
   verifyRelease,
   writeRelease,
 } from "./manifest-lib.ts";
-import { startupModules } from "./startup-size.ts";
+import { pageStartupFiles, startupModules } from "./startup-size.ts";
 
 describe("what core imports as it starts", () => {
   let dir = "";
@@ -112,6 +113,98 @@ describe("what core imports as it starts", () => {
     const release = await verifyRelease(out);
     expect(() => startupModules(release, "core")).toThrow(
       "chunk-A.js imports chunk-GONE.js, which core doesn't ship"
+    );
+  });
+});
+
+describe("what the app's page loads as it starts", () => {
+  let dir = "";
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "grasp-os-page-startup-size-"));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  /** A release whose frontend ships `files` (name to contents) beside its preload script. */
+  const releaseWith = async (
+    preloads: Parameters<typeof preloadScript>[0],
+    files: Record<string, string>
+  ) => {
+    const assets = path.join(dir, "assets");
+    mkdirSync(path.join(assets, "assets"), { recursive: true });
+    writeFileSync(
+      path.join(assets, "assets", "boot-preload-Ab1_c-2.js"),
+      preloadScript(preloads)
+    );
+    for (const [name, source] of Object.entries(files)) {
+      writeFileSync(path.join(assets, name), source);
+    }
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const withAssets = { ...core, assets: await collectAssets(assets) };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, withAssets]), [
+      connect,
+      withAssets,
+    ]);
+    return await verifyRelease(out);
+  };
+
+  it("is what index.html runs and preloads, then what its preload script asks for at the app's addresses, each once by its size, never the interview's", async () => {
+    const files = {
+      "index.html": [
+        "<!doctype html><head>",
+        '<script src="/theme.js"></script>',
+        '<script type="module" crossorigin src="/assets/index.js"></script>',
+        '<link rel="modulepreload" crossorigin href="/assets/react.js">',
+        '<link rel="stylesheet" href="/assets/index.css">',
+        "</head>",
+      ].join("\n"),
+      "theme.js": "document.documentElement.dataset.theme = 'light';\n",
+      "assets/index.js": 'import "./react.js";\n',
+      "assets/react.js": `export const react = "${"r".repeat(300)}";\n`,
+      "assets/index.css": "body { margin: 0; }\n",
+      "assets/app-routes.js": 'import "./index.js";\n',
+      "assets/interview-routes.js": `export const talk = "${"t".repeat(500)}";\n`,
+      "assets/members.js": `export const page = "${"m".repeat(900)}";\n`,
+    };
+    const release = await releaseWith(
+      {
+        app: ["/assets/app-routes.js", "/assets/index.js"],
+        interview: ["/assets/interview-routes.js", "/assets/index.js"],
+      },
+      files
+    );
+
+    expect(pageStartupFiles(release, "core")).toStrictEqual([
+      {
+        name: "/assets/index.js",
+        size: Buffer.byteLength(files["assets/index.js"]),
+      },
+      {
+        name: "/assets/react.js",
+        size: Buffer.byteLength(files["assets/react.js"]),
+      },
+      {
+        name: "/assets/app-routes.js",
+        size: Buffer.byteLength(files["assets/app-routes.js"]),
+      },
+    ]);
+  });
+
+  it("fails on a file the page loads that the release doesn't ship", async () => {
+    const release = await releaseWith(
+      { app: ["/assets/app-routes-GONE.js"], interview: [] },
+      { "index.html": "<!doctype html>" }
+    );
+
+    expect(() => pageStartupFiles(release, "core")).toThrow(
+      "the page loads /assets/app-routes-GONE.js, which core doesn't ship"
     );
   });
 });

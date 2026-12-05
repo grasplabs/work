@@ -3,6 +3,7 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { WorkspaceId } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import {
   evictDurableObject,
   runDurableObjectAlarm,
@@ -12,8 +13,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { agentApis } from "../src/agent-apis.ts";
+import { callableBy } from "../src/agent-capabilities.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
+import { codeLimits, tooMuchAtOnce } from "../src/code-mode.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
@@ -24,10 +28,13 @@ import {
   model,
   conversationIn,
   pausedReply,
+  chatOf,
   readApiStep,
+  returnedOf,
   returnedText,
   says,
   testRunOpening,
+  toolResults,
   transcript,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
@@ -112,11 +119,223 @@ const restart = async (id: WorkspaceId): Promise<WorkspaceStub> => {
 const byText = (a: string, b: string): number => a.localeCompare(b, "en");
 
 describe("chat agent", () => {
+  it("hands over each API's declarations whole, every one its code calls, cut nowhere", async () => {
+    const { userId } = await signedInWithRole(idp, "builder");
+    const { stub, chat, ask } = await chatOf(
+      userId,
+      ...agentApis.map(({ name }) => readApiStep(name)),
+      says("Read.")
+    );
+
+    await ask("Read every API.");
+
+    const results = await toolResults(stub, chat.id);
+    const read = results.filter(({ tool }) => tool === "readApi");
+    expect(
+      read.map(({ isError, text }, at) => ({
+        isError,
+        whole: text.endsWith("\n}"),
+        declared: (agentApis[at]?.capabilities ?? [])
+          .filter((each) => callableBy(each, "code"))
+          .every(({ name }) => text.includes(`  ${name}(args: `)),
+      }))
+    ).toStrictEqual(
+      agentApis.map(() => ({ isError: false, whole: true, declared: true }))
+    );
+  });
+
+  it("reads as many APIs as one result holds whole when asked for every one at once, and names the rest to read next", async () => {
+    const { userId } = await signedInWithRole(idp, "builder");
+    const names = agentApis.map(({ name }) => name);
+    const { stub, chat, ask } = await chatOf(
+      userId,
+      readApiStep(...names),
+      says("Read.")
+    );
+
+    await ask("Read every API at once.");
+
+    const results = await toolResults(stub, chat.id);
+    const read = results.find(({ tool }) => tool === "readApi");
+    const text = read?.text ?? "";
+    const note =
+      /\n\n\/\/ More than one result holds: read (?<left>.+) with readApi next\.$/u.exec(
+        text
+      );
+    const left = note?.groups?.left?.split(", ") ?? [];
+    const declared = names.filter((name) => !left.includes(name));
+    expect({
+      isError: read?.isError,
+      some: declared.length > 0 && left.length > 0,
+      inOrder: [...declared, ...left],
+      whole: declared.every((name) =>
+        (agentApis.find((api) => api.name === name)?.capabilities ?? [])
+          .filter((each) => callableBy(each, "code"))
+          .every((each) => text.includes(`  ${each.name}(args: `))
+      ),
+    }).toStrictEqual({
+      isError: false,
+      some: true,
+      inOrder: names,
+      whole: true,
+    });
+  });
+
+  it("sends a capability its input as JSON text: refuses a value JSON can't write, and one past its bound, before anything runs", async () => {
+    const { stub, chat, personId, ask } = await newChat(
+      codeStep(
+        `export default async (self, env) => {
+          const tried = async (input) => { try { await env.chatInfo(input); return "answered"; } catch (error) { return error.message; } };
+          const cycle = {}; cycle.self = cycle;
+          return [await tried({ count: 1n }), await tried(cycle), await tried(() => 1), await tried({ pad: "x".repeat(${codeLimits.inputChars}) })];
+        };`
+      ),
+      says("Refused.")
+    );
+
+    await ask("Send them.");
+
+    const [result] = await codeResults(stub, chat.id);
+    const notJson =
+      "env.chatInfo takes JSON data: text, numbers, true or false, null, lists and objects, none of them holding itself.";
+    expect(result).toStrictEqual({
+      isError: false,
+      text: returnedText([
+        notJson,
+        notJson,
+        notJson,
+        `env.chatInfo's input is more than ${codeLimits.inputChars} characters of JSON: send less at once.`,
+      ]),
+    });
+    // None of them reached core: no call of it was recorded.
+    const events = await allEvents();
+    expect(
+      events.filter(
+        ({ action, actor, detail }) =>
+          action === "agent.call" &&
+          actor.type === "agent" &&
+          actor.onBehalfOf === personId &&
+          detail.method === "chatInfo"
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("reads holes and undefined as JSON does, and records a call its schema refuses, or whose input nests too deep, under the capability's name", async () => {
+    const { stub, chat, personId, ask } = await newChat(
+      codeStep(
+        `export default async (self, env) => {
+          const tried = async (call) => { try { await call(); return "answered"; } catch (error) { return error.message; } };
+          return [
+            await tried(() => env.chatInfo({ unused: undefined })),
+            await tried(() => env.connectionsSearch({ queries: ["mail", , "lunch"] })),
+            await tried(() => { let deep = []; for (let at = 0; at < 40; at += 1) deep = [deep]; return env.connectionsList({ deep }); }),
+          ];
+        };`
+      ),
+      says("Refused.")
+    );
+
+    await ask("Send them.");
+
+    const [result] = await codeResults(stub, chat.id);
+    expect(result).toStrictEqual({
+      isError: false,
+      text: returnedText([
+        // A property set to undefined is left out, as JSON writes it.
+        "answered",
+        // A hole is null, as JSON writes it: no text, so refused.
+        "connectionsSearch refused its input:\n- /queries/1: expected string, got null",
+        // Read from its text before it is parsed: never made.
+        `connectionsList refused its input:\n- the input: its lists and objects nest more than ${isolateArgumentDepth} deep`,
+      ]),
+    });
+    await vi.waitFor(
+      async () => {
+        const events = await allEvents();
+        const refused = events.filter(
+          ({ action, actor, detail }) =>
+            action === "agent.call" &&
+            actor.type === "agent" &&
+            actor.onBehalfOf === personId &&
+            (detail.method === "connectionsSearch" ||
+              detail.method === "connectionsList")
+        );
+        expect(
+          refused.map(({ detail }) => [
+            detail.method,
+            detail.outcome,
+            detail.reason,
+          ])
+        ).toStrictEqual([
+          ["connectionsSearch", "refused", "agent.input_invalid"],
+          ["connectionsList", "refused", "agent.input_invalid"],
+        ]);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+  });
+
+  it("refuses calls past the input a run may hold at once, before reading them, and answers on afterwards", async () => {
+    // Each about 1.2 million characters of JSON, 26 MB once parsed: 95 at
+    // once took the host down before.
+    const { stub, chat, personId, ask } = await newChat(
+      codeStep(
+        `export default async (self, env) => {
+          const big = { a: Array(399_000).fill({}) };
+          return await Promise.all(Array.from({ length: 95 }, async () => { try { await env.chatInfo(big); return "answered"; } catch (error) { return error.message; } }));
+        };`
+      ),
+      says("Refused."),
+      codeStep(
+        "export default async (self, env) => (await env.chatInfo()).personId;"
+      ),
+      says("Still here.")
+    );
+
+    await ask("Send them all at once.");
+    await ask("Who am I?");
+
+    const [many, after] = await codeResults(stub, chat.id);
+    const ended = z.array(z.string()).parse(returnedOf(many?.text));
+    const atOnce = ended.filter((message) => message === tooMuchAtOnce);
+    const schema = ended.filter((message) =>
+      message.startsWith("chatInfo refused its input:")
+    );
+    // Those the bridge let in were read, and their schema's refusal
+    // recorded: none refused at once was.
+    await vi.waitFor(
+      async () => {
+        const events = await allEvents();
+        const audited = events.filter(
+          ({ action, actor, detail }) =>
+            action === "agent.call" &&
+            actor.type === "agent" &&
+            actor.onBehalfOf === personId &&
+            detail.method === "chatInfo" &&
+            detail.reason === "agent.input_invalid"
+        );
+        expect(audited).toHaveLength(schema.length);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+    expect({
+      // Each one either: refused at once, or let in, read and refused by
+      // its schema, which records it.
+      ended: atOnce.length + schema.length,
+      atOnce: atOnce.length > 0,
+      after,
+    }).toStrictEqual({
+      ended: 95,
+      atOnce: true,
+      after: { isError: false, text: returnedText(personId) },
+    });
+  });
+
   it("answers a question with a code step against the chat's API, its declaration read first", async () => {
     const { stub, chat, personId, provider, ask } = await newChat(
       readApiStep("chat"),
       codeStep(
-        "export default async (self, env) => (await env.chat.info()).personId;"
+        "export default async (self, env) => (await env.chatInfo()).personId;"
       ),
       says("You are the person this chat belongs to.")
     );
@@ -138,10 +357,9 @@ describe("chat agent", () => {
     const [first, second, third] = provider.requests.map(({ body }) =>
       JSON.stringify(body)
     );
-    const info =
-      "info(): Promise<{ chatId: string; personId: string; now: string }>";
+    const info = "chatInfo(args: {}): Promise<{";
     expect({
-      listed: first?.includes("- env.chat: "),
+      listed: first?.includes("- chat: "),
       declaredUpFront: first?.includes(info),
       declaredOnRead: second?.includes(info),
       result: third?.includes(personId),
@@ -533,7 +751,7 @@ describe("chat agent after a restart", () => {
   it("continues the conversation with everything before it", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => (await env.chat.info()).chatId;"
+        "export default async (self, env) => (await env.chatInfo()).chatId;"
       ),
       says("This chat's ID is known.")
     );
@@ -547,7 +765,7 @@ describe("chat agent after a restart", () => {
     const sent = JSON.stringify(provider.requests[0]?.body);
     for (const earlier of [
       "Which chat is this?",
-      "env.chat.info()",
+      "env.chatInfo()",
       chat.id,
       "This chat's ID is known.",
       "What did I ask before?",
@@ -747,8 +965,8 @@ describe("chat agent code run retention", () => {
 
   it("keeps no open lease after many runs, whether they complete, throw or fail to load", async () => {
     const kinds = [
-      "export default async (self, env) => { console.log((await env.chat.info()).chatId); return 1; };",
-      "export default async (self, env) => { await env.chat.info(); throw new Error('nope'); };",
+      "export default async (self, env) => { console.log((await env.chatInfo()).chatId); return 1; };",
+      "export default async (self, env) => { await env.chatInfo(); throw new Error('nope'); };",
       "export default async () => {",
     ];
     const turns = 4;

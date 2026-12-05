@@ -85,7 +85,13 @@ import type { ReactNode } from "react";
 import type { ClientSummary } from "../clients/summary.ts";
 import { PageLoading, useLoadAgain } from "./failure.tsx";
 import { GraspMark } from "./grasp-mark.ts";
-import { needCount, needsOf, summaryNeedsOf } from "./needs.ts";
+import {
+  billingUnread,
+  billingUnreadLine,
+  needCount,
+  needsOf,
+  summaryNeedsOf,
+} from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { platformCounts } from "./platform.ts";
@@ -691,6 +697,8 @@ const SidebarBody = ({
   const isAt = (to: string, fuzzy = true) =>
     matchRoute({ to, fuzzy }) !== false;
   const inbox = inboxGroups(organizations);
+  // Stripe unread: the Inbox may lack overdue invoices, so it never says nothing waits.
+  const unsure = summaries?.some(billingUnread) ?? false;
   const waiting = inbox.reduce((sum, group) => sum + (group.count ?? 0), 0);
   const open = useMatch({
     from: "/organizations/$clientId",
@@ -728,7 +736,13 @@ const SidebarBody = ({
             aria-label={view === "inbox" ? "Inbox" : "Main"}
             groups={groups}
           >
-            {view === "inbox" && summaries !== null && groups.length === 0 ? (
+            {view === "inbox" && summaries !== null && unsure ? (
+              <AppShellNavEmpty>{billingUnreadLine}</AppShellNavEmpty>
+            ) : null}
+            {view === "inbox" &&
+            summaries !== null &&
+            !unsure &&
+            groups.length === 0 ? (
               <AppShellNavEmpty>Nothing needs Grasp.</AppShellNavEmpty>
             ) : null}
           </AppShellNav>

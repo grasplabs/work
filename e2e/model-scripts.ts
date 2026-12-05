@@ -308,15 +308,15 @@ export const modelScripts = {
     replies: [
       calls("asklinear", "executeCode", {
         code: `export default async (self, env) => {
-  const all = await env.connections.available();
+  const all = await env.connectionsAvailable();
   const linear = all.find((each) => each.actions.includes("list_issues"));
-  return await env.connections.request({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });
+  return await env.requestConnection({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });
 };`,
       }),
       says(linearAsked),
       calls("listlinear", "executeCode", {
         code: `export default async (self, env) => {
-  const { output } = await env.connections.call("LINEAR", "list_issues", { limit: 1 });
+  const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } });
   return output;
 };`,
       }),
@@ -335,19 +335,19 @@ export const modelScripts = {
     replies: [
       calls("askoffice", "executeCode", {
         code: `export default async (self, env) => {
-  const all = await env.connections.available();
+  const all = await env.connectionsAvailable();
   const office = all.find((each) => each.scope === "personal" && each.actions.includes("me.todo.lists.tasks.create"));
-  return await env.connections.request({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
+  return await env.requestConnection({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
 };`,
       }),
       says(reviewAsked),
       {
         ...calls("addreview", "executeCode", {
           code: `export default async (self, env) => {
-  const office = (await env.connections.list()).find((each) => each.name === "OFFICE");
+  const office = (await env.connectionsList()).find((each) => each.name === "OFFICE");
   const mailbox = office.account;
-  const event = await env.connections.call("OFFICE", "users.events.create", { mailbox, ...${JSON.stringify(reviewEvent)} });
-  const task = await env.connections.call("OFFICE", "me.todo.lists.tasks.create", { list: "tasks", ...${JSON.stringify(reviewTask)} });
+  const event = await env.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox, ...${JSON.stringify(reviewEvent)} } });
+  const task = await env.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
   return [event.pending?.id ?? null, task.pending?.id ?? null];
 };`,
         }),
@@ -413,14 +413,14 @@ export const modelScripts = {
       (said) =>
         calls("askpackages", "executeCode", {
           code: `export default async (self, env) => {
-  const request = await env.build.resolveDependencies(${JSON.stringify(readIn(said, ownApp))}, {
+  const request = await env.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...{
     purpose: "Draw and count the totals.",
     dependencies: [
       { name: "react-minimal-pie-chart", range: "8.4.0" },
       { name: "lodash", range: "4.18.1" },
       { name: "date-fns", range: "4.4.0" },
     ],
-  });
+  } });
   return request.id;
 };`,
         }),

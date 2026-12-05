@@ -24,7 +24,7 @@ import { tallyFiles, tallyPage } from "./tally-app.ts";
 // preview's one test store, so it reads none of the App's data and
 // changes none (the threat model on GRA-662). The local stack reaches no
 // model, so the draft is written through core's own write, named for the
-// chat as the agent's `env.build.write` leaves it (draft-writes.ts). The
+// chat as the agent's `env.buildWrite` leaves it (draft-writes.ts). The
 // agent's side of it, and what the preview reports back to it, are core's
 // tests (apps/core/test/preview-repairs.test.ts).
 
@@ -350,9 +350,13 @@ test("an App's open preview takes each write of its draft as core pushes the bui
     await write("Count");
 
     // What the page asks of the App's preview, by method, from the moment
-    // its frame shows.
+    // its frame shows. The frame's start is told to core once it is under
+    // way, without waiting (`started`, page-host.ts), so its report may
+    // pass before the frame shows or after: never counted. Another start
+    // would be a frame opened again, and is.
     const asked: string[] = [];
     let showing = false;
+    let startTold = false;
     const page = await pageOf(builder);
     await page.routeWebSocket("**/rpc", (socket) => {
       const toCore = socket.connectToServer();
@@ -360,7 +364,9 @@ test("an App's open preview takes each write of its draft as core pushes the bui
         const method = /"apps","preview","(?<method>\w+)"/u.exec(
           String(message)
         )?.groups?.method;
-        if (showing && method !== undefined) {
+        if (method === "started" && !startTold) {
+          startTold = true;
+        } else if (showing && method !== undefined) {
           asked.push(method);
         }
         toCore.send(message);

@@ -32,7 +32,7 @@ import { notesFiles } from "./notes-client-app.ts";
 import { calledAs } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// `env.build` in a chat's code: the chat's agent building Apps for its
+// the `build` API in a chat's code: the chat's agent building Apps for its
 // person in a draft of its own, and repairing what its checks report.
 // These tests start from the ways it can fail: the agent builds past what
 // its person may do (an App they don't build, or any App for someone who
@@ -68,8 +68,8 @@ const draftOver = async (
 /** Code that writes the App `app`'s draft, and calls an App's function it doesn't have. */
 const writeAndCall = (app: string): string =>
   tryEach({
-    write: `(await env.build.write(${JSON.stringify(app)}, { "notes.md": "new" }, { revision: (await env.build.files(${JSON.stringify(app)})).revision })).changed`,
-    call: `await env.build.call("app_refused", "count")`,
+    write: `(await env.buildWrite({ app: ${JSON.stringify(app)}, changes: { "notes.md": "new" }, revision: (await env.buildFiles({ app: ${JSON.stringify(app)} })).revision })).changed`,
+    call: `await env.buildCall({ app: "app_refused", method: "count" })`,
   });
 
 /** What `call` returns, or the message of what it throws. */
@@ -87,24 +87,24 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     // answer its definition kept for a category it no longer has.
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
-        const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
+        const [app] = (await env.appsList()).filter(({ name }) => name === "Notes");
         const steps = {};
         // A field the released version has: renamed by its ID, its values
         // following it as the version is published, and back.
-        const away = await env.build.define(app.id, { op: "renameField", table: "notes", field: "title", name: "heading" });
-        const back = await env.build.define(app.id, { op: "renameField", table: "notes", field: "heading", name: "title" });
+        const away = await env.changeDefinition({ app: app.id, changes: [{ op: "renameField", table: "notes", field: "title", name: "heading" }] });
+        const back = await env.changeDefinition({ app: app.id, changes: [{ op: "renameField", table: "notes", field: "heading", name: "title" }] });
         steps.released = away.ok && back.ok && away.plan.refused.length === 0;
         // A field the note lacks: checked against it, answered or not.
-        const unanswered = await env.build.define(app.id, { op: "addField", table: "notes", name: "category", type: "v.string()" });
+        const unanswered = await env.changeDefinition({ app: app.id, changes: [{ op: "addField", table: "notes", name: "category", type: "v.string()" }] });
         steps.unanswered = unanswered.ok && unanswered.plan.checks;
-        const answered = await env.build.define(app.id, { op: "changeField", table: "notes", field: "category", type: "v.string()", answer: "general" });
+        const answered = await env.changeDefinition({ app: app.id, changes: [{ op: "changeField", table: "notes", field: "category", type: "v.string()", answer: "general" }] });
         steps.answered = answered.ok && answered.plan.checks;
         // An answer belongs to the version it is committed with: the
         // draft starts with none of the released version's, and keeps its
         // own through a rename of its field, which this draft added.
-        const renamed = await env.build.define(app.id, { op: "renameField", table: "notes", field: "category", name: "topic" });
+        const renamed = await env.changeDefinition({ app: app.id, changes: [{ op: "renameField", table: "notes", field: "category", name: "topic" }] });
         steps.renamed = renamed.ok && renamed.plan.checks;
-        const sensitive = await env.build.define(app.id, { op: "setAccess", table: "notes", access: { read: "owner", write: "owner" }, sensitive: true });
+        const sensitive = await env.changeDefinition({ app: app.id, changes: [{ op: "setAccess", table: "notes", access: { read: "owner", write: "owner" }, sensitive: true }] });
         steps.sensitive = sensitive.ok && sensitive.plan.sensitiveTables;
         return steps;
       };`),
@@ -292,9 +292,9 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("removes what the definition holds with the definition tools, recording each by its table or alias", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
-        const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
+        const [app] = (await env.appsList()).filter(({ name }) => name === "Notes");
         const define = async (operation) => {
-          const answered = await env.build.define(app.id, operation);
+          const answered = await env.changeDefinition({ app: app.id, changes: [operation].flat() });
           return answered.ok ? "ok" : answered.problem;
         };
         const steps = [
@@ -304,7 +304,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
           await define({ op: "removePermission", alias: "people" }),
           await define({ op: "removeTable", table: "notes" }),
         ];
-        const schema = (await env.build.files(app.id)).files["server/schema.ts"];
+        const schema = (await env.buildFiles({ app: app.id })).files["server/schema.ts"];
         return { steps, schema: schema.includes("notes") };
       };`),
       says("Removed."),
@@ -350,8 +350,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       [
         codeStep(`export default async (self, env) => {
         ${findApp}
-        const written = await env.build.write(app.id, ${JSON.stringify({ "src/routes/index.tsx": restyled.replace(' className="rounded-full"', "") })}, { revision: (await env.build.files(app.id)).revision });
-        const draft = await env.build.files(app.id);
+        const written = await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": restyled.replace(' className="rounded-full"', "") })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const draft = await env.buildFiles({ app: app.id });
         return { changed: written.changed.toSorted(), files: Object.keys(draft.files).toSorted() };
       };`),
         says("Written."),
@@ -378,9 +378,9 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("plans a definition change from the version people use, with the answer a version restored as the draft brought", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
-        const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
-        const indexed = await env.build.define(app.id, { op: "addIndex", table: "notes", name: "by_title", fields: ["title"] });
-        const answered = await env.build.define(app.id, { op: "changeField", table: "notes", field: "category", type: "v.string()", answer: "general" });
+        const [app] = (await env.appsList()).filter(({ name }) => name === "Notes");
+        const indexed = await env.changeDefinition({ app: app.id, changes: [{ op: "addIndex", table: "notes", name: "by_title", fields: ["title"] }] });
+        const answered = await env.changeDefinition({ app: app.id, changes: [{ op: "changeField", table: "notes", field: "category", type: "v.string()", answer: "general" }] });
         return { indexed: indexed.ok && indexed.plan.checks, answered: answered.ok && answered.plan.checks };
       };`),
       says("Indexed."),
@@ -425,8 +425,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("renames a field a version that ran had, after an older one without it was restored and published, by its stable ID", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
-        const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
-        return await env.build.define(app.id, { op: "renameField", table: "notes", field: "nickname", name: "displayName" });
+        const [app] = (await env.appsList()).filter(({ name }) => name === "Notes");
+        return await env.changeDefinition({ app: app.id, changes: [{ op: "renameField", table: "notes", field: "nickname", name: "displayName" }] });
       };`),
       says("Renamed."),
     ]);
@@ -462,9 +462,9 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("keeps a draft's answer for a field whose type the version people use doesn't have yet, whatever that version answered", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
-        const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
-        const changed = await env.build.define(app.id, { op: "changeField", table: "notes", field: "category", type: 'v.string().default("general")', answer: "general" });
-        const indexed = await env.build.define(app.id, { op: "addIndex", table: "notes", name: "by_title", fields: ["title"] });
+        const [app] = (await env.appsList()).filter(({ name }) => name === "Notes");
+        const changed = await env.changeDefinition({ app: app.id, changes: [{ op: "changeField", table: "notes", field: "category", type: 'v.string().default("general")', answer: "general" }] });
+        const indexed = await env.changeDefinition({ app: app.id, changes: [{ op: "addIndex", table: "notes", name: "by_title", fields: ["title"] }] });
         return { changed: changed.ok, checks: indexed.ok && indexed.plan.checks };
       };`),
       says("Changed."),
@@ -527,14 +527,14 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   });
 
   it("keeps no change that leaves a file as the base has it", async () => {
-    const ledger = `const [app] = (await env.apps.list()).filter(({ name }) => name === "Ledger");`;
+    const ledger = `const [app] = (await env.appsList()).filter(({ name }) => name === "Ledger");`;
     const { existing, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         ${ledger}
         const steps = [];
-        steps.push((await env.build.write(app.id, { "notes.md": "new", "gone.md": null }, { revision: (await env.build.files(app.id)).revision })).changed);
+        steps.push((await env.buildWrite({ app: app.id, changes: { "notes.md": "new", "gone.md": null }, revision: (await env.buildFiles({ app: app.id })).revision })).changed);
         // Back as the base has it, and a missing file deleted again.
-        steps.push((await env.build.write(app.id, { "notes.md": null, "AGENTS.md": "# Ledger\\n", "gone.md": null }, { revision: (await env.build.files(app.id)).revision })).changed);
+        steps.push((await env.buildWrite({ app: app.id, changes: { "notes.md": null, "AGENTS.md": "# Ledger\\n", "gone.md": null }, revision: (await env.buildFiles({ app: app.id })).revision })).changed);
         return steps;
       };`),
       says("Nothing changed."),
@@ -569,7 +569,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const [result] = await codeResults(asAdmin.chat.stub, asAdmin.chat.chat.id);
     // Every permission the agent could hold reaches no further than its
     // person: a member who doesn't build it writes nothing of it, through
-    // `env.build` itself, which their turns aren't offered.
+    // the `build` API itself, which their turns aren't offered.
     const asUser = await setUp([], "user");
     // The most an agent could hold on the App: reading and writing it.
     await requestGranted(idp, asUser.admin, {
@@ -611,10 +611,10 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const { person, chat } = await setUp([
       codeStep(
         tryEach({
-          shared: `await env.build.write(${JSON.stringify(shared)}, { "a.md": "a" }, { revision: (await env.build.files(${JSON.stringify(shared)})).revision })`,
-          unshared: `await env.build.write(${JSON.stringify(unshared)}, { "a.md": "a" }, { revision: (await env.build.files(${JSON.stringify(unshared)})).revision })`,
-          sharedCall: `await env.build.call(${JSON.stringify(shared)}, "count")`,
-          unsharedCall: `await env.build.call(${JSON.stringify(unshared)}, "count")`,
+          shared: `await env.buildWrite({ app: ${JSON.stringify(shared)}, changes: { "a.md": "a" }, revision: (await env.buildFiles({ app: ${JSON.stringify(shared)} })).revision })`,
+          unshared: `await env.buildWrite({ app: ${JSON.stringify(unshared)}, changes: { "a.md": "a" }, revision: (await env.buildFiles({ app: ${JSON.stringify(unshared)} })).revision })`,
+          sharedCall: `await env.buildCall({ app: ${JSON.stringify(shared)}, method: "count" })`,
+          unsharedCall: `await env.buildCall({ app: ${JSON.stringify(unshared)}, method: "count" })`,
         })
       ),
       says("No."),

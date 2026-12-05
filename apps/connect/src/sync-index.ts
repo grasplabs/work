@@ -12,8 +12,15 @@ import { z } from "zod";
 import migrations from "./db/sync-index/migrations/migrations.js";
 import * as schema from "./db/sync-index/schema.ts";
 
-const { checkpoints, records, staged, stagedRecords, state, tombstones } =
-  schema;
+const {
+  checkpoints,
+  listingCheckpoints,
+  records,
+  staged,
+  stagedRecords,
+  state,
+  tombstones,
+} = schema;
 
 /** Every table an erase empties: all the schema has but `state`. */
 const erasedTables = Object.values(schema).filter(
@@ -43,26 +50,44 @@ const erasedTables = Object.values(schema).filter(
 // - Read a listing as a consistent snapshot or in the order of a stable
 //   key; otherwise a record that moves past the listing is deleted until
 //   the changes read after it bring it back.
-// - For a source with a changes stream, anchor the changes before a
-//   listing begins: on its first sync,
-//   after an erase, and when the vendor's changes cursor expired, stage
-//   and commit an empty page of changes from where the changes stream is
-//   (none, or the expired cursor) to the vendor's current cursor, then
-//   list. Changes made while the listing runs are read from that cursor
-//   after it; anchored only afterwards, they would be missed.
-// - Recover from an expired changes cursor in that order: anchor, list in
-//   full, then read the changes on from the anchor.
-// - Bound a listing's retries; past the bound, `abandonListing()` and
-//   alert. On `empty`, decide at once: commit it as real once the source
-//   is known to be reachable, otherwise abandon the listing and list again
-//   later. A listing of one page, read from none, that answered `empty`
-//   stored no checkpoint: `abandonListing()` answers `none` for it, as
-//   expected, and nothing more is needed (the next stage replaces the page).
+// - Read a listing's last page with the checkpoint its changes go on
+//   from, taken from when the listing began, as a sync answers it
+//   (runtime/connector's event.ts `sync`): committing that page moves the
+//   changes stream there, in the same transaction. So a source's first
+//   sync, one after an erase, and one whose changes checkpoint the vendor
+//   can no longer read each list from none, and read their changes on
+//   from where that listing ends, missing nothing changed while it went
+//   on.
+// - Pass the ids a page names as left out (`kept`): the index keeps each
+//   it has as seen and unchanged, so a listing's end never deletes a
+//   record the connector couldn't pass on.
+// - Tell the index of a `restart` (`restart(at)`), with where the read
+//   began: it gives up the listing under way and answers where the sync
+//   stands since it last committed a page of changes: restarted for the
+//   first time, again (the source then fails, once), or again after that
+//   (`stillFailed`), which the caller bounds. The caller moves the mark
+//   (`markRestart`) only once it has counted the failure, so a failure
+//   never counted leaves the mark as it was. A listing that ends doesn't
+//   count: its checkpoint, from when it began, may have expired by then,
+//   and a restart on it would list again for ever.
+// - On `cycle`, a listing whose page leads back to a checkpoint it
+//   already reached, `abandonListing(at)` and alert: it would never end.
+//   Both give up nothing and answer `stale` for a read the index moved
+//   on from since it began (`standsAt`), so a read that outlived its
+//   lease never undoes a newer one's listing.
+// - Nothing bounds a listing's retries yet: a page that fails counts as a
+//   failed read of its source (connect's events.ts), which alerts once at
+//   its limit, and the listing stays under way. On `empty`, nothing is
+//   decided yet either: connect counts it a failed read, and the next
+//   reads the listing's last page again, from the same checkpoint; a
+//   listing of one page, read from none, stored no checkpoint, and the
+//   next stage replaces its page.
 // - On a disconnect, a place removed and a person's erasure: stop the
 //   source first, then `erase()` the index of each of its (connection,
 //   feed, place), keeping the sources somewhere they can be listed, with
-//   one audit event per erase. Whoever first writes an index classifies
-//   its tables as `erased: "connect"` in person-erasure-inventory.ts.
+//   one audit event per erase (GRA-2472, which must merge before a sync
+//   is offered as a trigger), and then classify the index's tables as
+//   `erased: "connect"` in person-erasure-inventory.ts.
 //
 // The ways it can fail, and how each is closed:
 //
@@ -92,8 +117,11 @@ const erasedTables = Object.values(schema).filter(
 // - A listing that never finishes (a page that fails the same way each
 //   time, an `empty` nobody decides), which would hold the changes back
 //   for good; erasing is no way out, as it forgets what core has without
-//   telling core. `abandonListing()` drops the listing's checkpoint and
-//   moves the page committed last on, so its late pages are stale. What
+//   telling core. `abandonListing(at)` drops the listing's checkpoint and
+//   moves the page committed last on, so its late pages are stale; only a
+//   listing refused as `cycle` takes it so far (a `restart` gives the
+//   listing up the same way), and a listing that keeps failing holds the
+//   changes back meanwhile. What
 //   it saw stays at its generation, as do the changes read after it; the
 //   next listing opens a newer one and, finished, tombstones exactly what
 //   it didn't see, whichever listing or change saw it before.
@@ -109,6 +137,11 @@ const erasedTables = Object.values(schema).filter(
 // - Pages taken out of order. A replaced page's event may reach the
 //   consumer after a newer page's; each page carries a sequence that only
 //   grows, an erase included, so the consumer keeps the newer.
+// - A listing that goes round. A page with more after it that leads to
+//   a checkpoint its listing already reached would read the same pages
+//   for ever, holding the changes back: the index keeps the SHA-256 of
+//   each checkpoint the listing under way reached (one row a page, some
+//   2,000 for 200,000 records), and refuses such a page (`cycle`).
 // - A listing finished early. Only a listing's last page, committed, ends
 //   it; a failed page is never committed, and a restart opens a new
 //   listing, keeping what the old one saw until the new one finishes.
@@ -157,11 +190,13 @@ export type IndexedRecord = z.infer<typeof indexedRecordSchema>;
 /**
  * One page a sync read: the stream, where it was read from (`from` and
  * `after`, as `checkpoint()` answered), its records as ids and hashes, the
- * ids the vendor said were deleted, the checkpoint it leads to (null for
- * none), and whether the stream has more, which it can only with a
- * checkpoint to read on from. A page of changes always leads somewhere:
- * none would start the stream over. An id both among the records and
- * deleted is deleted.
+ * ids the vendor said were deleted, the ids it left out (`kept`: each the
+ * index has stays as it is, seen by the page), the checkpoint it leads to
+ * (null for none), and whether the stream has more, which it can only
+ * with a checkpoint to read on from. A page of changes always leads
+ * somewhere: none would start the stream over. An id both among the
+ * records and deleted is deleted; one among them and kept, as the page
+ * says it.
  */
 const indexPageSchema = z
   .strictObject({
@@ -170,8 +205,17 @@ const indexPageSchema = z
     after: z.string().min(1).nullable(),
     records: z.array(indexedRecordSchema),
     deleted: z.array(z.string().min(1)),
+    kept: z.array(z.string().min(1)).default([]),
     checkpoint: z.string().min(1).nullable(),
     hasMore: z.boolean(),
+    // When the lease of the read that read the page ends, in milliseconds
+    // since the epoch, from the clock of the Worker that took the source.
+    // A read that takes the source once this lease ran out has a lease
+    // that ends later. One that takes it sooner, because connect handed
+    // the source back early (a failed read, a pause waited out, a source
+    // due again), may on another Worker's clock end sooner: its page is
+    // refused as `stale` and read again.
+    leaseEnds: z.int().nonnegative(),
   })
   .refine((page) => !page.hasMore || page.checkpoint !== null, {
     message: "A page with more after it names the checkpoint to read on from",
@@ -180,7 +224,7 @@ const indexPageSchema = z
     message: "A page of changes names the checkpoint to read on from",
   });
 
-export type IndexPage = z.infer<typeof indexPageSchema>;
+export type IndexPage = z.input<typeof indexPageSchema>;
 
 /**
  * Why a page can't be staged or committed: read before the index last
@@ -192,7 +236,9 @@ export type Refusal = "stale" | "listing";
 /**
  * A staged page: its id, to commit it with; its sequence, higher than any
  * page's before it; and what core is to be told of it, the ids it adds or
- * changes and the ids it deletes. Or why nothing was staged.
+ * changes and the ids it deletes. Or why nothing was staged: a `Refusal`,
+ * or a listing's page leading back to a checkpoint the listing already
+ * reached (`cycle`).
  */
 export type StageOutcome =
   | {
@@ -202,7 +248,7 @@ export type StageOutcome =
       changed: string[];
       deleted: string[];
     }
-  | { outcome: Refusal };
+  | { outcome: Refusal | "cycle" };
 
 /** A staged page of deletions a finished listing found. */
 export interface DeletionPage {
@@ -245,7 +291,24 @@ type Db = DrizzleSqliteDODatabase;
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-const noState = { generation: 0, seen: 0, sequence: 0, committed: null };
+const noState = {
+  generation: 0,
+  seen: 0,
+  sequence: 0,
+  committed: null,
+  restart: "none",
+} as const;
+
+/** What `restart()` answers from where the sync stands. */
+const restartAnswers = {
+  none: "first",
+  restarted: "again",
+  failed: "stillFailed",
+} as const;
+
+/** Where a sync stands on a `restart` (`SyncIndex.restart`). */
+export type RestartAnswer =
+  (typeof restartAnswers)[keyof typeof restartAnswers];
 
 /** The index's one row, or how an index nothing was staged in starts. */
 const stateOf = (tx: Tx): typeof state.$inferSelect =>
@@ -281,6 +344,59 @@ const refusalOf = (
   return page.stream === "changes" && checkpointOf(tx, "listing") !== null
     ? "listing"
     : null;
+};
+
+/**
+ * Where a read stood when it began: its stream, the checkpoint it read
+ * from, and the page committed last (`StreamPosition.after`).
+ */
+export interface ReadPosition {
+  stream: IndexStream;
+  from: string | null;
+  after: string | null;
+}
+
+/**
+ * Whether the index still stands where `at` says a read began: its
+ * stream's checkpoint is the one it read from, and the page committed
+ * last is the one it read after. Every commit, give-up and erase moves
+ * the page committed last, so any progress since makes the read stale.
+ */
+const standsAt = (tx: Tx, at: ReadPosition): boolean =>
+  stateOf(tx).committed === at.after && checkpointOf(tx, at.stream) === at.from;
+
+/** Has `stream` read on from `checkpoint`. */
+const setCheckpoint = (tx: Tx, stream: IndexStream, checkpoint: string) => {
+  tx.insert(checkpoints)
+    .values({ stream, checkpoint })
+    .onConflictDoUpdate({ target: checkpoints.stream, set: { checkpoint } })
+    .run();
+};
+
+/** Whether the listing under way reached the checkpoint of SHA-256 `digest`. */
+const reached = (tx: Tx, digest: string): boolean =>
+  tx
+    .select()
+    .from(listingCheckpoints)
+    .where(eq(listingCheckpoints.digest, digest))
+    .get() !== undefined;
+
+/**
+ * Gives up the listing under way, if one is: drops its checkpoint and
+ * those it reached, and moves the page committed last on, so none of its
+ * pages is taken any more. Whether one was.
+ */
+const giveUpListing = (tx: Tx): boolean => {
+  if (checkpointOf(tx, "listing") === null) {
+    return false;
+  }
+  tx.delete(checkpoints).where(eq(checkpoints.stream, "listing")).run();
+  tx.delete(listingCheckpoints).run();
+  tx.update(state)
+    .set({ committed: crypto.randomUUID() })
+    .where(eq(state.id, 1))
+    .run();
+  return true;
 };
 
 /** Takes the next page sequence. */
@@ -360,6 +476,9 @@ const commitRecords = (
   if (page.stream === "listing") {
     seen += stagedCount(tx);
   }
+  if (page.stream === "listing" && page.from === null) {
+    tx.delete(listingCheckpoints).run();
+  }
   if (
     finishes &&
     seen === 0 &&
@@ -371,19 +490,30 @@ const commitRecords = (
   applyRecords(tx, generation);
   if (finishes) {
     tombstoneUnseen(tx, generation);
+    tx.delete(listingCheckpoints).run();
+  } else if (page.stream === "listing" && page.checkpointDigest !== null) {
+    tx.insert(listingCheckpoints)
+      .values({ digest: page.checkpointDigest })
+      .onConflictDoNothing()
+      .run();
   }
   if (finishes || page.checkpoint === null) {
     tx.delete(checkpoints).where(eq(checkpoints.stream, page.stream)).run();
-  } else {
-    tx.insert(checkpoints)
-      .values({ stream: page.stream, checkpoint: page.checkpoint })
-      .onConflictDoUpdate({
-        target: checkpoints.stream,
-        set: { checkpoint: page.checkpoint },
-      })
-      .run();
   }
-  tx.update(state).set({ generation, seen }).where(eq(state.id, 1)).run();
+  // A listing's last checkpoint is where its changes go on from: a sync
+  // takes it from when the listing began (runtime/connector's event.ts
+  // `sync`), so nothing changed while it went on is missed.
+  if (page.checkpoint !== null) {
+    setCheckpoint(tx, finishes ? "changes" : page.stream, page.checkpoint);
+  }
+  tx.update(state)
+    .set({
+      generation,
+      seen,
+      ...(page.stream === "changes" ? { restart: "none" as const } : {}),
+    })
+    .where(eq(state.id, 1))
+    .run();
   return "committed";
 };
 
@@ -414,7 +544,12 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Diffs `page` against the index and stages it, in place of any page
    * staged before: the index changes only when it is committed. A page
-   * that doesn't fit where the index is (`Refusal`) stages nothing.
+   * that doesn't fit where the index is (`Refusal`), or a listing's that
+   * leads back to a checkpoint the listing already reached (`cycle`),
+   * stages nothing. Nor does a page of a read older than the one that
+   * staged the page staged now, its lease ending sooner (`stale`): a read
+   * that outlived its lease never replaces a newer read's page, whose
+   * events that read may have kept already.
    */
   async stage(page: IndexPage): Promise<StageOutcome> {
     const parsed = indexPageSchema.safeParse(page);
@@ -422,11 +557,31 @@ export class SyncIndex extends DurableObject<Env> {
       throw new TypeError(`Not a page of records: ${parsed.error.message}`);
     }
     const valid = parsed.data;
+    const digest =
+      valid.checkpoint === null ? null : await sha256Hex(valid.checkpoint);
     const db = await this.#open();
     return db.transaction((tx) => {
       const refusal = refusalOf(tx, valid);
       if (refusal !== null) {
         return { outcome: refusal };
+      }
+      const current = tx
+        .select({ leaseEnds: staged.leaseEnds })
+        .from(staged)
+        .get();
+      if ((current?.leaseEnds ?? 0) > valid.leaseEnds) {
+        return { outcome: "stale" };
+      }
+      // A listing's first page starts a new one: what the last reached is
+      // no longer its own.
+      if (
+        valid.stream === "listing" &&
+        valid.hasMore &&
+        valid.from !== null &&
+        digest !== null &&
+        reached(tx, digest)
+      ) {
+        return { outcome: "cycle" };
       }
       const pageId = crypto.randomUUID();
       const sequence = nextSequence(tx);
@@ -437,7 +592,9 @@ export class SyncIndex extends DurableObject<Env> {
         from: valid.from,
         after: valid.after,
         checkpoint: valid.checkpoint,
+        checkpointDigest: digest,
         hasMore: valid.hasMore,
+        leaseEnds: valid.leaseEnds,
       });
       // The last of an id the page names twice counts; a deletion over
       // all.
@@ -451,6 +608,12 @@ export class SyncIndex extends DurableObject<Env> {
         SELECT value, NULL FROM json_each(${JSON.stringify(valid.deleted)})
         WHERE true
         ON CONFLICT (id) DO UPDATE SET hash = NULL`);
+      // Each id left out that the index has, as it has it: seen, unchanged.
+      tx.run(sql`
+        INSERT INTO ${stagedRecords} (id, hash)
+        SELECT id, hash FROM ${records}
+        WHERE id IN (SELECT value FROM json_each(${JSON.stringify(valid.kept)}))
+        ON CONFLICT (id) DO NOTHING`);
       const changed = tx
         .all<{ id: string }>(
           sql`
@@ -494,7 +657,9 @@ export class SyncIndex extends DurableObject<Env> {
         from: null,
         after: null,
         checkpoint: null,
+        checkpointDigest: null,
         hasMore: false,
+        leaseEnds: null,
       });
       tx.run(sql`
         INSERT INTO ${stagedRecords} (id, hash)
@@ -513,10 +678,11 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Commits the staged page `pageId`: moves the index and the stream's
    * checkpoint, and, for a listing's last page, tombstones what the
-   * listing didn't see. The same page again changes nothing; a page that
-   * isn't staged, or no longer fits where the index is, is refused; a
-   * listing that saw nothing is left unfinished (`empty`) unless
-   * `options.emptyListing` says it is real.
+   * listing didn't see and moves the changes on to its checkpoint. The
+   * same page again changes nothing; a page that isn't staged, or no
+   * longer fits where the index is, is refused; a listing that saw
+   * nothing is left unfinished (`empty`) unless `options.emptyListing`
+   * says it is real.
    */
   async commit(
     pageId: string,
@@ -559,24 +725,68 @@ export class SyncIndex extends DurableObject<Env> {
   }
 
   /**
-   * Gives up the listing under way: drops its checkpoint and moves the
-   * page committed last on, so none of its pages is taken any more, and
-   * the changes read on. What it saw stays, at its generation; the next
-   * listing tombstones what it doesn't see (see the threat model).
-   * `none` when no listing is under way, and nothing changes.
+   * Gives up the listing under way, for a read that began `at`: drops its
+   * checkpoint and moves the page committed last on, so none of its pages
+   * is taken any more, and the changes read on. What it saw stays, at its
+   * generation; the next listing tombstones what it doesn't see (see the
+   * threat model). `none` when no listing is under way, and `stale` when
+   * the index no longer stands where the read began (`standsAt`): a
+   * newer read's progress is never given up. Neither changes anything.
    */
-  async abandonListing(): Promise<"abandoned" | "none"> {
+  async abandonListing(
+    at: ReadPosition
+  ): Promise<"abandoned" | "none" | "stale"> {
     const db = await this.#open();
     return db.transaction((tx) => {
-      if (checkpointOf(tx, "listing") === null) {
-        return "none";
+      if (!standsAt(tx, at)) {
+        return "stale";
       }
-      tx.delete(checkpoints).where(eq(checkpoints.stream, "listing")).run();
-      tx.update(state)
-        .set({ committed: crypto.randomUUID() })
-        .where(eq(state.id, 1))
+      return giveUpListing(tx) ? "abandoned" : "none";
+    });
+  }
+
+  /**
+   * Takes the sync's `restart`: gives up any listing under way, as
+   * `abandonListing` does, so the source lists from the start, and
+   * answers where the sync stands since a page of changes last committed:
+   * `first` when it hadn't restarted; `again` when it had, so nothing
+   * read on from the restart's listing, and the caller fails the source;
+   * `stillFailed` on every restart after that, until a page of changes
+   * commits, which clears the mark. It moves no mark: the caller does,
+   * once it counted the failure (`markRestart`). Only for a read that is
+   * current, the index still standing where it began (`at`, `standsAt`):
+   * for one that isn't, `stale`, and nothing changes, so a read that
+   * outlived its lease never gives up a newer read's listing.
+   */
+  async restart(at: ReadPosition): Promise<RestartAnswer | "stale"> {
+    const db = await this.#open();
+    return db.transaction((tx) => {
+      if (!standsAt(tx, at)) {
+        return "stale";
+      }
+      const { restart } = stateOf(tx);
+      giveUpListing(tx);
+      return restartAnswers[restart];
+    });
+  }
+
+  /**
+   * Moves the restart mark on from `from`, as `restart()` answered from
+   * it, once the caller counted that restart: only if it is still `from`.
+   * Whether it moved.
+   */
+  async markRestart(from: "none" | "restarted"): Promise<boolean> {
+    const db = await this.#open();
+    return db.transaction((tx) => {
+      if (stateOf(tx).restart !== from) {
+        return false;
+      }
+      const next = from === "none" ? "restarted" : "failed";
+      tx.insert(state)
+        .values({ id: 1, ...noState, restart: next })
+        .onConflictDoUpdate({ target: state.id, set: { restart: next } })
         .run();
-      return "abandoned";
+      return true;
     });
   }
 

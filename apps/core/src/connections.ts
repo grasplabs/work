@@ -8,8 +8,8 @@ import { mcpManifestSchema } from "@grasp-os/runtime/connector";
 import type {
   Agent,
   AgentApp,
+  AgentDetails,
   AgentDocument,
-  AgentSettings,
   AgentUsage,
   AgentWake,
   OwnAgentsUsage,
@@ -91,12 +91,12 @@ import {
   declineAgent,
   listOfferedAgents,
   offerOwnAgent,
-  listAgents,
+  listAgentDetails,
   listOwnAgents,
   deleteAgent,
   makeAgent,
   makeOwnAgent,
-  readAgentSettings,
+  readAgentDetails,
   setAgentPaused,
   setAgentReach,
   setAgentToolClass,
@@ -109,7 +109,6 @@ import {
 import { agentsUsage, ownAgentsUsage } from "./agent-usage.ts";
 import {
   deleteAgentWake,
-  listAgentWakes,
   makeAgentWake,
   setAgentWakePaused,
 } from "./agent-wakes.ts";
@@ -1365,11 +1364,18 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     });
   }
 
-  async agents(): Promise<Agent[]> {
-    return await withPerson(this.#check, async (identity) => {
-      requireAdmin(identity);
-      return await listAgents(this.#env);
-    });
+  async agents(): Promise<AgentDetails[]> {
+    return await withPerson(
+      this.#check,
+      async (identity) => await listAgentDetails(this.#env, identity)
+    );
+  }
+
+  async agent(agentId: unknown): Promise<AgentDetails> {
+    return await withPerson(
+      this.#check,
+      async (identity) => await readAgentDetails(this.#env, identity, agentId)
+    );
   }
 
   async agentsUsage(): Promise<AgentUsage[]> {
@@ -1494,13 +1500,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     });
   }
 
-  async agentWakes(agentId: unknown): Promise<AgentWake[]> {
-    return await withPerson(
-      this.#check,
-      async (identity) => await listAgentWakes(this.#env, identity, agentId)
-    );
-  }
-
   async makeAgentWake(agentId: unknown, input: unknown): Promise<AgentWake> {
     return await withPerson(
       this.#check,
@@ -1518,13 +1517,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   async deleteAgentWake(wakeId: unknown): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       await deleteAgentWake(this.#env, identity, wakeId);
-    });
-  }
-
-  async agentSettings(agentId: unknown): Promise<AgentSettings> {
-    return await withPerson(this.#check, async (identity) => {
-      requireAdmin(identity);
-      return await readAgentSettings(this.#env, agentId);
     });
   }
 

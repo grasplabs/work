@@ -48,7 +48,7 @@ const definition = (
 
 /**
  * Creates a blank workflow of `person`'s, as the agent would for a
- * question (`env.workflowBuild.create`), and opens it on `page`: its name,
+ * question (Build it, from a plan), and opens it on `page`: its name,
  * once its page shows it. Making one from Make something asks Grasp first
  * (the last test here).
  */
@@ -116,11 +116,20 @@ const routing = (): string =>
     2
   );
 
-/** Saves `text` as the draft on `page`. */
+/**
+ * Saves `text` as the draft on `page`, once core has it: the editor says
+ * so only when core answered the save, where what it says of the checks
+ * may still be the revision before.
+ */
 const save = async (page: Page, text: string): Promise<void> => {
   await definitionOf(page);
   await page.getByLabel("workflow.json").fill(text);
   await page.getByRole("button", { name: "Check and save" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Definition", exact: true })
+      .getByRole("status")
+  ).toHaveText("Saved.");
 };
 
 /** The bar's Publish on `page`: the wide bar's, or the narrow one's icon. */
@@ -199,7 +208,6 @@ test("a builder writes a workflow's definition, fixes what core finds, shares it
   // of it, which may come after the conflict below shows.
   reads.hold();
   await save(other, definition("theirs"));
-  await expect(other.getByText(passes)).toBeVisible();
   await page.getByRole("button", { name: "Check and save" }).click();
   await expect(
     page.getByText("Someone changed this draft since you read it.", {

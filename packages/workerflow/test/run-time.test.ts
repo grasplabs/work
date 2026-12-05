@@ -6,6 +6,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  alarmOf,
+  deliverAlarm,
   ended,
   journalOf,
   newId,
@@ -48,6 +50,35 @@ describe("a run's clock", () => {
       "before",
       "after",
     ]);
+  });
+
+  it("moved on past an ended run's retention keeps the run until the wall clock purges it, whatever alarm comes first", async () => {
+    const id = newId();
+    await workflow("napper").create({ id });
+    await suspendedOn("napper", id, "nap");
+    await runObject("napper", id).advanceClockBy(hour);
+    await ended("napper", id);
+    // Its purge's alarm, on the wall clock: its purge time, in the run's
+    // time, less the hour it was moved on.
+    const purgeAlarm = await until("its purge alarm", async () => {
+      const { run } = await journalOf("napper", id);
+      const alarm = await alarmOf("napper", id);
+      return run.purge_at !== null && alarm === run.purge_at - hour
+        ? alarm
+        : undefined;
+    });
+
+    // Past the 30 days an ended run is kept, then an alarm before its
+    // purge's, as a duplicate delivery, the outbox's or a watchdog would
+    // bring one.
+    await runObject("napper", id).advanceClockBy(31 * 24 * hour);
+    await deliverAlarm("napper", id);
+
+    await expect(journalOf("napper", id)).resolves.toMatchObject({
+      run: { status: "complete" },
+    });
+    // Its purge is when it was on the wall clock.
+    await expect(alarmOf("napper", id)).resolves.toBe(purgeAlarm);
   });
 
   it("moved on short of a sleep's deadline leaves it asleep", async () => {

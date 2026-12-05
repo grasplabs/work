@@ -550,6 +550,8 @@ const newSourceSchema = z.strictObject({
 /** The most characters of a question `recallAs` takes, as the Brain's contract says. */
 export { questionMaxLength as recallQuestionMaxLength } from "@grasp-os/brain-next/contract";
 export { removalsMax } from "@grasp-os/brain-next/contract";
+/** The kinds of memory, as a pack names each (`PackMemory.type`). */
+export { memoryTypes } from "@grasp-os/brain-next/contract";
 /** The longest group name the Brain takes: a reader whose name is longer is nobody. */
 export {
   eventsPerAddMax,
@@ -1497,7 +1499,7 @@ const meaningOf = async (
   }
   if (embedded.kind === "files_missing") {
     // Every recall goes so until the files are there: the clock says that
-    // once per isolate (`warmQuestionEmbedder`), and a deployment without
+    // at each start (`warmQuestionEmbedder`), and a deployment without
     // them fails its probe, so a warning per recall would say nothing new.
     // Staff still count each one.
     return { withoutMeaning: "failed" };
