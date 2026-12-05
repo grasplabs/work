@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { appPicturePath } from "@grasp-os/shared/apps";
-import type { App, AppOverview } from "@grasp-os/shared/apps";
+import type { App, AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
@@ -20,6 +20,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { navigation, readAheadFor } from "../navigation.ts";
+import { Route } from "../routes/_shell.apps.index.tsx";
 import { AppsOverview } from "./apps-overview.tsx";
 
 // The Apps page as people read it, from the Apps core lists
@@ -27,14 +28,14 @@ import { AppsOverview } from "./apps-overview.tsx";
 // opens the App, the newest first, with where it stands; its window runs
 // no App; its menu opens
 // it, leads to its settings and lets its builders archive and restore it;
-// the Apps in three tabs, the person's own, shared with them by name and
-// the company's; a search over their names; Build new app for who builds.
+// the Apps in three tabs by how core says the person reaches each, their
+// own, shared with them by name and the company's, read in one call; a search over their names; Build new app for who builds.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-/** An App made at `createdAt`, live with pages or not yet, archived or not, with a picture or none. */
+/** An App made at `createdAt`, live with pages or not yet, archived or not, with a picture or none, reached as `reach`. */
 const overview = (
   name: string,
   createdAt: string,
@@ -44,11 +45,13 @@ const overview = (
     role = "builder",
     owner = "user-1",
     picture = null,
+    reach = "mine",
   }: {
     archived?: boolean;
     role?: "user" | "builder";
     owner?: string;
     picture?: string | null;
+    reach?: AppReach;
   } = {}
 ): AppOverview => ({
   app: {
@@ -72,6 +75,7 @@ const overview = (
     pages,
   },
   picture,
+  reach,
 });
 
 const viewerOf = (
@@ -96,12 +100,11 @@ const settled = async (): Promise<void> => {
 
 /**
  * The Apps page for someone with `role`, listing `listed` as core keeps
- * them, those of `shared` shared with them by name; what core was asked.
+ * them; what core was asked.
  */
 const shown = async (
   listed: AppOverview[],
-  role: Identity["role"] = "builder",
-  shared: readonly string[] = []
+  role: Identity["role"] = "builder"
 ): Promise<string[]> => {
   const calls: string[] = [];
   let apps = listed;
@@ -140,7 +143,7 @@ const shown = async (
       select: ({ matches }) => matches.at(0)?.loaderData,
     });
     return isListed(loaded) ? (
-      <AppsOverview listed={loaded} shared={shared} viewer={viewerOf(role)} />
+      <AppsOverview listed={loaded} viewer={viewerOf(role)} />
     ) : null;
   };
   rootRoute.update({ component: Page });
@@ -477,12 +480,14 @@ describe(AppsOverview, () => {
     const shared = overview("Expenses", "2026-10-01T08:00:00.000Z", true, {
       owner: "user-2",
       role: "user",
+      reach: "shared",
     });
     const company = overview("Desk", "2026-10-02T08:00:00.000Z", true, {
       owner: "user-3",
       role: "user",
+      reach: "company",
     });
-    await shown([shared, company], "builder", [shared.app.id]);
+    await shown([shared, company], "builder");
     const opened = { tabs: tabs(), cards: cards().map(({ name }) => name) };
     await showTab("Company apps");
     const companyCards = cards().map(({ name }) => name);
@@ -507,6 +512,67 @@ describe(AppsOverview, () => {
       company: ["Desk"],
       mine: [],
       said: true,
+    });
+  });
+
+  it("reads the Apps in one call, however many are someone else's, asking nothing of each App", async () => {
+    const listed = [
+      overview("Invoices", "2026-10-01T08:00:00.000Z", true),
+      overview("Expenses", "2026-10-02T08:00:00.000Z", true, {
+        owner: "user-2",
+        reach: "shared",
+      }),
+      overview("Desk", "2026-10-03T08:00:00.000Z", true, {
+        owner: "user-3",
+        reach: "company",
+      }),
+      overview("Holidays", "2026-10-04T08:00:00.000Z", true, {
+        owner: "user-4",
+        reach: "company",
+      }),
+    ];
+    // Each call answered a task after it is sent: calls sent together
+    // share a round, one sent after an answer goes in the next.
+    const calls: { call: string; round: number }[] = [];
+    let round = 1;
+    const answered = async <T,>(call: string, value: T): Promise<T> => {
+      const sentIn = round;
+      calls.push({ call, round: sentIn });
+      const { promise, resolve } = Promise.withResolvers<T>();
+      setTimeout(() => {
+        round = Math.max(round, sentIn + 1);
+        resolve(value);
+      }, 0);
+      return await promise;
+    };
+    const session = {
+      apps: {
+        overview: async () => await answered("apps.overview", listed),
+        members: {
+          list: async (app: string) =>
+            await answered(`apps.members.list ${app}`, []),
+        },
+      },
+    };
+    const core = {
+      withSession: async <T,>(
+        action: (given: typeof session) => Promise<T>
+      ): Promise<T> => await action(session),
+    };
+
+    const { loader } = Route.options;
+    if (typeof loader !== "function") {
+      throw new TypeError("The Apps page has no loader");
+    }
+    const loaded: unknown = await loader(
+      // SAFETY: a stand-in for the parts of the route's context the loader uses.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      { context: { core } } as never
+    );
+
+    expect({ calls, loaded }).toStrictEqual({
+      calls: [{ call: "apps.overview", round: 1 }],
+      loaded: { state: "ready", data: listed },
     });
   });
 
